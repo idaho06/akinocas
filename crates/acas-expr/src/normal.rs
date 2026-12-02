@@ -1,10 +1,87 @@
 //! The normal-form check (architecture.md §4.1, input-syntax.md C3).
 
-use crate::ast::Expr;
+use crate::ast::{Expr, Head};
+use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
 /// checked at every node of the tree.
 pub fn is_normal_form(expr: &Expr) -> bool {
-    let _ = expr;
-    todo!("is_normal_form")
+    match expr {
+        // Rule 1: no negative literals.
+        Expr::Int(n) => n.sign() != Sign::Minus,
+        Expr::Decimal(d) => d.mantissa.sign() != Sign::Minus,
+        // Rule 6: rationals only come from the engine.
+        Expr::Rational(_) => false,
+        Expr::Sym(_) => true,
+        Expr::Node(head, children) => {
+            node_ok(head, children) && children.iter().all(is_normal_form)
+        }
+    }
+}
+
+/// The per-node rules (2, 4, 5 and the `Opaque` part of 6) for one node.
+fn node_ok(head: &Head, children: &[Expr]) -> bool {
+    match head {
+        // Rule 2: n-ary and flat (no child with the same head).
+        Head::Add | Head::Mul => children.len() >= 2 && !children.iter().any(|c| has_head(c, head)),
+        // Rule 4: binary heads.
+        Head::Div
+        | Head::Pow
+        | Head::Eq
+        | Head::Ne
+        | Head::Lt
+        | Head::Le
+        | Head::Gt
+        | Head::Ge
+        | Head::Define => children.len() == 2,
+        // Rule 4: unary heads.
+        Head::Neg | Head::Factorial => children.len() == 1,
+        // Rule 4: functions take any number of arguments.
+        Head::Fn(_) | Head::Call(_) => true,
+        Head::Vector => !children.is_empty(),
+        Head::Matrix => matrix_ok(children),
+        // Rule 5: calculus nodes.
+        Head::Diff => children.len() == 3,
+        Head::Integral => matches!(children.len(), 2 | 4),
+        Head::Limit => limit_ok(children),
+        Head::Sum | Head::Product | Head::Taylor => children.len() == 4,
+        // Rule 6: opaque engine nodes are never normal.
+        Head::Opaque(_) => false,
+    }
+}
+
+/// Whether `expr` is a node with exactly this head.
+fn has_head(expr: &Expr, head: &Head) -> bool {
+    matches!(expr, Expr::Node(h, _) if h == head)
+}
+
+/// Rule 4 for `Matrix`: at least one row, every child a `Vector`, all rows the same length.
+fn matrix_ok(children: &[Expr]) -> bool {
+    match children {
+        [] => false,
+        [first, rest @ ..] => match row_len(first) {
+            Some(len) => rest.iter().all(|c| row_len(c) == Some(len)),
+            None => false,
+        },
+    }
+}
+
+/// The number of items of `expr` if it is a `Vector`, else `None`.
+fn row_len(expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some(items.len()),
+        _ => None,
+    }
+}
+
+/// Rule 5 for `Limit`: 3 children, or 4 with the direction `Sym("left" | "right")`.
+fn limit_ok(children: &[Expr]) -> bool {
+    match children.len() {
+        3 => true,
+        4 => matches!(
+            &children[3],
+            Expr::Sym(name) if matches!(name.as_str(), "left" | "right")
+        ),
+        _ => false,
+    }
 }
