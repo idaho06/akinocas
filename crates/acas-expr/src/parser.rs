@@ -4,8 +4,9 @@
 //! input-syntax.md §6. Implicit multiplication, function application, vectors, definitions and
 //! entry references come in later steps.
 
-use crate::ast::Expr;
-use crate::error::ParseError;
+use crate::ast::{Expr, Head, Name, build};
+use crate::error::{ParseError, ParseErrorKind};
+use crate::lexer::{Token, TokenKind, lex};
 
 /// How runs of letters are read (input-syntax.md N1, N2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +40,244 @@ pub struct ParseContext {
 
 /// Parses `input` into an expression tree in normal form.
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
-    let _ = (input, ctx);
-    todo!("parse")
+    let _ = ctx; // reserved for later steps (character mode, entry lookup, …)
+    let mut parser = Parser::new(input)?;
+    let expr = parser.relation()?;
+    // top := relation EOF — any leftover token is an error.
+    if let Some(tok) = parser.peek() {
+        return Err(ParseError {
+            kind: ParseErrorKind::UnexpectedToken,
+            span: tok.span.clone(),
+        });
+    }
+    Ok(expr)
+}
+
+/// A recursive-descent parser over the token stream (input-syntax.md §6).
+struct Parser {
+    /// The tokens of the input.
+    tokens: Vec<Token>,
+    /// Index of the next unconsumed token.
+    pos: usize,
+    /// Byte length of the input, for `UnexpectedEnd` spans.
+    end: usize,
+}
+
+impl Parser {
+    /// Lexes `input` and positions the cursor at the first token.
+    fn new(input: &str) -> Result<Self, ParseError> {
+        let tokens = lex(input)?;
+        Ok(Self {
+            tokens,
+            pos: 0,
+            end: input.len(),
+        })
+    }
+
+    /// The token at the cursor, if any.
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+
+    /// The kind of the token at the cursor, if any.
+    fn peek_kind(&self) -> Option<&TokenKind> {
+        self.peek().map(|tok| &tok.kind)
+    }
+
+    /// Consumes and returns the token at the cursor, if any.
+    fn bump(&mut self) -> Option<Token> {
+        let token = self.tokens.get(self.pos).cloned();
+        if token.is_some() {
+            self.pos += 1;
+        }
+        token
+    }
+
+    /// An `UnexpectedEnd` error spanning the empty range at the end of the input.
+    fn end_error(&self) -> ParseError {
+        ParseError {
+            kind: ParseErrorKind::UnexpectedEnd,
+            span: self.end..self.end,
+        }
+    }
+
+    /// relation := sum [relop sum] — a second relop after the right side is `ChainedRelation`.
+    fn relation(&mut self) -> Result<Expr, ParseError> {
+        let lhs = self.sum()?;
+        let Some(tok) = self.peek().cloned() else {
+            return Ok(lhs);
+        };
+        let Some(head) = relop_head(&tok.kind) else {
+            return Ok(lhs);
+        };
+        self.bump();
+        let rhs = self.sum()?;
+        if let Some(next) = self.peek()
+            && relop_head(&next.kind).is_some()
+        {
+            return Err(ParseError {
+                kind: ParseErrorKind::ChainedRelation,
+                span: next.span.clone(),
+            });
+        }
+        Ok(build::node(head, vec![lhs, rhs]))
+    }
+
+    /// sum := product (('+' | '-') product)* — flat `Add`, `-` terms wrapped in `Neg`.
+    fn sum(&mut self) -> Result<Expr, ParseError> {
+        let mut terms = Vec::new();
+        push_flat(&mut terms, &Head::Add, self.product()?);
+        loop {
+            match self.peek_kind().cloned() {
+                Some(TokenKind::Plus) => {
+                    self.bump();
+                    push_flat(&mut terms, &Head::Add, self.product()?);
+                }
+                Some(TokenKind::Minus) => {
+                    self.bump();
+                    let term = build::neg(self.product()?);
+                    push_flat(&mut terms, &Head::Add, term);
+                }
+                _ => break,
+            }
+        }
+        Ok(flat_node(Head::Add, terms))
+    }
+
+    /// product := unary (('*' | '/') unary)* — flat `Mul`; `/` divides the product so far.
+    fn product(&mut self) -> Result<Expr, ParseError> {
+        let mut factors = Vec::new();
+        push_flat(&mut factors, &Head::Mul, self.unary()?);
+        loop {
+            match self.peek_kind().cloned() {
+                Some(TokenKind::Star) => {
+                    self.bump();
+                    push_flat(&mut factors, &Head::Mul, self.unary()?);
+                }
+                Some(TokenKind::Slash) => {
+                    self.bump();
+                    let rhs = self.unary()?;
+                    let lhs = flat_node(Head::Mul, std::mem::take(&mut factors));
+                    factors.push(build::div(lhs, rhs));
+                }
+                _ => break,
+            }
+        }
+        Ok(flat_node(Head::Mul, factors))
+    }
+
+    /// unary := '-' unary | '+' unary | power — prefix `+` is dropped.
+    fn unary(&mut self) -> Result<Expr, ParseError> {
+        match self.peek_kind().cloned() {
+            Some(TokenKind::Minus) => {
+                self.bump();
+                let inner = self.unary()?;
+                Ok(build::neg(inner))
+            }
+            Some(TokenKind::Plus) => {
+                self.bump();
+                self.unary()
+            }
+            _ => self.power(),
+        }
+    }
+
+    /// power := postfix ['^' unary] — right-associative, exponent may start with '-'.
+    fn power(&mut self) -> Result<Expr, ParseError> {
+        let base = self.postfix()?;
+        if self.peek_kind() == Some(&TokenKind::Caret) {
+            self.bump();
+            let exponent = self.unary()?;
+            return Ok(build::pow(base, exponent));
+        }
+        Ok(base)
+    }
+
+    /// postfix := primary ('!')* — each '!' wraps `Factorial`.
+    fn postfix(&mut self) -> Result<Expr, ParseError> {
+        let mut expr = self.primary()?;
+        while self.peek_kind() == Some(&TokenKind::Bang) {
+            self.bump();
+            expr = build::fact(expr);
+        }
+        Ok(expr)
+    }
+
+    /// primary := Int | Decimal | Name | '(' relation ')'.
+    fn primary(&mut self) -> Result<Expr, ParseError> {
+        let Some(tok) = self.peek().cloned() else {
+            return Err(self.end_error());
+        };
+        match tok.kind {
+            TokenKind::Int(n) => {
+                self.bump();
+                Ok(Expr::Int(n))
+            }
+            TokenKind::Decimal(d) => {
+                self.bump();
+                Ok(Expr::Decimal(d))
+            }
+            TokenKind::Name(name) => {
+                self.bump();
+                Ok(Expr::Sym(Name::new(name)))
+            }
+            TokenKind::LParen => {
+                self.bump();
+                let inner = self.relation()?;
+                self.expect_rparen()?;
+                Ok(inner)
+            }
+            _ => Err(ParseError {
+                kind: ParseErrorKind::UnexpectedToken,
+                span: tok.span,
+            }),
+        }
+    }
+
+    /// Consumes the ')' that closes a parenthesized expression.
+    fn expect_rparen(&mut self) -> Result<(), ParseError> {
+        match self.peek().cloned() {
+            Some(tok) if tok.kind == TokenKind::RParen => {
+                self.bump();
+                Ok(())
+            }
+            Some(tok) => Err(ParseError {
+                kind: ParseErrorKind::UnexpectedToken,
+                span: tok.span,
+            }),
+            None => Err(self.end_error()),
+        }
+    }
+}
+
+/// The `Head` of a relation operator token, if `kind` is one.
+fn relop_head(kind: &TokenKind) -> Option<Head> {
+    match kind {
+        TokenKind::Eq => Some(Head::Eq),
+        TokenKind::Ne => Some(Head::Ne),
+        TokenKind::Lt => Some(Head::Lt),
+        TokenKind::Le => Some(Head::Le),
+        TokenKind::Gt => Some(Head::Gt),
+        TokenKind::Ge => Some(Head::Ge),
+        _ => None,
+    }
+}
+
+/// Appends `term` to `terms`, splicing in the children when `term` is itself a node with `head`
+/// (keeps `Add`/`Mul` flat).
+fn push_flat(terms: &mut Vec<Expr>, head: &Head, term: Expr) {
+    match term {
+        Expr::Node(h, children) if h == *head => terms.extend(children),
+        other => terms.push(other),
+    }
+}
+
+/// Builds a flat n-ary node `head` over `terms`; a single term is returned unchanged.
+fn flat_node(head: Head, mut terms: Vec<Expr>) -> Expr {
+    if terms.len() == 1
+        && let Some(only) = terms.pop()
+    {
+        return only;
+    }
+    build::node(head, terms)
 }
