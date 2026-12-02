@@ -7,7 +7,8 @@
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
-use crate::names::UserNames;
+use crate::names::{UserNames, split_character_mode};
+use num_bigint::BigInt;
 
 /// How runs of letters are read (input-syntax.md N1, N2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,9 +69,14 @@ struct Parser {
 }
 
 impl Parser {
-    /// Lexes `input` and positions the cursor at the first token.
+    /// Lexes `input` and positions the cursor at the first token. In character mode every
+    /// `Name` token is first split into its parts (N2–N4).
     fn new(input: &str, ctx: &ParseContext) -> Result<Self, ParseError> {
         let tokens = lex(input)?;
+        let tokens = match ctx.input_mode {
+            InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
+            InputMode::Word => tokens,
+        };
         Ok(Self {
             tokens,
             pos: 0,
@@ -284,6 +290,41 @@ fn starts_operand(kind: &TokenKind) -> bool {
         kind,
         TokenKind::Int(_) | TokenKind::Decimal(_) | TokenKind::Name(_) | TokenKind::LParen
     )
+}
+
+/// In character mode, replaces every `Name` token by one token per part of
+/// [`split_character_mode`] (N2–N4). A part's span is its range shifted by the original token's
+/// span start, so spans index the original input; only the first part keeps the original token's
+/// `space_before`.
+fn split_name_tokens(tokens: &[Token], user: &UserNames) -> Vec<Token> {
+    let mut out = Vec::new();
+    for tok in tokens {
+        let TokenKind::Name(word) = &tok.kind else {
+            out.push(tok.clone());
+            continue;
+        };
+        for (i, range) in split_character_mode(word, user).into_iter().enumerate() {
+            let part = word.get(range.clone()).unwrap_or("");
+            out.push(Token {
+                kind: part_kind(part),
+                span: (tok.span.start + range.start)..(tok.span.start + range.end),
+                space_before: i == 0 && tok.space_before,
+            });
+        }
+    }
+    out
+}
+
+/// The token kind for one part of a split name: an all-ASCII-digit part is an integer literal
+/// (N4: `x2` = `x·2`), anything else — a function name included — stays a name.
+fn part_kind(part: &str) -> TokenKind {
+    if part.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(n) = part.parse::<BigInt>()
+    {
+        TokenKind::Int(n)
+    } else {
+        TokenKind::Name(part.to_string())
+    }
 }
 
 /// The `Head` of a relation operator token, if `kind` is one.

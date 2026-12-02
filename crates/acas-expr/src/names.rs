@@ -91,6 +91,66 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
 /// - else a run of ASCII digits is one part, a number factor (N4: `x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    let _ = (word, user);
-    todo!("split_character_mode")
+    // N3: a name containing `_` is never split.
+    if word.contains('_') {
+        return std::iter::once(0..word.len()).collect();
+    }
+    let mut parts: Vec<Range<usize>> = Vec::new();
+    let mut p = 0;
+    while p < word.len() {
+        // N2: the longest known name starting at `p` is one part.
+        if let Some(range) = longest_known_name(word, p, user) {
+            p = range.end;
+            parts.push(range);
+            continue;
+        }
+        let rest = tail(word, p);
+        match rest.chars().next() {
+            // N4: the maximal run of ASCII digits starting at `p` is one part.
+            Some(c) if c.is_ascii_digit() => {
+                let len = rest
+                    .find(|ch: char| !ch.is_ascii_digit())
+                    .unwrap_or(rest.len());
+                parts.push(p..p + len);
+                p += len;
+            }
+            // The single char at `p` (may be multi-byte) is one part.
+            Some(c) => {
+                let end = p + c.len_utf8();
+                parts.push(p..end);
+                p = end;
+            }
+            // `p < word.len()` guarantees a char here.
+            None => break,
+        }
+    }
+    parts
+}
+
+/// `word` from byte `p` to the end, or `""` if `p` is not a char boundary.
+fn tail(word: &str, p: usize) -> &str {
+    word.get(p..).unwrap_or("")
+}
+
+/// The longest prefix of `word[p..]` that ends on a char boundary and is a known name in
+/// character mode, as the range `p..end`; `None` if there is no such prefix (N2). Prefixes may
+/// contain digits (a user name like `x2`).
+fn longest_known_name(word: &str, p: usize, user: &UserNames) -> Option<Range<usize>> {
+    let rest = tail(word, p);
+    // Candidate prefix lengths (relative to `p`), longest first: every char boundary of `rest`,
+    // including its end.
+    let mut ends: Vec<usize> = rest.char_indices().map(|(i, _)| i).collect();
+    ends.push(rest.len());
+    for end in ends.into_iter().rev() {
+        // The empty prefix is never a known name.
+        if end == 0 {
+            continue;
+        }
+        if let Some(prefix) = word.get(p..p + end)
+            && is_character_mode_name(prefix, user)
+        {
+            return Some(p..p + end);
+        }
+    }
+    None
 }
