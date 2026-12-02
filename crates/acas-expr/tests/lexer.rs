@@ -1,0 +1,250 @@
+//! Lexer tokens and spans (input-syntax.md L1–L5; implementation-plan P1.2).
+
+use acas_expr::lexer::{LexError, LexErrorKind, Token, TokenKind, lex};
+use num_bigint::BigInt;
+
+use TokenKind::*;
+
+fn kinds(input: &str) -> Vec<TokenKind> {
+    lex(input)
+        .unwrap_or_else(|e| panic!("lex({input:?}) failed: {e}"))
+        .into_iter()
+        .map(|t| t.kind)
+        .collect()
+}
+
+fn int(n: u64) -> TokenKind {
+    Int(BigInt::from(n))
+}
+
+fn dec(mantissa: u64, exp10: i32) -> TokenKind {
+    Decimal(acas_expr::Decimal {
+        mantissa: BigInt::from(mantissa),
+        exp10,
+    })
+}
+
+fn name(s: &str) -> TokenKind {
+    Name(s.to_string())
+}
+
+fn err(input: &str) -> LexError {
+    match lex(input) {
+        Ok(tokens) => panic!("lex({input:?}) should fail, got {tokens:?}"),
+        Err(e) => e,
+    }
+}
+
+// ---- L1: whitespace ----
+
+#[test]
+fn l1_empty_and_blank_input_give_no_tokens() {
+    assert_eq!(kinds(""), vec![]);
+    assert_eq!(kinds("   \t "), vec![]);
+}
+
+#[test]
+fn l1_whitespace_separates_tokens() {
+    assert_eq!(kinds("x y"), vec![name("x"), name("y")]);
+    assert_eq!(kinds("2 3"), vec![int(2), int(3)]);
+}
+
+#[test]
+fn l1_space_before_flag() {
+    let tokens = lex(" 2x  y*z").expect("lexes");
+    let flags: Vec<bool> = tokens.iter().map(|t| t.space_before).collect();
+    // first token: always false; "x" follows "2" directly; "y" after spaces; "*" and "z" tight
+    assert_eq!(flags, vec![false, false, true, false, false]);
+}
+
+// ---- L2: numbers ----
+
+#[test]
+fn l2_integers() {
+    assert_eq!(kinds("0"), vec![int(0)]);
+    assert_eq!(kinds("123"), vec![int(123)]);
+    assert_eq!(
+        kinds("123456789012345678901234567890"),
+        vec![Int("123456789012345678901234567890"
+            .parse::<BigInt>()
+            .expect("big"))]
+    );
+}
+
+#[test]
+fn l2_decimals_are_kept_as_typed() {
+    assert_eq!(kinds("1.5"), vec![dec(15, -1)]);
+    assert_eq!(kinds(".5"), vec![dec(5, -1)]);
+    assert_eq!(kinds("1.50"), vec![dec(150, -2)]);
+    assert_eq!(kinds("0.1"), vec![dec(1, -1)]);
+    assert_eq!(kinds("10.25"), vec![dec(1025, -2)]);
+}
+
+#[test]
+fn l2_scientific_notation() {
+    assert_eq!(kinds("2e3"), vec![dec(2, 3)]);
+    assert_eq!(kinds("2e+3"), vec![dec(2, 3)]);
+    assert_eq!(kinds("1.5e3"), vec![dec(15, 2)]);
+    assert_eq!(kinds("1.5e-3"), vec![dec(15, -4)]);
+    assert_eq!(kinds(".5e2"), vec![dec(5, 1)]);
+}
+
+#[test]
+fn l2_e_without_exponent_digits_is_a_name() {
+    assert_eq!(kinds("2e"), vec![int(2), name("e")]);
+    assert_eq!(kinds("2ex"), vec![int(2), name("ex")]);
+    assert_eq!(kinds("2e-x"), vec![int(2), name("e"), Minus, name("x")]);
+    assert_eq!(kinds("2 e 3"), vec![int(2), name("e"), int(3)]);
+    assert_eq!(kinds("2E3"), vec![int(2), name("E3")]);
+}
+
+#[test]
+fn l2_scientific_number_then_name() {
+    assert_eq!(kinds("2e3x"), vec![dec(2, 3), name("x")]);
+}
+
+#[test]
+fn l2_number_then_name() {
+    assert_eq!(kinds("2x"), vec![int(2), name("x")]);
+    assert_eq!(kinds("1.5y"), vec![dec(15, -1), name("y")]);
+}
+
+#[test]
+fn l2_dot_without_digits_is_an_error() {
+    assert_eq!(err("1.").kind, LexErrorKind::BadNumber);
+    assert_eq!(err("1.x").kind, LexErrorKind::BadNumber);
+    assert_eq!(err(".").kind, LexErrorKind::BadNumber);
+}
+
+#[test]
+fn l2_exponent_out_of_range_is_an_error() {
+    assert_eq!(err("1e99999999999").kind, LexErrorKind::BadNumber);
+}
+
+// ---- L3: operators and punctuation ----
+
+#[test]
+fn l3_ascii_operators() {
+    assert_eq!(
+        kinds("+ - * / ^ ( ) [ ] , = := < > <= >= /= !"),
+        vec![
+            Plus, Minus, Star, Slash, Caret, LParen, RParen, LBracket, RBracket, Comma, Eq, Define,
+            Lt, Gt, Le, Ge, Ne, Bang,
+        ]
+    );
+}
+
+#[test]
+fn l3_two_char_operators_without_spaces() {
+    assert_eq!(kinds("a<=b"), vec![name("a"), Le, name("b")]);
+    assert_eq!(kinds("a/=b"), vec![name("a"), Ne, name("b")]);
+    assert_eq!(kinds("a:=3"), vec![name("a"), Define, int(3)]);
+    assert_eq!(kinds("a/b"), vec![name("a"), Slash, name("b")]);
+    assert_eq!(kinds("a<b"), vec![name("a"), Lt, name("b")]);
+}
+
+#[test]
+fn l3_unicode_synonyms() {
+    assert_eq!(kinds("a·b"), vec![name("a"), Star, name("b")]);
+    assert_eq!(kinds("a×b"), vec![name("a"), Star, name("b")]);
+    assert_eq!(kinds("a−b"), vec![name("a"), Minus, name("b")]);
+    assert_eq!(kinds("a≤b"), vec![name("a"), Le, name("b")]);
+    assert_eq!(kinds("a≥b"), vec![name("a"), Ge, name("b")]);
+    assert_eq!(kinds("a≠b"), vec![name("a"), Ne, name("b")]);
+}
+
+#[test]
+fn l3_colon_alone_is_an_error() {
+    assert_eq!(err("a : b").kind, LexErrorKind::UnexpectedChar(':'));
+}
+
+#[test]
+fn l3_unknown_character_is_an_error_with_its_span() {
+    let e = err("x + $");
+    assert_eq!(e.kind, LexErrorKind::UnexpectedChar('$'));
+    assert_eq!(e.span, 4..5);
+}
+
+// ---- L4: names ----
+
+#[test]
+fn l4_names_are_maximal_runs() {
+    assert_eq!(kinds("xy"), vec![name("xy")]);
+    assert_eq!(kinds("x2"), vec![name("x2")]);
+    assert_eq!(kinds("v_0"), vec![name("v_0")]);
+    assert_eq!(kinds("my_rate2"), vec![name("my_rate2")]);
+    assert_eq!(kinds("sinx"), vec![name("sinx")]);
+}
+
+#[test]
+fn l4_greek_letters_are_letters() {
+    assert_eq!(kinds("α"), vec![name("α")]);
+    assert_eq!(kinds("2πr"), vec![int(2), name("πr")]);
+    assert_eq!(kinds("θ_1"), vec![name("θ_1")]);
+}
+
+#[test]
+fn l4_underscore_cannot_start_a_name() {
+    assert_eq!(err("_x").kind, LexErrorKind::UnexpectedChar('_'));
+}
+
+#[test]
+fn l4_function_call_shape() {
+    assert_eq!(
+        kinds("sin(x)"),
+        vec![name("sin"), LParen, name("x"), RParen]
+    );
+}
+
+// ---- L5: entry references ----
+
+#[test]
+fn l5_entry_references() {
+    assert_eq!(kinds("#3"), vec![EntryRef(3)]);
+    assert_eq!(kinds("#12 - 3"), vec![EntryRef(12), Minus, int(3)]);
+    assert_eq!(kinds("2#3"), vec![int(2), EntryRef(3)]);
+}
+
+#[test]
+fn l5_hash_without_digits_is_an_error() {
+    let e = err("x + #");
+    assert_eq!(e.kind, LexErrorKind::MissingEntryNumber);
+    assert_eq!(e.span, 4..5);
+    assert_eq!(err("#x").kind, LexErrorKind::MissingEntryNumber);
+}
+
+// ---- spans ----
+
+#[test]
+fn spans_are_byte_ranges() {
+    let tokens = lex("12 + α·x2 <= #3").expect("lexes");
+    let spans: Vec<_> = tokens.iter().map(|t| t.span.clone()).collect();
+    // "12" 0..2, "+" 3..4, "α" 5..7 (2 bytes), "·" 7..9 (2 bytes), "x2" 9..11,
+    // "<=" 12..14, "#3" 15..17
+    assert_eq!(spans, vec![0..2, 3..4, 5..7, 7..9, 9..11, 12..14, 15..17]);
+}
+
+#[test]
+fn spans_of_numbers_include_the_exponent() {
+    let tokens = lex("1.5e-3x").expect("lexes");
+    assert_eq!(tokens[0].span, 0..6);
+    assert_eq!(tokens[1].span, 6..7);
+}
+
+#[test]
+fn whole_token_value() {
+    assert_eq!(
+        lex("x").expect("lexes"),
+        vec![Token {
+            kind: name("x"),
+            span: 0..1,
+            space_before: false,
+        }]
+    );
+}
+
+#[test]
+fn lex_error_message_mentions_the_problem() {
+    let msg = err("x $").to_string();
+    assert!(msg.contains("unexpected character"), "{msg}");
+}
