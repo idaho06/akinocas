@@ -1,8 +1,9 @@
 //! Parser: input text → expression tree in normal form (input-syntax.md §4–§7).
 //!
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, implicit
-//! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N6a) and
-//! function application (F1–F5). Vectors, definitions and entry references come in later steps.
+//! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N7), function
+//! application (F1–F5) and definitions with `:=` (S3). Vectors and entry references come in later
+//! steps.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
@@ -46,11 +47,32 @@ pub struct ParseContext {
     pub user_names: UserNames,
 }
 
-/// Parses `input` into an expression tree in normal form.
+/// Parses `input` into an expression tree in normal form. The input is lexed once; in character
+/// mode every `Name` token is first split into its parts (N2–N4) — except on the left side of a
+/// definition, which is read in word mode (N7, see [`parse_definition`]).
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
-    let mut parser = Parser::new(input, ctx)?;
+    let tokens = lex(input)?;
+    let tight = ctx.implicit_mul == ImplicitMul::Tight;
+    // A `:=` switches to definition parsing (S3); without one the tokens are read as a plain
+    // expression.
+    if let Some((d, define)) = tokens
+        .iter()
+        .enumerate()
+        .find(|(_, tok)| tok.kind == TokenKind::Define)
+    {
+        return parse_definition(&tokens, d, define, input, ctx);
+    }
+    let tokens = match ctx.input_mode {
+        InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
+        InputMode::Word => tokens,
+    };
+    let mut parser = Parser::from_tokens(tokens, input.len(), tight, ctx.user_names.clone());
+    parse_relation(&mut parser)
+}
+
+/// Parses a full `relation` from `parser` and rejects any leftover token (top := relation EOF).
+fn parse_relation(parser: &mut Parser) -> Result<Expr, ParseError> {
     let expr = parser.relation()?;
-    // top := relation EOF — any leftover token is an error.
     if let Some(tok) = parser.peek() {
         return Err(ParseError {
             kind: ParseErrorKind::UnexpectedToken,
@@ -58,6 +80,192 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
         });
     }
     Ok(expr)
+}
+
+/// Parses a definition (S3): `tokens[d]` is the first `:=`. The left side `tokens[..d]` is read
+/// in word mode (N7) and must be a name or `f(parameters)`; the right side `tokens[d+1..]` is
+/// parsed as a full `relation` with the defined name and the parameters added to the known
+/// names, so they are read whole in character mode.
+fn parse_definition(
+    tokens: &[Token],
+    d: usize,
+    define: &Token,
+    input: &str,
+    ctx: &ParseContext,
+) -> Result<Expr, ParseError> {
+    // `:=` must sit at the top level: not inside brackets.
+    let mut depth: i64 = 0;
+    for tok in tokens.iter().take(d) {
+        match tok.kind {
+            TokenKind::LParen | TokenKind::LBracket => depth += 1,
+            TokenKind::RParen | TokenKind::RBracket => depth -= 1,
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(ParseError {
+            kind: ParseErrorKind::DefineNotTopLevel,
+            span: define.span.clone(),
+        });
+    }
+    // Only one `:=` per input; a second one is not at the top level either.
+    if let Some(second) = tokens
+        .iter()
+        .skip(d + 1)
+        .find(|tok| tok.kind == TokenKind::Define)
+    {
+        return Err(ParseError {
+            kind: ParseErrorKind::DefineNotTopLevel,
+            span: second.span.clone(),
+        });
+    }
+    let lhs: Vec<&Token> = tokens.iter().take(d).collect();
+    let def_target = definition_target(&lhs, define)?;
+    let (name, params) = check_target_names(&def_target)?;
+    // The right side knows the defined name and the parameters.
+    let mut names = ctx.user_names.clone();
+    let kind = if params.is_empty() {
+        UserName::Variable
+    } else {
+        UserName::Function {
+            arity: params.len(),
+        }
+    };
+    names.define(name.clone(), kind);
+    for param in &params {
+        names.define(param.clone(), UserName::Variable);
+    }
+    let rhs: Vec<Token> = tokens.iter().skip(d + 1).cloned().collect();
+    let rhs = match ctx.input_mode {
+        InputMode::Character => split_name_tokens(&rhs, &names),
+        InputMode::Word => rhs,
+    };
+    let mut parser = Parser::from_tokens(
+        rhs,
+        input.len(),
+        ctx.implicit_mul == ImplicitMul::Tight,
+        names,
+    );
+    let rhs = parse_relation(&mut parser)?;
+    let target = if params.is_empty() {
+        Expr::Sym(Name::new(name))
+    } else {
+        build::call(
+            &name,
+            params
+                .into_iter()
+                .map(|p| Expr::Sym(Name::new(p)))
+                .collect(),
+        )
+    };
+    Ok(build::define(target, rhs))
+}
+
+/// The left side of `:=` with its names as lexed, before they are normalized and checked (S3).
+struct DefinitionTarget {
+    /// The defined name (a Greek letter not yet stored by its name).
+    name: String,
+    /// Span of the defined name's token.
+    name_span: Range<usize>,
+    /// The parameter names with their token spans, in order.
+    params: Vec<(String, Range<usize>)>,
+}
+
+/// Checks the shape of the left side of `:=` (S3): exactly `Name` or `Name ( Name {, Name} )`,
+/// read in word mode (N7) — the tokens are never split. An empty left side spans the `:=` itself,
+/// any other bad shape the whole left side.
+fn definition_target(lhs: &[&Token], define: &Token) -> Result<DefinitionTarget, ParseError> {
+    let Some(target) = target_shape(lhs) else {
+        let span = match (lhs.first(), lhs.last()) {
+            (Some(first), Some(last)) => first.span.start..last.span.end,
+            _ => define.span.clone(),
+        };
+        return Err(ParseError {
+            kind: ParseErrorKind::BadDefinitionTarget,
+            span,
+        });
+    };
+    Ok(target)
+}
+
+/// The `Name` or `Name ( Name {, Name} )` shape of the left side of `:=`, or `None` if the
+/// tokens have any other shape (at least one parameter, so `f()` is not a definition target).
+fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
+    let name_tok = lhs.first()?;
+    let TokenKind::Name(name) = &name_tok.kind else {
+        return None;
+    };
+    if lhs.len() == 1 {
+        return Some(DefinitionTarget {
+            name: name.clone(),
+            name_span: name_tok.span.clone(),
+            params: Vec::new(),
+        });
+    }
+    if lhs.get(1)?.kind != TokenKind::LParen || lhs.last()?.kind != TokenKind::RParen {
+        return None;
+    }
+    let middle = lhs.get(2..lhs.len().saturating_sub(1))?;
+    if middle.is_empty() || middle.len() % 2 == 0 {
+        return None;
+    }
+    let mut params = Vec::new();
+    for (i, tok) in middle.iter().enumerate() {
+        if i % 2 == 0 {
+            let TokenKind::Name(param) = &tok.kind else {
+                return None;
+            };
+            params.push((param.clone(), tok.span.clone()));
+        } else if tok.kind != TokenKind::Comma {
+            return None;
+        }
+    }
+    Some(DefinitionTarget {
+        name: name.clone(),
+        name_span: name_tok.span.clone(),
+        params,
+    })
+}
+
+/// Normalizes the left-side names (N6a: a Greek letter is stored by its name) and checks them
+/// left to right (S3): a reserved name gives `ReservedName`, a parameter equal to an earlier
+/// parameter `DuplicateParameter`.
+fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<String>), ParseError> {
+    let name = normalize_name(&target.name);
+    check_reserved(&name, &target.name_span)?;
+    let mut params: Vec<String> = Vec::with_capacity(target.params.len());
+    for (raw, span) in &target.params {
+        let param = normalize_name(raw);
+        check_reserved(&param, span)?;
+        if params.contains(&param) {
+            return Err(ParseError {
+                kind: ParseErrorKind::DuplicateParameter,
+                span: span.clone(),
+            });
+        }
+        params.push(param);
+    }
+    Ok((name, params))
+}
+
+/// `name` with a single Greek letter replaced by its name (N6a): `α` → `alpha`.
+fn normalize_name(name: &str) -> String {
+    match greek_letter_name(name) {
+        Some(letter) => letter.to_string(),
+        None => name.to_string(),
+    }
+}
+
+/// A built-in function or a reserved constant (`pi`, `e`, `inf`) may not be defined or used as
+/// a parameter (S3): `ReservedName` spanning that name's token.
+fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
+    if is_builtin_function(name) || matches!(name, "pi" | "e" | "inf") {
+        return Err(ParseError {
+            kind: ParseErrorKind::ReservedName,
+            span: span.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// A recursive-descent parser over the token stream (input-syntax.md §6).
@@ -75,21 +283,18 @@ struct Parser {
 }
 
 impl Parser {
-    /// Lexes `input` and positions the cursor at the first token. In character mode every
-    /// `Name` token is first split into its parts (N2–N4).
-    fn new(input: &str, ctx: &ParseContext) -> Result<Self, ParseError> {
-        let tokens = lex(input)?;
-        let tokens = match ctx.input_mode {
-            InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
-            InputMode::Word => tokens,
-        };
-        Ok(Self {
+    /// Builds a parser over an already prepared token list: `end` is the byte length of the
+    /// input (for `UnexpectedEnd` spans), `tight` the implicit-multiplication mode and
+    /// `user_names` the known user-defined names (N2, F1). Splitting `Name` tokens in character
+    /// mode happens before, in [`split_name_tokens`].
+    fn from_tokens(tokens: Vec<Token>, end: usize, tight: bool, user_names: UserNames) -> Self {
+        Self {
             tokens,
             pos: 0,
-            end: input.len(),
-            tight: ctx.implicit_mul == ImplicitMul::Tight,
-            user_names: ctx.user_names.clone(),
-        })
+            end,
+            tight,
+            user_names,
+        }
     }
 
     /// The token at the cursor, if any.
