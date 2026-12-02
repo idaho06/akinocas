@@ -58,6 +58,19 @@ pub enum ParseErrorKind {
     /// `#n` refers to an entry that does not exist (S4). Span: the `#n`.
     #[error("there is no entry #{0}")]
     UnknownEntry(usize),
+    /// A relation where it cannot be used: inside a vector, a function with several arguments,
+    /// another relation, `!`, or a power or function of an inequality (R2–R4). Span: the whole
+    /// input.
+    #[error("a relation cannot be used here")]
+    RelationOperand,
+    /// An inequality (or `≠`) multiplied or divided by something that is not a non-zero number,
+    /// so the direction is unknown: `k·(x < 4)` (R3). Span: the whole input.
+    #[error("sign of the factor unknown: multiply or divide only by a non-zero number")]
+    UnknownSign,
+    /// Two relations that cannot be added: `=` with `<`, `<` with `>`, `≠` with `≠` (R3). Span:
+    /// the whole input.
+    #[error("these relations cannot be combined")]
+    MixedRelations,
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {

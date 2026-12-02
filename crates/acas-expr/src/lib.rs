@@ -7,6 +7,7 @@ pub mod names;
 pub mod normal;
 pub mod parser;
 pub mod path;
+pub mod relation;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
 pub use error::{ParseError, ParseErrorKind};
