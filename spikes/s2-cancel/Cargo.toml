@@ -1,0 +1,12 @@
+[package]
+name = "s2-cancel"
+description = "Spike S2: engine execution, time limits and cancellation (throwaway)"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+symplex = "=0.60.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
