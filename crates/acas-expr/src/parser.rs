@@ -1,14 +1,18 @@
 //! Parser: input text → expression tree in normal form (input-syntax.md §4–§7).
 //!
-//! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, and implicit
-//! multiplication in normal and tight mode (M1–M3, level 4b). Character mode, function
-//! application, vectors, definitions and entry references come in later steps.
+//! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, implicit
+//! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N6a) and
+//! function application (F1–F5). Vectors, definitions and entry references come in later steps.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
-use crate::names::{UserNames, split_character_mode};
+use crate::names::{
+    UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
+    split_character_mode,
+};
 use num_bigint::BigInt;
+use std::ops::Range;
 
 /// How runs of letters are read (input-syntax.md N1, N2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,6 +70,8 @@ struct Parser {
     end: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
+    /// The session's user-defined names (N2, F1): which names are user functions.
+    user_names: UserNames,
 }
 
 impl Parser {
@@ -82,6 +88,7 @@ impl Parser {
             pos: 0,
             end: input.len(),
             tight: ctx.implicit_mul == ImplicitMul::Tight,
+            user_names: ctx.user_names.clone(),
         })
     }
 
@@ -235,7 +242,8 @@ impl Parser {
         Ok(expr)
     }
 
-    /// primary := Int | Decimal | Name | '(' relation ')'.
+    /// primary := Int | Decimal | Name | '(' relation ')'. A `Name` goes through
+    /// [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
             return Err(self.end_error());
@@ -251,7 +259,7 @@ impl Parser {
             }
             TokenKind::Name(name) => {
                 self.bump();
-                Ok(Expr::Sym(Name::new(name)))
+                self.name_operand(tok.span, name)
             }
             TokenKind::LParen => {
                 self.bump();
@@ -264,6 +272,150 @@ impl Parser {
                 span: tok.span,
             }),
         }
+    }
+
+    /// The kind of the token at index `i`, if any.
+    fn peek_kind_at(&self, i: usize) -> Option<&TokenKind> {
+        self.tokens.get(i).map(|tok| &tok.kind)
+    }
+
+    /// Whether `name` is a function when the token after it is `next` (F1): a built-in other
+    /// than `gamma` always is (F2 applies without parentheses); `gamma` and a user-defined
+    /// function only when `next` is `(`.
+    fn is_function(&self, name: &str, next: Option<&TokenKind>) -> bool {
+        if is_builtin_function(name) {
+            return name != "gamma" || matches!(next, Some(TokenKind::LParen));
+        }
+        matches!(self.user_names.get(name), Some(UserName::Function { .. }))
+            && matches!(next, Some(TokenKind::LParen))
+    }
+
+    /// Handles a consumed `Name` token at `span` (F1, F2, N6a): a Greek letter is stored by its
+    /// name; a function name becomes an application — with `(` a parenthesized call, without
+    /// one a simple argument — and anything else a plain `Sym`.
+    fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
+        let name = match greek_letter_name(&name) {
+            Some(letter) => letter.to_string(),
+            None => name,
+        };
+        let next = self.peek_kind().cloned();
+        if !self.is_function(&name, next.as_ref()) {
+            return Ok(Expr::Sym(Name::new(name)));
+        }
+        if matches!(next, Some(TokenKind::LParen)) {
+            self.paren_call(span, name)
+        } else {
+            self.simple_call(span, &name)
+        }
+    }
+
+    /// Parses the `(args…)` after a function name at `span` (F1, F3, F4): comma-separated
+    /// arguments at the `sum` level, the argument count checked, then the node built.
+    fn paren_call(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
+        self.bump(); // `(`
+        let mut args = vec![self.sum()?];
+        while self.peek_kind() == Some(&TokenKind::Comma) {
+            self.bump();
+            args.push(self.sum()?);
+        }
+        let close = match self.peek().cloned() {
+            Some(tok) if tok.kind == TokenKind::RParen => {
+                self.bump();
+                tok
+            }
+            Some(tok) => {
+                return Err(ParseError {
+                    kind: ParseErrorKind::UnexpectedToken,
+                    span: tok.span,
+                });
+            }
+            None => return Err(self.end_error()),
+        };
+        let accepts = if is_builtin_function(&name) {
+            builtin_accepts(&name, args.len())
+        } else {
+            matches!(
+                self.user_names.get(&name),
+                Some(UserName::Function { arity }) if arity == args.len()
+            )
+        };
+        if !accepts {
+            return Err(ParseError {
+                kind: ParseErrorKind::ArgumentCount {
+                    name,
+                    found: args.len(),
+                },
+                span: span.start..close.span.end,
+            });
+        }
+        Ok(build_call(&name, args))
+    }
+
+    /// Parses one simple argument without parentheses after a built-in name at `span`
+    /// (F2–F2b): a number literal or a name that is not itself a function. A `-` or a token
+    /// that cannot be an argument is an error, and so is a factor following the argument —
+    /// except another function name (F2b), which the product loop picks up as the next factor.
+    fn simple_call(&mut self, span: Range<usize>, name: &str) -> Result<Expr, ParseError> {
+        let Some(tok) = self.peek().cloned() else {
+            return Err(missing_argument(&span));
+        };
+        let arg = match tok.kind {
+            TokenKind::Int(n) => {
+                self.bump();
+                Expr::Int(n)
+            }
+            TokenKind::Decimal(d) => {
+                self.bump();
+                Expr::Decimal(d)
+            }
+            TokenKind::Name(raw) => {
+                let arg_name = match greek_letter_name(&raw) {
+                    Some(letter) => letter.to_string(),
+                    None => raw,
+                };
+                if self.is_function(&arg_name, self.peek_kind_at(self.pos + 1)) {
+                    return Err(missing_argument(&span));
+                }
+                self.bump();
+                Expr::Sym(Name::new(arg_name))
+            }
+            TokenKind::Minus => {
+                return Err(ParseError {
+                    kind: ParseErrorKind::AmbiguousArgument,
+                    span: span.start..tok.span.end,
+                });
+            }
+            _ => return Err(missing_argument(&span)),
+        };
+        if !builtin_accepts(name, 1) {
+            return Err(ParseError {
+                kind: ParseErrorKind::ArgumentCount {
+                    name: name.to_string(),
+                    found: 1,
+                },
+                span: span.start..tok.span.end,
+            });
+        }
+        if let Some(next) = self.peek() {
+            let ambiguous = match &next.kind {
+                TokenKind::Int(_)
+                | TokenKind::Decimal(_)
+                | TokenKind::LParen
+                | TokenKind::Caret => true,
+                TokenKind::Name(raw) => {
+                    let after = greek_letter_name(raw).unwrap_or(raw.as_str());
+                    !self.is_function(after, self.peek_kind_at(self.pos + 1))
+                }
+                _ => false,
+            };
+            if ambiguous {
+                return Err(ParseError {
+                    kind: ParseErrorKind::AmbiguousArgument,
+                    span: span.start..next.span.end,
+                });
+            }
+        }
+        Ok(build::func(name, vec![arg]))
     }
 
     /// Consumes the ')' that closes a parenthesized expression.
@@ -279,6 +431,35 @@ impl Parser {
             }),
             None => Err(self.end_error()),
         }
+    }
+}
+
+/// A `MissingArgument` error spanning the function name (F2).
+fn missing_argument(span: &Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::MissingArgument,
+        span: span.clone(),
+    }
+}
+
+/// Builds the application node for `name(args)` (F1, F4): the calculus functions get their own
+/// `Head` (`diff` defaults to order 1), other built-ins `Fn(name)`, user functions `Call(name)`.
+fn build_call(name: &str, args: Vec<Expr>) -> Expr {
+    match name {
+        "diff" => {
+            let mut children = args;
+            if children.len() == 2 {
+                children.push(build::int(1));
+            }
+            build::node(Head::Diff, children)
+        }
+        "int" => build::node(Head::Integral, args),
+        "lim" => build::node(Head::Limit, args),
+        "sum" => build::node(Head::Sum, args),
+        "prod" => build::node(Head::Product, args),
+        "taylor" => build::node(Head::Taylor, args),
+        _ if is_builtin_function(name) => build::func(name, args),
+        _ => build::call(name, args),
     }
 }
 
