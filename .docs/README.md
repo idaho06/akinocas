@@ -93,6 +93,8 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 20. v1 gains guess and check (ADR 0018). Lists and tables, Build-style step tools and plot extras
     stay for later.
 21. Transformation choices are command options; no global sticky settings (ADR 0019).
+22. Typed decimals are exact (input L2a); character mode knows Derive's 12 Greek names (N6); the
+    LHS of `:=` is read in word mode (N7); Substitute leaves its result unsimplified (ADR 0018).
 
 ## Progress (where to continue)
 
@@ -108,7 +110,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | Windows VM setup | done: `ssh akinocas-win`, MSVC + Rust + just, `just ci` green on Windows — [`development-workflow.md`](development-workflow.md) §9 |
 | S4 build times + Windows | can start (Windows VM ready) |
 | S6 symplex relations + command options | can start (ADR 0018, 0019); must finish before Phase 4 |
-| Phase 1 (P1.2 lexer, P1.6 character mode) | can start in parallel once input-syntax Q6–Q8 are answered; P1.1 can now use S1's findings |
+| Phase 1 (P1.2 lexer, P1.6 character mode) | can start (Q6–Q8 decided 2026-12-02); P1.1 can use S1's findings |
 | Gate G0 | after S3–S5: re-plan Phases 2–9 |
 
 ## Open questions (to confirm with the owner)
@@ -124,15 +126,11 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
 | 9 | Session file extension | `.acas` | ADR 0009 |
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
-| 12 | Character mode: short Greek names (`xi`, `mu`, `nu`, `eta`…) collide with letter pairs | match only longer Greek names + `pi`; short ones via word mode or Unicode | input-syntax.md Q6 |
-| 13 | How to define multi-letter names in character mode | LHS of `:=` always read in word mode (Derive agrees: declared names are multi-letter in any mode) | input-syntax.md Q7 |
-| 14 | Typed decimals exact or approximate (`1.5`) | exact (3/2) | input-syntax.md Q8 |
 | 15 | Input rules presented but not explicitly confirmed: canonicalization on Enter, context-dependent `f(…)`, `^`/minus precedence | as written | ADR 0008 items 5, 6, 8, input-syntax.md (P rules) |
 | 16 | Who writes the tests: Claude, or vibe from a Claude-written test list (cheaper)? | Claude for parser/semantics; vibe for repetitive table tests | development-workflow.md §2 |
 | 17 | Commits per TDD step: separate test / feat / refactor commits (2–3 owner commits per step)? | yes | development-workflow.md §4 |
 | 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |
 | 20 | Entry numbers: Derive's labels were stable (moving an entry kept its number; an explicit Renumber command). Keep our positional `#n` + hidden stable id? | keep positional | document-model.md §1; derive-reference.md D18 |
-| 21 | Guess-and-check details: Check key `K`, verdicts true / false / unknown, equation-arithmetic rules for inequalities, Substitute not simplifying by default | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
+| 21 | Guess-and-check details: Check key `K`, verdicts true / false / unknown, equation-arithmetic rules for inequalities | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
 | 22 | Use the *Exploring Derive* activities (factoring patterns, many ways to solve x²−5x+6=0, guess by substitution) as acceptance scenarios, and later as built-in tutorial sessions (Derive's demo files)? | yes as acceptance scenarios from Phase 6; tutorials later | derive-reference.md §9, D9 |
 | 23 | Run the owner's Derive 3.14 copy in DOSBox for a hands-on session before the UX phases? | optional; useful before Phase 6 | derive-reference.md §0 |
-| 24 | Should Substitute leave its result unsimplified (Derive; the book's "substitute the guess, then Simplify" idiom), with `Ctrl+Enter` to simplify? | yes; needs a tree substitution in `acas-expr` (symplex evaluates eagerly) | ADR 0018; interaction.md §3 |

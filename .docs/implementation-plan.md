@@ -168,7 +168,7 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 
 **Parallelism:** Phase 1 steps P1.2–P1.10 (lexer, parser, canonical and LaTeX printers) can start
 while the spikes run. **P1.1 (the `Head` set and number representation) should wait for S1**, and
-**P1.11 (MathML) for S3**, because those results may change them. Input-syntax questions Q6–Q8 must be
+**P1.11 (MathML) for S3**, because those results may change them. Input-syntax questions Q6–Q8 (decided 2026-12-02) had to be
 answered before P1.2/P1.6.
 
 ---

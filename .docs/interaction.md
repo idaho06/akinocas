@@ -49,7 +49,7 @@ One-shot commands (return to Home, or stay in Select with the result selected �
 | `E` | `algebra.expand` | expand |
 | `F` | `algebra.factor` | factor |
 | `V` | `algebra.solve` | solve (form: variable(s)) |
-| `U` | `algebra.substitute` | substitute (form: one field per variable, pre-filled with its name; whether the result is simplified: README Q24) |
+| `U` | `algebra.substitute` | substitute (form: one field per variable, pre-filled with its name; result **not** simplified, `Ctrl+Enter` simplifies — ADR 0018) |
 | `N` | `algebra.approximate` | numeric approximation (form: digits, default from preferences) |
 | `K` | `algebra.check` | check a relation: true / false / unknown, guess left untouched (ADR 0018) |
 | `C` → `D` | `calculus.diff` | differentiate (form: variable, order) |

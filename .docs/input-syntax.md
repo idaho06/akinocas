@@ -21,8 +21,9 @@ gives the built-in function names, constants, Greek names and the session's **us
 
 - **L1 (D)** Whitespace separates tokens. Between two operands it means multiplication (rule M1).
 - **L2 (P)** Numbers: integers `123`; decimals `1.5`, `.5`; scientific notation `1.5e3` — see open
-  question Q1. Whether a typed decimal is **exact** (`1.5` = 3/2) or an approximate float is open
-  question Q8 (needed before P1.2).
+  question Q1.
+- **L2a (D)** A typed decimal is **exact**: `1.5` = 3/2, `0.1` = 1/10. Only the Approximate command
+  produces approximate numbers. Decided by the owner on 2026-12-02 (Q8); Derive did the same.
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
   Unicode synonyms (P): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
 - **L4 (P)** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
@@ -42,12 +43,16 @@ gives the built-in function names, constants, Greek names and the session's **us
   unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞).
   Decided by the owner on 2026-12-02 (Q3). Derive did otherwise: `e` and `i` were free and the
   constants were typed `#e`/`#i` ([research/derive-reference.md](research/derive-reference.md) §4).
-- **N6 (P)** Short Greek names collide with ordinary letter pairs in character mode: `xi`, `mu`, `nu`,
-  `eta`, `phi`, `chi`, `psi`, `rho`, `tau`. With N2 as written, `2xi` would silently become `2ξ`
-  instead of `2·x·i`. Open question Q6.
-- **N7 (P)** Defining multi-letter names in character mode: `ab := 2` would read as `a·b := 2`
-  (invalid). Proposal: the **left-hand side of `:=` is always read in word mode**, so `ab := 2`
-  defines `{ab}`, which N2 then matches in later input. Open question Q7. This matches Derive,
+- **N6 (D)** In character mode, exactly **Derive's 12 Greek names** are known names: `alpha`,
+  `beta`, `gamma`, `delta`, `epsilon`, `theta`, `mu`, `pi`, `sigma`, `tau`, `phi`, `omega`. So `mu`
+  = μ and `2tau` = 2τ; write `m u` or `m*u` for the product. The other Greek names (`xi`, `nu`,
+  `eta`, `chi`, `psi`, `rho`, `lambda`, `kappa`, `iota`, `zeta`, `omicron`, `upsilon`) are **not**
+  split out in character mode (`2xi` = `2·x·i`). Use them in word mode or type the Unicode letter
+  (`ξ`, `λ`). In word mode every Greek name is recognised. Decided by the owner on 2026-12-02 (Q6).
+  Uppercase Greek is not in v1 (P).
+- **N7 (D)** Defining multi-letter names in character mode: `ab := 2` would read as `a·b := 2`
+  (invalid), so the **left-hand side of `:=` is always read in word mode**: `ab := 2` defines
+  `{ab}`, which N2 then matches in later input. Decided by the owner on 2026-12-02 (Q7). This matches Derive,
   where character mode applied only to *undeclared* names: names with a value or a declared domain,
   and all functions, could be multi-letter in either mode (Derive manual §4.1). Proposed extension:
   a name introduced by a declaration (`declare x > 0`, later) is treated like a defined name.
@@ -211,6 +216,6 @@ From lowest to highest:
 | Q3 | Reserve `e` and `i` as constants by default? | **Decided 2026-12-02** (N5): `e` always Euler's number; `i` the imaginary unit only when the complex domain is on, otherwise a variable |
 | Q4 | Accept `×` and other Unicode operator synonyms? | yes (L3) |
 | Q5 | Range selection inside n-ary sums/products (select `b+c` in `a+b+c+d`)? | not in v1 (single-node selection) |
-| Q6 | Character mode: which Greek names are matched (Derive had only 12 Greek names: alpha beta gamma delta epsilon theta mu pi sigma tau phi omega — including `mu`, `tau`, `phi`, and avoiding `xi`, `nu`, `eta`, `chi`, `psi`, `rho`) (N6 collisions `xi`, `mu`, `nu`, `eta`, …)? | match only Greek names of 3+ letters that do not collide often (`alpha`, `beta`, `gamma`, `delta`, `theta`, `lambda`, `sigma`, `omega`, …) plus `pi`; the short ones (`xi`, `mu`, `nu`, `eta`, `phi`, `chi`, `psi`, `rho`, `tau`) only in word mode or typed as Unicode (`ξ`, `μ`) — needed before P1.6 |
-| Q7 | How are multi-letter names defined in character mode (N7)? | LHS of `:=` always read in word mode; Derive's rule agrees (declared names are multi-letter in any mode) — needed before P1.6 |
-| Q8 | Is a typed decimal exact (`1.5` = 3/2) or approximate? (Derive stored all numbers as exact rationals; symplex has no float node, spike S1 §2) | exact (exact-first principle); `N` converts to approximate — needed before P1.2 |
+| Q6 | Character-mode Greek names | **Decided 2026-12-02** (N6): Derive's 12 names |
+| Q7 | Multi-letter names in character mode | **Decided 2026-12-02** (N7): LHS of `:=` read in word mode |
+| Q8 | Typed decimals exact or approximate | **Decided 2026-12-02** (L2a): exact |

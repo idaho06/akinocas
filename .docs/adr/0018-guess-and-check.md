@@ -53,10 +53,12 @@ Add to v1:
      flips it;
    - multiplying or dividing by anything else is an error: "sign of k unknown".
 
-Not decided here (README Q24): whether Substitute leaves its result unsimplified, as in Derive.
-That is part of the "step-by-step tools" the owner left for later, although the book's "guess by
-substitution" idiom relies on it. If it is adopted, the substitution must be a tree substitution in
-`acas-expr`, because symplex evaluates eagerly on the way in (spike S1 §2).
+5. **Substitute does not simplify its result** (Decided by the owner on 2026-12-02, README Q24),
+   as in Derive, so "substitute the guess, then look" works: `Sub(#1)` shows the substituted
+   expression and `S` simplifies it. `Ctrl+Enter` in the form substitutes and simplifies at once.
+   The substitution is a **tree substitution in `acas-expr`** (simultaneous, all free occurrences;
+   on a selection, every structurally equal subtree), because symplex evaluates eagerly on the way
+   in (spike S1 §2).
 
 ## Consequences
 
