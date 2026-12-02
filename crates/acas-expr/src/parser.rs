@@ -73,6 +73,11 @@ impl Entries {
     }
 }
 
+/// The deepest nesting the parser accepts; deeper input is `TooDeep` (E3). It protects the stack:
+/// one level costs about 2–4 KiB in release and 8–16 KiB in debug builds, so 100 levels fit a
+/// 2 MiB test thread and leave room on Windows' 1 MiB main thread.
+pub const MAX_DEPTH: usize = 100;
+
 /// What the author line asked for (R1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -100,6 +105,7 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
         Ok(expr) if is_relation(&expr) => Err(ParseError {
             kind: ParseErrorKind::ChainedRelation,
             span: trailing_eq,
+            hint: None,
         }),
         Ok(expr) => Ok(Input::Guess(expr)),
         // `before` is incomplete (`x + =`, `=`): report the error `parse` gives on the whole
@@ -145,6 +151,7 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
         return Err(ParseError {
             kind: ParseErrorKind::UnexpectedToken,
             span: tok.span.clone(),
+            hint: None,
         });
     }
     Ok(expr)
@@ -156,6 +163,7 @@ fn distribute(expr: Expr, input_len: usize) -> Result<Expr, ParseError> {
     crate::relation::distribute_relations(expr).map_err(|kind| ParseError {
         kind,
         span: 0..input_len,
+        hint: None,
     })
 }
 
@@ -183,6 +191,7 @@ fn parse_definition(
         return Err(ParseError {
             kind: ParseErrorKind::DefineNotTopLevel,
             span: define.span.clone(),
+            hint: None,
         });
     }
     // Only one `:=` per input; a second one is not at the top level either.
@@ -194,6 +203,7 @@ fn parse_definition(
         return Err(ParseError {
             kind: ParseErrorKind::DefineNotTopLevel,
             span: second.span.clone(),
+            hint: None,
         });
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
@@ -261,6 +271,7 @@ fn definition_target(lhs: &[&Token], define: &Token) -> Result<DefinitionTarget,
         return Err(ParseError {
             kind: ParseErrorKind::BadDefinitionTarget,
             span,
+            hint: None,
         });
     };
     Ok(target)
@@ -319,6 +330,7 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<String>)
             return Err(ParseError {
                 kind: ParseErrorKind::DuplicateParameter,
                 span: span.clone(),
+                hint: None,
             });
         }
         params.push(param);
@@ -341,6 +353,7 @@ fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
         return Err(ParseError {
             kind: ParseErrorKind::ReservedName,
             span: span.clone(),
+            hint: None,
         });
     }
     Ok(())
@@ -408,6 +421,7 @@ impl<'a> Parser<'a> {
         ParseError {
             kind: ParseErrorKind::UnexpectedEnd,
             span: self.end..self.end,
+            hint: None,
         }
     }
 
@@ -428,6 +442,7 @@ impl<'a> Parser<'a> {
             return Err(ParseError {
                 kind: ParseErrorKind::ChainedRelation,
                 span: next.span.clone(),
+                hint: None,
             });
         }
         Ok(build::node(head, vec![lhs, rhs]))
@@ -566,11 +581,13 @@ impl<'a> Parser<'a> {
                 self.entries.get(n).cloned().ok_or(ParseError {
                     kind: ParseErrorKind::UnknownEntry(n),
                     span: tok.span,
+                    hint: None,
                 })
             }
             _ => Err(ParseError {
                 kind: ParseErrorKind::UnexpectedToken,
                 span: tok.span,
+                hint: None,
             }),
         }
     }
@@ -628,6 +645,7 @@ impl<'a> Parser<'a> {
                 return Err(ParseError {
                     kind: ParseErrorKind::UnexpectedToken,
                     span: tok.span,
+                    hint: None,
                 });
             }
             None => return Err(self.end_error()),
@@ -647,6 +665,7 @@ impl<'a> Parser<'a> {
                     found: args.len(),
                 },
                 span: span.start..close.span.end,
+                hint: None,
             });
         }
         Ok(build_call(&name, args))
@@ -684,6 +703,7 @@ impl<'a> Parser<'a> {
                 return Err(ParseError {
                     kind: ParseErrorKind::AmbiguousArgument,
                     span: span.start..tok.span.end,
+                    hint: None,
                 });
             }
             _ => return Err(missing_argument(&span)),
@@ -695,6 +715,7 @@ impl<'a> Parser<'a> {
                     found: 1,
                 },
                 span: span.start..tok.span.end,
+                hint: None,
             });
         }
         if let Some(next) = self.peek() {
@@ -713,6 +734,7 @@ impl<'a> Parser<'a> {
                 return Err(ParseError {
                     kind: ParseErrorKind::AmbiguousArgument,
                     span: span.start..next.span.end,
+                    hint: None,
                 });
             }
         }
@@ -735,6 +757,7 @@ impl<'a> Parser<'a> {
                 return Err(ParseError {
                     kind: ParseErrorKind::UnexpectedToken,
                     span: tok.span,
+                    hint: None,
                 });
             }
             None => return Err(self.end_error()),
@@ -750,6 +773,7 @@ impl<'a> Parser<'a> {
         Err(ParseError {
             kind: ParseErrorKind::BadMatrix,
             span: start..end,
+            hint: None,
         })
     }
 
@@ -763,6 +787,7 @@ impl<'a> Parser<'a> {
             Some(tok) => Err(ParseError {
                 kind: ParseErrorKind::UnexpectedToken,
                 span: tok.span,
+                hint: None,
             }),
             None => Err(self.end_error()),
         }
@@ -774,6 +799,7 @@ fn missing_argument(span: &Range<usize>) -> ParseError {
     ParseError {
         kind: ParseErrorKind::MissingArgument,
         span: span.clone(),
+        hint: None,
     }
 }
 

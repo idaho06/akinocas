@@ -10,6 +10,6 @@ pub mod path;
 pub mod relation;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
-pub use error::{ParseError, ParseErrorKind};
+pub use error::{Hint, ParseError, ParseErrorKind};
 pub use normal::is_normal_form;
 pub use path::PathError;

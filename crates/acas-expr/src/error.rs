@@ -11,6 +11,44 @@ pub struct ParseError {
     pub kind: ParseErrorKind,
     /// Byte range of the offending input; an empty range at the end for unexpected end.
     pub span: Range<usize>,
+    /// A suggestion for fixing a common mistake (E2), if there is one.
+    pub hint: Option<Hint>,
+}
+
+/// A suggestion attached to a parse error (E2). Data, not text, so the app can translate it;
+/// `Display` gives the English wording.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hint {
+    /// "write `{0}` or `{1}`": two readings of an ambiguous function argument, e.g. `sin(2x)` and
+    /// `sin(2)·x` for `sin 2x` (F2, F2a). Both are valid input.
+    WriteEither(String, String),
+    /// "write `{0}`": the one intended reading, e.g. `sin(-x)` for `sin -x` (F2a).
+    Write(String),
+    /// "a definition must be the whole input: name := value" (S3).
+    DefinitionAlone,
+    /// "the entries are #first to #last" (S4).
+    EntryRange {
+        /// The lowest entry number.
+        first: usize,
+        /// The highest entry number.
+        last: usize,
+    },
+    /// "there are no entries yet" (S4).
+    NoEntries,
+}
+
+impl std::fmt::Display for Hint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WriteEither(a, b) => write!(f, "write {a} or {b}"),
+            Self::Write(a) => write!(f, "write {a}"),
+            Self::DefinitionAlone => {
+                write!(f, "a definition must be the whole input: name := value")
+            }
+            Self::EntryRange { first, last } => write!(f, "the entries are #{first} to #{last}"),
+            Self::NoEntries => write!(f, "there are no entries yet"),
+        }
+    }
 }
 
 /// The kinds of parse error.
@@ -71,6 +109,11 @@ pub enum ParseErrorKind {
     /// the whole input.
     #[error("these relations cannot be combined")]
     MixedRelations,
+    /// The input nests deeper than [`crate::parser::MAX_DEPTH`] levels (E3): `(`, `[`, a
+    /// function's parentheses, a sign, the operand of `^` and each `!` add a level. Span: the
+    /// token that adds the level past the limit.
+    #[error("the input is nested too deeply")]
+    TooDeep,
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {
@@ -86,6 +129,7 @@ impl From<LexError> for ParseError {
         Self {
             kind: ParseErrorKind::Lex(e.kind),
             span: e.span,
+            hint: None,
         }
     }
 }
