@@ -228,9 +228,21 @@ From lowest to highest:
 
 ## 9. Errors
 
-- **E1 (P)** Parse errors carry a byte span and a message; the author line underlines the span.
-- **E2 (P)** Hints for common mistakes: ambiguous argument without parentheses (F2), unbalanced
-  parentheses, `:=` not at top level, unknown `#n`, chained relations.
+- **E1 (D)** Parse errors carry a byte span, a kind (with an English message) and an optional
+  hint; the author line underlines the span.
+- **E2 (D)** Hints are data (`Hint`), so the app can translate them, with English wording as the
+  default. v1 gives hints for:
+  - an ambiguous argument without parentheses (F2, F2a): `sin 2x` → "write sin(2x) or sin(2)·x",
+    `sin x^2` → "write sin(x^2) or sin(x)^2", `sin -x` → "write sin(-x)"; both readings are valid
+    input;
+  - `:=` not at top level → "a definition must be the whole input: name := value";
+  - an unknown `#n` → "the entries are #1 to #5", or "there are no entries yet".
+
+  Other errors have no hint for now. Decided by the owner on 2026-12-03.
+- **E3 (D)** Nesting is limited to 100 levels (`MAX_DEPTH`); deeper input is the error
+  `TooDeep`. `(`, `[`, a function's parentheses, a sign, the operand of `^` and each `!` add a
+  level. The limit protects the stack: one level costs about 2–4 KiB in release and 8–16 KiB in
+  debug builds. Decided by the owner on 2026-12-03.
 
 ## 10. Open questions
 
