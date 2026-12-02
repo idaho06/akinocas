@@ -9,8 +9,8 @@ egui, for Linux and Windows, GPL-3. Design docs live in `.docs/` — start with 
   **one-line** commit message with **no Claude attribution** (no Co-Authored-By, no "Generated with"),
   (3) **STOP** and wait for the owner to run `git commit`.
 - **Small, meaningful commits.** Many small commits beat few big ones.
-- **TDD as much as possible:** tests first, then implementation. (Who writes the tests — Claude or
-  vibe from a Claude-written test list — is Proposed: see `.docs/development-workflow.md` §2.)
+- **TDD as much as possible:** tests first, then implementation. Claude writes the tests; each step
+  gets separate test / feat / optional refactor commits (`.docs/development-workflow.md` §4).
 - **Use `just`** for everything (build, test, fmt, lint, run, ci). Add recipes instead of ad-hoc
   commands.
 - **Delegate implementation, refactoring and simplification to the vibe MCP in small tasks**; Claude

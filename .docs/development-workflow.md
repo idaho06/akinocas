@@ -1,6 +1,7 @@
 # AkinoCAS — Development workflow
 
-> Rules in §1–§3 are the owner's (Decided, ADR 0014). The mechanics in §4–§7 are Proposed.
+> Rules in §1–§3 are the owner's (Decided, ADR 0014). The commit cadence of §4 is Decided; the
+> other mechanics in §4–§7 are Proposed.
 
 ## 1. Commit protocol (Decided — mandatory)
 
@@ -26,7 +27,7 @@ Message style (Proposed): Conventional-Commits-like, lowercase, imperative, ≤ 
 
 | Who | Does |
 |---|---|
-| **Claude** | orchestration, planning, design decisions, reasoning, reviewing diffs, tiny edits, running `just` recipes, staging and proposing commit messages; **writing the tests that specify behaviour** (Proposed — not stated by the owner; the alternative is vibe writing tests from a test list Claude specifies, which saves tokens) |
+| **Claude** | orchestration, planning, design decisions, reasoning, reviewing diffs, tiny edits, running `just` recipes, staging and proposing commit messages; **writing the tests that specify behaviour** (Decided 2026-12-02) |
 | **vibe (MCP)** | implementation, refactoring and simplification in **small** tasks (it is slow and chokes on big inputs) |
 | **Owner** | decisions, `git commit`, live GUI testing and screenshots in a session with a display (also on Windows); Claude runs Windows builds and tests over SSH (§9) |
 
@@ -34,7 +35,7 @@ Message style (Proposed): Conventional-Commits-like, lowercase, imperative, ≤ 
 
 Red → green → refactor, with commits at each stable point.
 
-## 4. The TDD loop with vibe (Proposed mechanics)
+## 4. The TDD loop with vibe
 
 vibe only sees **committed `HEAD`** (it works in a git worktree), and only the owner commits, so the
 loop is:
@@ -55,9 +56,7 @@ loop is:
 Notes:
 
 - This loop means **two or three owner commits per TDD step** (test, feat, optional refactor). It
-  follows from "small commits" + "vibe sees only HEAD", but the owner has not confirmed the cadence
-  (Proposed). Alternative: one commit per step (tests + implementation) with vibe working from
-  uncommitted tests passed inline in the spec.
+  follows from "small commits" + "vibe sees only HEAD". Decided by the owner on 2026-12-02.
 - Red test commits exist only locally; push (if a remote is used) only from green commits (P).
 - vibe must **not edit test files** unless the task is explicitly "write tests".
 - Independent tasks with disjoint scopes may be submitted together and waited for once.

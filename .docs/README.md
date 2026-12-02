@@ -124,8 +124,6 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
 | 9 | Session file extension | `.acas` | ADR 0009 |
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
-| 16 | Who writes the tests: Claude, or vibe from a Claude-written test list (cheaper)? | Claude for parser/semantics; vibe for repetitive table tests | development-workflow.md §2 |
-| 17 | Commits per TDD step: separate test / feat / refactor commits (2–3 owner commits per step)? | yes | development-workflow.md §4 |
 | 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |
 | 20 | Entry numbers: Derive's labels were stable (moving an entry kept its number; an explicit Renumber command). Keep our positional `#n` + hidden stable id? | keep positional | document-model.md §1; derive-reference.md D18 |
 | 21 | Guess-and-check details: Check key `K`, verdicts true / false / unknown, equation-arithmetic rules for inequalities | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
