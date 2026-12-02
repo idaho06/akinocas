@@ -13,6 +13,7 @@ use crate::names::{
     split_character_mode,
 };
 use num_bigint::BigInt;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// How runs of letters are read (input-syntax.md N1, N2).
@@ -45,6 +46,30 @@ pub struct ParseContext {
     pub implicit_mul: ImplicitMul,
     /// The names the session's definitions introduce (known names in character mode, N2).
     pub user_names: UserNames,
+    /// The session's entries, for `#n` references (S4).
+    pub entries: Entries,
+}
+
+/// The expressions of the session's entries by entry number (1-based), for `#n` references
+/// (S4). A reference is replaced by a copy of the entry's expression at parse time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entries(BTreeMap<usize, Expr>);
+
+impl Entries {
+    /// No entries.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the expression of entry `number`.
+    pub fn insert(&mut self, number: usize, expr: Expr) {
+        self.0.insert(number, expr);
+    }
+
+    /// The expression of entry `number`, if there is one.
+    pub fn get(&self, number: usize) -> Option<&Expr> {
+        self.0.get(&number)
+    }
 }
 
 /// Parses `input` into an expression tree in normal form. The input is lexed once; in character

@@ -55,6 +55,9 @@ pub enum ParseErrorKind {
     /// `[[1, 2], [3]]`, `[[1, 2], 3]` (S1). Span: the whole outer bracket.
     #[error("matrix rows must all be vectors of the same length")]
     BadMatrix,
+    /// `#n` refers to an entry that does not exist (S4). Span: the `#n`.
+    #[error("there is no entry #{0}")]
+    UnknownEntry(usize),
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {
