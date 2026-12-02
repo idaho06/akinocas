@@ -1,8 +1,8 @@
 # AkinoCAS — Interaction design
 
 > Principles are **Decided** (ADR 0005). The concrete key map, the defaults table and the menu
-> structure are **Proposed** — the owner has not confirmed them yet. Derive references describe the
-> owner's recollection, not checked facts.
+> structure are **Proposed** — the owner has not confirmed them yet. Derive facts are checked in
+> [research/derive-reference.md](research/derive-reference.md).
 
 ## 1. Screen layout (Proposed, v1)
 
@@ -22,6 +22,9 @@
 - v1 uses plain egui panels (algebra left/center, optional plot pane right or bottom). Docking via
   `egui_dock`/`egui_tiles` later (they require egui 0.37 as of 2026-12-02; see research).
 - The status bar always shows the current mode and the parse-relevant session settings.
+- **Provenance on the status bar (P).** As in Derive, the highlighted entry's origin is shown in the
+  status bar: `typed`, `Simplify(#3)`, `Simplify(#3, part)`, `Substitute(#1)`, `Check(#5)`.
+  (Derive: `User`, `Simp(#3)`, `Simp(#3')`, `Sub(#1)`.)
 
 ## 2. Modes
 
@@ -46,8 +49,9 @@ One-shot commands (return to Home, or stay in Select with the result selected �
 | `E` | `algebra.expand` | expand |
 | `F` | `algebra.factor` | factor |
 | `V` | `algebra.solve` | solve (form: variable(s)) |
-| `U` | `algebra.substitute` | substitute (form: variable, value) |
-| `N` | `algebra.approximate` | numeric approximation (form: digits, default from settings) |
+| `U` | `algebra.substitute` | substitute (form: one field per variable, pre-filled with its name; whether the result is simplified: README Q24) |
+| `N` | `algebra.approximate` | numeric approximation (form: digits, default from preferences) |
+| `K` | `algebra.check` | check a relation: true / false / unknown, guess left untouched (ADR 0018) |
 | `C` → `D` | `calculus.diff` | differentiate (form: variable, order) |
 | `C` → `I` | `calculus.integrate` | integrate (form: variable, optional bounds) |
 | `C` → `L` | `calculus.limit` | limit (form: variable, point, direction) |
@@ -61,7 +65,8 @@ One-shot commands (return to Home, or stay in Select with the result selected �
 | `Home` / `End` | `nav.first` / `nav.last` | first/last entry |
 | `Enter` / `→` | `select.start` | enter Select mode on the highlighted entry |
 | `Del` | `entry.delete` | delete the highlighted entry |
-| `F3` (P) | `author.insert_entry` | copy the highlighted entry (or selection) into the author line |
+| `F3` (P) | `author.insert_entry` | copy the highlighted entry (or selection) into the author line (or into the focused form field) |
+| `F4` (P) | `author.insert_entry_paren` | the same, wrapped in parentheses |
 | `Ctrl+C` | `entry.copy_latex` (P) | copy as LaTeX |
 | `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | `session.save` / `.open` / `.new` | files |
 | `Ctrl+Z` / `Ctrl+Y` | `edit.undo` / `edit.redo` | undo/redo |
@@ -115,7 +120,7 @@ The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plo
 | Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
 | Matrix | Determinant, Inverse, Transpose, Eigen…, Row reduce |
 | Plot | Plot selection, Plot options…, Clear plot |
-| Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Digits…, Declare variable… |
+| Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Declare variable… (no Digits: ADR 0019) |
 | Help | Key reference, Input syntax, About |
 
 Every menu item is a command (ADR 0006); its key binding is shown next to it. Menus must be fully
@@ -129,6 +134,19 @@ menu-navigation layer may be needed.
   order (P) and the field is focused.
 - `Tab`/`Shift+Tab` move between fields; fields accept expressions with the same parser (live preview
   for expression fields).
+- **Every form can be completed with `Enter` alone (P)**, because every field has a default. The
+  "one letter + Enter" rhythm of Derive's keystroke recipes depends on this.
+- **`Ctrl+Enter` = run and simplify the result (P)**, in every form and on the author line, as in
+  Derive. Example: Integrate + `Ctrl+Enter` evaluates it at once instead of leaving the unevaluated
+  integral.
+- **Option fields instead of global settings (ADR 0019).** Choices such as the Factor level or the
+  trig direction are fields with defaults. A choice field can be set by typing its first letter,
+  which also moves to the next field (Derive's selection fields).
+- **Picking from the document (P).** While a form field or the author line has focus, `F3`/`F4`
+  insert the highlighted entry or selection. A later idea (Derive's F6) is a key to move the
+  highlight in the algebra window without leaving the field.
+- **Author line: trailing `=` (ADR 0018).** `38*42 =` + Enter stores `38·42 = 1596`.
+  `38*42 = 1596` + `K` checks a guess.
 
 ## 6. Which-key popup
 
@@ -143,7 +161,7 @@ show it after a short delay, e.g. 300 ms, so fast typists don't see it flash.)
 | Window layout | algebra window + optional plot pane, plain egui panels in v1 |
 | Domain | real by default; complex per session |
 | Angles | radians by default |
-| Exact vs approximate | exact; `N` approximates with `digits` (default 10) |
+| Exact vs approximate | exact; `N` approximates with a digits option (preference default 10; ADR 0019) |
 | 2D plots v1 | explicit, parametric, implicit; several curves per plot |
 | Plot mode keys | table in §3 |
 | Help | which-key popup + `F1` context help + `?` key reference |

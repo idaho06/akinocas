@@ -38,14 +38,19 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **N3 (P)** In character mode a name containing `_` is never split: `v_0`, `my_rate` are single names.
 - **N4 (P)** In character mode, digits directly after a letter are a separate number factor:
   `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name. — see open question Q2.
-- **N5 (P)** Reserved constant names: `pi` (π), `e` (Euler's number), `i` (imaginary unit),
-  `inf` (∞). Q3 asks whether `e`/`i` should be reserved by default.
+- **N5 (D)** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
+  unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞).
+  Decided by the owner on 2026-12-02 (Q3). Derive did otherwise: `e` and `i` were free and the
+  constants were typed `#e`/`#i` ([research/derive-reference.md](research/derive-reference.md) §4).
 - **N6 (P)** Short Greek names collide with ordinary letter pairs in character mode: `xi`, `mu`, `nu`,
   `eta`, `phi`, `chi`, `psi`, `rho`, `tau`. With N2 as written, `2xi` would silently become `2ξ`
   instead of `2·x·i`. Open question Q6.
 - **N7 (P)** Defining multi-letter names in character mode: `ab := 2` would read as `a·b := 2`
   (invalid). Proposal: the **left-hand side of `:=` is always read in word mode**, so `ab := 2`
-  defines `{ab}`, which N2 then matches in later input. Open question Q7.
+  defines `{ab}`, which N2 then matches in later input. Open question Q7. This matches Derive,
+  where character mode applied only to *undeclared* names: names with a value or a declared domain,
+  and all functions, could be multi-letter in either mode (Derive manual §4.1). Proposed extension:
+  a name introduced by a declaration (`declare x > 0`, later) is treated like a defined name.
 
 | # | Input | Character mode | Word mode |
 |---|---|---|---|
@@ -71,8 +76,20 @@ gives the built-in function names, constants, Greek names and the session's **us
 
 - **F1 (P)** `name(` is a **function application** if `name` is a built-in function or a
   user-defined function; otherwise it is `name·(…)`.
-- **F2 (P)** Built-in functions require parentheses. `sin x`, `sinx` (character mode) → error
-  "did you mean sin(x)?".
+- **F2 (D)** A **built-in** function name followed by **one simple argument** is applied without
+  parentheses (user-defined functions still need `(`; see F1),
+  as in Derive. A simple argument is a single unsigned number literal or a single name that is
+  not itself a function: `sin x`, `sinx` (character mode), `sin 2`, `sqrt 25` = `call sin(x)`, … .
+  If a number, a plain name or `(` follows the simple argument by implicit multiplication
+  (`sin 2x`, `sin x y`, `sinxy`, `sin x (x+1)`), the input is an **error** with the hint "write
+  sin(2x) or sin(2)·x". The live preview
+  always shows the parentheses. Decided by the owner on 2026-12-02 (replaces "parentheses always
+  required").
+- **F2a (P)** A power after the simple argument is also ambiguous and an error: `sin x^2` → hint
+  "write sin(x^2) or sin(x)^2". `sin -x` and `sin(x)` with a space before `(` behave as usual
+  (`sin (x)` = `call sin(x)`; `sin -x` = error with hint).
+- **F2b (P)** Another function name after the simple argument starts a new factor:
+  `sin x cos x` = `call sin(x)·call cos(x)`, which is how people write it.
 - **F3 (P)** Arguments are comma-separated: `f(x, y)`.
 - **F4 (P)** Calculus functions may be typed and are what commands generate:
   `diff(expr, var[, n])`, `int(expr, var[, a, b])`, `lim(expr, var, point[, dir])`,
@@ -86,7 +103,13 @@ gives the built-in function names, constants, Greek names and the session's **us
 | 3 | `x(x+1)` | — | `x·(x+1)` |
 | 4 | `2(x+1)(x-1)` | — | `2·(x+1)·(x−1)` |
 | 5 | `sin(x)cos(x)` | — | `call sin(x)·call cos(x)` |
-| 6 | `sin x` | — | **error**: did you mean `sin(x)`? |
+| 6 | `sin x` | — | `call sin(x)` (F2) |
+| 7 | `sinx` | character mode | `call sin(x)` |
+| 8 | `sqrt 25` | — | `call sqrt(25)` |
+| 9 | `sin 2x` | — | **error**: write `sin(2x)` or `sin(2)·x` |
+| 10 | `sin x^2` | — | **error** (F2a): write `sin(x^2)` or `sin(x)^2` |
+| 11 | `2 sin x cos x` | — | `2·call sin(x)·call cos(x)` (F2b) |
+| 12 | `fx` | character mode, `f(x) := x^2` defined | `f·x` (F2 covers built-ins only) (P) |
 
 ## 6. Precedence and associativity
 
@@ -131,6 +154,32 @@ From lowest to highest:
 - **S4 (P)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 
+### Relations as operands — guess and check (ADR 0018)
+
+- **R1 (P)** **Trailing `=`.** An input `expr =` (nothing after `=`, top level only) is accepted
+  and means "store `expr = simplified expr`". The parser returns `Relation(Eq, expr, Pending)`, and
+  the session fills in the right side by running Simplify.
+- **R2 (P)** **Equation arithmetic.** A relation may be an operand of `+ - * / ^` or the single
+  argument of a one-argument function, if it is parenthesised or comes from `#n`. On Enter, the
+  operation is applied to both sides, giving one relation:
+
+  | # | Input (with `#3` = `2x + 3 = 11`) | Stored |
+  |---|---|---|
+  | 1 | `#3 - 3` | `2x + 3 - 3 = 11 - 3` |
+  | 2 | `#3 / 2` | `(2x + 3)/2 = 11/2` |
+  | 3 | `ln(#3)` | `ln(2x + 3) = ln(11)` |
+  | 4 | `#3 + (y = 1)` | `2x + 3 + y = 11 + 1` |
+  | 5 | `2 * #3` | `2(2x + 3) = 2·11` |
+
+  The result is **not simplified** (the user presses `S`), which keeps the "slow motion" step
+  visible.
+- **R3 (P)** With inequalities, `±` works with any expression. Multiplying or dividing by a
+  positive number keeps the direction, and by a negative number flips it. Anything else (a
+  symbol, a function) is an error: "sign of k unknown". Two relations of different kinds cannot be
+  combined; `=` with `=` and `<` with `<` (for `+` only) can.
+- **R4 (P)** A relation anywhere else (inside a sum without `#n` or parentheses, or as an argument
+  of a function with several arguments) is an error, as today.
+
 ## 8. Canonical form (storage format)
 
 - **C1 (P)** On Enter, the parsed AST is printed in canonical form and that text is what is stored.
@@ -150,7 +199,7 @@ From lowest to highest:
 ## 9. Errors
 
 - **E1 (P)** Parse errors carry a byte span and a message; the author line underlines the span.
-- **E2 (P)** Hints for common mistakes: missing `(` after a built-in function, unbalanced
+- **E2 (P)** Hints for common mistakes: ambiguous argument without parentheses (F2), unbalanced
   parentheses, `:=` not at top level, unknown `#n`, chained relations.
 
 ## 10. Open questions
@@ -159,9 +208,9 @@ From lowest to highest:
 |---|---|---|
 | Q1 | Scientific notation: is `2e3` the number 2000 or `2·e·3`? | `2e3` (digits, `e`, digits, no space) is 2000; write `2 e 3` or `2*e*3` for the product |
 | Q2 | Character mode `x2`: `x·2`, error, or subscript `x₂`? | `x·2` (shown as `2x`); `x_2` for subscripts |
-| Q3 | Reserve `e` and `i` as constants by default? | `e` always Euler's number; `i` the imaginary unit only when the complex domain is on, otherwise a variable |
+| Q3 | Reserve `e` and `i` as constants by default? | **Decided 2026-12-02** (N5): `e` always Euler's number; `i` the imaginary unit only when the complex domain is on, otherwise a variable |
 | Q4 | Accept `×` and other Unicode operator synonyms? | yes (L3) |
 | Q5 | Range selection inside n-ary sums/products (select `b+c` in `a+b+c+d`)? | not in v1 (single-node selection) |
-| Q6 | Character mode: which Greek names are matched (N6 collisions `xi`, `mu`, `nu`, `eta`, …)? | match only Greek names of 3+ letters that do not collide often (`alpha`, `beta`, `gamma`, `delta`, `theta`, `lambda`, `sigma`, `omega`, …) plus `pi`; the short ones (`xi`, `mu`, `nu`, `eta`, `phi`, `chi`, `psi`, `rho`, `tau`) only in word mode or typed as Unicode (`ξ`, `μ`) — needed before P1.6 |
-| Q7 | How are multi-letter names defined in character mode (N7)? | LHS of `:=` always read in word mode — needed before P1.6 |
-| Q8 | Is a typed decimal exact (`1.5` = 3/2) or approximate? | exact (exact-first principle); `N` converts to approximate — needed before P1.2 |
+| Q6 | Character mode: which Greek names are matched (Derive had only 12 Greek names: alpha beta gamma delta epsilon theta mu pi sigma tau phi omega — including `mu`, `tau`, `phi`, and avoiding `xi`, `nu`, `eta`, `chi`, `psi`, `rho`) (N6 collisions `xi`, `mu`, `nu`, `eta`, …)? | match only Greek names of 3+ letters that do not collide often (`alpha`, `beta`, `gamma`, `delta`, `theta`, `lambda`, `sigma`, `omega`, …) plus `pi`; the short ones (`xi`, `mu`, `nu`, `eta`, `phi`, `chi`, `psi`, `rho`, `tau`) only in word mode or typed as Unicode (`ξ`, `μ`) — needed before P1.6 |
+| Q7 | How are multi-letter names defined in character mode (N7)? | LHS of `:=` always read in word mode; Derive's rule agrees (declared names are multi-letter in any mode) — needed before P1.6 |
+| Q8 | Is a typed decimal exact (`1.5` = 3/2) or approximate? (Derive stored all numbers as exact rationals; symplex has no float node, spike S1 §2) | exact (exact-first principle); `N` converts to approximate — needed before P1.2 |

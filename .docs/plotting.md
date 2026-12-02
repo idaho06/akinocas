@@ -51,3 +51,17 @@ Test cases (TDD): `x^2` (smooth), `1/x` (pole at 0, no vertical line), `tan(x)` 
 - 3D surfaces `z = f(x, y)`: separate `acas-plot3d` (mesh generation) + wgpu paint callback; camera
   controls by keyboard. `egui_plot3d` exists but is immature (0.1.0, 25 downloads on 2026-12-02).
 - Polar plots, slope fields, plotting points/data.
+- **Ideas from Derive and *Exploring Derive*** (research/derive-reference.md §8, D22–D27; not v1 by
+  the owner's choice of 2026-12-02 unless listed in §1):
+  - a **plot list** per plot window, with "delete all but the last" (Derive's Delete Butlast) to
+    step through a family;
+  - a list `[f, g, h]` (3 or more elements) plotted as several curves; `vector(…)` families;
+  - **discrete parametric points** (`n` points instead of a curve: 12 dots on the unit circle);
+    numeric 2-vectors as points, lists of points as data, connected or not;
+  - trace that reports holes ("not real and finite") and shows `t` for parametric curves;
+  - zoom snapping to 1-2-5 per tick and separate zoom per axis (v1 already has the aspect lock in
+    the options form and "center on cross");
+  - a key to insert the cross coordinates into the author line (solve graphically, then author the
+    number);
+  - polar curves `r = f(θ)`; contours as a family of implicit curves;
+  - a curve restricted to a parameter interval by plotting `[x, f(x)]` parametrically.

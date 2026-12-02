@@ -132,6 +132,8 @@ pub struct EngineRequest { op: EngineOp, env: Definitions, settings: EvalSetting
 #[derive(Serialize, Deserialize)]
 pub enum EngineOp {
     Simplify(Expr), Expand(Expr), Factor(Expr), Approximate { expr: Expr, digits: u32 },
+    // ADR 0019: ops gain option fields (e.g. Factor { expr, level }, Expand { expr, what });
+    // ADR 0018: Simplify of a relation works per side; Check(Expr) → verdict true/false/unknown
     Solve { equations: Vec<Expr>, vars: Vec<Name> },
     Evaluate(Expr),          // evaluate Diff/Integral/Limit/Sum/Product/Taylor nodes inside
     Substitute { expr: Expr, var: Name, value: Expr },

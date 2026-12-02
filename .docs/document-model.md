@@ -28,9 +28,17 @@
    the command transforms the subexpression at `p`; the result entry is `#k` with that subtree
    replaced (Derive-like). The new entry records `selection: p`.
    (P: a command option to output only the transformed subexpression instead.)
-4. **Entry references (P).** `#n` in typed input is replaced by a copy of that entry's expression at
+   Derive behaved exactly this way: "a copy of the whole expression in which only the highlighted
+   portion is" transformed (Derive manual §4.2; research/derive-reference.md §2).
+4. **Guess and check (ADR 0018).** An `expr =` input is stored as an `equation` entry whose right
+   side was filled in by Simplify; its provenance is `command` `algebra.simplify` with
+   `args: { "side": "rhs" }` (P). Check (`algebra.check`) appends an `expression` entry holding the
+   verdict (`true`, `false`, or `unknown`) and never changes the checked entry. Equation arithmetic
+   (`#3 - 3`) produces an ordinary `equation` entry with `authored` provenance; the input text keeps
+   the `#3`.
+5. **Entry references (P).** `#n` in typed input is replaced by a copy of that entry's expression at
    parse time.
-5. **Undo/redo (D).** Every state-changing operation (append, insert, delete, edit, move, settings
+6. **Undo/redo (D).** Every state-changing operation (append, insert, delete, edit, move, settings
    change, load) is undoable. Proposed implementation: snapshot-based — the entry list is stored as
    `Arc<[Arc<Entry>]>`-style shared structure, so a snapshot per operation is cheap; the stack is
    capped (e.g. 500 steps).
@@ -43,11 +51,16 @@
 | `implicit_mul` | `normal` / `tight` | `normal` | D |
 | `domain` | `real` / `complex` | `real` | P |
 | `angle_unit` | `radian` / `degree` | `radian` | P |
-| `digits` | integer (numeric approximation precision) | 10 | P |
 | `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer` | none | P (maps to symplex assumptions; U) |
 
 Preferences (TOML) hold the defaults for new sessions; the session file holds the session's own
 values.
+
+Transformation choices (approximation digits, factor level, trig direction, branch) are **not**
+session settings: they are options of each command, with defaults from the preferences, and are
+recorded in the result's `provenance.args` (ADR 0019). Derive recorded setting changes as entries in
+the worksheet instead (`Precision := Approximate`); this was rejected because the settings were
+sticky and easy to forget.
 
 ## 4. Session file (`*.acas`, JSON) — Proposed schema, version 1
 
@@ -61,7 +74,6 @@ values.
     "implicit_mul": "normal",
     "domain": "real",
     "angle_unit": "radian",
-    "digits": 10,
     "assumptions": []
   },
   "entries": [
@@ -100,7 +112,10 @@ input_mode = "character"
 implicit_mul = "normal"
 domain = "real"
 angle_unit = "radian"
-digits = 10
+
+[command_defaults]      # ADR 0019: defaults of command options, not session settings
+approximate_digits = 10
+factor_level = "rational"   # rational | radical | complex (P; engine Unverified)
 
 [appearance]
 math_font = "Latin Modern Math"

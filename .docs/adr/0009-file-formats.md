@@ -15,8 +15,8 @@
 
 - Expressions are stored **as canonical text in our own syntax**, not as a serialized AST, so that
   internal AST refactors do not break files.
-- Every session file carries the session settings (input mode, precedence, domain, angle unit,
-  digits).
+- Every session file carries the session settings (input mode, precedence, domain, angle unit).
+  `digits` was removed on 2026-12-02: it is an option of the Approximate command (ADR 0019).
 - No Derive `.MTH` compatibility.
 
 ## Consequences

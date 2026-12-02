@@ -14,6 +14,9 @@
   keyboard plot mode.
 - Save/load sessions (JSON), preferences (TOML), configurable key map, LaTeX export.
 - Undo/redo for the whole session.
+- **Added 2026-12-02 ([ADR 0018](0018-guess-and-check.md)):** guess and check — `expr =`,
+  Simplify of a relation side by side, a Check command (true / false / unknown), and equation
+  arithmetic (`#3 - 6` applies to both sides).
 
 ## Not in v1
 
@@ -22,4 +25,8 @@
 - ODE solving, statistics, data import.
 - Mouse click-to-select of subexpressions.
 - User scripts / plugins (prepared for by ADR 0006).
+- Other Derive teaching features considered on 2026-12-02 and left for later: `vector(…)` tables
+  and commands applied to each element of a list, Build-style step tools, plot extras (discrete
+  points, data points, 1-2-5 zoom, copying cross coordinates) — see
+  [research/derive-reference.md](../research/derive-reference.md) §10.
 - Docking window layout (until `egui_dock`/`egui_tiles` support the egui version in use).

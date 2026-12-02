@@ -1,6 +1,6 @@
 # ADR 0008 — Input: one-line author line, input modes, implicit multiplication
 
-- **Status:** Decided (items 1–4); Proposed (items 5–8)
+- **Status:** Decided (items 1–4; item 7 replaced by an amendment); Proposed (items 5, 6, 8)
 - **Date:** 2026-12-02
 - **Specification:** [`input-syntax.md`](../input-syntax.md)
 
@@ -30,9 +30,18 @@ confirm.
 6. The parser takes a **parse context** (input mode, precedence setting, known function names from the
    session's definitions) — function call vs multiplication (`f(x+1)`) depends on whether `f` is a
    defined function.
-7. Built-in functions require parentheses: `sin x` is an error with the hint "did you mean sin(x)?".
+7. ~~Built-in functions require parentheses~~ **Superseded on 2026-12-02** (see Amendments).
 8. In both precedence settings: `^` binds tightest (right-associative), and prefix minus applies after
    powers: `-x^2` = −(x²).
+
+## Amendments
+
+- **2026-12-02 (owner).** Item 7 is replaced: a function name followed by **one simple argument**
+  (a number literal or a name) is applied without parentheses, as in Derive: `sin x` =
+  `sin(x)`. An ambiguous continuation such as `sin 2x` is an error with a hint. Rules:
+  input-syntax.md F2, F2a. Decided.
+- **2026-12-02 (owner).** `e` is always Euler's number; `i` is the imaginary unit only in the
+  complex domain (input-syntax.md N5, Q3). Decided.
 
 ## Consequences
 

@@ -141,6 +141,23 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `spike: egui keyboard navigation probe`,
   `docs: record egui version and keyboard approach (ADR 0017)`.
 
+### S6 — symplex: relations, zero test and command options (ADR 0018, 0019)
+- **Executor:** Claude.
+- **Scope:** `spikes/s6-relations/`, `.docs/research/spike-s6-relations.md`.
+- **Spec:** with the S1 converter, probe:
+  1. Simplify each side of an equation separately, and keep the relation as typed: `38*42 = 1596`
+     → `1596 = 1596`, not `true`.
+  2. Zero test for Check: `simplify(lhs - rhs)` on about 30 identities and non-identities (trig,
+     log, radicals, rationals). Record whether "not zero" can be told apart from "could not
+     decide".
+  3. Factor levels: rational, radical (`x^2 - 2`) and complex (`x^2 + 2`); trig expand and collect
+     (`sin(2x)`, `sin(x+y)`); real branch (`(-8)^(1/3)`); partial fractions; solving `|3x+2| > 5`
+     and `k x < 12` with and without `k > 0`.
+- **Acceptance:** `just spike s6-relations` prints the probe table.
+- **Pass:** items 1–2 work, or work with a documented workaround in `acas-symplex`. Item 3 only
+  decides which options the forms offer (ADR 0019).
+- **Commits:** `spike: symplex relations and option probes`, `docs: record spike s6 results`.
+
 ### Gate G0 — re-plan
 - **Executor:** Claude with the owner.
 - **Scope:** `.docs/`.
@@ -214,6 +231,14 @@ Common to all Phase 1 steps:
 - **Spec:** F1–F4, S1–S4 (entry references resolved through a callback in `ParseContext`).
 - **Commits:** one test + one feat commit per feature (five pairs).
 
+### P1.7b Relations as operands; trailing `=` (ADR 0018)
+- **Scope:** `src/parser.rs`, `src/relation.rs` (new: `distribute_over_relation`),
+  `tests/parse_relations_arith.rs`.
+- **Spec:** input-syntax.md R1–R4 and the R2 table; F2, F2a, F2b (function without parentheses)
+  belong to P1.7.
+- **Commits:** `test(expr): specify equation arithmetic`, `feat(expr): apply arithmetic to both
+  sides of a relation`, `test(expr): specify trailing equals`, `feat(expr): parse trailing equals`.
+
 ### P1.8 Errors and hints
 - **Scope:** `src/error.rs`, `src/parser.rs`, `tests/parse_errors.rs`.
 - **Spec:** E1–E2; `ParseError { span, kind, hint }`.
@@ -262,7 +287,9 @@ fixtures.
 
 ## Phase 4 — Engine (full)
 Child-process worker runner with time limits/cancel/kill and respawn (ADR 0011, S2 pattern; canonical
-text on the wire); all v1 operations one per commit, each with golden tests; definitions applied
+text on the wire); all v1 operations one per commit, each with golden tests, including
+per-side Simplify of relations and Check (ADR 0018, per S6) and the command options that S6 found
+supported (ADR 0019); definitions applied
 (user functions expanded in our AST, S1 §5); presentation pass on results (S1 §6); capability table.
 
 ## Phase 5 — Commands and keys
@@ -270,7 +297,8 @@ Command registry with metadata; `AppState`, `Action`, `Effect`, `update()`; key 
 prefixes, which-key data); TOML key map merge; replace the hard-wired keys from Phase 2.
 
 ## Phase 6 — App UX
-Select mode with highlight; forms for command arguments; menus (keyboard-operable per S5); command
+Select mode with highlight; forms for command arguments (Enter-only completion, `Ctrl+Enter` = run
+and simplify, F3/F4 into fields, option fields; interaction.md §5); provenance in the status bar; menus (keyboard-operable per S5); command
 palette; which-key popup; status bar; computing indicator + `Esc` cancel; error display.
 
 ## Phase 7 — Plotting
