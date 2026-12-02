@@ -3,6 +3,7 @@
 mod ast;
 mod convert;
 mod corpus;
+mod probes;
 
 use convert::{Engine, from_tree, has_opaque, to_engine};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -18,6 +19,12 @@ fn main() {
     println!("# Spike S1 — symplex 0.60.1 ({profile} build)\n");
     round_trip();
     parse_direction();
+    probes::capabilities();
+    probes::numbers();
+    probes::hard();
+    probes::definitions();
+    // abandoned worker threads must not keep the process alive
+    std::process::exit(0);
 }
 
 /// Result of one scalar round trip.
