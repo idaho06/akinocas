@@ -16,58 +16,92 @@ pub enum PathError {
 impl Path {
     /// The path of the whole expression (no indices).
     pub fn root() -> Self {
-        todo!("Path::root")
+        Path(Vec::new())
     }
 
     /// Whether this is the root path.
     pub fn is_root(&self) -> bool {
-        todo!("Path::is_root")
+        self.0.is_empty()
     }
 
     /// The path of the parent node; `None` for the root.
     pub fn parent(&self) -> Option<Path> {
-        todo!("Path::parent")
+        self.0.split_last().map(|(_, rest)| Path(rest.to_vec()))
     }
 
     /// The path of child `i` of this node (not checked against any tree).
     pub fn child(&self, i: usize) -> Path {
-        let _ = i;
-        todo!("Path::child")
+        let mut indices = self.0.clone();
+        indices.push(i);
+        Path(indices)
     }
 
     /// The path of the next sibling in `root`; `None` for the root, for the last child, or if
     /// this path is not in `root`.
     pub fn next_sibling(&self, root: &Expr) -> Option<Path> {
-        let _ = root;
-        todo!("Path::next_sibling")
+        let last = *self.0.last()?;
+        root.get(self)?;
+        let next = self.parent()?.child(last.checked_add(1)?);
+        root.get(&next)?;
+        Some(next)
     }
 
     /// The path of the previous sibling in `root`; `None` for the root, for the first child, or
     /// if this path is not in `root`.
     pub fn prev_sibling(&self, root: &Expr) -> Option<Path> {
-        let _ = root;
-        todo!("Path::prev_sibling")
+        let last = *self.0.last()?;
+        root.get(self)?;
+        Some(self.parent()?.child(last.checked_sub(1)?))
     }
 
     /// The path of the first child in `root`; `None` if the node is an atom, has no children, or
     /// this path is not in `root`.
     pub fn first_child(&self, root: &Expr) -> Option<Path> {
-        let _ = root;
-        todo!("Path::first_child")
+        let Expr::Node(_, children) = root.get(self)? else {
+            return None;
+        };
+        if children.is_empty() {
+            return None;
+        }
+        Some(self.child(0))
     }
 }
 
 impl Expr {
     /// The subexpression at `path`, if there is one.
     pub fn get(&self, path: &Path) -> Option<&Expr> {
-        let _ = path;
-        todo!("Expr::get")
+        let mut current = self;
+        for &index in &path.0 {
+            let Expr::Node(_, children) = current else {
+                return None;
+            };
+            current = children.get(index)?;
+        }
+        Some(current)
     }
 
     /// A copy of this tree with the subexpression at `path` replaced by `new`. The result is not
     /// normalized (replacing a term of a sum by a sum nests the sums).
     pub fn replace_at(&self, path: &Path, new: Expr) -> Result<Expr, PathError> {
-        let _ = (path, new);
-        todo!("Expr::replace_at")
+        replace_in(self, &path.0, path, new)
     }
+}
+
+/// Replaces the subexpression at `indices` in `expr` by `new`, reporting `path` on failure.
+fn replace_in(expr: &Expr, indices: &[usize], path: &Path, new: Expr) -> Result<Expr, PathError> {
+    let Some((&index, rest)) = indices.split_first() else {
+        return Ok(new);
+    };
+    let Expr::Node(head, children) = expr else {
+        return Err(PathError::NotFound(path.clone()));
+    };
+    let Some(child) = children.get(index) else {
+        return Err(PathError::NotFound(path.clone()));
+    };
+    let replaced = replace_in(child, rest, path, new)?;
+    let mut new_children = children.clone();
+    if let Some(slot) = new_children.get_mut(index) {
+        *slot = replaced;
+    }
+    Ok(Expr::Node(head.clone(), new_children))
 }
