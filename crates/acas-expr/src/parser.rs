@@ -6,7 +6,7 @@
 //! references `#n` (S4).
 
 use crate::ast::{Expr, Head, Name, build};
-use crate::error::{ParseError, ParseErrorKind};
+use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
@@ -71,6 +71,12 @@ impl Entries {
     pub fn get(&self, number: usize) -> Option<&Expr> {
         self.0.get(&number)
     }
+
+    /// The smallest and largest entry numbers present, if there are any (for the
+    /// `UnknownEntry` hint, S4).
+    pub(crate) fn first_last(&self) -> Option<(usize, usize)> {
+        Some((*self.0.keys().next()?, *self.0.keys().next_back()?))
+    }
 }
 
 /// The deepest nesting the parser accepts; deeper input is `TooDeep` (E3). It protects the stack:
@@ -133,13 +139,8 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
         InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
         InputMode::Word => tokens,
     };
-    let mut parser = Parser::from_tokens(
-        tokens,
-        input.len(),
-        tight,
-        ctx.user_names.clone(),
-        &ctx.entries,
-    );
+    let mut parser =
+        Parser::from_tokens(tokens, input, tight, ctx.user_names.clone(), &ctx.entries);
     let expr = parse_relation(&mut parser)?;
     distribute(expr, input.len())
 }
@@ -191,7 +192,7 @@ fn parse_definition(
         return Err(ParseError {
             kind: ParseErrorKind::DefineNotTopLevel,
             span: define.span.clone(),
-            hint: None,
+            hint: Some(Hint::DefinitionAlone),
         });
     }
     // Only one `:=` per input; a second one is not at the top level either.
@@ -203,7 +204,7 @@ fn parse_definition(
         return Err(ParseError {
             kind: ParseErrorKind::DefineNotTopLevel,
             span: second.span.clone(),
-            hint: None,
+            hint: Some(Hint::DefinitionAlone),
         });
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
@@ -229,7 +230,7 @@ fn parse_definition(
     };
     let mut parser = Parser::from_tokens(
         rhs,
-        input.len(),
+        input,
         ctx.implicit_mul == ImplicitMul::Tight,
         names,
         &ctx.entries,
@@ -365,8 +366,13 @@ struct Parser<'a> {
     tokens: Vec<Token>,
     /// Index of the next unconsumed token.
     pos: usize,
+    /// The whole input text; token spans are byte offsets into it (also on the right side of a
+    /// `:=`, whose token list is a sub-list but keeps the original spans).
+    input: &'a str,
     /// Byte length of the input, for `UnexpectedEnd` spans.
     end: usize,
+    /// The current nesting depth (E3); [`MAX_DEPTH`] is the limit.
+    depth: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
     /// The session's user-defined names (N2, F1): which names are user functions.
@@ -376,13 +382,14 @@ struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    /// Builds a parser over an already prepared token list: `end` is the byte length of the
-    /// input (for `UnexpectedEnd` spans), `tight` the implicit-multiplication mode and
-    /// `user_names` the known user-defined names (N2, F1), `entries` the targets of `#n` (S4).
-    /// Splitting `Name` tokens in character mode happens before, in [`split_name_tokens`].
+    /// Builds a parser over an already prepared token list: `input` is the whole input text
+    /// (its length gives the `UnexpectedEnd` spans and its slices the hints; token spans index
+    /// it), `tight` the implicit-multiplication mode and `user_names` the known user-defined
+    /// names (N2, F1), `entries` the targets of `#n` (S4). Splitting `Name` tokens in character
+    /// mode happens before, in [`split_name_tokens`].
     fn from_tokens(
         tokens: Vec<Token>,
-        end: usize,
+        input: &'a str,
         tight: bool,
         user_names: UserNames,
         entries: &'a Entries,
@@ -390,7 +397,9 @@ impl<'a> Parser<'a> {
         Self {
             tokens,
             pos: 0,
-            end,
+            input,
+            end: input.len(),
+            depth: 0,
             tight,
             user_names,
             entries,
@@ -423,6 +432,88 @@ impl<'a> Parser<'a> {
             span: self.end..self.end,
             hint: None,
         }
+    }
+
+    /// The input text in `range`, or `None` when the range is out of bounds (a hint then falls
+    /// back to `None`).
+    fn text(&self, range: Range<usize>) -> Option<&str> {
+        self.input.get(range)
+    }
+
+    /// Scans, without consuming anything, the end byte of the factor starting at token index
+    /// `i` (for the F2/F2a hints): one primary — a number, a name, `#n`, or a balanced
+    /// `( … )` / `[ … ]` — followed by any `!` tokens. `None` when token `i` cannot start a
+    /// primary.
+    fn factor_end(&self, i: usize) -> Option<usize> {
+        let tok = self.tokens.get(i)?;
+        let mut end = tok.span.end;
+        let mut i = i + 1;
+        let balance = match tok.kind {
+            TokenKind::LParen => Some((TokenKind::LParen, TokenKind::RParen)),
+            TokenKind::LBracket => Some((TokenKind::LBracket, TokenKind::RBracket)),
+            TokenKind::Int(_)
+            | TokenKind::Decimal(_)
+            | TokenKind::Name(_)
+            | TokenKind::EntryRef(_) => None,
+            _ => return None,
+        };
+        if let Some((open, close)) = balance {
+            let mut depth = 1;
+            while let Some(tok) = self.tokens.get(i) {
+                end = tok.span.end;
+                i += 1;
+                if tok.kind == open {
+                    depth += 1;
+                } else if tok.kind == close {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        while let Some(tok) = self.tokens.get(i) {
+            if tok.kind != TokenKind::Bang {
+                break;
+            }
+            end = tok.span.end;
+            i += 1;
+        }
+        Some(end)
+    }
+
+    /// Enters one nesting level (E3), returning `TooDeep` spanning `span` when the input would
+    /// nest deeper than [`MAX_DEPTH`]. The check happens before any further recursion; the
+    /// level must be left with [`Parser::leave`] once its content is parsed.
+    fn enter(&mut self, span: Range<usize>) -> Result<(), ParseError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(ParseError {
+                kind: ParseErrorKind::TooDeep,
+                span,
+                hint: None,
+            });
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    /// Leaves one nesting level entered with [`Parser::enter`].
+    fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    /// Parses `f` at one deeper nesting level (E3): the level is entered before `f` runs —
+    /// failing with `TooDeep` spanning `span` past [`MAX_DEPTH`] — and left again however `f`
+    /// returns, so error paths unwind the depth too.
+    fn nested<T>(
+        &mut self,
+        span: Range<usize>,
+        f: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        self.enter(span)?;
+        let result = f(self);
+        self.leave();
+        result
     }
 
     /// relation := sum [relop sum] — a second relop after the right side is `ChainedRelation`.
@@ -512,40 +603,59 @@ impl<'a> Parser<'a> {
         Ok(flat_node(Head::Mul, factors))
     }
 
-    /// unary := '-' unary | '+' unary | power — prefix `+` is dropped.
+    /// unary := '-' unary | '+' unary | power — prefix `+` is dropped. A prefix sign adds a
+    /// nesting level (E3) for its operand.
     fn unary(&mut self) -> Result<Expr, ParseError> {
-        match self.peek_kind().cloned() {
-            Some(TokenKind::Minus) => {
+        let Some(tok) = self.peek().cloned() else {
+            return self.power();
+        };
+        match tok.kind {
+            TokenKind::Minus => {
                 self.bump();
-                let inner = self.unary()?;
+                let inner = self.nested(tok.span, |p| p.unary())?;
                 Ok(build::neg(inner))
             }
-            Some(TokenKind::Plus) => {
+            TokenKind::Plus => {
                 self.bump();
-                self.unary()
+                self.nested(tok.span, |p| p.unary())
             }
             _ => self.power(),
         }
     }
 
-    /// power := postfix ['^' unary] — right-associative, exponent may start with '-'.
+    /// power := postfix ['^' unary] — right-associative, exponent may start with '-'. The
+    /// operand of `^` adds a nesting level (E3).
     fn power(&mut self) -> Result<Expr, ParseError> {
         let base = self.postfix()?;
-        if self.peek_kind() == Some(&TokenKind::Caret) {
-            self.bump();
-            let exponent = self.unary()?;
-            return Ok(build::pow(base, exponent));
+        let Some(tok) = self.peek().cloned() else {
+            return Ok(base);
+        };
+        if tok.kind != TokenKind::Caret {
+            return Ok(base);
         }
-        Ok(base)
+        self.bump();
+        let exponent = self.nested(tok.span, |p| p.unary())?;
+        Ok(build::pow(base, exponent))
     }
 
-    /// postfix := primary ('!')* — each '!' wraps `Factorial`.
+    /// postfix := primary ('!')* — each '!' wraps `Factorial`. Every consumed '!' adds a
+    /// nesting level (E3) that stays counted until the loop ends.
     fn postfix(&mut self) -> Result<Expr, ParseError> {
         let mut expr = self.primary()?;
-        while self.peek_kind() == Some(&TokenKind::Bang) {
+        let mut entered = 0;
+        while let Some(tok) = self.peek().cloned() {
+            if tok.kind != TokenKind::Bang {
+                break;
+            }
+            if let Err(e) = self.enter(tok.span) {
+                self.depth -= entered;
+                return Err(e);
+            }
+            entered += 1;
             self.bump();
             expr = build::fact(expr);
         }
+        self.depth -= entered;
         Ok(expr)
     }
 
@@ -569,19 +679,27 @@ impl<'a> Parser<'a> {
                 self.name_operand(tok.span, name)
             }
             TokenKind::LParen => {
+                let span = tok.span.clone();
                 self.bump();
-                let inner = self.relation()?;
-                self.expect_rparen()?;
-                Ok(inner)
+                // A `(` adds a nesting level (E3) covering the parenthesized relation.
+                self.nested(span, |p| {
+                    let inner = p.relation()?;
+                    p.expect_rparen()?;
+                    Ok(inner)
+                })
             }
-            TokenKind::LBracket => self.bracket_list(tok.span.start),
+            TokenKind::LBracket => {
+                let start = tok.span.start;
+                // A `[` adds a nesting level (E3) covering the bracket list.
+                self.nested(tok.span, |p| p.bracket_list(start))
+            }
             TokenKind::EntryRef(n) => {
                 self.bump();
                 // S4: a copy of the entry's expression, like a parenthesised expression.
                 self.entries.get(n).cloned().ok_or(ParseError {
                     kind: ParseErrorKind::UnknownEntry(n),
                     span: tok.span,
-                    hint: None,
+                    hint: Some(self.entry_hint()),
                 })
             }
             _ => Err(ParseError {
@@ -627,10 +745,20 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses the `(args…)` after a function name at `span` (F1, F3, F4): comma-separated
-    /// arguments at the `sum` level, the argument count checked, then the node built.
+    /// Parses the `(args…)` after a function name at `span` (F1, F3, F4). The `(` of the call
+    /// adds a nesting level (E3) covering the whole argument list.
     fn paren_call(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
+        let Some(open) = self.peek().cloned() else {
+            return Err(self.end_error());
+        };
         self.bump(); // `(`
+        self.nested(open.span, |p| p.call_args(span, name))
+    }
+
+    /// Parses the `args…)` of a parenthesized call whose `(` is already consumed (F1, F3, F4):
+    /// comma-separated arguments at the `sum` level, the argument count checked, then the node
+    /// built.
+    fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let mut args = vec![self.sum()?];
         while self.peek_kind() == Some(&TokenKind::Comma) {
             self.bump();
@@ -679,6 +807,7 @@ impl<'a> Parser<'a> {
         let Some(tok) = self.peek().cloned() else {
             return Err(missing_argument(&span));
         };
+        let arg_span = tok.span.clone();
         let arg = match tok.kind {
             TokenKind::Int(n) => {
                 self.bump();
@@ -700,10 +829,17 @@ impl<'a> Parser<'a> {
                 Expr::Sym(Name::new(arg_name))
             }
             TokenKind::Minus => {
+                // F2a: the intended reading is `f(-…)`; scan the factor after the `-` for the
+                // hint without consuming anything.
+                let hint = self
+                    .factor_end(self.pos + 1)
+                    .and_then(|end| self.text(tok.span.start..end))
+                    .zip(self.text(span.clone()))
+                    .map(|(arg, f)| Hint::Write(format!("{f}({arg})")));
                 return Err(ParseError {
                     kind: ParseErrorKind::AmbiguousArgument,
                     span: span.start..tok.span.end,
-                    hint: None,
+                    hint,
                 });
             }
             _ => return Err(missing_argument(&span)),
@@ -731,14 +867,59 @@ impl<'a> Parser<'a> {
                 _ => false,
             };
             if ambiguous {
+                let hint = self.ambiguous_hint(&span, &arg_span, next);
                 return Err(ParseError {
                     kind: ParseErrorKind::AmbiguousArgument,
                     span: span.start..next.span.end,
-                    hint: None,
+                    hint,
                 });
             }
         }
         Ok(build::func(name, vec![arg]))
+    }
+
+    /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the
+    /// function at `span` (F2, F2a): `next` is the token at the cursor that makes the argument
+    /// ambiguous. The two readings either put everything from the argument to the end of the
+    /// next factor (or of the exponent after `^`) into the parentheses, or keep the simple
+    /// argument and continue with the rest as a factor or exponent. `None` when the needed
+    /// input slices are unavailable.
+    fn ambiguous_hint(
+        &self,
+        span: &Range<usize>,
+        arg_span: &Range<usize>,
+        next: &Token,
+    ) -> Option<Hint> {
+        let f = self.text(span.clone())?;
+        let a = self.text(arg_span.clone())?;
+        if next.kind == TokenKind::Caret {
+            // `sin x^2`: scan the factor after the `^`.
+            let end = self.factor_end(self.pos + 1)?;
+            let exp = self.text(next.span.end..end)?;
+            let whole = self.text(arg_span.start..end)?;
+            Some(Hint::WriteEither(
+                format!("{f}({whole})"),
+                format!("{f}({a})^{exp}"),
+            ))
+        } else {
+            // `sin 2x`: scan the factor that follows the argument.
+            let end = self.factor_end(self.pos)?;
+            let rest = self.text(next.span.start..end)?;
+            let whole = self.text(arg_span.start..end)?;
+            Some(Hint::WriteEither(
+                format!("{f}({whole})"),
+                format!("{f}({a})·{rest}"),
+            ))
+        }
+    }
+
+    /// The hint for an `UnknownEntry` error (S4): the range of entries that do exist, or
+    /// `NoEntries` when there are none.
+    fn entry_hint(&self) -> Hint {
+        match self.entries.first_last() {
+            Some((first, last)) => Hint::EntryRange { first, last },
+            None => Hint::NoEntries,
+        }
     }
 
     /// Parses `[item, …]` after the `[` at byte `start` (S1): a vector, or a matrix when every
