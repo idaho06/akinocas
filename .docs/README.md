@@ -90,7 +90,8 @@ Later decisions (implementation session, 2026-12-02):
 | S2 time limits + cancellation | done, passed — [`research/spike-s2-cancel.md`](research/spike-s2-cancel.md) |
 | S3 renderer comparison | **next**; needs the owner at a display (screenshots) |
 | S5 egui keyboard | needs the owner at a display |
-| S4 build times + Windows | needs the Windows VM over SSH (setup: OpenSSH server, key login, MSVC build tools, rustup, just; `ssh akinocas-win` alias) |
+| Windows VM setup | done: `ssh akinocas-win`, MSVC + Rust + just, `just ci` green on Windows — [`development-workflow.md`](development-workflow.md) §9 |
+| S4 build times + Windows | can start (Windows VM ready) |
 | Phase 1 (P1.2 lexer, P1.6 character mode) | can start in parallel once input-syntax Q6–Q8 are answered; P1.1 can now use S1's findings |
 | Gate G0 | after S3–S5: re-plan Phases 2–9 |
 
@@ -107,7 +108,6 @@ Later decisions (implementation session, 2026-12-02):
 | 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
 | 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
 | 9 | Session file extension | `.acas` | ADR 0009 |
-| 10 | Windows machine available for testing? (Hosting decided: ADR 0015) | — | implementation-plan S4 |
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
 | 12 | Character mode: short Greek names (`xi`, `mu`, `nu`, `eta`…) collide with letter pairs | match only longer Greek names + `pi`; short ones via word mode or Unicode | input-syntax.md Q6 |
 | 13 | How to define multi-letter names in character mode | LHS of `:=` always read in word mode | input-syntax.md Q7 |

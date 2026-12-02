@@ -119,7 +119,7 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
   …), then `docs: choose math renderer (ADR 0016)`.
 
 ### S4 — build times and Windows
-- **Executor:** Claude (Linux); Owner (Windows, if a machine is available).
+- **Executor:** Claude (Linux, and Windows over SSH on the VM: development-workflow.md §9).
 - **Scope:** `.docs/research/spike-s4-build.md` (uses the S1, S2 and S3 projects; small Windows port of S2).
 - **Spec:** clean and incremental build times of a crate depending on symplex and of the S3 app, on
   Linux and Windows; note toolchain requirements on Windows (MSVC).

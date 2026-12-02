@@ -28,7 +28,7 @@ Message style (Proposed): Conventional-Commits-like, lowercase, imperative, ≤ 
 |---|---|
 | **Claude** | orchestration, planning, design decisions, reasoning, reviewing diffs, tiny edits, running `just` recipes, staging and proposing commit messages; **writing the tests that specify behaviour** (Proposed — not stated by the owner; the alternative is vibe writing tests from a test list Claude specifies, which saves tokens) |
 | **vibe (MCP)** | implementation, refactoring and simplification in **small** tasks (it is slow and chokes on big inputs) |
-| **Owner** | decisions, `git commit`, live GUI testing and screenshots in a session with a display, Windows testing |
+| **Owner** | decisions, `git commit`, live GUI testing and screenshots in a session with a display (also on Windows); Claude runs Windows builds and tests over SSH (§9) |
 
 ## 3. TDD (Decided: "as much as possible")
 
@@ -103,6 +103,10 @@ Keep tasks to roughly one module / one function family; split anything bigger.
 
 Tools to install once (Proposed): `cargo-deny`, `cargo-insta`; `proptest` is a dev-dependency.
 
+Recipes run in `bash` on Linux and in Windows PowerShell on Windows (`windows-shell`; Git's bash is
+not used, because it does not get the Windows PATH and breaks MSVC builds). So every recipe line must
+be a single command with no shell-specific syntax (no `if`, `command -v`, `[ … ]`, pipes or `&&`).
+
 ## 7. Live GUI testing with the owner
 
 The development sessions may run without a display. When a step needs eyes on the GUI (renderer
@@ -123,3 +127,22 @@ Claude reads the screenshots and records findings in the step's notes or an ADR.
 - No new `unwrap()` in library code; public items documented.
 - Docs updated if a decision changed (ADR) or a spec changed (`input-syntax.md`, …).
 - Staged + one-line message proposed + STOP.
+
+## 9. Windows test machine (VirtualBox VM)
+
+A Windows 11 VirtualBox VM on the dev machine, reachable by SSH (key login, no password).
+
+| Item | Value |
+|---|---|
+| SSH | `ssh akinocas-win` (alias `win11`): NAT port forward host `127.0.0.1:2222` → guest `22`, user `idaho` |
+| Remote shell | Windows PowerShell 5.1 (use `;`, not `&&`) |
+| Toolchain | MSVC Build Tools 2022 (VC tools + Windows SDK), rustup (Rust pinned by `rust-toolchain.toml`, target `x86_64-pc-windows-msvc`), `just`, Git, `cargo-deny` |
+| Code | clone at `C:\Users\idaho\akinocas`, pulling from the private GitHub repo with a **read-only deploy key** (`akinocas_deploy`) |
+
+The VM only sees **pushed** commits. Check a change on Windows:
+
+```
+ssh akinocas-win "cd akinocas; git pull; just ci"
+```
+
+GUI checks on Windows still need the owner at the VM's display (§7).
