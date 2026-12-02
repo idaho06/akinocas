@@ -60,6 +60,12 @@ Add to v1:
    on a selection, every structurally equal subtree), because symplex evaluates eagerly on the way
    in (spike S1 §2).
 
+## Amendments
+
+- **2026-12-02 (owner).** Items 1 and 4 confirmed as written in input-syntax.md R1–R4. R1 is
+  returned by a separate `parse_input` as `Input::Guess(expr)`, not as a placeholder node; the
+  session computes the right side. Decided.
+
 ## Consequences
 
 - Parser: relations may appear as operands of arithmetic and of one-argument functions. Rule set:

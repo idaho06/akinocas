@@ -171,7 +171,7 @@ From lowest to highest:
 
 ## 7. Structures
 
-- **S1 (P)** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Ragged rows → error.
+- **S1 (D)** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Ragged rows → error.
 - **S2 (D)** Equations: `x^2 = 4`. Inequalities: `x > 0` (relations, level 2).
 - **S3 (D)** Definitions: `a := 3`, `f(x) := x^2`, `g(x, y) := x y`. Left side must be a name or a
   name applied to distinct parameter names; otherwise error.
@@ -180,15 +180,16 @@ From lowest to highest:
   `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `inf` cannot
   be defined or used as parameters (`i` can, because it is a variable in the real domain, N5);
   the right side may be a relation (`eq := x^2 = 4`).
-- **S4 (P)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
+- **S4 (D)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 
 ### Relations as operands — guess and check (ADR 0018)
 
-- **R1 (P)** **Trailing `=`.** An input `expr =` (nothing after `=`, top level only) is accepted
-  and means "store `expr = simplified expr`". The parser returns `Relation(Eq, expr, Pending)`, and
-  the session fills in the right side by running Simplify.
-- **R2 (P)** **Equation arithmetic.** A relation may be an operand of `+ - * / ^` or the single
+- **R1 (D)** **Trailing `=`.** An input `expr =` (nothing after `=`, top level only) is accepted
+  and means "store `expr = simplified expr`". `parse_input` returns `Input::Guess(expr)` (plain
+  input gives `Input::Expr`), and the session builds `expr = Simplify(expr)`; there is no
+  placeholder node in the tree. Plain `parse` rejects a trailing `=`.
+- **R2 (D)** **Equation arithmetic.** A relation may be an operand of `+ - * / ^` or the single
   argument of a one-argument function, if it is parenthesised or comes from `#n`. On Enter, the
   operation is applied to both sides, giving one relation:
 
@@ -202,11 +203,11 @@ From lowest to highest:
 
   The result is **not simplified** (the user presses `S`), which keeps the "slow motion" step
   visible.
-- **R3 (P)** With inequalities, `±` works with any expression. Multiplying or dividing by a
+- **R3 (D)** With inequalities, `±` works with any expression. Multiplying or dividing by a
   positive number keeps the direction, and by a negative number flips it. Anything else (a
   symbol, a function) is an error: "sign of k unknown". Two relations of different kinds cannot be
   combined; `=` with `=` and `<` with `<` (for `+` only) can.
-- **R4 (P)** A relation anywhere else (inside a sum without `#n` or parentheses, or as an argument
+- **R4 (D)** A relation anywhere else (inside a sum without `#n` or parentheses, or as an argument
   of a function with several arguments) is an error, as today.
 
 ## 8. Canonical form (storage format)
