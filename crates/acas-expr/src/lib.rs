@@ -7,9 +7,11 @@ pub mod names;
 pub mod normal;
 pub mod parser;
 pub mod path;
+pub mod print;
 pub mod relation;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
 pub use error::{Hint, ParseError, ParseErrorKind};
 pub use normal::is_normal_form;
 pub use path::PathError;
+pub use print::canonical::{parse_canonical, print_canonical};
