@@ -52,6 +52,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   split out in character mode (`2xi` = `2·x·i`). Use them in word mode or type the Unicode letter
   (`ξ`, `λ`). In word mode every Greek name is recognised. Decided by the owner on 2026-12-02 (Q6).
   Uppercase Greek is not in v1 (P).
+- **N6a (D)** A typed lowercase Greek letter is the same name as its spelling: the parser stores
+  `α` as `alpha` and `π` as `pi` (the constant, N5); the display shows the letter. Decided by the
+  owner on 2026-12-02.
 - **N7 (D)** Defining multi-letter names in character mode: `ab := 2` would read as `a·b := 2`
   (invalid), so the **left-hand side of `:=` is always read in word mode**: `ab := 2` defines
   `{ab}`, which N2 then matches in later input. Decided by the owner on 2026-12-02 (Q7). This matches Derive,
@@ -92,13 +95,13 @@ gives the built-in function names, constants, Greek names and the session's **us
   sin(2x) or sin(2)·x". The live preview
   always shows the parentheses. Decided by the owner on 2026-12-02 (replaces "parentheses always
   required").
-- **F2a (P)** A power after the simple argument is also ambiguous and an error: `sin x^2` → hint
+- **F2a (D)** A power after the simple argument is also ambiguous and an error: `sin x^2` → hint
   "write sin(x^2) or sin(x)^2". `sin -x` and `sin(x)` with a space before `(` behave as usual
   (`sin (x)` = `call sin(x)`; `sin -x` = error with hint).
-- **F2b (P)** Another function name after the simple argument starts a new factor:
+- **F2b (D)** Another function name after the simple argument starts a new factor:
   `sin x cos x` = `call sin(x)·call cos(x)`, which is how people write it.
-- **F3 (P)** Arguments are comma-separated: `f(x, y)`.
-- **F4 (P)** Calculus functions may be typed and are what commands generate:
+- **F3 (D)** Arguments are comma-separated: `f(x, y)`.
+- **F4 (D)** Calculus functions may be typed and are what commands generate:
   `diff(expr, var[, n])`, `int(expr, var[, a, b])`, `lim(expr, var, point[, dir])`,
   `sum(expr, var, a, b)`, `prod(expr, var, a, b)`, `taylor(expr, var, point, order)`.
   They are stored unevaluated until a command (e.g. Simplify) evaluates them.
@@ -113,6 +116,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   `b`, as in Derive. Inverse functions are spelled only `asin`, `acos`, … (no `arcsin` synonyms).
   In character mode these names take part in the longest match (N2), so `max` is the function,
   not `m·a·x`. Engine-only functions (`RootOf`, `Si`, `LambertW`, …) cannot be typed in v1.
+  `gamma` is also a Greek name: `gamma(` is the Gamma function, and `gamma` without `(` is the
+  variable γ (no F2 shortcut for it). Decided by the owner on 2026-12-02; F2a, F2b, F3, F4 and
+  §5 row 12 confirmed the same day.
 
 | # | Input | Context | Meaning |
 |---|---|---|---|
@@ -127,7 +133,7 @@ gives the built-in function names, constants, Greek names and the session's **us
 | 9 | `sin 2x` | — | **error**: write `sin(2x)` or `sin(2)·x` |
 | 10 | `sin x^2` | — | **error** (F2a): write `sin(x^2)` or `sin(x)^2` |
 | 11 | `2 sin x cos x` | — | `2·call sin(x)·call cos(x)` (F2b) |
-| 12 | `fx` | character mode, `f(x) := x^2` defined | `f·x` (F2 covers built-ins only) (P) |
+| 12 | `fx` | character mode, `f(x) := x^2` defined | `f·x` (F2 covers built-ins only) |
 
 ## 6. Precedence and associativity
 
