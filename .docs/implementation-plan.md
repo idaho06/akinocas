@@ -37,7 +37,7 @@ Step format:
 - **Status:** done (2026-12-02).
 - **Executor:** Claude (foundational, small).
 - **Scope:** `Cargo.toml` (workspace, `resolver = "3"`, `[workspace.package]` edition 2024,
-  license `GPL-3.0-or-later`, `[workspace.lints]`), `rust-toolchain.toml` (channel `1.100.0`,
+  license `GPL-3.0-or-later`, `[workspace.lints]`), `rust-toolchain.toml` (channel `1.100.1`,
   components rustfmt + clippy), `crates/acas-expr/` (empty lib with one smoke test).
 - **Spec:** workspace `exclude = ["spikes"]`.
 - **Acceptance:** `cargo test --workspace` passes.
