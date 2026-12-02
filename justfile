@@ -51,9 +51,9 @@ ci: fmt-check lint test deny
 doc:
     cargo doc --workspace --no-deps
 
-# Run a spike under spikes/<name> (release build, so timings mean something)
-spike name:
-    cargo run --release --manifest-path spikes/{{ name }}/Cargo.toml
+# Run a spike under spikes/<name> (release build, so timings mean something); extra args go to it
+spike name *args:
+    cargo run --release --manifest-path spikes/{{ name }}/Cargo.toml -- {{ args }}
 
 # Remove build output
 clean:

@@ -5,6 +5,7 @@ mod child;
 mod procinfo;
 mod proto;
 mod slow;
+mod threads;
 
 use child::{Outcome, Worker, ms};
 use proto::Req;
@@ -31,8 +32,12 @@ fn main() {
     if args.iter().any(|a| a == "--ladder") {
         slow::ladder();
     } else {
-        child_basics();
-        slow::pathological();
+        if args.iter().any(|a| a == "--pathological") {
+            slow::pathological();
+        } else {
+            child_basics();
+            threads::scenarios();
+        }
     }
     std::process::exit(0);
 }
