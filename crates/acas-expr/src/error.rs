@@ -36,6 +36,21 @@ pub enum ParseErrorKind {
     /// A built-in function name with no argument after it: `sin`, `sin + 1`. Span: the name.
     #[error("function needs an argument")]
     MissingArgument,
+    /// `:=` inside parentheses, or a second `:=`: `(a := 3)`, `a := b := c` (S3). Span: that
+    /// `:=`.
+    #[error("`:=` is only allowed once, at the top level")]
+    DefineNotTopLevel,
+    /// The left side of `:=` is not a name or a name applied to parameter names: `a + 1 := 3`,
+    /// `f(2) := 1` (S3). Span: the left side (the `:=` itself when the left side is empty).
+    #[error("the left side of `:=` must be a name or f(x, …)")]
+    BadDefinitionTarget,
+    /// The same parameter name twice: `f(x, x) := 1` (S3). Span: the second occurrence.
+    #[error("parameter names must be different")]
+    DuplicateParameter,
+    /// A built-in function or reserved constant (`pi`, `e`, `inf`) defined or used as a
+    /// parameter: `sin := 3`, `f(pi) := 1`. Span: that name.
+    #[error("this name is reserved")]
+    ReservedName,
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {
