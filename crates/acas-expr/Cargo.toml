@@ -1,0 +1,10 @@
+[package]
+name = "acas-expr"
+description = "AkinoCAS expression tree, input parser and printers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
