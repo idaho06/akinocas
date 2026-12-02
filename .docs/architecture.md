@@ -72,33 +72,66 @@ Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-ses
 
 ### 4.1 `acas-expr`
 
+Decided 2026-12-02 by the owner (subtraction, decimals); the rest follows spike S1 §6.
+
 ```rust
 pub enum Expr {
-    Int(BigInt),
-    Rational(BigRational),
-    Decimal(Decimal),            // exact decimal literal as typed / approximation result (digits + exponent)
-    Sym(Name),                   // variable or constant name (constants resolved by Head/Name tables)
-    Node(Head, Vec<Expr>),       // generic head + args
+    Int(BigInt),                 // ≥ 0 in normal form
+    Rational(BigRational),       // > 0, denominator > 1; produced by the engine, never by the parser
+    Decimal(Decimal),            // exact decimal: typed (1.5, 2e3) or an Approximate result
+    Sym(Name),                   // variable or constant (pi, e, i, inf)
+    Node(Head, Vec<Expr>),       // generic head + children
 }
 
+pub struct Decimal { pub mantissa: BigInt, pub exp10: i32 }  // value = mantissa · 10^exp10
+pub struct Name(String);         // non-empty
+
 pub enum Head {
-    // arithmetic (presentation-friendly)
-    Add, Sub, Neg, Mul, Div, Pow, Factorial,
+    // arithmetic — there is no Sub: a − b is Add[a, Neg(b)]
+    Add, Neg, Mul, Div, Pow, Factorial,
     // relations and definitions
     Eq, Ne, Lt, Le, Gt, Ge, Define,
     // calls
-    Builtin(BuiltinFn),          // sin, cos, ln, sqrt, abs, …
+    Fn(Name),                    // built-in or engine function, any arity (sin, erf, RootOf, …)
     Call(Name),                  // user-defined function application f(x)
     // structure
-    Vector, Matrix,
+    Vector, Matrix,              // Matrix children are equal-length Vector rows
     // calculus / big operators (unevaluated forms; commands create them, the engine evaluates them)
     Diff, Integral, Limit, Sum, Product, Taylor,
-    // anything the engine returns that we cannot classify (printed, never evaluated by us)
+    // an engine node we cannot classify: printed, never evaluated by us; children kept
     Opaque(String),
 }
 
 pub struct Path(Vec<usize>);     // child indices from the root; [] = whole expression
 ```
+
+A typed decimal keeps what the user typed (`1.50` is `Decimal { 150, -2 }`, structurally different
+from `1.5`); its value is exact (input-syntax L2a), and the engine adapter converts it to a rational.
+`Fn` is open (a name, not a closed enum) because engine results contain functions we never type
+(`erf`, `Si`, `RootOf(p, k)`, `LambertW`); the parser's known built-ins are a table in `names.rs`.
+`Lt`/`Le` stay ours although symplex has only `Gt`/`Ge`.
+
+#### Normal form
+
+The normal form is what the parser produces (input-syntax C3). `is_normal_form(&Expr) -> bool`
+checks it, and the canonical round-trip property holds only for it:
+
+1. **No negative literals.** `Int` and `Decimal` mantissas are ≥ 0; a negative value is
+   `Neg(x)`: `-3` = `Neg(Int 3)`.
+2. **Flat n-ary sums and products.** `Add` and `Mul` have ≥ 2 children, and no child of an `Add` is
+   an `Add` (likewise `Mul`): `a+(b+c)` = `Add[a, b, c]`.
+3. **Subtraction is a negated term.** `a - b + c` = `Add[a, Neg b, c]`; `a - 2x` =
+   `Add[a, Neg(Mul[2, x])]`; prefix minus binds tighter than `·`, so `-2x^2` =
+   `Mul[Neg 2, Pow(x, 2)]` and `-x^2` = `Neg(Pow(x, 2))` (input-syntax §6, P1).
+4. **Fixed arities.** `Div`, `Pow`, the relations and `Define` are binary; `Neg` and `Factorial` are
+   unary; `Vector` has ≥ 1 child; `Matrix` has ≥ 1 child, all `Vector`s of equal length.
+5. **Calculus nodes:** `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
+   `[f, x, p, dir]` (`dir` = `Sym("left" | "right")`), `Sum`/`Product [f, k, a, b]`,
+   `Taylor [f, x, p, n]` (degree n).
+6. **Parser output never contains** `Rational` or `Opaque`. These appear only in engine results.
+   They are valid trees, but not normal form.
+
+Still open: how R1's pending right side (`expr =`) is represented is decided in P1.7b.
 
 Calculus commands build unevaluated nodes (`Node(Diff, [f, x, 1])`) and then ask the engine to
 evaluate them; the same nodes can be typed as functions (`diff(x^2, x)`). If the engine cannot

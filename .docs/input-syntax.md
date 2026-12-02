@@ -196,10 +196,10 @@ From lowest to highest:
   Example: input `f(x+1)` with `f` not defined → canonical `f*(x+1)`.
 - **C3 (D)** Property: `parse_canonical(print_canonical(e)) == e` for every AST `e` **in normal
   form** (property test). It cannot hold for arbitrary ASTs: `Int(-2)` and `Neg(Int(2))` print alike,
-  and so do nested and flat sums. The **normal form** is whatever the parser produces, and it is
-  defined in P1.1 (Proposed: negative literals are `Neg(Int(n))`; `Add`/`Mul` are flat (n-ary); no
-  `Add` with fewer than 2 arguments). The proptest generator produces only normal-form trees, and a
-  separate test checks that the parser's output is always normal form.
+  and so do nested and flat sums. The **normal form** is whatever the parser produces; it is
+  defined in [`architecture.md`](architecture.md) §4.1 (no negative literals, flat `Add`/`Mul` with
+  ≥ 2 children, subtraction as `Add[a, Neg b]`, fixed arities). The proptest generator produces only
+  normal-form trees, and a separate test checks that the parser's output is always normal form.
 - **C4 (D)** The raw input text is also kept (`input` field) for history and editing, but is never
   re-parsed to obtain the meaning.
 

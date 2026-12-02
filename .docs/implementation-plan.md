@@ -183,14 +183,18 @@ Common to all Phase 1 steps:
 - Test files live in `crates/acas-expr/tests/`; table rows from input-syntax.md become test cases
   one-to-one (test names carry the rule id, e.g. `m1_number_then_name`).
 
-### P1.1 AST types, normal form and `Path` (after S1)
-- **Executor:** Claude (types + normal-form definition + tests) → vibe (`Path` operations).
-- **Scope:** `crates/acas-expr/src/{lib.rs,ast.rs,path.rs}`, `tests/path.rs`.
-- **Spec:** `Expr`, `Head`, `Name`, `Path` as in architecture §4.1 (adjusted by S1). Define the
-  **normal form** (input-syntax C3). vibe implements `Expr::get(&Path) -> Option<&Expr>`,
-  `Expr::replace_at(&Path, Expr) -> Result<Expr, PathError>`, `Path::parent()`, `Path::child(i)`,
-  `next_sibling/prev_sibling(&Expr)`, `first_child(&Expr)`.
-- **Commits:** `feat(expr): define expression tree types`, `test(expr): specify path navigation`,
+### P1.1 AST types, normal form and `Path`
+- **Executor:** Claude (types + tests) → vibe (`is_normal_form`, `Path` operations).
+- **Scope:** `crates/acas-expr/{Cargo.toml,src/lib.rs,src/ast.rs,src/normal.rs,src/path.rs}`,
+  `tests/{normal_form,path}.rs`. Dependencies: `num-bigint`, `num-rational`, `num-traits`,
+  `thiserror`.
+- **Spec:** `Expr`, `Decimal`, `Name`, `Head`, `Path` and the six normal-form rules exactly as in
+  architecture §4.1 (decided 2026-12-02; paste them into the vibe spec), plus small constructors for
+  tests (`int`, `sym`, `add`, `neg`, …). vibe implements `is_normal_form(&Expr) -> bool`,
+  `Expr::get(&Path) -> Option<&Expr>`, `Expr::replace_at(&Path, Expr) -> Result<Expr, PathError>`,
+  `Path::parent()`, `Path::child(i)`, `next_sibling/prev_sibling(&Expr)`, `first_child(&Expr)`.
+- **Commits:** `feat(expr): define expression tree types`, `test(expr): specify normal form`,
+  `feat(expr): check normal form`, `test(expr): specify path navigation`,
   `feat(expr): implement path navigation and replacement`.
 
 ### P1.2 Lexer
