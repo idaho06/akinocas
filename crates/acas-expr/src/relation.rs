@@ -209,6 +209,11 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
     }
 }
 
+/// Whether `expr` is a relation node (`=`, `≠`, `<`, `≤`, `>`, `≥`).
+pub(crate) fn is_relation(expr: &Expr) -> bool {
+    relation_parts(expr).is_some()
+}
+
 /// Whether `head` is one of the six relation heads.
 fn is_relation_head(head: &Head) -> bool {
     matches!(

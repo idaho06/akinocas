@@ -12,6 +12,7 @@ use crate::names::{
     UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
     split_character_mode,
 };
+use crate::relation::is_relation;
 use num_bigint::BigInt;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -86,8 +87,25 @@ pub enum Input {
 /// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
 /// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
-    let _ = (input, ctx);
-    todo!("parse_input")
+    let tokens = lex(input)?;
+    let trailing_eq = match tokens.last() {
+        Some(tok) if tok.kind == TokenKind::Eq => tok.span.clone(),
+        _ => return parse(input, ctx).map(Input::Expr),
+    };
+    if tokens.iter().any(|tok| tok.kind == TokenKind::Define) {
+        return parse(input, ctx).map(Input::Expr);
+    }
+    let before = &input[..trailing_eq.start];
+    match parse(before, ctx) {
+        Ok(expr) if is_relation(&expr) => Err(ParseError {
+            kind: ParseErrorKind::ChainedRelation,
+            span: trailing_eq,
+        }),
+        Ok(expr) => Ok(Input::Guess(expr)),
+        // `before` is incomplete (`x + =`, `=`): report the error `parse` gives on the whole
+        // input, which points at the `=`.
+        Err(before_err) => Err(parse(input, ctx).err().unwrap_or(before_err)),
+    }
 }
 
 /// Parses `input` into an expression tree in normal form. The input is lexed once; in character
