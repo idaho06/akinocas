@@ -87,7 +87,10 @@ fn round_trip() {
                     }
                 });
                 let shown = match Matrix::new(ex_rows) {
-                    Ok(m) => format!("{m}"),
+                    Ok(m) => format!("{m}")
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
                     Err(e) => format!("Matrix::new error: {e}"),
                 };
                 let class = if fix { "exact (entrywise)" } else { "LOSSY" };

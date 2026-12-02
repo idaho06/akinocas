@@ -243,6 +243,15 @@ pub fn capabilities() {
             }
         },
     );
+    row(
+        "integrate",
+        "integrate(&x) (no try_)",
+        "x^x (no closed form)",
+        |c| {
+            let x = c.symbol("x");
+            one(c, p(c, "x^x").integrate(&x))
+        },
+    );
     row("integrate (def.)", "integrate_definite", "x^2, 0..1", |c| {
         let x = c.symbol("x");
         one(c, p(c, "x^2").integrate_definite(&x, &c.int(0), &c.int(1)))
@@ -349,7 +358,7 @@ pub fn capabilities() {
         "[[1,x],[y,2]]",
         |c| {
             let m = matrix(c, &["1,x", "y,2"]).transpose();
-            ("Matrix".into(), mshow(&m), "ok".into())
+            ("Matrix".into(), mshow(&m), mtrip(c, &m))
         },
     );
     row("eigenvalues", "Matrix::eigenvals", "[[2,1],[1,2]]", |c| {
@@ -378,10 +387,16 @@ pub fn capabilities() {
                     })
                     .collect::<Vec<_>>()
                     .join("; ");
+                let mut all: Vec<Ex> = v.iter().map(|(l, _, _)| l.clone()).collect();
+                for (_, _, vs) in &v {
+                    for m in vs {
+                        all.extend(m.to_vec().concat());
+                    }
+                }
                 (
                     "Result<Vec<(Ex, usize, Vec<Matrix>)>>".into(),
                     text,
-                    "-".into(),
+                    trips(c, &all),
                 )
             }
             Err(e) => (
@@ -396,10 +411,65 @@ pub fn capabilities() {
         (
             "(Matrix, Vec<usize>)".into(),
             format!("{} pivots {piv:?}", mshow(&m)),
-            "ok".into(),
+            mtrip(c, &m),
         )
     });
+    matrix_arithmetic();
     println!();
+}
+
+fn mtrip(c: &Context, m: &Matrix) -> String {
+    trips(c, &m.to_vec().concat())
+}
+
+fn mres(c: &Context, r: Result<Matrix, symplex::errors::SymplexError>) -> Out {
+    match r {
+        Ok(m) => ("Result<Matrix>".into(), mshow(&m), mtrip(c, &m)),
+        Err(e) => ("Result<Matrix>".into(), format!("Err: {e}"), "-".into()),
+    }
+}
+
+fn matrix_arithmetic() {
+    row(
+        "matrix add",
+        "Matrix::add",
+        "[[1,x],[0,1]] + [[a,0],[0,b]]",
+        |c| {
+            let r = matrix(c, &["1,x", "0,1"]).add(&matrix(c, &["a,0", "0,b"]));
+            mres(c, r)
+        },
+    );
+    row(
+        "matrix add",
+        "Matrix::add",
+        "2x2 + 3x3 (shape error)",
+        |c| {
+            let r = matrix(c, &["1,0", "0,1"]).add(&matrix(c, &["1,0,0", "0,1,0", "0,0,1"]));
+            mres(c, r)
+        },
+    );
+    row(
+        "matrix product",
+        "Matrix::matmul",
+        "[[1,2],[3,4]] · [[x],[y]]",
+        |c| {
+            let r = matrix(c, &["1,2", "3,4"]).matmul(&matrix(c, &["x", "y"]));
+            mres(c, r)
+        },
+    );
+    row(
+        "scalar × matrix",
+        "Matrix::scale",
+        "k · [[1,2],[3,4]]",
+        |c| {
+            let m = matrix(c, &["1,2", "3,4"]).scale(&c.symbol("k"));
+            ("Matrix".into(), mshow(&m), mtrip(c, &m))
+        },
+    );
+    row("matrix power", "Matrix::powi(3)", "[[1,1],[0,1]]^3", |c| {
+        let r = matrix(c, &["1,1", "0,1"]).powi(3);
+        mres(c, r)
+    });
 }
 
 pub fn numbers() {
