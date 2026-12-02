@@ -105,6 +105,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `diff(expr, var[, n])`, `int(expr, var[, a, b])`, `lim(expr, var, point[, dir])`,
   `sum(expr, var, a, b)`, `prod(expr, var, a, b)`, `taylor(expr, var, point, order)`.
   They are stored unevaluated until a command (e.g. Simplify) evaluates them.
+- **F4a (D)** A one-sided limit is `lim(expr, var, point, left)` or `lim(expr, var, point, right)`;
+  any other fourth argument is the error `BadLimitDirection`. In character mode a word that is
+  exactly `left` or `right` is not split (as `r·i·g·h·t` would be); inside a longer word the
+  letters are split as usual. Decided by the owner on 2026-12-03 (Q9).
 - **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
@@ -225,6 +229,14 @@ From lowest to highest:
   normal-form trees, and a separate test checks that the parser's output is always normal form.
 - **C4 (D)** The raw input text is also kept (`input` field) for history and editing, but is never
   re-parsed to obtain the meaning.
+- **C5 (D)** Layout: `+`, `-`, relations and `:=` have a space on each side, a comma is followed
+  by a space, and `*`, `/`, `^` have none: `2*x*y/3 + sin(x)^2 - 1 = 0`, `[1, 2]`,
+  `f(x, y) := x*y`, `a/(b + c)`, `x^-2`. Parentheses appear only where the tree needs them.
+  Decided by the owner on 2026-12-03.
+- **C6 (D)** Engine-only nodes print as ordinary input: an exact fraction `Rational(3/4)` prints
+  `3/4` and reads back as `Div(3, 4)` (the same value); an `Opaque` node or an engine function
+  that is not built in prints as `name(args)` and reads back as a call. The value is kept, and
+  C3's round trip covers parser output only. Decided by the owner on 2026-12-03.
 
 ## 9. Errors
 
@@ -256,4 +268,4 @@ From lowest to highest:
 | Q6 | Character-mode Greek names | **Decided 2026-12-02** (N6): Derive's 12 names |
 | Q7 | Multi-letter names in character mode | **Decided 2026-12-02** (N7): LHS of `:=` read in word mode |
 | Q8 | Typed decimals exact or approximate | **Decided 2026-12-02** (L2a): exact |
-| Q9 | How is the direction of a one-sided limit typed? `lim(f, x, p, right)` reads `right` as r·i·g·h·t in character mode | not typeable yet: `lim` takes 3 arguments; the Limit command offers the direction as an option (ADR 0019) |
+| Q9 | How is the direction of a one-sided limit typed? `lim(f, x, p, right)` reads `right` as r·i·g·h·t in character mode | **Decided 2026-12-03** (F4a): `lim(f, x, p, left|right)`; the whole words `left` and `right` are not split |
