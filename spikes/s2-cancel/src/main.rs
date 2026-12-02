@@ -4,6 +4,7 @@
 mod child;
 mod procinfo;
 mod proto;
+mod slow;
 
 use child::{Outcome, Worker, ms};
 use proto::Req;
@@ -27,7 +28,12 @@ fn main() {
         "# Spike S2 — symplex 0.60.1 ({profile} build, {} CPUs)\n",
         thread::available_parallelism().map_or(0, |n| n.get())
     );
-    child_basics();
+    if args.iter().any(|a| a == "--ladder") {
+        slow::ladder();
+    } else {
+        child_basics();
+        slow::pathological();
+    }
     std::process::exit(0);
 }
 
@@ -149,6 +155,9 @@ fn child_basics() {
     // panic
     let mut w = Worker::spawn(cap).expect("spawn");
     let (o, _) = w.run(Req::text("panic", "0"), Duration::from_secs(10), None);
-    println!("| panic in job | {} | - | - | - |", outcome(&o));
+    println!(
+        "| panic in job (job thread inside the child) | {} | - | - | - |",
+        outcome(&o)
+    );
     println!();
 }

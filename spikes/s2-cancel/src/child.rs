@@ -12,30 +12,64 @@ use std::time::{Duration, Instant};
 /// Entry point of the child: a reader thread feeds requests and exits the process on EOF (so the
 /// child dies when the parent dies); the main thread runs jobs one by one.
 pub fn worker_main() -> ! {
-    let (tx, rx) = mpsc::channel::<Req>();
+    let (tx, rx) = mpsc::channel::<Result<Req, String>>();
+    let stack_mb: usize = std::env::var("S2_STACK_MB")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8);
     thread::spawn(move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };
-            match serde_json::from_str::<Req>(&line) {
-                Ok(req) => {
-                    if tx.send(req).is_err() {
-                        break;
-                    }
-                }
-                Err(e) => eprintln!("worker: bad request: {e}"),
+            let msg = serde_json::from_str::<Req>(&line).map_err(|e| format!("bad request: {e}"));
+            if tx.send(msg).is_err() {
+                break;
             }
         }
         std::process::exit(0);
     });
     let stdout = std::io::stdout();
-    for req in rx {
-        let resp = exec(&req);
+    for msg in rx {
+        let resp = match msg {
+            Ok(req) => {
+                // each job on its own thread with a configurable stack; a panic becomes an error
+                let r2 = req.clone();
+                let job = thread::Builder::new()
+                    .stack_size(stack_mb << 20)
+                    .spawn(move || exec(&r2))
+                    .map_err(|e| e.to_string())
+                    .and_then(|h| h.join().map_err(|p| panic_text(&p)));
+                job.unwrap_or_else(|e| error_resp(req.id, e))
+            }
+            Err(e) => error_resp(0, e),
+        };
         let mut out = stdout.lock();
         let _ = writeln!(out, "{}", serde_json::to_string(&resp).unwrap_or_default());
         let _ = out.flush();
     }
     std::process::exit(0)
+}
+
+fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
+    let s = p
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default();
+    format!("panic: {s}")
+}
+
+fn error_resp(id: u64, e: String) -> Resp {
+    Resp {
+        id,
+        ok: false,
+        out: e.clone(),
+        out_len: e.len(),
+        json_bytes: 0,
+        ser_ms: 0.0,
+        convert_ms: 0.0,
+        op_ms: 0.0,
+    }
 }
 
 #[derive(Debug)]
@@ -59,10 +93,17 @@ pub struct Worker {
 pub struct Stop {
     pub late_ms: f64,
     pub kill_ms: f64,
+    /// Peak resident memory of the child seen while waiting (MiB), and wall time of the request.
+    pub peak_rss_mib: f64,
+    pub wall_ms: f64,
 }
 
 impl Worker {
     pub fn spawn(mem_limit: Option<u64>) -> std::io::Result<Self> {
+        Self::spawn_with(mem_limit, None)
+    }
+
+    pub fn spawn_with(mem_limit: Option<u64>, stack_mb: Option<usize>) -> std::io::Result<Self> {
         let exe = std::env::current_exe()?;
         let mut cmd = match mem_limit {
             Some(bytes) => {
@@ -72,6 +113,9 @@ impl Worker {
             }
             None => Command::new(&exe),
         };
+        if let Some(mb) = stack_mb {
+            cmd.env("S2_STACK_MB", mb.to_string());
+        }
         let mut child = cmd
             .arg("--worker")
             .stdin(Stdio::piped())
@@ -130,7 +174,18 @@ impl Worker {
         }
         let start = Instant::now();
         let slice = Duration::from_millis(5);
+        let mut peak = 0.0f64;
+        let mut last_sample = Instant::now() - Duration::from_secs(1);
         loop {
+            if last_sample.elapsed() >= Duration::from_millis(50) {
+                peak = peak.max(crate::procinfo::rss_mib(self.pid).unwrap_or(0.0));
+                last_sample = Instant::now();
+            }
+            let fill = |mut s: Stop| {
+                s.peak_rss_mib = peak;
+                s.wall_ms = ms(start);
+                s
+            };
             if let Some(c) = cancel
                 && c.try_recv().is_ok()
             {
@@ -138,10 +193,11 @@ impl Worker {
                 let kill_ms = self.kill();
                 return (
                     Outcome::Cancelled,
-                    Stop {
+                    fill(Stop {
                         late_ms: ms(t),
                         kill_ms,
-                    },
+                        ..Stop::default()
+                    }),
                 );
             }
             let left = deadline.saturating_sub(start.elapsed());
@@ -150,16 +206,19 @@ impl Worker {
                 let kill_ms = self.kill();
                 return (
                     Outcome::Timeout,
-                    Stop {
+                    fill(Stop {
                         late_ms: late,
                         kill_ms,
-                    },
+                        ..Stop::default()
+                    }),
                 );
             }
             match self.lines.recv_timeout(left.min(slice)) {
                 Ok(Some(l)) => {
                     return match serde_json::from_str::<Resp>(&l) {
-                        Ok(r) if r.id == req.id => (Outcome::Ok(r), Stop::default()),
+                        Ok(r) if r.id == req.id || r.id == 0 => {
+                            (Outcome::Ok(r), fill(Stop::default()))
+                        }
                         Ok(_) => continue,
                         Err(e) => (
                             Outcome::Crashed(format!("bad response: {e}")),
@@ -168,7 +227,8 @@ impl Worker {
                     };
                 }
                 Ok(None) | Err(RecvTimeoutError::Disconnected) => {
-                    return (Outcome::Crashed(self.status()), Stop::default());
+                    let st = self.status();
+                    return (Outcome::Crashed(st), fill(Stop::default()));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }

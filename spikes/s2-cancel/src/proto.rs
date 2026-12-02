@@ -132,6 +132,7 @@ pub fn exec(req: &Req) -> Resp {
             return finish(req, 0.0, start, Ok(vec![ctx.int(total as i64)]));
         }
         "panic" => panic!("deliberate panic in job {}", req.id),
+        op if op.starts_with("deep_") => return deep(req, &ctx, start),
         _ => {}
     }
     let input = match (&req.tree, &req.text) {
@@ -158,6 +159,11 @@ pub fn exec(req: &Req) -> Resp {
         "simplify" => Ok(vec![x.simplify()]),
         "expand" => Ok(vec![x.expand()]),
         "factor_all" => Ok(vec![x.factor_all()]),
+        "expand_factor" => Ok(vec![x.expand().factor_all()]),
+        "display" => {
+            let s = x.to_string();
+            Ok(vec![ctx.int(s.len() as i64)])
+        }
         "integrate" => Ok(vec![x.integrate(&vars[0])]),
         "solve" => x.solve(&vars[0]).map_err(|e| e.to_string()),
         "eval_decimal" => x
@@ -186,4 +192,47 @@ pub fn exec(req: &Req) -> Resp {
         other => Err(format!("unknown op {other}")),
     };
     finish(req, convert_ms, op_start, r)
+}
+
+/// Deep `sin(sin(…x))` built as an `ExprTree` inside the job (no parser, no JSON depth limit), as our
+/// own parser would hand it over. `n` = depth; op = deep_convert | deep_simplify | deep_display |
+/// deep_diff | deep_totree.
+fn deep(req: &Req, ctx: &Context, start: Instant) -> Resp {
+    let depth = req.n.unwrap_or(1000);
+    let mut t = ExprTree::Symbol { name: "x".into() };
+    for _ in 0..depth {
+        t = ExprTree::Sin { arg: Box::new(t) };
+    }
+    let x = ctx.from_tree(&t);
+    let convert_ms = ms(start);
+    let op_start = Instant::now();
+    let r = match req.op.as_str() {
+        "deep_convert" => Ok(vec![ctx.int(1)]),
+        "deep_simplify" => Ok(vec![ctx.int(x.simplify().to_tree().depth_hint() as i64)]),
+        "deep_display" => Ok(vec![ctx.int(x.to_string().len() as i64)]),
+        "deep_diff" => Ok(vec![
+            ctx.int(x.diff(&ctx.symbol("x")).to_string().len() as i64),
+        ]),
+        "deep_totree" => Ok(vec![ctx.int(x.to_tree().depth_hint() as i64)]),
+        other => Err(format!("unknown op {other}")),
+    };
+    std::mem::forget(t); // dropping a 10^5-deep Box chain recursively would itself overflow
+    finish(req, convert_ms, op_start, r)
+}
+
+trait DepthHint {
+    fn depth_hint(&self) -> usize;
+}
+
+impl DepthHint for ExprTree {
+    /// Depth along the first-argument chain, iteratively.
+    fn depth_hint(&self) -> usize {
+        let mut d = 0;
+        let mut cur = self;
+        while let ExprTree::Sin { arg } = cur {
+            d += 1;
+            cur = arg;
+        }
+        d
+    }
 }
