@@ -1,8 +1,8 @@
 //! Parser: input text → expression tree in normal form (input-syntax.md §4–§7).
 //!
-//! P1.3 covers explicit operators only: numbers, names, parentheses and precedence levels 2–7 of
-//! input-syntax.md §6. Implicit multiplication, function application, vectors, definitions and
-//! entry references come in later steps.
+//! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, and implicit
+//! multiplication in normal mode (M1–M3). Tight mode, character mode, function application,
+//! vectors, definitions and entry references come in later steps.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
@@ -144,7 +144,9 @@ impl Parser {
         Ok(flat_node(Head::Add, terms))
     }
 
-    /// product := unary (('*' | '/') unary)* — flat `Mul`; `/` divides the product so far.
+    /// product := unary (('*' | '/') unary | power)* — flat `Mul`; `/` divides the product so
+    /// far. A factor written directly after another one is an implicit multiplication (M1–M3),
+    /// with the same precedence as `*` (normal mode).
     fn product(&mut self) -> Result<Expr, ParseError> {
         let mut factors = Vec::new();
         push_flat(&mut factors, &Head::Mul, self.unary()?);
@@ -153,6 +155,9 @@ impl Parser {
                 Some(TokenKind::Star) => {
                     self.bump();
                     push_flat(&mut factors, &Head::Mul, self.unary()?);
+                }
+                Some(kind) if starts_operand(&kind) => {
+                    push_flat(&mut factors, &Head::Mul, self.power()?);
                 }
                 Some(TokenKind::Slash) => {
                     self.bump();
@@ -248,6 +253,16 @@ impl Parser {
             None => Err(self.end_error()),
         }
     }
+}
+
+/// Whether a token can start an implicit factor (M1): a number, a name or `(`. The previous
+/// token always ends an operand (number, name, `)` or `!`), because `product` only gets here
+/// after a complete factor.
+fn starts_operand(kind: &TokenKind) -> bool {
+    matches!(
+        kind,
+        TokenKind::Int(_) | TokenKind::Decimal(_) | TokenKind::Name(_) | TokenKind::LParen
+    )
 }
 
 /// The `Head` of a relation operator token, if `kind` is one.
