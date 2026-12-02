@@ -1,6 +1,10 @@
 # AkinoCAS task runner. Run `just` to list recipes.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
+# Windows: plain PowerShell (no Git bash), so the normal PATH and MSVC setup apply
+set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
+
+# Recipes must run in both shells: keep each line a single command, no shell-specific syntax.
 
 # List recipes
 default:
@@ -30,14 +34,12 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets -- -D warnings
 
-# License, advisory and ban checks (needs cargo-deny and deny.toml)
+# License, advisory and ban checks (needs cargo-deny: `cargo install cargo-deny --locked`)
 deny:
-    @if ! command -v cargo-deny >/dev/null; then echo "cargo-deny missing: cargo install cargo-deny"; exit 1; fi
-    @if [ ! -f deny.toml ]; then echo "deny.toml missing: skipping cargo deny"; exit 0; fi; cargo deny check
+    cargo deny check
 
-# Review insta snapshots (needs cargo-insta)
+# Review insta snapshots (needs cargo-insta: `cargo install cargo-insta --locked`)
 snap:
-    @if ! command -v cargo-insta >/dev/null; then echo "cargo-insta missing: cargo install cargo-insta"; exit 1; fi
     cargo insta review
 
 # Run the app
