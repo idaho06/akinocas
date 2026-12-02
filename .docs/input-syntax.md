@@ -102,6 +102,17 @@ gives the built-in function names, constants, Greek names and the session's **us
   `diff(expr, var[, n])`, `int(expr, var[, a, b])`, `lim(expr, var, point[, dir])`,
   `sum(expr, var, a, b)`, `prod(expr, var, a, b)`, `taylor(expr, var, point, order)`.
   They are stored unevaluated until a command (e.g. Simplify) evaluates them.
+- **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
+  - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
+  - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
+  - hyperbolic: `sinh`, `cosh`, `tanh`, `coth`, `asinh`, `acosh`, `atanh`;
+  - special: `erf`, `gamma`, `comb` (binomial coefficient), `max`, `min`, `mod`, `gcd`, `lcm`;
+  - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`.
+
+  `log(x)` is the natural logarithm (same as `ln(x)`), and `log(x, b)` is the logarithm to base
+  `b`, as in Derive. Inverse functions are spelled only `asin`, `acos`, … (no `arcsin` synonyms).
+  In character mode these names take part in the longest match (N2), so `max` is the function,
+  not `m·a·x`. Engine-only functions (`RootOf`, `Si`, `LambertW`, …) cannot be typed in v1.
 
 | # | Input | Context | Meaning |
 |---|---|---|---|
