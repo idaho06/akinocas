@@ -175,6 +175,11 @@ From lowest to highest:
 - **S2 (D)** Equations: `x^2 = 4`. Inequalities: `x > 0` (relations, level 2).
 - **S3 (D)** Definitions: `a := 3`, `f(x) := x^2`, `g(x, y) := x y`. Left side must be a name or a
   name applied to distinct parameter names; otherwise error.
+- **S3a (P)** Details implemented in P1.7: on the right side of `:=`, the defined name and the
+  parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
+  `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `inf` cannot
+  be defined or used as parameters (`i` can, because it is a variable in the real domain, N5);
+  the right side may be a relation (`eq := x^2 = 4`).
 - **S4 (P)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 
@@ -238,3 +243,4 @@ From lowest to highest:
 | Q6 | Character-mode Greek names | **Decided 2026-12-02** (N6): Derive's 12 names |
 | Q7 | Multi-letter names in character mode | **Decided 2026-12-02** (N7): LHS of `:=` read in word mode |
 | Q8 | Typed decimals exact or approximate | **Decided 2026-12-02** (L2a): exact |
+| Q9 | How is the direction of a one-sided limit typed? `lim(f, x, p, right)` reads `right` as r·i·g·h·t in character mode | not typeable yet: `lim` takes 3 arguments; the Limit command offers the direction as an option (ADR 0019) |
