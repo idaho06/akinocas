@@ -110,7 +110,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | Windows VM setup | done: `ssh akinocas-win`, MSVC + Rust + just, `just ci` green on Windows — [`development-workflow.md`](development-workflow.md) §9 |
 | S4 build times + Windows | can start (Windows VM ready) |
 | S6 symplex relations + command options | can start (ADR 0018, 0019); must finish before Phase 4 |
-| Phase 1 | P1.1–P1.7 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references); **next**: P1.7b relations as operands; P1.12 simplification pass before the phase ends |
+| Phase 1 | P1.1–P1.7b done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`); **next**: P1.8 errors and hints; P1.12 simplification pass before the phase ends |
 | Gate G0 | after S3–S5: re-plan Phases 2–9 |
 
 ## Open questions (to confirm with the owner)

@@ -247,7 +247,10 @@ Common to all Phase 1 steps:
 - **Commits:** one test + one feat commit per feature (five pairs).
 
 ### P1.7b Relations as operands; trailing `=` (ADR 0018)
-- **Scope:** `src/parser.rs`, `src/relation.rs` (new: `distribute_over_relation`),
+- **Status:** done (2026-12-03): equation arithmetic `distribute_relations` (22 tests) and
+  `parse_input` → `Input::Expr` / `Input::Guess` for a trailing `=` (8 tests). Relation errors
+  span the whole input for now (P1.8 may narrow them).
+- **Scope:** `src/parser.rs`, `src/relation.rs` (new: `distribute_relations`),
   `tests/parse_relations_arith.rs`.
 - **Spec:** input-syntax.md R1–R4 and the R2 table; F2, F2a, F2b (function without parentheses)
   belong to P1.7.
