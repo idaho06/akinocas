@@ -1,8 +1,8 @@
 //! Parser: input text → expression tree in normal form (input-syntax.md §4–§7).
 //!
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, and implicit
-//! multiplication in normal mode (M1–M3). Tight mode, character mode, function application,
-//! vectors, definitions and entry references come in later steps.
+//! multiplication in normal and tight mode (M1–M3, level 4b). Character mode, function
+//! application, vectors, definitions and entry references come in later steps.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
@@ -40,8 +40,7 @@ pub struct ParseContext {
 
 /// Parses `input` into an expression tree in normal form.
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
-    let _ = ctx; // reserved for later steps (character mode, entry lookup, …)
-    let mut parser = Parser::new(input)?;
+    let mut parser = Parser::new(input, ctx)?;
     let expr = parser.relation()?;
     // top := relation EOF — any leftover token is an error.
     if let Some(tok) = parser.peek() {
@@ -61,16 +60,19 @@ struct Parser {
     pos: usize,
     /// Byte length of the input, for `UnexpectedEnd` spans.
     end: usize,
+    /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
+    tight: bool,
 }
 
 impl Parser {
     /// Lexes `input` and positions the cursor at the first token.
-    fn new(input: &str) -> Result<Self, ParseError> {
+    fn new(input: &str, ctx: &ParseContext) -> Result<Self, ParseError> {
         let tokens = lex(input)?;
         Ok(Self {
             tokens,
             pos: 0,
             end: input.len(),
+            tight: ctx.implicit_mul == ImplicitMul::Tight,
         })
     }
 
@@ -144,29 +146,45 @@ impl Parser {
         Ok(flat_node(Head::Add, terms))
     }
 
-    /// product := unary (('*' | '/') unary | power)* — flat `Mul`; `/` divides the product so
-    /// far. A factor written directly after another one is an implicit multiplication (M1–M3),
-    /// with the same precedence as `*` (normal mode).
+    /// product := factor (('*' | '/') factor | power)* — flat `Mul`; `/` divides the product so
+    /// far. In normal mode a factor written directly after another one is an implicit
+    /// multiplication (M1–M3) with the same precedence as `*`; in tight mode `factor` has
+    /// already taken it.
     fn product(&mut self) -> Result<Expr, ParseError> {
         let mut factors = Vec::new();
-        push_flat(&mut factors, &Head::Mul, self.unary()?);
+        push_flat(&mut factors, &Head::Mul, self.factor()?);
         loop {
             match self.peek_kind().cloned() {
                 Some(TokenKind::Star) => {
                     self.bump();
-                    push_flat(&mut factors, &Head::Mul, self.unary()?);
+                    push_flat(&mut factors, &Head::Mul, self.factor()?);
                 }
                 Some(kind) if starts_operand(&kind) => {
                     push_flat(&mut factors, &Head::Mul, self.power()?);
                 }
                 Some(TokenKind::Slash) => {
                     self.bump();
-                    let rhs = self.unary()?;
+                    let rhs = self.factor()?;
                     let lhs = flat_node(Head::Mul, std::mem::take(&mut factors));
                     factors.push(build::div(lhs, rhs));
                 }
                 _ => break,
             }
+        }
+        Ok(flat_node(Head::Mul, factors))
+    }
+
+    /// factor := unary, or in tight mode unary power* — the run of implicit factors that
+    /// follows is grouped into one product before `*` and `/` see it (`1/2x` = 1/(2x)).
+    fn factor(&mut self) -> Result<Expr, ParseError> {
+        let first = self.unary()?;
+        if !self.tight {
+            return Ok(first);
+        }
+        let mut factors = Vec::new();
+        push_flat(&mut factors, &Head::Mul, first);
+        while self.peek_kind().is_some_and(starts_operand) {
+            push_flat(&mut factors, &Head::Mul, self.power()?);
         }
         Ok(flat_node(Head::Mul, factors))
     }
