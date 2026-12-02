@@ -119,14 +119,11 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 |---|---|---|---|
 | 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table | interaction.md §7 |
 | 2 | Draft key map and plot-mode keys | as drafted | interaction.md §3 |
-| 3 | `2e3` scientific notation vs `2·e·3` | number 2000 | input-syntax.md Q1 |
-| 4 | Character mode `x2` | `x·2`; `x_2` for subscripts | input-syntax.md Q2 |
 | 6 | Command on a selection: replace in the entry, or output only the part? | replace in the entry (Derive-like), option for part only | document-model.md §2 |
 | 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
 | 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
 | 9 | Session file extension | `.acas` | ADR 0009 |
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
-| 15 | Input rules presented but not explicitly confirmed: canonicalization on Enter, context-dependent `f(…)`, `^`/minus precedence | as written | ADR 0008 items 5, 6, 8, input-syntax.md (P rules) |
 | 16 | Who writes the tests: Claude, or vibe from a Claude-written test list (cheaper)? | Claude for parser/semantics; vibe for repetitive table tests | development-workflow.md §2 |
 | 17 | Commits per TDD step: separate test / feat / refactor commits (2–3 owner commits per step)? | yes | development-workflow.md §4 |
 | 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |

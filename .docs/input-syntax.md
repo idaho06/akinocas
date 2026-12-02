@@ -20,8 +20,9 @@ gives the built-in function names, constants, Greek names and the session's **us
 ## 2. Lexical rules
 
 - **L1 (D)** Whitespace separates tokens. Between two operands it means multiplication (rule M1).
-- **L2 (P)** Numbers: integers `123`; decimals `1.5`, `.5`; scientific notation `1.5e3` — see open
-  question Q1.
+- **L2 (D)** Numbers: integers `123`; decimals `1.5`, `.5`; scientific notation `1.5e3`, `2e3`,
+  `1.5e-3` (digits, `e`, optional sign, digits, no spaces). `2e3` is the number 2000; write `2 e 3` or
+  `2*e*3` for the product with Euler's number. Decided by the owner on 2026-12-02 (Q1).
 - **L2a (D)** A typed decimal is **exact**: `1.5` = 3/2, `0.1` = 1/10. Only the Approximate command
   produces approximate numbers. Decided by the owner on 2026-12-02 (Q8); Derive did the same.
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
@@ -37,8 +38,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   known names** (built-in functions, constants, Greek letter names, user-defined names), scanning left
   to right; any letter not starting a known name is a single-letter variable.
 - **N3 (P)** In character mode a name containing `_` is never split: `v_0`, `my_rate` are single names.
-- **N4 (P)** In character mode, digits directly after a letter are a separate number factor:
-  `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name. — see open question Q2.
+- **N4 (D)** In character mode, digits directly after a letter are a separate number factor:
+  `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name. Decided by the owner on
+  2026-12-02 (Q2).
 - **N5 (D)** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
   unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞).
   Decided by the owner on 2026-12-02 (Q3). Derive did otherwise: `e` and `i` were free and the
@@ -79,7 +81,7 @@ gives the built-in function names, constants, Greek names and the session's **us
 
 ## 5. Function application
 
-- **F1 (P)** `name(` is a **function application** if `name` is a built-in function or a
+- **F1 (D)** `name(` is a **function application** if `name` is a built-in function or a
   user-defined function; otherwise it is `name·(…)`.
 - **F2 (D)** A **built-in** function name followed by **one simple argument** is applied without
   parentheses (user-defined functions still need `(`; see F1),
@@ -122,19 +124,19 @@ From lowest to highest:
 
 | Level | Operators | Assoc. | Label |
 |---|---|---|---|
-| 1 | `:=` (only at top level) | — | P |
-| 2 | `=` `/=` `<` `<=` `>` `>=` | non-assoc. (`a<b<c` = error, P) | P |
+| 1 | `:=` (only at top level) | — | D |
+| 2 | `=` `/=` `<` `<=` `>` `>=` | non-assoc. (`a<b<c` = error, D) | D |
 | 3 | binary `+` `-` | left | D |
 | 4 | `*` `·` `/`, **and implicit multiplication in `normal` mode** | left | D |
 | 4b | **implicit multiplication in `tight` mode** (with or without space) | left | D |
-| 5 | prefix `-` `+` | — | P |
-| 6 | `^` | right | P |
-| 7 | postfix `!` | — | P |
-| 8 | function application, `( )`, `[ ]`, atoms | — | P |
+| 5 | prefix `-` `+` | — | D |
+| 6 | `^` | right | D |
+| 7 | postfix `!` | — | D |
+| 8 | function application, `( )`, `[ ]`, atoms | — | D |
 
-- **P1 (P)** `-x^2` = `−(x^2)`; `x^-2` = `x^(−2)` (prefix minus allowed as exponent start).
-- **P2 (P)** `2^3^2` = `2^(3^2)`.
-- **P3 (P)** `^` binds tighter than implicit multiplication in **both** modes: `2^3x` = `2^3·x`,
+- **P1 (D)** `-x^2` = `−(x^2)`; `x^-2` = `x^(−2)` (prefix minus allowed as exponent start).
+- **P2 (D)** `2^3^2` = `2^(3^2)`.
+- **P3 (D)** `^` binds tighter than implicit multiplication in **both** modes: `2^3x` = `2^3·x`,
   `x^2y` = `x^2·y`.
 
 | # | Input | `normal` (default) | `tight` |
@@ -187,18 +189,18 @@ From lowest to highest:
 
 ## 8. Canonical form (storage format)
 
-- **C1 (P)** On Enter, the parsed AST is printed in canonical form and that text is what is stored.
-- **C2 (P)** Canonical text is parsed in a fixed context: word mode, explicit `*` everywhere (no
+- **C1 (D)** On Enter, the parsed AST is printed in canonical form and that text is what is stored.
+- **C2 (D)** Canonical text is parsed in a fixed context: word mode, explicit `*` everywhere (no
   juxtaposition), every `name(` is a function application, numbers in exact form.
   Example: input `2xy/3` (character mode, normal) → canonical `2*x*y/3`.
   Example: input `f(x+1)` with `f` not defined → canonical `f*(x+1)`.
-- **C3 (P)** Property: `parse_canonical(print_canonical(e)) == e` for every AST `e` **in normal
+- **C3 (D)** Property: `parse_canonical(print_canonical(e)) == e` for every AST `e` **in normal
   form** (property test). It cannot hold for arbitrary ASTs: `Int(-2)` and `Neg(Int(2))` print alike,
   and so do nested and flat sums. The **normal form** is whatever the parser produces, and it is
   defined in P1.1 (Proposed: negative literals are `Neg(Int(n))`; `Add`/`Mul` are flat (n-ary); no
   `Add` with fewer than 2 arguments). The proptest generator produces only normal-form trees, and a
   separate test checks that the parser's output is always normal form.
-- **C4 (P)** The raw input text is also kept (`input` field) for history and editing, but is never
+- **C4 (D)** The raw input text is also kept (`input` field) for history and editing, but is never
   re-parsed to obtain the meaning.
 
 ## 9. Errors
@@ -211,8 +213,8 @@ From lowest to highest:
 
 | # | Question | Proposal |
 |---|---|---|
-| Q1 | Scientific notation: is `2e3` the number 2000 or `2·e·3`? | `2e3` (digits, `e`, digits, no space) is 2000; write `2 e 3` or `2*e*3` for the product |
-| Q2 | Character mode `x2`: `x·2`, error, or subscript `x₂`? | `x·2` (shown as `2x`); `x_2` for subscripts |
+| Q1 | Scientific notation: is `2e3` the number 2000 or `2·e·3`? | **Decided 2026-12-02** (L2): the number 2000; `2 e 3` or `2*e*3` is the product |
+| Q2 | Character mode `x2`: `x·2`, error, or subscript `x₂`? | **Decided 2026-12-02** (N4): `x·2` (shown as `2x`); `x_2` for subscripts |
 | Q3 | Reserve `e` and `i` as constants by default? | **Decided 2026-12-02** (N5): `e` always Euler's number; `i` the imaginary unit only when the complex domain is on, otherwise a variable |
 | Q4 | Accept `×` and other Unicode operator synonyms? | yes (L3) |
 | Q5 | Range selection inside n-ary sums/products (select `b+c` in `a+b+c+d`)? | not in v1 (single-node selection) |

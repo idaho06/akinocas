@@ -1,6 +1,6 @@
 # ADR 0008 — Input: one-line author line, input modes, implicit multiplication
 
-- **Status:** Decided (items 1–4; item 7 replaced by an amendment); Proposed (items 5, 6, 8)
+- **Status:** Decided (items 1–6 and 8; item 7 replaced by an amendment)
 - **Date:** 2026-12-02
 - **Specification:** [`input-syntax.md`](../input-syntax.md)
 
@@ -21,8 +21,7 @@
      In tight mode the space is therefore no longer an exact synonym of `*` (accepted trade-off).
    - Default in preferences; each session can override; stored in the session file.
 Items 1–4 were confirmed by the owner. Items 5–8 were presented by Claude in the same discussion
-and not objected to, but the owner only answered the precedence question explicitly — **Proposed**,
-confirm.
+and not objected to; the owner confirmed items 5, 6 and 8 on 2026-12-02 (see Amendments).
 
 5. Input is **canonicalized on Enter**: the stored text is unambiguous (explicit `*`, word-style
    names, explicit function application), so later changes of mode, precedence or definitions never
@@ -42,6 +41,9 @@ confirm.
   input-syntax.md F2, F2a. Decided.
 - **2026-12-02 (owner).** `e` is always Euler's number; `i` is the imaginary unit only in the
   complex domain (input-syntax.md N5, Q3). Decided.
+- **2026-12-02 (owner).** Items 5, 6 and 8 confirmed as written, together with the detailed rules
+  they imply (input-syntax.md C1–C4, F1, P1–P3, §6 precedence levels). Also decided: `2e3` is
+  scientific notation (L2, Q1) and character-mode `x2` is `x·2` (N4, Q2). Decided.
 
 ## Consequences
 
