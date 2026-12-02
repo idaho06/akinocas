@@ -237,6 +237,9 @@ Common to all Phase 1 steps:
   `feat(expr): character input mode`.
 
 ### P1.7 Functions, definitions, relations, vectors, references
+- **Status:** done (2026-12-02): functions (26 tests), definitions (15), vectors and matrices (11),
+  entry references (7). Entries reach the parser as an owned `Entries` map in `ParseContext`, not
+  a callback (a callback would break the context's derived `Default`/`Clone`).
 - **Scope:** `src/parser.rs`, `tests/parse_{functions,definitions,relations,vectors,references}.rs`.
 - **Spec:** F1–F5, S1–S4 (entry references resolved through a callback in `ParseContext`), and
   N7 (left side of `:=` read in word mode). Open: `gamma(` is the function, `gamma` alone the
