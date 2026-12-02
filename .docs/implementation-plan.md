@@ -90,6 +90,8 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `spike: symplex round trip and capability probe`, `docs: record spike s1 results`.
 
 ### S2 — engine execution: time limits and cancellation
+- **Status:** done 2026-12-02 — **passed**; recommends a child-process worker for v1 (ADR 0011,
+  awaiting confirmation); report in [`research/spike-s2-cancel.md`](research/spike-s2-cancel.md).
 - **Executor:** Claude.
 - **Scope:** `spikes/s2-cancel/`, `.docs/research/spike-s2-cancel.md`, ADR 0011 status update.
 - **Spec:** run a deliberately hard integral/simplification on a worker thread; measure whether
@@ -114,11 +116,14 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 
 ### S4 — build times and Windows
 - **Executor:** Claude (Linux); Owner (Windows, if a machine is available).
-- **Scope:** `.docs/research/spike-s4-build.md` (uses S1 and S3 projects; no new code).
+- **Scope:** `.docs/research/spike-s4-build.md` (uses the S1, S2 and S3 projects; small Windows port of S2).
 - **Spec:** clean and incremental build times of a crate depending on symplex and of the S3 app, on
   Linux and Windows; note toolchain requirements on Windows (MSVC).
 - **Acceptance:** measurements recorded (commands: `cargo build --timings` in the spike folders).
 - **Pass (target, P):** incremental rebuild of a leaf crate < 10 s on the dev machine.
+- **Also (from S2):** run `spikes/s2-cancel` on Windows: child spawn cost, kill/cancel latency, children
+  exiting when the parent dies, and memory-cap options (Job Object). Needs a Windows port of the
+  `prlimit`/`/proc` parts of the spike.
 - **Commits:** `docs: record build time measurements`.
 
 ### S5 — egui keyboard capabilities

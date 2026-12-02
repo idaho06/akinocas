@@ -14,6 +14,15 @@ the public API is **Unverified**.
 > limit can only be enforced by abandoning the worker thread or by a child process. Status stays
 > Proposed until S2. See [`spike-s1-symplex.md`](../research/spike-s1-symplex.md).
 
+> **Result of spike S2 (2026-12-02):** a thread worker meets the timing goal (control back within
+> ~5 ms) but cannot stop a runaway job's memory: an abandoned job kept allocating inside the app
+> (78 → 281 MiB in 10 s; `expand(…^60)` reaches 1.27 GiB in 10 s). A child-process worker kills in
+> < 1 ms, releases the memory, isolates crashes, and costs a few ms per spawn and < 1 ms per request.
+> **Recommended (Proposed, awaiting owner confirmation): child-process worker in v1**, canonical text
+> on the wire, a nesting-depth limit in our parser, a result-size cap. See
+> [`spike-s2-cancel.md`](../research/spike-s2-cancel.md) §5–6 (including the packaging and
+> serialization costs).
+
 ## Decision (proposed)
 
 - The `Engine` trait is expressed as **serializable request/response types** (`EngineRequest`,

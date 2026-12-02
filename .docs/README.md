@@ -46,7 +46,9 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
 [`research/spike-s1-symplex.md`](research/spike-s1-symplex.md) (spike S1: symplex round trip and
-capabilities — **passed**).
+capabilities — **passed**);
+[`research/spike-s2-cancel.md`](research/spike-s2-cancel.md) (spike S2: time limits and cancellation —
+**passed**, recommends a child-process engine worker).
 
 ## Decision log of the brainstorm (chronological)
 
@@ -91,3 +93,5 @@ capabilities — **passed**).
 | 15 | Input rules presented but not explicitly confirmed: parentheses required for built-ins, canonicalization on Enter, context-dependent `f(…)`, `^`/minus precedence | as written | ADR 0008 items 5–8, input-syntax.md (P rules) |
 | 16 | Who writes the tests: Claude, or vibe from a Claude-written test list (cheaper)? | Claude for parser/semantics; vibe for repetitive table tests | development-workflow.md §2 |
 | 17 | Commits per TDD step: separate test / feat / refactor commits (2–3 owner commits per step)? | yes | development-workflow.md §4 |
+| 18 | Engine worker model for v1: child process (killable) or thread? | child process (spike S2) | ADR 0011, research/spike-s2-cancel.md §6 |
+| 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |
