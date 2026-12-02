@@ -52,7 +52,7 @@ fn atoms() {
     assert_eq!(p("2e3"), dec(2, 3));
     assert_eq!(p("x"), x());
     assert_eq!(p("rate"), sym("rate"));
-    assert_eq!(p("α"), sym("α"));
+    assert_eq!(p("α"), sym("alpha")); // N6a
 }
 
 #[test]
