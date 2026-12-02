@@ -44,7 +44,9 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0015](adr/0015-hosting-provider-neutral.md) | GitHub as plain remote, no hosted CI | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
-(engines, layout libraries, egui ecosystem, with versions and dates).
+(engines, layout libraries, egui ecosystem, with versions and dates);
+[`research/spike-s1-symplex.md`](research/spike-s1-symplex.md) (spike S1: symplex round trip and
+capabilities — **passed**).
 
 ## Decision log of the brainstorm (chronological)
 

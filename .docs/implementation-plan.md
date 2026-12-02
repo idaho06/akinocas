@@ -67,6 +67,8 @@ Each spike is its own small Cargo project (`spikes/<name>/`), run with `just spi
 with a short report in `.docs/research/spike-<name>.md` and, where a decision results, an ADR.
 
 ### S1 — symplex round trip and capability matrix
+- **Status:** done 2026-12-02 — **passed**; report in
+  [`research/spike-s1-symplex.md`](research/spike-s1-symplex.md).
 - **Executor:** Claude (investigation and reasoning); vibe for boilerplate if useful.
 - **Scope:** `spikes/s1-symplex/`, `.docs/research/spike-s1-symplex.md`.
 - **Spec:**

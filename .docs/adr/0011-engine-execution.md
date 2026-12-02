@@ -9,6 +9,11 @@ Symbolic operations (integration, solving, simplification of big expressions) ca
 never finish. Rust cannot kill a thread. Whether symplex's `Budget` limits calculus/simplify calls via
 the public API is **Unverified**.
 
+> **Note from spike S1 (2026-12-02):** symplex calls (simplify, integrate, solve, limit, …) accept no
+> `Budget` and have no cancellation; internal caps return `SymplexError::BudgetExhausted`. So a time
+> limit can only be enforced by abandoning the worker thread or by a child process. Status stays
+> Proposed until S2. See [`spike-s1-symplex.md`](../research/spike-s1-symplex.md).
+
 ## Decision (proposed)
 
 - The `Engine` trait is expressed as **serializable request/response types** (`EngineRequest`,

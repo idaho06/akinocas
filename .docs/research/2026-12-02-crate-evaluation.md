@@ -52,7 +52,9 @@ From the README and the 0.60.1 source:
   algebra, LaTeX/MathML output, code generation.
 - Named, multi-character symbols in a `Context`: `ctx.symbol("x")`; `diff(&x)`, `integrate(&x)`,
   `solve(&x)`, `limit(&x, …)` all take the variable explicitly.
-- **Public node enum**: `pub enum ExprNode` in `pub mod base` (`src/base/node.rs`), variants include
+- ~~**Public node enum**~~ **Corrected by spike S1:** `ExprNode` is in a `pub(crate)` module, not
+  usable from outside; the supported interchange is `ExprTree` (`Ex::to_tree`, `Context::from_tree`).
+  See [`spike-s1-symplex.md`](spike-s1-symplex.md). Original note: `pub enum ExprNode` (`src/base/node.rs`), variants include
   `Num(NumId)`, `Symbol(SymbolId)`, `Pi`, `E`, `ImaginaryUnit`, `EulerGamma`, `Catalan`, … (operator
   variants not listed here).
 - `Expr::args()` (public) and `Expr::replace(closure)` with a read-only `ExprView`
@@ -61,8 +63,8 @@ From the README and the 0.60.1 source:
 - `#![forbid(unsafe_code)]` outside tests; about 425k lines of Rust in `src/`.
 - `Budget` type (`src/base/budget.rs`) — "the one spelling of 'how long may this run'". Its documented
   use is `LpProblem::with_budget(...)`; `Budget` is referenced inside `src/calculus/` (series, Risch,
-  calculus utilities). **Unverified**: whether `simplify`, `integrate`, `solve`, … accept a budget
-  through the public API.
+  calculus utilities). **Checked in spike S1:** `simplify`, `integrate`, `solve`, `limit`, … do **not**
+  accept a budget; there is no cancellation mechanism.
 - Also present: a `plotting` module (sampling, SVG/TikZ/text plots), `compile(&["x"])` → callable
   numeric closure (README example).
 - **Not found**: step-by-step explanation output.
@@ -77,7 +79,7 @@ From the README and the 0.60.1 source:
 > return-value changes before 1.0, not about wrong answers. The risk mitigation (pinning, golden
 > tests) stays the same.
 
-**Unverified (to be checked in the Phase 0 spikes):**
+**Checked in spike S1** ([`spike-s1-symplex.md`](spike-s1-symplex.md)) except build times (S4):
 
 - Whether `NumId` / `SymbolId` payloads can be resolved to numbers/names from outside the crate
   (needed for AST round-trip).

@@ -24,7 +24,9 @@ external Giac/Maxima).
 ## Consequences
 
 - Positive: multivariate calculus, named variables, solve, limits, series, factor, matrices; pure Rust
-  builds on Windows; public node enum enables a converter to our own AST.
+  builds on Windows; the public, serde-enabled `ExprTree` (`Ex::to_tree`, `Context::from_tree`)
+  enables a converter to our own AST. (The node enum `ExprNode` is crate-private; corrected after
+  spike S1, which passed: [`spike-s1-symplex.md`](../research/spike-s1-symplex.md).)
 - Risks: single maintainer, pre-1.0 with breaking changes and changing return values, fast release
   cadence (78 releases in ~10 weeks), large crate (~425k lines → build time).
 - Mitigations: adapter boundary, exact version pin, golden math tests with independently checked
