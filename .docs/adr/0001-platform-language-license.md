@@ -23,7 +23,7 @@ The owner works with a Claude Pro subscription and a Mistral Vibe subscription a
 
 - Source-available engines (Symbolica) are excluded.
 - Windows support favors pure-Rust dependencies (no GMP/MPFR/C++ toolchains).
-- CI must build and test on both Linux and Windows.
+- `just ci` must pass on both Linux and Windows (local, no hosted CI: ADR 0015).
 
 ## Note on the license choice
 

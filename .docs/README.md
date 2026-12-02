@@ -41,6 +41,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0012](adr/0012-v1-scope.md) | v1 scope | Decided |
 | [0013](adr/0013-step-by-step-deferred.md) | Step-by-step explanations deferred | Decided |
 | [0014](adr/0014-development-workflow.md) | TDD, just, manual commits, vibe | Decided |
+| [0015](adr/0015-hosting-provider-neutral.md) | GitHub as plain remote, no hosted CI | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates).
@@ -80,7 +81,7 @@ Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-
 | 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
 | 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
 | 9 | Session file extension | `.acas` | ADR 0009 |
-| 10 | Host on GitHub (CI)? Windows machine available for testing? | — | implementation-plan P0.4, S4 |
+| 10 | Windows machine available for testing? (Hosting decided: ADR 0015) | — | implementation-plan S4 |
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
 | 12 | Character mode: short Greek names (`xi`, `mu`, `nu`, `eta`…) collide with letter pairs | match only longer Greek names + `pi`; short ones via word mode or Unicode | input-syntax.md Q6 |
 | 13 | How to define multi-letter names in character mode | LHS of `:=` always read in word mode | input-syntax.md Q7 |

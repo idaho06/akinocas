@@ -215,7 +215,7 @@ Details: [`plotting.md`](plotting.md).
 | `acas-plot` | sampling on known functions (poles, oscillation, implicit circles) | std |
 | `acas-app` | a few smoke tests; live screenshots by the owner on request | `egui_kittest` |
 
-CI (GitHub Actions, Proposed): Linux + Windows, `just ci` (fmt check, clippy, tests, deny).
+CI is local (ADR 0015): `just ci` (fmt check, clippy, tests, deny) on Linux before pushing; Windows checked manually.
 
 ## 7. Extension points (designed now, built later)
 

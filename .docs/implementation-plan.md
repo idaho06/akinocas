@@ -57,13 +57,9 @@ Step format:
 - **Acceptance:** `just deny` passes.
 - **Commits:** `chore: add GPL-3.0 license`, `chore: add cargo-deny license policy`.
 
-### P0.4 CI (optional; only if the repo will be hosted on GitHub — ask the owner)
-- **Executor:** vibe (small YAML) → Claude review.
-- **Scope:** `.github/workflows/ci.yml`.
-- **Spec:** matrix `ubuntu-latest`, `windows-latest`; install Rust (toolchain file), `just`,
-  `cargo-deny`; run `just ci`.
-- **Acceptance:** workflow passes on the first push (`just ci` passes locally first).
-- **Commits:** `ci: run just ci on linux and windows`.
+### P0.4 CI — dropped (ADR 0015)
+The repo is hosted on GitHub as a plain git remote, with no hosted CI or provider features.
+`just ci` run locally is the check; Windows is checked manually (S4).
 
 ### Spikes (throwaway code under `spikes/`, excluded from the workspace)
 
@@ -105,14 +101,14 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 ### S3 — renderer comparison (needs the owner's display session)
 - **Executor:** Claude (MathML corpus, harness) → vibe (glyph painter in egui, small tasks) →
   **Owner** (run, screenshots).
-- **Scope:** `spikes/s3-render/`, `.docs/research/spike-s3-render.md`, ADR 0015.
+- **Scope:** `spikes/s3-render/`, `.docs/research/spike-s3-render.md`, ADR 0016.
 - **Spec:** [`rendering.md`](rendering.md) §7 (corpus, criteria). Compare `formulary` (+ our glyph
   painter, option B then A) with `latex-rust` (its egui backend). Also check: egui 0.38 vs 0.37
   compatibility, preview layout time, whether egui can draw glyphs by id.
 - **Acceptance:** `just spike s3-render` opens the comparison window; layout-timing test prints.
 - **Pass:** criteria table in rendering.md §7, including the owner's screenshot judgement.
 - **Commits:** several small ones (`spike: formulary layout harness`, `spike: glyph texture painter`,
-  …), then `docs: choose math renderer (ADR 0015)`.
+  …), then `docs: choose math renderer (ADR 0016)`.
 
 ### S4 — build times and Windows
 - **Executor:** Claude (Linux); Owner (Windows, if a machine is available).
@@ -125,19 +121,19 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 
 ### S5 — egui keyboard capabilities
 - **Executor:** Claude → Owner (display).
-- **Scope:** `spikes/s5-egui-keys/`, `.docs/research/spike-s5-egui-keys.md`, ADR 0016.
+- **Scope:** `spikes/s5-egui-keys/`, `.docs/research/spike-s5-egui-keys.md`, ADR 0017.
 - **Spec:** in a tiny eframe app: keyboard navigation of egui menus (Alt/F10, arrows, mnemonics);
   focus control of a single-line `TextEdit` (author line) while global keys are captured in Home mode;
   key event ordering; decide the egui version for the project.
 - **Acceptance:** `just spike s5-egui-keys` runs; owner confirms behaviour on screen.
 - **Pass:** a documented approach for each item (built-in or custom layer).
 - **Commits:** `spike: egui keyboard navigation probe`,
-  `docs: record egui version and keyboard approach (ADR 0016)`.
+  `docs: record egui version and keyboard approach (ADR 0017)`.
 
 ### Gate G0 — re-plan
 - **Executor:** Claude with the owner.
 - **Scope:** `.docs/`.
-- **Spec:** update ADRs (0011 status, 0015 renderer, 0016 egui version/keyboard), resolve the open
+- **Spec:** update ADRs (0011 status, 0016 renderer, 0017 egui version/keyboard), resolve the open
   questions in `input-syntax.md` §10 and `interaction.md` §7, then detail Phases 2–9 to step level.
 - **Acceptance:** owner approves the revised plan.
 - **Commits:** `docs: re-plan after phase 0 spikes`.

@@ -102,4 +102,4 @@ matrices, stretchy parentheses, long sums, Greek, definitions.
 | egui compatibility | works with the egui version chosen in Phase 0 |
 | Windows | builds and runs on Windows |
 
-Compare `formulary` (MathML) and `latex-rust` (LaTeX). Choose one; record the outcome as ADR 0015.
+Compare `formulary` (MathML) and `latex-rust` (LaTeX). Choose one; record the outcome as ADR 0016.

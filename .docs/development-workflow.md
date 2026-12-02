@@ -19,7 +19,7 @@ refactor; a doc update).
 Message style (Proposed): Conventional-Commits-like, lowercase, imperative, ≤ 72 chars:
 `test(expr): add lexer cases for numbers and names`,
 `feat(expr): lex numbers, names and operators`,
-`refactor(expr): extract precedence table`, `docs: record renderer spike result (ADR 0015)`,
+`refactor(expr): extract precedence table`, `docs: record renderer spike result (ADR 0016)`,
 `chore: add justfile`.
 
 ## 2. Roles (Decided)
