@@ -49,7 +49,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "max" | "min" | "gcd" | "lcm" => n >= 2,
         "diff" => (2..=3).contains(&n),
         "int" => n == 2 || n == 4,
-        "lim" => n == 3,
+        "lim" => n == 3 || n == 4,
         "sum" | "prod" | "taylor" => n == 4,
         _ => is_builtin_function(name) && n == 1,
     }
@@ -119,17 +119,21 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
         || user.get(name).is_some()
 }
 
+/// The directions of a one-sided limit, `lim(f, x, p, left)` (F4a); in character mode these
+/// whole words are not split.
+pub const LIMIT_DIRECTIONS: [&str; 2] = ["left", "right"];
+
 /// Splits one name token (a letter followed by letters, ASCII digits or `_`) into the byte ranges
 /// of its parts in character mode (N2–N4):
 ///
-/// - a name containing `_` is never split (N3): one part;
+/// - a name containing `_`, or exactly `left` or `right` (F4a), is never split (N3): one part;
 /// - otherwise, scanning left to right, the longest known name (see [`is_character_mode_name`])
 ///   starting at the current position is one part (N2);
 /// - else a run of ASCII digits is one part, a number factor (N4: `x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    // N3: a name containing `_` is never split.
-    if word.contains('_') {
+    // N3: a name containing `_` is never split; F4a: nor are the limit directions.
+    if word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
         return std::iter::once(0..word.len()).collect();
     }
     let mut parts: Vec<Range<usize>> = Vec::new();

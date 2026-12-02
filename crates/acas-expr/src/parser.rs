@@ -9,7 +9,7 @@ use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
-    UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
+    LIMIT_DIRECTIONS, UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
     split_character_mode,
 };
 use crate::relation::is_relation;
@@ -792,6 +792,17 @@ impl<'a> Parser<'a> {
                     name,
                     found: args.len(),
                 },
+                span: span.start..close.span.end,
+                hint: None,
+            });
+        }
+        // F4a: the direction of a one-sided limit is `left` or `right`.
+        if name == "lim"
+            && let Some(dir) = args.get(3)
+            && !matches!(dir, Expr::Sym(d) if LIMIT_DIRECTIONS.contains(&d.as_str()))
+        {
+            return Err(ParseError {
+                kind: ParseErrorKind::BadLimitDirection,
                 span: span.start..close.span.end,
                 hint: None,
             });
