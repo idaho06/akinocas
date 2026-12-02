@@ -258,6 +258,9 @@ Common to all Phase 1 steps:
   sides of a relation`, `test(expr): specify trailing equals`, `feat(expr): parse trailing equals`.
 
 ### P1.8 Errors and hints
+- **Status:** done (2026-12-03): `Hint` data on `ParseError` (E2) and the nesting limit
+  `MAX_DEPTH = 100` (E3), 19 tests. Follow-ups for P1.12: character-mode splitting is slow on very
+  long words (5000 letters ≈ 7 s), and `postfix` counts its `!` levels by hand.
 - **Scope:** `src/error.rs`, `src/parser.rs`, `tests/parse_errors.rs`.
 - **Spec:** E1–E2; `ParseError { span, kind, hint }`.
 - **Commits:** `test(expr): specify parse errors and hints`, `feat(expr): parse error hints`.
