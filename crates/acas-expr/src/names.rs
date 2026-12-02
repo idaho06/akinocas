@@ -40,6 +40,43 @@ pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name)
 }
 
+/// Whether the built-in function `name` accepts `n` arguments (F4, F5). `false` for names that
+/// are not built-in functions. `lim` takes 3 for now; the one-sided form (4) is not typeable yet.
+pub fn builtin_accepts(name: &str, n: usize) -> bool {
+    match name {
+        "log" => (1..=2).contains(&n),
+        "comb" | "mod" => n == 2,
+        "max" | "min" | "gcd" | "lcm" => n >= 2,
+        "diff" => (2..=3).contains(&n),
+        "int" => n == 2 || n == 4,
+        "lim" => n == 3,
+        "sum" | "prod" | "taylor" => n == 4,
+        _ => is_builtin_function(name) && n == 1,
+    }
+}
+
+/// The lowercase Greek letters and their names (N6a: `α` is stored as `alpha`).
+#[rustfmt::skip]
+pub const GREEK_LETTERS: &[(char, &str)] = &[
+    ('α', "alpha"), ('β', "beta"), ('γ', "gamma"), ('δ', "delta"), ('ε', "epsilon"),
+    ('ζ', "zeta"), ('η', "eta"), ('θ', "theta"), ('ι', "iota"), ('κ', "kappa"),
+    ('λ', "lambda"), ('μ', "mu"), ('ν', "nu"), ('ξ', "xi"), ('ο', "omicron"), ('π', "pi"),
+    ('ρ', "rho"), ('σ', "sigma"), ('τ', "tau"), ('υ', "upsilon"), ('φ', "phi"), ('χ', "chi"),
+    ('ψ', "psi"), ('ω', "omega"),
+];
+
+/// The name of `word` if it is exactly one lowercase Greek letter (N6a): `"π"` → `"pi"`.
+pub fn greek_letter_name(word: &str) -> Option<&'static str> {
+    let mut chars = word.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    GREEK_LETTERS
+        .iter()
+        .find(|(letter, _)| *letter == c)
+        .map(|(_, name)| *name)
+}
+
 /// What a user-defined name stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserName {

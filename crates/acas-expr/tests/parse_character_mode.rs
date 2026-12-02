@@ -243,8 +243,9 @@ fn split_parts_are_implicit_factors_for_division() {
 
 #[test]
 fn unicode_greek_letters_split() {
-    assert_eq!(c("2πr"), mul(vec![int(2), sym("π"), sym("r")]));
-    assert_eq!(c("αβ"), mul(vec![sym("α"), sym("β")]));
+    // N6a: stored by name
+    assert_eq!(c("2πr"), mul(vec![int(2), sym("pi"), sym("r")]));
+    assert_eq!(c("αβ"), mul(vec![sym("alpha"), sym("beta")]));
 }
 
 #[test]

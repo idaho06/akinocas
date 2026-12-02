@@ -28,6 +28,22 @@ pub enum ParseErrorKind {
     /// Two relations in a row: `a < b < c`.
     #[error("relations cannot be chained")]
     ChainedRelation,
+    /// A built-in function without parentheses whose argument is ambiguous: `sin 2x`,
+    /// `sin x^2`, `sin -x` (F2, F2a). Span: from the function name to the token that makes it
+    /// ambiguous.
+    #[error("ambiguous function argument: use parentheses")]
+    AmbiguousArgument,
+    /// A built-in function name with no argument after it: `sin`, `sin + 1`. Span: the name.
+    #[error("function needs an argument")]
+    MissingArgument,
+    /// A function called with a number of arguments it does not accept. Span: the whole call.
+    #[error("{name} cannot take {found} argument(s)")]
+    ArgumentCount {
+        /// The function name.
+        name: String,
+        /// How many arguments were given.
+        found: usize,
+    },
 }
 
 impl From<LexError> for ParseError {
