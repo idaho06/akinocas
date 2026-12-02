@@ -51,6 +51,10 @@ pub enum ParseErrorKind {
     /// parameter: `sin := 3`, `f(pi) := 1`. Span: that name.
     #[error("this name is reserved")]
     ReservedName,
+    /// A matrix whose rows differ in length, or a bracket list mixing rows and plain items:
+    /// `[[1, 2], [3]]`, `[[1, 2], 3]` (S1). Span: the whole outer bracket.
+    #[error("matrix rows must all be vectors of the same length")]
+    BadMatrix,
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {
