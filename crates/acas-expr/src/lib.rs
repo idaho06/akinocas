@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod error;
 pub mod lexer;
+pub mod names;
 pub mod normal;
 pub mod parser;
 pub mod path;

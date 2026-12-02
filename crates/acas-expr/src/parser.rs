@@ -7,6 +7,7 @@
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
+use crate::names::UserNames;
 
 /// How runs of letters are read (input-syntax.md N1, N2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,6 +37,8 @@ pub struct ParseContext {
     pub input_mode: InputMode,
     /// Precedence of implicit multiplication.
     pub implicit_mul: ImplicitMul,
+    /// The names the session's definitions introduce (known names in character mode, N2).
+    pub user_names: UserNames,
 }
 
 /// Parses `input` into an expression tree in normal form.
