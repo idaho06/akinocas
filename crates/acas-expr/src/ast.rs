@@ -1,0 +1,201 @@
+//! Expression tree types (architecture.md §4.1).
+//!
+//! The parser produces trees in **normal form**:
+//!
+//! 1. No negative literals: `Int` and `Decimal` mantissas are ≥ 0; a negative value is `Neg(x)`.
+//! 2. `Add` and `Mul` have ≥ 2 children, and no child has the same head as its parent (flat).
+//! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
+//! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg` and `Factorial` are unary;
+//!    `Vector` has ≥ 1 child; `Matrix` has ≥ 1 child, all `Vector`s of equal length.
+//! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
+//!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
+//! 6. No `Rational` and no `Opaque` (these come only from the engine).
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+
+/// A mathematical expression.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Expr {
+    /// An integer; ≥ 0 in normal form.
+    Int(BigInt),
+    /// A rational number (> 0, denominator > 1); produced by the engine, never by the parser.
+    Rational(BigRational),
+    /// An exact decimal: as typed (`1.5`, `2e3`) or an approximation result.
+    Decimal(Decimal),
+    /// A variable or constant name (`x`, `pi`, `e`, `i`, `inf`).
+    Sym(Name),
+    /// A node: a head applied to children.
+    Node(Head, Vec<Expr>),
+}
+
+/// An exact decimal number `mantissa · 10^exp10`, kept as typed (`1.50` = `{150, -2}`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Decimal {
+    /// The digits as an integer; ≥ 0 in normal form.
+    pub mantissa: BigInt,
+    /// The power of ten the mantissa is scaled by.
+    pub exp10: i32,
+}
+
+/// A variable, constant or function name. Never empty in trees built by the parser.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Name(String);
+
+impl Name {
+    /// Creates a name.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    /// The name as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// The operation of a [`Expr::Node`].
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Head {
+    /// Sum, n-ary (≥ 2), flat. Subtraction is an `Add` with a `Neg` child.
+    Add,
+    /// Negation, unary.
+    Neg,
+    /// Product, n-ary (≥ 2), flat.
+    Mul,
+    /// Quotient, binary.
+    Div,
+    /// Power, binary.
+    Pow,
+    /// Factorial `n!`, unary.
+    Factorial,
+    /// Equation `a = b`.
+    Eq,
+    /// `a ≠ b`.
+    Ne,
+    /// `a < b`.
+    Lt,
+    /// `a ≤ b`.
+    Le,
+    /// `a > b`.
+    Gt,
+    /// `a ≥ b`.
+    Ge,
+    /// Definition `a := b` or `f(x) := b`.
+    Define,
+    /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity.
+    Fn(Name),
+    /// A user-defined function application `f(x)`.
+    Call(Name),
+    /// A vector `[a, b, c]`, ≥ 1 child.
+    Vector,
+    /// A matrix: ≥ 1 child, all `Vector` rows of equal length.
+    Matrix,
+    /// Derivative `[f, x, n]`.
+    Diff,
+    /// Integral `[f, x]` or definite `[f, x, a, b]`.
+    Integral,
+    /// Limit `[f, x, p]` or one-sided `[f, x, p, dir]`, `dir` = `Sym("left" | "right")`.
+    Limit,
+    /// Sum `[f, k, a, b]`.
+    Sum,
+    /// Product `[f, k, a, b]`.
+    Product,
+    /// Taylor polynomial `[f, x, p, n]` of degree n.
+    Taylor,
+    /// An engine node we cannot classify; printed, never evaluated by us; children kept.
+    Opaque(String),
+}
+
+/// Child indices from the root to a subexpression; empty = the whole expression.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Path(pub Vec<usize>);
+
+/// Small constructors, mainly for tests and the parser.
+pub mod build {
+    use super::{Decimal, Expr, Head, Name};
+    use num_bigint::BigInt;
+
+    /// `Int(n)`.
+    pub fn int(n: u64) -> Expr {
+        Expr::Int(BigInt::from(n))
+    }
+
+    /// `Decimal { mantissa, exp10 }`.
+    pub fn dec(mantissa: u64, exp10: i32) -> Expr {
+        Expr::Decimal(Decimal {
+            mantissa: BigInt::from(mantissa),
+            exp10,
+        })
+    }
+
+    /// `Sym(name)`.
+    pub fn sym(name: &str) -> Expr {
+        Expr::Sym(Name::new(name))
+    }
+
+    /// `Node(head, children)`.
+    pub fn node(head: Head, children: Vec<Expr>) -> Expr {
+        Expr::Node(head, children)
+    }
+
+    /// `Add[terms…]`.
+    pub fn add(terms: Vec<Expr>) -> Expr {
+        node(Head::Add, terms)
+    }
+
+    /// `Mul[factors…]`.
+    pub fn mul(factors: Vec<Expr>) -> Expr {
+        node(Head::Mul, factors)
+    }
+
+    /// `Neg(a)`.
+    pub fn neg(a: Expr) -> Expr {
+        node(Head::Neg, vec![a])
+    }
+
+    /// `Div(a, b)`.
+    pub fn div(a: Expr, b: Expr) -> Expr {
+        node(Head::Div, vec![a, b])
+    }
+
+    /// `Pow(a, b)`.
+    pub fn pow(a: Expr, b: Expr) -> Expr {
+        node(Head::Pow, vec![a, b])
+    }
+
+    /// `Factorial(a)`.
+    pub fn fact(a: Expr) -> Expr {
+        node(Head::Factorial, vec![a])
+    }
+
+    /// `Eq(a, b)`.
+    pub fn eq(a: Expr, b: Expr) -> Expr {
+        node(Head::Eq, vec![a, b])
+    }
+
+    /// `Define(a, b)`.
+    pub fn define(a: Expr, b: Expr) -> Expr {
+        node(Head::Define, vec![a, b])
+    }
+
+    /// `Fn(name)[args…]`: a built-in function application.
+    pub fn func(name: &str, args: Vec<Expr>) -> Expr {
+        node(Head::Fn(Name::new(name)), args)
+    }
+
+    /// `Call(name)[args…]`: a user-defined function application.
+    pub fn call(name: &str, args: Vec<Expr>) -> Expr {
+        node(Head::Call(Name::new(name)), args)
+    }
+
+    /// `Vector[items…]`.
+    pub fn vector(items: Vec<Expr>) -> Expr {
+        node(Head::Vector, items)
+    }
+
+    /// `Matrix[Vector[row…]…]`.
+    pub fn matrix(rows: Vec<Vec<Expr>>) -> Expr {
+        node(Head::Matrix, rows.into_iter().map(vector).collect())
+    }
+}
