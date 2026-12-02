@@ -26,10 +26,10 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **L2a (D)** A typed decimal is **exact**: `1.5` = 3/2, `0.1` = 1/10. Only the Approximate command
   produces approximate numbers. Decided by the owner on 2026-12-02 (Q8); Derive did the same.
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
-  Unicode synonyms (P): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
-- **L4 (P)** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
+  Unicode synonyms (D): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
+- **L4 (D)** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
   are letters.
-- **L5 (P)** Entry references: `#` followed by digits (`#3`).
+- **L5 (D)** Entry references: `#` followed by digits (`#3`).
 
 ## 3. Names: character mode vs word mode
 
