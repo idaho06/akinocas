@@ -98,7 +98,8 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
         ctx.user_names.clone(),
         &ctx.entries,
     );
-    parse_relation(&mut parser)
+    let expr = parse_relation(&mut parser)?;
+    distribute(expr, input.len())
 }
 
 /// Parses a full `relation` from `parser` and rejects any leftover token (top := relation EOF).
@@ -111,6 +112,15 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
         });
     }
     Ok(expr)
+}
+
+/// Applies equation arithmetic to a parsed expression (R2–R4); a relation error spans the whole
+/// input.
+fn distribute(expr: Expr, input_len: usize) -> Result<Expr, ParseError> {
+    crate::relation::distribute_relations(expr).map_err(|kind| ParseError {
+        kind,
+        span: 0..input_len,
+    })
 }
 
 /// Parses a definition (S3): `tokens[d]` is the first `:=`. The left side `tokens[..d]` is read
@@ -190,7 +200,7 @@ fn parse_definition(
                 .collect(),
         )
     };
-    Ok(build::define(target, rhs))
+    distribute(build::define(target, rhs), input.len())
 }
 
 /// The left side of `:=` with its names as lexed, before they are normalized and checked (S3).
