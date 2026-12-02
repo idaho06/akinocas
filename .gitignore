@@ -1,0 +1,13 @@
+# Rust build output
+/target
+/spikes/*/target
+
+# GUI screenshots shared during live testing
+.screenshots/
+
+# Editors and OS
+*.swp
+*~
+.idea/
+.vscode/
+.DS_Store

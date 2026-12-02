@@ -1,0 +1,53 @@
+# AkinoCAS — Plotting
+
+> v1 scope Decided (ADR 0012: 2D explicit, parametric, implicit). Design details **Proposed**.
+
+## 1. v1 features
+
+- Curve types:
+  - **Explicit** `y = f(x)` (from an expression with one free variable, or an equation `y = …`).
+  - **Parametric** `(x(t), y(t))`, `t ∈ [a, b]` (from a 2-vector `[x(t), y(t)]`, P).
+  - **Implicit** `F(x, y) = 0` (from an equation or an expression in two variables).
+- Several curves per plot, each with its own color; legend shows the typeset expression (P).
+- Plot window: axes, grid, ticks, crosshair with coordinates, trace mode, zoom/pan by keyboard and
+  mouse, options form (ranges, aspect lock, grid on/off, colors).
+- Export plot as SVG/PNG (P).
+
+## 2. Architecture
+
+- `acas-plot` (egui-free): `PlotSpec`, numeric evaluator, samplers → `Vec<Polyline>` in data
+  coordinates.
+- `acas-app`: draws polylines with `egui_plot` (axes, zoom, pan handled by `egui_plot`) plus our
+  crosshair/trace overlay. If `egui_plot` keyboard control proves awkward, draw axes ourselves (P).
+- Plots belong to the session (saved in the JSON file, `plots` array).
+
+## 3. Numeric evaluation (Proposed)
+
+- Before plotting, the command layer asks the engine to **simplify the expression with definitions
+  applied**, so the plotted expression contains only built-in functions and the plot variable(s).
+- `acas-plot` compiles that AST into a small **f64 evaluator** (closure tree or stack bytecode) of its
+  own. Reasons: no engine round trip per point, fast enough for 2D, independent of the engine.
+  (symplex also offers `compile(&["x"])`, an alternative to evaluate in the spike.)
+- Domain errors (log of a negative, division by zero) produce `NaN` → a gap in the curve.
+
+## 4. Sampling
+
+- **Explicit:** start with N uniform samples across the visible x-range (N ≈ plot width in pixels / 2);
+  **adaptive subdivision** where the angle between consecutive segments exceeds a threshold or the
+  segment's pixel length is large; recursion depth limit.
+- **Discontinuities:** break the polyline when the function is non-finite or when consecutive values
+  jump far beyond the visible y-range with a sign change of the slope (poles of `tan x`, `1/x`).
+- **Parametric:** same adaptive scheme over `t`.
+- **Implicit:** marching squares on a grid over the visible region (cell ≈ 4 px), with refinement of
+  cells that contain sign changes; assemble segments into polylines.
+- Resample on view change; sampling runs off the UI thread for implicit curves (P).
+
+Test cases (TDD): `x^2` (smooth), `1/x` (pole at 0, no vertical line), `tan(x)` (many poles),
+`sin(1/x)` (oscillation near 0, bounded effort), `sqrt(x)` (domain gap), circle `x^2+y^2=1`
+(implicit closed curve), lemniscate (implicit with a self-crossing).
+
+## 5. Later
+
+- 3D surfaces `z = f(x, y)`: separate `acas-plot3d` (mesh generation) + wgpu paint callback; camera
+  controls by keyboard. `egui_plot3d` exists but is immature (0.1.0, 25 downloads on 2026-12-02).
+- Polar plots, slope fields, plotting points/data.

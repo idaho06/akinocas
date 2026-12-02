@@ -1,0 +1,280 @@
+# AkinoCAS — Implementation plan
+
+> Proposed plan. Phase 0 and Phase 1 are detailed to step level. Later phases are milestones and
+> **must be re-planned at gate G0** (after the spikes), because their specs depend on facts the spikes
+> establish (symplex round trip, renderer choice, egui version).
+>
+> Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
+> recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
+> tasks with self-contained specs (template in development-workflow.md §5; paste the referenced
+> rules into the vibe spec — vibe cannot read `.docs/`).
+
+Step format:
+
+- **Executor** — Claude, vibe, or Owner. "Claude (tests) → vibe (impl)" = the TDD loop of
+  development-workflow.md §4.
+- **Scope** — files/dirs that may change.
+- **Spec** — what to build; for vibe, the rules to paste into the job spec.
+- **Acceptance** — a `just` command that must pass (plus manual checks where stated).
+- **Commits** — the expected small commits (each: stage → suggest message → STOP).
+
+---
+
+## Phase 0 — Foundation and spikes
+
+### P0.0 Repository init
+- **Executor:** Owner (Claude writes `.gitignore`, stages, suggests the message).
+- **Scope:** repo root.
+- **Spec:** owner runs `git init` in `/home/idaho/Projects/akinocas`. Claude adds `.gitignore`
+  (`/target`, `.screenshots/`, `*.swp`, `.idea/`, `.vscode/`), stages `.docs/`, `CLAUDE.md`,
+  `.gitignore`.
+- **Acceptance:** `git status` clean after the owner commits.
+- **Commits:** `docs: add founding design docs and project rules`.
+- Note: vibe tools work only after this step (they need a git repository).
+
+### P0.1 Workspace skeleton + toolchain pin
+- **Executor:** Claude (foundational, small).
+- **Scope:** `Cargo.toml` (workspace, `resolver = "3"`, `[workspace.package]` edition 2024,
+  license `GPL-3.0-or-later`, `[workspace.lints]`), `rust-toolchain.toml` (channel `1.100.0`,
+  components rustfmt + clippy), `crates/acas-expr/` (empty lib with one smoke test).
+- **Spec:** workspace `exclude = ["spikes"]`.
+- **Acceptance:** `cargo test --workspace` passes.
+- **Commits:** `chore: add cargo workspace and toolchain pin`, `chore(expr): add empty acas-expr crate`.
+
+### P0.2 justfile
+- **Executor:** Claude.
+- **Scope:** `justfile`.
+- **Spec:** recipes from development-workflow.md §6 (`deny` and `snap` print an install hint if the
+  tool is missing).
+- **Acceptance:** `just ci` passes (`deny` may be skipped until P0.3).
+- **Commits:** `chore: add justfile with build, test, lint and ci recipes`.
+
+### P0.3 License and dependency policy
+- **Executor:** Claude.
+- **Scope:** `LICENSE` (GPL-3.0 text from gnu.org), `deny.toml`.
+- **Spec:** license allow list compatible with GPL-3 (MIT, Apache-2.0, Apache-2.0 WITH
+  LLVM-exception, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, MPL-2.0, OFL-1.1, GPL-3.0-or-later, …).
+- **Acceptance:** `just deny` passes.
+- **Commits:** `chore: add GPL-3.0 license`, `chore: add cargo-deny license policy`.
+
+### P0.4 CI (optional; only if the repo will be hosted on GitHub — ask the owner)
+- **Executor:** vibe (small YAML) → Claude review.
+- **Scope:** `.github/workflows/ci.yml`.
+- **Spec:** matrix `ubuntu-latest`, `windows-latest`; install Rust (toolchain file), `just`,
+  `cargo-deny`; run `just ci`.
+- **Acceptance:** workflow passes on the first push (`just ci` passes locally first).
+- **Commits:** `ci: run just ci on linux and windows`.
+
+### Spikes (throwaway code under `spikes/`, excluded from the workspace)
+
+Each spike is its own small Cargo project (`spikes/<name>/`), run with `just spike <name>`, and ends
+with a short report in `.docs/research/spike-<name>.md` and, where a decision results, an ADR.
+
+### S1 — symplex round trip and capability matrix
+- **Executor:** Claude (investigation and reasoning); vibe for boilerplate if useful.
+- **Scope:** `spikes/s1-symplex/`, `.docs/research/spike-s1-symplex.md`.
+- **Spec:**
+  1. Pin `symplex = "=0.60.1"` (or newest at the time; record it).
+  2. For a corpus of ~40 expressions (polynomials, rationals, trig, exp/log, radicals, equations,
+     matrices, unevaluated integrals/limits), build them with symplex, walk the result with
+     `ExprNode`/`args()`, and print a tree in our planned AST shape.
+  3. Check whether `NumId`/`SymbolId` resolve to values/names from outside the crate.
+  4. For every v1 command (ADR 0012) name the symplex call(s): simplify, expand, factor, solve,
+     substitute, approximate to N digits, diff, integrate (indef./definite), limit, Taylor, sum,
+     product, det, inverse, transpose, eigen, rref. Mark missing ones.
+  5. Check whether `Budget` (time/work limit) can be passed to simplify/integrate/solve/limit.
+  6. Check how definitions could be applied (variables `a := 3`, user functions `f(x) := …`).
+  7. Note what the results imply for our `Head` set and number representation (feeds P1.1).
+- **Acceptance:** `just spike s1-symplex` runs and prints the corpus report.
+- **Pass:** every corpus item round-trips (AST → symplex → AST) structurally **or** via the fallback
+  (print symplex result → our parser), and ≥ 90% of v1 commands have a symplex call.
+- **Fail →** re-open ADR 0002 (consider alkahest-cas or an external CAS for missing pieces).
+- **Commits:** `spike: symplex round trip and capability probe`, `docs: record spike s1 results`.
+
+### S2 — engine execution: time limits and cancellation
+- **Executor:** Claude.
+- **Scope:** `spikes/s2-cancel/`, `.docs/research/spike-s2-cancel.md`, ADR 0011 status update.
+- **Spec:** run a deliberately hard integral/simplification on a worker thread; measure whether
+  `Budget` stops it; implement the "abandon stuck worker and respawn" pattern; measure CPU leak of
+  abandoned workers.
+- **Acceptance:** `just spike s2-cancel` runs all scenarios and prints timings.
+- **Pass:** the requesting side receives `Timeout`/`Cancelled` within 100 ms of the deadline/cancel
+  in all scenarios.
+- **Commits:** `spike: engine cancellation patterns`, `docs: record spike s2 results (ADR 0011)`.
+
+### S3 — renderer comparison (needs the owner's display session)
+- **Executor:** Claude (MathML corpus, harness) → vibe (glyph painter in egui, small tasks) →
+  **Owner** (run, screenshots).
+- **Scope:** `spikes/s3-render/`, `.docs/research/spike-s3-render.md`, ADR 0015.
+- **Spec:** [`rendering.md`](rendering.md) §7 (corpus, criteria). Compare `formulary` (+ our glyph
+  painter, option B then A) with `latex-rust` (its egui backend). Also check: egui 0.38 vs 0.37
+  compatibility, preview layout time, whether egui can draw glyphs by id.
+- **Acceptance:** `just spike s3-render` opens the comparison window; layout-timing test prints.
+- **Pass:** criteria table in rendering.md §7, including the owner's screenshot judgement.
+- **Commits:** several small ones (`spike: formulary layout harness`, `spike: glyph texture painter`,
+  …), then `docs: choose math renderer (ADR 0015)`.
+
+### S4 — build times and Windows
+- **Executor:** Claude (Linux); Owner (Windows, if a machine is available).
+- **Scope:** `.docs/research/spike-s4-build.md` (uses S1 and S3 projects; no new code).
+- **Spec:** clean and incremental build times of a crate depending on symplex and of the S3 app, on
+  Linux and Windows; note toolchain requirements on Windows (MSVC).
+- **Acceptance:** measurements recorded (commands: `cargo build --timings` in the spike folders).
+- **Pass (target, P):** incremental rebuild of a leaf crate < 10 s on the dev machine.
+- **Commits:** `docs: record build time measurements`.
+
+### S5 — egui keyboard capabilities
+- **Executor:** Claude → Owner (display).
+- **Scope:** `spikes/s5-egui-keys/`, `.docs/research/spike-s5-egui-keys.md`, ADR 0016.
+- **Spec:** in a tiny eframe app: keyboard navigation of egui menus (Alt/F10, arrows, mnemonics);
+  focus control of a single-line `TextEdit` (author line) while global keys are captured in Home mode;
+  key event ordering; decide the egui version for the project.
+- **Acceptance:** `just spike s5-egui-keys` runs; owner confirms behaviour on screen.
+- **Pass:** a documented approach for each item (built-in or custom layer).
+- **Commits:** `spike: egui keyboard navigation probe`,
+  `docs: record egui version and keyboard approach (ADR 0016)`.
+
+### Gate G0 — re-plan
+- **Executor:** Claude with the owner.
+- **Scope:** `.docs/`.
+- **Spec:** update ADRs (0011 status, 0015 renderer, 0016 egui version/keyboard), resolve the open
+  questions in `input-syntax.md` §10 and `interaction.md` §7, then detail Phases 2–9 to step level.
+- **Acceptance:** owner approves the revised plan.
+- **Commits:** `docs: re-plan after phase 0 spikes`.
+
+**Parallelism:** Phase 1 steps P1.2–P1.10 (lexer, parser, canonical and LaTeX printers) can start
+while the spikes run. **P1.1 (the `Head` set and number representation) should wait for S1**, and
+**P1.11 (MathML) for S3**, because those results may change them. Input-syntax questions Q6–Q8 must be
+answered before P1.2/P1.6.
+
+---
+
+## Phase 1 — `acas-expr`: AST, lexer, parser, printers (detailed)
+
+Spec sources: [`input-syntax.md`](input-syntax.md), [`architecture.md`](architecture.md) §4.1.
+Common to all Phase 1 steps:
+
+- **Executor:** Claude (tests) → vibe (implementation) → optional vibe `simplify` pass, unless noted.
+- **Acceptance:** `just test acas-expr` and `just lint`.
+- Test files live in `crates/acas-expr/tests/`; table rows from input-syntax.md become test cases
+  one-to-one (test names carry the rule id, e.g. `m1_number_then_name`).
+
+### P1.1 AST types, normal form and `Path` (after S1)
+- **Executor:** Claude (types + normal-form definition + tests) → vibe (`Path` operations).
+- **Scope:** `crates/acas-expr/src/{lib.rs,ast.rs,path.rs}`, `tests/path.rs`.
+- **Spec:** `Expr`, `Head`, `Name`, `Path` as in architecture §4.1 (adjusted by S1). Define the
+  **normal form** (input-syntax C3). vibe implements `Expr::get(&Path) -> Option<&Expr>`,
+  `Expr::replace_at(&Path, Expr) -> Result<Expr, PathError>`, `Path::parent()`, `Path::child(i)`,
+  `next_sibling/prev_sibling(&Expr)`, `first_child(&Expr)`.
+- **Commits:** `feat(expr): define expression tree types`, `test(expr): specify path navigation`,
+  `feat(expr): implement path navigation and replacement`.
+
+### P1.2 Lexer
+- **Scope:** `src/lexer.rs`, `tests/lexer.rs`.
+- **Spec:** rules L1–L5 (+ Q1, Q8 decisions): tokens with byte spans; numbers; names (Unicode Greek);
+  operators incl. Unicode synonyms; `#n`; a "preceded by whitespace" flag on each token (needed for
+  implicit multiplication and tight mode).
+- **Commits:** `test(expr): specify lexer tokens and spans`, `feat(expr): implement lexer`.
+
+### P1.3 Parser core (explicit operators only)
+- **Scope:** `src/parser.rs`, `tests/parse_explicit.rs`.
+- **Spec:** precedence levels 1–8 of input-syntax §6 using explicit `*` only; rules P1–P2; word mode;
+  no implicit multiplication yet; parser emits normal form (C3).
+- **Commits:** `test(expr): specify operator precedence`,
+  `feat(expr): pratt parser for explicit operators`.
+
+### P1.4 Implicit multiplication (normal mode)
+- **Scope:** `src/parser.rs`, `tests/parse_implicit.rs`.
+- **Spec:** M1–M3; tables in §4 and §6 (column `normal`).
+- **Commits:** `test(expr): specify implicit multiplication`,
+  `feat(expr): parse implicit multiplication`.
+
+### P1.5 Tight mode
+- **Scope:** `src/parser.rs`, `tests/parse_tight.rs`.
+- **Spec:** level 4b with option (a) (space counts as implicit); P3; §6 table column `tight`.
+- **Commits:** `test(expr): specify tight implicit multiplication`,
+  `feat(expr): tight precedence mode`.
+
+### P1.6 Character mode and known names
+- **Scope:** `src/names.rs` (new: `KnownNames` trait, built-in tables), `src/parser.rs`,
+  `tests/parse_character_mode.rs`.
+- **Spec:** N2–N7 (+ Q6, Q7 decisions); §3 table.
+- **Commits:** `test(expr): specify character-mode name splitting`,
+  `feat(expr): character input mode`.
+
+### P1.7 Functions, definitions, relations, vectors, references
+- **Scope:** `src/parser.rs`, `tests/parse_{functions,definitions,relations,vectors,references}.rs`.
+- **Spec:** F1–F4, S1–S4 (entry references resolved through a callback in `ParseContext`).
+- **Commits:** one test + one feat commit per feature (five pairs).
+
+### P1.8 Errors and hints
+- **Scope:** `src/error.rs`, `src/parser.rs`, `tests/parse_errors.rs`.
+- **Spec:** E1–E2; `ParseError { span, kind, hint }`.
+- **Commits:** `test(expr): specify parse errors and hints`, `feat(expr): parse error hints`.
+
+### P1.9 Canonical printer + round-trip property
+- **Executor:** Claude (proptest generator of normal-form trees + tests) → vibe (printer).
+- **Scope:** `src/print/canonical.rs`, `tests/canonical.rs`; dev-dependency `proptest`.
+- **Spec:** C1–C4; `print_canonical(&Expr) -> String`, `parse_canonical(&str) -> Result<Expr, _>`;
+  optional `serde` feature serializing `Expr` via canonical text.
+- **Acceptance:** as above; the property test runs ≥ 10,000 cases.
+- **Commits:** `test(expr): round-trip property for canonical form`, `feat(expr): canonical printer`,
+  `feat(expr): serde support via canonical text`.
+
+### P1.10 LaTeX printer
+- **Scope:** `src/print/latex.rs`, `tests/latex.rs` + `insta` snapshots.
+- **Spec:** export-quality LaTeX (`\frac`, `\sqrt`, `\int_a^b`, `\sum`, `\lim_{x\to p}`, matrices as
+  `pmatrix`), minimal parentheses.
+- **Commits:** `test(expr): latex snapshots`, `feat(expr): latex printer`.
+
+### P1.11 MathML printer with highlight (after S3)
+- **Scope:** `src/print/mathml.rs`, `tests/mathml.rs` + snapshots.
+- **Spec:** [`rendering.md`](rendering.md) §3 (every node in its own `mrow`; selection toggles only
+  `mathbackground`); `print_mathml(&Expr, Option<&Path>, &MathTheme) -> String`.
+  If S3 chooses a LaTeX-input renderer, this step becomes "LaTeX printer with highlight" instead.
+- **Commits:** `test(expr): mathml snapshots`, `feat(expr): mathml printer with selection highlight`.
+
+---
+
+## Phase 2 — Walking skeleton (milestone M1 "first light")
+
+Thin vertical slice to retire integration risk early: type an expression, press Enter, see it
+typeset; press `S`, see the simplified result.
+
+- `acas-session`: minimal `Session` (entries with ids, append).
+- `acas-engine`: `Engine` trait, `EngineRequest/Response` (Simplify only), `FakeEngine`, synchronous
+  runner first.
+- `acas-symplex`: converter for the S1 corpus subset; Simplify.
+- `acas-render`: chosen renderer → `DisplayList`.
+- `acas-app`: window, entry list, author line + live preview, `S` key hard-wired (temporary).
+- Owner: screenshot check.
+
+## Phase 3 — Session model (full)
+Entries/kinds/provenance, definitions environment, settings, undo/redo, JSON save/load + migrations,
+fixtures.
+
+## Phase 4 — Engine (full)
+Worker-thread runner with time limits/cancel (S2 pattern); all v1 operations one per commit, each with
+golden tests; definitions applied; capability table.
+
+## Phase 5 — Commands and keys
+Command registry with metadata; `AppState`, `Action`, `Effect`, `update()`; key state machine (modes,
+prefixes, which-key data); TOML key map merge; replace the hard-wired keys from Phase 2.
+
+## Phase 6 — App UX
+Select mode with highlight; forms for command arguments; menus (keyboard-operable per S5); command
+palette; which-key popup; status bar; computing indicator + `Esc` cancel; error display.
+
+## Phase 7 — Plotting
+`acas-plot` evaluator + samplers (TDD with the test functions in plotting.md §4); plot pane with
+`egui_plot`; plot mode keys; options form; plots saved in sessions.
+
+## Phase 8 — Persistence UX and preferences
+Open/save/recent files, atomic writes, preferences TOML + form, export LaTeX/SVG/PNG, clipboard.
+
+## Phase 9 — Polish and release 0.1.0 (milestone M3)
+Help (`F1`, `?`, syntax reference), themes, Windows packaging (installer or zip; tool TBD), README,
+screenshots, tag `v0.1.0`.
+
+Milestones: **M0** spikes done (G0) · **M1** first light (Phase 2) · **M2** v1 feature-complete
+(Phase 8) · **M3** release 0.1.0.

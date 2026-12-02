@@ -1,0 +1,150 @@
+# AkinoCAS — Interaction design
+
+> Principles are **Decided** (ADR 0005). The concrete key map, the defaults table and the menu
+> structure are **Proposed** — the owner has not confirmed them yet. Derive references describe the
+> owner's recollection, not checked facts.
+
+## 1. Screen layout (Proposed, v1)
+
+```
+┌ Menu bar: File  Edit  View  Algebra  Calculus  Matrix  Plot  Session  Help ───────────┐
+│ ┌ Algebra window ──────────────────────────┐ ┌ Plot window (optional) ─────────────┐ │
+│ │ #1  f(x) := x² sin x                       │ │                                     │ │
+│ │ #2  d/dx f(x)                              │ │        (2D plot, crosshair)         │ │
+│ │ #3  2x sin x + x² cos x   ◀ highlighted   │ │                                     │ │
+│ │          ▔▔▔▔▔▔▔ selected subexpression    │ │                                     │ │
+│ └───────────────────────────────────────────┘ └─────────────────────────────────────┘ │
+│ Author: x^2/(1+x)▌                     preview:  x²/(1+x) (typeset)                  │
+│ Status: HOME · char mode · normal · real · rad      which-key: S simplify  E expand … │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- v1 uses plain egui panels (algebra left/center, optional plot pane right or bottom). Docking via
+  `egui_dock`/`egui_tiles` later (they require egui 0.37 as of 2026-12-02; see research).
+- The status bar always shows the current mode and the parse-relevant session settings.
+
+## 2. Modes
+
+| Mode | Kind | Enter | Leave | Purpose |
+|---|---|---|---|---|
+| **Home** | base state | `Esc` from anywhere | — | one-shot commands, entry navigation |
+| **Author** | persistent | `A` (or start typing, P) | `Enter` (accept), `Esc` (cancel) | edit the one-line input, live preview |
+| **Select** | persistent | `Enter` / `→` on an entry | `Esc` | navigate subexpressions; commands apply to the selection |
+| **Plot** | persistent | `P` (plot selection), or focus the plot pane | `Esc` | crosshair, zoom, trace |
+| **Prefix pending** | transient | a prefix key (e.g. `C`) | the next key, or `Esc` | which-key popup shows the continuations |
+| **Form** | transient | a command that needs arguments | `Enter` (run), `Esc` (cancel) | keyboard-first argument dialog |
+| **Menu / Palette** | transient | `Alt`/`F10` / `Ctrl+P` | `Esc` | menus, fuzzy command search |
+
+## 3. Proposed key map (Home and Select modes)
+
+One-shot commands (return to Home, or stay in Select with the result selected — P):
+
+| Key | Command id | Meaning |
+|---|---|---|
+| `A` | `author.start` | focus the author line |
+| `S` | `algebra.simplify` | simplify |
+| `E` | `algebra.expand` | expand |
+| `F` | `algebra.factor` | factor |
+| `V` | `algebra.solve` | solve (form: variable(s)) |
+| `U` | `algebra.substitute` | substitute (form: variable, value) |
+| `N` | `algebra.approximate` | numeric approximation (form: digits, default from settings) |
+| `C` → `D` | `calculus.diff` | differentiate (form: variable, order) |
+| `C` → `I` | `calculus.integrate` | integrate (form: variable, optional bounds) |
+| `C` → `L` | `calculus.limit` | limit (form: variable, point, direction) |
+| `C` → `T` | `calculus.taylor` | Taylor series (form: variable, point, order) |
+| `C` → `S` | `calculus.sum` | sum (form: variable, from, to) |
+| `C` → `P` | `calculus.product` | product (form: variable, from, to) |
+| `M` → `D/I/T/E/R` | `matrix.det` / `.inverse` / `.transpose` / `.eigen` / `.rref` | matrix operations |
+| `P` | `plot.add` | plot the highlighted entry/selection (opens Plot mode) |
+| `R` | `entry.reevaluate` | re-evaluate the entry from its provenance |
+| `↑` / `↓` | `nav.prev` / `nav.next` | previous/next entry (Home) |
+| `Home` / `End` | `nav.first` / `nav.last` | first/last entry |
+| `Enter` / `→` | `select.start` | enter Select mode on the highlighted entry |
+| `Del` | `entry.delete` | delete the highlighted entry |
+| `F3` (P) | `author.insert_entry` | copy the highlighted entry (or selection) into the author line |
+| `Ctrl+C` | `entry.copy_latex` (P) | copy as LaTeX |
+| `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | `session.save` / `.open` / `.new` | files |
+| `Ctrl+Z` / `Ctrl+Y` | `edit.undo` / `edit.redo` | undo/redo |
+| `Ctrl+P` | `palette.open` | command palette |
+| `Alt` / `F10` | `menu.open` | menu bar |
+| `F1` | `help.context` | help for the current mode/command |
+| `?` | `help.keys` | full key reference |
+
+The `S` key means Simplify at the top level and Sum under the `C` prefix — prefixes give each letter a
+fresh namespace, which is what fixes the original `A`-for-Author vs `A`-for-Algebra clash.
+
+### Select mode keys
+
+| Key | Action |
+|---|---|
+| `←` / `→` | previous / next sibling |
+| `↑` | widen: select the parent |
+| `↓` | narrow: select the first child |
+| `Home` / `End` | first / last sibling |
+| `Space` (P) | select the whole entry |
+| any command key | apply the command to the selection |
+| `Esc` | back to Home |
+
+Selection is a `Path` into **our** AST; it is drawn by wrapping the selected subtree in a highlighted
+`mrow` (ADR 0004). Range selection inside n-ary sums is not in v1.
+
+### Plot mode keys (Proposed)
+
+| Key | Action |
+|---|---|
+| arrows | move the crosshair (by one pixel step; `Shift` = ×10) |
+| `+` / `-` | zoom in/out around the crosshair |
+| `X` / `Y` then `+`/`-` (P) | zoom one axis |
+| `C` | center the view on the crosshair |
+| `T` | trace mode: crosshair follows the current curve; `Tab` cycles curves |
+| `R` | reset the view |
+| `O` | plot options form (ranges, aspect lock, grid, colors) |
+| `Del` | remove the current curve |
+| `Esc` | back to Home |
+
+The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot.
+
+## 4. Menus (Proposed structure)
+
+| Menu | Items |
+|---|---|
+| File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Quit |
+| Edit | Undo, Redo, Copy as LaTeX, Copy as text, Delete entry, Insert entry into author line |
+| View | Show/hide plot pane, Zoom math in/out, Theme |
+| Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate… |
+| Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
+| Matrix | Determinant, Inverse, Transpose, Eigen…, Row reduce |
+| Plot | Plot selection, Plot options…, Clear plot |
+| Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Digits…, Declare variable… |
+| Help | Key reference, Input syntax, About |
+
+Every menu item is a command (ADR 0006); its key binding is shown next to it. Menus must be fully
+operable with the keyboard (mnemonics + arrows). egui's support for this is **Unverified**; a custom
+menu-navigation layer may be needed.
+
+## 5. Forms (command arguments)
+
+- Open with sensible defaults; `Enter` runs immediately when defaults are fine.
+- Default variable = the only free variable of the target; if several, the first in alphabetical
+  order (P) and the field is focused.
+- `Tab`/`Shift+Tab` move between fields; fields accept expressions with the same parser (live preview
+  for expression fields).
+
+## 6. Which-key popup
+
+After a prefix key (e.g. `C`), a small popup lists the continuations (`D Differentiate`,
+`I Integrate`, …). It is generated from the command registry and the active key map. (Proposed:
+show it after a short delay, e.g. 300 ms, so fast typists don't see it flash.)
+
+## 7. Proposed defaults awaiting confirmation
+
+| Topic | Proposal |
+|---|---|
+| Window layout | algebra window + optional plot pane, plain egui panels in v1 |
+| Domain | real by default; complex per session |
+| Angles | radians by default |
+| Exact vs approximate | exact; `N` approximates with `digits` (default 10) |
+| 2D plots v1 | explicit, parametric, implicit; several curves per plot |
+| Plot mode keys | table in §3 |
+| Help | which-key popup + `F1` context help + `?` key reference |
+| Key map | table in §3 |
