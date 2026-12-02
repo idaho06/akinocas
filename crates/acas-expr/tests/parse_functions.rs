@@ -359,3 +359,42 @@ fn n6a_greek_letters_are_stored_by_name() {
     // a longer word-mode name containing a Greek letter is kept as typed
     assert_eq!(w("πr"), sym("πr"));
 }
+
+// ---- F4a: one-sided limits ----
+
+#[test]
+fn f4a_one_sided_limit() {
+    for dir in ["left", "right"] {
+        let input = format!("lim(1/x, x, 0, {dir})");
+        let expected = node(Head::Limit, vec![div(int(1), x()), x(), int(0), sym(dir)]);
+        assert_eq!(c(&input), expected, "{input}");
+        assert_eq!(w(&input), expected, "{input}");
+    }
+}
+
+#[test]
+fn f4a_left_and_right_are_whole_words_in_character_mode() {
+    assert_eq!(c("right"), sym("right"));
+    assert_eq!(c("2left"), mul(vec![int(2), sym("left")]));
+    // inside a longer word the letters are split as usual
+    assert_eq!(
+        c("lefts"),
+        mul(vec![sym("l"), sym("e"), sym("f"), sym("t"), sym("s")])
+    );
+}
+
+#[test]
+fn f4a_other_direction_is_an_error() {
+    for input in ["lim(x, x, 0, up)", "lim(x, x, 0, 2)", "lim(x, x, 0, -left)"] {
+        let e = err(input);
+        assert_eq!(e.kind, ParseErrorKind::BadLimitDirection, "{input}");
+        assert_eq!(e.span, 0..input.len(), "{input}");
+    }
+    assert_eq!(
+        err("lim(x, x, 0, left, 1)").kind,
+        ParseErrorKind::ArgumentCount {
+            name: "lim".into(),
+            found: 5
+        }
+    );
+}

@@ -114,6 +114,10 @@ pub enum ParseErrorKind {
     /// token that adds the level past the limit.
     #[error("the input is nested too deeply")]
     TooDeep,
+    /// The fourth argument of `lim` is not `left` or `right`: `lim(f, x, 0, up)` (F4a). Span: the
+    /// whole call.
+    #[error("the direction of a limit must be left or right")]
+    BadLimitDirection,
     /// A function called with a number of arguments it does not accept. Span: the whole call.
     #[error("{name} cannot take {found} argument(s)")]
     ArgumentCount {
