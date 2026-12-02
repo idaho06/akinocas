@@ -2,8 +2,8 @@
 //!
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, implicit
 //! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N7), function
-//! application (F1–F5), definitions with `:=` (S3), and vectors and matrices (S1). Entry
-//! references come in a later step.
+//! application (F1–F5), definitions with `:=` (S3), vectors and matrices (S1), and entry
+//! references `#n` (S4).
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
@@ -91,12 +91,18 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
         InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
         InputMode::Word => tokens,
     };
-    let mut parser = Parser::from_tokens(tokens, input.len(), tight, ctx.user_names.clone());
+    let mut parser = Parser::from_tokens(
+        tokens,
+        input.len(),
+        tight,
+        ctx.user_names.clone(),
+        &ctx.entries,
+    );
     parse_relation(&mut parser)
 }
 
 /// Parses a full `relation` from `parser` and rejects any leftover token (top := relation EOF).
-fn parse_relation(parser: &mut Parser) -> Result<Expr, ParseError> {
+fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
     let expr = parser.relation()?;
     if let Some(tok) = parser.peek() {
         return Err(ParseError {
@@ -170,6 +176,7 @@ fn parse_definition(
         input.len(),
         ctx.implicit_mul == ImplicitMul::Tight,
         names,
+        &ctx.entries,
     );
     let rhs = parse_relation(&mut parser)?;
     let target = if params.is_empty() {
@@ -294,7 +301,7 @@ fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
 }
 
 /// A recursive-descent parser over the token stream (input-syntax.md §6).
-struct Parser {
+struct Parser<'a> {
     /// The tokens of the input.
     tokens: Vec<Token>,
     /// Index of the next unconsumed token.
@@ -305,20 +312,29 @@ struct Parser {
     tight: bool,
     /// The session's user-defined names (N2, F1): which names are user functions.
     user_names: UserNames,
+    /// The session's entries, for `#n` references (S4).
+    entries: &'a Entries,
 }
 
-impl Parser {
+impl<'a> Parser<'a> {
     /// Builds a parser over an already prepared token list: `end` is the byte length of the
     /// input (for `UnexpectedEnd` spans), `tight` the implicit-multiplication mode and
-    /// `user_names` the known user-defined names (N2, F1). Splitting `Name` tokens in character
-    /// mode happens before, in [`split_name_tokens`].
-    fn from_tokens(tokens: Vec<Token>, end: usize, tight: bool, user_names: UserNames) -> Self {
+    /// `user_names` the known user-defined names (N2, F1), `entries` the targets of `#n` (S4).
+    /// Splitting `Name` tokens in character mode happens before, in [`split_name_tokens`].
+    fn from_tokens(
+        tokens: Vec<Token>,
+        end: usize,
+        tight: bool,
+        user_names: UserNames,
+        entries: &'a Entries,
+    ) -> Self {
         Self {
             tokens,
             pos: 0,
             end,
             tight,
             user_names,
+            entries,
         }
     }
 
@@ -472,7 +488,7 @@ impl Parser {
         Ok(expr)
     }
 
-    /// primary := Int | Decimal | Name | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
+    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
     /// [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
@@ -498,6 +514,14 @@ impl Parser {
                 Ok(inner)
             }
             TokenKind::LBracket => self.bracket_list(tok.span.start),
+            TokenKind::EntryRef(n) => {
+                self.bump();
+                // S4: a copy of the entry's expression, like a parenthesised expression.
+                self.entries.get(n).cloned().ok_or(ParseError {
+                    kind: ParseErrorKind::UnknownEntry(n),
+                    span: tok.span,
+                })
+            }
             _ => Err(ParseError {
                 kind: ParseErrorKind::UnexpectedToken,
                 span: tok.span,
@@ -728,7 +752,7 @@ fn build_call(name: &str, args: Vec<Expr>) -> Expr {
     }
 }
 
-/// Whether a token can start an implicit factor (M1): a number, a name, `(` or `[`. The previous
+/// Whether a token can start an implicit factor (M1): a number, a name, `(`, `[` or `#n`. The previous
 /// token always ends an operand (number, name, `)`, `]` or `!`), because `product` only gets here
 /// after a complete factor.
 fn starts_operand(kind: &TokenKind) -> bool {
@@ -739,6 +763,7 @@ fn starts_operand(kind: &TokenKind) -> bool {
             | TokenKind::Name(_)
             | TokenKind::LParen
             | TokenKind::LBracket
+            | TokenKind::EntryRef(_)
     )
 }
 
