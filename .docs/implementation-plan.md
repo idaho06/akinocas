@@ -23,6 +23,7 @@ Step format:
 ## Phase 0 — Foundation and spikes
 
 ### P0.0 Repository init
+- **Status:** done (2026-12-02).
 - **Executor:** Owner (Claude writes `.gitignore`, stages, suggests the message).
 - **Scope:** repo root.
 - **Spec:** owner runs `git init` in `/home/idaho/Projects/akinocas`. Claude adds `.gitignore`
@@ -33,6 +34,7 @@ Step format:
 - Note: vibe tools work only after this step (they need a git repository).
 
 ### P0.1 Workspace skeleton + toolchain pin
+- **Status:** done (2026-12-02).
 - **Executor:** Claude (foundational, small).
 - **Scope:** `Cargo.toml` (workspace, `resolver = "3"`, `[workspace.package]` edition 2024,
   license `GPL-3.0-or-later`, `[workspace.lints]`), `rust-toolchain.toml` (channel `1.100.0`,
@@ -42,6 +44,7 @@ Step format:
 - **Commits:** `chore: add cargo workspace and toolchain pin`, `chore(expr): add empty acas-expr crate`.
 
 ### P0.2 justfile
+- **Status:** done (2026-12-02).
 - **Executor:** Claude.
 - **Scope:** `justfile`.
 - **Spec:** recipes from development-workflow.md §6 (`deny` and `snap` print an install hint if the
@@ -50,6 +53,7 @@ Step format:
 - **Commits:** `chore: add justfile with build, test, lint and ci recipes`.
 
 ### P0.3 License and dependency policy
+- **Status:** done (2026-12-02).
 - **Executor:** Claude.
 - **Scope:** `LICENSE` (GPL-3.0 text from gnu.org), `deny.toml`.
 - **Spec:** license allow list compatible with GPL-3 (MIT, Apache-2.0, Apache-2.0 WITH
@@ -257,8 +261,9 @@ Entries/kinds/provenance, definitions environment, settings, undo/redo, JSON sav
 fixtures.
 
 ## Phase 4 — Engine (full)
-Worker-thread runner with time limits/cancel (S2 pattern); all v1 operations one per commit, each with
-golden tests; definitions applied; capability table.
+Child-process worker runner with time limits/cancel/kill and respawn (ADR 0011, S2 pattern; canonical
+text on the wire); all v1 operations one per commit, each with golden tests; definitions applied
+(user functions expanded in our AST, S1 §5); presentation pass on results (S1 §6); capability table.
 
 ## Phase 5 — Commands and keys
 Command registry with metadata; `AppState`, `Action`, `Effect`, `update()`; key state machine (modes,

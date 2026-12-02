@@ -37,7 +37,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0008](adr/0008-input-syntax-modes.md) | Input modes, implicit multiplication, precedence setting | Decided |
 | [0009](adr/0009-file-formats.md) | JSON sessions, TOML preferences and key map | Decided |
 | [0010](adr/0010-crate-architecture.md) | Layered `acas-*` crates, one-way data flow | Decided |
-| [0011](adr/0011-engine-execution.md) | Engine off the UI thread, serializable, cancellable | Proposed |
+| [0011](adr/0011-engine-execution.md) | Engine in a killable child process, serializable, cancellable | Decided |
 | [0012](adr/0012-v1-scope.md) | v1 scope | Decided |
 | [0013](adr/0013-step-by-step-deferred.md) | Step-by-step explanations deferred | Decided |
 | [0014](adr/0014-development-workflow.md) | TDD, just, manual commits, vibe | Decided |
@@ -72,6 +72,28 @@ capabilities — **passed**);
 12. Implementation rules: TDD, `just`, manual commits with STOP, small commits, vibe for small
     implementation tasks.
 
+Later decisions (implementation session, 2026-12-02):
+
+13. Hosting: GitHub as a plain remote, no provider CI or features; `just ci` locally (ADR 0015).
+14. Spike S1 passed: symplex stays; the adapter converts our AST ↔ symplex's public `ExprTree`.
+15. Spike S2 passed: the engine runs in a killable child process in v1 (ADR 0011, Decided).
+16. When the owner works from the phone app, they may ask Claude to run the agreed `git commit`.
+
+## Progress (where to continue)
+
+| Step | Status |
+|---|---|
+| P0.0 repository init | done |
+| P0.1 workspace + toolchain pin, P0.2 justfile, P0.3 license + cargo-deny | done (`just ci` green) |
+| P0.4 hosted CI | dropped (ADR 0015) |
+| S1 symplex round trip + capabilities | done, passed — [`research/spike-s1-symplex.md`](research/spike-s1-symplex.md) |
+| S2 time limits + cancellation | done, passed — [`research/spike-s2-cancel.md`](research/spike-s2-cancel.md) |
+| S3 renderer comparison | **next**; needs the owner at a display (screenshots) |
+| S5 egui keyboard | needs the owner at a display |
+| S4 build times + Windows | needs the Windows VM over SSH (setup: OpenSSH server, key login, MSVC build tools, rustup, just; `ssh akinocas-win` alias) |
+| Phase 1 (P1.2 lexer, P1.6 character mode) | can start in parallel once input-syntax Q6–Q8 are answered; P1.1 can now use S1's findings |
+| Gate G0 | after S3–S5: re-plan Phases 2–9 |
+
 ## Open questions (to confirm with the owner)
 
 | # | Question | Proposal | Where |
@@ -93,5 +115,4 @@ capabilities — **passed**);
 | 15 | Input rules presented but not explicitly confirmed: parentheses required for built-ins, canonicalization on Enter, context-dependent `f(…)`, `^`/minus precedence | as written | ADR 0008 items 5–8, input-syntax.md (P rules) |
 | 16 | Who writes the tests: Claude, or vibe from a Claude-written test list (cheaper)? | Claude for parser/semantics; vibe for repetitive table tests | development-workflow.md §2 |
 | 17 | Commits per TDD step: separate test / feat / refactor commits (2–3 owner commits per step)? | yes | development-workflow.md §4 |
-| 18 | Engine worker model for v1: child process (killable) or thread? | child process (spike S2) | ADR 0011, research/spike-s2-cancel.md §6 |
 | 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |

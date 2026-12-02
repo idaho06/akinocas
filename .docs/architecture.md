@@ -36,7 +36,7 @@
 |---|---|---|---|
 | `acas-expr` | AST, `Path` (subexpression address), lexer, parser (+ `ParseContext`), canonical printer, LaTeX printer, MathML printer (structure only, no layout); optional `serde` feature that (de)serializes `Expr` **as canonical text** | `num-bigint`, `num-rational`, `thiserror`, `serde` (optional) | egui, symplex, serde_json |
 | `acas-session` | `Session`, entries, definitions environment, provenance, settings, undo/redo, JSON (de)serialization with migrations | expr, `serde`, `serde_json` | egui, symplex |
-| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (worker thread, ids, cancel, timeout), a `FakeEngine` for tests | expr, `serde` | egui, symplex |
+| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde` | egui, symplex |
 | `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `symplex` (exact pin) | egui |
 | `acas-commands` | Command registry and metadata, argument schemas, applicability, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr | egui, symplex |
 | `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands | egui (uses its own `KeyChord` type) |
@@ -141,8 +141,9 @@ pub enum EngineResponse { Ok(Vec<Expr>), Err(EngineError) }
 pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), Internal(String) }
 ```
 
-Job runner: one worker thread, channel in/out, job ids; cancellation and abandoning a stuck worker per
-[ADR 0011](adr/0011-engine-execution.md). `FakeEngine` (scripted responses) is used by
+Job runner: one **child-process worker** (killed and respawned on timeout/cancel/crash), requests and
+responses as canonical text over stdin/stdout, job ids, per
+[ADR 0011](adr/0011-engine-execution.md) (Decided after spike S2); an in-process runner for tests. `FakeEngine` (scripted responses) is used by
 `acas-commands` tests.
 
 ### 4.4 `acas-commands`
