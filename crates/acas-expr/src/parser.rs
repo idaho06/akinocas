@@ -2,8 +2,8 @@
 //!
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, implicit
 //! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N7), function
-//! application (F1–F5) and definitions with `:=` (S3). Vectors and entry references come in later
-//! steps.
+//! application (F1–F5), definitions with `:=` (S3), and vectors and matrices (S1). Entry
+//! references come in a later step.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{ParseError, ParseErrorKind};
@@ -447,7 +447,7 @@ impl Parser {
         Ok(expr)
     }
 
-    /// primary := Int | Decimal | Name | '(' relation ')'. A `Name` goes through
+    /// primary := Int | Decimal | Name | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
     /// [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
@@ -472,6 +472,7 @@ impl Parser {
                 self.expect_rparen()?;
                 Ok(inner)
             }
+            TokenKind::LBracket => self.bracket_list(tok.span.start),
             _ => Err(ParseError {
                 kind: ParseErrorKind::UnexpectedToken,
                 span: tok.span,
@@ -623,6 +624,40 @@ impl Parser {
         Ok(build::func(name, vec![arg]))
     }
 
+    /// Parses `[item, …]` after the `[` at byte `start` (S1): a vector, or a matrix when every
+    /// item is a vector of the same length (the rows). Rows of different lengths, or rows mixed
+    /// with plain items, are `BadMatrix` spanning the whole bracket.
+    fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
+        self.bump(); // `[`
+        let mut items = vec![self.sum()?];
+        while self.peek_kind() == Some(&TokenKind::Comma) {
+            self.bump();
+            items.push(self.sum()?);
+        }
+        let end = match self.bump() {
+            Some(tok) if tok.kind == TokenKind::RBracket => tok.span.end,
+            Some(tok) => {
+                return Err(ParseError {
+                    kind: ParseErrorKind::UnexpectedToken,
+                    span: tok.span,
+                });
+            }
+            None => return Err(self.end_error()),
+        };
+        let row_lens: Vec<Option<usize>> = items.iter().map(vector_len).collect();
+        if row_lens.iter().all(Option::is_none) {
+            return Ok(build::vector(items));
+        }
+        let first = row_lens.first().copied().flatten();
+        if first.is_some() && row_lens.iter().all(|len| *len == first) {
+            return Ok(build::node(Head::Matrix, items));
+        }
+        Err(ParseError {
+            kind: ParseErrorKind::BadMatrix,
+            span: start..end,
+        })
+    }
+
     /// Consumes the ')' that closes a parenthesized expression.
     fn expect_rparen(&mut self) -> Result<(), ParseError> {
         match self.peek().cloned() {
@@ -668,14 +703,26 @@ fn build_call(name: &str, args: Vec<Expr>) -> Expr {
     }
 }
 
-/// Whether a token can start an implicit factor (M1): a number, a name or `(`. The previous
-/// token always ends an operand (number, name, `)` or `!`), because `product` only gets here
+/// Whether a token can start an implicit factor (M1): a number, a name, `(` or `[`. The previous
+/// token always ends an operand (number, name, `)`, `]` or `!`), because `product` only gets here
 /// after a complete factor.
 fn starts_operand(kind: &TokenKind) -> bool {
     matches!(
         kind,
-        TokenKind::Int(_) | TokenKind::Decimal(_) | TokenKind::Name(_) | TokenKind::LParen
+        TokenKind::Int(_)
+            | TokenKind::Decimal(_)
+            | TokenKind::Name(_)
+            | TokenKind::LParen
+            | TokenKind::LBracket
     )
+}
+
+/// The number of items of `expr` if it is a vector, else `None` (a matrix row candidate, S1).
+fn vector_len(expr: &Expr) -> Option<usize> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some(items.len()),
+        _ => None,
+    }
 }
 
 /// In character mode, replaces every `Name` token by one token per part of
