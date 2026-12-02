@@ -199,6 +199,7 @@ Common to all Phase 1 steps:
   `feat(expr): implement path navigation and replacement`.
 
 ### P1.2 Lexer
+- **Status:** done (2026-12-02): `lexer.rs`, 26 tests.
 - **Scope:** `src/lexer.rs`, `tests/lexer.rs`.
 - **Spec:** rules L1–L5 (+ Q1, Q8 decisions): tokens with byte spans; numbers; names (Unicode Greek);
   operators incl. Unicode synonyms; `#n`; a "preceded by whitespace" flag on each token (needed for
@@ -206,6 +207,7 @@ Common to all Phase 1 steps:
 - **Commits:** `test(expr): specify lexer tokens and spans`, `feat(expr): implement lexer`.
 
 ### P1.3 Parser core (explicit operators only)
+- **Status:** done (2026-12-02): recursive descent in `parser.rs` (not Pratt), 30 tests.
 - **Scope:** `src/parser.rs`, `tests/parse_explicit.rs`.
 - **Spec:** precedence levels 1–8 of input-syntax §6 using explicit `*` only; rules P1–P2; word mode;
   no implicit multiplication yet; parser emits normal form (C3).
@@ -213,27 +215,32 @@ Common to all Phase 1 steps:
   `feat(expr): pratt parser for explicit operators`.
 
 ### P1.4 Implicit multiplication (normal mode)
+- **Status:** done (2026-12-02): 16 tests.
 - **Scope:** `src/parser.rs`, `tests/parse_implicit.rs`.
 - **Spec:** M1–M3; tables in §4 and §6 (column `normal`).
 - **Commits:** `test(expr): specify implicit multiplication`,
   `feat(expr): parse implicit multiplication`.
 
 ### P1.5 Tight mode
+- **Status:** done (2026-12-02): 16 tests.
 - **Scope:** `src/parser.rs`, `tests/parse_tight.rs`.
 - **Spec:** level 4b with option (a) (space counts as implicit); P3; §6 table column `tight`.
 - **Commits:** `test(expr): specify tight implicit multiplication`,
   `feat(expr): tight precedence mode`.
 
 ### P1.6 Character mode and known names
+- **Status:** done (2026-12-02): `names.rs` (F5 tables, `UserNames` in `ParseContext` instead of a `KnownNames` trait), 22 tests. N7 moved to P1.7.
 - **Scope:** `src/names.rs` (new: `KnownNames` trait, built-in tables), `src/parser.rs`,
   `tests/parse_character_mode.rs`.
-- **Spec:** N2–N7 (+ Q6, Q7 decisions); §3 table.
+- **Spec:** N2–N6 (+ Q6 decision); §3 table.
 - **Commits:** `test(expr): specify character-mode name splitting`,
   `feat(expr): character input mode`.
 
 ### P1.7 Functions, definitions, relations, vectors, references
 - **Scope:** `src/parser.rs`, `tests/parse_{functions,definitions,relations,vectors,references}.rs`.
-- **Spec:** F1–F4, S1–S4 (entry references resolved through a callback in `ParseContext`).
+- **Spec:** F1–F5, S1–S4 (entry references resolved through a callback in `ParseContext`), and
+  N7 (left side of `:=` read in word mode). Open: `gamma(` is the function, `gamma` alone the
+  variable γ (P); whether a typed `α` is the same variable as `alpha` (P: store `alpha`).
 - **Commits:** one test + one feat commit per feature (five pairs).
 
 ### P1.7b Relations as operands; trailing `=` (ADR 0018)
@@ -270,6 +277,14 @@ Common to all Phase 1 steps:
   `mathbackground`); `print_mathml(&Expr, Option<&Path>, &MathTheme) -> String`.
   If S3 chooses a LaTeX-input renderer, this step becomes "LaTeX printer with highlight" instead.
 - **Commits:** `test(expr): mathml snapshots`, `feat(expr): mathml printer with selection highlight`.
+
+### P1.12 Simplification pass (owner, 2026-12-02)
+- **Executor:** vibe `skill="simplify"` (or `simplify-fanout` for the parser) → Claude reviews.
+- **Scope:** `crates/acas-expr/src/`.
+- **Spec:** review all of `acas-expr` for reuse, simplification and clarity without changing
+  behaviour; tests unchanged.
+- **Acceptance:** `just ci`. Phase 1 is not finished before this step.
+- **Commits:** `refactor(expr): …` (one per coherent change).
 
 ---
 
