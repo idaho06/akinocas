@@ -72,6 +72,24 @@ impl Entries {
     }
 }
 
+/// What the author line asked for (R1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// An ordinary entry: an expression, relation or definition.
+    Expr(Expr),
+    /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)` (R1). `expr` is not a
+    /// relation or a definition.
+    Guess(Expr),
+}
+
+/// Parses an author-line input (R1): like [`parse`], but a trailing `=` with nothing after it
+/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
+/// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
+pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
+    let _ = (input, ctx);
+    todo!("parse_input")
+}
+
 /// Parses `input` into an expression tree in normal form. The input is lexed once; in character
 /// mode every `Name` token is first split into its parts (N2–N4) — except on the left side of a
 /// definition, which is read in word mode (N7, see [`parse_definition`]).
