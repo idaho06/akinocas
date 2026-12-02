@@ -184,6 +184,7 @@ Common to all Phase 1 steps:
   one-to-one (test names carry the rule id, e.g. `m1_number_then_name`).
 
 ### P1.1 AST types, normal form and `Path`
+- **Status:** done (2026-12-02): `ast.rs`, `normal.rs`, `path.rs`; 52 tests.
 - **Executor:** Claude (types + tests) → vibe (`is_normal_form`, `Path` operations).
 - **Scope:** `crates/acas-expr/{Cargo.toml,src/lib.rs,src/ast.rs,src/normal.rs,src/path.rs}`,
   `tests/{normal_form,path}.rs`. Dependencies: `num-bigint`, `num-rational`, `num-traits`,
