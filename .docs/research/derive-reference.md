@@ -1,0 +1,372 @@
+# Derive reference — how Derive worked and how it was used for teaching
+
+- **Date:** 2026-12-02
+- **Purpose:** to replace the unverified recollections in [vision §2](../vision.md) with facts, and to
+  collect the features and the *feel* that AkinoCAS may draw on. AkinoCAS is **not** a Derive clone:
+  §1–§9 describe Derive; only §10–§11 say what AkinoCAS might adopt, and everything there is
+  **Proposed** until the owner confirms it.
+- **Status of this file:** §1–§9 are facts from the sources below (checked against the source text;
+  items marked **Unverified** were read through poor OCR). §10–§11 are **Proposed**.
+
+## 0. Sources
+
+| Short name | Source | Derive version | Notes |
+|---|---|---|---|
+| **M** | *Derive User Manual*, version 3.14 (Soft Warehouse, 1996). Owner's copy (OCR text). | 3.14 | Reference for behaviour. Section numbers below are the manual's (M 4.10 = section 4.10). |
+| **G** | Jerry Glynn, *Exploring Math from Algebra to Calculus with Derive*, 3rd ed. (MathWare, 1992). Owner's copy (OCR text, poor quality around screenshots). | 2.5x | Reference for **how people used it**: keystroke recipes and classroom activities. Chapter numbers below are the book's (G ch7). |
+| — | `DERIVE_3.14.zip` in the owner's folder (DERIVE.EXE, help file, `.MTH` utility and `.DMO` demo files) | 3.14 | Not run. Could be run in DOSBox for a hands-on feel (owner question). |
+
+Version differences matter in plotting: the book's 2D-plot menu is
+`Center Delete Help Move Options Plot Quit Scale Ticks Window Zoom`; in 3.14 `Ticks` became part of
+`aXes` and `Range` was added. Quotations are short and attributed; everything else is paraphrased.
+
+## 1. The screen and the command model (M ch1–3)
+
+- The bottom of the screen, from the bottom up:
+  - a **status line**: the highlighted entry's *annotation* (provenance, see §3), free memory, `Ins`
+    or overwrite, the window type;
+  - a **message line**: what to do next ("Enter option"), the compute time ("Compute time: 0.1
+    seconds"), and errors;
+  - a two-line **command menu**: `COMMAND: Author Build Calculus Declare Expand Factor Help Jump soLve
+    Manage Options Plot Quit Remove Simplify Transfer Unremove moVe Window approX`.
+- **One capital letter per command is its hotkey.** It is the first letter unless that clashes,
+  hence so**L**ve, mo**V**e, appro**X**. Sub-menus nest (for example `Window Split Vertical`).
+  Esc goes back one level and also aborts a long computation.
+- **Commands act on the highlighted entry by default.** A command opens a one-line dialog whose first
+  field is the entry number, pre-filled with the highlighted entry, so **Enter accepts it**. This is
+  why the book's recipes read "F (for Factor), Enter, R (for Rational)" (G ch1).
+- **Dialogs** mix two kinds of field:
+  - *selection fields*: the options are listed, the current one is highlighted, and typing an
+    option's first letter selects it and moves to the next field;
+  - *data fields*: editable text, pre-filled with defaults.
+
+  Tab and Shift-Tab move between fields, Enter runs, Esc aborts. Example:
+  `FACTOR: Amount: Trivial Squarefree Rational raDical Complex`, followed by a variables prompt.
+- **Ctrl-Enter means "do it, and simplify the result"** everywhere: on the author line, in Build, in
+  Substitute, in the calculus prompts, and when loading a file.
+- Help is organised by subject (editing, functions, algebra window, 2D plot, 3D plot, utility files,
+  current state); F1 gives help while editing.
+- Windows can be split horizontally or vertically, or overlaid; each one is designated as Algebra,
+  2D-plot or 3D-plot. F1 and Shift-F1 cycle between windows.
+  - **Splitting an algebra window forks the derivation**: there are two expression lists from then
+    on (M ch2).
+  - Each plot window has its own plot list and scales.
+  - The book's standard layout is algebra on the left and a 2D plot on the right (G ch1–3).
+
+## 2. Entries, labels, highlighting (M ch3)
+
+- **Author** (`A`) opens the author line. Enter adds the expression as the next entry `#n:`
+  **without simplifying it**, typeset in 2D. A syntax error beeps and puts the cursor where the
+  error was found.
+- Typing **`expr =` then Enter** shows `expr = value` in one entry. The book builds a whole idiom on
+  this (§9).
+- **Labels are stable.** moVe keeps the numbers (the list can be out of order), Manage Renumber
+  renumbers explicitly and updates `#n` in annotations, and Save renumbers too. `#n` always means a
+  whole entry.
+- **Highlighting:**
+  - Up and Down move between entries; PgUp and PgDn move half a screen; Ctrl-PgUp and Ctrl-PgDn go
+    to the first and last entry; Jump goes to entry `n`.
+  - **Inside an entry:** Right and Left move to the next or previous operand of the current operator
+    (terms of a sum, factors of a product); Down descends one level; Up ascends one; Home and End go
+    to the first and last operand; Ctrl-Left and Ctrl-Right scroll a wide expression.
+  - In a matrix, Right moves to the next row and Down to the row's first element.
+- **A command on a highlighted subexpression returns a copy of the whole entry with only that part
+  transformed** (M 4.2 on Simplify, M 4.4 on Expand, M 4.6 on Factor). The annotation is then `Simp(#3')`,
+  where the prime marks a partial transformation.
+- **While authoring:**
+  - **F3** inserts the highlighted (sub)expression at the cursor, and **F4** inserts it in
+    parentheses. This works in any prompt, Substitute included; the book uses it constantly.
+  - **F6** switches the arrow keys between line editing and moving the highlight, so you can go and
+    pick a subexpression in the window without leaving the prompt.
+  - Ctrl-U re-inserts the previous line.
+  - Line editing uses WordStar Ctrl keys.
+- **Build** is calculator-style construction: pick an operand (highlight it or type it), pick an
+  operator or function, pick the next operand, then Done. Its uses:
+  - doing the same thing to both sides of an equation (§9);
+  - **extracting a subexpression into its own entry**.
+
+  The annotation records the build, for example `9*10`.
+- **Remove** and **Unremove** delete or restore a block of entries; **moVe** reorders entries.
+
+## 3. Provenance: annotations (M 3.12)
+
+- Every entry has an **annotation**, shown on the status line when it is highlighted:
+  - `User`: the entry was typed;
+  - `Simp(#3)`, `Simp(#3')` and `Approx(#2)`: results of commands;
+  - `Sub(#1)` and `Simp(Sub(#1))`: a substitution, then a simplification;
+  - `9*10`: the result of a Build.
+- **Manage Annotate** replaces the annotation with any text; the status line shows the first 40
+  characters. Annotations are saved in `.MTH` files and printed.
+- **Demo files (`.DMO`)** are sessions whose annotations act as narration. *Transfer Demo* replays
+  one entry at a time: it shows the entry, simplifies it, shows the result and waits for a key. Users
+  could write their own tutorials this way.
+- A quoted "text" is a variable name in Derive, so a session could hold free-text comments as entries
+  (M 4.1).
+
+## 4. Input syntax facts (M 3.1, 3.4, 4.1, 6.1; G ch12, App. A)
+
+These facts bear directly on the open questions in [input-syntax.md](../input-syntax.md):
+
+| Topic | What Derive did |
+|---|---|
+| Implicit multiplication | Character mode is the default: `xyz` means x·y·z. A space or parentheses also multiply: `2 (3+5)`. |
+| **Character mode scope** | Character mode applies only to **undeclared** variables. Variables that have a value (`:=`) or a domain (Declare), and all functions, may have multi-letter names in either mode (M 4.1). |
+| Word mode | `InputMode := Word`. A name is a letter followed by letters, digits or `_` (`x1`, `velocity`, `light_years`), and names must be separated by spaces or operators. The book switches to word mode for `force = mass acceleration` and the gas law `p1 v1/t1 = p2 v2/t2`, then back to character mode (G ch1, ch12). |
+| Always-names | `x_` (a letter followed by underscores), `@123`, and any `"quoted text"`. Quoted text was used for comments and for chemistry-style symbols like `"H2O"` (G ch16). |
+| **e and i** | Plain `e` and `i` are **ordinary variables**. Euler's number is `#e` (Alt-E, shown as ê) and the imaginary unit is `#i` (Alt-I, shown as î). The manual says outright that the bare name `e` is free for energy or eccentricity (M 6.1). |
+| Constants | `pi` (Alt-P); `deg` (π/180, shown as °), so `sin(30 deg)` works; `inf`; `"+-"` (±); `?` (undefined). |
+| **Function parentheses** | Optional when there is a single argument that is an integer, a decimal or a variable: `SIN x`, `SQRT 25` (M 3.4). `SQRT^3 25` means (√25)³. |
+| Reserved names | Built-in functions and constants cannot be variables or be redefined. |
+| Greek | Typed as English names, but only 12 are recognised: alpha beta gamma delta epsilon theta mu pi sigma tau phi omega (M 4.1). |
+| Case | Case-insensitive by default; variables are displayed in lowercase and functions in UPPERCASE. |
+| Brackets | `[ ]` is for vectors only, `{ }` is not grouping, `%` is percent. |
+| Pitfall noted | `9^1/3` means 9¹/3 (M 3.1). |
+| Children's surprise | In character mode `andrea` contains `re`, which Derive read as the real-part function RE (G App. B). Built-in names hidden inside letter products surprise beginners. |
+
+## 5. Settings live in the document (M 3.8–3.13, ch4, ch6)
+
+- Options and Manage commands **insert an assignment entry** into the algebra window, and the same
+  line can be typed:
+  - precision and notation: `Precision := Approximate`, `PrecisionDigits := 10`,
+    `Notation := Rational`;
+  - input and display: `InputMode := Word`, `CaseMode := Sensitive`, `TimesOperator := Dot`;
+  - simplification direction: `Branch := Real`, `Trigonometry := Expand`,
+    `Exponential := Collect`, `Angle := Degree`;
+  - and so on.
+
+  The worksheet therefore **records which settings were in force** at each step.
+- **Precision** is Exact (the default), Approximate or Mixed, with a separate number of digits
+  (default 6). **Notation** (display) is set apart from precision. **approX** is a one-shot
+  Simplify in approximate mode; `APPROX(u, n)` is the function form.
+- **Simplification direction** is controlled by settings, not separate commands:
+  - Trigonometry: Auto, Collect or Expand, toward Sines or Cosines;
+  - Exponential and Logarithm: Auto, Collect or Expand;
+  - Branch: Principal, Real or Any (with Branch Real, (−8)^(1/3) = −2);
+  - Ordering: the main variables.
+- The whole state can also be saved to `DERIVE.INI`. The owner remembers the configuration system
+  as disliked, and the book keeps telling the reader to **"reset precision to 6 / go back to Exact /
+  return trig to Auto"** after an exercise (G ch2, ch4, ch9). Settings were global and sticky, and
+  easy to forget.
+
+## 6. Declarations, definitions, simplification (M ch4)
+
+- **Declare Variable** opens a form:
+  - name;
+  - Value, Integer, Real, Complex or Nonscalar;
+  - an interval: All, Positive, Negative, non-positive, non-negative, or Interval with editable
+    bounds.
+
+  It inserts an entry such as `x :∈ Real (0, ∞)`. Domains enable transformations:
+  `|x|` → `x` when x > 0, and `|x|` → `−x` when x < 0 (G ch12).
+- Assignments `name := expr` are substituted **repeatedly at Simplify time** until nothing assigned is
+  left. `name :=` clears the assignment. Recursion is detected.
+- Functions are defined with `F(x) := …`. A blank definition gives an *arbitrary* function, for
+  which the chain rule produces `F'`. Definitions are expanded at Simplify time.
+- **Simplify philosophy:** reach a "sufficiently simple" form while transforming as little as
+  necessary; transformations are applied only when they are valid for the declared domains.
+- **Echo.** When Derive cannot or will not transform, it returns the input unchanged. The book lists
+  three different meanings for this (G ch12):
+  1. no correct answer exists (inverse of a singular matrix);
+  2. the result needs a setting changed (`sin 2x` needs Trigonometry Expand);
+  3. the system cannot do it ("Memory Full" on `sin 2x = cos 3x`).
+
+  The book also advises: "if Derive echoes, it may be doing something subtle; declare b positive"
+  (G ch14). Echo is ambiguous, and AkinoCAS's "honest results" principle should say *why*.
+- Care with cases is shown off as a feature:
+  - ∫xⁿ dx is given in a form valid for n = −1 (taking the limit as n → −1 gives ln x);
+  - `kx < 12` stays unsolved until the sign of k is declared;
+  - `|x|` is not simplified for an unknown sign (G ch12).
+
+## 7. Algebra and calculus commands (M ch4, ch7)
+
+| Command | Prompts / options | Notes |
+|---|---|---|
+| Simplify `S` | entry | Simplifies both sides of a relation separately; it never moves terms. |
+| Expand `E` | entry, variables | Rational expressions get partial fractions. |
+| Factor `F` | entry, **Amount: Trivial / Squarefree / Rational / raDical / Complex**, variables | Integers factor into primes. The book climbs the levels as "stronger medicine" (G ch4). |
+| soLve `L` | entry, variable | **Each solution becomes its own entry** (`x = 2`, `x = 3`); the function `SOLVE()` returns a vector. A system is a vector of equations. Arbitrary constants are `@1`, `@2`. Failure gives "No solutions found". Inequalities are supported. In approximate mode it does a numeric root search and asks for an interval. |
+| Manage Substitute | **one prompt per variable, pre-filled** with the variable's name; Enter keeps it | Substitution is simultaneous. On a subexpression it replaces every exact match. The result is **not simplified** (`Sub(#1)`); Ctrl-Enter simplifies it too. |
+| approX `X` | entry | Gives a decimal at the current number of digits. |
+| Calculus Differentiate / Integrate / Limit / Sum / Product / Taylor | variable, then order, bounds or point; Limit asks Above, Below or Both | **Creates the unevaluated, typeset operator as a new entry**; Simplify is a separate step (or Ctrl-Enter). Integrate or Sum with blank bounds gives the antiderivative or antidifference. A negative order in `DIF` gives antiderivatives. "No elementary integral" is reported. Numeric integration warns "Dubious accuracy". |
+| Calculus Vector | variable, start, end, step | Builds `VECTOR(u, k, m, n, s)`, used for tables and families. |
+| Declare Matrix / vectoR | dimensions, then each element | Form-based matrix entry. |
+
+- **Commands distribute over vectors**: Factor, Expand, Differentiate, Integrate, Sum, Limit, approX
+  and Plot apply element-wise (G ch1). Combined with `VECTOR`, this is the main pattern-finding tool.
+- **Equation arithmetic** (M 4.13):
+  - `eq ± eq`, `eq × expr` and `#n − 6` act on both sides;
+  - `f(eq)` applies f to both sides (`EXP(LN x = 5)` gives `x = e⁵`).
+
+  Manual solving, completing the square and elimination are taught this way. The manual warns that
+  squaring adds spurious solutions and that inverse trig loses some; it says to verify by
+  substitution.
+- Algebra window as **blackboard**: entries are independent statements, not simultaneous facts
+  (M 4.13).
+- Other functions used in the book:
+  - `ITERATES` and `ITERATE` (fixed points, Newton);
+  - `IF(test, then, else, unknown)`, which drives piecewise plots;
+  - `CHI(a, x, b)`, an indicator function;
+  - `FIT` for least squares, `TRUTH_TABLE`, `RE`/`IM`, `MAX`/`MIN`, `EIGENVALUES`.
+
+## 8. Plotting (M ch5; G ch3, ch9–11, ch13–16)
+
+- **Plot is a two-step command.** From the algebra window, `Plot` asks where the plot window goes
+  (Beside, Under or Overlay). The plot window has its own menu
+  (`Algebra Center Delete Help Move Options Plot Quit Range Scale Transfer Window aXes Zoom`), and
+  *its* `Plot` adds the highlighted algebra entry to the window's **plot list**. The book's rhythm is
+  "A (Algebra), arrow up to the entry, P (to the plot window), P (plot)".
+- **Plot list management:** Delete First, Last, **Butlast** (all but the last) or All. The list is
+  independent of the algebra entries.
+- Status line: `Cross x: y:   Scale x: y:   Derive 2D-plot`, where Scale is units per tick.
+- **The cross:**
+  - the arrows move it by one pixel; PgUp, PgDn, Ctrl-Left and Ctrl-Right move it by half a tick;
+  - Move types exact coordinates;
+  - the book reads coordinates off the status line and *authors them* into the algebra window to
+    solve equations graphically (G ch1, ch7, ch11).
+- **Trace** (F3): the cross follows the curve; Up and Down switch curve. At an undefined point it
+  says "Tracing expression #n, not real and finite!" and beeps, which reveals removable
+  singularities. For parametric curves it shows `at t = …`.
+- **Zoom:**
+  - F9 and F10 zoom both axes in and out; F7 and F8 the vertical axis; Shift-F7 and Shift-F8 the
+    horizontal axis;
+  - scales snap to the 1-2-5 sequence;
+  - keys can be pressed while the plot is still being drawn;
+  - Center re-centres the view on the cross;
+  - Range shows an arrow-movable range box;
+  - in follow-cross mode the view scrolls when the cross leaves it.
+
+  Book metaphors: the "electronic helicopter" over a field of graphs (F9 lower, F10 higher) and the
+  "**mathematical microscope**": zoom at a point with Scale 0.001 until the curve looks straight,
+  then count grid dots to read the slope (G ch1, ch3).
+- **aXes** sets titles, numbered or blank labels, and the rows and columns per tick, which control
+  the **aspect ratio** ("change Ticks until the circle looks round", G ch8–9).
+- **Accuracy 0–9** controls adaptive subdivision. Curves are drawn coarse to fine. Discontinuities
+  do not get false vertical lines; the book praises that `1/sin x` has none (G ch3). Plots evaluate
+  the *unsimplified* form in floating point, and the manual teaches how the chosen form affects
+  round-off.
+- **What can be plotted:**
+  - `u(x)` or `y = u(x)`;
+  - **implicit** `u = v`, converted to explicit form when it can be solved;
+  - a **2-vector** `[x(t), y(t)]` as a parametric curve, with prompts for min and max (default −π..π)
+    and **Continuous or Discrete with n points**; discrete mode draws dots, for example 12 points on
+    the unit circle (G ch9);
+  - a vector of **3 or more** expressions as a family of curves (`[a, b, ?]` forces two separate
+    curves rather than a parametric one, G ch16);
+  - a numeric 2-vector as a **point**; a vector of points as a data plot, connected or not;
+  - **polar** coordinates as a window state;
+  - **contours** as `VECTOR(z = u, z, …)`;
+  - **3D** wireframes (Grids, Eye, Focal, Length, Hide).
+- **Plotting ideas from the book:**
+  - "rulers": segments `[x cos 30°, sin 30°]` for x in 0..1, drawn on the unit circle (G ch9);
+  - restricting a curve to an interval by drawing it parametrically, `[x, sin x]` for x in −π/2..π/2
+    (G ch11);
+  - piecewise collages with `CHI` and `IF` (G ch3, ch16);
+  - tangent envelopes `VECTOR(TANGENT(y, x, x0), x0, …)` (G ch16).
+
+## 9. The "Exploring Derive" way — what the feeling is made of (G throughout)
+
+These patterns recur across the book. Together they are the experience the owner wants to recreate.
+
+1. **Keystroke recipes.** Each step is one letter plus Enter to accept the default (the highlighted
+   entry), plus one letter for an option. A whole session can be written as a line of keys.
+2. **Guess, then check, without being judged.** The user types `38·42 = 1596` with their mental
+   answer on the right, and Simplify gives `1596 = 1596`. For factoring, they type
+   `7x+21z−35y = 7(x+3z−5y)` and Factor Trivial leaves the guess alone and factors the left side
+   (G ch2, ch4, App. B). The exact keystrokes for the factoring case are lost in the OCR
+   (**Unverified** whether only the left side was highlighted). The book's phrase: Derive "lets you record a guess; it doesn't
+   'comment' on your guess". Grading is the user's job.
+3. **Predict first, then look.** The book says, in effect: guess the result before Derive gives it.
+   Wrong guesses are welcome: "The only result better than one wrong guess is two wrong guesses"
+   (G ch4).
+4. **Pattern-finding with lists:**
+   - `VECTOR(x^n − 1, n, 1, 10)`, then Factor, shows patterns, and eventually the cyclotomic surprise
+     at n = 105;
+   - `VECTOR((a+b)^n, n, 5)`, then Expand;
+   - tables of sums, of trig values and of decimal periods (G ch1, ch4, ch5).
+5. **Slow motion versus fast.** "Derive can produce answers quickly or it can go slowly and show the
+   process clearly. We are driving…" (G ch8). Slow motion means:
+   - substitute *without* simplifying, then simplify;
+   - simplify only a highlighted part (`î²`);
+   - solve an equation by Build steps ("subtract 5x from both sides") instead of soLve (G ch6).
+6. **Many ways to solve one problem.** The book solves x² − 5x + 6 = 0 in about eight ways (G ch7; the heading of method 3 is lost in
+   the OCR, so item 3 below is **Unverified**):
+   1. fixed-point rearrangement, then plotting the crossings;
+   2. a hand recursion with substitute and approX;
+   3. nested substitution;
+   4. the crossings of the graph;
+   5. soLve;
+   6. Factor, then solve each factor;
+   7. the general formula, by solving `ax² + bx + c = 0` and then substituting a, b and c;
+   8. `ITERATES`.
+7. **Graph and algebra together.** Solve, then highlight one side of the equation and plot it to
+   connect the roots with the crossings. Read crossings with the cross and author them as numbers.
+   The book's advice is to make this graphical method a habit (G ch3, ch11).
+8. **Edit, don't retype.** The recipe is F3 to copy the highlighted entry, then edit one number and
+   press Enter, to step through a family. The book calls it an "effort-saving editing technique: use
+   it often" (G ch5, ch9).
+9. **Subtleties as lessons.** Echoes, branches (∛−8), domains and singular integrals
+   (∫₋₁¹ 1/x² is wrong unless split) are things to explore, not just errors (G ch12, ch16).
+10. **The session is a record.** Teachers read students' sessions afterwards. Andrea's session was
+    printed with her input in bold and Derive's output in italic (G ch15, App. B).
+11. **Same tool from grade 1 to calculus.** The examples range from `2x + 3x` ("2 gorillas + 3
+    gorillas") to Taylor polynomials. "Derive does nothing unless the user puts in a problem"; it is
+    a tool, not a course (G ch15).
+
+## 10. Implications for AkinoCAS (Proposed unless marked Decided)
+
+Owner decisions of 2026-12-02 are marked **Decided**: D4–D6 (ADR 0018), D10–D12 (ADR 0019),
+D16 and D17 (ADR 0008 amendments). Lists (D21) and plot extras (D22–D27) are later by the
+same answers. The other verdicts are proposals; "later" items that are not v1
+are listed in ADR 0012.
+
+The verdicts: **adopt** (take it largely as is), **adapt** (keep the idea in modern form), **later**
+(after v1), **skip**. "Engine" means the feature needs a check against symplex first; spike S1 did
+not test it.
+
+| # | Derive feature | Current AkinoCAS design | Verdict | Engine |
+|---|---|---|---|---|
+| D1 | Command acts on highlighted entry; dialog pre-filled; Enter accepts | Same idea (interaction.md) | adopt: **every form must be completable with Enter only** | — |
+| D2 | Subexpression command → whole entry with only that part changed | Open question 6 proposes the same | adopt (confirms Q6) | — |
+| D3 | F3 / F4 insert highlighted (sub)expression, also inside prompts; F6 pick-from-window while typing | F3 only, author line only | adapt: F3/F4 in every text field; a "pick" key to select from the document while a field is open | — |
+| D4 | `expr =` shows `expr = value` | ADR 0018 | **Decided**: v1 | — |
+| D5 | Guess-and-check: `lhs = guess` keeps the guess visible while the left side is computed | Simplify of an equation unspecified | **Decided**: v1 Check command (ADR 0018) | Unverified (S6) |
+| D6 | Equation arithmetic (`#3 − 6`, `ln(#3)`) | ADR 0018, input-syntax R1–R4 | **Decided**: v1 (syntactic transform in `acas-expr`) | S6 for per-side Simplify |
+| D7 | Build (calculator-style construction, both-sides steps, extract subexpression) | absent | later (owner, 2026-12-02); equation arithmetic (D6) covers "both sides" in v1 | — |
+| D8 | Annotations (provenance on status line) + editable notes | Provenance stored (document-model.md) | adopt: show provenance in a status line; allow a user note per entry | — |
+| D9 | Demo files (step-through replay with narration) | absent | later: "replay session" mode — enables tutorials built from the book's activities | — |
+| D10 | Settings as entries | Session settings in a side table | **Decided**: no settings entries; choices are command options recorded in provenance (ADR 0019) | — |
+| D11 | Precision Exact / Approximate / Mixed + digits; approX | `N` approximate | **Decided**: digits is an option of Approximate (ADR 0019); Mixed later | — |
+| D12 | Simplification direction settings (trig expand/collect, branch) | absent | **Decided**: command options (ADR 0019) | Unverified (S6) |
+| D13 | Factor amounts (trivial … complex) | one Factor | adopt the levels the engine supports | Unverified |
+| D14 | Declare variable domain (positive, interval) | `assumptions` in settings | adopt (form → visible declaration entry) | Unverified |
+| D15 | Character mode only for undeclared names | Q13 proposes LHS of `:=` read in word mode | adopt Derive's rule (it answers Q13/Q7) | — |
+| D16 | `#e`, `#i`, plain `e`/`i` free | Q5 proposes e always reserved, i when complex | **Decided**: keep `e` always and `i` in the complex domain (input-syntax N5) | — |
+| D17 | `sin x` without parentheses | F2: error "did you mean sin(x)?" | **Decided**: accept one simple argument; ambiguous cases are errors (input-syntax F2) | — |
+| D18 | Stable labels | Positional `#n` + stable EntryId | keep positional (simpler; renumbering is a Derive chore) — README Q20 | — |
+| D19 | soLve: each solution its own entry; numeric solve in interval; `@n` constants | Solve result shape unspecified | adopt "one entry per solution" as option; numeric solve later | Unverified |
+| D20 | Calculus commands create unevaluated operator, then Simplify (or Ctrl-Enter) | F4: calculus functions stored unevaluated | adopt; add "and simplify" modifier (Ctrl+Enter) | — |
+| D21 | Commands distribute over vectors; `VECTOR(u,k,m,n,s)` | absent | later (owner, 2026-12-02); first candidate after v1 | Unverified |
+| D22 | Plot list with Delete Butlast; Plot distributes over list; families | several curves per plot (v1) | later (owner, 2026-12-02) | — |
+| D23 | Trace with "not real and finite" | trace mode (v1) | v1 trace stays; reporting holes later (owner, 2026-12-02) | — |
+| D24 | 1-2-5 zoom snapping, separate axis zoom, Center, microscope | +/- zoom, C centre (v1) | snapping and per-axis zoom later (owner, 2026-12-02) | — |
+| D25 | Discrete parametric points; data points; polar; contours | later (plotting.md) | later (owner, 2026-12-02); see plotting.md §5 | — |
+| D26 | Aspect-ratio control ("circle looks round") | aspect lock in the options form (v1, plotting.md §1) | already covered; a one-key toggle later | — |
+| D27 | Cross coordinates copyable into the algebra window | absent | later (owner, 2026-12-02): key to insert cross x or (x, y) into the author line | — |
+| D28 | Split windows, forked history | single document | skip (tabs/second document instead) | — |
+| D29 | IF / ITERATES / CHI / FIT / TRUTH_TABLE / user programs, utility libraries | absent | later | Unverified |
+| D30 | Export to Basic/C/Fortran/Pascal | LaTeX export | skip | — |
+| D31 | 3D wireframe | out of v1 | later (ADR 0012) | — |
+| D32 | Printable session record (input vs output styling) | LaTeX export | adopt: export marks input vs result | — |
+| D33 | WordStar line-editing keys, DOS menus, colour numbers | — | skip | — |
+
+## 11. Where the current docs disagree with Derive
+
+| Doc | Current text | Derive fact | Action |
+|---|---|---|---|
+| vision §2 | "Nothing below was checked" | Owner's and Claude's memories are confirmed (A/P/S keys, word mode option, numbered list, subexpression highlighting, keyboard plot window, prompt-line options) | Done |
+| input-syntax F2 | `sin x` is an error | Derive accepted it for one simple argument | **Decided**: accept one simple argument (F2) |
+| input-syntax Q3/Q5 | `e`, `i` reserved | Derive kept them free and used `#e`, `#i` | **Decided**: keep `e`/`i` reserved as proposed |
+| input-syntax Q7/Q13 | LHS of `:=` read in word mode | Declared names (value or domain) and functions are multi-letter in any mode | Proposed (README Q13) |
+| interaction.md | Commands pick the highlighted entry | Same; also Enter-accepts-default dialogs, Ctrl-Enter "and simplify" | Added (interaction.md §5) |
+| document-model.md | Settings in a session table | Settings as entries in the document | **Decided**: neither; command options (ADR 0019) |
+| plotting.md | Polar, points/data, contours later | Central in the book (unit circle by 12 discrete points, data/FIT, polar roses) | **Decided**: later (plotting.md §5) |

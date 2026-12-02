@@ -16,31 +16,35 @@ sense.
 
 ## 2. Inspiration: Derive
 
-Nothing below was checked against Derive documentation; it is used only as inspiration. No
-compatibility with Derive (files, key bindings, syntax) is required. The source of each memory is
-noted, because neither was verified.
+Derive is used only as inspiration: no compatibility with it (files, key bindings, syntax) is
+required. The recollections first noted here were checked on 2026-12-02 against the Derive 3.14
+manual and Glynn's *Exploring Math from Algebra to Calculus with Derive* (1992). See
+[research/derive-reference.md](research/derive-reference.md) for the facts and sources.
 
-**The owner's recollection:**
+**Confirmed:**
 
-- Mouse-free mathematics; a keystroke chooses the mode/action (the owner's example letters: `A`
-  author, `P` plot, `S` simplify).
-- A session option where "variables are words" must be enabled explicitly; otherwise every letter is
-  a variable.
-- The configuration system was disliked.
+- Mouse-free mathematics. Every command has a one-letter hotkey on a menu line (`A` Author, `S`
+  Simplify, `P` Plot, so`L`ve, appro`X`…), and it acts on the highlighted entry, so Enter accepts
+  the default.
+- A numbered list of entries (`#1`, `#2`, …). Results are appended, and the status line shows where
+  each entry came from (`Simp(#3)`, `Sub(#1)`).
+- Arrow-key highlighting of a **subexpression**. A command on it returns a copy of the whole entry
+  with only that part transformed.
+- Keyboard-driven plot windows: a cross cursor whose coordinates appear on the status line, zoom
+  keys, trace, and a plot list.
+- Options set through one-line dialogs on the prompt line.
+- Every letter is a variable by default ("character mode"). A setting switches to multi-letter names
+  ("word mode"); names that have a value or a declared domain may always be multi-letter.
 
-**Claude's recollection (presented during the brainstorm; the owner agreed with the resulting
-designs, not necessarily with the history):**
+**What it felt like** (from the book, §9 of the reference): typing a guess and letting Derive check
+it without judging; predicting before computing; exploring patterns with lists of cases; choosing
+"slow motion" (step by step) or "fast" (one command); graph and algebra side by side.
 
-- A numbered list of expressions (`#1`, `#2`, …); commands act on the highlighted expression and
-  append the result.
-- Highlighting a **subexpression** with the arrow keys and applying an operation to just that part.
-- Plot windows driven by the keyboard (crosshair cursor, zoom keys).
-- Options set through prompts on a status/prompt line.
+**What to change:**
 
-What to change:
-
-- The configuration experience. AkinoCAS uses menus and forms that work with the mouse **and** the
-  keyboard.
+- The configuration experience. Derive's settings were global and sticky, and users had to remember
+  to reset them. AkinoCAS uses menus and forms that work with the mouse **and** the keyboard (see
+  also reference §10, D10 and D12).
 - Character-cell, plain-text math display. AkinoCAS typesets like LaTeX.
 
 ## 3. Audience
