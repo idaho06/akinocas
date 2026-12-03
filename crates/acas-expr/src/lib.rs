@@ -9,6 +9,8 @@ pub mod parser;
 pub mod path;
 pub mod print;
 pub mod relation;
+#[cfg(feature = "serde")]
+mod serde_impl;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
 pub use error::{Hint, ParseError, ParseErrorKind};

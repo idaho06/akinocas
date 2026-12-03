@@ -16,11 +16,11 @@ build:
 
 # Type-check everything, including tests
 check:
-    cargo check --workspace --all-targets
+    cargo check --workspace --all-targets --all-features
 
 # Run tests: all, or one crate (`just test acas-expr`)
 test crate="":
-    cargo test {{ if crate == "" { "--workspace" } else { "-p " + crate } }}
+    cargo test --all-features {{ if crate == "" { "--workspace" } else { "-p " + crate } }}
 
 # Format all code
 fmt:
@@ -32,7 +32,7 @@ fmt-check:
 
 # Clippy with warnings as errors
 lint:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # License, advisory and ban checks (needs cargo-deny: `cargo install cargo-deny --locked`)
 deny:
