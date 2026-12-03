@@ -1,8 +1,9 @@
 //! Equation arithmetic: relations as operands (input-syntax.md R2–R4, R2 table; ADR 0018;
-//! implementation-plan P1.7b). Character mode (the default). Results are not simplified.
+//! implementation-plan P1.7b) and the spans of its errors (E4). Character mode (the default).
+//! Results are not simplified.
 
 use acas_expr::build::*;
-use acas_expr::parser::{Entries, ParseContext, parse};
+use acas_expr::parser::{Entries, ImplicitMul, ParseContext, parse};
 use acas_expr::{Expr, Head, ParseErrorKind, is_normal_form};
 
 fn x() -> Expr {
@@ -37,10 +38,25 @@ fn p(input: &str) -> Expr {
     e
 }
 
-fn assert_err(input: &str, kind: ParseErrorKind) {
-    let e = parse(input, &ctx()).expect_err(input);
+/// Parsing `input` fails with `kind`, underlining `span` (E4: the operand at fault).
+fn assert_err(input: &str, kind: ParseErrorKind, span: std::ops::Range<usize>) {
+    assert_err_in(input, &ctx(), kind, span);
+}
+
+fn assert_err_in(
+    input: &str,
+    ctx: &ParseContext,
+    kind: ParseErrorKind,
+    span: std::ops::Range<usize>,
+) {
+    let e = parse(input, ctx).expect_err(input);
     assert_eq!(e.kind, kind, "{input}");
-    assert_eq!(e.span, 0..input.len(), "{input}");
+    assert_eq!(
+        e.span,
+        span,
+        "{input}: underlined {:?}",
+        &input[e.span.clone()]
+    );
 }
 
 fn rel(head: Head, l: Expr, r: Expr) -> Expr {
@@ -219,9 +235,9 @@ fn r3_other_inequalities_flip_too() {
 
 #[test]
 fn r3_unknown_or_zero_factor_is_an_error() {
-    assert_err("k #5", ParseErrorKind::UnknownSign);
-    assert_err("#5 / k", ParseErrorKind::UnknownSign);
-    assert_err("#5 * 0", ParseErrorKind::UnknownSign);
+    assert_err("k #5", ParseErrorKind::UnknownSign, 0..1);
+    assert_err("#5 / k", ParseErrorKind::UnknownSign, 5..6);
+    assert_err("#5 * 0", ParseErrorKind::UnknownSign, 5..6);
 }
 
 #[test]
@@ -234,16 +250,16 @@ fn r3_same_kind_inequalities_add() {
 
 #[test]
 fn r3_different_relations_do_not_combine() {
-    assert_err("#5 - #5", ParseErrorKind::MixedRelations); // < plus >
-    assert_err("#5 + #3", ParseErrorKind::MixedRelations); // < plus =
-    assert_err("#6 + #6", ParseErrorKind::MixedRelations); // ≠ plus ≠
+    assert_err("#5 - #5", ParseErrorKind::MixedRelations, 3..7); // < plus >: `- #5`
+    assert_err("#5 + #3", ParseErrorKind::MixedRelations, 5..7); // < plus =
+    assert_err("#6 + #6", ParseErrorKind::MixedRelations, 5..7); // ≠ plus ≠
 }
 
 #[test]
 fn r3_inequality_power_or_function_is_an_error() {
-    assert_err("#5^2", ParseErrorKind::RelationOperand);
-    assert_err("sqrt(#5)", ParseErrorKind::RelationOperand);
-    assert_err("12/#5", ParseErrorKind::RelationOperand);
+    assert_err("#5^2", ParseErrorKind::RelationOperand, 0..2);
+    assert_err("sqrt(#5)", ParseErrorKind::RelationOperand, 5..7);
+    assert_err("12/#5", ParseErrorKind::RelationOperand, 3..5);
 }
 
 #[test]
@@ -260,17 +276,61 @@ fn r3_not_equal() {
             mul(vec![int(1), neg(int(2))])
         )
     );
-    assert_err("k #6", ParseErrorKind::UnknownSign);
+    assert_err("k #6", ParseErrorKind::UnknownSign, 0..1);
 }
 
 // ---- R4: relations anywhere else ----
 
 #[test]
 fn r4_relation_in_other_places_is_an_error() {
-    assert_err("#3 * #3", ParseErrorKind::RelationOperand);
-    assert_err("max(#4, 1)", ParseErrorKind::RelationOperand);
-    assert_err("[#4, 1]", ParseErrorKind::RelationOperand);
-    assert_err("(a < b) = c", ParseErrorKind::RelationOperand);
-    assert_err("y = #4", ParseErrorKind::RelationOperand);
-    assert_err("(x = 1)!", ParseErrorKind::RelationOperand);
+    assert_err("#3 * #3", ParseErrorKind::RelationOperand, 5..7);
+    assert_err("max(#4, 1)", ParseErrorKind::RelationOperand, 4..6);
+    assert_err("[#4, 1]", ParseErrorKind::RelationOperand, 1..3);
+    assert_err("(a < b) = c", ParseErrorKind::RelationOperand, 0..7);
+    assert_err("y = #4", ParseErrorKind::RelationOperand, 4..6);
+    assert_err("(x = 1)!", ParseErrorKind::RelationOperand, 0..7);
+}
+
+// ---- E4: the span is the operand at fault, wherever the error is ----
+
+#[test]
+fn e4_error_inside_a_larger_input() {
+    assert_err("1 + k #5", ParseErrorKind::UnknownSign, 4..5);
+    assert_err("(1 + k #5) * 2", ParseErrorKind::UnknownSign, 5..6);
+    assert_err("[1, #5^2]", ParseErrorKind::RelationOperand, 4..6);
+}
+
+#[test]
+fn e4_error_in_a_definition() {
+    assert_err("a := k #5", ParseErrorKind::UnknownSign, 5..6);
+}
+
+#[test]
+fn e4_first_factor_of_unknown_sign() {
+    assert_err("2 * k * m * #5", ParseErrorKind::UnknownSign, 4..5);
+}
+
+#[test]
+fn e4_first_relation_that_does_not_combine() {
+    assert_err("#5 + #5 + #3", ParseErrorKind::MixedRelations, 10..12);
+}
+
+#[test]
+fn e4_parenthesised_operand_includes_the_parentheses() {
+    assert_err("(x < 1) * k", ParseErrorKind::UnknownSign, 10..11);
+    assert_err(
+        "2 + (x = 1)^2 * #4",
+        ParseErrorKind::RelationOperand,
+        16..18,
+    );
+}
+
+#[test]
+fn e4_implicit_group_in_tight_mode_is_one_operand() {
+    let tight = ParseContext {
+        implicit_mul: ImplicitMul::Tight,
+        ..ctx()
+    };
+    // `2k` is one factor in tight mode, so the whole group is underlined
+    assert_err_in("#5 / 2k", &tight, ParseErrorKind::UnknownSign, 5..7);
 }
