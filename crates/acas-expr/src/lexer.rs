@@ -92,6 +92,9 @@ pub enum LexErrorKind {
     /// `#` not followed by digits.
     #[error("`#` must be followed by an entry number")]
     MissingEntryNumber,
+    /// `²` or `³` followed by another superscript, `^` or `!` (L3b): `x²³`, `x²^3`, `x²!`.
+    #[error("a superscript power cannot be followed by another power or `!`")]
+    AmbiguousSuperscript,
 }
 
 /// Splits `input` into tokens.
