@@ -142,25 +142,22 @@ pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
 /// The body of [`parse`]; `canonical` switches on the fixed canonical context (C2).
 fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
     let tokens = lex(input)?;
-    let tight = ctx.implicit_mul == ImplicitMul::Tight;
     // A `:=` switches to definition parsing (S3); without one the tokens are read as a plain
     // expression.
-    if let Some((d, define)) = tokens
+    let define = tokens
         .iter()
         .enumerate()
         .find(|(_, tok)| tok.kind == TokenKind::Define)
-    {
-        return parse_definition(&tokens, d, define, input, ctx, canonical);
+        .map(|(d, tok)| (d, tok.span.clone()));
+    if let Some((d, define_span)) = define {
+        return parse_definition(tokens, d, define_span, input, ctx, canonical);
     }
-    let tokens = match ctx.input_mode {
-        InputMode::Character if !canonical => split_name_tokens(&tokens, &ctx.user_names),
-        _ => tokens,
-    };
+    let tokens = prepare_tokens(tokens, ctx, &ctx.user_names, canonical);
     let mut parser = Parser::from_tokens(
         tokens,
         input,
-        tight,
-        ctx.user_names.clone(),
+        is_tight(ctx),
+        &ctx.user_names,
         &ctx.entries,
         canonical,
     );
@@ -168,15 +165,30 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
     distribute(expr, input.len())
 }
 
+/// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).
+fn is_tight(ctx: &ParseContext) -> bool {
+    ctx.implicit_mul == ImplicitMul::Tight
+}
+
+/// In character mode (and outside the canonical context, C2) every `Name` token is split into
+/// its parts (N2–N4); otherwise the tokens are returned unchanged.
+fn prepare_tokens(
+    tokens: Vec<Token>,
+    ctx: &ParseContext,
+    names: &UserNames,
+    canonical: bool,
+) -> Vec<Token> {
+    match ctx.input_mode {
+        InputMode::Character if !canonical => split_name_tokens(tokens, names),
+        _ => tokens,
+    }
+}
+
 /// Parses a full `relation` from `parser` and rejects any leftover token (top := relation EOF).
 fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
     let expr = parser.relation()?;
     if let Some(tok) = parser.peek() {
-        return Err(ParseError {
-            kind: ParseErrorKind::UnexpectedToken,
-            span: tok.span.clone(),
-            hint: None,
-        });
+        return Err(unexpected_token(tok.span.clone()));
     }
     Ok(expr)
 }
@@ -191,14 +203,14 @@ fn distribute(expr: Expr, input_len: usize) -> Result<Expr, ParseError> {
     })
 }
 
-/// Parses a definition (S3): `tokens[d]` is the first `:=`. The left side `tokens[..d]` is read
-/// in word mode (N7) and must be a name or `f(parameters)`; the right side `tokens[d+1..]` is
-/// parsed as a full `relation` with the defined name and the parameters added to the known
-/// names, so they are read whole in character mode.
+/// Parses a definition (S3): `tokens[d]` is the first `:=`, of span `define_span`. The left
+/// side `tokens[..d]` is read in word mode (N7) and must be a name or `f(parameters)`; the
+/// right side `tokens[d+1..]` is parsed as a full `relation` with the defined name and the
+/// parameters added to the known names, so they are read whole in character mode.
 fn parse_definition(
-    tokens: &[Token],
+    tokens: Vec<Token>,
     d: usize,
-    define: &Token,
+    define_span: Range<usize>,
     input: &str,
     ctx: &ParseContext,
     canonical: bool,
@@ -213,11 +225,7 @@ fn parse_definition(
         }
     }
     if depth != 0 {
-        return Err(ParseError {
-            kind: ParseErrorKind::DefineNotTopLevel,
-            span: define.span.clone(),
-            hint: Some(Hint::DefinitionAlone),
-        });
+        return Err(define_not_top_level(define_span));
     }
     // Only one `:=` per input; a second one is not at the top level either.
     if let Some(second) = tokens
@@ -225,14 +233,10 @@ fn parse_definition(
         .skip(d + 1)
         .find(|tok| tok.kind == TokenKind::Define)
     {
-        return Err(ParseError {
-            kind: ParseErrorKind::DefineNotTopLevel,
-            span: second.span.clone(),
-            hint: Some(Hint::DefinitionAlone),
-        });
+        return Err(define_not_top_level(second.span.clone()));
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
-    let def_target = definition_target(&lhs, define)?;
+    let def_target = definition_target(&lhs, &define_span)?;
     let (name, params) = check_target_names(&def_target)?;
     // The right side knows the defined name and the parameters.
     let mut names = ctx.user_names.clone();
@@ -247,19 +251,14 @@ fn parse_definition(
     for param in &params {
         names.define(param.clone(), UserName::Variable);
     }
-    let rhs: Vec<Token> = tokens.iter().skip(d + 1).cloned().collect();
-    let rhs = match ctx.input_mode {
-        InputMode::Character if !canonical => split_name_tokens(&rhs, &names),
-        _ => rhs,
-    };
-    let mut parser = Parser::from_tokens(
-        rhs,
-        input,
-        ctx.implicit_mul == ImplicitMul::Tight,
-        names,
-        &ctx.entries,
+    let rhs = prepare_tokens(
+        tokens.into_iter().skip(d + 1).collect(),
+        ctx,
+        &names,
         canonical,
     );
+    let mut parser =
+        Parser::from_tokens(rhs, input, is_tight(ctx), &names, &ctx.entries, canonical);
     let rhs = parse_relation(&mut parser)?;
     let target = if params.is_empty() {
         Expr::Sym(Name::new(name))
@@ -288,11 +287,14 @@ struct DefinitionTarget {
 /// Checks the shape of the left side of `:=` (S3): exactly `Name` or `Name ( Name {, Name} )`,
 /// read in word mode (N7) — the tokens are never split. An empty left side spans the `:=` itself,
 /// any other bad shape the whole left side.
-fn definition_target(lhs: &[&Token], define: &Token) -> Result<DefinitionTarget, ParseError> {
+fn definition_target(
+    lhs: &[&Token],
+    define_span: &Range<usize>,
+) -> Result<DefinitionTarget, ParseError> {
     let Some(target) = target_shape(lhs) else {
         let span = match (lhs.first(), lhs.last()) {
             (Some(first), Some(last)) => first.span.start..last.span.end,
-            _ => define.span.clone(),
+            _ => define_span.clone(),
         };
         return Err(ParseError {
             kind: ParseErrorKind::BadDefinitionTarget,
@@ -301,6 +303,15 @@ fn definition_target(lhs: &[&Token], define: &Token) -> Result<DefinitionTarget,
         });
     };
     Ok(target)
+}
+
+/// A `DefineNotTopLevel` error spanning `span`, with its hint (S3).
+fn define_not_top_level(span: Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::DefineNotTopLevel,
+        span,
+        hint: Some(Hint::DefinitionAlone),
+    }
 }
 
 /// The `Name` or `Name ( Name {, Name} )` shape of the left side of `:=`, or `None` if the
@@ -320,7 +331,7 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     if lhs.get(1)?.kind != TokenKind::LParen || lhs.last()?.kind != TokenKind::RParen {
         return None;
     }
-    let middle = lhs.get(2..lhs.len().saturating_sub(1))?;
+    let middle = lhs.get(2..lhs.len() - 1)?;
     if middle.is_empty() || middle.len() % 2 == 0 {
         return None;
     }
@@ -365,10 +376,11 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<String>)
 }
 
 /// `name` with a single Greek letter replaced by its name (N6a): `α` → `alpha`.
-fn normalize_name(name: &str) -> String {
-    match greek_letter_name(name) {
+fn normalize_name(name: impl Into<String>) -> String {
+    let name = name.into();
+    match greek_letter_name(&name) {
         Some(letter) => letter.to_string(),
-        None => name.to_string(),
+        None => name,
     }
 }
 
@@ -394,14 +406,12 @@ struct Parser<'a> {
     /// The whole input text; token spans are byte offsets into it (also on the right side of a
     /// `:=`, whose token list is a sub-list but keeps the original spans).
     input: &'a str,
-    /// Byte length of the input, for `UnexpectedEnd` spans.
-    end: usize,
     /// The current nesting depth (E3); [`MAX_DEPTH`] is the limit.
     depth: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
     /// The session's user-defined names (N2, F1): which names are user functions.
-    user_names: UserNames,
+    user_names: &'a UserNames,
     /// The session's entries, for `#n` references (S4).
     entries: &'a Entries,
     /// The fixed canonical context (C2): no implicit multiplication, every `name(` an
@@ -412,15 +422,15 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     /// Builds a parser over an already prepared token list: `input` is the whole input text
     /// (its length gives the `UnexpectedEnd` spans and its slices the hints; token spans index
-    /// it), `tight` the implicit-multiplication mode and `user_names` the known user-defined
-    /// names (N2, F1), `entries` the targets of `#n` (S4), `canonical` the fixed canonical
-    /// context (C2). Splitting `Name` tokens in character mode happens before, in
+    /// it), `tight` the implicit-multiplication mode, `user_names` the known user-defined names
+    /// (N2, F1), `entries` the targets of `#n` (S4), `canonical` the fixed canonical context
+    /// (C2). Splitting `Name` tokens in character mode happens before, in
     /// [`split_name_tokens`].
     fn from_tokens(
         tokens: Vec<Token>,
         input: &'a str,
         tight: bool,
-        user_names: UserNames,
+        user_names: &'a UserNames,
         entries: &'a Entries,
         canonical: bool,
     ) -> Self {
@@ -428,7 +438,6 @@ impl<'a> Parser<'a> {
             tokens,
             pos: 0,
             input,
-            end: input.len(),
             depth: 0,
             tight,
             user_names,
@@ -458,9 +467,10 @@ impl<'a> Parser<'a> {
 
     /// An `UnexpectedEnd` error spanning the empty range at the end of the input.
     fn end_error(&self) -> ParseError {
+        let end = self.input.len();
         ParseError {
             kind: ParseErrorKind::UnexpectedEnd,
-            span: self.end..self.end,
+            span: end..end,
             hint: None,
         }
     }
@@ -550,10 +560,7 @@ impl<'a> Parser<'a> {
     /// relation := sum [relop sum] — a second relop after the right side is `ChainedRelation`.
     fn relation(&mut self) -> Result<Expr, ParseError> {
         let lhs = self.sum()?;
-        let Some(tok) = self.peek().cloned() else {
-            return Ok(lhs);
-        };
-        let Some(head) = relop_head(&tok.kind) else {
+        let Some(head) = self.peek_kind().and_then(relop_head) else {
             return Ok(lhs);
         };
         self.bump();
@@ -575,7 +582,7 @@ impl<'a> Parser<'a> {
         let mut terms = Vec::new();
         push_flat(&mut terms, &Head::Add, self.product()?);
         loop {
-            match self.peek_kind().cloned() {
+            match self.peek_kind() {
                 Some(TokenKind::Plus) => {
                     self.bump();
                     push_flat(&mut terms, &Head::Add, self.product()?);
@@ -599,21 +606,17 @@ impl<'a> Parser<'a> {
         let mut factors = Vec::new();
         push_flat(&mut factors, &Head::Mul, self.factor()?);
         loop {
-            match self.peek_kind().cloned() {
+            match self.peek_kind() {
                 Some(TokenKind::Star) => {
                     self.bump();
                     push_flat(&mut factors, &Head::Mul, self.factor()?);
                 }
-                Some(kind) if starts_operand(&kind) => {
+                Some(kind) if starts_operand(kind) => {
                     // C2: canonical text has an explicit `*` everywhere; a juxtaposed factor is
                     // an `UnexpectedToken` at that token.
                     if self.canonical {
                         return Err(match self.peek() {
-                            Some(tok) => ParseError {
-                                kind: ParseErrorKind::UnexpectedToken,
-                                span: tok.span.clone(),
-                                hint: None,
-                            },
+                            Some(tok) => unexpected_token(tok.span.clone()),
                             None => self.end_error(),
                         });
                     }
@@ -649,57 +652,55 @@ impl<'a> Parser<'a> {
     /// unary := '-' unary | '+' unary | power — prefix `+` is dropped. A prefix sign adds a
     /// nesting level (E3) for its operand.
     fn unary(&mut self) -> Result<Expr, ParseError> {
-        let Some(tok) = self.peek().cloned() else {
+        let Some(tok) = self.peek() else {
             return self.power();
         };
-        match tok.kind {
-            TokenKind::Minus => {
-                self.bump();
-                let inner = self.nested(tok.span, |p| p.unary())?;
-                Ok(build::neg(inner))
-            }
-            TokenKind::Plus => {
-                self.bump();
-                self.nested(tok.span, |p| p.unary())
-            }
-            _ => self.power(),
+        if !matches!(tok.kind, TokenKind::Minus | TokenKind::Plus) {
+            return self.power();
         }
+        let span = tok.span.clone();
+        let neg = tok.kind == TokenKind::Minus;
+        self.bump();
+        let inner = self.nested(span, |p| p.unary())?;
+        Ok(if neg { build::neg(inner) } else { inner })
     }
 
     /// power := postfix ['^' unary] — right-associative, exponent may start with '-'. The
     /// operand of `^` adds a nesting level (E3).
     fn power(&mut self) -> Result<Expr, ParseError> {
         let base = self.postfix()?;
-        let Some(tok) = self.peek().cloned() else {
+        let Some(tok) = self.peek() else {
             return Ok(base);
         };
         if tok.kind != TokenKind::Caret {
             return Ok(base);
         }
+        let span = tok.span.clone();
         self.bump();
-        let exponent = self.nested(tok.span, |p| p.unary())?;
+        let exponent = self.nested(span, |p| p.unary())?;
         Ok(build::pow(base, exponent))
     }
 
-    /// postfix := primary ('!')* — each '!' wraps `Factorial`. Every consumed '!' adds a
-    /// nesting level (E3) that stays counted until the loop ends.
+    /// postfix := primary ('!')* — each '!' wraps `Factorial`.
     fn postfix(&mut self) -> Result<Expr, ParseError> {
-        let mut expr = self.primary()?;
-        let mut entered = 0;
-        while let Some(tok) = self.peek().cloned() {
-            if tok.kind != TokenKind::Bang {
-                break;
-            }
-            if let Err(e) = self.enter(tok.span) {
-                self.depth -= entered;
-                return Err(e);
-            }
-            entered += 1;
-            self.bump();
-            expr = build::fact(expr);
+        let expr = self.primary()?;
+        self.bangs(expr)
+    }
+
+    /// The run of `!` tokens after a primary: each wraps the expression in `Factorial`. Every
+    /// consumed '!' adds a nesting level (E3) that stays counted until the run ends, so the
+    /// 101st '!' of a run is `TooDeep` on its own span.
+    fn bangs(&mut self, expr: Expr) -> Result<Expr, ParseError> {
+        let Some(tok) = self.peek() else {
+            return Ok(expr);
+        };
+        if tok.kind != TokenKind::Bang {
+            return Ok(expr);
         }
-        self.depth -= entered;
-        Ok(expr)
+        let span = tok.span.clone();
+        self.bump();
+        let inner = self.nested(span, |p| p.bangs(expr))?;
+        Ok(build::fact(inner))
     }
 
     /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
@@ -745,11 +746,7 @@ impl<'a> Parser<'a> {
                     hint: Some(self.entry_hint()),
                 })
             }
-            _ => Err(ParseError {
-                kind: ParseErrorKind::UnexpectedToken,
-                span: tok.span,
-                hint: None,
-            }),
+            _ => Err(unexpected_token(tok.span)),
         }
     }
 
@@ -777,10 +774,7 @@ impl<'a> Parser<'a> {
     /// name; a function name becomes an application — with `(` a parenthesized call, without
     /// one a simple argument — and anything else a plain `Sym`.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let name = match greek_letter_name(&name) {
-            Some(letter) => letter.to_string(),
-            None => name,
-        };
+        let name = normalize_name(name);
         let next = self.peek_kind().cloned();
         // C2: in canonical text a built-in function is only an application with parentheses;
         // `gamma` without `(` is the Greek variable, as in ordinary input (F1).
@@ -804,11 +798,11 @@ impl<'a> Parser<'a> {
     /// Parses the `(args…)` after a function name at `span` (F1, F3, F4). The `(` of the call
     /// adds a nesting level (E3) covering the whole argument list.
     fn paren_call(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let Some(open) = self.peek().cloned() else {
+        let Some(open_span) = self.peek().map(|tok| tok.span.clone()) else {
             return Err(self.end_error());
         };
-        self.bump(); // `(`
-        self.nested(open.span, |p| p.call_args(span, name))
+        self.bump();
+        self.nested(open_span, |p| p.call_args(span, name))
     }
 
     /// Parses the `args…)` of a parenthesized call whose `(` is already consumed (F1, F3, F4):
@@ -825,13 +819,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 tok
             }
-            Some(tok) => {
-                return Err(ParseError {
-                    kind: ParseErrorKind::UnexpectedToken,
-                    span: tok.span,
-                    hint: None,
-                });
-            }
+            Some(tok) => return Err(unexpected_token(tok.span)),
             None => return Err(self.end_error()),
         };
         let accepts = if is_builtin_function(&name) {
@@ -888,10 +876,7 @@ impl<'a> Parser<'a> {
                 Expr::Decimal(d)
             }
             TokenKind::Name(raw) => {
-                let arg_name = match greek_letter_name(&raw) {
-                    Some(letter) => letter.to_string(),
-                    None => raw,
-                };
+                let arg_name = normalize_name(raw);
                 if self.is_function(&arg_name, self.peek_kind_at(self.pos + 1)) {
                     return Err(missing_argument(&span));
                 }
@@ -996,7 +981,7 @@ impl<'a> Parser<'a> {
     /// item is a vector of the same length (the rows). Rows of different lengths, or rows mixed
     /// with plain items, are `BadMatrix` spanning the whole bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
-        self.bump(); // `[`
+        self.bump();
         let mut items = vec![self.sum()?];
         while self.peek_kind() == Some(&TokenKind::Comma) {
             self.bump();
@@ -1004,13 +989,7 @@ impl<'a> Parser<'a> {
         }
         let end = match self.bump() {
             Some(tok) if tok.kind == TokenKind::RBracket => tok.span.end,
-            Some(tok) => {
-                return Err(ParseError {
-                    kind: ParseErrorKind::UnexpectedToken,
-                    span: tok.span,
-                    hint: None,
-                });
-            }
+            Some(tok) => return Err(unexpected_token(tok.span)),
             None => return Err(self.end_error()),
         };
         let row_lens: Vec<Option<usize>> = items.iter().map(vector_len).collect();
@@ -1035,11 +1014,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(())
             }
-            Some(tok) => Err(ParseError {
-                kind: ParseErrorKind::UnexpectedToken,
-                span: tok.span,
-                hint: None,
-            }),
+            Some(tok) => Err(unexpected_token(tok.span)),
             None => Err(self.end_error()),
         }
     }
@@ -1050,6 +1025,15 @@ fn missing_argument(span: &Range<usize>) -> ParseError {
     ParseError {
         kind: ParseErrorKind::MissingArgument,
         span: span.clone(),
+        hint: None,
+    }
+}
+
+/// An `UnexpectedToken` error spanning `span`.
+fn unexpected_token(span: Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::UnexpectedToken,
+        span,
         hint: None,
     }
 }
@@ -1102,20 +1086,25 @@ fn vector_len(expr: &Expr) -> Option<usize> {
 /// [`split_character_mode`] (N2–N4). A part's span is its range shifted by the original token's
 /// span start, so spans index the original input; only the first part keeps the original token's
 /// `space_before`.
-fn split_name_tokens(tokens: &[Token], user: &UserNames) -> Vec<Token> {
-    let mut out = Vec::new();
+fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
+    let mut out = Vec::with_capacity(tokens.len());
     for tok in tokens {
-        let TokenKind::Name(word) = &tok.kind else {
-            out.push(tok.clone());
-            continue;
-        };
-        for (i, range) in split_character_mode(word, user).into_iter().enumerate() {
-            let part = word.get(range.clone()).unwrap_or("");
-            out.push(Token {
-                kind: part_kind(part),
-                span: (tok.span.start + range.start)..(tok.span.start + range.end),
-                space_before: i == 0 && tok.space_before,
-            });
+        match tok.kind {
+            TokenKind::Name(word) => {
+                for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
+                    let part = &word[range.clone()];
+                    out.push(Token {
+                        kind: part_kind(part),
+                        span: (tok.span.start + range.start)..(tok.span.start + range.end),
+                        space_before: i == 0 && tok.space_before,
+                    });
+                }
+            }
+            kind => out.push(Token {
+                kind,
+                span: tok.span,
+                space_before: tok.space_before,
+            }),
         }
     }
     out

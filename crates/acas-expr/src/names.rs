@@ -41,7 +41,8 @@ pub fn is_builtin_function(name: &str) -> bool {
 }
 
 /// Whether the built-in function `name` accepts `n` arguments (F4, F5). `false` for names that
-/// are not built-in functions. `lim` takes 3 for now; the one-sided form (4) is not typeable yet.
+/// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
+/// `lim(f, x, p, left|right)` (F4a).
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -136,16 +137,18 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
     if word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
         return std::iter::once(0..word.len()).collect();
     }
+    // No known name is longer than this, so longer prefixes can never match (N2).
+    let max_len = longest_known_name_len(user);
     let mut parts: Vec<Range<usize>> = Vec::new();
     let mut p = 0;
     while p < word.len() {
         // N2: the longest known name starting at `p` is one part.
-        if let Some(range) = longest_known_name(word, p, user) {
+        if let Some(range) = longest_known_name(word, p, user, max_len) {
             p = range.end;
             parts.push(range);
             continue;
         }
-        let rest = tail(word, p);
+        let rest = &word[p..];
         match rest.chars().next() {
             // N4: the maximal run of ASCII digits starting at `p` is one part.
             Some(c) if c.is_ascii_digit() => {
@@ -168,30 +171,43 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
     parts
 }
 
-/// `word` from byte `p` to the end, or `""` if `p` is not a char boundary.
-fn tail(word: &str, p: usize) -> &str {
-    word.get(p..).unwrap_or("")
+/// The byte length of the longest known name in character mode (N2): the longest built-in
+/// function, constant, character-mode Greek name, or user-defined name.
+fn longest_known_name_len(user: &UserNames) -> usize {
+    BUILTIN_FUNCTIONS
+        .iter()
+        .chain(CONSTANTS.iter())
+        .chain(CHARACTER_MODE_GREEK.iter())
+        .map(|name| name.len())
+        .chain(user.0.keys().map(String::len))
+        .max()
+        .unwrap_or(0)
 }
 
 /// The longest prefix of `word[p..]` that ends on a char boundary and is a known name in
-/// character mode, as the range `p..end`; `None` if there is no such prefix (N2). Prefixes may
-/// contain digits (a user name like `x2`).
-fn longest_known_name(word: &str, p: usize, user: &UserNames) -> Option<Range<usize>> {
-    let rest = tail(word, p);
-    // Candidate prefix lengths (relative to `p`), longest first: every char boundary of `rest`,
-    // including its end.
-    let mut ends: Vec<usize> = rest.char_indices().map(|(i, _)| i).collect();
-    ends.push(rest.len());
-    for end in ends.into_iter().rev() {
-        // The empty prefix is never a known name.
-        if end == 0 {
-            continue;
-        }
-        if let Some(prefix) = word.get(p..p + end)
-            && is_character_mode_name(prefix, user)
-        {
-            return Some(p..p + end);
+/// character mode, as the range `p..end`; `None` if there is no such prefix (N2). Only ends up
+/// to `max_len` (the longest known name, see [`longest_known_name_len`]) can match, so the walk
+/// stops there. Prefixes may contain digits (a user name like `x2`).
+fn longest_known_name(
+    word: &str,
+    p: usize,
+    user: &UserNames,
+    max_len: usize,
+) -> Option<Range<usize>> {
+    let rest = &word[p..];
+    // Candidate ends relative to `p`, ascending: every char boundary of `rest` up to `max_len`,
+    // plus `rest.len()` itself when within `max_len` (the empty prefix is never a known name).
+    // The largest matching end is the longest known-name prefix.
+    let mut best = None;
+    for end in rest
+        .char_indices()
+        .map(|(i, _)| i)
+        .take_while(|&i| i <= max_len)
+        .chain((rest.len() <= max_len).then_some(rest.len()))
+    {
+        if end != 0 && is_character_mode_name(&rest[..end], user) {
+            best = Some(end);
         }
     }
-    None
+    best.map(|end| p..p + end)
 }
