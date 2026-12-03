@@ -100,12 +100,8 @@ impl Printer<'_> {
     /// Inserts the highlight attribute into the start tag that begins at `start`, right after
     /// the tag name (ML2).
     fn insert_attr(&mut self, start: usize) {
-        let bytes = self.out.as_bytes();
-        let mut i = start + 1;
-        while i < bytes.len() && !matches!(bytes[i], b'>' | b' ' | b'/') {
-            i += 1;
-        }
-        self.out.insert_str(i, &self.attr);
+        let end = tag_name_end(&self.out, start);
+        self.out.insert_str(end, &self.attr);
     }
 
     /// Appends `expr`, parenthesised (ML2) when its level is below `min`.
@@ -138,23 +134,33 @@ impl Printer<'_> {
     /// Appends the element of the node at the current path, carrying the highlight attribute
     /// when that path is selected (ML2).
     fn write_node(&mut self, expr: &Expr, in_exp: bool) {
+        self.element(|p| p.write_bare(expr, in_exp));
+    }
+
+    /// Appends one element, whatever `write` appends: the highlight attribute goes on its
+    /// start tag when the node at the current path is selected (ML2).
+    fn element(&mut self, write: impl FnOnce(&mut Self)) {
         let force = std::mem::take(&mut self.force);
         let start = self.out.len();
-        self.write_bare(expr, in_exp);
+        write(self);
         if force || self.selected() {
             self.insert_attr(start);
         }
     }
 
-    /// Appends the child `child` at path `index`; `loose` selects the fraction rule of
-    /// [`Printer::write_loose`].
-    fn write_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool, loose: bool) {
+    /// Appends the child `child` at path `index`; outside exponents a fraction is never
+    /// parenthesised ([`Printer::write_loose`], ML6, ML7).
+    fn write_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool) {
         self.path.push(index);
-        if loose {
-            self.write_loose(child, min, in_exp);
-        } else {
-            self.write_expr(child, min, in_exp);
-        }
+        self.write_loose(child, min, in_exp);
+        self.path.pop();
+    }
+
+    /// Like [`Printer::write_child`], but a fraction keeps its parentheses inside exponents
+    /// too (ML7).
+    fn write_strict_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool) {
+        self.path.push(index);
+        self.write_expr(child, min, in_exp);
         self.path.pop();
     }
 
@@ -192,27 +198,22 @@ impl Printer<'_> {
     /// own element, nothing else.
     fn write_bare(&mut self, expr: &Expr, in_exp: bool) {
         match expr {
-            Expr::Int(n) => {
-                self.out.push_str("<mn>");
-                self.out.push_str(&n.to_string());
-                self.out.push_str("</mn>");
-            }
+            Expr::Int(n) => self.token("mn", &n.to_string()),
             Expr::Decimal(d) => self.write_decimal(d),
             Expr::Sym(name) => self.write_name(name.as_str()),
             Expr::Rational(r) => {
                 if in_exp {
                     // ML4/ML7: inline inside an exponent.
-                    self.out.push_str("<mrow><mn>");
-                    self.out.push_str(&r.numer().to_string());
-                    self.out.push_str("</mn><mo>/</mo><mn>");
-                    self.out.push_str(&r.denom().to_string());
-                    self.out.push_str("</mn></mrow>");
+                    self.out.push_str("<mrow>");
+                    self.token("mn", &r.numer().to_string());
+                    self.out.push_str("<mo>/</mo>");
+                    self.token("mn", &r.denom().to_string());
+                    self.out.push_str("</mrow>");
                 } else {
-                    self.out.push_str("<mrow><mfrac><mn>");
-                    self.out.push_str(&r.numer().to_string());
-                    self.out.push_str("</mn><mn>");
-                    self.out.push_str(&r.denom().to_string());
-                    self.out.push_str("</mn></mfrac></mrow>");
+                    self.out.push_str("<mrow><mfrac>");
+                    self.token("mn", &r.numer().to_string());
+                    self.token("mn", &r.denom().to_string());
+                    self.out.push_str("</mfrac></mrow>");
                 }
             }
             Expr::Node(head, children) => {
@@ -225,13 +226,13 @@ impl Printer<'_> {
                             self.out.push_str("<mrow>");
                             if in_exp {
                                 // ML7: inline `a/b`, left operand at product level, right tighter.
-                                self.write_child(0, a, Level::Product, in_exp, false);
+                                self.write_strict_child(0, a, Level::Product, in_exp);
                                 self.out.push_str("<mo>/</mo>");
-                                self.write_child(1, b, Level::Power, in_exp, false);
+                                self.write_strict_child(1, b, Level::Power, in_exp);
                             } else {
                                 self.out.push_str("<mfrac>");
-                                self.write_child(0, a, Level::Relation, in_exp, true);
-                                self.write_child(1, b, Level::Relation, in_exp, true);
+                                self.write_child(0, a, Level::Relation, in_exp);
+                                self.write_child(1, b, Level::Relation, in_exp);
                                 self.out.push_str("</mfrac>");
                             }
                             self.out.push_str("</mrow>");
@@ -241,7 +242,7 @@ impl Printer<'_> {
                     Head::Neg => match children {
                         [u] => {
                             self.out.push_str("<mrow><mo>−</mo>");
-                            self.write_child(0, u, Level::Product, in_exp, true);
+                            self.write_child(0, u, Level::Product, in_exp);
                             self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -251,7 +252,7 @@ impl Printer<'_> {
                             self.out.push_str("<mrow><msup>");
                             self.write_base(0, a, in_exp);
                             // ML8: the exponent is never parenthesised.
-                            self.write_child(1, b, Level::Relation, true, false);
+                            self.write_strict_child(1, b, Level::Relation, true);
                             self.out.push_str("</msup></mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -269,11 +270,9 @@ impl Printer<'_> {
                             Some(op) => match children {
                                 [l, r] => {
                                     self.out.push_str("<mrow>");
-                                    self.write_child(0, l, Level::Sum, in_exp, true);
-                                    self.out.push_str("<mo>");
-                                    self.escape(op);
-                                    self.out.push_str("</mo>");
-                                    self.write_child(1, r, Level::Sum, in_exp, true);
+                                    self.write_child(0, l, Level::Sum, in_exp);
+                                    self.token("mo", op);
+                                    self.write_child(1, r, Level::Sum, in_exp);
                                     self.out.push_str("</mrow>");
                                 }
                                 _ => self.write_list(children, in_exp),
@@ -284,9 +283,9 @@ impl Printer<'_> {
                     Head::Define => match children {
                         [lhs, rhs] => {
                             self.out.push_str("<mrow>");
-                            self.write_child(0, lhs, Level::Sum, in_exp, true);
+                            self.write_child(0, lhs, Level::Sum, in_exp);
                             self.out.push_str("<mo>≔</mo>");
-                            self.write_child(1, rhs, Level::Relation, in_exp, true);
+                            self.write_child(1, rhs, Level::Relation, in_exp);
                             self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -299,9 +298,8 @@ impl Printer<'_> {
                         self.out.push_str("</mrow>");
                     }
                     Head::Opaque(name) => {
-                        self.out.push_str("<mrow><mi>");
-                        self.escape(name);
-                        self.out.push_str("</mi>");
+                        self.out.push_str("<mrow>");
+                        self.token("mi", name);
                         self.write_apply(children, in_exp);
                         self.out.push_str("</mrow>");
                     }
@@ -335,20 +333,18 @@ impl Printer<'_> {
                 && let Some(u) = neg_operand(term)
             {
                 self.path.push(i);
-                let start = self.out.len();
-                self.out.push_str("<mrow><mo form=\"infix\">−</mo>");
-                self.write_child(0, u, Level::Product, in_exp, true);
-                self.out.push_str("</mrow>");
-                if self.selected() {
-                    self.insert_attr(start);
-                }
+                self.element(|p| {
+                    p.out.push_str("<mrow><mo form=\"infix\">−</mo>");
+                    p.write_child(0, u, Level::Product, in_exp);
+                    p.out.push_str("</mrow>");
+                });
                 self.path.pop();
                 continue;
             }
             if i > 0 {
                 self.out.push_str("<mo>+</mo>");
             }
-            self.write_child(i, term, Level::Product, in_exp, true);
+            self.write_child(i, term, Level::Product, in_exp);
         }
         self.out.push_str("</mrow>");
     }
@@ -365,12 +361,10 @@ impl Printer<'_> {
             if in_exp && is_frac(factor) {
                 // ML7: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
                 self.path.push(i);
-                self.out.push_str("<mrow><mo>(</mo>");
-                self.write_node(factor, in_exp);
-                self.out.push_str("<mo>)</mo></mrow>");
+                self.write_wrapped(factor, in_exp);
                 self.path.pop();
             } else {
-                self.write_child(i, factor, min, in_exp, true);
+                self.write_child(i, factor, min, in_exp);
             }
             let numeric = self.starts_with_number_at(start);
             if i > 0 {
@@ -399,10 +393,7 @@ impl Printer<'_> {
             if bytes.get(pos) != Some(&b'<') {
                 return false;
             }
-            let mut end = pos + 1;
-            while end < bytes.len() && !matches!(bytes[end], b'>' | b' ' | b'/') {
-                end += 1;
-            }
+            let end = tag_name_end(&self.out, pos);
             match &self.out[pos + 1..end] {
                 "mrow" | "msup" => {
                     pos = end;
@@ -421,15 +412,16 @@ impl Printer<'_> {
     /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`.
     fn write_decimal(&mut self, d: &Decimal) {
         if d.exp10 >= 0 {
-            self.out.push_str("<mrow><mn>");
-            self.out.push_str(&d.mantissa.to_string());
-            self.out.push_str("</mn><mo>·</mo><msup><mn>10</mn><mn>");
-            self.out.push_str(&d.exp10.to_string());
-            self.out.push_str("</mn></msup></mrow>");
+            self.out.push_str("<mrow>");
+            self.token("mn", &d.mantissa.to_string());
+            self.out.push_str("<mo>·</mo><msup>");
+            self.token("mn", "10");
+            self.token("mn", &d.exp10.to_string());
+            self.out.push_str("</msup></mrow>");
         } else {
-            self.out.push_str("<mn>");
-            write_decimal_point(&mut self.out, &d.mantissa, d.exp10);
-            self.out.push_str("</mn>");
+            let mut text = String::new();
+            write_decimal_point(&mut text, &d.mantissa, d.exp10);
+            self.token("mn", &text);
         }
     }
 
@@ -450,13 +442,9 @@ impl Printer<'_> {
     /// as `<mi>`, `inf` as ∞, anything else escaped in `<mi>`.
     fn write_name_part(&mut self, part: &str) {
         if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
-            self.out.push_str("<mn>");
-            self.escape(part);
-            self.out.push_str("</mn>");
+            self.token("mn", part);
         } else if part.chars().count() == 1 {
-            self.out.push_str("<mi>");
-            self.escape(part);
-            self.out.push_str("</mi>");
+            self.token("mi", part);
         } else if part == "inf" {
             self.out.push_str("<mi>∞</mi>");
         } else if let Some(letter) = greek_letter(part) {
@@ -464,10 +452,19 @@ impl Printer<'_> {
             self.out.push(letter);
             self.out.push_str("</mi>");
         } else {
-            self.out.push_str("<mi>");
-            self.escape(part);
-            self.out.push_str("</mi>");
+            self.token("mi", part);
         }
+    }
+
+    /// Appends `<tag>text</tag>` with `text` XML-escaped (ML1).
+    fn token(&mut self, tag: &str, text: &str) {
+        self.out.push('<');
+        self.out.push_str(tag);
+        self.out.push('>');
+        self.escape(text);
+        self.out.push_str("</");
+        self.out.push_str(tag);
+        self.out.push('>');
     }
 
     /// Appends `text` XML-escaped (ML1): `&`, `<` and `>`.
@@ -488,50 +485,50 @@ impl Printer<'_> {
         match (name, args) {
             ("sqrt", [a]) => {
                 self.out.push_str("<mrow><msqrt>");
-                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.write_child(0, a, Level::Relation, in_exp);
                 self.out.push_str("</msqrt></mrow>");
             }
             ("abs", [a]) => {
                 self.out.push_str("<mrow><mo>|</mo>");
-                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.write_child(0, a, Level::Relation, in_exp);
                 self.out.push_str("<mo>|</mo></mrow>");
             }
             ("floor", [a]) => {
                 self.out.push_str("<mrow><mo>⌊</mo>");
-                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.write_child(0, a, Level::Relation, in_exp);
                 self.out.push_str("<mo>⌋</mo></mrow>");
             }
             ("ceil", [a]) => {
                 self.out.push_str("<mrow><mo>⌈</mo>");
-                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.write_child(0, a, Level::Relation, in_exp);
                 self.out.push_str("<mo>⌉</mo></mrow>");
             }
             ("log", [x, b]) => {
                 self.out.push_str("<mrow><msub><mi>log</mi>");
-                self.write_child(1, b, Level::Relation, in_exp, true);
+                self.write_child(1, b, Level::Relation, in_exp);
                 self.out
                     .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
-                self.write_child(0, x, Level::Sum, in_exp, true);
+                self.write_child(0, x, Level::Sum, in_exp);
                 self.out.push_str("<mo>)</mo></mrow></mrow>");
             }
             ("comb", [n, k]) => {
                 self.out
                     .push_str("<mrow><mo>(</mo><mfrac linethickness=\"0\">");
-                self.write_child(0, n, Level::Relation, in_exp, true);
-                self.write_child(1, k, Level::Relation, in_exp, true);
+                self.write_child(0, n, Level::Relation, in_exp);
+                self.write_child(1, k, Level::Relation, in_exp);
                 self.out.push_str("</mfrac><mo>)</mo></mrow>");
             }
             ("gamma", [a]) => {
                 self.out
                     .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");
-                self.write_child(0, a, Level::Sum, in_exp, true);
+                self.write_child(0, a, Level::Sum, in_exp);
                 self.out.push_str("<mo>)</mo></mrow></mrow>");
             }
             ("mod", [a, b]) => {
                 self.out.push_str("<mrow>");
-                self.write_child(0, a, Level::Power, in_exp, true);
+                self.write_child(0, a, Level::Power, in_exp);
                 self.out.push_str("<mo>mod</mo>");
-                self.write_child(1, b, Level::Power, in_exp, true);
+                self.write_child(1, b, Level::Power, in_exp);
                 self.out.push_str("</mrow>");
             }
             _ => {
@@ -541,9 +538,8 @@ impl Printer<'_> {
                     "atan" => "arctan",
                     other => other,
                 };
-                self.out.push_str("<mrow><mi>");
-                self.escape(display);
-                self.out.push_str("</mi>");
+                self.out.push_str("<mrow>");
+                self.token("mi", display);
                 self.write_apply(args, in_exp);
                 self.out.push_str("</mrow>");
             }
@@ -564,7 +560,7 @@ impl Printer<'_> {
             if i > 0 {
                 self.out.push_str("<mo>,</mo>");
             }
-            self.write_child(i, item, Level::Sum, in_exp, true);
+            self.write_child(i, item, Level::Sum, in_exp);
         }
     }
 
@@ -576,7 +572,7 @@ impl Printer<'_> {
             if i > 0 {
                 self.out.push_str("<mo>,</mo>");
             }
-            self.write_child(i, child, Level::Atom, in_exp, true);
+            self.write_child(i, child, Level::Atom, in_exp);
         }
         self.out.push_str("<mo>)</mo></mrow>");
     }
@@ -632,7 +628,7 @@ impl Printer<'_> {
                     self.out.push_str("</msup></mrow>");
                 }
                 self.out.push_str("</mfrac>");
-                self.write_child(0, f, Level::Product, in_exp, true);
+                self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("</mrow>");
             }
             _ => self.write_list(children, in_exp),
@@ -644,17 +640,17 @@ impl Printer<'_> {
         match children {
             [f, x] => {
                 self.out.push_str("<mrow><mo>∫</mo>");
-                self.write_child(0, f, Level::Product, in_exp, true);
+                self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("<mspace width=\"0.1667em\"/><mi>d</mi>");
                 self.write_variable(1, x, in_exp);
                 self.out.push_str("</mrow>");
             }
             [f, x, a, b] => {
                 self.out.push_str("<mrow><msubsup><mo>∫</mo>");
-                self.write_child(2, a, Level::Relation, in_exp, true);
-                self.write_child(3, b, Level::Relation, in_exp, true);
+                self.write_child(2, a, Level::Relation, in_exp);
+                self.write_child(3, b, Level::Relation, in_exp);
                 self.out.push_str("</msubsup>");
-                self.write_child(0, f, Level::Product, in_exp, true);
+                self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("<mspace width=\"0.1667em\"/><mi>d</mi>");
                 self.write_variable(1, x, in_exp);
                 self.out.push_str("</mrow>");
@@ -674,16 +670,16 @@ impl Printer<'_> {
                 match children.get(3) {
                     Some(dir @ Expr::Sym(name)) if matches!(name.as_str(), "left" | "right") => {
                         self.out.push_str("<msup>");
-                        self.write_child(2, p, Level::Relation, in_exp, true);
+                        self.write_child(2, p, Level::Relation, in_exp);
                         self.write_direction(3, dir);
                         self.out.push_str("</msup>");
                     }
                     _ => {
-                        self.write_child(2, p, Level::Relation, in_exp, true);
+                        self.write_child(2, p, Level::Relation, in_exp);
                     }
                 }
                 self.out.push_str("</mrow></munder>");
-                self.write_child(0, f, Level::Product, in_exp, true);
+                self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("</mrow>");
             }
             _ => self.write_list(children, in_exp),
@@ -694,18 +690,14 @@ impl Printer<'_> {
     /// `<mrow><mo>−</mo></mrow>` (left) or `<mrow><mo>+</mo></mrow>` (right).
     fn write_direction(&mut self, index: usize, dir: &Expr) {
         self.path.push(index);
-        let start = self.out.len();
-        match dir {
+        self.element(|p| match dir {
             Expr::Sym(name) if name.as_str() == "left" => {
-                self.out.push_str("<mrow><mo>−</mo></mrow>");
+                p.out.push_str("<mrow><mo>−</mo></mrow>");
             }
             _ => {
-                self.out.push_str("<mrow><mo>+</mo></mrow>");
+                p.out.push_str("<mrow><mo>+</mo></mrow>");
             }
-        }
-        if self.selected() {
-            self.insert_attr(start);
-        }
+        });
         self.path.pop();
     }
 
@@ -719,16 +711,27 @@ impl Printer<'_> {
                 self.out.push_str("</mo><mrow>");
                 self.write_variable(1, k, in_exp);
                 self.out.push_str("<mo>=</mo>");
-                self.write_child(2, a, Level::Relation, in_exp, true);
+                self.write_child(2, a, Level::Relation, in_exp);
                 self.out.push_str("</mrow>");
-                self.write_child(3, b, Level::Relation, in_exp, true);
+                self.write_child(3, b, Level::Relation, in_exp);
                 self.out.push_str("</munderover>");
-                self.write_child(0, f, Level::Product, in_exp, true);
+                self.write_child(0, f, Level::Product, in_exp);
                 self.out.push_str("</mrow>");
             }
             _ => self.write_list(children, in_exp),
         }
     }
+}
+
+/// The end of the tag name of the start tag whose `<` is at `lt`: the index of the first
+/// `>`, space or `/` after it, or the end of `text`.
+fn tag_name_end(text: &str, lt: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut i = lt + 1;
+    while i < bytes.len() && !matches!(bytes[i], b'>' | b' ' | b'/') {
+        i += 1;
+    }
+    i
 }
 
 /// The operator text of a relation head (ML9); escaped when written, so `<` becomes `&lt;`.
