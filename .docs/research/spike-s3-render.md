@@ -58,6 +58,10 @@ Full per-keystroke path: string → parse → layout → our `DisplayList`.
   one background rect — all three fonts, Linux and Windows.
 - **Wrapped vs minimal MathML:** identical or ≤ 7.6·10⁻⁶ at size 20 (float rounding). The extra
   `<mrow>`s of rendering.md §3 do not change spacing.
+- **Follow-up for P1.11 (2026-12-03, Linux):** two formulas added. One wraps a negative term as
+  `<mrow><mo form="infix">−</mo>b</mrow>` (rendering.md ML5). The other wraps a limit direction in
+  its own `<mrow>` (ML2). Both lay out like their flat forms (identical, or ≤ 7.6·10⁻⁶ in STIX).
+  0 of 442 highlight variants move anything.
 - **latex-rust:** `\colorbox` pads by 3 mu and makes the box an Inner atom, so glyphs move in every
   case (under `\sqrt` even the item list changes). `\color` changes nothing.
 - latex-rust accepts colours only as `[HTML]{rrggbb}`; the harness rewrites `{#rrggbb}`.

@@ -90,8 +90,8 @@ fresh namespace, which is what fixes the original `A`-for-Author vs `A`-for-Alge
 | any command key | apply the command to the selection |
 | `Esc` | back to Home |
 
-Selection is a `Path` into **our** AST; it is drawn by wrapping the selected subtree in a highlighted
-`mrow` (ADR 0004). Range selection inside n-ary sums is not in v1.
+Selection is a `Path` into **our** AST; it is drawn by a `mathbackground` on the selected node's
+own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ary sums is not in v1.
 
 ### Plot mode keys (Proposed)
 

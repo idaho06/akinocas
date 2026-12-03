@@ -13,8 +13,8 @@ selected subexpression, at interactive speed, on Linux and Windows.
 
 ```
 Expr + Option<Path>  ──(acas-expr: MathML printer)──▶  Presentation MathML string
-                                                         │  selected subtree wrapped in
-                                                         │  <mrow mathbackground="…">
+                                                         │  selected node's element gets
+                                                         │  mathbackground="…" (§3, ML2)
                                                          ▼
                                (acas-render: formulary::parse + layout, OpenType MATH font)
                                                          ▼
@@ -27,47 +27,90 @@ Expr + Option<Path>  ──(acas-expr: MathML printer)──▶  Presentation Ma
 
 LaTeX printing (`acas-expr`) is a separate path, used only for export and clipboard.
 
-## 3. MathML printing rules (Proposed; each becomes a snapshot test)
+## 3. MathML printing rules (P1.11; each becomes a snapshot test)
 
-| AST | MathML idea | Display |
-|---|---|---|
-| `Div(a, b)` | `<mfrac>` | stacked fraction (inline `a/b` inside exponents, P) |
-| `Pow(a, b)` | `<msup>` | parenthesize `a` if it is not an atom |
-| `Call(sqrt, [a])` | `<msqrt>` | radical |
-| `Pow(a, 1/n)` | `<msup>` (P: as written; no automatic radical) | as written |
-| `Mul(2, x, y)` | `<mn>2</mn><mo>&#x2062;</mo><mi>x</mi>…` (invisible times) | `2xy` |
-| `Mul(2, 3)` | visible `<mo>·</mo>` between numbers | `2·3` |
-| `Mul(a, b+c)` | parenthesized sum | `a(b+c)` |
-| `Neg(a)` | `<mo>−</mo>` | `−a` |
-| `Call(f, args)` | `<mi>f</mi><mo>&#x2061;</mo><mrow><mo>(</mo>…<mo>)</mo></mrow>` (function application) | `f(x)` |
-| `Diff(f, x, 1)` | `<mfrac><mi>d</mi><mrow><mi>d</mi><mi>x</mi></mrow></mfrac>` + f | d/dx f |
-| `Integral(f, x, a, b)` | `<msubsup><mo>∫</mo>…` (limits beside the sign, as `\int_a^b`; S3) + `dx` | ∫ₐᵇ f dx |
-| `Sum`/`Product` | `<munderover><mo>∑</mo>…` | ∑ / ∏ with limits |
-| `Limit(f, x, p)` | `<munder><mo>lim</mo>…` | lim_{x→p} |
-| `Matrix` | `<mtable>` inside stretchy brackets | matrix |
-| `Define(lhs, rhs)` | `<mo>≔</mo>` | `f(x) ≔ …` |
-| Greek names | `<mi>α</mi>` | α |
-| multi-letter names | `<mi>rate</mi>` (upright for multi-letter, P) | rate |
+`print_mathml(&Expr, Option<&Path>, &MathTheme) -> String` writes the Presentation MathML that
+`acas-render` lays out with formulary (ADR 0016). The rules follow the LaTeX rules of §3a, so the
+screen and the export agree; the spike corpus (`spikes/s3-render/src/corpus.rs`) shows the shape.
+The owner decided ML2's highlight extent, the split nodes and ML3's `e`/`i` (2026-12-03); the rest
+mirrors the Decided T-rules.
 
-Highlight (Proposed): the printer **always** wraps every AST node in its own `<mrow>`, selected or
-not; selection only adds the attribute `mathbackground="#3a5f9f55"` (color from the theme) to the
-`mrow` of the selected node. Because the element structure is identical for every selection, the
-geometry is identical by construction (verify that `mathbackground` itself never affects layout).
-Nodes printed without their own element otherwise (e.g. one factor of an invisible-times product)
-get one anyway. Exception found in S3: a negative term of a sum prints as `<mo>−</mo>` + operand
-without its own `<mrow>` (wrapped, the `−` becomes a prefix operator with prefix spacing). A
-power of a subscripted name prints as `msup(msub(x,1),2)`: the power after the subscript, not
-stacked (owner, 2026-12-03); it mirrors the AST, where `x_1` is one name.
+- **ML1 (D) Output.** A whole document, `<math display="block">…</math>`, with no whitespace
+  between elements. The minus sign is U+2212 `−`. Invisible times and function application are
+  written as `&#x2062;` and `&#x2061;`. Text is XML-escaped (`&lt;`, `&gt;`, `&amp;`), because
+  `Opaque` names are arbitrary text.
+- **ML2 (D) One element per node; the highlight is one attribute.**
+  - Every AST node has its own element. A leaf that prints as one token is that token (`<mi>`,
+    `<mn>`; a subscripted name is its `<msub>`). Every other node is an `<mrow>` around its
+    presentation, selected or not.
+  - Parentheses that a parent adds go **outside** the child's element: selecting the base of
+    `(x − 4)³` highlights `x − 4` only, as in Derive (owner, 2026-12-03).
+  - Selection adds ` mathbackground="#rrggbbaa"` (ML13) to the selected node's element and changes
+    nothing else, so the geometry is identical for every selection.
+  - Split nodes carry the attribute on every piece (owner): the order n of `Diff` on both
+    occurrences, a matrix row on each of its cells' elements (formulary ignores attributes on
+    `<mtr>` and `<mtd>`), and the direction of a one-sided limit on its `<mrow><mo>−</mo></mrow>`.
+  - A path that is not in the tree highlights nothing.
+- **ML3 (D) Names (T2, T4).** One letter: `<mi>x</mi>` (italic). A Greek name is its Unicode
+  letter: `alpha` → `<mi>α</mi>` (`omicron` → ο). `pi` → π, `inf` → ∞. `e` and `i` stay italic
+  letters (owner, 2026-12-03; not Derive's ê/î). Other multi-letter names are `<mi>rate</mi>`
+  (upright by MathML's default). After the first `_` the rest is a subscript printed by the same
+  rule, digits as `<mn>`: `x_1` → `<msub><mi>x</mi><mn>1</mn></msub>`, `a_b_c` →
+  `msub(a, msub(b, c))`.
+- **ML4 (D) Numbers (T5).** `Int` → `<mn>`. A decimal with a negative exponent prints its
+  canonical digits, `<mn>1.50</mn>`; a non-negative one prints
+  `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`. `Rational` →
+  `<mfrac><mn>p</mn><mn>q</mn></mfrac>`, inline `p<mo>/</mo>q` inside an exponent (ML7).
+- **ML5 (D) Sums and signs (T5).** Terms are joined by `<mo>+</mo>`. A `Neg` term after the first
+  is `<mrow><mo form="infix">−</mo>u</mrow>`, so its highlight covers the sign (owner; the explicit
+  `form` keeps infix spacing, checked in the spike: identical layout). Any other `Neg` is
+  `<mrow><mo>−</mo>u</mrow>`, with `u` in parentheses if it is a sum.
+- **ML6 (D) Products (T6).** Factors are separated by `<mo>&#x2062;</mo>` (`2xy`); `<mo>·</mo>`
+  instead before a factor that starts with a digit or is a `Neg` (`2·3`, `x·(−2)`, `x·2`), and
+  before a fraction right after a numeric factor (`2·⅓` stacked). A sum factor is parenthesised:
+  `a(b+c)`; so is a `Neg` factor after the first.
+- **ML7 (D) Fractions (T3).** `Div` → `<mfrac>`. Inside an exponent it prints inline,
+  `a<mo>/</mo>b`, with the parentheses the canonical form would need; a fraction factor of a
+  product there is bracketed.
+- **ML8 (D) Powers and `!` (T7).** `Pow` → `<msup>`; the base is parenthesised unless it is a
+  name, a non-negative number or a function call (`sin(x)²`). A subscripted base gives
+  `msup(msub(x, 1), 2)`, the power after the subscript. `Factorial` → operand + `<mo>!</mo>`, the
+  operand by the same rule. `Pow(a, 1/n)` stays a power (no automatic radical).
+- **ML9 (D) Relations and definitions (T8, T4).** `<mo>=</mo>`, `≠`, `&lt;`, `≤`, `&gt;`, `≥`;
+  `Define` → `<mo>≔</mo>`.
+- **ML10 (D) Functions (T9).** `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>a<mo>,</mo>b<mo>)</mo></mrow>`;
+  `asin`/`acos`/`atan` print as `arcsin`/`arccos`/`arctan`. `Call` and `Opaque` print the same way
+  (a one-letter name is italic). Special forms: `sqrt` → `<msqrt>`; `abs` → `|a|`, `floor` →
+  `⌊a⌋`, `ceil` → `⌈a⌉` (as `<mo>` fences); `log(x, b)` → `<msub><mi>log</mi>b</msub>` + `(x)`;
+  `comb(n, k)` → `(` `<mfrac linethickness="0">` `)`; `gamma(x)` → `<mi>Γ</mi>(x)`; `mod(a, b)` →
+  `a<mo>mod</mo>b`, parenthesised as a factor, power base or `!` operand. Fences stretch by
+  themselves in MathML, so T1's tallness test is not needed.
+- **ML11 (D) Calculus (T10).** The body `f` is parenthesised if it is a sum.
+  - `Diff`: `<mfrac><mi>d</mi><mrow><mi>d</mi>x</mrow></mfrac>` then `f`; order n:
+    `msup(d, n)` over `d msup(x, n)`.
+  - `Integral`: `<mo>∫</mo>`, or `<msubsup><mo>∫</mo>a b</msubsup>` (limits beside the sign, as
+    `\int_a^b`), then `f`, `<mspace width="0.1667em"/>`, `<mi>d</mi>` and `x`.
+  - `Sum` / `Product`: `<munderover><mo>∑</mo><mrow>k<mo>=</mo>a</mrow>b</munderover>` then `f`
+    (`∏` for products).
+  - `Limit`: `<munder><mo>lim</mo><mrow>x<mo>→</mo>p</mrow></munder>` then `f`; one-sided:
+    `p` becomes `msup(p, <mrow><mo>−</mo></mrow>)` (left) or `+` (right).
+  - `Taylor` prints as the function `taylor(f, x, p, n)`.
+- **ML12 (D) Vectors and matrices (T11).** A vector is
+  `<mrow><mo>[</mo>a<mo>,</mo>b<mo>]</mo></mrow>`; a matrix is
+  `<mrow><mo>(</mo><mtable><mtr><mtd>…</mtd></mtr>…</mtable><mo>)</mo></mrow>`.
+- **ML13 (D) Theme.** `pub struct MathTheme { pub highlight: [u8; 4] }` (RGBA) in
+  `acas_expr::print::mathml`, so the expression crate stays free of egui. `Default` is
+  `#3a5f9f55`, printed in lower case as `#rrggbbaa`.
 
 **Acceptance criterion (S3) — met:** layout positions are identical for every selection of the
-same expression (0 of 426 variants moved), and the extra `mrow`s do not change spacing compared
-with minimal MathML.
+same expression (0 of 442 variants moved, including the wrapped negative term and limit direction
+of ML2/ML5), and the extra `mrow`s do not change spacing compared with minimal MathML.
 
 ## 3a. LaTeX export rules (P1.10; each becomes a snapshot test)
 
 `print_latex(&Expr) -> String` writes math-mode LaTeX for export and "copy as LaTeX"; it needs no
-LaTeX package beyond plain `amsmath`. All rules were decided by the owner (2026-12-03); T5–T11 follow the MathML table
-above.
+LaTeX package beyond plain `amsmath`. All rules were decided by the owner (2026-12-03); §3
+(ML1–ML13) mirrors them on screen.
 
 - **T1 (D) Parentheses** are plain `(` `)`; they become `\left(` `\right)` only when the content
   is tall: it contains a `\frac`, `\sum`, `\prod`, `\int` or a matrix. The same holds for `[` `]`

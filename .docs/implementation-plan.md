@@ -177,7 +177,7 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 
 **Parallelism:** Phase 1 steps P1.2–P1.10 (lexer, parser, canonical and LaTeX printers) can start
 while the spikes run. **P1.1 (the `Head` set and number representation) should wait for S1**, and
-**P1.11 (MathML) for S3**, because those results may change them. Input-syntax questions Q6–Q8 (decided 2026-12-02) had to be
+**P1.11 (MathML) for S3** (both done), because those results may change them. Input-syntax questions Q6–Q8 (decided 2026-12-02) had to be
 answered before P1.2/P1.6.
 
 ---
@@ -294,12 +294,18 @@ Common to all Phase 1 steps:
   `print_latex(&Expr) -> String`.
 - **Commits:** `test(expr): latex snapshots`, `feat(expr): latex printer`.
 
-### P1.11 MathML printer with highlight (after S3)
-- **Scope:** `src/print/mathml.rs`, `tests/mathml.rs` + snapshots.
-- **Spec:** [`rendering.md`](rendering.md) §3 (every node in its own `mrow`; selection toggles only
-  `mathbackground`); `print_mathml(&Expr, Option<&Path>, &MathTheme) -> String`.
-  If S3 chooses a LaTeX-input renderer, this step becomes "LaTeX printer with highlight" instead.
-- **Commits:** `test(expr): mathml snapshots`, `feat(expr): mathml printer with selection highlight`.
+### P1.11 MathML printer with highlight
+- **Executor:** Claude (shared generator + tests) → vibe (printer) → optional vibe `simplify`.
+- **Scope:** `src/print/mathml.rs`, `src/print/mod.rs`, `src/lib.rs`, `tests/mathml.rs` + inline
+  snapshots, `tests/common/mod.rs` (the normal-form generator moves there from
+  `tests/canonical.rs`); dev-dependency `roxmltree` (already in the tree through formulary).
+- **Spec:** rules ML1–ML13 in [`rendering.md`](rendering.md) §3;
+  `print_mathml(&Expr, Option<&Path>, &MathTheme) -> String`. Property test: for every path of a
+  generated tree the output is well-formed XML, removing the `mathbackground` attributes gives the
+  unselected output byte for byte, and the attribute occurs once (except ML2's split nodes).
+  The wrapped negative term and limit direction were checked in spike S3 (identical layout).
+- **Commits:** `test(expr): share the normal-form generator`, `test(expr): mathml snapshots`,
+  `feat(expr): mathml printer with selection highlight`.
 
 ### P1.12 Simplification pass (owner, 2026-12-02)
 - **Status:** done (2026-12-03): four refactor commits (relation distribution; lexer, normal-form
