@@ -1,9 +1,9 @@
 //! LaTeX export (rendering.md §3a, rules T1–T11): math-mode LaTeX for "copy as LaTeX" and `.tex`
 //! export.
 
+use super::{Level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::GREEK_NAMES;
-use num_bigint::BigInt;
 
 /// Prints `expr` as math-mode LaTeX (rendering.md §3a). Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -12,59 +12,19 @@ pub fn print_latex(expr: &Expr) -> String {
     out
 }
 
-/// A precedence level of LaTeX output, loosest to tightest — the same order as the canonical
-/// printer: relation/define, sum, product, unary sign, power, postfix `!`, atom.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Level {
-    /// Relations and definitions.
-    Relation,
-    /// Sums.
-    Sum,
-    /// Products and `a \bmod b`.
-    Product,
-    /// Unary minus.
-    Neg,
-    /// Powers.
-    Power,
-    /// Postfix `!`.
-    Postfix,
-    /// Names, numbers, calls, vectors, matrices, calculus nodes.
-    Atom,
-}
-
-/// The level at which `expr` binds on its own; [`write_expr`] parenthesises an expression whose
-/// level is below the level its position requires.
+/// The level at which `expr` binds on its own in LaTeX, beyond the shared [`base_level_of`]:
+/// `25 \cdot 10^{2}` is a product (T5), and `a \bmod b` binds like a product factor (T9).
 fn level_of(expr: &Expr) -> Level {
     match expr {
-        // `25 \cdot 10^{2}` is a product (T5).
         Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
-        Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
-        // A rational prints as a quotient, so it binds like a `Div`.
-        Expr::Rational(_) => Level::Product,
-        Expr::Node(head, children) => match head {
-            Head::Add => Level::Sum,
-            Head::Mul | Head::Div => Level::Product,
-            Head::Neg => Level::Neg,
-            Head::Pow => Level::Power,
-            Head::Factorial => Level::Postfix,
-            Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
-                Level::Relation
-            }
-            // `a \bmod b` binds like a product factor (T9).
-            Head::Fn(name) if name.as_str() == "mod" && children.len() == 2 => Level::Product,
-            Head::Fn(_)
-            | Head::Call(_)
-            | Head::Opaque(_)
-            | Head::Vector
-            | Head::Matrix
-            | Head::Diff
-            | Head::Integral
-            | Head::Limit
-            | Head::Sum
-            | Head::Product
-            | Head::Taylor => Level::Atom,
-        },
+        _ if is_mod(expr) => Level::Product,
+        _ => base_level_of(expr),
     }
+}
+
+/// Whether `expr` is the built-in `mod(a, b)` (T9).
+fn is_mod(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
 }
 
 /// Whether `expr` prints as a fraction (`\frac{a}{b}` outside exponents, inline `a/b` inside
@@ -134,83 +94,62 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
         Expr::Decimal(d) => write_decimal(d, out),
         Expr::Sym(name) => write_name(name.as_str(), out),
         Expr::Rational(r) => {
-            let num = r.numer().to_string();
-            let den = r.denom().to_string();
             if in_exp {
                 // T3: inline inside an exponent.
-                out.push_str(&num);
+                out.push_str(&r.numer().to_string());
                 out.push('/');
-                out.push_str(&den);
+                out.push_str(&r.denom().to_string());
             } else {
-                out.push_str("\\frac{");
-                out.push_str(&num);
-                out.push_str("}{");
-                out.push_str(&den);
-                out.push('}');
+                write_frac(out, &r.numer().to_string(), &r.denom().to_string());
             }
         }
         Expr::Node(head, children) => match head {
             Head::Add => write_sum(children, in_exp, out),
             Head::Mul => write_product(children, in_exp, out),
-            Head::Div => match children.as_slice() {
-                [a, b] => {
-                    if in_exp {
-                        // T3: inline `a/b` with the canonical quotient rules — left operand at
-                        // product level, right operand tighter than product.
-                        write_expr(a, Level::Product, true, out);
-                        out.push('/');
-                        write_expr(b, Level::Power, true, out);
-                    } else {
-                        out.push_str("\\frac{");
-                        write_loose(a, Level::Relation, in_exp, out);
-                        out.push_str("}{");
-                        write_loose(b, Level::Relation, in_exp, out);
-                        out.push('}');
-                    }
+            Head::Div => write_binary(children, in_exp, out, |a, b, out| {
+                if in_exp {
+                    // T3: inline `a/b` with the canonical quotient rules — left operand at
+                    // product level, right operand tighter than product.
+                    write_expr(a, Level::Product, true, out);
+                    out.push('/');
+                    write_expr(b, Level::Power, true, out);
+                } else {
+                    let mut num = String::new();
+                    write_loose(a, Level::Relation, in_exp, &mut num);
+                    let mut den = String::new();
+                    write_loose(b, Level::Relation, in_exp, &mut den);
+                    write_frac(out, &num, &den);
                 }
-                _ => write_list(children, in_exp, out),
-            },
-            Head::Neg => match children.as_slice() {
-                [u] => {
-                    out.push('-');
-                    write_loose(u, Level::Product, in_exp, out);
-                }
-                _ => write_list(children, in_exp, out),
-            },
-            Head::Pow => match children.as_slice() {
-                [a, b] => {
-                    write_base(a, in_exp, out);
-                    out.push_str("^{");
-                    write_loose(b, Level::Product, true, out);
-                    out.push('}');
-                }
-                _ => write_list(children, in_exp, out),
-            },
-            Head::Factorial => match children.as_slice() {
-                [a] => {
-                    write_base(a, in_exp, out);
-                    out.push('!');
-                }
-                _ => write_list(children, in_exp, out),
-            },
+            }),
+            Head::Neg => write_unary(children, in_exp, out, |u, out| {
+                out.push('-');
+                write_loose(u, Level::Product, in_exp, out);
+            }),
+            Head::Pow => write_binary(children, in_exp, out, |a, b, out| {
+                write_base(a, in_exp, out);
+                out.push_str("^{");
+                write_loose(b, Level::Product, true, out);
+                out.push('}');
+            }),
+            Head::Factorial => write_unary(children, in_exp, out, |a, out| {
+                write_base(a, in_exp, out);
+                out.push('!');
+            }),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
-                match (relation_op(head), children.as_slice()) {
-                    (Some(op), [l, r]) => {
+                match relation_op(head) {
+                    Some(op) => write_binary(children, in_exp, out, |l, r, out| {
                         write_loose(l, Level::Sum, in_exp, out);
                         out.push_str(op);
                         write_loose(r, Level::Sum, in_exp, out);
-                    }
-                    _ => write_list(children, in_exp, out),
+                    }),
+                    None => write_list(children, in_exp, out),
                 }
             }
-            Head::Define => match children.as_slice() {
-                [lhs, rhs] => {
-                    write_loose(lhs, Level::Sum, in_exp, out);
-                    out.push_str(" := ");
-                    write_loose(rhs, Level::Relation, in_exp, out);
-                }
-                _ => write_list(children, in_exp, out),
-            },
+            Head::Define => write_binary(children, in_exp, out, |lhs, rhs, out| {
+                write_loose(lhs, Level::Sum, in_exp, out);
+                out.push_str(" := ");
+                write_loose(rhs, Level::Relation, in_exp, out);
+            }),
             Head::Fn(name) => write_fn(name.as_str(), children, in_exp, out),
             Head::Call(name) => write_call(name.as_str(), children, in_exp, out),
             Head::Opaque(name) => write_call(name, children, in_exp, out),
@@ -238,9 +177,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
 fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
-            if let Expr::Node(Head::Neg, children) = term
-                && let [u] = children.as_slice()
-            {
+            if let Some(u) = neg_operand(term) {
                 out.push_str(" - ");
                 write_loose(u, Level::Product, in_exp, out);
                 continue;
@@ -282,13 +219,9 @@ fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
     let bare = match expr {
         Expr::Sym(_) | Expr::Int(_) => true,
         Expr::Decimal(d) => d.exp10 < 0,
-        Expr::Node(head, children) => match head {
-            // T9: `a \bmod b` is not call-shaped, so it is parenthesised as a base.
-            Head::Fn(name) if !(name.as_str() == "mod" && children.len() == 2) => true,
-            Head::Call(_) | Head::Opaque(_) => true,
-            _ => false,
-        },
-        Expr::Rational(_) => false,
+        // T9: `a \bmod b` is not call-shaped, so it is parenthesised as a base.
+        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_), _) if !is_mod(expr) => true,
+        Expr::Node(_, _) | Expr::Rational(_) => false,
     };
     if bare {
         write_bare(expr, in_exp, out);
@@ -382,9 +315,7 @@ fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
             if let Some(op) = latex_operator(name) {
                 out.push_str(op);
             } else {
-                out.push_str("\\operatorname{");
-                out.push_str(name);
-                out.push('}');
+                write_operatorname(name, out);
             }
             write_paren_args(args, in_exp, out);
         }
@@ -397,11 +328,25 @@ fn write_call(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     if name.chars().count() == 1 {
         out.push_str(name);
     } else {
-        out.push_str("\\operatorname{");
-        out.push_str(name);
-        out.push('}');
+        write_operatorname(name, out);
     }
     write_paren_args(args, in_exp, out);
+}
+
+/// Appends `\operatorname{name}` (T9).
+fn write_operatorname(name: &str, out: &mut String) {
+    out.push_str("\\operatorname{");
+    out.push_str(name);
+    out.push('}');
+}
+
+/// Appends `\frac{num}{den}` from two printed parts (T3).
+fn write_frac(out: &mut String, num: &str, den: &str) {
+    out.push_str("\\frac{");
+    out.push_str(num);
+    out.push_str("}{");
+    out.push_str(den);
+    out.push('}');
 }
 
 /// Appends `args` at sum level, separated by `, `, inside T1 parentheses (the call's own
@@ -448,7 +393,7 @@ fn write_matrix(rows: &[Expr], in_exp: bool, out: &mut String) {
 fn write_diff(children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
         [f, x, n] => {
-            let first_order = matches!(n, Expr::Int(v) if *v == BigInt::from(1));
+            let first_order = is_int_one(n);
             out.push_str("\\frac{d");
             if !first_order {
                 out.push_str("^{");
@@ -555,26 +500,8 @@ fn write_decimal(d: &Decimal, out: &mut String) {
         out.push_str(" \\cdot 10^{");
         out.push_str(&d.exp10.to_string());
         out.push('}');
-        return;
-    }
-    let digits = d.mantissa.to_string();
-    let frac = d.exp10.unsigned_abs() as usize;
-    let (sign, digits) = match digits.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", digits.as_str()),
-    };
-    out.push_str(sign);
-    if digits.len() <= frac {
-        out.push_str("0.");
-        for _ in digits.len()..frac {
-            out.push('0');
-        }
-        out.push_str(digits);
     } else {
-        let point = digits.len() - frac;
-        out.push_str(&digits[..point]);
-        out.push('.');
-        out.push_str(&digits[point..]);
+        write_decimal_point(out, &d.mantissa, d.exp10);
     }
 }
 
@@ -629,4 +556,30 @@ fn write_list(children: &[Expr], in_exp: bool, out: &mut String) {
         write_loose(child, Level::Atom, in_exp, out);
     }
     out.push(')');
+}
+
+/// Appends a unary node via `f(u)`, falling back to [`write_list`] when the arity is not 1.
+fn write_unary(
+    children: &[Expr],
+    in_exp: bool,
+    out: &mut String,
+    f: impl FnOnce(&Expr, &mut String),
+) {
+    match children {
+        [u] => f(u, out),
+        _ => write_list(children, in_exp, out),
+    }
+}
+
+/// Appends a binary node via `f(a, b)`, falling back to [`write_list`] when the arity is not 2.
+fn write_binary(
+    children: &[Expr],
+    in_exp: bool,
+    out: &mut String,
+    f: impl FnOnce(&Expr, &Expr, &mut String),
+) {
+    match children {
+        [a, b] => f(a, b, out),
+        _ => write_list(children, in_exp, out),
+    }
 }

@@ -5,9 +5,9 @@
 //! (C2): word mode, no implicit multiplication, every `name(` a function application. For every
 //! tree the parser produces, `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
+use super::{Level, is_int_one, level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
-use num_bigint::BigInt;
 
 /// Prints `expr` as canonical text (C1, C5, C6).
 pub fn print_canonical(expr: &Expr) -> String {
@@ -22,50 +22,6 @@ pub fn print_canonical(expr: &Expr) -> String {
 /// user names or entries are known.
 pub fn parse_canonical(text: &str) -> Result<Expr, ParseError> {
     crate::parser::parse_canonical_text(text)
-}
-
-/// A precedence level of canonical text, loosest to tightest — the parser's grammar order:
-/// relation/define, sum, product, unary sign, power, postfix `!`, atom.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Level {
-    Relation,
-    Sum,
-    Product,
-    Neg,
-    Power,
-    Postfix,
-    Atom,
-}
-
-/// The level at which `expr` binds on its own; [`write_expr`] parenthesises an expression whose
-/// level is below the level its position requires.
-fn level_of(expr: &Expr) -> Level {
-    match expr {
-        Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
-        // C6: a rational prints as a quotient, so it binds like a `Div`.
-        Expr::Rational(_) => Level::Product,
-        Expr::Node(head, _) => match head {
-            Head::Add => Level::Sum,
-            Head::Mul | Head::Div => Level::Product,
-            Head::Neg => Level::Neg,
-            Head::Pow => Level::Power,
-            Head::Factorial => Level::Postfix,
-            Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
-                Level::Relation
-            }
-            Head::Fn(_)
-            | Head::Call(_)
-            | Head::Opaque(_)
-            | Head::Vector
-            | Head::Matrix
-            | Head::Diff
-            | Head::Integral
-            | Head::Limit
-            | Head::Sum
-            | Head::Product
-            | Head::Taylor => Level::Atom,
-        },
-    }
 }
 
 /// Appends `expr` to `out`, parenthesised when its level is below `min`, the level the
@@ -97,54 +53,39 @@ fn write_bare(expr: &Expr, out: &mut String) {
         Expr::Node(head, children) => match head {
             Head::Add => write_sum(children, out),
             Head::Mul => write_product(children, out),
-            Head::Div => match children.as_slice() {
-                [a, b] => {
-                    write_expr(a, Level::Product, out);
-                    out.push('/');
-                    write_expr(b, Level::Power, out);
-                }
-                _ => write_list(children, out),
-            },
-            Head::Neg => match children.as_slice() {
-                [u] => {
-                    out.push('-');
-                    write_expr(u, Level::Neg, out);
-                }
-                _ => write_list(children, out),
-            },
-            Head::Pow => match children.as_slice() {
-                [a, b] => {
-                    write_expr(a, Level::Postfix, out);
-                    out.push('^');
-                    write_expr(b, Level::Neg, out);
-                }
-                _ => write_list(children, out),
-            },
-            Head::Factorial => match children.as_slice() {
-                [a] => {
-                    write_expr(a, Level::Postfix, out);
-                    out.push('!');
-                }
-                _ => write_list(children, out),
-            },
+            Head::Div => write_binary(children, out, |a, b, out| {
+                write_expr(a, Level::Product, out);
+                out.push('/');
+                write_expr(b, Level::Power, out);
+            }),
+            Head::Neg => write_unary(children, out, |u, out| {
+                out.push('-');
+                write_expr(u, Level::Neg, out);
+            }),
+            Head::Pow => write_binary(children, out, |a, b, out| {
+                write_expr(a, Level::Postfix, out);
+                out.push('^');
+                write_expr(b, Level::Neg, out);
+            }),
+            Head::Factorial => write_unary(children, out, |a, out| {
+                write_expr(a, Level::Postfix, out);
+                out.push('!');
+            }),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
-                match (relation_op(head), children.as_slice()) {
-                    (Some(op), [l, r]) => {
+                match relation_op(head) {
+                    Some(op) => write_binary(children, out, |l, r, out| {
                         write_expr(l, Level::Sum, out);
                         out.push_str(op);
                         write_expr(r, Level::Sum, out);
-                    }
-                    _ => write_list(children, out),
+                    }),
+                    None => write_list(children, out),
                 }
             }
-            Head::Define => match children.as_slice() {
-                [target, rhs] => {
-                    write_expr(target, Level::Sum, out);
-                    out.push_str(" := ");
-                    write_expr(rhs, Level::Relation, out);
-                }
-                _ => write_list(children, out),
-            },
+            Head::Define => write_binary(children, out, |target, rhs, out| {
+                write_expr(target, Level::Sum, out);
+                out.push_str(" := ");
+                write_expr(rhs, Level::Relation, out);
+            }),
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {
@@ -173,34 +114,15 @@ fn write_bare(expr: &Expr, out: &mut String) {
     }
 }
 
-/// Appends the canonical text of `d` (C5): `{mantissa}e{exp10}` for a non-negative exponent, a
-/// decimal point inserted `|exp10|` digits from the right — zero-padded so at least one digit
-/// stays before the point — for a negative one (`1.50`, `0.0015`, `0.0`).
+/// Appends the canonical text of `d` (C5): `{mantissa}e{exp10}` for a non-negative exponent,
+/// decimal-point form for a negative one (`1.50`, `0.0015`, `0.0`).
 fn write_decimal(d: &Decimal, out: &mut String) {
-    let digits = d.mantissa.to_string();
     if d.exp10 >= 0 {
-        out.push_str(&digits);
+        out.push_str(&d.mantissa.to_string());
         out.push('e');
         out.push_str(&d.exp10.to_string());
-        return;
-    }
-    let frac = d.exp10.unsigned_abs() as usize;
-    let (sign, digits) = match digits.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", digits.as_str()),
-    };
-    out.push_str(sign);
-    if digits.len() <= frac {
-        out.push_str("0.");
-        for _ in digits.len()..frac {
-            out.push('0');
-        }
-        out.push_str(digits);
     } else {
-        let point = digits.len() - frac;
-        out.push_str(&digits[..point]);
-        out.push('.');
-        out.push_str(&digits[point..]);
+        write_decimal_point(out, &d.mantissa, d.exp10);
     }
 }
 
@@ -209,9 +131,7 @@ fn write_decimal(d: &Decimal, out: &mut String) {
 fn write_sum(terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
-            if let Expr::Node(Head::Neg, children) = term
-                && let [u] = children.as_slice()
-            {
+            if let Some(u) = neg_operand(term) {
                 out.push_str(" - ");
                 write_expr(u, Level::Product, out);
                 continue;
@@ -283,11 +203,6 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     }
 }
 
-/// Whether `e` is the integer 1 (the default order of `diff`).
-fn is_int_one(e: &Expr) -> bool {
-    matches!(e, Expr::Int(n) if *n == BigInt::from(1))
-}
-
 /// Fallback for a node whose arity is not the normal one (never reached for normal-form trees):
 /// the children at atom level in parentheses.
 fn write_list(children: &[Expr], out: &mut String) {
@@ -299,4 +214,20 @@ fn write_list(children: &[Expr], out: &mut String) {
         write_expr(child, Level::Atom, out);
     }
     out.push(')');
+}
+
+/// Appends a unary node via `f(u)`, falling back to [`write_list`] when the arity is not 1.
+fn write_unary(children: &[Expr], out: &mut String, f: impl FnOnce(&Expr, &mut String)) {
+    match children {
+        [u] => f(u, out),
+        _ => write_list(children, out),
+    }
+}
+
+/// Appends a binary node via `f(a, b)`, falling back to [`write_list`] when the arity is not 2.
+fn write_binary(children: &[Expr], out: &mut String, f: impl FnOnce(&Expr, &Expr, &mut String)) {
+    match children {
+        [a, b] => f(a, b, out),
+        _ => write_list(children, out),
+    }
 }
