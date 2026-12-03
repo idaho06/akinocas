@@ -27,6 +27,16 @@ gives the built-in function names, constants, Greek names and the session's **us
   produces approximate numbers. Decided by the owner on 2026-12-02 (Q8); Derive did the same.
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
   Unicode synonyms (D): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
+- **L3a (D)** Superscript powers: `²` and `³` are the powers `^2` and `^3`, exactly as if typed
+  (the lexer reads `²` as `^` `2`), so every rule for `^` applies: `x²` = `x^2`, `2x³` = `2·x^3`,
+  `x²y` = `x^2·y` (P3), `-x²` = `−(x^2)` (P1), `(x+1)²`, `sin(x)²` = `sin(x)^2`, and `sin x²` is
+  the F2a error with the hint "write sin(x²) or sin(x)²". A space before it is allowed (`x ²`).
+  Canonical text stores `x^2` (§8). Reason: on a Spanish keyboard the dead key `^` followed by `2`
+  produces `²` (spike S5). Decided by the owner on 2026-12-03.
+- **L3b (P)** A superscript followed (spaces allowed) by another superscript, `^` or `!` is the
+  error `AmbiguousSuperscript`, underlining both: `x²³`, `x²^3` and `x²!` would otherwise read as
+  `x^(2^3)`, `x^(2^3)` and `x^(2!)`, which is not what they look like. Write `x^23`, `(x^2)^3` or
+  `(x^2)!`. Other superscript characters (`¹`, `⁴`, `ⁿ`, …) stay unexpected characters.
 - **L4 (D)** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
   are letters.
 - **L5 (D)** Entry references: `#` followed by digits (`#3`).
