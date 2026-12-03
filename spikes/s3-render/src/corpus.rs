@@ -284,6 +284,22 @@ pub const CORPUS: &[Formula] = &[
         "v_max*t",
         r#"<mrow><msub><mi>v</mi><mi>max</mi></msub><mo>&#x2062;</mo><mi>t</mi></mrow>"#,
     ),
+    // P1.11 (ML5): a negative term wrapped in its own `<mrow>` with an explicit infix `−`, so
+    // the highlight covers the sign; must lay out exactly like the flat form.
+    fm(
+        "wrapped negative term",
+        "a - b + c",
+        r#"<mrow><mi>a</mi><mrow><mo form="infix">−</mo><mi>b</mi></mrow><mo>+</mo><mi>c</mi></mrow>"#,
+        r#"<mi>a</mi><mo>−</mo><mi>b</mi><mo>+</mo><mi>c</mi>"#,
+    ),
+    // P1.11 (ML2): the direction of a one-sided limit in its own `<mrow>`, so it can carry the
+    // highlight.
+    fm(
+        "wrapped limit direction",
+        "lim(1/x, x, 0, left)",
+        r#"<mrow><munder><mo>lim</mo><mrow><mi>x</mi><mo>→</mo><msup><mn>0</mn><mrow><mo>−</mo></mrow></msup></mrow></munder><mrow><mfrac><mn>1</mn><mi>x</mi></mfrac></mrow></mrow>"#,
+        r#"<munder><mo>lim</mo><mrow><mi>x</mi><mo>→</mo><msup><mn>0</mn><mo>−</mo></msup></mrow></munder><mfrac><mn>1</mn><mi>x</mi></mfrac>"#,
+    ),
     f(
         "relation and decimals",
         "2*3 + 1.50 <= x^2",
