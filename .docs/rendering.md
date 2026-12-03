@@ -138,7 +138,8 @@ LaTeX package beyond plain `amsmath`. All rules were decided by the owner (2026-
   is a sum is parenthesised: `a (b + c)`. A `Neg` factor after the first is parenthesised. A
   fraction right after a number also gets `\cdot`, so it cannot read as a mixed number:
   `2 \cdot \frac{1}{3}`.
-- **T7 (D) Powers:** the exponent is always braced: `x^{2}`. The base is parenthesised unless it
+- **T7 (D) Powers:** the exponent is always braced and never parenthesised: `x^{2}`,
+  `x^{a + 1}` (as ML8 and Derive; owner, 2026-12-03). The base is parenthesised unless it
   is a name, a non-negative number or a function call: `(x + 1)^{2}`, `(-x)^{2}`, `\sin(x)^{2}`.
   The operand of `!` follows the same rule: `n!`, `(n + 1)!`. Powers only: a name with a subscript
   is braced as a base, so the power follows the subscript as on screen (§3): `x_1^2` →
