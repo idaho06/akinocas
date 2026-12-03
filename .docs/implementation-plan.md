@@ -293,6 +293,10 @@ Common to all Phase 1 steps:
 - **Commits:** `test(expr): mathml snapshots`, `feat(expr): mathml printer with selection highlight`.
 
 ### P1.12 Simplification pass (owner, 2026-12-02)
+- **Status:** done (2026-12-03): four refactor commits (relation distribution; lexer, normal-form
+  check and paths; shared printer precedence levels; parser and character-mode splitting, a
+  5000-letter word now 0.12 s instead of 7 s). The relation-error spans became rule E4 (owner) with
+  its own test and feat commits.
 - **Executor:** vibe `skill="simplify"` (or `simplify-fanout` for the parser) → Claude reviews.
 - **Scope:** `crates/acas-expr/src/`.
 - **Spec:** review all of `acas-expr` for reuse, simplification and clarity without changing
@@ -303,7 +307,8 @@ Common to all Phase 1 steps:
     `Div` and `Pow` branches.
   - `latex.rs`: deciding whether content is tall prints it to a string first.
   - `names.rs`: the doc comment of `builtin_accepts` still says one-sided `lim` is not typeable.
-  - Not a simplification, decide separately: relation errors (R2–R4) span the whole input.
+  - Not a simplification, decided separately as E4: relation errors (R2–R4) spanned the whole
+    input.
 - **Acceptance:** `just ci`. Phase 1 is not finished before this step.
 - **Commits:** `refactor(expr): …` (one per coherent change).
 
