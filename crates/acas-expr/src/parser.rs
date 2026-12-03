@@ -1054,6 +1054,16 @@ impl<'a> Parser<'a> {
         let f = self.text(span.clone())?;
         let a = self.text(arg_span.clone())?;
         if next.kind == TokenKind::Caret {
+            // L3a: a `²`/`³` lexes as a `Caret` whose span text is the superscript char itself,
+            // so the hint keeps it verbatim: `sin x²` → `sin(x²)` or `sin(x)²`.
+            if let Some(sup) = self.text(next.span.clone())
+                && (sup == "²" || sup == "³")
+            {
+                return Some(Hint::WriteEither(
+                    format!("{f}({a}{sup})"),
+                    format!("{f}({a}){sup}"),
+                ));
+            }
             // `sin x^2`: scan the factor after the `^`.
             let end = self.factor_end(self.pos + 1)?;
             let exp = self.text(next.span.end..end)?;

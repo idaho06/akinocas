@@ -24,7 +24,7 @@ pub struct Token {
 /// The kinds of token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokenKind {
-    /// An integer literal: `123`.
+    /// An integer literal: `123` — or the second token a `²`/`³` lexes into (L3a).
     Int(BigInt),
     /// A decimal or scientific literal, kept as typed: `1.5`, `.5`, `2e3`, `1.5e-3`.
     Decimal(Decimal),
@@ -40,7 +40,7 @@ pub enum TokenKind {
     Star,
     /// `/`
     Slash,
-    /// `^`
+    /// `^` — or the first token a `²`/`³` lexes into (L3a).
     Caret,
     /// `!`
     Bang,
@@ -109,24 +109,72 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
             space = true;
             continue;
         }
-        let kind = match c {
-            '0'..='9' => lexer.number(start, c)?,
-            '.' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
-                lexer.number(start, c)?
-            }
-            _ if c.is_alphabetic() => lexer.name(),
-            '#' => lexer.entry_ref(start)?,
-            _ => lexer.operator(start, c)?,
-        };
         let space_before = space && !tokens.is_empty();
-        tokens.push(Token {
-            kind,
-            span: start..lexer.pos(),
-            space_before,
-        });
+        if let Some(n) = superscript_power(c) {
+            // L3a: `²`/`³` lex as the two tokens `Caret` and `Int(n)`, both spanning the
+            // superscript char itself. Whitespace before it is allowed (`x ²`); the synthetic
+            // `Int` directly follows the `Caret`, so it never has space before it.
+            let span = lexer.superscript(start)?;
+            tokens.push(Token {
+                kind: TokenKind::Caret,
+                span: span.clone(),
+                space_before,
+            });
+            tokens.push(Token {
+                kind: TokenKind::Int(BigInt::from(n)),
+                span,
+                space_before: false,
+            });
+        } else {
+            let kind = match c {
+                '0'..='9' => lexer.number(start, c)?,
+                '.' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
+                    lexer.number(start, c)?
+                }
+                _ if is_name_start(c) => lexer.name(),
+                '#' => lexer.entry_ref(start)?,
+                _ => lexer.operator(start, c)?,
+            };
+            tokens.push(Token {
+                kind,
+                span: start..lexer.pos(),
+                space_before,
+            });
+        }
         space = false;
     }
     Ok(tokens)
+}
+
+/// The power a superscript char stands for (L3a): `²` → 2, `³` → 3, anything else `None`.
+fn superscript_power(c: char) -> Option<u32> {
+    match c {
+        '\u{00B2}' => Some(2),
+        '\u{00B3}' => Some(3),
+        _ => None,
+    }
+}
+
+/// Whether `c` can start a name (L4): a letter, except the superscript/subscript and modifier
+/// letters, which are never name characters (L3) and fall through to `operator`.
+fn is_name_start(c: char) -> bool {
+    c.is_alphabetic() && !is_superscript_or_modifier(c)
+}
+
+/// Whether `c` can continue a name (L4): a name start, an ASCII digit or `_`.
+fn is_name_char(c: char) -> bool {
+    is_name_start(c) || c.is_ascii_digit() || c == '_'
+}
+
+/// Whether `c` is a superscript, subscript or modifier letter: U+2070..=U+209F (superscripts
+/// and subscripts, incl. `⁰`, `⁴`, `ⁱ`, `ⁿ`), U+02B0..=U+02FF (spacing modifier letters) or
+/// U+1D2C..=U+1D6A (modifier letters, e.g. `ᵃ`). Unicode calls them letters, but they are not
+/// name characters (L3): `xⁿ` is `x` followed by an unexpected `ⁿ`, not the name `xⁿ`.
+fn is_superscript_or_modifier(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2070}'..='\u{209F}' | '\u{02B0}'..='\u{02FF}' | '\u{1D2C}'..='\u{1D6A}'
+    )
 }
 
 /// A cursor over the input: a peekable char iterator with byte indices, plus the byte offset just
@@ -277,16 +325,38 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Lexes a name: a maximal run of letters, ASCII digits and `_` (the first char is a letter).
+    /// Lexes a name: a maximal run of name characters (L4; the first char is a name start).
     fn name(&mut self) -> TokenKind {
         let start = self.pos();
         while let Some((_, c)) = self.peek() {
-            if !c.is_alphabetic() && !c.is_ascii_digit() && c != '_' {
+            if !is_name_char(c) {
                 break;
             }
             self.bump();
         }
         TokenKind::Name(self.text(start, self.pos()).to_string())
+    }
+
+    /// Consumes the superscript power char at byte `start` (L3a) and returns its span; the two
+    /// tokens emitted for it both carry that span. L3b: when the next non-whitespace char after
+    /// it is another superscript power, `^` or `!`, the input is ambiguous — `x²³`, `x²^3` and
+    /// `x²!` would otherwise read as `x^(2^3)`, `x^(2^3)` and `x^(2!)` — and the error spans
+    /// from `start` to the end of that char.
+    fn superscript(&mut self, start: usize) -> Result<Range<usize>, LexError> {
+        self.bump(); // the superscript char
+        for (i, next) in self.chars.clone() {
+            if next.is_whitespace() {
+                continue;
+            }
+            if superscript_power(next).is_some() || matches!(next, '^' | '!') {
+                return Err(LexError {
+                    kind: LexErrorKind::AmbiguousSuperscript,
+                    span: start..i + next.len_utf8(),
+                });
+            }
+            break;
+        }
+        Ok(start..self.pos())
     }
 
     /// Lexes the entry reference `#n` starting at byte `start`. `#` without digits is
