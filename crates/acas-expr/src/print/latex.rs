@@ -128,7 +128,8 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             Head::Pow => write_binary(children, in_exp, out, |a, b, out| {
                 write_power_base(a, in_exp, out);
                 out.push_str("^{");
-                write_loose(b, Level::Product, true, out);
+                // T7: the braces group the exponent, so it is never parenthesised.
+                write_loose(b, Level::Relation, true, out);
                 out.push('}');
             }),
             Head::Factorial => write_unary(children, in_exp, out, |a, out| {
