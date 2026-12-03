@@ -98,6 +98,11 @@ Keep tasks to roughly one module / one function family; split anything bigger.
 | `just ci` | `fmt-check` + `lint` + `test` + `deny` |
 | `just doc` | `cargo doc --workspace --no-deps` |
 | `just spike <name>` | run a spike under `spikes/<name>` |
+| `just spike-test <name>` | run a spike's tests |
+| `just spike-build <name> [args]` | build a spike without running it (args go to cargo) |
+| `just spike-lint <name>` | clippy on a spike, warnings as errors |
+| `just spike-check-win <name>` | type-check a spike for Windows from Linux (needs the MSVC target) |
+| `just spike-clean <name>` | remove a spike's build output |
 | `just clean` | `cargo clean` |
 
 Tools to install once (Proposed): `cargo-deny`, `cargo-insta`; `proptest` is a dev-dependency.

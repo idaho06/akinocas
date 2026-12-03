@@ -61,6 +61,22 @@ spike name *args:
 spike-test name:
     cargo test --manifest-path spikes/{{ name }}/Cargo.toml
 
+# Build a spike without running it; extra args go to cargo (`just spike-build s3-render --release --timings`)
+spike-build name *args:
+    cargo build --manifest-path spikes/{{ name }}/Cargo.toml {{ args }}
+
+# Clippy on a spike, warnings as errors
+spike-lint name:
+    cargo clippy --manifest-path spikes/{{ name }}/Cargo.toml --all-targets -- -D warnings
+
+# Type-check a spike for Windows from Linux (needs `rustup target add x86_64-pc-windows-msvc`)
+spike-check-win name:
+    cargo check --manifest-path spikes/{{ name }}/Cargo.toml --target x86_64-pc-windows-msvc
+
+# Remove a spike's build output
+spike-clean name:
+    cargo clean --manifest-path spikes/{{ name }}/Cargo.toml
+
 # Remove build output
 clean:
     cargo clean
