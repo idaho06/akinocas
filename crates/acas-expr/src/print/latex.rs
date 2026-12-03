@@ -126,7 +126,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                 write_loose(u, Level::Product, in_exp, out);
             }),
             Head::Pow => write_binary(children, in_exp, out, |a, b, out| {
-                write_base(a, in_exp, out);
+                write_power_base(a, in_exp, out);
                 out.push_str("^{");
                 write_loose(b, Level::Product, true, out);
                 out.push('}');
@@ -227,6 +227,19 @@ fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
         write_bare(expr, in_exp, out);
     } else {
         write_wrapped(expr, in_exp, out);
+    }
+}
+
+/// Appends the base of a power (T7): as [`write_base`], but a name with a subscript is braced,
+/// `{x_{1}}^{2}`, so the power follows the subscript instead of stacking above it.
+fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
+    let subscripted = matches!(expr, Expr::Sym(name) if name.as_str().contains('_'));
+    if subscripted {
+        out.push('{');
+    }
+    write_base(expr, in_exp, out);
+    if subscripted {
+        out.push('}');
     }
 }
 
