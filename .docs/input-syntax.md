@@ -285,8 +285,8 @@ From lowest to highest:
 | Q1 | Scientific notation: is `2e3` the number 2000 or `2·e·3`? | **Decided 2026-12-02** (L2): the number 2000; `2 e 3` or `2*e*3` is the product |
 | Q2 | Character mode `x2`: `x·2`, error, or subscript `x₂`? | **Decided 2026-12-02** (N4): `x·2` (shown as `2x`); `x_2` for subscripts |
 | Q3 | Reserve `e` and `i` as constants by default? | **Decided 2026-12-02** (N5): `e` always Euler's number; `i` the imaginary unit only when the complex domain is on, otherwise a variable |
-| Q4 | Accept `×` and other Unicode operator synonyms? | yes (L3) |
-| Q5 | Range selection inside n-ary sums/products (select `b+c` in `a+b+c+d`)? | not in v1 (single-node selection) |
+| Q4 | Accept `×` and other Unicode operator synonyms? | **Decided 2026-12-03** (G0, ADR 0021): yes (L3) |
+| Q5 | Range selection inside n-ary sums/products (select `b+c` in `a+b+c+d`)? | **Decided 2026-12-03** (G0, ADR 0021): not in v1 (single-node selection, like Derive's highlight) |
 | Q6 | Character-mode Greek names | **Decided 2026-12-02** (N6): Derive's 12 names |
 | Q7 | Multi-letter names in character mode | **Decided 2026-12-02** (N7): LHS of `:=` read in word mode |
 | Q8 | Typed decimals exact or approximate | **Decided 2026-12-02** (L2a): exact |

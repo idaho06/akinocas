@@ -1,7 +1,7 @@
 # AkinoCAS — Interaction design
 
-> Principles are **Decided** (ADR 0005). The concrete key map, the defaults table and the menu
-> structure are **Proposed** — the owner has not confirmed them yet. Derive facts are checked in
+> Principles are **Decided** (ADR 0005). The key map (§3), the plot keys and the defaults (§7) were
+> **Decided** at gate G0 (ADR 0021); the menu structure (§4) stays **Proposed**. Derive facts are checked in
 > [research/derive-reference.md](research/derive-reference.md).
 
 ## 1. Screen layout (Proposed, v1)
@@ -48,9 +48,9 @@ One-shot commands (return to Home, or stay in Select with the result selected �
 | `S` | `algebra.simplify` | simplify |
 | `E` | `algebra.expand` | expand |
 | `F` | `algebra.factor` | factor |
-| `V` | `algebra.solve` | solve (form: variable(s)) |
+| `L` | `algebra.solve` | solve (form: variable(s)); Derive's soLve |
 | `U` | `algebra.substitute` | substitute (form: one field per variable, pre-filled with its name; result **not** simplified, `Ctrl+Enter` simplifies — ADR 0018) |
-| `N` | `algebra.approximate` | numeric approximation (form: digits, default from preferences) |
+| `X` | `algebra.approximate` | numeric approximation (form: digits, preference default 6); Derive's approX |
 | `K` | `algebra.check` | check a relation: true / false / unknown, guess left untouched (ADR 0018) |
 | `C` → `D` | `calculus.diff` | differentiate (form: variable, order) |
 | `C` → `I` | `calculus.integrate` | integrate (form: variable, optional bounds) |
@@ -93,15 +93,16 @@ fresh namespace, which is what fixes the original `A`-for-Author vs `A`-for-Alge
 Selection is a `Path` into **our** AST; it is drawn by a `mathbackground` on the selected node's
 own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ary sums is not in v1.
 
-### Plot mode keys (Proposed)
+### Plot mode keys (Decided, ADR 0021: Derive's keys, ours as aliases)
 
 | Key | Action |
 |---|---|
 | arrows | move the crosshair (by one pixel step; `Shift` = ×10) |
-| `+` / `-` | zoom in/out around the crosshair |
-| `X` / `Y` then `+`/`-` (P) | zoom one axis |
+| `F10` / `F9` (alias `+` / `-`) | zoom in/out, both axes, around the crosshair |
+| `F8` / `F7` | zoom in/out vertically |
+| `Shift+F8` / `Shift+F7` | zoom in/out horizontally |
 | `C` | center the view on the crosshair |
-| `T` | trace mode: crosshair follows the current curve; `Tab` cycles curves |
+| `F3` (alias `T`) | trace mode: crosshair follows the current curve; `Tab` cycles curves |
 | `R` | reset the view |
 | `O` | plot options form (ranges, aspect lock, grid, colors) |
 | `Del` | remove the current curve |
@@ -155,15 +156,15 @@ After a prefix key (e.g. `C`), a small popup lists the continuations (`D Differe
 `I Integrate`, …). It is generated from the command registry and the active key map. (Proposed:
 show it after a short delay, e.g. 300 ms, so fast typists don't see it flash.)
 
-## 7. Proposed defaults awaiting confirmation
+## 7. Defaults (Decided at gate G0, ADR 0021)
 
 | Topic | Proposal |
 |---|---|
-| Window layout | algebra window + optional plot pane, plain egui panels in v1 |
+| Window layout | algebra window + optional plot pane **Beside or Under** (switchable, as Derive's Plot offered); no overlay, no split algebra windows; plain egui panels in v1 |
 | Domain | **Decided (owner, 2026-12-03):** variables are real by default (`i` is a variable, N5); complex per session. As in Derive, results are not restricted to the domain: Solve and Simplify return complex values (`x^3 = −8` → `−2, 1 ± √3·î`; Principal branch, ADR 0019) |
-| Angles | radians by default |
-| Exact vs approximate | exact; `N` approximates with a digits option (preference default 10; ADR 0019) |
-| 2D plots v1 | explicit, parametric, implicit; several curves per plot |
-| Plot mode keys | table in §3 |
+| Angles | **radians**, as Derive 3.14 (`sin(30)` ≈ `−0.988032`, checked by hand); `deg` constant as in Derive |
+| Exact vs approximate | exact; `X` approximates with a digits option (preference default 6, as Derive; ADR 0019, 0021) |
+| 2D plots v1 | explicit, parametric, implicit; several curves per plot (ADR 0012) |
+| Plot mode keys | table in §3 (Derive's F-keys, `+`/`-`/`T` aliases) |
 | Help | which-key popup + `F1` context help + `?` key reference |
-| Key map | table in §3 |
+| Key map | table in §3 (`L` Solve, `X` Approximate, `K` Check) |

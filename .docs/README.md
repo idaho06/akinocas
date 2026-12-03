@@ -47,6 +47,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (some details Proposed) |
 | [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed; Factor and Branch Decided) |
 | [0020](adr/0020-derive-behaviour-by-default.md) | Derive's behaviour is the default for open choices | Decided |
+| [0021](adr/0021-gate-g0-decisions.md) | Gate G0 decisions: commands on a part (rewrite vs build), keys `L`/`X`, 6 digits, radians, layout | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
@@ -114,27 +115,16 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | P0.4 hosted CI | dropped (ADR 0015) |
 | S1 symplex round trip + capabilities | done, passed — [`research/spike-s1-symplex.md`](research/spike-s1-symplex.md) |
 | S2 time limits + cancellation | done, passed — [`research/spike-s2-cancel.md`](research/spike-s2-cancel.md) |
-| S3 renderer comparison | **next**; needs the owner at a display (screenshots) |
-| S5 egui keyboard | needs the owner at a display |
+| S3 renderer comparison | done, passed — [`research/spike-s3-render.md`](research/spike-s3-render.md) |
+| S5 egui keyboard | done, passed — [`research/spike-s5-egui-keys.md`](research/spike-s5-egui-keys.md) |
 | Windows VM setup | done: `ssh akinocas-win`, MSVC + Rust + just, `just ci` green on Windows — [`development-workflow.md`](development-workflow.md) §9 |
-| S4 build times + Windows | can start (Windows VM ready) |
+| S4 build times + Windows | done, passed — [`research/spike-s4-build.md`](research/spike-s4-build.md) |
 | S6 symplex relations + command options | done, passed — [`research/spike-s6-relations.md`](research/spike-s6-relations.md) |
-| Phase 1 | P1.1–P1.10 and P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, simplification pass); P1.11 MathML waits for S3 |
-| Gate G0 | after S3–S5: re-plan Phases 2–9 |
+| Phase 1 | P1.1–P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, MathML printer, simplification pass) |
+| Gate G0 | **in progress**: decisions recorded (ADR 0021); next: re-plan Phases 2–9 |
 
 ## Open questions (to confirm with the owner)
 
-| # | Question | Proposal | Where |
-|---|---|---|---|
-| 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table; check each against Derive (ADR 0020). Domain Decided 2026-12-03: variables real, results may be complex (Derive solves `x^3 = −8` to complex roots) | interaction.md §7 |
-| 2 | Draft key map and plot-mode keys | as drafted | interaction.md §3 |
-| 6 | Command on a selection: replace in the entry, or output only the part? | replace in the entry (Derive-like), option for part only | document-model.md §2 |
-| 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
-| 8 | GPL-3.0-or-later vs -only | or-later | ADR 0001 |
-| 9 | Session file extension | `.acas` | ADR 0009 |
-| 11 | Default math font | Latin Modern Math | rendering.md §4 |
-| 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |
-| 20 | Entry numbers: Derive's labels were stable (moving an entry kept its number; an explicit Renumber command). Keep our positional `#n` + hidden stable id? | keep positional | document-model.md §1; derive-reference.md D18 |
-| 21 | Guess-and-check details: Check key `K`, equation-arithmetic rules for inequalities (verdicts Decided 2026-12-03) | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
-| 22 | Use the *Exploring Derive* activities (factoring patterns, many ways to solve x²−5x+6=0, guess by substitution) as acceptance scenarios, and later as built-in tutorial sessions (Derive's demo files)? | yes as acceptance scenarios from Phase 6; tutorials later | derive-reference.md §9, D9 |
-| 23 | Run the owner's Derive 3.14 copy in DOSBox for a hands-on session before the UX phases? | optional; useful before Phase 6 | derive-reference.md §0 |
+None open. Gate G0 (2026-12-03) answered the remaining questions (1, 2, 6–9, 11, 19–23):
+see [ADR 0021](adr/0021-gate-g0-decisions.md). Question 23 (a hands-on Derive 3.14 session) became
+the source of research/derive-reference.md §2a. New questions are added here as they come up.

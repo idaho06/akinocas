@@ -6,7 +6,7 @@
 
 - **Session**: the open document. Settings + an ordered list of entries + undo history (history is not
   saved).
-- **Entry**: one line of the algebra window, displayed as `#n` where `n` is its **current position**
+- **Entry**: one line of the algebra window, displayed as `#n` where `n` is its **current position** (Decided, ADR 0021)
   (1-based). Each entry also has a **stable id** (`EntryId`, monotonically increasing `u64`) used for
   provenance and selection; ids never change when entries are inserted or deleted.
 - **Entry kinds:** `expression`, `equation` (top-level relation), `definition` (`:=`), `comment`
@@ -18,18 +18,21 @@
 
 1. **Snapshots (D).** An entry's expression never changes by itself. Re-evaluate (command
    `entry.reevaluate`, P) re-runs the recorded command on the recorded inputs **as they are now** and
-   appends (P) or replaces (open) the result.
+   **appends** the result (Decided, ADR 0021; Derive never replaced entries).
 2. **Definitions environment (P).** The environment used for an evaluation = all `definition` entries
    currently in the session; if a name is defined twice, the **later entry** (higher position) wins.
    Deleting a definition entry removes the definition. Definitions are applied when a command
    evaluates (they are substituted/expanded by the engine adapter), not when typing.
-3. **Applying a command to a selection (P; open question in README).** With entry `#k` and
-   selection path `p`:
-   the command transforms the subexpression at `p`; the result entry is `#k` with that subtree
-   replaced (Derive-like). The new entry records `selection: p`.
-   (P: a command option to output only the transformed subexpression instead.)
-   Derive behaved exactly this way: "a copy of the whole expression in which only the highlighted
-   portion is" transformed (Derive manual §4.2; research/derive-reference.md §2).
+3. **Applying a command to a selection (Decided, ADR 0021).** With entry `#k` and selection path
+   `p`, the result depends on the command's kind, as in Derive (checked by hand,
+   research/derive-reference.md §2a):
+   - **rewriting commands** (Simplify, Expand, Factor, Approximate): the result entry is `#k` with
+     the subtree at `p` replaced; the rest is untouched and the replaced part stays **nested**
+     (`2 + 3 + (x + 1)`), so the entry is not in parser normal form;
+   - **building commands** (Calculus, Solve): the result is built from the subexpression at `p`
+     alone (`d/da (a + b)^2`).
+
+   The new entry records `selection: p`; the status line shows the source primed (`Simplify(#18')`).
 4. **Guess and check (ADR 0018).** An `expr =` input is stored as an `equation` entry whose right
    side was filled in by Simplify; its provenance is `command` `algebra.simplify` with
    `args: { "side": "rhs" }` (P). Check (`algebra.check`) appends an `expression` entry holding the
@@ -114,11 +117,11 @@ domain = "real"
 angle_unit = "radian"
 
 [command_defaults]      # ADR 0019: defaults of command options, not session settings
-approximate_digits = 10
+approximate_digits = 6      # Derive's default (ADR 0021)
 factor_level = "rational"   # rational | radical | complex (P; engine Unverified)
 
 [appearance]
-math_font = "Latin Modern Math"
+math_font = "STIX Two Math"  # ADR 0016
 math_size = 20
 theme = "dark"          # dark | light | system
 

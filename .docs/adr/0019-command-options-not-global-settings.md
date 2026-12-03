@@ -37,6 +37,9 @@ Derive's configuration as disliked.
 
 ## Amendments
 
+- **2026-12-03 (gate G0, ADR 0021):** Approximate's default is **6** significant digits, as in
+  Derive (was proposed as 10).
+
 - **2026-12-03 (owner, after spike S6; general rule ADR 0020: mimic Derive).**
   - **Factor amounts** are Derive's five: Trivial, Squarefree, Rational, raDical, Complex. The
     default is **Rational**. Decided. symplex backs Trivial (`factor_terms`), Squarefree

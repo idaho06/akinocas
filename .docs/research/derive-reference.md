@@ -70,9 +70,11 @@ Version differences matter in plotting: the book's 2D-plot menu is
     (terms of a sum, factors of a product); Down descends one level; Up ascends one; Home and End go
     to the first and last operand; Ctrl-Left and Ctrl-Right scroll a wide expression.
   - In a matrix, Right moves to the next row and Down to the row's first element.
-- **A command on a highlighted subexpression returns a copy of the whole entry with only that part
-  transformed** (M 4.2 on Simplify, M 4.4 on Expand, M 4.6 on Factor). The annotation is then `Simp(#3')`,
-  where the prime marks a partial transformation.
+- **A command on a highlighted subexpression** (M 4.2 on Simplify, M 4.4 on Expand, M 4.6 on
+  Factor; checked by hand in Derive 3.14, §2a). Rewriting commands return a copy of the whole entry
+  with only that part transformed. Commands that build something from their input (Calculus, soLve)
+  return a result built from the part alone. The annotation is then primed, as in `Simp(#3')`; the
+  prime marks a partial transformation.
 - **While authoring:**
   - **F3** inserts the highlighted (sub)expression at the cursor, and **F4** inserts it in
     parentheses. This works in any prompt, Substitute included; the book uses it constantly.
@@ -87,6 +89,44 @@ Version differences matter in plotting: the book's 2D-plot menu is
 
   The annotation records the build, for example `9*10`.
 - **Remove** and **Unremove** delete or restore a block of entries; **moVe** reorders entries.
+
+## 2a. Hands-on checks: commands on a highlighted part (Derive 3.14 in DOSBox, owner, 2026-12-03)
+
+Every test: author the entry, highlight a part, run the command, press Enter at every prompt.
+
+| Command | Entry, highlighted part | New entry | Annotation |
+|---|---|---|---|
+| Simplify | `2 + 3 + (x^2 − 1)/(x − 1)`, the fraction | `2 + 3 + (x + 1)` | `Simp(#18')` |
+| Expand | `(a + b)^2 + (c + d)^2`, `(a + b)^2` | `(a^2 + 2·a·b + b^2) + (c + d)^2` | `Expd(#20')` |
+| approX | `√2 + π`, `√2` | `1.41421 + π` | `Approx(#23')` |
+| Factor (Rational) | `(a^2 + 2·a·b + b^2) + (c + d)^2`, the first sum | `(a + b)^2 + (c + d)^2` | `Fctr(#21')` |
+| Calculus Differentiate | `(a + b)^2 + (c + d)^2`, `(a + b)^2` | `d/da (a + b)^2`, **the part only**, unevaluated | `Dif(#20',a)` |
+| soLve | `x^2 − 4 = y`, `x^2 − 4` | `x = 2` and `x = −2`: **the part only**, solved as `x^2 − 4 = 0`, **one entry per solution** | `Solve(#26')` |
+
+Findings:
+
+1. **Two kinds of command.**
+   - Rewriting commands (Simplify, Expand, Factor, approX) return a copy of the whole entry with
+     only the part replaced. The rest of the entry stays untouched: `2 + 3` is not added up.
+   - Building commands (Calculus, soLve) use the part alone.
+2. **The replaced part stays nested**, in parentheses: `2 + 3 + (x + 1)`, not `2 + 3 + x + 1`.
+   A later command on the whole entry merges the nested sum. In one example, Factor Rational on the
+   whole `(a^2 + 2·a·b + b^2) + (c + d)^2` found nothing to factor and returned
+   `a^2 + 2·a·b + b^2 + (c + d)^2` with annotation `Fctr(#21)`.
+3. **Prompts.**
+   - Every command prompts `<COMMAND> expression: #n`, editable and pre-filled with the label of the
+     whole entry (not `#n'`). Enter keeps the highlighted part as the target. Simplify prompts too.
+   - Variable prompts offer **only the part's variables**:
+     - Expand and Factor show `Return for all or select 1: a,b`, and Enter means all of them;
+     - Differentiate pre-fills the first of them alphabetically (`a`), and `Order:` defaults to 1.
+   - soLve asks no variable when the part has only one.
+   - Factor's amount menu has **Rational** highlighted as the default.
+4. **Afterwards** the whole new entry is highlighted, and the message line shows `Compute time: …`.
+5. **Precision:** approX gives 6 significant digits by default (`1.41421`).
+6. **Exact integers:** `1000!` simplifies to its full exact value (seen in entries `#15`–`#16`).
+7. **Angles are radians by default:** `sin(30)` approximates to `−0.988032`. Simplify leaves
+   `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
+   digits, trailing zero shown).
 
 ## 3. Provenance: annotations (M 3.12)
 
@@ -326,7 +366,7 @@ not test it.
 | # | Derive feature | Current AkinoCAS design | Verdict | Engine |
 |---|---|---|---|---|
 | D1 | Command acts on highlighted entry; dialog pre-filled; Enter accepts | Same idea (interaction.md) | adopt: **every form must be completable with Enter only** | — |
-| D2 | Subexpression command → whole entry with only that part changed | Open question 6 proposes the same | adopt (confirms Q6) | — |
+| D2 | Subexpression command: rewriting commands → whole entry with only that part changed (nested); building commands (Calculus, soLve) → the part only | Open question 6 proposes whole entry for all | adopt per command kind (README Q6) | checked by hand (§2a, 2026-12-03) |
 | D3 | F3 / F4 insert highlighted (sub)expression, also inside prompts; F6 pick-from-window while typing | F3 only, author line only | adapt: F3/F4 in every text field; a "pick" key to select from the document while a field is open | — |
 | D4 | `expr =` shows `expr = value` | ADR 0018 | **Decided**: v1 | — |
 | D5 | Guess-and-check: `lhs = guess` keeps the guess visible while the left side is computed | Simplify of an equation unspecified | **Decided**: v1 Check command (ADR 0018), Derive-style result `true` / `false` / echo (2026-12-03) | checked (S6, 2026-12-03) |
@@ -343,7 +383,7 @@ not test it.
 | D16 | `#e`, `#i`, plain `e`/`i` free | Q5 proposes e always reserved, i when complex | **Decided**: keep `e` always and `i` in the complex domain (input-syntax N5) | — |
 | D17 | `sin x` without parentheses | F2: error "did you mean sin(x)?" | **Decided**: accept one simple argument; ambiguous cases are errors (input-syntax F2) | — |
 | D18 | Stable labels | Positional `#n` + stable EntryId | keep positional (simpler; renumbering is a Derive chore) — README Q20 | — |
-| D19 | soLve: each solution its own entry; numeric solve in interval; `@n` constants | Solve result shape unspecified | adopt "one entry per solution" as option; numeric solve later | Unverified |
+| D19 | soLve: each solution its own entry; numeric solve in interval; `@n` constants | Solve result shape unspecified | adopt "one entry per solution" as option; numeric solve later | one entry per solution checked by hand (§2a) |
 | D20 | Calculus commands create unevaluated operator, then Simplify (or Ctrl-Enter) | F4: calculus functions stored unevaluated | adopt; add "and simplify" modifier (Ctrl+Enter) | — |
 | D21 | Commands distribute over vectors; `VECTOR(u,k,m,n,s)` | absent | later (owner, 2026-12-02); first candidate after v1 | Unverified |
 | D22 | Plot list with Delete Butlast; Plot distributes over list; families | several curves per plot (v1) | later (owner, 2026-12-02) | — |

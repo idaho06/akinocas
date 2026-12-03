@@ -45,7 +45,8 @@
 | `acas-app` | eframe app, painting display lists, plot view (`egui_plot`), menus, forms, palette, preferences (TOML), file dialogs, effect runtime | everything above | — |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
-that crate's dependencies change. Measure clean/incremental builds in Phase 0 (**Unverified**).
+that crate's dependencies change. Spike S4 measured it: a one-line edit rebuilds `acas-expr` in
+0.4 s, and symplex costs about 40 s on a clean build only ([research/spike-s4-build.md](research/spike-s4-build.md)).
 
 Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-session` → `acas-expr`.
 
@@ -232,7 +233,7 @@ Details: [`plotting.md`](plotting.md).
 - **Numbers:** `num-bigint` / `num-rational` (already in symplex's tree → no duplicate dependency).
 - **Serialization:** `serde` derives on session, settings, engine requests; `serde_json`, `toml`.
 - **Config paths:** `directories` crate.
-- **Unicode:** input accepts `·`, `−`, `×`? (Proposed: `×` also accepted), Greek letters typed
+- **Unicode:** input accepts `·`, `−` and `×` (Decided, ADR 0021), Greek letters typed
   directly.
 - **Lints:** `cargo clippy --all-targets -- -D warnings`; `rustfmt` default config.
 - **Licenses:** `cargo deny check licenses` with a GPL-3-compatible allow list.
