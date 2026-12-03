@@ -266,6 +266,9 @@ Common to all Phase 1 steps:
 - **Commits:** `test(expr): specify parse errors and hints`, `feat(expr): parse error hints`.
 
 ### P1.9 Canonical printer + round-trip property
+- **Status:** done (2026-12-03): `print_canonical` / `parse_canonical` (C5 layout, C6 for
+  `Rational`, `Opaque` and engine functions), 14 tests with 10,000 round-trip cases; `serde` feature
+  (7 tests). Also F4a one-sided limits. `just test`, `lint` and `check` now use `--all-features`.
 - **Executor:** Claude (proptest generator of normal-form trees + tests) → vibe (printer).
 - **Scope:** `src/print/canonical.rs`, `tests/canonical.rs`; dev-dependency `proptest`.
 - **Spec:** C1–C4; `print_canonical(&Expr) -> String`, `parse_canonical(&str) -> Result<Expr, _>`;
