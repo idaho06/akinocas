@@ -2,35 +2,10 @@
 //! applied to both sides, giving one relation. A purely syntactic rewrite of the parsed tree; the
 //! result is not simplified.
 
-use crate::ast::{Expr, Head};
+use crate::ast::{Expr, Head, build};
 use crate::error::ParseErrorKind;
 use num_bigint::Sign;
 use std::cmp::Ordering;
-
-/// Rewrites every arithmetic node that has a relation operand into one relation, bottom-up
-/// (R2, R3), and rejects relations anywhere else (R4). The input and output are in normal form.
-///
-/// - `+`: the other terms are added to both sides; two relations are added side by side when
-///   they are the same kind (`=` with `=`, `<` with `<`, …; never `≠` with `≠`).
-/// - `-x` (negation): both sides negated; an inequality flips (`<` ↔ `>`, `≤` ↔ `≥`).
-/// - `·` and `/` (relation on the left of `/`): both sides multiplied or divided. For `=` any
-///   factor. For an inequality or `≠` the factor must be a non-zero number (a numeric literal,
-///   its negation, or products and quotients of those); a negative number flips an inequality.
-/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`.
-/// - A one-argument function of a relation: only for `=`.
-/// - Anything else with a relation inside is `RelationOperand`.
-pub fn distribute_relations(expr: Expr) -> Result<Expr, ParseErrorKind> {
-    match expr {
-        Expr::Node(head, children) => {
-            let children = children
-                .into_iter()
-                .map(distribute_relations)
-                .collect::<Result<Vec<_>, _>>()?;
-            distribute_node(head, children).map_err(|err| err.kind)
-        }
-        other => Ok(other),
-    }
-}
 
 /// A relation error with the child at fault: `child` is the index (in the `children` passed to
 /// [`distribute_node`]) of the operand the error is about — the relation that cannot be used
@@ -43,11 +18,24 @@ pub(crate) struct RelationError {
     pub(crate) child: usize,
 }
 
-/// Rewrites one node whose children are already rewritten: a relation child now sits directly
-/// under `head`, so only the direct children are inspected. On error, the child at fault is
-/// reported in the [`RelationError`].
+/// Rewrites one arithmetic node with a relation operand into one relation (R2, R3), and rejects
+/// relations anywhere else (R4). The parser calls it for every node it builds, so the children
+/// are already rewritten: a relation child sits directly under `head`, and only the direct
+/// children are inspected. The input and output are in normal form.
+///
+/// - `+`: the other terms are added to both sides; two relations are added side by side when
+///   they are the same kind (`=` with `=`, `<` with `<`, …; never `≠` with `≠`).
+/// - `-x` (negation): both sides negated; an inequality flips (`<` ↔ `>`, `≤` ↔ `≥`).
+/// - `·` and `/` (relation on the left of `/`): both sides multiplied or divided. For `=` any
+///   factor. For an inequality or `≠` the factor must be a non-zero number (a numeric literal,
+///   its negation, or products and quotients of those); a negative number flips an inequality.
+/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`.
+/// - A one-argument function of a relation: only for `=`.
+/// - Anything else with a relation inside is `RelationOperand`.
+///
+/// On error, the child at fault is reported in the [`RelationError`].
 pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
-    if is_relation_head(&head) {
+    if head.is_relation() {
         // A relation whose side is itself a relation: `(a < b) = c`, `y = #4` (R4).
         return no_relation_child(head, children);
     }
@@ -56,14 +44,8 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
             Err(children) => Ok(Expr::Node(Head::Neg, children)),
             Ok([a]) => match into_relation_parts(a) {
                 // Both sides negated; an inequality flips (`<` ↔ `>`, `≤` ↔ `≥`).
-                Ok((h, l, r)) => Ok(Expr::Node(
-                    flip(h),
-                    vec![
-                        Expr::Node(Head::Neg, vec![l]),
-                        Expr::Node(Head::Neg, vec![r]),
-                    ],
-                )),
-                Err(a) => Ok(Expr::Node(Head::Neg, vec![a])),
+                Ok((h, l, r)) => Ok(build::node(flip(h), vec![build::neg(l), build::neg(r)])),
+                Err(a) => Ok(build::neg(a)),
             },
         },
         Head::Add => {
@@ -88,7 +70,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                     }
                 }
             };
-            Ok(distribute_nary(h, children, rebuild_add))
+            Ok(distribute_nary(h, Head::Add, children))
         }
         Head::Mul => {
             let rels = relation_children(&children);
@@ -110,7 +92,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 kind,
                 child: unknown_sign_child(&children),
             })?;
-            Ok(distribute_nary(h, children, rebuild_mul))
+            Ok(distribute_nary(h, Head::Mul, children))
         }
         Head::Div => match <[Expr; 2]>::try_from(children) {
             Err(children) => Ok(Expr::Node(Head::Div, children)),
@@ -120,24 +102,15 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                     // negative one flips the direction (R3). The divisor is at fault.
                     let h = scaled_head(h, number_sign(&b))
                         .map_err(|kind| RelationError { kind, child: 1 })?;
-                    Ok(Expr::Node(
+                    Ok(build::node(
                         h,
-                        vec![
-                            Expr::Node(Head::Div, vec![l, b.clone()]),
-                            Expr::Node(Head::Div, vec![r, b]),
-                        ],
+                        vec![build::div(l, b.clone()), build::div(r, b)],
                     ))
                 }
                 (Err(a), Ok((h, l, r))) => {
                     // `expr / relation`: only for `=`. The relation is at fault.
                     if h == Head::Eq {
-                        Ok(Expr::Node(
-                            Head::Eq,
-                            vec![
-                                Expr::Node(Head::Div, vec![a.clone(), l]),
-                                Expr::Node(Head::Div, vec![a, r]),
-                            ],
-                        ))
+                        Ok(build::eq(build::div(a.clone(), l), build::div(a, r)))
                     } else {
                         Err(RelationError {
                             kind: ParseErrorKind::RelationOperand,
@@ -149,7 +122,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                     kind: ParseErrorKind::RelationOperand,
                     child: 1,
                 }),
-                (Err(a), Err(b)) => Ok(Expr::Node(Head::Div, vec![a, b])),
+                (Err(a), Err(b)) => Ok(build::div(a, b)),
             },
         },
         Head::Pow => match <[Expr; 2]>::try_from(children) {
@@ -158,13 +131,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 // `relation ^ expr`: only for `=`. The base is at fault.
                 Ok((h, l, r)) => {
                     if h == Head::Eq {
-                        Ok(Expr::Node(
-                            Head::Eq,
-                            vec![
-                                Expr::Node(Head::Pow, vec![l, exp.clone()]),
-                                Expr::Node(Head::Pow, vec![r, exp]),
-                            ],
-                        ))
+                        Ok(build::eq(build::pow(l, exp.clone()), build::pow(r, exp)))
                     } else {
                         Err(RelationError {
                             kind: ParseErrorKind::RelationOperand,
@@ -179,7 +146,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                             child: 1,
                         })
                     } else {
-                        Ok(Expr::Node(Head::Pow, vec![base, exp]))
+                        Ok(build::pow(base, exp))
                     }
                 }
             },
@@ -187,12 +154,9 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         Head::Fn(_) | Head::Call(_) => match <[Expr; 1]>::try_from(children) {
             // A one-argument function of a relation: only for `=`. The argument is at fault.
             Ok([only]) => match into_relation_parts(only) {
-                Ok((Head::Eq, l, r)) => Ok(Expr::Node(
-                    Head::Eq,
-                    vec![
-                        Expr::Node(head.clone(), vec![l]),
-                        Expr::Node(head.clone(), vec![r]),
-                    ],
+                Ok((Head::Eq, l, r)) => Ok(build::eq(
+                    build::node(head.clone(), vec![l]),
+                    build::node(head, vec![r]),
                 )),
                 Ok(_) => Err(RelationError {
                     kind: ParseErrorKind::RelationOperand,
@@ -213,20 +177,12 @@ pub(crate) fn is_relation(expr: &Expr) -> bool {
     relation_parts(expr).is_some()
 }
 
-/// Whether `head` is one of the six relation heads.
-fn is_relation_head(head: &Head) -> bool {
-    matches!(
-        head,
-        Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge
-    )
-}
-
 /// If `expr` is a relation node, its head and both sides.
 fn relation_parts(expr: &Expr) -> Option<(Head, &Expr, &Expr)> {
     let Expr::Node(head, children) = expr else {
         return None;
     };
-    if !is_relation_head(head) {
+    if !head.is_relation() {
         return None;
     }
     let [l, r] = children.as_slice() else {
@@ -241,7 +197,7 @@ fn into_relation_parts(expr: Expr) -> Result<(Head, Expr, Expr), Expr> {
     let Expr::Node(head, children) = expr else {
         return Err(expr);
     };
-    if !is_relation_head(&head) {
+    if !head.is_relation() {
         return Err(Expr::Node(head, children));
     }
     match <[Expr; 2]>::try_from(children) {
@@ -326,25 +282,28 @@ fn split_sides(terms: Vec<Expr>) -> (Vec<Expr>, Vec<Expr>) {
     (lhs, rhs)
 }
 
-/// Applies the relation `head` to both sides of an n-ary `Add`/`Mul` with a relation operand:
-/// splits the children with [`split_sides`] and rebuilds each side with `rebuild`.
-fn distribute_nary(head: Head, children: Vec<Expr>, rebuild: fn(Vec<Expr>) -> Expr) -> Expr {
+/// Applies the relation `rel` to both sides of the n-ary node `op` (`Add` or `Mul`) with a
+/// relation operand: splits the children with [`split_sides`] and rebuilds each side flat.
+fn distribute_nary(rel: Head, op: Head, children: Vec<Expr>) -> Expr {
     let (lhs, rhs) = split_sides(children);
-    Expr::Node(head, vec![rebuild(lhs), rebuild(rhs)])
+    build::node(
+        rel,
+        vec![rebuild_flat(op.clone(), lhs), rebuild_flat(op, rhs)],
+    )
 }
 
 /// The sign of the product of the non-relation factors of `factors`: `Some(Greater)`/`Some(Less)`
 /// for a known non-zero sign, `Some(Equal)` when a factor is zero, `None` when some factor's sign
 /// is unknown.
 fn factors_sign(factors: &[Expr]) -> Option<Ordering> {
-    let mut sign = Ordering::Greater;
-    for factor in factors {
-        if relation_parts(factor).is_some() {
-            continue;
-        }
-        sign = times(sign, number_sign(factor)?);
-    }
-    Some(sign)
+    product_sign(factors.iter().filter(|f| !is_relation(f)))
+}
+
+/// The sign of the product of `factors` (see [`number_sign`]); `None` when one is unknown.
+fn product_sign<'a>(factors: impl Iterator<Item = &'a Expr>) -> Option<Ordering> {
+    factors
+        .map(number_sign)
+        .try_fold(Ordering::Greater, |sign, f| Some(times(sign, f?)))
 }
 
 /// The sign of `expr` when it is a number, a negation, or a product or quotient of those:
@@ -359,13 +318,7 @@ fn number_sign(expr: &Expr) -> Option<Ordering> {
             [a] => number_sign(a).map(Ordering::reverse),
             _ => None,
         },
-        Expr::Node(Head::Mul, factors) => {
-            let mut sign = Ordering::Greater;
-            for factor in factors {
-                sign = times(sign, number_sign(factor)?);
-            }
-            Some(sign)
-        }
+        Expr::Node(Head::Mul, factors) => product_sign(factors.iter()),
         Expr::Node(Head::Div, children) => match children.as_slice() {
             [a, b] => {
                 let sa = number_sign(a)?;
@@ -402,19 +355,8 @@ fn sign_of(sign: Sign) -> Ordering {
     }
 }
 
-/// Builds a flat `Add` over `terms`, splicing the children of `Add` terms in (normal form keeps
-/// `Add` flat); a single term is returned unchanged.
-fn rebuild_add(terms: Vec<Expr>) -> Expr {
-    rebuild_flat(Head::Add, terms)
-}
-
-/// Builds a flat `Mul` over `factors`, splicing the children of `Mul` factors in; a single factor
-/// is returned unchanged.
-fn rebuild_mul(factors: Vec<Expr>) -> Expr {
-    rebuild_flat(Head::Mul, factors)
-}
-
-/// Splices same-head children into `terms` and builds the flat n-ary node `head` over them.
+/// Splices same-head children into `terms` and builds the flat n-ary node `head` over them
+/// (normal form keeps `Add` and `Mul` flat); a single term is returned unchanged.
 fn rebuild_flat(head: Head, terms: Vec<Expr>) -> Expr {
     let mut flat = Vec::with_capacity(terms.len());
     for term in terms {

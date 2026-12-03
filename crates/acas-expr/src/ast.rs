@@ -107,6 +107,16 @@ pub enum Head {
     Opaque(String),
 }
 
+impl Head {
+    /// Whether this is one of the six relation heads: `=`, `≠`, `<`, `≤`, `>`, `≥`.
+    pub fn is_relation(&self) -> bool {
+        matches!(
+            self,
+            Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge
+        )
+    }
+}
+
 /// Child indices from the root to a subexpression; empty = the whole expression.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Path(pub Vec<usize>);
