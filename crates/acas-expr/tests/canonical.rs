@@ -163,6 +163,9 @@ fn c5_numbers_and_names() {
     check(dec(2, 3), "2e3");
     check(dec(5, 0), "5e0");
     check(sym("alpha"), "alpha");
+    // `gamma` without `(` is the Greek variable (F1), also in canonical text
+    check(sym("gamma"), "gamma");
+    check(func("gamma", vec![x()]), "gamma(x)");
     check(sym("x_1"), "x_1");
     check(mul(vec![int(2), sym("pi")]), "2*pi");
 }
@@ -220,7 +223,9 @@ fn c6_engine_functions_print_as_calls() {
 
 // ---- C3: round trip over parser-shaped trees ----
 
-const VARS: &[&str] = &["x", "y", "a", "b", "n", "k", "alpha", "x_1", "pi", "e", "i"];
+const VARS: &[&str] = &[
+    "x", "y", "a", "b", "n", "k", "alpha", "gamma", "x_1", "pi", "e", "i",
+];
 const USER_FUNCTIONS: &[&str] = &["f", "g", "h_2"];
 const DEFINED: &[&str] = &["v", "c2", "total"];
 const PARAMS: &[&str] = &["s", "t", "u"];

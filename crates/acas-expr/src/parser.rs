@@ -3,7 +3,7 @@
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6, implicit
 //! multiplication in normal and tight mode (M1–M3, level 4b), character mode (N1–N7), function
 //! application (F1–F5), definitions with `:=` (S3), vectors and matrices (S1), and entry
-//! references `#n` (S4).
+//! references `#n` (S4). [`parse_canonical_text`] parses in the fixed canonical context (C2).
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
@@ -124,6 +124,23 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
 /// mode every `Name` token is first split into its parts (N2–N4) — except on the left side of a
 /// definition, which is read in word mode (N7, see [`parse_definition`]).
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
+    parse_inner(input, ctx, false)
+}
+
+/// Parses `input` in the fixed canonical context (C2): word mode, no implicit multiplication
+/// (juxtaposition is `UnexpectedToken`), every `name(` an application — a built-in function with
+/// its normal argument checks, otherwise a user function call of any arity — and no user names
+/// or entries.
+pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
+    let ctx = ParseContext {
+        input_mode: InputMode::Word,
+        ..Default::default()
+    };
+    parse_inner(input, &ctx, true)
+}
+
+/// The body of [`parse`]; `canonical` switches on the fixed canonical context (C2).
+fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
     let tokens = lex(input)?;
     let tight = ctx.implicit_mul == ImplicitMul::Tight;
     // A `:=` switches to definition parsing (S3); without one the tokens are read as a plain
@@ -133,14 +150,20 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
         .enumerate()
         .find(|(_, tok)| tok.kind == TokenKind::Define)
     {
-        return parse_definition(&tokens, d, define, input, ctx);
+        return parse_definition(&tokens, d, define, input, ctx, canonical);
     }
     let tokens = match ctx.input_mode {
-        InputMode::Character => split_name_tokens(&tokens, &ctx.user_names),
-        InputMode::Word => tokens,
+        InputMode::Character if !canonical => split_name_tokens(&tokens, &ctx.user_names),
+        _ => tokens,
     };
-    let mut parser =
-        Parser::from_tokens(tokens, input, tight, ctx.user_names.clone(), &ctx.entries);
+    let mut parser = Parser::from_tokens(
+        tokens,
+        input,
+        tight,
+        ctx.user_names.clone(),
+        &ctx.entries,
+        canonical,
+    );
     let expr = parse_relation(&mut parser)?;
     distribute(expr, input.len())
 }
@@ -178,6 +201,7 @@ fn parse_definition(
     define: &Token,
     input: &str,
     ctx: &ParseContext,
+    canonical: bool,
 ) -> Result<Expr, ParseError> {
     // `:=` must sit at the top level: not inside brackets.
     let mut depth: i64 = 0;
@@ -225,8 +249,8 @@ fn parse_definition(
     }
     let rhs: Vec<Token> = tokens.iter().skip(d + 1).cloned().collect();
     let rhs = match ctx.input_mode {
-        InputMode::Character => split_name_tokens(&rhs, &names),
-        InputMode::Word => rhs,
+        InputMode::Character if !canonical => split_name_tokens(&rhs, &names),
+        _ => rhs,
     };
     let mut parser = Parser::from_tokens(
         rhs,
@@ -234,6 +258,7 @@ fn parse_definition(
         ctx.implicit_mul == ImplicitMul::Tight,
         names,
         &ctx.entries,
+        canonical,
     );
     let rhs = parse_relation(&mut parser)?;
     let target = if params.is_empty() {
@@ -379,20 +404,25 @@ struct Parser<'a> {
     user_names: UserNames,
     /// The session's entries, for `#n` references (S4).
     entries: &'a Entries,
+    /// The fixed canonical context (C2): no implicit multiplication, every `name(` an
+    /// application, built-ins only with parentheses.
+    canonical: bool,
 }
 
 impl<'a> Parser<'a> {
     /// Builds a parser over an already prepared token list: `input` is the whole input text
     /// (its length gives the `UnexpectedEnd` spans and its slices the hints; token spans index
     /// it), `tight` the implicit-multiplication mode and `user_names` the known user-defined
-    /// names (N2, F1), `entries` the targets of `#n` (S4). Splitting `Name` tokens in character
-    /// mode happens before, in [`split_name_tokens`].
+    /// names (N2, F1), `entries` the targets of `#n` (S4), `canonical` the fixed canonical
+    /// context (C2). Splitting `Name` tokens in character mode happens before, in
+    /// [`split_name_tokens`].
     fn from_tokens(
         tokens: Vec<Token>,
         input: &'a str,
         tight: bool,
         user_names: UserNames,
         entries: &'a Entries,
+        canonical: bool,
     ) -> Self {
         Self {
             tokens,
@@ -403,6 +433,7 @@ impl<'a> Parser<'a> {
             tight,
             user_names,
             entries,
+            canonical,
         }
     }
 
@@ -574,6 +605,18 @@ impl<'a> Parser<'a> {
                     push_flat(&mut factors, &Head::Mul, self.factor()?);
                 }
                 Some(kind) if starts_operand(&kind) => {
+                    // C2: canonical text has an explicit `*` everywhere; a juxtaposed factor is
+                    // an `UnexpectedToken` at that token.
+                    if self.canonical {
+                        return Err(match self.peek() {
+                            Some(tok) => ParseError {
+                                kind: ParseErrorKind::UnexpectedToken,
+                                span: tok.span.clone(),
+                                hint: None,
+                            },
+                            None => self.end_error(),
+                        });
+                    }
                     push_flat(&mut factors, &Head::Mul, self.power()?);
                 }
                 Some(TokenKind::Slash) => {
@@ -717,8 +760,12 @@ impl<'a> Parser<'a> {
 
     /// Whether `name` is a function when the token after it is `next` (F1): a built-in other
     /// than `gamma` always is (F2 applies without parentheses); `gamma` and a user-defined
-    /// function only when `next` is `(`.
+    /// function only when `next` is `(`. In the canonical context (C2) only `next == (` makes
+    /// a name a function: every `name(` is an application.
     fn is_function(&self, name: &str, next: Option<&TokenKind>) -> bool {
+        if self.canonical {
+            return matches!(next, Some(TokenKind::LParen));
+        }
         if is_builtin_function(name) {
             return name != "gamma" || matches!(next, Some(TokenKind::LParen));
         }
@@ -735,6 +782,15 @@ impl<'a> Parser<'a> {
             None => name,
         };
         let next = self.peek_kind().cloned();
+        // C2: in canonical text a built-in function is only an application with parentheses;
+        // `gamma` without `(` is the Greek variable, as in ordinary input (F1).
+        if self.canonical
+            && is_builtin_function(&name)
+            && name != "gamma"
+            && !matches!(next, Some(TokenKind::LParen))
+        {
+            return Err(missing_argument(&span));
+        }
         if !self.is_function(&name, next.as_ref()) {
             return Ok(Expr::Sym(Name::new(name)));
         }
@@ -780,6 +836,9 @@ impl<'a> Parser<'a> {
         };
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
+        } else if self.canonical {
+            // C2: every `name(` that is not a built-in is a user function call of any arity.
+            true
         } else {
             matches!(
                 self.user_names.get(&name),
