@@ -122,7 +122,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | S6 symplex relations + command options | done, passed — [`research/spike-s6-relations.md`](research/spike-s6-relations.md) |
 | Phase 1 | P1.1–P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, MathML printer, simplification pass) |
 | Gate G0 | done 2026-12-03 (ADR 0021; re-plan approved) — milestone **M0** |
-| Phase 2 | **next**: P2.1 `acas-session` minimal session |
+| Phase 2 | **in progress**: P2.1 tests committed (`28c6cd9`); next: vibe implements `crates/acas-session/src/session.rs` stubs → `feat(session): minimal session` |
 
 ## Open questions (to confirm with the owner)
 

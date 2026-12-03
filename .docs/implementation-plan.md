@@ -381,6 +381,10 @@ Goal: type an expression, press Enter and see it typeset; press `S` and see the 
 as a new entry. Engine calls are synchronous in Phase 2. The worker process comes in Phase 4.
 
 ### P2.1 `acas-session`: minimal session
+- **Status:** in progress. Tests committed (`28c6cd9`, 10 tests, red on `todo!()` stubs in
+  `src/session.rs`; types and signatures are fixed). Next: a vibe job implements the stubs in
+  `src/session.rs` only, then Claude reviews the diff, runs `just test acas-session` and `just lint`,
+  and commits `feat(session): minimal session`.
 - **Scope:** `crates/acas-session/{Cargo.toml,src/lib.rs,src/session.rs}`, `tests/session.rs`.
   Depends on `acas-expr`.
 - **Spec:**
