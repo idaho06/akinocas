@@ -37,175 +37,126 @@ pub fn distribute_relations(expr: Expr) -> Result<Expr, ParseErrorKind> {
 fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKind> {
     if is_relation_head(&head) {
         // A relation whose side is itself a relation: `(a < b) = c`, `y = #4` (R4).
-        return if children.iter().any(|c| relation_parts(c).is_some()) {
-            Err(ParseErrorKind::RelationOperand)
-        } else {
-            Ok(Expr::Node(head, children))
-        };
+        return no_relation_child(head, children);
     }
     match head {
-        Head::Neg => {
-            if let [a] = children.as_slice()
-                && let Some((h, l, r)) = relation_parts(a)
-            {
-                return Ok(Expr::Node(
+        Head::Neg => match <[Expr; 1]>::try_from(children) {
+            Err(children) => Ok(Expr::Node(Head::Neg, children)),
+            Ok([a]) => match into_relation_parts(a) {
+                // Both sides negated; an inequality flips (`<` ↔ `>`, `≤` ↔ `≥`).
+                Ok((h, l, r)) => Ok(Expr::Node(
                     flip(h),
                     vec![
-                        Expr::Node(Head::Neg, vec![l.clone()]),
-                        Expr::Node(Head::Neg, vec![r.clone()]),
+                        Expr::Node(Head::Neg, vec![l]),
+                        Expr::Node(Head::Neg, vec![r]),
                     ],
-                ));
-            }
-            Ok(Expr::Node(Head::Neg, children))
-        }
+                )),
+                Err(a) => Ok(Expr::Node(Head::Neg, vec![a])),
+            },
+        },
         Head::Add => {
-            let rels: Vec<Head> = children
-                .iter()
-                .filter_map(|c| relation_parts(c).map(|(h, _, _)| h))
-                .collect();
-            match rels.as_slice() {
-                [] => Ok(Expr::Node(Head::Add, children)),
-                [h] => {
-                    let (lhs, rhs) = split_sides(children);
-                    Ok(Expr::Node(
-                        h.clone(),
-                        vec![rebuild_add(lhs), rebuild_add(rhs)],
-                    ))
+            let rels = relation_heads(&children);
+            let h = match rels.as_slice() {
+                [] => return Ok(Expr::Node(Head::Add, children)),
+                // One relation, or several of the same kind (`=` with `=`, `<` with `<`, …;
+                // never `≠` with `≠`): the other terms go to both sides (R2).
+                [h] => h.clone(),
+                [first, rest @ ..] if rest.iter().all(|r| r == first) && *first != Head::Ne => {
+                    first.clone()
                 }
-                [first, rest @ ..] => {
-                    if rest.iter().all(|h| h == first) && *first != Head::Ne {
-                        let (lhs, rhs) = split_sides(children);
-                        Ok(Expr::Node(
-                            first.clone(),
-                            vec![rebuild_add(lhs), rebuild_add(rhs)],
-                        ))
-                    } else {
-                        Err(ParseErrorKind::MixedRelations)
-                    }
-                }
-            }
+                _ => return Err(ParseErrorKind::MixedRelations),
+            };
+            Ok(distribute_nary(h, children, rebuild_add))
         }
         Head::Mul => {
-            let rels: Vec<Head> = children
-                .iter()
-                .filter_map(|c| relation_parts(c).map(|(h, _, _)| h))
-                .collect();
-            match rels.as_slice() {
-                [] => Ok(Expr::Node(Head::Mul, children)),
-                [h] => {
-                    // For `=` any factor is allowed; an inequality needs a non-zero numeric
-                    // factor, and a negative one flips the direction (R3).
-                    let h = if *h == Head::Eq {
-                        h.clone()
-                    } else {
-                        match factors_sign(&children) {
-                            Some(Ordering::Greater) => h.clone(),
-                            Some(Ordering::Less) => flip(h.clone()),
-                            _ => return Err(ParseErrorKind::UnknownSign),
-                        }
-                    };
-                    let (lhs, rhs) = split_sides(children);
-                    Ok(Expr::Node(h, vec![rebuild_mul(lhs), rebuild_mul(rhs)]))
-                }
-                _ => Err(ParseErrorKind::RelationOperand),
-            }
-        }
-        Head::Div => {
-            let [a, b] = children.as_slice() else {
-                return Ok(Expr::Node(Head::Div, children));
+            let rels = relation_heads(&children);
+            let h = match rels.as_slice() {
+                [] => return Ok(Expr::Node(Head::Mul, children)),
+                [h] => h.clone(),
+                _ => return Err(ParseErrorKind::RelationOperand),
             };
-            let ra = relation_parts(a).map(|(h, l, r)| (h, l.clone(), r.clone()));
-            let rb = relation_parts(b).map(|(h, l, r)| (h, l.clone(), r.clone()));
-            match (ra, rb) {
-                (Some((h, l, r)), None) => {
-                    let h = if h == Head::Eq {
-                        h
-                    } else {
-                        match number_sign(b) {
-                            Some(Ordering::Greater) => h,
-                            Some(Ordering::Less) => flip(h),
-                            _ => return Err(ParseErrorKind::UnknownSign),
-                        }
-                    };
+            // For `=` any factor is allowed; an inequality needs a non-zero numeric factor, and
+            // a negative one flips the direction (R3).
+            let h = scaled_head(h, factors_sign(&children))?;
+            Ok(distribute_nary(h, children, rebuild_mul))
+        }
+        Head::Div => match <[Expr; 2]>::try_from(children) {
+            Err(children) => Ok(Expr::Node(Head::Div, children)),
+            Ok([a, b]) => match (into_relation_parts(a), into_relation_parts(b)) {
+                (Ok((h, l, r)), Err(b)) => {
+                    // The divisor must have a known non-zero sign for an inequality or `≠`; a
+                    // negative one flips the direction (R3).
+                    let h = scaled_head(h, number_sign(&b))?;
                     Ok(Expr::Node(
                         h,
                         vec![
                             Expr::Node(Head::Div, vec![l, b.clone()]),
-                            Expr::Node(Head::Div, vec![r, b.clone()]),
+                            Expr::Node(Head::Div, vec![r, b]),
                         ],
                     ))
                 }
-                (None, Some((h, l, r))) => {
+                (Err(a), Ok((h, l, r))) => {
+                    // `expr / relation`: only for `=`.
                     if h == Head::Eq {
                         Ok(Expr::Node(
                             Head::Eq,
                             vec![
                                 Expr::Node(Head::Div, vec![a.clone(), l]),
-                                Expr::Node(Head::Div, vec![a.clone(), r]),
+                                Expr::Node(Head::Div, vec![a, r]),
                             ],
                         ))
                     } else {
                         Err(ParseErrorKind::RelationOperand)
                     }
                 }
-                (Some(_), Some(_)) => Err(ParseErrorKind::RelationOperand),
-                (None, None) => Ok(Expr::Node(Head::Div, vec![a.clone(), b.clone()])),
-            }
-        }
-        Head::Pow => {
-            let [base, exp] = children.as_slice() else {
-                return Ok(Expr::Node(Head::Pow, children));
-            };
-            match relation_parts(base).map(|(h, l, r)| (h, l.clone(), r.clone())) {
-                Some((h, l, r)) => {
+                (Ok(_), Ok(_)) => Err(ParseErrorKind::RelationOperand),
+                (Err(a), Err(b)) => Ok(Expr::Node(Head::Div, vec![a, b])),
+            },
+        },
+        Head::Pow => match <[Expr; 2]>::try_from(children) {
+            Err(children) => Ok(Expr::Node(Head::Pow, children)),
+            Ok([base, exp]) => match into_relation_parts(base) {
+                // `relation ^ expr`: only for `=`.
+                Ok((h, l, r)) => {
                     if h == Head::Eq {
                         Ok(Expr::Node(
                             Head::Eq,
                             vec![
                                 Expr::Node(Head::Pow, vec![l, exp.clone()]),
-                                Expr::Node(Head::Pow, vec![r, exp.clone()]),
+                                Expr::Node(Head::Pow, vec![r, exp]),
                             ],
                         ))
                     } else {
                         Err(ParseErrorKind::RelationOperand)
                     }
                 }
-                None => {
-                    if relation_parts(exp).is_some() {
+                Err(base) => {
+                    if relation_parts(&exp).is_some() {
                         Err(ParseErrorKind::RelationOperand)
                     } else {
-                        Ok(Expr::Node(Head::Pow, vec![base.clone(), exp.clone()]))
+                        Ok(Expr::Node(Head::Pow, vec![base, exp]))
                     }
                 }
-            }
-        }
-        Head::Fn(_) | Head::Call(_) => {
-            if !children.iter().any(|c| relation_parts(c).is_some()) {
-                return Ok(Expr::Node(head, children));
-            }
-            match children.as_slice() {
-                [only] => match relation_parts(only).map(|(h, l, r)| (h, l.clone(), r.clone())) {
-                    Some((Head::Eq, l, r)) => Ok(Expr::Node(
-                        Head::Eq,
-                        vec![
-                            Expr::Node(head.clone(), vec![l]),
-                            Expr::Node(head.clone(), vec![r]),
-                        ],
-                    )),
-                    _ => Err(ParseErrorKind::RelationOperand),
-                },
-                _ => Err(ParseErrorKind::RelationOperand),
-            }
-        }
+            },
+        },
+        Head::Fn(_) | Head::Call(_) => match <[Expr; 1]>::try_from(children) {
+            // A one-argument function of a relation: only for `=`.
+            Ok([only]) => match into_relation_parts(only) {
+                Ok((Head::Eq, l, r)) => Ok(Expr::Node(
+                    Head::Eq,
+                    vec![
+                        Expr::Node(head.clone(), vec![l]),
+                        Expr::Node(head.clone(), vec![r]),
+                    ],
+                )),
+                Ok(_) => Err(ParseErrorKind::RelationOperand),
+                Err(only) => Ok(Expr::Node(head, vec![only])),
+            },
+            Err(children) => no_relation_child(head, children),
+        },
         // A relation on the right side of a definition is fine; the target is never a relation.
         Head::Define => Ok(Expr::Node(Head::Define, children)),
-        _ => {
-            if children.iter().any(|c| relation_parts(c).is_some()) {
-                Err(ParseErrorKind::RelationOperand)
-            } else {
-                Ok(Expr::Node(head, children))
-            }
-        }
+        _ => no_relation_child(head, children),
     }
 }
 
@@ -236,6 +187,52 @@ fn relation_parts(expr: &Expr) -> Option<(Head, &Expr, &Expr)> {
     Some((head.clone(), l, r))
 }
 
+/// Splits a relation node into its head and both sides, consuming it; any other expression comes
+/// back unchanged in the `Err`.
+fn into_relation_parts(expr: Expr) -> Result<(Head, Expr, Expr), Expr> {
+    let Expr::Node(head, children) = expr else {
+        return Err(expr);
+    };
+    if !is_relation_head(&head) {
+        return Err(Expr::Node(head, children));
+    }
+    match <[Expr; 2]>::try_from(children) {
+        Ok([l, r]) => Ok((head, l, r)),
+        Err(children) => Err(Expr::Node(head, children)),
+    }
+}
+
+/// The heads of the direct relation children of `children`, in order.
+fn relation_heads(children: &[Expr]) -> Vec<Head> {
+    children
+        .iter()
+        .filter_map(|c| relation_parts(c).map(|(h, _, _)| h))
+        .collect()
+}
+
+/// Passes a non-relation node through unchanged, rejecting it when a direct child is a relation
+/// (R4).
+fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKind> {
+    if children.iter().any(|c| relation_parts(c).is_some()) {
+        Err(ParseErrorKind::RelationOperand)
+    } else {
+        Ok(Expr::Node(head, children))
+    }
+}
+
+/// The relation head after scaling both sides by a factor of sign `sign`: `=` allows any factor;
+/// an inequality or `≠` needs a known non-zero sign, and a negative one flips the direction (R3).
+fn scaled_head(head: Head, sign: Option<Ordering>) -> Result<Head, ParseErrorKind> {
+    if head == Head::Eq {
+        return Ok(head);
+    }
+    match sign {
+        Some(Ordering::Greater) => Ok(head),
+        Some(Ordering::Less) => Ok(flip(head)),
+        _ => Err(ParseErrorKind::UnknownSign),
+    }
+}
+
 /// The relation head with the direction flipped (`<` ↔ `>`, `≤` ↔ `≥`); `=` and `≠` stay.
 fn flip(head: Head) -> Head {
     match head {
@@ -254,18 +251,25 @@ fn split_sides(terms: Vec<Expr>) -> (Vec<Expr>, Vec<Expr>) {
     let mut lhs = Vec::with_capacity(terms.len());
     let mut rhs = Vec::with_capacity(terms.len());
     for term in terms {
-        match relation_parts(&term) {
-            Some((_, l, r)) => {
-                lhs.push(l.clone());
-                rhs.push(r.clone());
+        match into_relation_parts(term) {
+            Ok((_, l, r)) => {
+                lhs.push(l);
+                rhs.push(r);
             }
-            None => {
+            Err(term) => {
                 lhs.push(term.clone());
                 rhs.push(term);
             }
         }
     }
     (lhs, rhs)
+}
+
+/// Applies the relation `head` to both sides of an n-ary `Add`/`Mul` with a relation operand:
+/// splits the children with [`split_sides`] and rebuilds each side with `rebuild`.
+fn distribute_nary(head: Head, children: Vec<Expr>, rebuild: fn(Vec<Expr>) -> Expr) -> Expr {
+    let (lhs, rhs) = split_sides(children);
+    Expr::Node(head, vec![rebuild(lhs), rebuild(rhs)])
 }
 
 /// The sign of the product of the non-relation factors of `factors`: `Some(Greater)`/`Some(Less)`
