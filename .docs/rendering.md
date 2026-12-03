@@ -50,7 +50,8 @@ mirrors the Decided T-rules.
   - Split nodes carry the attribute on every piece (owner): the order n of `Diff` on both
     occurrences, a matrix row on each of its cells' elements (formulary ignores attributes on
     `<mtr>` and `<mtd>`), and the direction of a one-sided limit on its `<mrow><mo>−</mo></mrow>`.
-  - A path that is not in the tree highlights nothing.
+  - A path that is not in the tree highlights nothing, and neither does the order of a
+    first-order `Diff`, which is not drawn.
 - **ML3 (D) Names (T2, T4).** One letter: `<mi>x</mi>` (italic). A Greek name is its Unicode
   letter: `alpha` → `<mi>α</mi>` (`omicron` → ο). `pi` → π, `inf` → ∞. `e` and `i` stay italic
   letters (owner, 2026-12-03; not Derive's ê/î). Other multi-letter names are `<mi>rate</mi>`
@@ -75,13 +76,16 @@ mirrors the Decided T-rules.
 - **ML8 (D) Powers and `!` (T7).** `Pow` → `<msup>`; the base is parenthesised unless it is a
   name, a non-negative number or a function call (`sin(x)²`). A subscripted base gives
   `msup(msub(x, 1), 2)`, the power after the subscript. `Factorial` → operand + `<mo>!</mo>`, the
-  operand by the same rule. `Pow(a, 1/n)` stays a power (no automatic radical).
+  operand by the same rule. `Pow(a, 1/n)` stays a power (no automatic radical). **(P, Claude
+  2026-12-03; confirm)** The exponent is never parenthesised, since the superscript already
+  groups it: `x^(a + 1)` shows as x^{a+1} (the LaTeX printer gives `x^{(a + 1)}`).
 - **ML9 (D) Relations and definitions (T8, T4).** `<mo>=</mo>`, `≠`, `&lt;`, `≤`, `&gt;`, `≥`;
   `Define` → `<mo>≔</mo>`.
 - **ML10 (D) Functions (T9).** `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>a<mo>,</mo>b<mo>)</mo></mrow>`;
   `asin`/`acos`/`atan` print as `arcsin`/`arccos`/`arctan`. `Call` and `Opaque` print the same way
-  (a one-letter name is italic). Special forms: `sqrt` → `<msqrt>`; `abs` → `|a|`, `floor` →
-  `⌊a⌋`, `ceil` → `⌈a⌉` (as `<mo>` fences); `log(x, b)` → `<msub><mi>log</mi>b</msub>` + `(x)`;
+  (a one-letter name is italic); a `Call` name follows ML3 (`h_2(x)` → `<msub>` + `(x)`), while
+  `Fn` and `Opaque` names print as they are, escaped. Special forms: `sqrt` → `<msqrt>`; `abs` →
+  `|a|`, `floor` → `⌊a⌋`, `ceil` → `⌈a⌉` (as `<mo>` fences); `log(x, b)` → `<msub><mi>log</mi>b</msub>` + `(x)`;
   `comb(n, k)` → `(` `<mfrac linethickness="0">` `)`; `gamma(x)` → `<mi>Γ</mi>(x)`; `mod(a, b)` →
   `a<mo>mod</mo>b`, parenthesised as a factor, power base or `!` operand. Fences stretch by
   themselves in MathML, so T1's tallness test is not needed.
