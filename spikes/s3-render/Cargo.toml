@@ -8,3 +8,6 @@ publish = false
 
 [dependencies]
 eframe = "=0.38.0"
+formulary = "=0.3.0"
+latex-rust = { version = "=3.0.3", default-features = false, features = ["std", "png"] }
+acas-expr = { path = "../../crates/acas-expr" }
