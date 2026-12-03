@@ -174,7 +174,8 @@ Observations:
   → Proposed: v1 uses plain egui panels (no docking crate); adopt `egui_dock` or `egui_tiles` once
   they support the egui version in use.
 - `egui_plot` is 2D only. 3D plotting needs a custom renderer (wgpu paint callback) — deferred.
-- egui menus' keyboard navigation (Alt mnemonics, arrow navigation): **Unverified**.
+- egui menus' keyboard navigation (Alt mnemonics, arrow navigation): checked in spike S5 — arrows
+  inside an open menu are built in, the rest is our own layer (ADR 0017).
 - **Unverified** (from knowledge, not checked against egui 0.38 docs): egui cannot draw a font glyph
   **by glyph id** through its text API (it shapes Unicode text). Math
   glyph variants (stretchy delimiters, big operators) have no code point, so math glyphs must be drawn

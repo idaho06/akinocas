@@ -124,8 +124,9 @@ The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plo
 | Help | Key reference, Input syntax, About |
 
 Every menu item is a command (ADR 0006); its key binding is shown next to it. Menus must be fully
-operable with the keyboard (mnemonics + arrows). egui's support for this is **Unverified**; a custom
-menu-navigation layer may be needed.
+operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
+the bar (`F10`, `Alt`), `Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
+are our own layer (spike S5, ADR 0017).
 
 ## 5. Forms (command arguments)
 

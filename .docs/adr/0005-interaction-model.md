@@ -31,4 +31,5 @@ workflow" — a keyboard user would have to reach for the mouse to save a sessio
 
 - All actions must be commands in one registry (ADR 0006) so keys, menus and palette never drift
   apart.
-- egui's built-in keyboard support for menus is **Unverified**; we may need our own menu navigation.
+- egui's built-in keyboard support for menus covers navigation inside an open menu only; opening
+  the bar, mnemonics and the rest are our own keyboard layer (spike S5, ADR 0017).

@@ -42,7 +42,8 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0013](adr/0013-step-by-step-deferred.md) | Step-by-step explanations deferred | Decided |
 | [0014](adr/0014-development-workflow.md) | TDD, just, manual commits, vibe | Decided |
 | [0015](adr/0015-hosting-provider-neutral.md) | GitHub as plain remote, no hosted CI | Decided |
-| 0016, 0017 | reserved: renderer (spike S3), egui version and keyboard (spike S5) | — |
+| 0016 | reserved: renderer (spike S3) | — |
+| [0017](adr/0017-egui-version-and-keyboard.md) | egui 0.38 and our own keyboard layer (spike S5) | Decided |
 | [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (some details Proposed) |
 | [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed; Factor and Branch Decided) |
 | [0020](adr/0020-derive-behaviour-by-default.md) | Derive's behaviour is the default for open choices | Decided |

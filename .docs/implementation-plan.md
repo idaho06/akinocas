@@ -131,6 +131,9 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `docs: record build time measurements`.
 
 ### S5 — egui keyboard capabilities
+- **Status:** done 2026-12-03 — **passed** on Linux (Wayland) and Windows; egui 0.38 plus our own
+  keyboard layer (ADR 0017); report in
+  [`research/spike-s5-egui-keys.md`](research/spike-s5-egui-keys.md).
 - **Executor:** Claude → Owner (display).
 - **Scope:** `spikes/s5-egui-keys/`, `.docs/research/spike-s5-egui-keys.md`, ADR 0017.
 - **Spec:** in a tiny eframe app: keyboard navigation of egui menus (Alt/F10, arrows, mnemonics);
