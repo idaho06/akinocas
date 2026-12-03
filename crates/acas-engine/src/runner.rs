@@ -14,23 +14,21 @@ pub struct SyncRunner<E: Engine> {
 impl<E: Engine> SyncRunner<E> {
     /// A runner that owns this engine.
     pub fn new(engine: E) -> Self {
-        let _ = engine;
-        todo!()
+        Self { engine }
     }
 
     /// Runs one request and returns the engine's response.
     pub fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        let _ = req;
-        todo!()
+        self.engine.run(req)
     }
 
     /// The engine, for inspection (for example a [`crate::FakeEngine`]'s requests).
     pub fn engine(&self) -> &E {
-        todo!()
+        &self.engine
     }
 
     /// Gives the engine back.
     pub fn into_engine(self) -> E {
-        todo!()
+        self.engine
     }
 }

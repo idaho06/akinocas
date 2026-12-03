@@ -15,30 +15,35 @@ pub struct FakeEngine {
 impl FakeEngine {
     /// An engine with an empty script.
     pub fn new() -> Self {
-        todo!()
+        Self::default()
     }
 
     /// An engine that gives these responses, in order.
     pub fn with_responses(responses: impl IntoIterator<Item = EngineResponse>) -> Self {
-        let _ = responses.into_iter();
-        todo!()
+        Self {
+            responses: responses.into_iter().collect(),
+            requests: Vec::new(),
+        }
     }
 
     /// Adds a response at the end of the script.
     pub fn push_response(&mut self, response: EngineResponse) {
-        let _ = response;
-        todo!()
+        self.responses.push_back(response);
     }
 
     /// The requests received so far, oldest first.
     pub fn requests(&self) -> &[EngineRequest] {
-        todo!()
+        &self.requests
     }
 }
 
 impl Engine for FakeEngine {
     fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        let _ = (req, EngineError::Cancelled);
-        todo!()
+        self.requests.push(req.clone());
+        self.responses.pop_front().unwrap_or_else(|| {
+            Err(EngineError::Internal(
+                "FakeEngine: no scripted response left".into(),
+            ))
+        })
     }
 }
