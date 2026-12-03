@@ -17,3 +17,4 @@ pub use error::{Hint, ParseError, ParseErrorKind};
 pub use normal::is_normal_form;
 pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical};
+pub use print::latex::print_latex;

@@ -80,13 +80,16 @@ above.
 - **T4 (D) Constants and definitions:** `e` and `i` stay italic letters; `pi` → `\pi`, `inf` →
   `\infty`. `:=` prints as `:=`.
 - **T5 (D) Sums and signs:** terms joined with ` + `; a `Neg` term prints as ` - `. `Neg(a)` is
-  `-a`, with `a` in parentheses if it is a sum. Decimals print as typed.
+  `-a`, with `a` in parentheses if it is a sum. Decimals print with the digits of their canonical
+  form; a positive exponent becomes `\cdot 10^{n}`: `1.50`, `25e2` → `25 \cdot 10^{2}`.
 - **T6 (D) Products:** factors are separated by a space (`2 x y`); `\cdot` instead when the next
   factor starts with a digit or a sign (`2 \cdot 3`, `x \cdot (-2)`, `x \cdot 2`). A factor that
-  is a sum is parenthesised: `a (b + c)`. A `Neg` factor after the first is parenthesised.
+  is a sum is parenthesised: `a (b + c)`. A `Neg` factor after the first is parenthesised. A
+  fraction right after a number also gets `\cdot`, so it cannot read as a mixed number:
+  `2 \cdot \frac{1}{3}`.
 - **T7 (D) Powers:** the exponent is always braced: `x^{2}`. The base is parenthesised unless it
   is a name, a non-negative number or a function call: `(x + 1)^{2}`, `(-x)^{2}`, `\sin(x)^{2}`.
-  `Factorial`: `n!`, `(n + 1)!`.
+  The operand of `!` follows the same rule: `n!`, `(n + 1)!`.
 - **T8 (D) Relations:** `=`, `\neq`, `<`, `\le`, `>`, `\ge`, with a space on each side.
 - **T9 (D) Built-in functions:** LaTeX's own operator where there is one (`\sin`, `\cos`, `\tan`,
   `\cot`, `\sec`, `\csc`, `\sinh`, `\cosh`, `\tanh`, `\coth`, `\exp`, `\ln`, `\log`, `\max`,
@@ -94,7 +97,8 @@ above.
   `\operatorname{name}`; arguments in parentheses, separated by `, `. Special forms: `sqrt(a)` →
   `\sqrt{a}`, `abs(a)` → `\left|a\right|`, `floor` → `\lfloor a \rfloor`, `ceil` →
   `\lceil a \rceil`, `log(x, b)` → `\log_{b}(x)`, `comb(n, k)` → `\binom{n}{k}`, `gamma(x)` →
-  `\Gamma(x)`, `mod(a, b)` → `a \bmod b`. Engine functions and `Opaque` print like other
+  `\Gamma(x)`, `mod(a, b)` → `a \bmod b` (parenthesised as a factor, power base or `!` operand:
+  `2 (a \bmod b)`). Engine functions and `Opaque` print like other
   functions: `\operatorname{RootOf}(…)`.
 - **T10 (D) Calculus:** `Diff(f, x, 1)` → `\frac{d}{dx} f`, order n → `\frac{d^{n}}{dx^{n}} f`;
   `Integral` → `\int f \, dx` or `\int_{a}^{b} f \, dx`; `Sum` → `\sum_{k=a}^{b} f`, `Product`
