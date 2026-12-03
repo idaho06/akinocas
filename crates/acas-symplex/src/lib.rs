@@ -1,0 +1,8 @@
+//! The symplex engine adapter (architecture.md; research/spike-s1-symplex.md).
+//!
+//! Our AST is converted to symplex's public interchange type `symplex::tree::ExprTree` only when a
+//! command runs (S1 §6); symplex internals are never used.
+
+mod to_tree;
+
+pub use to_tree::{ConvertError, to_tree};

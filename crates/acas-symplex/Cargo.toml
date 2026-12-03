@@ -1,0 +1,17 @@
+[package]
+name = "acas-symplex"
+description = "AkinoCAS engine adapter for symplex: AST conversion, Simplify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+acas-expr = { path = "../acas-expr" }
+num-bigint = "0.4.8"
+num-rational = "0.4.2"
+symplex = "=0.60.1"
+thiserror = "2.0.21"
