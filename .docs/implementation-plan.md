@@ -1,8 +1,8 @@
 # AkinoCAS — Implementation plan
 
-> Proposed plan. Phase 0 and Phase 1 are detailed to step level. Later phases are milestones and
-> **must be re-planned at gate G0** (after the spikes), because their specs depend on facts the spikes
-> establish (symplex round trip, renderer choice, egui version).
+> Phases 0–1 are done. Re-planned at gate G0 (2026-12-03; decisions in ADR 0021): Phases 2–3 are
+> detailed to step level, and Phases 4–9 are named steps, each detailed at a mini-gate before the
+> phase starts. **Proposed until the owner approves the revision.**
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -172,6 +172,8 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `spike: symplex relations and option probes`, `docs: record spike s6 results`.
 
 ### Gate G0 — re-plan
+- **Status:** decisions recorded (ADR 0021, 2026-12-03); Phases 2–9 re-planned below; awaiting the
+  owner's approval.
 - **Executor:** Claude with the owner.
 - **Scope:** `.docs/`.
 - **Spec:** update ADRs (0011 status, 0016 renderer, 0017 egui version/keyboard), resolve the open
@@ -354,50 +356,339 @@ Common to all Phase 1 steps:
 
 ---
 
-## Phase 2 — Walking skeleton (milestone M1 "first light")
+## Common to Phases 2–3
 
-Thin vertical slice to retire integration risk early: type an expression, press Enter, see it
-typeset; press `S`, see the simplified result.
+- **Executor:** Claude (tests) → vibe (implementation) → optional vibe `simplify`, unless noted.
+- **Acceptance:** `just test <crate>` and `just lint`; **plus `just deny`** in every step that adds a
+  dependency. Pins taken from the spikes: `symplex =0.60.1`, `formulary =0.3.0`, `skrifa =0.49.0`,
+  `tiny-skia 0.11`, `eframe =0.38.0`, `egui_kittest =0.38.0` (dev).
+- New crates use `[lints] workspace = true` (`missing_docs` warns, `unsafe_code` is forbidden). Every
+  vibe spec says: **document every `pub` item**; no `unwrap()`/`expect()` outside tests; errors via
+  `thiserror`.
+- Tests live in `crates/<crate>/tests/`. **`acas-app` is a library plus a thin `main.rs`** (as in
+  `spikes/s5-egui-keys`), so integration tests can import it. App steps are tested headless with
+  `egui_kittest` (the S5 pattern). The **owner** checks screenshots only at the marked steps.
+- Spike code is **a guide, not a port**. The spikes used their own AST (`spikes/s1-symplex/src/ast.rs`
+  has `Sub` and `Decimal(String)`); the new code is written against `acas-expr`.
+- **Parallelism:** P2.1, P2.2 and P2.6 have disjoint scopes and can run as parallel vibe jobs after
+  their test commits.
 
-- `acas-session`: minimal `Session` (entries with ids, append).
-- `acas-engine`: `Engine` trait, `EngineRequest/Response` (Simplify only), `FakeEngine`, synchronous
-  runner first.
-- `acas-symplex`: converter for the S1 corpus subset; Simplify.
-- `acas-render`: chosen renderer → `DisplayList`; a test lays out `print_mathml` output (P1.11)
-  with formulary, including selections.
-- `acas-app`: window, entry list, author line + live preview, `S` key hard-wired (temporary).
-- Owner: screenshot check.
+---
 
-## Phase 3 — Session model (full)
-Entries/kinds/provenance, definitions environment, settings, undo/redo, JSON save/load + migrations,
-fixtures.
+## Phase 2: walking skeleton (milestone M1 "first light")
 
-## Phase 4 — Engine (full)
-Child-process worker runner with time limits/cancel/kill and respawn (ADR 0011, S2 pattern; canonical
-text on the wire); all v1 operations one per commit, each with golden tests, including
-per-side Simplify of relations and Check (ADR 0018, per S6) and the command options that S6 found
-supported (ADR 0019); definitions applied
-(user functions expanded in our AST, S1 §5); presentation pass on results (S1 §6); capability table.
+Goal: type an expression, press Enter and see it typeset; press `S` and see the simplified result
+as a new entry. Engine calls are synchronous in Phase 2. The worker process comes in Phase 4.
 
-## Phase 5 — Commands and keys
-Command registry with metadata; `AppState`, `Action`, `Effect`, `update()`; key state machine (modes,
-prefixes, which-key data); TOML key map merge; replace the hard-wired keys from Phase 2.
+### P2.1 `acas-session`: minimal session
+- **Scope:** `crates/acas-session/{Cargo.toml,src/lib.rs,src/session.rs}`, `tests/session.rs`.
+  Depends on `acas-expr`.
+- **Spec:**
+  - `EntryId(u64)`;
+  - `Provenance::{Authored, Command { command: String, inputs: Vec<EntryId>, selection: Option<Path> }}`;
+  - `Entry { id, expr: Expr, input: Option<String>, provenance }`;
+  - `Session::new()`, `append(expr, input, provenance) -> EntryId`, `entries()`, `get(EntryId)`,
+    `by_position(n)` (1-based), `position_of(EntryId)`;
+  - `parse_entries() -> acas_expr::parser::Entries`, so that `#n` works on the author line.
 
-## Phase 6 — App UX
-Select mode with highlight; forms for command arguments (Enter-only completion, `Ctrl+Enter` = run
-and simplify, F3/F4 into fields, option fields; interaction.md §5); provenance in the status bar; menus (keyboard-operable per S5); command
-palette; which-key popup; status bar; computing indicator + `Esc` cancel; error display.
+  Ids never repeat, and positions are 1-based (ADR 0021 §4).
+- **Commits:** `test(session): specify minimal session`, `feat(session): minimal session`.
 
-## Phase 7 — Plotting
-`acas-plot` evaluator + samplers (TDD with the test functions in plotting.md §4); plot pane with
-`egui_plot`; plot mode keys; options form; plots saved in sessions.
+### P2.2 `acas-engine`: Simplify only
+- **Scope:** `crates/acas-engine/{Cargo.toml,src/{lib,request,engine,fake,runner}.rs}`,
+  `tests/{request,fake,runner}.rs`. Depends on `acas-expr` (feature `serde`) and `serde`.
+- **Spec:**
+  - `EngineOp::Simplify(Expr)`, `EngineRequest { op, time_limit_ms }`,
+    `EngineResponse = Result<Vec<Expr>, EngineError>`;
+  - `EngineError { Unsupported, Timeout, Cancelled, Math, Internal }`;
+  - `trait Engine: Send { fn run(&mut self, req: &EngineRequest) -> EngineResponse }`;
+  - `FakeEngine` (scripted responses, records requests);
+  - `SyncRunner` (in-process; used by tests and Phase 2). It **cannot enforce `time_limit_ms`**;
+    Phase 4's `ProcessRunner` does;
+  - the request and response serialize with serde (canonical text inside, architecture §4.3).
 
-## Phase 8 — Persistence UX and preferences
-Open/save/recent files, atomic writes, preferences TOML + form, export LaTeX/SVG/PNG, clipboard.
+  Deliberately smaller than architecture §4.3: Phase 4 adds `CancelToken`, `capabilities()`, `env`
+  (definitions) and `settings`, and changes the trait signature then.
+- **Commits:** `test(engine): specify requests and fake engine`, `feat(engine): engine trait, fake and sync runner`.
 
-## Phase 9 — Polish and release 0.1.0 (milestone M3)
-Help (`F1`, `?`, syntax reference), themes, Windows packaging (installer or zip; tool TBD), README,
-screenshots, tag `v0.1.0`.
+### P2.3 `acas-symplex`: AST → symplex tree
+- **Scope:** `crates/acas-symplex/{Cargo.toml,src/{lib,to_tree}.rs}`, `tests/to_tree.rs`.
+  Adds `symplex =0.60.1`.
+- **Spec:**
+  - `to_tree(&Expr) -> Result<symplex::tree::ExprTree, ConvertError>` for the S1 corpus subset:
+    arithmetic, powers, functions, relations (`Lt`/`Le` as `Gt`/`Ge` with sides swapped), vectors
+    and calculus nodes;
+  - typed decimals become exact rationals;
+  - `Define`, `Opaque` and one-sided `Limit` → `ConvertError::Unsupported`.
 
-Milestones: **M0** spikes done (G0) · **M1** first light (Phase 2) · **M2** v1 feature-complete
+  Guide: `spikes/s1-symplex/src/convert.rs::to_tree` and research/spike-s1-symplex.md §1–§3.
+  Convert only when a command runs (S1 §6).
+- **Commits:** `test(symplex): specify ast to symplex conversion`, `feat(symplex): convert ast to symplex`.
+
+### P2.4 `acas-symplex`: symplex tree → AST
+- **Scope:** `crates/acas-symplex/src/from_tree.rs`, `tests/from_tree.rs`.
+- **Spec:**
+  - `from_tree(&ExprTree) -> Result<Expr, ConvertError>`;
+  - `Builtin(name)` keeps any number of arguments and never drops a child (`erf`, `Si`, `RootOf`,
+    `Gamma`, `LambertW`; S1 L111);
+  - unknown nodes become `Opaque`.
+- **Commits:** `test(symplex): specify symplex to ast conversion`, `feat(symplex): convert symplex to ast`.
+
+### P2.5 `acas-symplex`: Simplify and a minimal presentation pass
+- **Scope:** `crates/acas-symplex/src/{engine,present}.rs`, `tests/{simplify,present}.rs`,
+  `tests/fixtures/corpus.txt` (the S1 corpus subset).
+- **Spec:**
+  - `SymplexEngine: Engine` handles `Simplify`;
+  - a relation is simplified side by side and keeps its typed head (S6 §1);
+  - a presentation pass undoes `a + (−1)·b`, `^(1/2)` → `sqrt` and `exp(x)` → `e^x` (S1 §6);
+  - golden tests on the corpus.
+- **Commits:** `test(symplex): specify simplify golden results`, `feat(symplex): simplify with presentation pass`.
+
+### P2.6 `acas-render`: fonts and MathML → display list
+- **Scope:** `crates/acas-render/{Cargo.toml,src/{lib,font,layout}.rs}`, `tests/{fonts,layout}.rs`,
+  `crates/acas-render/assets/fonts/`. Adds `formulary =0.3.0`.
+- **Spec:**
+  - the fonts are copied from `spikes/s3-render/fonts/` **with their licence files and `LICENSES.md`**:
+    STIX Two Math (default), Latin Modern Math, New Computer Modern Math;
+  - `acas-render` embeds them (`include_bytes!`) and exposes `MathFont { name, bytes }`, which is
+    the only source of font bytes, including for `acas-app`'s rasteriser;
+  - `render(expr, selection, font, size) -> DisplayList` via `print_mathml` and formulary;
+  - `DisplayItem::{Glyph, Rule, Background}` as in `spikes/s3-render/src/layout.rs`;
+  - tests:
+    - `tests/fonts.rs`: every bundled font has its licence file named in `LICENSES.md`, which
+      cargo-deny cannot check;
+    - layout: sizes are positive, a selection produces one `Background` covering its glyphs, and
+      every glyph id exists in the font.
+
+  Rasterising and the atlas belong to `acas-app` (ADR 0016).
+- **Commits:** `chore(render): bundle math fonts with licences`, `test(render): specify fonts and layout`,
+  `feat(render): lay out formulas with formulary`.
+
+### P2.7 `acas-app`: window and display-list painter
+- **Scope:** `crates/acas-app/{Cargo.toml,src/{lib,main,paint,atlas}.rs}`, `tests/paint.rs`. Adds
+  `eframe`, `skrifa` and `tiny-skia`; `egui_kittest` (dev).
+- **Spec:**
+  - glyph raster at physical pixel size (skrifa + tiny-skia);
+  - a glyph atlas keyed by (font, glyph, pixel size), drawn 1:1 on a snapped origin (ADR 0016 §3);
+  - force DX12 on Windows (S5 #10);
+  - app fonts cover the UI arrows (S5 #11);
+  - kittest: a formula paints without panic, and the atlas reuses glyphs.
+- **Commits:** `test(app): specify display-list painting`, `feat(app): window and glyph-atlas painter`.
+
+### P2.8 `acas-app`: entry list and author line
+- **Scope:** `crates/acas-app/src/{app,entries,author}.rs`, `tests/author.rs`.
+- **Spec:**
+  - the entry list shows `#n: <typeset>`, and ↑/↓ move the highlight;
+  - the author line has a live typeset preview, or the parse error with its hint;
+  - Enter appends an entry (canonical text plus the input kept, C1/C4), with `#n` references;
+  - key handling follows S5 workarounds:
+    - #1–#4: exact modifiers, a swallowed `Text` event, logical letters, the AltGr guard;
+    - #7: re-request focus on the author line until it holds;
+    - #9: no key repeat for commands;
+  - kittest: type, Enter, the entry appears; ↑/↓ moves the highlight.
+- **Commits:** `test(app): specify author line and entry list`, `feat(app): author line and entry list`.
+
+### P2.9 `S` hard-wired to Simplify
+- **Executor:** Claude (tests) → vibe, then the owner.
+- **Scope:** `crates/acas-app/src/app.rs`, `tests/simplify_key.rs`.
+- **Spec:**
+  - `S` in the entry list runs `SyncRunner` + `SymplexEngine` on the highlighted entry;
+  - the result is appended with `Provenance::Command`, the status line shows `Simplify(#n)`, and the
+    new entry is highlighted;
+  - temporary code, to be replaced in Phase 5;
+  - kittest with `FakeEngine`.
+- **Owner check:** screenshots on Linux and Windows, including HiDPI with a scale above 1 (still
+  Unverified since S3).
+- **Acceptance:** `just ci` on Linux and on the Windows VM, plus the owner's screenshots → **M1**.
+- **Commits:** `test(app): specify simplify key`, `feat(app): hard-wired simplify`.
+
+---
+
+## Phase 3: session model (full)
+
+All steps are in `crates/acas-session/`, unless noted. **Acceptance:** `just test acas-session`
+and `just lint`.
+
+### P3.0 Design: keeping nested groups in the session file (owner decision)
+- **Executor:** Claude with the owner.
+- **Scope:** `.docs/document-model.md` §4, `.docs/input-syntax.md` §8, a new ADR.
+- **Spec:**
+  - ADR 0021 §2 keeps a replaced part nested (`2 + 3 + (x + 1)`);
+  - the printers already show the grouping (checked at G0), but `parse_canonical` flattens it (C3),
+    and the session file stores canonical text, so a saved and reloaded session loses it;
+  - engine requests may flatten: Derive itself merges the nesting when it rewrites the whole entry;
+  - options: a grouping marker in canonical text, or a structural JSON form for non-normal trees;
+  - decide one; P3.6 implements it.
+- **Commits:** `docs: decide how sessions keep nested groups`.
+
+### P3.1 Entry kinds and full provenance
+- **Scope:** `src/{entry,provenance}.rs`, `tests/{entry,provenance}.rs`.
+- **Spec:**
+  - `EntryKind::{Expression, Equation, Definition, Comment}`;
+  - `Comment` is set explicitly and holds text, not an `Expr`; the other kinds are derived from the
+    expression's head;
+  - `Provenance::Command` gains `args` (command options, ADR 0019) and the settings used;
+  - the status-line text uses primes for a selection (`Simplify(#18')`, ADR 0021 §1).
+- **Commits:** `test(session): specify entry kinds and provenance`, `feat(session): entry kinds and provenance`.
+
+### P3.2 Definitions environment
+- **Scope:** `src/definitions.rs`, `tests/definitions.rs`.
+- **Spec:**
+  - document-model §2.2: the later definition wins, and deleting a definition removes it;
+  - `UserNames` for the parser come from the definitions.
+- **Commits:** `test(session): specify definitions environment`, `feat(session): definitions environment`.
+
+### P3.3 Session settings and parse context
+- **Scope:** `src/settings.rs`, `tests/settings.rs`.
+- **Spec:**
+  - `SessionSettings { input_mode, implicit_mul, domain, angle_unit }` (document-model §3; radians
+    by default, ADR 0021 §11);
+  - `Session::parse_context()` builds a `ParseContext` from the settings, the definitions (P3.2) and
+    the entries.
+- **Commits:** `test(session): specify settings and parse context`, `feat(session): settings and parse context`.
+
+### P3.4 Insert, delete and move entries
+- **Scope:** `src/session.rs`, `tests/editing.rs`.
+- **Spec:**
+  - positional `#n` with stable ids (ADR 0021 §4);
+  - provenance keeps ids;
+  - a deleted input shows as `#?` in the status line.
+- **Commits:** `test(session): specify entry editing`, `feat(session): insert, delete and move entries`.
+
+### P3.5 Undo and redo
+- **Scope:** `src/undo.rs`, `tests/undo.rs`.
+- **Spec:**
+  - snapshot-based, with `Arc` entries;
+  - every state change is undoable;
+  - a cap of 500 steps (document-model §2.6).
+- **Commits:** `test(session): specify undo and redo`, `feat(session): undo and redo`.
+
+### P3.6 JSON save and load
+- **Scope:** `src/file.rs`, `tests/file.rs`, `tests/fixtures/`. Adds `serde_json`.
+- **Spec:**
+  - the schema of document-model §4 (`*.acas`, `format_version` 1);
+  - unknown fields are ignored;
+  - a newer version is refused with a clear message;
+  - a migration-chain hook;
+  - nested groups kept as decided in P3.0.
+- **Acceptance:** add `just deny`.
+- **Commits:** `test(session): specify session file`, `feat(session): save and load sessions`.
+
+### P3.7 Fixtures and round-trip properties
+- **Scope:** `tests/{fixtures/,roundtrip.rs}`.
+- **Spec:**
+  - golden session files;
+  - proptest: save then load equals the original, including nested parts and engine-only nodes.
+- **Commits:** `test(session): golden fixtures and round trip`.
+
+---
+
+## Phases 4–9: named steps
+
+Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–3 level, the owner
+approves, then `docs: detail phase N`.
+
+## Phase 4: engine (full)
+- **Scope:**
+  - `crates/acas-engine` (protocol, `ProcessRunner`, a full `EngineRequest` with `CancelToken`, `env`,
+    `settings` and `capabilities()`);
+  - `crates/acas-symplex` (operations, adapter, presentation);
+  - the worker entry point in `crates/acas-app`.
+- **Acceptance:** `just test acas-engine`, `just test acas-symplex`, `just lint`; runaway cases are
+  killed on Linux and on the Windows VM.
+- **Mini-gate decides:**
+  - Solve: one entry per solution, as in Derive (§2a; Proposed);
+  - the Factor raDical/Complex adapter (S6);
+  - Branch Any;
+  - confirm: **no memory cap in v1** (S2 §6, S4: it needs a Job Object and `unsafe` on Windows).
+- **P4.1 Worker binary and protocol.**
+  - `acas-app --engine-worker`, or a separate binary;
+  - canonical text over stdin/stdout;
+  - a parser depth limit of about 1000;
+  - job threads with large stacks (S2 §6).
+- **P4.2 `ProcessRunner`.**
+  - one warm worker; timeout, cancel, kill and respawn;
+  - a result-size cap;
+  - exits on stdin EOF (S4).
+- **P4.3 Big integers.** Probe symplex's caps, raise them, and test that `1000!` and `2^1001` are
+  exact and that `9^9^9` is killed (ADR 0021 §5).
+- **P4.4 Assumptions.** Variables are declared with `symbol_with` before converting (S6).
+- **P4.5–P4.n** One operation per step, each with golden tests:
+  - Expand (what), Factor (5 amounts, Rational default), Approximate (digits, default 6), each side
+    by side on relations (S6 §1);
+  - Solve, Substitute (unsimplified), Check;
+  - Diff (order), Integrate, Limit (direction), Taylor (degree → `series` n+1), Sum, Product;
+  - matrix operations (adapter maths), Branch.
+- **Later steps:**
+  - user definitions expanded in our AST (repeat `subs` until nothing changes; a recursion guard);
+  - the full presentation pass;
+  - the capability table.
+
+## Phase 5: commands and keys
+- **Scope:** `crates/acas-commands` (new), `crates/acas-keys` (new), `crates/acas-app` (adapter).
+- **Acceptance:** `just test acas-commands`, `just test acas-keys`, `just test acas-app`, `just lint`.
+- **P5.1** Command registry: `CommandSpec` with `kind: Rewrite | Build` (ADR 0021 §1), arguments
+  and their defaults, applicability.
+- **P5.2** `AppState`, `Action`, `Effect`, `update()`: egui-free and unit-tested.
+- **P5.3** `acas-keys` state machine: modes, prefixes, which-key data.
+- **P5.4** TOML key-map merge, with conflict reports.
+- **P5.5** egui adapter with the S5 workarounds; replace the Phase 2 hard-wired `S`.
+- **Default keys:** the key map in interaction.md §3 (`L`, `X`, `K`; ADR 0021).
+- **Before Phase 6:** a DOSBox checklist for Substitute, Integrate, Limit, Taylor, Sum and Product
+  on a part. ADR 0021 classifies them by extrapolation from Differentiate.
+
+## Phase 6: app UX
+- **Scope:** `crates/acas-app`, `crates/acas-commands`.
+- **Acceptance:** `just test acas-app`, `just test acas-commands`, `just lint`; scenario tests from
+  *Exploring Derive* (README Q22); owner screenshots.
+- **P6.1** Select mode:
+  - `Path` highlight;
+  - a rewriting command replaces the subtree at the selection and keeps it nested;
+  - a building command uses the part;
+  - primed provenance (ADR 0021 §1).
+- **P6.2** Forms:
+  - every form completes with Enter alone; `Ctrl+Enter` runs and simplifies;
+  - F3/F4 insert into fields;
+  - option fields chosen by first letter;
+  - variable defaults taken from the selection's variables (derive-reference §2a).
+- **P6.3** Status line and provenance.
+- **P6.4** Menus, using our keyboard layer (S5 #8).
+- **P6.5** Command palette.
+- **P6.6** Which-key popup.
+- **P6.7** Computing indicator and `Esc` cancel.
+- **P6.8** Error display.
+
+## Phase 7: plotting
+- **Scope:** `crates/acas-plot` (new), `crates/acas-app` (pane, keys), `crates/acas-session` (plots in
+  the file).
+- **Acceptance:** `just test acas-plot`, `just test acas-app`, `just lint`; owner screenshots.
+- **P7.1** `acas-plot` evaluator.
+- **P7.2** Adaptive explicit sampler.
+- **P7.3** Parametric sampler.
+- **P7.4** Implicit contouring (plotting.md §4).
+- **P7.5** Plot pane Beside or Under, with `egui_plot`.
+- **P7.6** Plot keys: Derive's F-keys with `+`, `-` and `T` aliases.
+- **P7.7** Options form.
+- **P7.8** Plots saved in sessions.
+
+## Phase 8: persistence UX and preferences
+- **Scope:** `crates/acas-app` (files, preferences, export), `crates/acas-session` (atomic writes).
+- **Acceptance:** `just ci` on Linux and on the Windows VM. → **M2**
+- **P8.1** Open, save and recent files, with atomic writes.
+- **P8.2** Preferences TOML and form: digits 6, STIX Two Math, time limit.
+- **P8.3** Export LaTeX.
+- **P8.4** Export plots as SVG and PNG.
+- **P8.5** Clipboard.
+
+## Phase 9: polish and release 0.1.0 (milestone M3)
+- **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
+- **Acceptance:** `just ci` on both OSes; a packaged build installs and runs on Windows; the owner's
+  final check.
+- **P9.1** Help: `F1`, `?`, syntax reference.
+- **P9.2** Themes.
+- **P9.3** Windows packaging (tool to be decided at the mini-gate).
+- **P9.4** README and screenshots.
+- **P9.5** Tag `v0.1.0`.
+
+Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.

@@ -121,7 +121,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | S4 build times + Windows | done, passed — [`research/spike-s4-build.md`](research/spike-s4-build.md) |
 | S6 symplex relations + command options | done, passed — [`research/spike-s6-relations.md`](research/spike-s6-relations.md) |
 | Phase 1 | P1.1–P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, MathML printer, simplification pass) |
-| Gate G0 | **in progress**: decisions recorded (ADR 0021); next: re-plan Phases 2–9 |
+| Gate G0 | decisions recorded (ADR 0021); Phases 2–9 re-planned in implementation-plan.md; **awaiting the owner's approval** |
 
 ## Open questions (to confirm with the owner)
 

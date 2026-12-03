@@ -1,7 +1,7 @@
 # ADR 0018 — Guess and check: `expr =`, a Check command and equation arithmetic in v1
 
-- **Status:** Decided (scope: the owner chose "Guess & check" for v1 on 2026-12-02); the details
-  below are **Proposed**; engine support was **checked by spike S6** (2026-12-03, passed:
+- **Status:** Decided (scope: the owner chose "Guess & check" for v1 on 2026-12-02; the details
+  below were accepted at gate G0, 2026-12-03, ADR 0021, Check key `K`); engine support was **checked by spike S6** (2026-12-03, passed:
   [research/spike-s6-relations.md](../research/spike-s6-relations.md)).
 - **Date:** 2026-12-02
 - **Amends:** [ADR 0012](0012-v1-scope.md) (v1 scope)
