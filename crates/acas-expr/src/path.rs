@@ -39,9 +39,12 @@ impl Path {
     /// The path of the next sibling in `root`; `None` for the root, for the last child, or if
     /// this path is not in `root`.
     pub fn next_sibling(&self, root: &Expr) -> Option<Path> {
-        let last = *self.0.last()?;
-        root.get(self)?;
-        let next = self.parent()?.child(last.checked_add(1)?);
+        let mut indices = self.0.clone();
+        let last = indices.last_mut()?;
+        *last = last.checked_add(1)?;
+        let next = Path(indices);
+        // `next` differs from `self` only in the last index, so it is in `root` only if `self`
+        // is: one lookup covers both.
         root.get(&next)?;
         Some(next)
     }
@@ -49,21 +52,20 @@ impl Path {
     /// The path of the previous sibling in `root`; `None` for the root, for the first child, or
     /// if this path is not in `root`.
     pub fn prev_sibling(&self, root: &Expr) -> Option<Path> {
-        let last = *self.0.last()?;
+        let mut indices = self.0.clone();
+        let last = indices.last_mut()?;
+        *last = last.checked_sub(1)?;
         root.get(self)?;
-        Some(self.parent()?.child(last.checked_sub(1)?))
+        Some(Path(indices))
     }
 
     /// The path of the first child in `root`; `None` if the node is an atom, has no children, or
     /// this path is not in `root`.
     pub fn first_child(&self, root: &Expr) -> Option<Path> {
-        let Expr::Node(_, children) = root.get(self)? else {
-            return None;
-        };
-        if children.is_empty() {
-            return None;
+        match root.get(self)? {
+            Expr::Node(_, children) if !children.is_empty() => Some(self.child(0)),
+            _ => None,
         }
-        Some(self.child(0))
     }
 }
 
@@ -100,8 +102,6 @@ fn replace_in(expr: &Expr, indices: &[usize], path: &Path, new: Expr) -> Result<
     };
     let replaced = replace_in(child, rest, path, new)?;
     let mut new_children = children.clone();
-    if let Some(slot) = new_children.get_mut(index) {
-        *slot = replaced;
-    }
+    new_children[index] = replaced;
     Ok(Expr::Node(head.clone(), new_children))
 }

@@ -1,6 +1,7 @@
 //! The normal-form check (architecture.md §4.1, input-syntax.md C3).
 
 use crate::ast::{Expr, Head};
+use crate::names::LIMIT_DIRECTIONS;
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -23,7 +24,12 @@ pub fn is_normal_form(expr: &Expr) -> bool {
 fn node_ok(head: &Head, children: &[Expr]) -> bool {
     match head {
         // Rule 2: n-ary and flat (no child with the same head).
-        Head::Add | Head::Mul => children.len() >= 2 && !children.iter().any(|c| has_head(c, head)),
+        Head::Add | Head::Mul => {
+            children.len() >= 2
+                && !children
+                    .iter()
+                    .any(|c| matches!(c, Expr::Node(h, _) if h == head))
+        }
         // Rule 4: binary heads.
         Head::Div
         | Head::Pow
@@ -50,20 +56,12 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
     }
 }
 
-/// Whether `expr` is a node with exactly this head.
-fn has_head(expr: &Expr, head: &Head) -> bool {
-    matches!(expr, Expr::Node(h, _) if h == head)
-}
-
 /// Rule 4 for `Matrix`: at least one row, every child a `Vector`, all rows the same length.
 fn matrix_ok(children: &[Expr]) -> bool {
-    match children {
-        [] => false,
-        [first, rest @ ..] => match row_len(first) {
-            Some(len) => rest.iter().all(|c| row_len(c) == Some(len)),
-            None => false,
-        },
-    }
+    let [first, rest @ ..] = children else {
+        return false;
+    };
+    row_len(first).is_some_and(|len| rest.iter().all(|c| row_len(c) == Some(len)))
 }
 
 /// The number of items of `expr` if it is a `Vector`, else `None`.
@@ -74,13 +72,13 @@ fn row_len(expr: &Expr) -> Option<usize> {
     }
 }
 
-/// Rule 5 for `Limit`: 3 children, or 4 with the direction `Sym("left" | "right")`.
+/// Rule 5 for `Limit`: 3 children, or 4 with a one-sided direction (`left` or `right`).
 fn limit_ok(children: &[Expr]) -> bool {
     match children.len() {
         3 => true,
         4 => matches!(
             &children[3],
-            Expr::Sym(name) if matches!(name.as_str(), "left" | "right")
+            Expr::Sym(name) if LIMIT_DIRECTIONS.contains(&name.as_str())
         ),
         _ => false,
     }

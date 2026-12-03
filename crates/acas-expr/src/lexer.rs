@@ -97,7 +97,7 @@ pub enum LexErrorKind {
 /// Splits `input` into tokens.
 pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
     let mut lexer = Lexer::new(input);
-    let mut tokens: Vec<Token> = Vec::new();
+    let mut tokens = Vec::new();
     // Whether whitespace directly precedes the next token.
     let mut space = false;
     while let Some((start, c)) = lexer.peek() {
@@ -228,14 +228,10 @@ impl<'a> Lexer<'a> {
         }
         if self.peek_char() == Some('.') {
             self.bump();
-            let after_dot = self.pos();
             frac_digits = self.take_digits(&mut digits);
             if frac_digits == 0 {
                 // A `.` with no digits after it (`1.`, `1.x`): the span includes the dot.
-                return Err(LexError {
-                    kind: LexErrorKind::BadNumber,
-                    span: start..after_dot,
-                });
+                return Err(self.error(start, LexErrorKind::BadNumber));
             }
             is_decimal = true;
         }
@@ -255,26 +251,24 @@ impl<'a> Lexer<'a> {
                     exp.push(s);
                 }
                 self.take_digits(&mut exp);
-                exponent = match exp.parse::<i64>() {
-                    Ok(v) => Some(v),
-                    Err(_) => return Err(self.error(start, LexErrorKind::BadNumber)),
+                let Ok(value) = exp.parse::<i64>() else {
+                    return Err(self.error(start, LexErrorKind::BadNumber));
                 };
+                exponent = Some(value);
                 is_decimal = true;
             }
         }
-        let mantissa: BigInt = match digits.parse() {
-            Ok(m) => m,
-            Err(_) => return Err(self.error(start, LexErrorKind::BadNumber)),
+        let Ok(mantissa) = digits.parse::<BigInt>() else {
+            return Err(self.error(start, LexErrorKind::BadNumber));
         };
         if !is_decimal {
             return Ok(TokenKind::Int(mantissa));
         }
         // exp10 = -(fraction digits) + exponent, checked against i32.
-        let exp10 = match exponent {
-            Some(e) => (-frac_digits).checked_add(e),
-            None => Some(-frac_digits),
-        };
-        match exp10.and_then(|v| i32::try_from(v).ok()) {
+        let exp10 = (-frac_digits)
+            .checked_add(exponent.unwrap_or(0))
+            .and_then(|v| i32::try_from(v).ok());
+        match exp10 {
             Some(exp10) => Ok(TokenKind::Decimal(Decimal { mantissa, exp10 })),
             None => Err(self.error(start, LexErrorKind::BadNumber)),
         }
@@ -302,10 +296,7 @@ impl<'a> Lexer<'a> {
         }
         let digits = self.text(digits_start, self.pos());
         if digits.is_empty() {
-            return Err(LexError {
-                kind: LexErrorKind::MissingEntryNumber,
-                span: start..self.pos(),
-            });
+            return Err(self.error(start, LexErrorKind::MissingEntryNumber));
         }
         match digits.parse::<usize>() {
             Ok(n) => Ok(TokenKind::EntryRef(n)),
