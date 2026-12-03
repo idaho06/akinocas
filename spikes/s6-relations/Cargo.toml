@@ -1,0 +1,13 @@
+[package]
+name = "s6-relations"
+description = "Spike S6: symplex relations, zero test and command options (throwaway)"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+symplex = "=0.60.1"
+num-bigint = "0.4.8"
+num-rational = "0.4.2"
+num-traits = "0.2.18"
