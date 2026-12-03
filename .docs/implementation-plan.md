@@ -295,6 +295,11 @@ Common to all Phase 1 steps:
 - **Commits:** `test(expr): latex snapshots`, `feat(expr): latex printer`.
 
 ### P1.11 MathML printer with highlight
+- **Status:** done (2026-12-03): `print_mathml` and `MathTheme`, rules ML1–ML13 in rendering.md §3,
+  28 tests (inline snapshots, highlight placement, a 1,000-case property test over every path),
+  plus a refactor commit. Open: ML8's unparenthesised exponent is Proposed (owner to confirm); the
+  LaTeX printer's `x^{(a + 1)}` is worth a separate look. Follow-up for Phase 2: an `acas-render`
+  test that feeds `print_mathml` output through formulary.
 - **Executor:** Claude (shared generator + tests) → vibe (printer) → optional vibe `simplify`.
 - **Scope:** `src/print/mathml.rs`, `src/print/mod.rs`, `src/lib.rs`, `tests/mathml.rs` + inline
   snapshots, `tests/common/mod.rs` (the normal-form generator moves there from
@@ -305,7 +310,8 @@ Common to all Phase 1 steps:
   unselected output byte for byte, and the attribute occurs once (except ML2's split nodes).
   The wrapped negative term and limit direction were checked in spike S3 (identical layout).
 - **Commits:** `test(expr): share the normal-form generator`, `test(expr): mathml snapshots`,
-  `feat(expr): mathml printer with selection highlight`.
+  `feat(expr): mathml printer with selection highlight`, `refactor(expr): share element and
+  token helpers in the mathml printer`.
 
 ### P1.12 Simplification pass (owner, 2026-12-02)
 - **Status:** done (2026-12-03): four refactor commits (relation distribution; lexer, normal-form
@@ -353,7 +359,8 @@ typeset; press `S`, see the simplified result.
 - `acas-engine`: `Engine` trait, `EngineRequest/Response` (Simplify only), `FakeEngine`, synchronous
   runner first.
 - `acas-symplex`: converter for the S1 corpus subset; Simplify.
-- `acas-render`: chosen renderer → `DisplayList`.
+- `acas-render`: chosen renderer → `DisplayList`; a test lays out `print_mathml` output (P1.11)
+  with formulary, including selections.
 - `acas-app`: window, entry list, author line + live preview, `S` key hard-wired (temporary).
 - Owner: screenshot check.
 
