@@ -100,8 +100,15 @@ fn replace_in(expr: &Expr, indices: &[usize], path: &Path, new: Expr) -> Result<
     let Some(child) = children.get(index) else {
         return Err(PathError::NotFound(path.clone()));
     };
-    let replaced = replace_in(child, rest, path, new)?;
-    let mut new_children = children.clone();
-    new_children[index] = replaced;
+    let mut replaced = Some(replace_in(child, rest, path, new)?);
+    // Clone every child except the one being replaced.
+    let new_children = children
+        .iter()
+        .enumerate()
+        .map(|(i, c)| match replaced.take_if(|_| i == index) {
+            Some(r) => r,
+            None => c.clone(),
+        })
+        .collect();
     Ok(Expr::Node(head.clone(), new_children))
 }

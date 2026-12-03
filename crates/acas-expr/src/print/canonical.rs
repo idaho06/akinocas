@@ -174,10 +174,7 @@ fn write_calculus(keyword: &str, children: &[Expr], out: &mut String) {
     {
         args = rest;
     }
-    out.push_str(keyword);
-    out.push('(');
-    write_items(args, out);
-    out.push(')');
+    write_call(keyword, args, out);
 }
 
 /// Appends `items` at sum level, separated by `, ` (C5).
