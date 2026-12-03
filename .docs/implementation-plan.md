@@ -381,10 +381,8 @@ Goal: type an expression, press Enter and see it typeset; press `S` and see the 
 as a new entry. Engine calls are synchronous in Phase 2. The worker process comes in Phase 4.
 
 ### P2.1 `acas-session`: minimal session
-- **Status:** in progress. Tests committed (`28c6cd9`, 10 tests, red on `todo!()` stubs in
-  `src/session.rs`; types and signatures are fixed). Next: a vibe job implements the stubs in
-  `src/session.rs` only, then Claude reviews the diff, runs `just test acas-session` and `just lint`,
-  and commits `feat(session): minimal session`.
+- **Status:** done (2026-12-03): `session.rs`, 10 tests (`28c6cd9`, `aa0a550`); the simplify pass
+  found nothing to change.
 - **Scope:** `crates/acas-session/{Cargo.toml,src/lib.rs,src/session.rs}`, `tests/session.rs`.
   Depends on `acas-expr`.
 - **Spec:**
@@ -399,6 +397,8 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(session): specify minimal session`, `feat(session): minimal session`.
 
 ### P2.2 `acas-engine`: Simplify only
+- **Status:** done (2026-12-03): 15 tests (`f83ff37`, `e3aa2e7`); the simplify pass found nothing
+  to change.
 - **Scope:** `crates/acas-engine/{Cargo.toml,src/{lib,request,engine,fake,runner}.rs}`,
   `tests/{request,fake,runner}.rs`. Depends on `acas-expr` (feature `serde`) and `serde`.
 - **Spec:**
@@ -449,6 +449,9 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(symplex): specify simplify golden results`, `feat(symplex): simplify with presentation pass`.
 
 ### P2.6 `acas-render`: fonts and MathML → display list
+- **Status:** in progress. Fonts bundled (`15c1386`); 18 tests committed (`63b60e1`), checked
+  against a throwaway port of the S3 spike before being reset to stubs. `render` returns
+  `Result<DisplayList, RenderError>` and `MathFont` has a `file` field (for the licence tests).
 - **Scope:** `crates/acas-render/{Cargo.toml,src/{lib,font,layout}.rs}`, `tests/{fonts,layout}.rs`,
   `crates/acas-render/assets/fonts/`. Adds `formulary =0.3.0`.
 - **Spec:**
