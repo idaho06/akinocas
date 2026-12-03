@@ -2,50 +2,29 @@
 //! implementation-plan P1.5). Word mode; implicit multiplication, with or without a space, binds
 //! tighter than `*` and `/`.
 
+use acas_expr::Expr;
 use acas_expr::build::*;
-use acas_expr::parser::{ImplicitMul, InputMode, ParseContext, parse};
-use acas_expr::{Expr, is_normal_form};
+use acas_expr::parser::{ImplicitMul, ParseContext, parse};
+
+mod common;
+use common::{a, b, c, parse_ok, word_ctx, x, y};
 
 fn ctx(implicit_mul: ImplicitMul) -> ParseContext {
-    let mut c = ParseContext {
-        input_mode: InputMode::Word,
-        ..Default::default()
-    };
-    c.implicit_mul = implicit_mul;
-    c
+    ParseContext {
+        implicit_mul,
+        ..word_ctx()
+    }
 }
 
 /// Parses in tight mode, and checks the result is in normal form.
 fn t(input: &str) -> Expr {
-    let e = parse(input, &ctx(ImplicitMul::Tight))
-        .unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
+    parse_ok(input, &ctx(ImplicitMul::Tight))
 }
 
 /// Parses in normal mode.
 fn n(input: &str) -> Expr {
     parse(input, &ctx(ImplicitMul::Normal))
         .unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"))
-}
-
-fn a() -> Expr {
-    sym("a")
-}
-fn b() -> Expr {
-    sym("b")
-}
-fn c() -> Expr {
-    sym("c")
-}
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
 }
 
 // ---- §6 table, column `tight` ----

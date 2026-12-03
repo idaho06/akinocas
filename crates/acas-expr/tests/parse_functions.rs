@@ -2,28 +2,18 @@
 //! Character mode (the default) unless a test says otherwise.
 
 use acas_expr::build::*;
-use acas_expr::names::{UserName, UserNames, builtin_accepts, greek_letter_name};
-use acas_expr::parser::{InputMode, ParseContext, parse};
-use acas_expr::{Expr, Head, ParseError, ParseErrorKind, is_normal_form};
+use acas_expr::names::{UserName, builtin_accepts, greek_letter_name};
+use acas_expr::parser::ParseContext;
+use acas_expr::{Expr, Head, ParseError, ParseErrorKind};
+
+mod common;
+use common::{parse_err, parse_ok, user_names, word_ctx, x, y};
 
 fn ctx_with(names: &[(&str, UserName)]) -> ParseContext {
-    let mut user = UserNames::new();
-    for (n, k) in names {
-        user.define(*n, *k);
-    }
     ParseContext {
-        user_names: user,
+        user_names: user_names(names),
         ..Default::default()
     }
-}
-
-fn parse_ok(input: &str, ctx: &ParseContext) -> Expr {
-    let e = parse(input, ctx).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
 }
 
 /// Character mode, no user names.
@@ -33,30 +23,13 @@ fn c(input: &str) -> Expr {
 
 /// Word mode.
 fn w(input: &str) -> Expr {
-    let ctx = ParseContext {
-        input_mode: InputMode::Word,
-        ..Default::default()
-    };
-    parse_ok(input, &ctx)
-}
-
-fn err_in(input: &str, ctx: &ParseContext) -> ParseError {
-    match parse(input, ctx) {
-        Ok(e) => panic!("parse({input:?}) should fail, got {e:?}"),
-        Err(e) => e,
-    }
+    parse_ok(input, &word_ctx())
 }
 
 fn err(input: &str) -> ParseError {
-    err_in(input, &ParseContext::default())
+    parse_err(input, &ParseContext::default())
 }
 
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
-}
 fn sin(a: Expr) -> Expr {
     func("sin", vec![a])
 }
@@ -261,7 +234,7 @@ fn f3_wrong_argument_count() {
     );
     assert_eq!(e.span, 0..9);
     let ctx = ctx_with(&[f_fn()]);
-    let e = err_in("f(1, 2)", &ctx);
+    let e = parse_err("f(1, 2)", &ctx);
     assert_eq!(
         e.kind,
         ParseErrorKind::ArgumentCount {

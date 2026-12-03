@@ -5,15 +5,11 @@
 use acas_expr::parser::{Entries, MAX_DEPTH, ParseContext, parse, parse_input};
 use acas_expr::{Hint, ParseError, ParseErrorKind, build::int, is_normal_form};
 
-fn err(input: &str) -> ParseError {
-    err_in(input, &ParseContext::default())
-}
+mod common;
+use common::parse_err;
 
-fn err_in(input: &str, ctx: &ParseContext) -> ParseError {
-    match parse(input, ctx) {
-        Ok(e) => panic!("parse({input:?}) should fail, got {e:?}"),
-        Err(e) => e,
-    }
+fn err(input: &str) -> ParseError {
+    parse_err(input, &ParseContext::default())
 }
 
 fn hint(input: &str) -> Option<Hint> {
@@ -93,7 +89,7 @@ fn e2_unknown_entry_names_the_range() {
         entries,
         ..Default::default()
     };
-    let e = err_in("x + #9", &ctx);
+    let e = parse_err("x + #9", &ctx);
     assert_eq!(e.kind, ParseErrorKind::UnknownEntry(9));
     assert_eq!(e.hint, Some(Hint::EntryRange { first: 1, last: 5 }));
     let e = parse_input("#0 =", &ctx).expect_err("no entry 0");

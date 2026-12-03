@@ -4,11 +4,10 @@
 
 use acas_expr::build::*;
 use acas_expr::parser::{Entries, ImplicitMul, ParseContext, parse};
-use acas_expr::{Expr, Head, ParseErrorKind, is_normal_form};
+use acas_expr::{Expr, Head, ParseErrorKind};
 
-fn x() -> Expr {
-    sym("x")
-}
+mod common;
+use common::{parse_ok, x};
 
 /// `2x + 3`
 fn lhs3() -> Expr {
@@ -30,12 +29,7 @@ fn ctx() -> ParseContext {
 }
 
 fn p(input: &str) -> Expr {
-    let e = parse(input, &ctx()).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
+    parse_ok(input, &ctx())
 }
 
 /// Parsing `input` fails with `kind`, underlining `span` (E4: the operand at fault).

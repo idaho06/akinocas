@@ -3,31 +3,19 @@
 //! yet; character-mode splitting (P1.6) and function application (P1.7) come later.
 
 use acas_expr::build::*;
-use acas_expr::parser::{ImplicitMul, InputMode, ParseContext, parse};
-use acas_expr::{Expr, ParseErrorKind, is_normal_form};
+use acas_expr::parser::{ImplicitMul, ParseContext, parse};
+use acas_expr::{Expr, ParseErrorKind};
+
+mod common;
+use common::{parse_ok, word_ctx, x, y};
 
 /// Word mode, normal implicit multiplication (the default).
 fn ctx() -> ParseContext {
-    ParseContext {
-        input_mode: InputMode::Word,
-        ..Default::default()
-    }
+    word_ctx()
 }
 
 fn p(input: &str) -> Expr {
-    let e = parse(input, &ctx()).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
-}
-
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
+    parse_ok(input, &ctx())
 }
 
 #[test]

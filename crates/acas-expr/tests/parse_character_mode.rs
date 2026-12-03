@@ -9,7 +9,10 @@ use acas_expr::names::{
     is_character_mode_name, split_character_mode,
 };
 use acas_expr::parser::{ImplicitMul, InputMode, ParseContext, parse};
-use acas_expr::{Expr, ParseErrorKind, is_normal_form};
+use acas_expr::{Expr, ParseErrorKind};
+
+mod common;
+use common::{parse_ok, user_names, word_ctx, x, y};
 
 /// Splits `word` in character mode and returns the parts as text.
 fn split<'a>(word: &'a str, user: &UserNames) -> Vec<&'a str> {
@@ -24,11 +27,7 @@ fn none() -> UserNames {
 }
 
 fn with_user(names: &[(&str, UserName)]) -> UserNames {
-    let mut u = UserNames::new();
-    for (n, k) in names {
-        u.define(*n, *k);
-    }
-    u
+    user_names(names)
 }
 
 fn char_ctx(user: UserNames) -> ParseContext {
@@ -36,22 +35,6 @@ fn char_ctx(user: UserNames) -> ParseContext {
         user_names: user,
         ..Default::default()
     }
-}
-
-fn word_ctx() -> ParseContext {
-    ParseContext {
-        input_mode: InputMode::Word,
-        ..Default::default()
-    }
-}
-
-fn parse_ok(input: &str, ctx: &ParseContext) -> Expr {
-    let e = parse(input, ctx).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
 }
 
 /// Character mode (the default), no user names.
@@ -62,13 +45,6 @@ fn c(input: &str) -> Expr {
 /// Word mode.
 fn w(input: &str) -> Expr {
     parse_ok(input, &word_ctx())
-}
-
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
 }
 
 // ---- known-name tables ----

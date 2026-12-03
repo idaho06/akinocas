@@ -3,7 +3,10 @@
 
 use acas_expr::build::*;
 use acas_expr::parser::{Entries, ParseContext, parse};
-use acas_expr::{Expr, ParseErrorKind, is_normal_form};
+use acas_expr::{Expr, ParseErrorKind};
+
+mod common;
+use common::parse_ok;
 
 /// Entry 1 = `a + b`, entry 2 = `3x`, entry 3 = `x^2`.
 fn ctx() -> ParseContext {
@@ -18,12 +21,7 @@ fn ctx() -> ParseContext {
 }
 
 fn p(input: &str) -> Expr {
-    let e = parse(input, &ctx()).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
+    parse_ok(input, &ctx())
 }
 
 fn a_plus_b() -> Expr {

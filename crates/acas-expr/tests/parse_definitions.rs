@@ -3,17 +3,11 @@
 
 use acas_expr::build::*;
 use acas_expr::names::{UserName, UserNames};
-use acas_expr::parser::{InputMode, ParseContext, parse};
-use acas_expr::{Expr, ParseError, ParseErrorKind, is_normal_form};
+use acas_expr::parser::{InputMode, ParseContext};
+use acas_expr::{Expr, ParseError, ParseErrorKind};
 
-fn parse_ok(input: &str, ctx: &ParseContext) -> Expr {
-    let e = parse(input, ctx).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
-}
+mod common;
+use common::{parse_err, parse_ok, x, y};
 
 /// Character mode, no user names.
 fn c(input: &str) -> Expr {
@@ -21,23 +15,13 @@ fn c(input: &str) -> Expr {
 }
 
 fn err(input: &str) -> ParseError {
-    match parse(input, &ParseContext::default()) {
-        Ok(e) => panic!("parse({input:?}) should fail, got {e:?}"),
-        Err(e) => e,
-    }
+    parse_err(input, &ParseContext::default())
 }
 
 fn assert_err(input: &str, kind: ParseErrorKind, span: std::ops::Range<usize>) {
     let e = err(input);
     assert_eq!(e.kind, kind, "{input}");
     assert_eq!(e.span, span, "{input}");
-}
-
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
 }
 
 // ---- S3: variable and function definitions ----

@@ -3,44 +3,23 @@
 
 use acas_expr::build::*;
 use acas_expr::lexer::LexErrorKind;
-use acas_expr::parser::{InputMode, ParseContext, parse};
-use acas_expr::{Expr, Head, ParseError, ParseErrorKind, is_normal_form};
+use acas_expr::parser::ParseContext;
+use acas_expr::{Expr, Head, ParseError, ParseErrorKind};
+
+mod common;
+use common::{a, b, c, parse_err, parse_ok, word_ctx, x};
 
 fn ctx() -> ParseContext {
-    ParseContext {
-        input_mode: InputMode::Word,
-        ..Default::default()
-    }
+    word_ctx()
 }
 
 /// Parses in word mode, and checks the result is in normal form.
 fn p(input: &str) -> Expr {
-    let e = parse(input, &ctx()).unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
+    parse_ok(input, &ctx())
 }
 
 fn err(input: &str) -> ParseError {
-    match parse(input, &ctx()) {
-        Ok(e) => panic!("parse({input:?}) should fail, got {e:?}"),
-        Err(e) => e,
-    }
-}
-
-fn a() -> Expr {
-    sym("a")
-}
-fn b() -> Expr {
-    sym("b")
-}
-fn c() -> Expr {
-    sym("c")
-}
-fn x() -> Expr {
-    sym("x")
+    parse_err(input, &ctx())
 }
 
 // ---- atoms and parentheses ----

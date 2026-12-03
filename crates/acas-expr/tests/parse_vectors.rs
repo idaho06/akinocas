@@ -2,31 +2,18 @@
 //! Character mode (the default).
 
 use acas_expr::build::*;
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, ParseError, ParseErrorKind, is_normal_form};
+use acas_expr::parser::ParseContext;
+use acas_expr::{Expr, ParseError, ParseErrorKind};
+
+mod common;
+use common::{parse_err, parse_ok, x, y};
 
 fn c(input: &str) -> Expr {
-    let e = parse(input, &ParseContext::default())
-        .unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"));
-    assert!(
-        is_normal_form(&e),
-        "parse({input:?}) not in normal form: {e:?}"
-    );
-    e
+    parse_ok(input, &ParseContext::default())
 }
 
 fn err(input: &str) -> ParseError {
-    match parse(input, &ParseContext::default()) {
-        Ok(e) => panic!("parse({input:?}) should fail, got {e:?}"),
-        Err(e) => e,
-    }
-}
-
-fn x() -> Expr {
-    sym("x")
-}
-fn y() -> Expr {
-    sym("y")
+    parse_err(input, &ParseContext::default())
 }
 
 // ---- vectors ----
