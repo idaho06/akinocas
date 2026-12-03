@@ -96,9 +96,9 @@ needed**.
   `−` becomes a prefix operator with prefix spacing).
 - Integrals use `<msubsup>` (limits beside the sign, like `\int_a^b`), not `<munderover>` as the
   table in rendering.md §3 says.
-- **Open:** `x_1^2`. formulary draws `msup(msub(x,1),2)` with the power after the subscript (the
+- **Decided (owner, 2026-12-03): power after the subscript** (`msup(msub)`). `x_1^2`: formulary draws `msup(msub(x,1),2)` with the power after the subscript (the
   owner's taste; mirrors our AST name `x_1`); latex-rust stacks `x_{1}^{2}` (TeX convention;
-  `msubsup` would do the same in MathML and match the LaTeX export). Decide in P1.11.
+  `msubsup` would do the same in MathML and match the LaTeX export).
 - `\lfloor … \rfloor` (LaTeX export T9) does not stretch around a fraction; MathML `⌊ ⌋` does.
 
 ### Notes

@@ -55,8 +55,9 @@ not; selection only adds the attribute `mathbackground="#3a5f9f55"` (color from 
 geometry is identical by construction (verify that `mathbackground` itself never affects layout).
 Nodes printed without their own element otherwise (e.g. one factor of an invisible-times product)
 get one anyway. Exception found in S3: a negative term of a sum prints as `<mo>−</mo>` + operand
-without its own `<mrow>` (wrapped, the `−` becomes a prefix operator with prefix spacing). Open
-(P1.11): `x_1^2` as `msup(msub(x,1),2)` (power after the subscript) or `msubsup` (stacked, as TeX).
+without its own `<mrow>` (wrapped, the `−` becomes a prefix operator with prefix spacing). A
+power of a subscripted name prints as `msup(msub(x,1),2)`: the power after the subscript, not
+stacked (owner, 2026-12-03); it mirrors the AST, where `x_1` is one name.
 
 **Acceptance criterion (S3) — met:** layout positions are identical for every selection of the
 same expression (0 of 426 variants moved), and the extra `mrow`s do not change spacing compared
@@ -91,7 +92,9 @@ above.
   `2 \cdot \frac{1}{3}`.
 - **T7 (D) Powers:** the exponent is always braced: `x^{2}`. The base is parenthesised unless it
   is a name, a non-negative number or a function call: `(x + 1)^{2}`, `(-x)^{2}`, `\sin(x)^{2}`.
-  The operand of `!` follows the same rule: `n!`, `(n + 1)!`.
+  The operand of `!` follows the same rule: `n!`, `(n + 1)!`. Powers only: a name with a subscript
+  is braced as a base, so the power follows the subscript as on screen (§3): `x_1^2` →
+  `{x_{1}}^{2}`; `x_1!` stays `x_{1}!` (owner, 2026-12-03).
 - **T8 (D) Relations:** `=`, `\neq`, `<`, `\le`, `>`, `\ge`, with a space on each side.
 - **T9 (D) Built-in functions:** LaTeX's own operator where there is one (`\sin`, `\cos`, `\tan`,
   `\cot`, `\sec`, `\csc`, `\sinh`, `\cosh`, `\tanh`, `\coth`, `\exp`, `\ln`, `\log`, `\max`,

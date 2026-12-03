@@ -40,8 +40,8 @@ rendering.md §7, on Linux and Windows, with three OpenType MATH fonts.
 
 - P1.11 (MathML printer with highlight) can start; the spike's corpus (`spikes/s3-render/src/
   corpus.rs`) shows the expected MathML shape. Its findings go into the P1.11 rules: a negative term
-  of a sum is `<mo>−</mo>` + operand without its own `<mrow>`; integrals use `<msubsup>`; open
-  question `x_1^2` (`msup(msub)` vs `msubsup`).
+  of a sum is `<mo>−</mo>` + operand without its own `<mrow>`; integrals use `<msubsup>`; a power of a
+  subscripted name is `msup(msub)`, the power after the subscript (owner, 2026-12-03).
 - `acas-render` depends on `formulary`; `acas-app` on `skrifa` and `tiny-skia` (the `skrifa`
   version egui uses, 0.49 with egui 0.38, to avoid a third copy).
 - Preview layout costs about 10–30 µs per formula (≤ 0.2 ms worst in the Windows VM), so the live
