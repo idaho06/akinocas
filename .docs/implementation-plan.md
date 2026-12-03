@@ -247,10 +247,10 @@ Common to all Phase 1 steps:
 - **Commits:** one test + one feat commit per feature (five pairs).
 
 ### P1.7b Relations as operands; trailing `=` (ADR 0018)
-- **Status:** done (2026-12-03): equation arithmetic `distribute_relations` (22 tests) and
-  `parse_input` → `Input::Expr` / `Input::Guess` for a trailing `=` (8 tests). Relation errors
-  span the whole input for now (P1.8 may narrow them).
-- **Scope:** `src/parser.rs`, `src/relation.rs` (new: `distribute_relations`),
+- **Status:** done (2026-12-03): equation arithmetic (22 tests; since P1.12 applied node by node
+  through `relation::distribute_node`) and `parse_input` → `Input::Expr` / `Input::Guess` for a
+  trailing `=` (8 tests). Relation errors spanned the whole input until E4 (P1.12).
+- **Scope:** `src/parser.rs`, `src/relation.rs`,
   `tests/parse_relations_arith.rs`.
 - **Spec:** input-syntax.md R1–R4 and the R2 table; F2, F2a, F2b (function without parentheses)
   belong to P1.7.
@@ -309,6 +309,21 @@ Common to all Phase 1 steps:
   - `names.rs`: the doc comment of `builtin_accepts` still says one-sided `lim` is not typeable.
   - Not a simplification, decided separately as E4: relation errors (R2–R4) spanned the whole
     input.
+- **Follow-up (owner, 2026-12-03):** a Claude `/simplify` review of `src/` and `tests/` after the
+  vibe pass gave four more commits (one relation-head check, shared parser helpers, a clone fewer
+  in `replace_at`, shared test helpers in `tests/common/`). Output for 3,331 inputs stayed
+  byte-identical. Left for a later cleanup, as design changes:
+  - LaTeX printer: a writer struct carrying `in_exp`, and tallness / leading digit decided from
+    the tree instead of the printed text;
+  - one table for the calculus functions (keyword, head, argument counts, `diff` default order);
+  - one private policy for the canonical context instead of the `canonical` flag tested in
+    several places;
+  - Greek letters converted to their names once, when tokens are prepared;
+  - `parse_input` without lexing the input twice.
+- **Known risk:** the 100-level nesting tests (E3) need just under the 2 MiB stack of a debug
+  test thread. Any extra stack frame per grammar level overflows it (seen with a `spanned(|p| …)`
+  helper). Before adding grammar levels: shrink the frames, or parse on a thread with a larger
+  stack.
 - **Acceptance:** `just ci`. Phase 1 is not finished before this step.
 - **Commits:** `refactor(expr): …` (one per coherent change).
 
