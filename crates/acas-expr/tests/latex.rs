@@ -122,6 +122,8 @@ fn t3_fractions() {
         "x^(a/b/c)",
         "x^(a/(b/c))",
         "x^(y^(1/2))",
+        "x^(a/b*c)",
+        "x^(c*(a/b))",
         "e^sin(x/2)",
     ]), @r"
     1/2  =>  \frac{1}{2}
@@ -134,6 +136,8 @@ fn t3_fractions() {
     x^(a/b/c)  =>  x^{a/b/c}
     x^(a/(b/c))  =>  x^{a/(b/c)}
     x^(y^(1/2))  =>  x^{y^{1/2}}
+    x^(a/b*c)  =>  x^{(a/b) c}
+    x^(c*(a/b))  =>  x^{c (a/b)}
     e^sin(x/2)  =>  e^{\sin(x/2)}
     ");
 }
@@ -207,6 +211,20 @@ fn t5_decimals() {
     0.05  =>  0.05
     25e2  =>  25 \cdot 10^{2}
     7e0  =>  7 \cdot 10^{0}
+    ");
+}
+
+#[test]
+fn t5_scientific_decimal_as_base_or_factor() {
+    // `25 \cdot 10^{2}` is a product: parenthesised as a power base, `!` operand or later factor
+    assert_snapshot!(built(vec![
+        ("25e2^2", pow(dec(25, 2), int(2))),
+        ("25e2!", fact(dec(25, 2))),
+        ("x*25e2", mul(vec![x(), dec(25, 2)])),
+    ]), @r"
+    25e2^2  =>  (25 \cdot 10^{2})^{2}
+    25e2!  =>  (25 \cdot 10^{2})!
+    x*25e2  =>  x (25 \cdot 10^{2})
     ");
 }
 
