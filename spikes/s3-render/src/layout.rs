@@ -34,6 +34,28 @@ pub fn formulary_list(
     mathml: &str,
     size: f32,
 ) -> Result<DisplayList, String> {
-    let _ = (font, mathml, size);
-    todo!("S3.3")
+    let root = formulary::parse(mathml).map_err(|e| e.to_string())?;
+    let laid = formulary::layout(&root, font, &formulary::LayoutOptions { font_size: size });
+    let items = laid
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            formulary::Item::Glyph { id, x, y, size, .. } => Some(Item::Glyph {
+                id: id.0,
+                x,
+                y,
+                size,
+            }),
+            formulary::Item::Rule { x, y, w, h, .. } => Some(Item::Rule { x, y, w, h }),
+            formulary::Item::Background { x, y, w, h, .. } => Some(Item::Background { x, y, w, h }),
+            // `formulary::Item` is non_exhaustive: skip anything newer.
+            _ => None,
+        })
+        .collect();
+    Ok(DisplayList {
+        width: laid.width,
+        ascent: laid.ascent,
+        descent: laid.descent,
+        items,
+    })
 }

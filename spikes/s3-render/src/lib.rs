@@ -3,6 +3,7 @@
 pub mod corpus;
 pub mod latex;
 pub mod layout;
+pub mod probe;
 
 /// The three committed math fonts (`fonts/LICENSES.md`): display name and file bytes.
 pub const FONTS: [(&str, &[u8]); 3] = [
