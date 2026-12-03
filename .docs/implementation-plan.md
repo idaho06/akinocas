@@ -279,8 +279,8 @@ Common to all Phase 1 steps:
 
 ### P1.10 LaTeX printer
 - **Scope:** `src/print/latex.rs`, `tests/latex.rs` + `insta` snapshots.
-- **Spec:** export-quality LaTeX (`\frac`, `\sqrt`, `\int_a^b`, `\sum`, `\lim_{x\to p}`, matrices as
-  `pmatrix`), minimal parentheses.
+- **Spec:** export-quality LaTeX, rules T1–T11 in [`rendering.md`](rendering.md) §3a;
+  `print_latex(&Expr) -> String`.
 - **Commits:** `test(expr): latex snapshots`, `feat(expr): latex printer`.
 
 ### P1.11 MathML printer with highlight (after S3)

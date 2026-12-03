@@ -60,6 +60,50 @@ expression (otherwise formulas jitter as the selection moves); also check that t
 not change spacing compared with minimal MathML (operator spacing in MathML can depend on `mrow`
 grouping).
 
+## 3a. LaTeX export rules (P1.10; each becomes a snapshot test)
+
+`print_latex(&Expr) -> String` writes math-mode LaTeX for export and "copy as LaTeX"; it needs no
+LaTeX package beyond plain `amsmath`. All rules were decided by the owner (2026-12-03); T5–T11 follow the MathML table
+above.
+
+- **T1 (D) Parentheses** are plain `(` `)`; they become `\left(` `\right)` only when the content
+  is tall: it contains a `\frac`, `\sum`, `\prod`, `\int` or a matrix. The same holds for `[` `]`
+  of vectors.
+- **T2 (D) Names.** One letter prints as is (italic): `x`. A Greek name prints as its command:
+  `alpha` → `\alpha` (`omicron` → `o`). Other multi-letter names are upright: `rate` →
+  `\mathrm{rate}`. In a name with `_`, the part after the first `_` is a subscript printed by the
+  same rule: `x_2` → `x_{2}`, `v_max` → `v_{\mathrm{max}}`, `a_b_c` → `a_{b_{c}}`. User functions
+  (`Call`): one letter `f(x)`, longer `\operatorname{area}(r)`.
+- **T3 (D) Fractions in exponents:** inside an exponent, `Div` prints inline as `a/b` (with
+  parentheses as the canonical form would need them): `x^{1/2}`, `e^{-x^{2}/2}`. Everywhere else
+  `Div` and `Rational` print as `\frac{a}{b}`.
+- **T4 (D) Constants and definitions:** `e` and `i` stay italic letters; `pi` → `\pi`, `inf` →
+  `\infty`. `:=` prints as `:=`.
+- **T5 (D) Sums and signs:** terms joined with ` + `; a `Neg` term prints as ` - `. `Neg(a)` is
+  `-a`, with `a` in parentheses if it is a sum. Decimals print as typed.
+- **T6 (D) Products:** factors are separated by a space (`2 x y`); `\cdot` instead when the next
+  factor starts with a digit or a sign (`2 \cdot 3`, `x \cdot (-2)`, `x \cdot 2`). A factor that
+  is a sum is parenthesised: `a (b + c)`. A `Neg` factor after the first is parenthesised.
+- **T7 (D) Powers:** the exponent is always braced: `x^{2}`. The base is parenthesised unless it
+  is a name, a non-negative number or a function call: `(x + 1)^{2}`, `(-x)^{2}`, `\sin(x)^{2}`.
+  `Factorial`: `n!`, `(n + 1)!`.
+- **T8 (D) Relations:** `=`, `\neq`, `<`, `\le`, `>`, `\ge`, with a space on each side.
+- **T9 (D) Built-in functions:** LaTeX's own operator where there is one (`\sin`, `\cos`, `\tan`,
+  `\cot`, `\sec`, `\csc`, `\sinh`, `\cosh`, `\tanh`, `\coth`, `\exp`, `\ln`, `\log`, `\max`,
+  `\min`, `\gcd`), `asin`/`acos`/`atan` → `\arcsin`/`\arccos`/`\arctan`, otherwise
+  `\operatorname{name}`; arguments in parentheses, separated by `, `. Special forms: `sqrt(a)` →
+  `\sqrt{a}`, `abs(a)` → `\left|a\right|`, `floor` → `\lfloor a \rfloor`, `ceil` →
+  `\lceil a \rceil`, `log(x, b)` → `\log_{b}(x)`, `comb(n, k)` → `\binom{n}{k}`, `gamma(x)` →
+  `\Gamma(x)`, `mod(a, b)` → `a \bmod b`. Engine functions and `Opaque` print like other
+  functions: `\operatorname{RootOf}(…)`.
+- **T10 (D) Calculus:** `Diff(f, x, 1)` → `\frac{d}{dx} f`, order n → `\frac{d^{n}}{dx^{n}} f`;
+  `Integral` → `\int f \, dx` or `\int_{a}^{b} f \, dx`; `Sum` → `\sum_{k=a}^{b} f`, `Product`
+  with `\prod`; `Limit` → `\lim_{x \to p} f`, one-sided `\lim_{x \to p^{-}} f` (left) and
+  `p^{+}` (right); `Taylor` prints as a function, `\operatorname{taylor}(f, x, p, n)`. The body
+  `f` is parenthesised if it is a sum.
+- **T11 (D) Vectors and matrices:** a vector is `[a, b, c]` (T1 for sizing); a matrix is
+  `\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}`.
+
 ## 4. Fonts
 
 - Default (P): **Latin Modern Math** (closest to LaTeX's default look) or **New Computer Modern Math**.
