@@ -2,7 +2,7 @@
 
 > Phases 0–1 are done. Re-planned at gate G0 (2026-12-03; decisions in ADR 0021): Phases 2–3 are
 > detailed to step level, and Phases 4–9 are named steps, each detailed at a mini-gate before the
-> phase starts. **Proposed until the owner approves the revision.**
+> phase starts. Approved by the owner on 2026-12-03.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -172,8 +172,8 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `spike: symplex relations and option probes`, `docs: record spike s6 results`.
 
 ### Gate G0 — re-plan
-- **Status:** decisions recorded (ADR 0021, 2026-12-03); Phases 2–9 re-planned below; awaiting the
-  owner's approval.
+- **Status:** done 2026-12-03: decisions in ADR 0021; Phases 2–9 re-planned below and approved by
+  the owner.
 - **Executor:** Claude with the owner.
 - **Scope:** `.docs/`.
 - **Spec:** update ADRs (0011 status, 0016 renderer, 0017 egui version/keyboard), resolve the open
