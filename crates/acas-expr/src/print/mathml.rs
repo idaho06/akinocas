@@ -1,7 +1,9 @@
 //! Presentation MathML for the screen (rendering.md §3, rules ML1–ML13): laid out by formulary
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
-use crate::ast::{Expr, Path};
+use super::{Level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point};
+use crate::ast::{Decimal, Expr, Head, Path};
+use crate::names::GREEK_LETTERS;
 
 /// Colours of printed math (ML13). Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +25,729 @@ impl Default for MathTheme {
 /// `selection`, if it is in the tree, gets ` mathbackground="#rrggbbaa"` on its element (ML2);
 /// nothing else depends on the selection.
 pub fn print_mathml(expr: &Expr, selection: Option<&Path>, theme: &MathTheme) -> String {
-    let _ = (expr, selection, theme);
-    todo!("P1.11: MathML printer")
+    let mut printer = Printer {
+        out: String::from(r#"<math display="block">"#),
+        selection: selection.map(|path| path.0.as_slice()),
+        attr: highlight_attr(theme),
+        path: Vec::new(),
+        force: false,
+    };
+    printer.write_expr(expr, Level::Relation, false);
+    printer.out.push_str("</math>");
+    printer.out
+}
+
+/// The ` mathbackground="#rrggbbaa"` attribute for the theme's highlight (ML13), lower case.
+fn highlight_attr(theme: &MathTheme) -> String {
+    let [r, g, b, a] = theme.highlight;
+    format!(" mathbackground=\"#{r:02x}{g:02x}{b:02x}{a:02x}\"")
+}
+
+/// The level at which `expr` binds on its own in MathML, beyond the shared [`base_level_of`]:
+/// `25 · 10²` is a product (ML4), and `a mod b` binds like a product factor (ML10).
+fn level_of(expr: &Expr) -> Level {
+    match expr {
+        Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
+        _ if is_mod(expr) => Level::Product,
+        _ => base_level_of(expr),
+    }
+}
+
+/// Whether `expr` is the built-in `mod(a, b)` (ML10).
+fn is_mod(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
+}
+
+/// Whether `expr` prints as a fraction — self-delimiting outside exponents, so it never needs
+/// parentheses around it (ML6, ML7).
+fn is_frac(expr: &Expr) -> bool {
+    matches!(expr, Expr::Rational(_) | Expr::Node(Head::Div, _))
+}
+
+/// Whether a power base or factorial operand prints without parentheses (ML8): a name, an
+/// integer, a point decimal, or a call that is not `mod`.
+fn base_is_bare(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(_) | Expr::Int(_) => true,
+        Expr::Decimal(d) => d.exp10 < 0,
+        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_), _) => !is_mod(expr),
+        Expr::Node(_, _) | Expr::Rational(_) => false,
+    }
+}
+
+/// The MathML printer: output text, the selection path, the path being printed and the
+/// highlight attribute (ML2).
+struct Printer<'a> {
+    /// The text printed so far.
+    out: String,
+    /// The selected path, if any.
+    selection: Option<&'a [usize]>,
+    /// The ` mathbackground="…"` attribute inserted on a selected element.
+    attr: String,
+    /// The path of the node being printed.
+    path: Vec<usize>,
+    /// Set while printing the cells of a selected matrix row: the next element gets the
+    /// attribute even though its own path is not the selection (ML2).
+    force: bool,
+}
+
+impl Printer<'_> {
+    /// Whether the node at the current path is the selected one.
+    fn selected(&self) -> bool {
+        self.selection == Some(self.path.as_slice())
+    }
+
+    /// Inserts the highlight attribute into the start tag that begins at `start`, right after
+    /// the tag name (ML2).
+    fn insert_attr(&mut self, start: usize) {
+        let bytes = self.out.as_bytes();
+        let mut i = start + 1;
+        while i < bytes.len() && !matches!(bytes[i], b'>' | b' ' | b'/') {
+            i += 1;
+        }
+        self.out.insert_str(i, &self.attr);
+    }
+
+    /// Appends `expr`, parenthesised (ML2) when its level is below `min`.
+    fn write_expr(&mut self, expr: &Expr, min: Level, in_exp: bool) {
+        if level_of(expr) < min {
+            self.write_wrapped(expr, in_exp);
+        } else {
+            self.write_node(expr, in_exp);
+        }
+    }
+
+    /// Like [`Printer::write_expr`], but outside exponents a fraction is never parenthesised:
+    /// `<mfrac>` delimits itself (ML6, ML7).
+    fn write_loose(&mut self, expr: &Expr, min: Level, in_exp: bool) {
+        if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
+            self.write_wrapped(expr, in_exp);
+        } else {
+            self.write_node(expr, in_exp);
+        }
+    }
+
+    /// Appends `expr` inside the parentheses a parent adds (ML2): the `<mrow>` with the
+    /// parentheses goes outside the child's own element.
+    fn write_wrapped(&mut self, expr: &Expr, in_exp: bool) {
+        self.out.push_str("<mrow><mo>(</mo>");
+        self.write_node(expr, in_exp);
+        self.out.push_str("<mo>)</mo></mrow>");
+    }
+
+    /// Appends the element of the node at the current path, carrying the highlight attribute
+    /// when that path is selected (ML2).
+    fn write_node(&mut self, expr: &Expr, in_exp: bool) {
+        let force = std::mem::take(&mut self.force);
+        let start = self.out.len();
+        self.write_bare(expr, in_exp);
+        if force || self.selected() {
+            self.insert_attr(start);
+        }
+    }
+
+    /// Appends the child `child` at path `index`; `loose` selects the fraction rule of
+    /// [`Printer::write_loose`].
+    fn write_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool, loose: bool) {
+        self.path.push(index);
+        if loose {
+            self.write_loose(child, min, in_exp);
+        } else {
+            self.write_expr(child, min, in_exp);
+        }
+        self.path.pop();
+    }
+
+    /// Appends a power base or factorial operand at path `index` (ML8).
+    fn write_base(&mut self, index: usize, expr: &Expr, in_exp: bool) {
+        self.path.push(index);
+        if base_is_bare(expr) {
+            self.write_node(expr, in_exp);
+        } else {
+            self.write_wrapped(expr, in_exp);
+        }
+        self.path.pop();
+    }
+
+    /// Appends a differentiation/integration variable or a sum index at path `index`: a name
+    /// by ML3, anything else at relation level (ML11).
+    fn write_variable(&mut self, index: usize, expr: &Expr, in_exp: bool) {
+        self.path.push(index);
+        match expr {
+            Expr::Sym(_) => self.write_node(expr, in_exp),
+            _ => self.write_loose(expr, Level::Relation, in_exp),
+        }
+        self.path.pop();
+    }
+
+    /// Appends the order `n` of a `Diff` at path `index` (ML2, ML11): printed twice for n ≠ 1,
+    /// so a selection marks both copies.
+    fn write_split(&mut self, index: usize, n: &Expr, in_exp: bool) {
+        self.path.push(index);
+        self.write_node(n, in_exp);
+        self.path.pop();
+    }
+
+    /// Appends `expr` without the parentheses [`Printer::write_expr`] would add: the node's
+    /// own element, nothing else.
+    fn write_bare(&mut self, expr: &Expr, in_exp: bool) {
+        match expr {
+            Expr::Int(n) => {
+                self.out.push_str("<mn>");
+                self.out.push_str(&n.to_string());
+                self.out.push_str("</mn>");
+            }
+            Expr::Decimal(d) => self.write_decimal(d),
+            Expr::Sym(name) => self.write_name(name.as_str()),
+            Expr::Rational(r) => {
+                if in_exp {
+                    // ML4/ML7: inline inside an exponent.
+                    self.out.push_str("<mrow><mn>");
+                    self.out.push_str(&r.numer().to_string());
+                    self.out.push_str("</mn><mo>/</mo><mn>");
+                    self.out.push_str(&r.denom().to_string());
+                    self.out.push_str("</mn></mrow>");
+                } else {
+                    self.out.push_str("<mrow><mfrac><mn>");
+                    self.out.push_str(&r.numer().to_string());
+                    self.out.push_str("</mn><mn>");
+                    self.out.push_str(&r.denom().to_string());
+                    self.out.push_str("</mn></mfrac></mrow>");
+                }
+            }
+            Expr::Node(head, children) => {
+                let children: &[Expr] = children;
+                match head {
+                    Head::Add => self.write_sum(children, in_exp),
+                    Head::Mul => self.write_product(children, in_exp),
+                    Head::Div => match children {
+                        [a, b] => {
+                            self.out.push_str("<mrow>");
+                            if in_exp {
+                                // ML7: inline `a/b`, left operand at product level, right tighter.
+                                self.write_child(0, a, Level::Product, in_exp, false);
+                                self.out.push_str("<mo>/</mo>");
+                                self.write_child(1, b, Level::Power, in_exp, false);
+                            } else {
+                                self.out.push_str("<mfrac>");
+                                self.write_child(0, a, Level::Relation, in_exp, true);
+                                self.write_child(1, b, Level::Relation, in_exp, true);
+                                self.out.push_str("</mfrac>");
+                            }
+                            self.out.push_str("</mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
+                    Head::Neg => match children {
+                        [u] => {
+                            self.out.push_str("<mrow><mo>−</mo>");
+                            self.write_child(0, u, Level::Product, in_exp, true);
+                            self.out.push_str("</mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
+                    Head::Pow => match children {
+                        [a, b] => {
+                            self.out.push_str("<mrow><msup>");
+                            self.write_base(0, a, in_exp);
+                            // ML8: the exponent is never parenthesised.
+                            self.write_child(1, b, Level::Relation, true, false);
+                            self.out.push_str("</msup></mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
+                    Head::Factorial => match children {
+                        [a] => {
+                            self.out.push_str("<mrow>");
+                            self.write_base(0, a, in_exp);
+                            self.out.push_str("<mo>!</mo></mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
+                    Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
+                        match relation_op(head) {
+                            Some(op) => match children {
+                                [l, r] => {
+                                    self.out.push_str("<mrow>");
+                                    self.write_child(0, l, Level::Sum, in_exp, true);
+                                    self.out.push_str("<mo>");
+                                    self.escape(op);
+                                    self.out.push_str("</mo>");
+                                    self.write_child(1, r, Level::Sum, in_exp, true);
+                                    self.out.push_str("</mrow>");
+                                }
+                                _ => self.write_list(children, in_exp),
+                            },
+                            None => self.write_list(children, in_exp),
+                        }
+                    }
+                    Head::Define => match children {
+                        [lhs, rhs] => {
+                            self.out.push_str("<mrow>");
+                            self.write_child(0, lhs, Level::Sum, in_exp, true);
+                            self.out.push_str("<mo>≔</mo>");
+                            self.write_child(1, rhs, Level::Relation, in_exp, true);
+                            self.out.push_str("</mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
+                    Head::Fn(name) => self.write_fn(name.as_str(), children, in_exp),
+                    Head::Call(name) => {
+                        self.out.push_str("<mrow>");
+                        self.write_name(name.as_str());
+                        self.write_apply(children, in_exp);
+                        self.out.push_str("</mrow>");
+                    }
+                    Head::Opaque(name) => {
+                        self.out.push_str("<mrow><mi>");
+                        self.escape(name);
+                        self.out.push_str("</mi>");
+                        self.write_apply(children, in_exp);
+                        self.out.push_str("</mrow>");
+                    }
+                    Head::Vector => {
+                        self.out.push_str("<mrow><mo>[</mo>");
+                        self.write_items(children, in_exp);
+                        self.out.push_str("<mo>]</mo></mrow>");
+                    }
+                    Head::Matrix => self.write_matrix(children, in_exp),
+                    Head::Diff => self.write_diff(children, in_exp),
+                    Head::Integral => self.write_integral(children, in_exp),
+                    Head::Limit => self.write_limit(children, in_exp),
+                    Head::Sum => self.write_big_op("∑", children, in_exp),
+                    Head::Product => self.write_big_op("∏", children, in_exp),
+                    Head::Taylor => {
+                        self.out.push_str("<mrow><mi>taylor</mi>");
+                        self.write_apply(children, in_exp);
+                        self.out.push_str("</mrow>");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Appends an `Add` (ML5): terms at product level joined by `<mo>+</mo>`; a `Neg` term
+    /// after the first is its own element, `<mrow><mo form="infix">−</mo>u</mrow>`.
+    fn write_sum(&mut self, terms: &[Expr], in_exp: bool) {
+        self.out.push_str("<mrow>");
+        for (i, term) in terms.iter().enumerate() {
+            if i > 0
+                && let Some(u) = neg_operand(term)
+            {
+                self.path.push(i);
+                let start = self.out.len();
+                self.out.push_str("<mrow><mo form=\"infix\">−</mo>");
+                self.write_child(0, u, Level::Product, in_exp, true);
+                self.out.push_str("</mrow>");
+                if self.selected() {
+                    self.insert_attr(start);
+                }
+                self.path.pop();
+                continue;
+            }
+            if i > 0 {
+                self.out.push_str("<mo>+</mo>");
+            }
+            self.write_child(i, term, Level::Product, in_exp, true);
+        }
+        self.out.push_str("</mrow>");
+    }
+
+    /// Appends a `Mul` (ML6): the first factor at product level, the rest at power level,
+    /// separated by invisible times — or by `<mo>·</mo>` before a factor that starts with a
+    /// number, a `Neg`, and before a fraction right after a numeric factor.
+    fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
+        self.out.push_str("<mrow>");
+        let mut prev_numeric = false;
+        for (i, factor) in factors.iter().enumerate() {
+            let min = if i == 0 { Level::Product } else { Level::Power };
+            let start = self.out.len();
+            if in_exp && is_frac(factor) {
+                // ML7: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
+                self.path.push(i);
+                self.out.push_str("<mrow><mo>(</mo>");
+                self.write_node(factor, in_exp);
+                self.out.push_str("<mo>)</mo></mrow>");
+                self.path.pop();
+            } else {
+                self.write_child(i, factor, min, in_exp, true);
+            }
+            let numeric = self.starts_with_number_at(start);
+            if i > 0 {
+                let neg = matches!(factor, Expr::Node(Head::Neg, _));
+                let cdot = neg || numeric || (is_frac(factor) && !in_exp && prev_numeric);
+                self.out.insert_str(
+                    start,
+                    if cdot {
+                        "<mo>·</mo>"
+                    } else {
+                        "<mo>&#x2062;</mo>"
+                    },
+                );
+            }
+            prev_numeric = numeric;
+        }
+        self.out.push_str("</mrow>");
+    }
+
+    /// Whether the element printed at `start` begins with a number token `<mn>` (ML6), looking
+    /// through the wrapping `<mrow>`/`<msup>` of a bare scientific decimal or power.
+    fn starts_with_number_at(&self, start: usize) -> bool {
+        let bytes = self.out.as_bytes();
+        let mut pos = start;
+        loop {
+            if bytes.get(pos) != Some(&b'<') {
+                return false;
+            }
+            let mut end = pos + 1;
+            while end < bytes.len() && !matches!(bytes[end], b'>' | b' ' | b'/') {
+                end += 1;
+            }
+            match &self.out[pos + 1..end] {
+                "mrow" | "msup" => {
+                    pos = end;
+                    while pos < bytes.len() && bytes[pos] != b'>' {
+                        pos += 1;
+                    }
+                    pos += 1;
+                }
+                "mn" => return true,
+                _ => return false,
+            }
+        }
+    }
+
+    /// Appends a decimal (ML4): `<mn>1.50</mn>` for a negative `exp10`, otherwise
+    /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`.
+    fn write_decimal(&mut self, d: &Decimal) {
+        if d.exp10 >= 0 {
+            self.out.push_str("<mrow><mn>");
+            self.out.push_str(&d.mantissa.to_string());
+            self.out.push_str("</mn><mo>·</mo><msup><mn>10</mn><mn>");
+            self.out.push_str(&d.exp10.to_string());
+            self.out.push_str("</mn></msup></mrow>");
+        } else {
+            self.out.push_str("<mn>");
+            write_decimal_point(&mut self.out, &d.mantissa, d.exp10);
+            self.out.push_str("</mn>");
+        }
+    }
+
+    /// Appends a name (ML3): after the first `_` the rest is a subscript printed by the same
+    /// rule, digits as `<mn>`.
+    fn write_name(&mut self, name: &str) {
+        if let Some((base, rest)) = name.split_once('_') {
+            self.out.push_str("<msub>");
+            self.write_name_part(base);
+            self.write_name(rest);
+            self.out.push_str("</msub>");
+        } else {
+            self.write_name_part(name);
+        }
+    }
+
+    /// Appends one `_`-free part of a name (ML3): digits as `<mn>`, one letter or a Greek name
+    /// as `<mi>`, `inf` as ∞, anything else escaped in `<mi>`.
+    fn write_name_part(&mut self, part: &str) {
+        if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
+            self.out.push_str("<mn>");
+            self.escape(part);
+            self.out.push_str("</mn>");
+        } else if part.chars().count() == 1 {
+            self.out.push_str("<mi>");
+            self.escape(part);
+            self.out.push_str("</mi>");
+        } else if part == "inf" {
+            self.out.push_str("<mi>∞</mi>");
+        } else if let Some(letter) = greek_letter(part) {
+            self.out.push_str("<mi>");
+            self.out.push(letter);
+            self.out.push_str("</mi>");
+        } else {
+            self.out.push_str("<mi>");
+            self.escape(part);
+            self.out.push_str("</mi>");
+        }
+    }
+
+    /// Appends `text` XML-escaped (ML1): `&`, `<` and `>`.
+    fn escape(&mut self, text: &str) {
+        for c in text.chars() {
+            match c {
+                '&' => self.out.push_str("&amp;"),
+                '<' => self.out.push_str("&lt;"),
+                '>' => self.out.push_str("&gt;"),
+                _ => self.out.push(c),
+            }
+        }
+    }
+
+    /// Appends a built-in function application (ML10): a special form, or
+    /// `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>`.
+    fn write_fn(&mut self, name: &str, args: &[Expr], in_exp: bool) {
+        match (name, args) {
+            ("sqrt", [a]) => {
+                self.out.push_str("<mrow><msqrt>");
+                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.out.push_str("</msqrt></mrow>");
+            }
+            ("abs", [a]) => {
+                self.out.push_str("<mrow><mo>|</mo>");
+                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.out.push_str("<mo>|</mo></mrow>");
+            }
+            ("floor", [a]) => {
+                self.out.push_str("<mrow><mo>⌊</mo>");
+                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.out.push_str("<mo>⌋</mo></mrow>");
+            }
+            ("ceil", [a]) => {
+                self.out.push_str("<mrow><mo>⌈</mo>");
+                self.write_child(0, a, Level::Relation, in_exp, true);
+                self.out.push_str("<mo>⌉</mo></mrow>");
+            }
+            ("log", [x, b]) => {
+                self.out.push_str("<mrow><msub><mi>log</mi>");
+                self.write_child(1, b, Level::Relation, in_exp, true);
+                self.out
+                    .push_str("</msub><mo>&#x2061;</mo><mrow><mo>(</mo>");
+                self.write_child(0, x, Level::Sum, in_exp, true);
+                self.out.push_str("<mo>)</mo></mrow></mrow>");
+            }
+            ("comb", [n, k]) => {
+                self.out
+                    .push_str("<mrow><mo>(</mo><mfrac linethickness=\"0\">");
+                self.write_child(0, n, Level::Relation, in_exp, true);
+                self.write_child(1, k, Level::Relation, in_exp, true);
+                self.out.push_str("</mfrac><mo>)</mo></mrow>");
+            }
+            ("gamma", [a]) => {
+                self.out
+                    .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");
+                self.write_child(0, a, Level::Sum, in_exp, true);
+                self.out.push_str("<mo>)</mo></mrow></mrow>");
+            }
+            ("mod", [a, b]) => {
+                self.out.push_str("<mrow>");
+                self.write_child(0, a, Level::Power, in_exp, true);
+                self.out.push_str("<mo>mod</mo>");
+                self.write_child(1, b, Level::Power, in_exp, true);
+                self.out.push_str("</mrow>");
+            }
+            _ => {
+                let display = match name {
+                    "asin" => "arcsin",
+                    "acos" => "arccos",
+                    "atan" => "arctan",
+                    other => other,
+                };
+                self.out.push_str("<mrow><mi>");
+                self.escape(display);
+                self.out.push_str("</mi>");
+                self.write_apply(args, in_exp);
+                self.out.push_str("</mrow>");
+            }
+        }
+    }
+
+    /// Appends `<mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>` (ML10): function
+    /// application with the arguments at sum level.
+    fn write_apply(&mut self, args: &[Expr], in_exp: bool) {
+        self.out.push_str("<mo>&#x2061;</mo><mrow><mo>(</mo>");
+        self.write_items(args, in_exp);
+        self.out.push_str("<mo>)</mo></mrow>");
+    }
+
+    /// Appends `items` at sum level, separated by `<mo>,</mo>`.
+    fn write_items(&mut self, items: &[Expr], in_exp: bool) {
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                self.out.push_str("<mo>,</mo>");
+            }
+            self.write_child(i, item, Level::Sum, in_exp, true);
+        }
+    }
+
+    /// Fallback for a node whose arity is not the normal one (never reached for normal-form
+    /// trees): the children at atom level in parentheses.
+    fn write_list(&mut self, children: &[Expr], in_exp: bool) {
+        self.out.push_str("<mrow><mo>(</mo>");
+        for (i, child) in children.iter().enumerate() {
+            if i > 0 {
+                self.out.push_str("<mo>,</mo>");
+            }
+            self.write_child(i, child, Level::Atom, in_exp, true);
+        }
+        self.out.push_str("<mo>)</mo></mrow>");
+    }
+
+    /// Appends a matrix (ML12): `<mrow><mo>(</mo><mtable>…</mtable><mo>)</mo></mrow>`. A row has
+    /// no element of its own, so selecting it (ML2) marks each cell's element.
+    fn write_matrix(&mut self, rows: &[Expr], in_exp: bool) {
+        self.out.push_str("<mrow><mo>(</mo><mtable>");
+        for (i, row) in rows.iter().enumerate() {
+            self.path.push(i);
+            let row_selected = self.selected();
+            self.out.push_str("<mtr>");
+            match row {
+                Expr::Node(Head::Vector, cells) => {
+                    for (j, cell) in cells.iter().enumerate() {
+                        self.path.push(j);
+                        self.out.push_str("<mtd>");
+                        self.force = row_selected;
+                        self.write_loose(cell, Level::Sum, in_exp);
+                        self.force = false;
+                        self.out.push_str("</mtd>");
+                        self.path.pop();
+                    }
+                }
+                _ => {
+                    self.out.push_str("<mtd>");
+                    self.write_loose(row, Level::Sum, in_exp);
+                    self.out.push_str("</mtd>");
+                }
+            }
+            self.out.push_str("</mtr>");
+            self.path.pop();
+        }
+        self.out.push_str("</mtable><mo>)</mo></mrow>");
+    }
+
+    /// Appends `diff(f, x, n)` (ML11): `<mfrac><mi>d</mi><mrow><mi>d</mi>x</mrow></mfrac>f`, or
+    /// `msup(d, n)` over `d msup(x, n)` for order n ≠ 1.
+    fn write_diff(&mut self, children: &[Expr], in_exp: bool) {
+        match children {
+            [f, x, n] => {
+                self.out.push_str("<mrow><mfrac>");
+                if is_int_one(n) {
+                    self.out.push_str("<mi>d</mi><mrow><mi>d</mi>");
+                    self.write_variable(1, x, in_exp);
+                    self.out.push_str("</mrow>");
+                } else {
+                    self.out.push_str("<msup><mi>d</mi>");
+                    self.write_split(2, n, in_exp);
+                    self.out.push_str("</msup><mrow><mi>d</mi><msup>");
+                    self.write_variable(1, x, in_exp);
+                    self.write_split(2, n, in_exp);
+                    self.out.push_str("</msup></mrow>");
+                }
+                self.out.push_str("</mfrac>");
+                self.write_child(0, f, Level::Product, in_exp, true);
+                self.out.push_str("</mrow>");
+            }
+            _ => self.write_list(children, in_exp),
+        }
+    }
+
+    /// Appends `int(f, x)` or `int(f, x, a, b)` (ML11).
+    fn write_integral(&mut self, children: &[Expr], in_exp: bool) {
+        match children {
+            [f, x] => {
+                self.out.push_str("<mrow><mo>∫</mo>");
+                self.write_child(0, f, Level::Product, in_exp, true);
+                self.out.push_str("<mspace width=\"0.1667em\"/><mi>d</mi>");
+                self.write_variable(1, x, in_exp);
+                self.out.push_str("</mrow>");
+            }
+            [f, x, a, b] => {
+                self.out.push_str("<mrow><msubsup><mo>∫</mo>");
+                self.write_child(2, a, Level::Relation, in_exp, true);
+                self.write_child(3, b, Level::Relation, in_exp, true);
+                self.out.push_str("</msubsup>");
+                self.write_child(0, f, Level::Product, in_exp, true);
+                self.out.push_str("<mspace width=\"0.1667em\"/><mi>d</mi>");
+                self.write_variable(1, x, in_exp);
+                self.out.push_str("</mrow>");
+            }
+            _ => self.write_list(children, in_exp),
+        }
+    }
+
+    /// Appends `lim(f, x, p)` or `lim(f, x, p, dir)` (ML11); one-sided, `p` becomes
+    /// `msup(p, <mrow><mo>−</mo></mrow>)` (left) or `+` (right).
+    fn write_limit(&mut self, children: &[Expr], in_exp: bool) {
+        match children {
+            [f, x, p] | [f, x, p, _] => {
+                self.out.push_str("<mrow><munder><mo>lim</mo><mrow>");
+                self.write_variable(1, x, in_exp);
+                self.out.push_str("<mo>→</mo>");
+                match children.get(3) {
+                    Some(dir @ Expr::Sym(name)) if matches!(name.as_str(), "left" | "right") => {
+                        self.out.push_str("<msup>");
+                        self.write_child(2, p, Level::Relation, in_exp, true);
+                        self.write_direction(3, dir);
+                        self.out.push_str("</msup>");
+                    }
+                    _ => {
+                        self.write_child(2, p, Level::Relation, in_exp, true);
+                    }
+                }
+                self.out.push_str("</mrow></munder>");
+                self.write_child(0, f, Level::Product, in_exp, true);
+                self.out.push_str("</mrow>");
+            }
+            _ => self.write_list(children, in_exp),
+        }
+    }
+
+    /// Appends the direction child of a one-sided limit at path `index` (ML2): its element is
+    /// `<mrow><mo>−</mo></mrow>` (left) or `<mrow><mo>+</mo></mrow>` (right).
+    fn write_direction(&mut self, index: usize, dir: &Expr) {
+        self.path.push(index);
+        let start = self.out.len();
+        match dir {
+            Expr::Sym(name) if name.as_str() == "left" => {
+                self.out.push_str("<mrow><mo>−</mo></mrow>");
+            }
+            _ => {
+                self.out.push_str("<mrow><mo>+</mo></mrow>");
+            }
+        }
+        if self.selected() {
+            self.insert_attr(start);
+        }
+        self.path.pop();
+    }
+
+    /// Appends `sum(f, k, a, b)` / `prod(f, k, a, b)` (ML11) with the operator `op`:
+    /// `<munderover><mo>op</mo><mrow>k<mo>=</mo>a</mrow>b</munderover>f`.
+    fn write_big_op(&mut self, op: &str, children: &[Expr], in_exp: bool) {
+        match children {
+            [f, k, a, b] => {
+                self.out.push_str("<mrow><munderover><mo>");
+                self.out.push_str(op);
+                self.out.push_str("</mo><mrow>");
+                self.write_variable(1, k, in_exp);
+                self.out.push_str("<mo>=</mo>");
+                self.write_child(2, a, Level::Relation, in_exp, true);
+                self.out.push_str("</mrow>");
+                self.write_child(3, b, Level::Relation, in_exp, true);
+                self.out.push_str("</munderover>");
+                self.write_child(0, f, Level::Product, in_exp, true);
+                self.out.push_str("</mrow>");
+            }
+            _ => self.write_list(children, in_exp),
+        }
+    }
+}
+
+/// The operator text of a relation head (ML9); escaped when written, so `<` becomes `&lt;`.
+fn relation_op(head: &Head) -> Option<&'static str> {
+    match head {
+        Head::Eq => Some("="),
+        Head::Ne => Some("≠"),
+        Head::Lt => Some("<"),
+        Head::Le => Some("≤"),
+        Head::Gt => Some(">"),
+        Head::Ge => Some("≥"),
+        _ => None,
+    }
+}
+
+/// The Unicode letter of a lowercase Greek name (ML3): `alpha` → α, `omicron` → ο, `pi` → π.
+fn greek_letter(part: &str) -> Option<char> {
+    GREEK_LETTERS
+        .iter()
+        .find(|(_, name)| *name == part)
+        .map(|(letter, _)| *letter)
 }
