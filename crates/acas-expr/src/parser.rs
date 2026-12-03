@@ -12,7 +12,7 @@ use crate::names::{
     LIMIT_DIRECTIONS, UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
     split_character_mode,
 };
-use crate::relation::is_relation;
+use crate::relation::{self, is_relation};
 use num_bigint::BigInt;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -162,7 +162,7 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
         canonical,
     );
     let expr = parse_relation(&mut parser)?;
-    distribute(expr, input.len())
+    Ok(expr)
 }
 
 /// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).
@@ -191,16 +191,6 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
         return Err(unexpected_token(tok.span.clone()));
     }
     Ok(expr)
-}
-
-/// Applies equation arithmetic to a parsed expression (R2–R4); a relation error spans the whole
-/// input.
-fn distribute(expr: Expr, input_len: usize) -> Result<Expr, ParseError> {
-    crate::relation::distribute_relations(expr).map_err(|kind| ParseError {
-        kind,
-        span: 0..input_len,
-        hint: None,
-    })
 }
 
 /// Parses a definition (S3): `tokens[d]` is the first `:=`, of span `define_span`. The left
@@ -236,6 +226,11 @@ fn parse_definition(
         return Err(define_not_top_level(second.span.clone()));
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
+    // The span of the whole left side of `:=` (empty only when it is, which is rejected above).
+    let target_span = match (lhs.first(), lhs.last()) {
+        (Some(first), Some(last)) => first.span.start..last.span.end,
+        _ => define_span.clone(),
+    };
     let def_target = definition_target(&lhs, &define_span)?;
     let (name, params) = check_target_names(&def_target)?;
     // The right side knows the defined name and the parameters.
@@ -248,7 +243,7 @@ fn parse_definition(
         }
     };
     names.define(name.clone(), kind);
-    for param in &params {
+    for (param, _) in &params {
         names.define(param.clone(), UserName::Variable);
     }
     let rhs = prepare_tokens(
@@ -263,16 +258,21 @@ fn parse_definition(
     let target = if params.is_empty() {
         Expr::Sym(Name::new(name))
     } else {
-        build::call(
-            &name,
+        parser.build(
+            Head::Call(Name::new(name)),
             params
                 .into_iter()
-                .map(|p| Expr::Sym(Name::new(p)))
+                .map(|(p, span)| (Expr::Sym(Name::new(p)), span))
                 .collect(),
-        )
+        )?
     };
-    distribute(build::define(target, rhs), input.len())
+    let rhs_span = parser.operand_span(0);
+    parser.build(Head::Define, vec![(target, target_span), (rhs, rhs_span)])
 }
+
+/// A normalized left-side name of a definition with its token span: the defined name or one
+/// parameter of `f(x, …)`.
+type DefName = (String, Range<usize>);
 
 /// The left side of `:=` with its names as lexed, before they are normalized and checked (S3).
 struct DefinitionTarget {
@@ -281,7 +281,7 @@ struct DefinitionTarget {
     /// Span of the defined name's token.
     name_span: Range<usize>,
     /// The parameter names with their token spans, in order.
-    params: Vec<(String, Range<usize>)>,
+    params: Vec<DefName>,
 }
 
 /// Checks the shape of the left side of `:=` (S3): exactly `Name` or `Name ( Name {, Name} )`,
@@ -355,22 +355,22 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
 
 /// Normalizes the left-side names (N6a: a Greek letter is stored by its name) and checks them
 /// left to right (S3): a reserved name gives `ReservedName`, a parameter equal to an earlier
-/// parameter `DuplicateParameter`.
-fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<String>), ParseError> {
+/// parameter `DuplicateParameter`. The parameters come back with their token spans.
+fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
     let name = normalize_name(&target.name);
     check_reserved(&name, &target.name_span)?;
-    let mut params: Vec<String> = Vec::with_capacity(target.params.len());
+    let mut params: Vec<DefName> = Vec::with_capacity(target.params.len());
     for (raw, span) in &target.params {
         let param = normalize_name(raw);
         check_reserved(&param, span)?;
-        if params.contains(&param) {
+        if params.iter().any(|(p, _)| *p == param) {
             return Err(ParseError {
                 kind: ParseErrorKind::DuplicateParameter,
                 span: span.clone(),
                 hint: None,
             });
         }
-        params.push(param);
+        params.push((param, span.clone()));
     }
     Ok((name, params))
 }
@@ -481,6 +481,57 @@ impl<'a> Parser<'a> {
         self.input.get(range)
     }
 
+    /// The span of the operand parsed between token index `start` and the cursor: from the
+    /// operand's first token to its last token, so including surrounding parentheses, a leading
+    /// prefix sign and the `-` of a subtraction term (E4). An empty range at the end of the
+    /// input when nothing was consumed.
+    fn operand_span(&self, start: usize) -> Range<usize> {
+        if start < self.pos {
+            self.tokens[start].span.start..self.tokens[self.pos - 1].span.end
+        } else {
+            let end = self.input.len();
+            end..end
+        }
+    }
+
+    /// Builds one node from its `operands` and applies equation arithmetic to it right away
+    /// (R2–R4), so a relation operand is distributed as soon as its node exists. The operands of
+    /// an `Add`/`Mul` are spliced flat first — each spliced child keeps the span of the operand
+    /// it came from — and a lone operand is returned unchanged, as `push_flat`/`flat_node` did.
+    /// A relation error is reported on the span of the child at fault (E4).
+    fn build(&self, head: Head, operands: Vec<(Expr, Range<usize>)>) -> Result<Expr, ParseError> {
+        let mut flat = operands;
+        if matches!(head, Head::Add | Head::Mul) {
+            let mut spliced = Vec::with_capacity(flat.len());
+            for (expr, span) in flat {
+                match expr {
+                    Expr::Node(h, children) if h == head => {
+                        spliced.extend(children.into_iter().map(|c| (c, span.clone())));
+                    }
+                    other => spliced.push((other, span)),
+                }
+            }
+            flat = spliced;
+            // A lone term of an `Add`/`Mul` stays unwrapped (normal form: ≥ 2 children).
+            if flat.len() == 1
+                && let Some((only, _)) = flat.pop()
+            {
+                return Ok(only);
+            }
+        }
+        let mut children = Vec::with_capacity(flat.len());
+        let mut spans = Vec::with_capacity(flat.len());
+        for (expr, span) in flat {
+            children.push(expr);
+            spans.push(span);
+        }
+        relation::distribute_node(head, children).map_err(|err| ParseError {
+            kind: err.kind,
+            span: spans[err.child].clone(),
+            hint: None,
+        })
+    }
+
     /// Scans, without consuming anything, the end byte of the factor starting at token index
     /// `i` (for the F2/F2a hints): one primary — a number, a name, `#n`, or a balanced
     /// `( … )` / `[ … ]` — followed by any `!` tokens. `None` when token `i` cannot start a
@@ -559,12 +610,16 @@ impl<'a> Parser<'a> {
 
     /// relation := sum [relop sum] — a second relop after the right side is `ChainedRelation`.
     fn relation(&mut self) -> Result<Expr, ParseError> {
+        let lhs_start = self.pos;
         let lhs = self.sum()?;
+        let lhs_span = self.operand_span(lhs_start);
         let Some(head) = self.peek_kind().and_then(relop_head) else {
             return Ok(lhs);
         };
         self.bump();
+        let rhs_start = self.pos;
         let rhs = self.sum()?;
+        let rhs_span = self.operand_span(rhs_start);
         if let Some(next) = self.peek()
             && relop_head(&next.kind).is_some()
         {
@@ -574,28 +629,37 @@ impl<'a> Parser<'a> {
                 hint: None,
             });
         }
-        Ok(build::node(head, vec![lhs, rhs]))
+        self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)])
     }
 
     /// sum := product (('+' | '-') product)* — flat `Add`, `-` terms wrapped in `Neg`.
     fn sum(&mut self) -> Result<Expr, ParseError> {
-        let mut terms = Vec::new();
-        push_flat(&mut terms, &Head::Add, self.product()?);
+        let mut terms: Vec<(Expr, Range<usize>)> = Vec::new();
+        let start = self.pos;
+        let term = self.product()?;
+        terms.push((term, self.operand_span(start)));
         loop {
             match self.peek_kind() {
                 Some(TokenKind::Plus) => {
                     self.bump();
-                    push_flat(&mut terms, &Head::Add, self.product()?);
+                    let start = self.pos;
+                    let term = self.product()?;
+                    terms.push((term, self.operand_span(start)));
                 }
                 Some(TokenKind::Minus) => {
+                    // The `-` belongs to the term's span (E4): `- #5` underlines the `-` too.
+                    let start = self.pos;
                     self.bump();
-                    let term = build::neg(self.product()?);
-                    push_flat(&mut terms, &Head::Add, term);
+                    let inner_start = self.pos;
+                    let product = self.product()?;
+                    let term =
+                        self.build(Head::Neg, vec![(product, self.operand_span(inner_start))])?;
+                    terms.push((term, self.operand_span(start)));
                 }
                 _ => break,
             }
         }
-        Ok(flat_node(Head::Add, terms))
+        self.build(Head::Add, terms)
     }
 
     /// product := factor (('*' | '/') factor | power)* — flat `Mul`; `/` divides the product so
@@ -603,13 +667,20 @@ impl<'a> Parser<'a> {
     /// multiplication (M1–M3) with the same precedence as `*`; in tight mode `factor` has
     /// already taken it.
     fn product(&mut self) -> Result<Expr, ParseError> {
-        let mut factors = Vec::new();
-        push_flat(&mut factors, &Head::Mul, self.factor()?);
+        // The span of the product accumulated so far starts at its first factor; it is the left
+        // operand of a `/`.
+        let start = self.pos;
+        let mut factors: Vec<(Expr, Range<usize>)> = Vec::new();
+        let first_start = self.pos;
+        let first = self.factor()?;
+        factors.push((first, self.operand_span(first_start)));
         loop {
             match self.peek_kind() {
                 Some(TokenKind::Star) => {
                     self.bump();
-                    push_flat(&mut factors, &Head::Mul, self.factor()?);
+                    let factor_start = self.pos;
+                    let factor = self.factor()?;
+                    factors.push((factor, self.operand_span(factor_start)));
                 }
                 Some(kind) if starts_operand(kind) => {
                     // C2: canonical text has an explicit `*` everywhere; a juxtaposed factor is
@@ -620,33 +691,43 @@ impl<'a> Parser<'a> {
                             None => self.end_error(),
                         });
                     }
-                    push_flat(&mut factors, &Head::Mul, self.power()?);
+                    let factor_start = self.pos;
+                    let factor = self.power()?;
+                    factors.push((factor, self.operand_span(factor_start)));
                 }
                 Some(TokenKind::Slash) => {
+                    let lhs_span = self.operand_span(start);
                     self.bump();
+                    let rhs_start = self.pos;
                     let rhs = self.factor()?;
-                    let lhs = flat_node(Head::Mul, std::mem::take(&mut factors));
-                    factors.push(build::div(lhs, rhs));
+                    let rhs_span = self.operand_span(rhs_start);
+                    // The accumulated product is built (and distributed) before the `Div`.
+                    let lhs = self.build(Head::Mul, std::mem::take(&mut factors))?;
+                    let div_span = lhs_span.start..rhs_span.end;
+                    let div = self.build(Head::Div, vec![(lhs, lhs_span), (rhs, rhs_span)])?;
+                    factors.push((div, div_span));
                 }
                 _ => break,
             }
         }
-        Ok(flat_node(Head::Mul, factors))
+        self.build(Head::Mul, factors)
     }
 
     /// factor := unary, or in tight mode unary power* — the run of implicit factors that
     /// follows is grouped into one product before `*` and `/` see it (`1/2x` = 1/(2x)).
     fn factor(&mut self) -> Result<Expr, ParseError> {
+        let first_start = self.pos;
         let first = self.unary()?;
         if !self.tight {
             return Ok(first);
         }
-        let mut factors = Vec::new();
-        push_flat(&mut factors, &Head::Mul, first);
+        let mut factors: Vec<(Expr, Range<usize>)> = vec![(first, self.operand_span(first_start))];
         while self.peek_kind().is_some_and(starts_operand) {
-            push_flat(&mut factors, &Head::Mul, self.power()?);
+            let factor_start = self.pos;
+            let factor = self.power()?;
+            factors.push((factor, self.operand_span(factor_start)));
         }
-        Ok(flat_node(Head::Mul, factors))
+        self.build(Head::Mul, factors)
     }
 
     /// unary := '-' unary | '+' unary | power — prefix `+` is dropped. A prefix sign adds a
@@ -661,14 +742,21 @@ impl<'a> Parser<'a> {
         let span = tok.span.clone();
         let neg = tok.kind == TokenKind::Minus;
         self.bump();
+        let inner_start = self.pos;
         let inner = self.nested(span, |p| p.unary())?;
-        Ok(if neg { build::neg(inner) } else { inner })
+        if neg {
+            self.build(Head::Neg, vec![(inner, self.operand_span(inner_start))])
+        } else {
+            Ok(inner)
+        }
     }
 
     /// power := postfix ['^' unary] — right-associative, exponent may start with '-'. The
     /// operand of `^` adds a nesting level (E3).
     fn power(&mut self) -> Result<Expr, ParseError> {
+        let base_start = self.pos;
         let base = self.postfix()?;
+        let base_span = self.operand_span(base_start);
         let Some(tok) = self.peek() else {
             return Ok(base);
         };
@@ -677,30 +765,41 @@ impl<'a> Parser<'a> {
         }
         let span = tok.span.clone();
         self.bump();
+        let exp_start = self.pos;
         let exponent = self.nested(span, |p| p.unary())?;
-        Ok(build::pow(base, exponent))
+        let exp_span = self.operand_span(exp_start);
+        self.build(Head::Pow, vec![(base, base_span), (exponent, exp_span)])
     }
 
     /// postfix := primary ('!')* — each '!' wraps `Factorial`.
     fn postfix(&mut self) -> Result<Expr, ParseError> {
+        let start = self.pos;
         let expr = self.primary()?;
-        self.bangs(expr)
+        let span = self.operand_span(start);
+        let (expr, _) = self.bangs(expr, span)?;
+        Ok(expr)
     }
 
-    /// The run of `!` tokens after a primary: each wraps the expression in `Factorial`. Every
-    /// consumed '!' adds a nesting level (E3) that stays counted until the run ends, so the
-    /// 101st '!' of a run is `TooDeep` on its own span.
-    fn bangs(&mut self, expr: Expr) -> Result<Expr, ParseError> {
+    /// The run of `!` tokens after a primary of span `span`: each wraps the expression in
+    /// `Factorial` (R4 applies to its operand). Every consumed '!' adds a nesting level (E3)
+    /// that stays counted until the run ends, so the 101st '!' of a run is `TooDeep` on its own
+    /// span. Returns the wrapped expression with the span it covers, bangs included.
+    fn bangs(
+        &mut self,
+        expr: Expr,
+        span: Range<usize>,
+    ) -> Result<(Expr, Range<usize>), ParseError> {
         let Some(tok) = self.peek() else {
-            return Ok(expr);
+            return Ok((expr, span));
         };
         if tok.kind != TokenKind::Bang {
-            return Ok(expr);
+            return Ok((expr, span));
         }
-        let span = tok.span.clone();
+        let bang = tok.span.clone();
         self.bump();
-        let inner = self.nested(span, |p| p.bangs(expr))?;
-        Ok(build::fact(inner))
+        let (inner, inner_span) = self.nested(bang.clone(), |p| p.bangs(expr, span.clone()))?;
+        let node = self.build(Head::Factorial, vec![(inner, inner_span.clone())])?;
+        Ok((node, span.start..inner_span.end.max(bang.end)))
     }
 
     /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
@@ -809,10 +908,15 @@ impl<'a> Parser<'a> {
     /// comma-separated arguments at the `sum` level, the argument count checked, then the node
     /// built.
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let mut args = vec![self.sum()?];
+        let mut args: Vec<(Expr, Range<usize>)> = Vec::new();
+        let arg_start = self.pos;
+        let arg = self.sum()?;
+        args.push((arg, self.operand_span(arg_start)));
         while self.peek_kind() == Some(&TokenKind::Comma) {
             self.bump();
-            args.push(self.sum()?);
+            let arg_start = self.pos;
+            let arg = self.sum()?;
+            args.push((arg, self.operand_span(arg_start)));
         }
         let close = match self.peek().cloned() {
             Some(tok) if tok.kind == TokenKind::RParen => {
@@ -845,7 +949,7 @@ impl<'a> Parser<'a> {
         }
         // F4a: the direction of a one-sided limit is `left` or `right`.
         if name == "lim"
-            && let Some(dir) = args.get(3)
+            && let Some((dir, _)) = args.get(3)
             && !matches!(dir, Expr::Sym(d) if LIMIT_DIRECTIONS.contains(&d.as_str()))
         {
             return Err(ParseError {
@@ -854,7 +958,24 @@ impl<'a> Parser<'a> {
                 hint: None,
             });
         }
-        Ok(build_call(&name, args))
+        let head = match name.as_str() {
+            "diff" => {
+                if args.len() == 2 {
+                    // The default order 1; its span is never an error span (an `Int` is not a
+                    // relation).
+                    args.push((build::int(1), close.span.clone()));
+                }
+                Head::Diff
+            }
+            "int" => Head::Integral,
+            "lim" => Head::Limit,
+            "sum" => Head::Sum,
+            "prod" => Head::Product,
+            "taylor" => Head::Taylor,
+            _ if is_builtin_function(&name) => Head::Fn(Name::new(&name)),
+            _ => Head::Call(Name::new(&name)),
+        };
+        self.build(head, args)
     }
 
     /// Parses one simple argument without parentheses after a built-in name at `span`
@@ -930,7 +1051,7 @@ impl<'a> Parser<'a> {
                 });
             }
         }
-        Ok(build::func(name, vec![arg]))
+        self.build(Head::Fn(Name::new(name)), vec![(arg, arg_span)])
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the
@@ -982,23 +1103,28 @@ impl<'a> Parser<'a> {
     /// with plain items, are `BadMatrix` spanning the whole bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
         self.bump();
-        let mut items = vec![self.sum()?];
+        let mut items: Vec<(Expr, Range<usize>)> = Vec::new();
+        let item_start = self.pos;
+        let item = self.sum()?;
+        items.push((item, self.operand_span(item_start)));
         while self.peek_kind() == Some(&TokenKind::Comma) {
             self.bump();
-            items.push(self.sum()?);
+            let item_start = self.pos;
+            let item = self.sum()?;
+            items.push((item, self.operand_span(item_start)));
         }
         let end = match self.bump() {
             Some(tok) if tok.kind == TokenKind::RBracket => tok.span.end,
             Some(tok) => return Err(unexpected_token(tok.span)),
             None => return Err(self.end_error()),
         };
-        let row_lens: Vec<Option<usize>> = items.iter().map(vector_len).collect();
+        let row_lens: Vec<Option<usize>> = items.iter().map(|(e, _)| vector_len(e)).collect();
         if row_lens.iter().all(Option::is_none) {
-            return Ok(build::vector(items));
+            return self.build(Head::Vector, items);
         }
         let first = row_lens.first().copied().flatten();
         if first.is_some() && row_lens.iter().all(|len| *len == first) {
-            return Ok(build::node(Head::Matrix, items));
+            return self.build(Head::Matrix, items);
         }
         Err(ParseError {
             kind: ParseErrorKind::BadMatrix,
@@ -1035,27 +1161,6 @@ fn unexpected_token(span: Range<usize>) -> ParseError {
         kind: ParseErrorKind::UnexpectedToken,
         span,
         hint: None,
-    }
-}
-
-/// Builds the application node for `name(args)` (F1, F4): the calculus functions get their own
-/// `Head` (`diff` defaults to order 1), other built-ins `Fn(name)`, user functions `Call(name)`.
-fn build_call(name: &str, args: Vec<Expr>) -> Expr {
-    match name {
-        "diff" => {
-            let mut children = args;
-            if children.len() == 2 {
-                children.push(build::int(1));
-            }
-            build::node(Head::Diff, children)
-        }
-        "int" => build::node(Head::Integral, args),
-        "lim" => build::node(Head::Limit, args),
-        "sum" => build::node(Head::Sum, args),
-        "prod" => build::node(Head::Product, args),
-        "taylor" => build::node(Head::Taylor, args),
-        _ if is_builtin_function(name) => build::func(name, args),
-        _ => build::call(name, args),
     }
 }
 
@@ -1133,23 +1238,4 @@ fn relop_head(kind: &TokenKind) -> Option<Head> {
         TokenKind::Ge => Some(Head::Ge),
         _ => None,
     }
-}
-
-/// Appends `term` to `terms`, splicing in the children when `term` is itself a node with `head`
-/// (keeps `Add`/`Mul` flat).
-fn push_flat(terms: &mut Vec<Expr>, head: &Head, term: Expr) {
-    match term {
-        Expr::Node(h, children) if h == *head => terms.extend(children),
-        other => terms.push(other),
-    }
-}
-
-/// Builds a flat n-ary node `head` over `terms`; a single term is returned unchanged.
-fn flat_node(head: Head, mut terms: Vec<Expr>) -> Expr {
-    if terms.len() == 1
-        && let Some(only) = terms.pop()
-    {
-        return only;
-    }
-    build::node(head, terms)
 }

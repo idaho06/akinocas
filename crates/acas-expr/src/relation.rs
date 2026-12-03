@@ -26,15 +26,27 @@ pub fn distribute_relations(expr: Expr) -> Result<Expr, ParseErrorKind> {
                 .into_iter()
                 .map(distribute_relations)
                 .collect::<Result<Vec<_>, _>>()?;
-            distribute_node(head, children)
+            distribute_node(head, children).map_err(|err| err.kind)
         }
         other => Ok(other),
     }
 }
 
+/// A relation error with the child at fault: `child` is the index (in the `children` passed to
+/// [`distribute_node`]) of the operand the error is about — the relation that cannot be used
+/// there, the factor or divisor of unknown or zero sign, or the first relation term that cannot
+/// be combined. The caller turns it into the error span (E4).
+pub(crate) struct RelationError {
+    /// What went wrong.
+    pub(crate) kind: ParseErrorKind,
+    /// Index of the child at fault.
+    pub(crate) child: usize,
+}
+
 /// Rewrites one node whose children are already rewritten: a relation child now sits directly
-/// under `head`, so only the direct children are inspected.
-fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKind> {
+/// under `head`, so only the direct children are inspected. On error, the child at fault is
+/// reported in the [`RelationError`].
+pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
     if is_relation_head(&head) {
         // A relation whose side is itself a relation: `(a < b) = c`, `y = #4` (R4).
         return no_relation_child(head, children);
@@ -55,29 +67,49 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
             },
         },
         Head::Add => {
-            let rels = relation_heads(&children);
+            let rels = relation_children(&children);
             let h = match rels.as_slice() {
                 [] => return Ok(Expr::Node(Head::Add, children)),
                 // One relation, or several of the same kind (`=` with `=`, `<` with `<`, …;
                 // never `≠` with `≠`): the other terms go to both sides (R2).
-                [h] => h.clone(),
-                [first, rest @ ..] if rest.iter().all(|r| r == first) && *first != Head::Ne => {
-                    first.clone()
+                [(_, h)] => h.clone(),
+                [(_, first), rest @ ..] => {
+                    // The term at fault is the first relation term that cannot be combined with
+                    // the first relation: one whose head differs from it, or the second
+                    // relation term when the first is `≠`.
+                    match rest.iter().find(|(_, h)| h != first || *first == Head::Ne) {
+                        Some(&(i, _)) => {
+                            return Err(RelationError {
+                                kind: ParseErrorKind::MixedRelations,
+                                child: i,
+                            });
+                        }
+                        None => first.clone(),
+                    }
                 }
-                _ => return Err(ParseErrorKind::MixedRelations),
             };
             Ok(distribute_nary(h, children, rebuild_add))
         }
         Head::Mul => {
-            let rels = relation_heads(&children);
+            let rels = relation_children(&children);
             let h = match rels.as_slice() {
                 [] => return Ok(Expr::Node(Head::Mul, children)),
-                [h] => h.clone(),
-                _ => return Err(ParseErrorKind::RelationOperand),
+                [(_, h)] => h.clone(),
+                // Two or more relations: the second relation factor is at fault.
+                [_, (i, _), ..] => {
+                    return Err(RelationError {
+                        kind: ParseErrorKind::RelationOperand,
+                        child: *i,
+                    });
+                }
             };
             // For `=` any factor is allowed; an inequality needs a non-zero numeric factor, and
-            // a negative one flips the direction (R3).
-            let h = scaled_head(h, factors_sign(&children))?;
+            // a negative one flips the direction (R3). The factor at fault is the first
+            // non-relation factor whose sign is unknown or zero.
+            let h = scaled_head(h, factors_sign(&children)).map_err(|kind| RelationError {
+                kind,
+                child: unknown_sign_child(&children),
+            })?;
             Ok(distribute_nary(h, children, rebuild_mul))
         }
         Head::Div => match <[Expr; 2]>::try_from(children) {
@@ -85,8 +117,9 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
             Ok([a, b]) => match (into_relation_parts(a), into_relation_parts(b)) {
                 (Ok((h, l, r)), Err(b)) => {
                     // The divisor must have a known non-zero sign for an inequality or `≠`; a
-                    // negative one flips the direction (R3).
-                    let h = scaled_head(h, number_sign(&b))?;
+                    // negative one flips the direction (R3). The divisor is at fault.
+                    let h = scaled_head(h, number_sign(&b))
+                        .map_err(|kind| RelationError { kind, child: 1 })?;
                     Ok(Expr::Node(
                         h,
                         vec![
@@ -96,7 +129,7 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
                     ))
                 }
                 (Err(a), Ok((h, l, r))) => {
-                    // `expr / relation`: only for `=`.
+                    // `expr / relation`: only for `=`. The relation is at fault.
                     if h == Head::Eq {
                         Ok(Expr::Node(
                             Head::Eq,
@@ -106,17 +139,23 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
                             ],
                         ))
                     } else {
-                        Err(ParseErrorKind::RelationOperand)
+                        Err(RelationError {
+                            kind: ParseErrorKind::RelationOperand,
+                            child: 1,
+                        })
                     }
                 }
-                (Ok(_), Ok(_)) => Err(ParseErrorKind::RelationOperand),
+                (Ok(_), Ok(_)) => Err(RelationError {
+                    kind: ParseErrorKind::RelationOperand,
+                    child: 1,
+                }),
                 (Err(a), Err(b)) => Ok(Expr::Node(Head::Div, vec![a, b])),
             },
         },
         Head::Pow => match <[Expr; 2]>::try_from(children) {
             Err(children) => Ok(Expr::Node(Head::Pow, children)),
             Ok([base, exp]) => match into_relation_parts(base) {
-                // `relation ^ expr`: only for `=`.
+                // `relation ^ expr`: only for `=`. The base is at fault.
                 Ok((h, l, r)) => {
                     if h == Head::Eq {
                         Ok(Expr::Node(
@@ -127,12 +166,18 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
                             ],
                         ))
                     } else {
-                        Err(ParseErrorKind::RelationOperand)
+                        Err(RelationError {
+                            kind: ParseErrorKind::RelationOperand,
+                            child: 0,
+                        })
                     }
                 }
                 Err(base) => {
                     if relation_parts(&exp).is_some() {
-                        Err(ParseErrorKind::RelationOperand)
+                        Err(RelationError {
+                            kind: ParseErrorKind::RelationOperand,
+                            child: 1,
+                        })
                     } else {
                         Ok(Expr::Node(Head::Pow, vec![base, exp]))
                     }
@@ -140,7 +185,7 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
             },
         },
         Head::Fn(_) | Head::Call(_) => match <[Expr; 1]>::try_from(children) {
-            // A one-argument function of a relation: only for `=`.
+            // A one-argument function of a relation: only for `=`. The argument is at fault.
             Ok([only]) => match into_relation_parts(only) {
                 Ok((Head::Eq, l, r)) => Ok(Expr::Node(
                     Head::Eq,
@@ -149,7 +194,10 @@ fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKi
                         Expr::Node(head.clone(), vec![r]),
                     ],
                 )),
-                Ok(_) => Err(ParseErrorKind::RelationOperand),
+                Ok(_) => Err(RelationError {
+                    kind: ParseErrorKind::RelationOperand,
+                    child: 0,
+                }),
                 Err(only) => Ok(Expr::Node(head, vec![only])),
             },
             Err(children) => no_relation_child(head, children),
@@ -202,22 +250,35 @@ fn into_relation_parts(expr: Expr) -> Result<(Head, Expr, Expr), Expr> {
     }
 }
 
-/// The heads of the direct relation children of `children`, in order.
-fn relation_heads(children: &[Expr]) -> Vec<Head> {
+/// The indices and heads of the direct relation children of `children`, in order.
+fn relation_children(children: &[Expr]) -> Vec<(usize, Head)> {
     children
         .iter()
-        .filter_map(|c| relation_parts(c).map(|(h, _, _)| h))
+        .enumerate()
+        .filter_map(|(i, c)| relation_parts(c).map(|(h, _, _)| (i, h)))
         .collect()
 }
 
 /// Passes a non-relation node through unchanged, rejecting it when a direct child is a relation
-/// (R4).
-fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, ParseErrorKind> {
-    if children.iter().any(|c| relation_parts(c).is_some()) {
-        Err(ParseErrorKind::RelationOperand)
-    } else {
-        Ok(Expr::Node(head, children))
+/// (R4); the first relation child is at fault.
+fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
+    match relation_children(&children).first() {
+        Some(&(i, _)) => Err(RelationError {
+            kind: ParseErrorKind::RelationOperand,
+            child: i,
+        }),
+        None => Ok(Expr::Node(head, children)),
     }
+}
+
+/// The index of the first non-relation factor of `factors` whose sign is unknown (`None`) or
+/// zero (`Some(Equal)`), when the product's sign is not a known non-zero one; `0` otherwise (the
+/// caller only asks when it is not).
+fn unknown_sign_child(factors: &[Expr]) -> usize {
+    factors
+        .iter()
+        .position(|f| !is_relation(f) && matches!(number_sign(f), None | Some(Ordering::Equal)))
+        .unwrap_or(0)
 }
 
 /// The relation head after scaling both sides by a factor of sign `sign`: `=` allows any factor;

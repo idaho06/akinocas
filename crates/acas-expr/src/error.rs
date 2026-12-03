@@ -97,16 +97,17 @@ pub enum ParseErrorKind {
     #[error("there is no entry #{0}")]
     UnknownEntry(usize),
     /// A relation where it cannot be used: inside a vector, a function with several arguments,
-    /// another relation, `!`, or a power or function of an inequality (R2–R4). Span: the whole
-    /// input.
+    /// another relation, `!`, or a power or function of an inequality (R2–R4). Span: the relation
+    /// operand at fault, as typed (E4).
     #[error("a relation cannot be used here")]
     RelationOperand,
     /// An inequality (or `≠`) multiplied or divided by something that is not a non-zero number,
-    /// so the direction is unknown: `k·(x < 4)` (R3). Span: the whole input.
+    /// so the direction is unknown: `k·(x < 4)` (R3). Span: the factor or divisor whose sign is
+    /// unknown or zero, the first one (E4).
     #[error("sign of the factor unknown: multiply or divide only by a non-zero number")]
     UnknownSign,
     /// Two relations that cannot be added: `=` with `<`, `<` with `>`, `≠` with `≠` (R3). Span:
-    /// the whole input.
+    /// the first relation term that cannot be combined with the first relation, as typed (E4).
     #[error("these relations cannot be combined")]
     MixedRelations,
     /// The input nests deeper than [`crate::parser::MAX_DEPTH`] levels (E3): `(`, `[`, a
