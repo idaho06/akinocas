@@ -57,6 +57,10 @@ doc:
 spike name *args:
     cargo run --release --manifest-path spikes/{{ name }}/Cargo.toml -- {{ args }}
 
+# Run a spike's tests (`just spike-test s5-egui-keys`)
+spike-test name:
+    cargo test --manifest-path spikes/{{ name }}/Cargo.toml
+
 # Remove build output
 clean:
     cargo clean

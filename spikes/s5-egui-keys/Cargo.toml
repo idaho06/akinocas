@@ -1,0 +1,13 @@
+[package]
+name = "s5-egui-keys"
+description = "Spike S5: egui keyboard capabilities (throwaway)"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+eframe = "=0.38.0"
+
+[dev-dependencies]
+egui_kittest = "=0.38.0"
