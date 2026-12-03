@@ -416,6 +416,10 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(engine): specify requests and fake engine`, `feat(engine): engine trait, fake and sync runner`.
 
 ### P2.3 `acas-symplex`: AST → symplex tree
+- **Status:** done (2026-12-04): 32 tests (`3ae58c0`, `e6f3847`, refactor `04bfcdf`); a derivative
+  order must fit in `u32`. Owner decision (2026-12-04): `Vector` and `Matrix` →
+  `ConvertError::Unsupported` for now; matrices are a separate symplex type and arrive with the
+  matrix commands in Phase 4. `ConvertError` also has `Malformed` (wrong arity).
 - **Scope:** `crates/acas-symplex/{Cargo.toml,src/{lib,to_tree}.rs}`, `tests/to_tree.rs`.
   Adds `symplex =0.60.1`.
 - **Spec:**
@@ -430,6 +434,9 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(symplex): specify ast to symplex conversion`, `feat(symplex): convert ast to symplex`.
 
 ### P2.4 `acas-symplex`: symplex tree → AST
+- **Status:** done (2026-12-04): 23 tests (`9b23a35`, `e6bcd82`). Structural only (no rewriting);
+  symplex functions we have no name for keep the variant name (`Si`, `LambertW`, `RootOf`) and
+  every argument; other variants become `Opaque(variant)` with their children.
 - **Scope:** `crates/acas-symplex/src/from_tree.rs`, `tests/from_tree.rs`.
 - **Spec:**
   - `from_tree(&ExprTree) -> Result<Expr, ConvertError>`;
@@ -449,9 +456,10 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(symplex): specify simplify golden results`, `feat(symplex): simplify with presentation pass`.
 
 ### P2.6 `acas-render`: fonts and MathML → display list
-- **Status:** in progress. Fonts bundled (`15c1386`); 18 tests committed (`63b60e1`), checked
-  against a throwaway port of the S3 spike before being reset to stubs. `render` returns
-  `Result<DisplayList, RenderError>` and `MathFont` has a `file` field (for the licence tests).
+- **Status:** done (2026-12-04): fonts bundled (`15c1386`), 18 tests (`63b60e1`, `ce4d9e5`); the
+  simplify pass found nothing to change. `render` returns `Result<DisplayList, RenderError>` and
+  `MathFont` has a `file` field (for the licence tests). Follow-up for P2.7: `render` loads the
+  formulary font on every call; keep a loaded font in the app.
 - **Scope:** `crates/acas-render/{Cargo.toml,src/{lib,font,layout}.rs}`, `tests/{fonts,layout}.rs`,
   `crates/acas-render/assets/fonts/`. Adds `formulary =0.3.0`.
 - **Spec:**
