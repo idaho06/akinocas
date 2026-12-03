@@ -61,11 +61,11 @@ fn matrix_ok(children: &[Expr]) -> bool {
     let [first, rest @ ..] = children else {
         return false;
     };
-    row_len(first).is_some_and(|len| rest.iter().all(|c| row_len(c) == Some(len)))
+    vector_len(first).is_some_and(|len| rest.iter().all(|c| vector_len(c) == Some(len)))
 }
 
-/// The number of items of `expr` if it is a `Vector`, else `None`.
-fn row_len(expr: &Expr) -> Option<usize> {
+/// The number of items of `expr` if it is a `Vector`, else `None` (a matrix row candidate, S1).
+pub(crate) fn vector_len(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Node(Head::Vector, items) => Some(items.len()),
         _ => None,

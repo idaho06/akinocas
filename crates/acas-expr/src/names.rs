@@ -40,6 +40,12 @@ pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name)
 }
 
+/// Whether the built-in function `name` is a function only when `(` follows it, because it is
+/// also a Greek letter name: `gamma` alone is the variable γ, `gamma(x)` the function (F1, F5).
+pub(crate) fn needs_parentheses(name: &str) -> bool {
+    is_builtin_function(name) && GREEK_NAMES.contains(&name)
+}
+
 /// Whether the built-in function `name` accepts `n` arguments (F4, F5). `false` for names that
 /// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
 /// `lim(f, x, p, left|right)` (F4a).

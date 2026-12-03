@@ -10,8 +10,9 @@ use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     LIMIT_DIRECTIONS, UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
-    split_character_mode,
+    needs_parentheses, split_character_mode,
 };
+use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
 use num_bigint::BigInt;
 use std::collections::BTreeMap;
@@ -226,12 +227,17 @@ fn parse_definition(
         return Err(define_not_top_level(second.span.clone()));
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
-    // The span of the whole left side of `:=` (empty only when it is, which is rejected above).
+    // The left side must be `Name` or `Name ( Name {, Name} )`, read in word mode (N7): the
+    // tokens are never split. A bad shape spans the whole left side, an empty one the `:=`.
     let target_span = match (lhs.first(), lhs.last()) {
         (Some(first), Some(last)) => first.span.start..last.span.end,
-        _ => define_span.clone(),
+        _ => define_span,
     };
-    let def_target = definition_target(&lhs, &define_span)?;
+    let def_target = target_shape(&lhs).ok_or_else(|| ParseError {
+        kind: ParseErrorKind::BadDefinitionTarget,
+        span: target_span.clone(),
+        hint: None,
+    })?;
     let (name, params) = check_target_names(&def_target)?;
     // The right side knows the defined name and the parameters.
     let mut names = ctx.user_names.clone();
@@ -282,27 +288,6 @@ struct DefinitionTarget {
     name_span: Range<usize>,
     /// The parameter names with their token spans, in order.
     params: Vec<DefName>,
-}
-
-/// Checks the shape of the left side of `:=` (S3): exactly `Name` or `Name ( Name {, Name} )`,
-/// read in word mode (N7) — the tokens are never split. An empty left side spans the `:=` itself,
-/// any other bad shape the whole left side.
-fn definition_target(
-    lhs: &[&Token],
-    define_span: &Range<usize>,
-) -> Result<DefinitionTarget, ParseError> {
-    let Some(target) = target_shape(lhs) else {
-        let span = match (lhs.first(), lhs.last()) {
-            (Some(first), Some(last)) => first.span.start..last.span.end,
-            _ => define_span.clone(),
-        };
-        return Err(ParseError {
-            kind: ParseErrorKind::BadDefinitionTarget,
-            span,
-            hint: None,
-        });
-    };
-    Ok(target)
 }
 
 /// A `DefineNotTopLevel` error spanning `span`, with its hint (S3).
@@ -494,14 +479,43 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `sum {',' sum}`: the items of an argument list or a bracket list, each with its span.
+    fn comma_list(&mut self) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
+        let mut items = Vec::new();
+        loop {
+            let start = self.pos;
+            let item = self.sum()?;
+            items.push((item, self.operand_span(start)));
+            if self.peek_kind() != Some(&TokenKind::Comma) {
+                return Ok(items);
+            }
+            self.bump();
+        }
+    }
+
+    /// Consumes the token at the cursor, which must be of `kind` (a closing `)` or `]`);
+    /// otherwise `UnexpectedToken` on that token, or `UnexpectedEnd`.
+    fn expect(&mut self, kind: TokenKind) -> Result<Token, ParseError> {
+        match self.bump() {
+            Some(tok) if tok.kind == kind => Ok(tok),
+            Some(tok) => Err(unexpected_token(tok.span)),
+            None => Err(self.end_error()),
+        }
+    }
+
     /// Builds one node from its `operands` and applies equation arithmetic to it right away
-    /// (R2–R4), so a relation operand is distributed as soon as its node exists. The operands of
-    /// an `Add`/`Mul` are spliced flat first — each spliced child keeps the span of the operand
-    /// it came from — and a lone operand is returned unchanged, as `push_flat`/`flat_node` did.
-    /// A relation error is reported on the span of the child at fault (E4).
+    /// (R2–R4), so a relation operand is distributed as soon as its node exists. A lone operand
+    /// of an `Add`/`Mul` is returned unchanged (normal form: ≥ 2 children); otherwise the
+    /// operands are spliced flat first, each spliced child keeping the span of the operand it
+    /// came from. A relation error is reported on the span of the child at fault (E4).
     fn build(&self, head: Head, operands: Vec<(Expr, Range<usize>)>) -> Result<Expr, ParseError> {
         let mut flat = operands;
         if matches!(head, Head::Add | Head::Mul) {
+            if flat.len() == 1
+                && let Some((only, _)) = flat.pop()
+            {
+                return Ok(only);
+            }
             let mut spliced = Vec::with_capacity(flat.len());
             for (expr, span) in flat {
                 match expr {
@@ -512,12 +526,6 @@ impl<'a> Parser<'a> {
                 }
             }
             flat = spliced;
-            // A lone term of an `Add`/`Mul` stays unwrapped (normal form: ≥ 2 children).
-            if flat.len() == 1
-                && let Some((only, _)) = flat.pop()
-            {
-                return Ok(only);
-            }
         }
         let mut children = Vec::with_capacity(flat.len());
         let mut spans = Vec::with_capacity(flat.len());
@@ -670,10 +678,8 @@ impl<'a> Parser<'a> {
         // The span of the product accumulated so far starts at its first factor; it is the left
         // operand of a `/`.
         let start = self.pos;
-        let mut factors: Vec<(Expr, Range<usize>)> = Vec::new();
-        let first_start = self.pos;
         let first = self.factor()?;
-        factors.push((first, self.operand_span(first_start)));
+        let mut factors = vec![(first, self.operand_span(start))];
         loop {
             match self.peek_kind() {
                 Some(TokenKind::Star) => {
@@ -703,9 +709,8 @@ impl<'a> Parser<'a> {
                     let rhs_span = self.operand_span(rhs_start);
                     // The accumulated product is built (and distributed) before the `Div`.
                     let lhs = self.build(Head::Mul, std::mem::take(&mut factors))?;
-                    let div_span = lhs_span.start..rhs_span.end;
                     let div = self.build(Head::Div, vec![(lhs, lhs_span), (rhs, rhs_span)])?;
-                    factors.push((div, div_span));
+                    factors.push((div, self.operand_span(start)));
                 }
                 _ => break,
             }
@@ -827,7 +832,7 @@ impl<'a> Parser<'a> {
                 // A `(` adds a nesting level (E3) covering the parenthesized relation.
                 self.nested(span, |p| {
                     let inner = p.relation()?;
-                    p.expect_rparen()?;
+                    p.expect(TokenKind::RParen)?;
                     Ok(inner)
                 })
             }
@@ -854,16 +859,16 @@ impl<'a> Parser<'a> {
         self.tokens.get(i).map(|tok| &tok.kind)
     }
 
-    /// Whether `name` is a function when the token after it is `next` (F1): a built-in other
-    /// than `gamma` always is (F2 applies without parentheses); `gamma` and a user-defined
-    /// function only when `next` is `(`. In the canonical context (C2) only `next == (` makes
+    /// Whether `name` is a function when the token after it is `next` (F1): a built-in always
+    /// is (F2 applies without parentheses), except one that is also a Greek name (`gamma`,
+    /// [`needs_parentheses`]); that one and a user-defined function only when `next` is `(`. In the canonical context (C2) only `next == (` makes
     /// a name a function: every `name(` is an application.
     fn is_function(&self, name: &str, next: Option<&TokenKind>) -> bool {
         if self.canonical {
             return matches!(next, Some(TokenKind::LParen));
         }
         if is_builtin_function(name) {
-            return name != "gamma" || matches!(next, Some(TokenKind::LParen));
+            return !needs_parentheses(name) || matches!(next, Some(TokenKind::LParen));
         }
         matches!(self.user_names.get(name), Some(UserName::Function { .. }))
             && matches!(next, Some(TokenKind::LParen))
@@ -874,20 +879,16 @@ impl<'a> Parser<'a> {
     /// one a simple argument — and anything else a plain `Sym`.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let name = normalize_name(name);
-        let next = self.peek_kind().cloned();
+        let paren = self.peek_kind() == Some(&TokenKind::LParen);
         // C2: in canonical text a built-in function is only an application with parentheses;
         // `gamma` without `(` is the Greek variable, as in ordinary input (F1).
-        if self.canonical
-            && is_builtin_function(&name)
-            && name != "gamma"
-            && !matches!(next, Some(TokenKind::LParen))
-        {
+        if self.canonical && is_builtin_function(&name) && !needs_parentheses(&name) && !paren {
             return Err(missing_argument(&span));
         }
-        if !self.is_function(&name, next.as_ref()) {
+        if !self.is_function(&name, self.peek_kind()) {
             return Ok(Expr::Sym(Name::new(name)));
         }
-        if matches!(next, Some(TokenKind::LParen)) {
+        if paren {
             self.paren_call(span, name)
         } else {
             self.simple_call(span, &name)
@@ -908,24 +909,8 @@ impl<'a> Parser<'a> {
     /// comma-separated arguments at the `sum` level, the argument count checked, then the node
     /// built.
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let mut args: Vec<(Expr, Range<usize>)> = Vec::new();
-        let arg_start = self.pos;
-        let arg = self.sum()?;
-        args.push((arg, self.operand_span(arg_start)));
-        while self.peek_kind() == Some(&TokenKind::Comma) {
-            self.bump();
-            let arg_start = self.pos;
-            let arg = self.sum()?;
-            args.push((arg, self.operand_span(arg_start)));
-        }
-        let close = match self.peek().cloned() {
-            Some(tok) if tok.kind == TokenKind::RParen => {
-                self.bump();
-                tok
-            }
-            Some(tok) => return Err(unexpected_token(tok.span)),
-            None => return Err(self.end_error()),
-        };
+        let mut args = self.comma_list()?;
+        let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
         } else if self.canonical {
@@ -1103,27 +1088,13 @@ impl<'a> Parser<'a> {
     /// with plain items, are `BadMatrix` spanning the whole bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
         self.bump();
-        let mut items: Vec<(Expr, Range<usize>)> = Vec::new();
-        let item_start = self.pos;
-        let item = self.sum()?;
-        items.push((item, self.operand_span(item_start)));
-        while self.peek_kind() == Some(&TokenKind::Comma) {
-            self.bump();
-            let item_start = self.pos;
-            let item = self.sum()?;
-            items.push((item, self.operand_span(item_start)));
-        }
-        let end = match self.bump() {
-            Some(tok) if tok.kind == TokenKind::RBracket => tok.span.end,
-            Some(tok) => return Err(unexpected_token(tok.span)),
-            None => return Err(self.end_error()),
-        };
-        let row_lens: Vec<Option<usize>> = items.iter().map(|(e, _)| vector_len(e)).collect();
-        if row_lens.iter().all(Option::is_none) {
+        let items = self.comma_list()?;
+        let end = self.expect(TokenKind::RBracket)?.span.end;
+        if items.iter().all(|(e, _)| vector_len(e).is_none()) {
             return self.build(Head::Vector, items);
         }
-        let first = row_lens.first().copied().flatten();
-        if first.is_some() && row_lens.iter().all(|len| *len == first) {
+        let first = vector_len(&items[0].0);
+        if first.is_some() && items.iter().all(|(e, _)| vector_len(e) == first) {
             return self.build(Head::Matrix, items);
         }
         Err(ParseError {
@@ -1131,18 +1102,6 @@ impl<'a> Parser<'a> {
             span: start..end,
             hint: None,
         })
-    }
-
-    /// Consumes the ')' that closes a parenthesized expression.
-    fn expect_rparen(&mut self) -> Result<(), ParseError> {
-        match self.peek().cloned() {
-            Some(tok) if tok.kind == TokenKind::RParen => {
-                self.bump();
-                Ok(())
-            }
-            Some(tok) => Err(unexpected_token(tok.span)),
-            None => Err(self.end_error()),
-        }
     }
 }
 
@@ -1177,14 +1136,6 @@ fn starts_operand(kind: &TokenKind) -> bool {
             | TokenKind::LBracket
             | TokenKind::EntryRef(_)
     )
-}
-
-/// The number of items of `expr` if it is a vector, else `None` (a matrix row candidate, S1).
-fn vector_len(expr: &Expr) -> Option<usize> {
-    match expr {
-        Expr::Node(Head::Vector, items) => Some(items.len()),
-        _ => None,
-    }
 }
 
 /// In character mode, replaces every `Name` token by one token per part of
