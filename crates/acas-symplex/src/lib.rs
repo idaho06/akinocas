@@ -4,7 +4,9 @@
 //! command runs (S1 §6); symplex internals are never used.
 
 mod from_tree;
+mod present;
 mod to_tree;
 
 pub use from_tree::from_tree;
+pub use present::present;
 pub use to_tree::{ConvertError, to_tree};
