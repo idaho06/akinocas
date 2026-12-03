@@ -47,7 +47,11 @@ fn run_window() -> eframe::Result {
         ..Default::default()
     };
     prefer_dx12_on_windows(&mut options);
-    eframe::run_native("s3-render", options, Box::new(|_cc| Ok(Box::new(Empty))))
+    eframe::run_native(
+        "s3-render",
+        options,
+        Box::new(|_cc| Ok(Box::new(s3_render::app::App::new()))),
+    )
 }
 
 /// ADR 0017 §9: the default wgpu backend draws a black window in the Windows VM; DX12 works.
@@ -59,14 +63,6 @@ fn prefer_dx12_on_windows(options: &mut eframe::NativeOptions) {
             &mut options.wgpu_options.wgpu_setup
     {
         create_new.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
-    }
-}
-
-struct Empty;
-
-impl eframe::App for Empty {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        ui.label("S3 skeleton: the comparison window comes in S3.6.");
     }
 }
 

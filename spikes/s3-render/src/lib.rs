@@ -1,5 +1,6 @@
 //! Spike S3: compare `formulary` and `latex-rust` as the math renderer (rendering.md §7).
 
+pub mod app;
 pub mod corpus;
 pub mod latex;
 pub mod layout;
