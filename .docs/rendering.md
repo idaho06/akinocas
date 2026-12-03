@@ -76,9 +76,10 @@ mirrors the Decided T-rules.
 - **ML8 (D) Powers and `!` (T7).** `Pow` → `<msup>`; the base is parenthesised unless it is a
   name, a non-negative number or a function call (`sin(x)²`). A subscripted base gives
   `msup(msub(x, 1), 2)`, the power after the subscript. `Factorial` → operand + `<mo>!</mo>`, the
-  operand by the same rule. `Pow(a, 1/n)` stays a power (no automatic radical). **(P, Claude
-  2026-12-03; confirm)** The exponent is never parenthesised, since the superscript already
-  groups it: `x^(a + 1)` shows as x^{a+1} (the LaTeX printer gives `x^{(a + 1)}`).
+  operand by the same rule. `Pow(a, 1/n)` stays a power (no automatic radical). The exponent is
+  never parenthesised, since the superscript already groups it: `x^(a + 1)` shows as x^{a+1},
+  as Derive shows it (owner, 2026-12-03, with a Derive screenshot). The LaTeX printer still gives
+  `x^{(a + 1)}`.
 - **ML9 (D) Relations and definitions (T8, T4).** `<mo>=</mo>`, `≠`, `&lt;`, `≤`, `&gt;`, `≥`;
   `Define` → `<mo>≔</mo>`.
 - **ML10 (D) Functions (T9).** `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>a<mo>,</mo>b<mo>)</mo></mrow>`;
