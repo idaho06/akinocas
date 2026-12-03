@@ -142,6 +142,9 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
   `docs: record egui version and keyboard approach (ADR 0017)`.
 
 ### S6 — symplex: relations, zero test and command options (ADR 0018, 0019)
+- **Status:** done 2026-12-03 — **passed**; report in
+  [`research/spike-s6-relations.md`](research/spike-s6-relations.md). Relations are simplified side
+  by side in the adapter; Check from `equals` + `is_identity`; Factor radical/complex not yet.
 - **Executor:** Claude.
 - **Scope:** `spikes/s6-relations/`, `.docs/research/spike-s6-relations.md`.
 - **Spec:** with the S1 converter, probe:

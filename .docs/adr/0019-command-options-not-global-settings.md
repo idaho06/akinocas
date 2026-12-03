@@ -39,6 +39,11 @@ Derive's configuration as disliked.
 
 - No "settings as entries" in the document.
 - `document-model.md` §3 loses `digits`. The forms in `interaction.md` §5 gain option fields.
-- The engine adapter must map each option to a symplex call. Factor levels, trig direction and
-  branch are **Unverified** in symplex; spike S6 or Phase 4 lists the supported subset, and an
-  unsupported option is not offered.
+- The engine adapter must map each option to a symplex call. An unsupported option is not offered.
+  Spike S6 (2026-12-03, [research/spike-s6-relations.md](../research/spike-s6-relations.md) §4)
+  found:
+  - supported: Expand all / trig / log (log only with positive symbols, or forced); Simplify trig
+    form auto / expand / collect; Approximate digits; branch principal / real (Solve and odd roots);
+  - **not yet**: Factor levels radical and complex: symplex factors over an extension only when
+    the adapter names it (`sqrt 2`, `i·sqrt 2`). Until Phase 4 probes an adapter that finds it from
+    the roots, Factor offers **rational** only (P).

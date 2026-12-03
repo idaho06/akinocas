@@ -1,7 +1,8 @@
 # ADR 0018 — Guess and check: `expr =`, a Check command and equation arithmetic in v1
 
 - **Status:** Decided (scope: the owner chose "Guess & check" for v1 on 2026-12-02); the details
-  below are **Proposed**; engine support is **Unverified** (spike S6).
+  below are **Proposed**; engine support was **checked by spike S6** (2026-12-03, passed:
+  [research/spike-s6-relations.md](../research/spike-s6-relations.md)).
 - **Date:** 2026-12-02
 - **Amends:** [ADR 0012](0012-v1-scope.md) (v1 scope)
 - **Background:** [research/derive-reference.md](../research/derive-reference.md) §9 items 2–6 and
@@ -70,7 +71,11 @@ Add to v1:
 
 - Parser: relations may appear as operands of arithmetic and of one-argument functions. Rule set:
   input-syntax.md R1–R4.
-- Engine: needs a reliable zero test and per-side simplification of relations. Spike **S6** checks
-  this in symplex before Phase 4.
+- Engine: needs a reliable zero test and per-side simplification of relations. Spike **S6**
+  (2026-12-03) found both in symplex 0.60.1, with one workaround (P):
+  - symplex decides a whole relation (`38*42 = 1596` → `True`), so `acas-symplex` splits the
+    relation in our AST, simplifies each side and rebuilds it with the typed head;
+  - Check uses `Ex::equals` and `Equation::is_identity` (both three-valued): true / false /
+    "depends on x" / "could not decide". 37 test pairs, no unsound answer.
 - Documents: the new entries are ordinary equations and expressions; the `check` provenance is a
   command id. No schema change.
