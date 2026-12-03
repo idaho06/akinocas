@@ -2,6 +2,7 @@
 #![allow(dead_code)] // helpers are shared by sections added step by step
 
 mod child;
+mod orphan;
 mod procinfo;
 mod proto;
 mod slow;
@@ -13,12 +14,17 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-const GIB: u64 = 1 << 30;
+pub(crate) const GIB: u64 = 1 << 30;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--worker") {
         child::worker_main();
+    }
+    if let Some(i) = args.iter().position(|a| a == "--middle") {
+        let state = args.get(i + 1).map_or("busy", String::as_str);
+        let cap = args.get(i + 2).map_or("plain", String::as_str);
+        orphan::middle(state, cap);
     }
     let profile = if cfg!(debug_assertions) {
         "debug"
@@ -31,13 +37,13 @@ fn main() {
     );
     if args.iter().any(|a| a == "--ladder") {
         slow::ladder();
+    } else if args.iter().any(|a| a == "--pathological") {
+        slow::pathological();
+    } else if args.iter().any(|a| a == "--orphan") {
+        orphan::orphan();
     } else {
-        if args.iter().any(|a| a == "--pathological") {
-            slow::pathological();
-        } else {
-            child_basics();
-            threads::scenarios();
-        }
+        child_basics();
+        threads::scenarios();
     }
     std::process::exit(0);
 }
@@ -52,7 +58,7 @@ fn outcome(o: &Outcome) -> String {
     }
 }
 
-fn median(mut v: Vec<f64>) -> f64 {
+pub(crate) fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
 }
