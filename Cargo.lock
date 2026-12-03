@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "acas-session"
+version = "0.0.0"
+dependencies = [
+ "acas-expr",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

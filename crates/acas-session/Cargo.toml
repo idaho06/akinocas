@@ -1,0 +1,13 @@
+[package]
+name = "acas-session"
+description = "AkinoCAS session: entries, provenance, settings, undo, files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+acas-expr = { path = "../acas-expr" }
