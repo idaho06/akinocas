@@ -68,7 +68,9 @@ assumptions):
 
 | Command option | Value | symplex call | Result |
 |---|---|---|---|
-| Factor level | rational | `factor(x)`, `factor_all()` | works (`x^4 − 4` → `(x^2 − 2)(x^2 + 2)`) |
+| Factor level | trivial | `factor_terms()` | works (`7x + 21z − 35y` → `7·(x − 5y + 3z)`) |
+| | squarefree | `sqf_list(x)` | works (`(x^2 − 4)·(x^2 − 1)^2`) |
+| | rational | `factor(x)`, `factor_all()` | works (`x^4 − 4` → `(x^2 − 2)(x^2 + 2)`) |
 | | radical | `factor_extension(x, &[sqrt 2])` | works **only with the extension given**: with `[]` it does not find `sqrt 2` itself |
 | | complex | `factor_extension(x, &[i·sqrt 2])` | same: `[I]` alone does not split `x^2 + 2`; `[I]` splits `x^2 + 1` |
 | Expand | all | `expand()` | works, also `exp(a+b)` → `exp(a)exp(b)` |
@@ -78,7 +80,7 @@ assumptions):
 | | expand | `expand_trig()` | works |
 | | collect | `trig_combine()` | works, result sometimes untidy (§3) |
 | Approximate | digits | `eval_decimal(n)` | works (S1) |
-| Branch | principal | default | `(-8)^(1/3)` ≈ `1 + 1.732i`; `x^3 + 8 = 0` gives three roots |
+| Branch | principal | default; exact form via `expand_complex()` | `(-8)^(1/3)` → `1 + sqrt(3)*I` (plain `simplify()` leaves `cbrt(-8)`); `x^3 + 8 = 0` gives `−2, 1 ± √3·i`, as Derive does |
 | | real | `real_root(n)`, `real_roots(x)`, or solve with `x` declared real | works: `-2`, `[-2]`, `[-2]` |
 | Partial fractions | — | `partial_fractions(x)` | works over the rationals (`1/(x^2+1)` unchanged) |
 | Solve inequality | — | `BoolEx::solve_for(x)` | works for `|3x+2| > 5` and `x^2 − 4 < 0`; **fails** for `k·x < 12`, even with `k` declared positive |
@@ -90,13 +92,24 @@ For **`acas-symplex` (Phase 2/4)** — Proposed:
 - Relations: per-side commands split the relation in our AST (§1); Check uses the verdict rule of §2.
 - Declare the session's variable declarations with `symbol_with` before converting.
 - Factor levels radical and complex need the adapter to supply the extension. A simple way: find the
-  roots of each irreducible rational factor (`solve`) and pass the radicals they contain. Until this
-  is probed (Phase 4), the Factor form offers **rational only**.
-- Branch: offer principal / real on Solve and on Simplify of radicals (real: `real_root` on odd roots
-  of negative numbers, real symbols in Solve). The default needs the owner's choice; with the domain
-  setting "real" (interaction.md §7 proposal) the natural default is **real**.
+  roots of each irreducible rational factor (`solve`) and pass the radicals they contain. Phase 4
+  probes this (start with quadratic factors).
+- Branch: Simplify must call `expand_complex()` on roots of negative numbers to show Derive's exact
+  principal value; Real uses `real_root` and real symbols in Solve.
 - Solving inequalities with a parameter is out of reach for v1; the solve form reports symplex's
   error. Equation arithmetic already refuses multiplying an inequality by a symbol (ADR 0018).
+
+## 6. Owner decisions (2026-12-03)
+
+General rule: mimic Derive's behaviour as much as possible (ADR 0020).
+
+1. Simplify on a relation works side by side, as proposed in §1.
+2. Check appends a Derive-style entry: `true`, `false`, or the relation echoed unchanged. The
+   reason goes to the status line.
+3. Factor offers Derive's five amounts (Trivial, Squarefree, Rational, raDical, Complex), default
+   **Rational**. The probes for Trivial and Squarefree were added to the spike after this decision.
+4. The default branch is **Principal**, as Derive shows: `(-8)^(1/3)` → `1 + √3·î` and `x^3 = −8`
+   → `−2, 1 ± √3·î` (the owner's screenshot of a real Derive).
 
 ## Appendix — spike output
 
@@ -106,18 +119,18 @@ For **`acas-symplex` (Phase 2/4)** — Proposed:
 
 | typed | A: from_tree(relation) | B: A.simplify() | C: per side, rebuilt by us | sides trip back | D: Equation::simplify | ms |
 |---|---|---|---|---|---|---|
-| `38*42 = 1596` | `1596 == 1596` (relation) | `True` (**collapsed**) | `1596 = 1596` | ok | `1596 = 1596` | 1 |
+| `38*42 = 1596` | `1596 == 1596` (relation) | `True` (**collapsed**) | `1596 = 1596` | ok | `1596 = 1596` | 0 |
 | `38*42 = 1600` | `1596 == 1600` (relation) | `False` (**collapsed**) | `1596 = 1600` | ok | `1596 = 1600` | 0 |
 | `2+3 = 7` | `5 == 7` (relation) | `False` (**collapsed**) | `5 = 7` | ok | `5 = 7` | 0 |
-| `x+x = 2x` | `2*x == 2*x` (relation) | `True` (**collapsed**) | `2*x = 2*x` | ok | `2*x = 2*x` | 2 |
-| `x^2-1 = (x-1)(x+1)` | `x^2 - 1 == (x - 1)*(x + 1)` (relation) | `True` (**collapsed**) | `x^2 - 1 = x^2 - 1` | ok | `x^2 - 1 = x^2 - 1` | 7 |
-| `2x+3 = 11` | `2*x + 3 == 11` (relation) | `2*x + 3 == 11` (relation) | `2*x + 3 = 11` | ok | `2*x + 3 = 11` | 3 |
+| `x+x = 2x` | `2*x == 2*x` (relation) | `True` (**collapsed**) | `2*x = 2*x` | ok | `2*x = 2*x` | 0 |
+| `x^2-1 = (x-1)(x+1)` | `x^2 - 1 == (x - 1)*(x + 1)` (relation) | `True` (**collapsed**) | `x^2 - 1 = x^2 - 1` | ok | `x^2 - 1 = x^2 - 1` | 2 |
+| `2x+3 = 11` | `2*x + 3 == 11` (relation) | `2*x + 3 == 11` (relation) | `2*x + 3 = 11` | ok | `2*x + 3 = 11` | 1 |
 | `38*42 < 1600` | `1600 > 1596` (relation) | `True` (**collapsed**) | `1596 < 1600` | ok | - | 0 |
 | `38*42 > 1600` | `1596 > 1600` (relation) | `False` (**collapsed**) | `1596 > 1600` | ok | - | 0 |
-| `x <= x+1` | `x + 1 >= x` (relation) | `x + 1 >= x` (relation) | `x <= x + 1` | ok | - | 1 |
+| `x <= x+1` | `x + 1 >= x` (relation) | `x + 1 >= x` (relation) | `x <= x + 1` | ok | - | 0 |
 | `x != 0` | `x != 0` (relation) | `x != 0` (relation) | `x != 0` | ok | - | 0 |
-| `sqrt(8) >= 2` | `2*sqrt(2) >= 2` (relation) | `True` (**collapsed**) | `2*sqrt(2) >= 2` | ok | - | 3 |
-| `sin(x)^2+cos(x)^2 = 1` | `sin(x)^2 + cos(x)^2 == 1` (relation) | `True` (**collapsed**) | `1 = 1` | ok | `1 = 1` | 20 |
+| `sqrt(8) >= 2` | `2*sqrt(2) >= 2` (relation) | `True` (**collapsed**) | `2*sqrt(2) >= 2` | ok | - | 1 |
+| `sin(x)^2+cos(x)^2 = 1` | `sin(x)^2 + cos(x)^2 == 1` (relation) | `True` (**collapsed**) | `1 = 1` | ok | `1 = 1` | 5 |
 
 #### 2. Zero test for Check (ADR 0018 item 3)
 
@@ -127,38 +140,38 @@ For **`acas-symplex` (Phase 2/4)** — Proposed:
 | number | `38*42` | `1600` |  | F | F | F | false | false | ok | 0 |
 | number | `175` | `615` |  | F | F | F | false | false | ok | 0 |
 | number | `1/3 + 1/6` | `1/2` |  | T | T | T | true | true | ok | 0 |
-| number | `pi` | `22/7` |  | F | F | F | false | false | ok | 1 |
+| number | `pi` | `22/7` |  | F | F | F | false | false | ok | 0 |
 | number | `sqrt(8)` | `2*sqrt(2)` |  | T | T | T | true | true | ok | 0 |
-| number | `sqrt(2) + sqrt(3)` | `sqrt(5 + 2*sqrt(6))` |  | T | T | T | true | true | ok | 5 |
+| number | `sqrt(2) + sqrt(3)` | `sqrt(5 + 2*sqrt(6))` |  | T | T | T | true | true | ok | 1 |
 | number | `exp(I*pi)` | `-1` |  | T | T | T | true | true | ok | 0 |
-| number | `gamma(1/3)*gamma(2/3)` | `2*pi/sqrt(3)` |  | T | T | T | true | true | ok | 56 |
-| number | `(-8)^(1/3)` | `-2` |  | F | F | F | false | false | ok | 2 |
-| poly | `(x+1)^2` | `x^2 + 2*x + 1` |  | T | T | T | true | true | ok | 1 |
-| poly | `(a+b)^3` | `a^3 + 3*a^2*b + 3*a*b^2 + b^3` |  | T | T | T | true | true | ok | 3 |
-| poly | `(x+1)^2` | `x^2 + 1` |  | ? | F | ? | not always | not always | ok | 5 |
+| number | `gamma(1/3)*gamma(2/3)` | `2*pi/sqrt(3)` |  | T | T | T | true | true | ok | 22 |
+| number | `(-8)^(1/3)` | `-2` |  | F | F | F | false | false | ok | 1 |
+| poly | `(x+1)^2` | `x^2 + 2*x + 1` |  | T | T | T | true | true | ok | 0 |
+| poly | `(a+b)^3` | `a^3 + 3*a^2*b + 3*a*b^2 + b^3` |  | T | T | T | true | true | ok | 1 |
+| poly | `(x+1)^2` | `x^2 + 1` |  | ? | F | ? | not always | not always | ok | 3 |
 | poly | `x` | `x + 1` |  | F | F | F | false | false | ok | 0 |
-| poly | `2*x + 3` | `11` |  | ? | F | ? | not always | not always | ok | 2 |
-| rational | `(x^2 - 1)/(x - 1)` | `x + 1` |  | T | T | T | true | true | ok | 6 |
-| rational | `(1/x + 1/y)/(x + y)` | `1/(x*y)` |  | ? | ? | ? | unknown | true | weak | 12 |
-| rational | `1/(x-1) - 1/(x+1)` | `2/(x^2 - 1)` |  | T | T | T | true | true | ok | 7 |
-| rational | `1/x` | `1/(x+1)` |  | ? | F | ? | not always | false | ok (weaker) | 10 |
-| trig | `sin(x)^2 + cos(x)^2` | `1` |  | T | T | T | true | true | ok | 15 |
-| trig | `sin(2*x)` | `2*sin(x)*cos(x)` |  | T | T | T | true | true | ok | 11 |
-| trig | `tan(x)` | `sin(x)/cos(x)` |  | T | T | T | true | true | ok | 18 |
-| trig | `cos(2*x)` | `1 - 2*sin(x)^2` |  | T | T | T | true | true | ok | 19 |
+| poly | `2*x + 3` | `11` |  | ? | F | ? | not always | not always | ok | 1 |
+| rational | `(x^2 - 1)/(x - 1)` | `x + 1` |  | T | T | T | true | true | ok | 3 |
+| rational | `(1/x + 1/y)/(x + y)` | `1/(x*y)` |  | ? | ? | ? | unknown | true | weak | 9 |
+| rational | `1/(x-1) - 1/(x+1)` | `2/(x^2 - 1)` |  | T | T | T | true | true | ok | 8 |
+| rational | `1/x` | `1/(x+1)` |  | ? | F | ? | not always | false | ok (weaker) | 12 |
+| trig | `sin(x)^2 + cos(x)^2` | `1` |  | T | T | T | true | true | ok | 17 |
+| trig | `sin(2*x)` | `2*sin(x)*cos(x)` |  | T | T | T | true | true | ok | 15 |
+| trig | `tan(x)` | `sin(x)/cos(x)` |  | T | T | T | true | true | ok | 22 |
+| trig | `cos(2*x)` | `1 - 2*sin(x)^2` |  | T | T | T | true | true | ok | 20 |
 | trig | `sin(x + y)` | `sin(x)*cos(y) + cos(x)*sin(y)` |  | T | T | T | true | true | ok | 20 |
-| trig | `sin(x)` | `cos(x)` |  | ? | F | ? | not always | not always | ok | 9 |
-| trig | `sin(x)^2` | `1` |  | ? | F | ? | not always | not always | ok | 16 |
+| trig | `sin(x)` | `cos(x)` |  | ? | F | ? | not always | not always | ok | 10 |
+| trig | `sin(x)^2` | `1` |  | ? | F | ? | not always | not always | ok | 21 |
 | log | `ln(a*b)` | `ln(a) + ln(b)` |  | ? | F | ? | not always | not always | ok | 15 |
 | log | `ln(a*b)` | `ln(a) + ln(b)` | a Positive, b Positive | T | T | T | true | true | ok | 7 |
 | log | `exp(a + b)` | `exp(a)*exp(b)` |  | T | T | T | true | true | ok | 2 |
-| log | `exp(ln(x))` | `x` |  | T | T | T | true | true | ok | 2 |
-| log | `ln(exp(x))` | `x` |  | ? | F | ? | not always | not always | ok | 6 |
+| log | `exp(ln(x))` | `x` |  | T | T | T | true | true | ok | 1 |
+| log | `ln(exp(x))` | `x` |  | ? | F | ? | not always | not always | ok | 5 |
 | log | `ln(exp(x))` | `x` | x Real | T | T | T | true | true | ok | 0 |
-| radical | `sqrt(x^2)` | `x` |  | ? | F | ? | not always | not always | ok | 5 |
+| radical | `sqrt(x^2)` | `x` |  | ? | F | ? | not always | not always | ok | 4 |
 | radical | `sqrt(x^2)` | `abs(x)` |  | ? | F | ? | not always | not always | ok | 5 |
 | radical | `sqrt(x^2)` | `abs(x)` | x Real | T | T | T | true | true | ok | 0 |
-| radical | `sqrt(x)*sqrt(y)` | `sqrt(x*y)` |  | ? | F | ? | not always | not always | ok | 8 |
+| radical | `sqrt(x)*sqrt(y)` | `sqrt(x*y)` |  | ? | F | ? | not always | not always | ok | 7 |
 | radical | `sqrt(x)*sqrt(y)` | `sqrt(x*y)` | x Positive, y Positive | T | T | T | true | true | ok | 2 |
 
 Summary: {"ok": 35, "ok (weaker)": 1, "weak": 1}
@@ -178,6 +191,11 @@ Summary: {"ok": 35, "ok (weaker)": 1, "weak": 1}
 | factor | `x^4 - 4` | `factor_extension(x, [sqrt 2])` | `(x^2 + 2)*(x + sqrt(2))*(x - sqrt(2))` | 4 |
 | factor | `x^4 - 4` | `factor_extension(x, [sqrt 2, I])` | `(x + sqrt(2))*(x - sqrt(2))*(x - sqrt(2)*I)*(x + sqrt(2)*I)` | 27 |
 | factor | `x^2*y - y` | `factor_all()` | `y*(x - 1)*(x + 1)` | 0 |
+| factor | `7*x + 21*z - 35*y` | `factor_terms() (trivial)` | `7 · (x - 5*y + 3*z)` | 0 |
+| factor | `6*x^3 + 9*x^2` | `factor_terms() (trivial)` | `3*x^2 · (2*x + 3)` | 0 |
+| factor | `6*x^3 + 9*x^2` | `content_primitive(x)` | `3 · (2*x^3 + 3*x^2)` | 0 |
+| factor | `expand((x^2-1)^2*(x^2-4))` | `sqf_list(x) (squarefree)` | `x^6 - 6*x^4 + 9*x^2 - 4 → 1 · (x^2 - 4)^1 · (x^2 - 1)^2` | 0 |
+| factor | `expand((x^2-1)^2*(x^2-4))` | `factor(x) (rational)` | `(x - 1)^2*(x + 1)^2*(x - 2)*(x + 2)` | 0 |
 | trig | `sin(2*x)` | `simplify()` | `sin(2*x)` | 2 |
 | trig | `sin(2*x)` | `expand_trig()` | `2*sin(x)*cos(x)` | 0 |
 | trig | `sin(x + y)` | `expand_trig()` | `sin(x)*cos(y) + sin(y)*cos(x)` | 0 |
@@ -188,6 +206,10 @@ Summary: {"ok": 35, "ok (weaker)": 1, "weak": 1}
 | trig | `sin(x)^2` | `simplify_trig()` | `sin(x)^2` | 2 |
 | branch | `(-8)^(1/3)` | `parse (principal)` | `cbrt(-8)` | 0 |
 | branch | `(-8)^(1/3)` | `eval_decimal(15)` | `1 + 1.73205080756888*i` | 1 |
+| branch | `(-8)^(1/3)` | `simplify()` | `cbrt(-8)` | 0 |
+| branch | `(-8)^(1/3)` | `expand_complex()` | `sqrt(3)*I + 1` | 0 |
+| branch | `(-8)^(1/3)` | `expand_complex().simplify()` | `sqrt(3)*I + 1` | 1 |
+| branch | `(-1)^(1/2)` | `simplify()` | `I` | 0 |
 | branch | `-8` | `real_root(3)` | `-2` | 0 |
 | branch | `-8` | `cbrt()` | `cbrt(-8)` | 0 |
 | branch | `x^3 + 8` | `solve(x)` | `[-2, sqrt(3)*I + 1, -sqrt(3)*I + 1]` | 1 |

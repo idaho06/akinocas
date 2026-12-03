@@ -31,7 +31,7 @@ Add to v1:
    is stored as the equation `expr = value`, where `value` is the simplified `expr`. The provenance
    records the simplification. (P)
 2. **Simplify on a relation simplifies each side separately**; it never moves terms across, so
-   `38·42 = 1596` becomes `1596 = 1596`. (P)
+   `38·42 = 1596` becomes `1596 = 1596`. (Decided by the owner on 2026-12-03, after S6.)
 3. **A Check command** (`algebra.check`, proposed key `K`). On a relation it appends a verdict entry
    and leaves the user's entry untouched. (P) The verdicts:
    - **true**: the difference of the sides simplifies to 0 (for free variables: "true for all
@@ -66,6 +66,18 @@ Add to v1:
 - **2026-12-02 (owner).** Items 1 and 4 confirmed as written in input-syntax.md R1–R4. R1 is
   returned by a separate `parse_input` as `Input::Guess(expr)`, not as a placeholder node; the
   session computes the right side. Decided.
+
+- **2026-12-03 (owner, after spike S6).**
+  - Item 2 is Decided. The adapter splits the relation in our AST, simplifies each side and
+    rebuilds it with the typed relation.
+  - Item 3 follows Derive's style (ADR 0020). Check appends an ordinary entry:
+    - `true` when `Ex::equals` or `Equation::is_identity` proves the sides equal;
+    - `false` when `equals` proves them different;
+    - otherwise the relation echoed unchanged, as Derive echoes what it cannot transform.
+
+    The reason ("depends on x" when `is_identity` finds a failing value, otherwise "could not
+    decide") shows in the status line, not in the document. The verdict list in item 3 above is
+    replaced by this. Decided.
 
 ## Consequences
 

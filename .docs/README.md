@@ -43,8 +43,9 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0014](adr/0014-development-workflow.md) | TDD, just, manual commits, vibe | Decided |
 | [0015](adr/0015-hosting-provider-neutral.md) | GitHub as plain remote, no hosted CI | Decided |
 | 0016, 0017 | reserved: renderer (spike S3), egui version and keyboard (spike S5) | — |
-| [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (details Proposed) |
-| [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed) |
+| [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (some details Proposed) |
+| [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed; Factor and Branch Decided) |
+| [0020](adr/0020-derive-behaviour-by-default.md) | Derive's behaviour is the default for open choices | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
@@ -95,6 +96,11 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 21. Transformation choices are command options; no global sticky settings (ADR 0019).
 22. Typed decimals are exact (input L2a); character mode knows Derive's 12 Greek names (N6); the
     LHS of `:=` is read in word mode (N7); Substitute leaves its result unsimplified (ADR 0018).
+23. Mimic Derive's behaviour as much as possible (ADR 0020). After spike S6 (2026-12-03):
+    - Simplify on a relation works side by side (`1596 = 1596`);
+    - Check appends `true`, `false` or the echoed relation, with the reason in the status line;
+    - Factor offers Derive's five amounts, default Rational;
+    - the default branch is Principal (ADR 0018, 0019 amendments).
 
 ## Progress (where to continue)
 
@@ -117,7 +123,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 
 | # | Question | Proposal | Where |
 |---|---|---|---|
-| 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table | interaction.md §7 |
+| 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table; check each against Derive (ADR 0020): Derive solves `x^3 = −8` to complex roots too | interaction.md §7 |
 | 2 | Draft key map and plot-mode keys | as drafted | interaction.md §3 |
 | 6 | Command on a selection: replace in the entry, or output only the part? | replace in the entry (Derive-like), option for part only | document-model.md §2 |
 | 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
@@ -126,6 +132,6 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | 11 | Default math font | Latin Modern Math | rendering.md §4 |
 | 19 | Exact large integers beyond symplex's default caps (`2^1001`, `1000!` stay unevaluated) | find the symplex call/config; keep runaway cases killable | research/spike-s2-cancel.md §3 |
 | 20 | Entry numbers: Derive's labels were stable (moving an entry kept its number; an explicit Renumber command). Keep our positional `#n` + hidden stable id? | keep positional | document-model.md §1; derive-reference.md D18 |
-| 21 | Guess-and-check details: Check key `K`, verdicts true / false / unknown, equation-arithmetic rules for inequalities | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
+| 21 | Guess-and-check details: Check key `K`, equation-arithmetic rules for inequalities (verdicts Decided 2026-12-03) | as in ADR 0018 | ADR 0018; input-syntax.md R1–R4 |
 | 22 | Use the *Exploring Derive* activities (factoring patterns, many ways to solve x²−5x+6=0, guess by substitution) as acceptance scenarios, and later as built-in tutorial sessions (Derive's demo files)? | yes as acceptance scenarios from Phase 6; tutorials later | derive-reference.md §9, D9 |
 | 23 | Run the owner's Derive 3.14 copy in DOSBox for a hands-on session before the UX phases? | optional; useful before Phase 6 | derive-reference.md §0 |

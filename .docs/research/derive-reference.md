@@ -329,15 +329,15 @@ not test it.
 | D2 | Subexpression command → whole entry with only that part changed | Open question 6 proposes the same | adopt (confirms Q6) | — |
 | D3 | F3 / F4 insert highlighted (sub)expression, also inside prompts; F6 pick-from-window while typing | F3 only, author line only | adapt: F3/F4 in every text field; a "pick" key to select from the document while a field is open | — |
 | D4 | `expr =` shows `expr = value` | ADR 0018 | **Decided**: v1 | — |
-| D5 | Guess-and-check: `lhs = guess` keeps the guess visible while the left side is computed | Simplify of an equation unspecified | **Decided**: v1 Check command (ADR 0018) | checked (S6, 2026-12-03) |
+| D5 | Guess-and-check: `lhs = guess` keeps the guess visible while the left side is computed | Simplify of an equation unspecified | **Decided**: v1 Check command (ADR 0018), Derive-style result `true` / `false` / echo (2026-12-03) | checked (S6, 2026-12-03) |
 | D6 | Equation arithmetic (`#3 − 6`, `ln(#3)`) | ADR 0018, input-syntax R1–R4 | **Decided**: v1 (syntactic transform in `acas-expr`) | per-side Simplify checked (S6: split in the adapter) |
 | D7 | Build (calculator-style construction, both-sides steps, extract subexpression) | absent | later (owner, 2026-12-02); equation arithmetic (D6) covers "both sides" in v1 | — |
 | D8 | Annotations (provenance on status line) + editable notes | Provenance stored (document-model.md) | adopt: show provenance in a status line; allow a user note per entry | — |
 | D9 | Demo files (step-through replay with narration) | absent | later: "replay session" mode — enables tutorials built from the book's activities | — |
 | D10 | Settings as entries | Session settings in a side table | **Decided**: no settings entries; choices are command options recorded in provenance (ADR 0019) | — |
 | D11 | Precision Exact / Approximate / Mixed + digits; approX | `N` approximate | **Decided**: digits is an option of Approximate (ADR 0019); Mixed later | — |
-| D12 | Simplification direction settings (trig expand/collect, branch) | absent | **Decided**: command options (ADR 0019) | checked (S6): trig and branch supported |
-| D13 | Factor amounts (trivial … complex) | one Factor | adopt the levels the engine supports | S6: rational only for now; radical/complex need the adapter to find the extension |
+| D12 | Simplification direction settings (trig expand/collect, branch) | absent | **Decided**: command options (ADR 0019); Branch Principal / Real / Any, default Principal (2026-12-03) | checked (S6): trig, Principal and Real supported; Any Unverified |
+| D13 | Factor amounts (trivial … complex) | one Factor | **Decided**: all five amounts, default Rational (owner, 2026-12-03; ADR 0019) | S6: Trivial, Squarefree, Rational supported; raDical/Complex need the adapter to find the extension (Phase 4) |
 | D14 | Declare variable domain (positive, interval) | `assumptions` in settings | adopt (form → visible declaration entry) | Unverified |
 | D15 | Character mode only for undeclared names | Q13 proposes LHS of `:=` read in word mode | adopt Derive's rule (it answers Q13/Q7) | — |
 | D16 | `#e`, `#i`, plain `e`/`i` free | Q5 proposes e always reserved, i when complex | **Decided**: keep `e` always and `i` in the complex domain (input-syntax N5) | — |

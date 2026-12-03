@@ -35,6 +35,20 @@ Derive's configuration as disliked.
 4. A user who wants different defaults changes them in Preferences. Changing a preference never
    changes existing entries (snapshot principle, ADR 0007).
 
+## Amendments
+
+- **2026-12-03 (owner, after spike S6; general rule ADR 0020: mimic Derive).**
+  - **Factor amounts** are Derive's five: Trivial, Squarefree, Rational, raDical, Complex. The
+    default is **Rational**. Decided. symplex backs Trivial (`factor_terms`), Squarefree
+    (`sqf_list`) and Rational (`factor`). raDical and Complex need the adapter to find the
+    extension (`factor_extension` with `√2`, `i·√2`, …), which is Phase 4 work. They are not
+    dropped (ADR 0020 item 4).
+  - **Branch** values are Derive's Principal, Real and Any. The default is **Principal**, as in
+    Derive. Decided. A real Derive screenshot shows `(-8)^(1/3)` → `1 + √3·î`, and `x^3 = −8`
+    solving to `−2, 1 ± √3·î`. symplex gives the exact principal value through
+    `expand_complex()`, since `simplify()` leaves `cbrt(-8)`. It gives Real through `real_root`,
+    `real_roots` or solving with a real symbol. Any is Unverified.
+
 ## Consequences
 
 - No "settings as entries" in the document.

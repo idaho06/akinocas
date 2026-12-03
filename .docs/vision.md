@@ -20,6 +20,8 @@ Derive is used only as inspiration: no compatibility with it (files, key binding
 required. The recollections first noted here were checked on 2026-12-02 against the Derive 3.14
 manual and Glynn's *Exploring Math from Algebra to Calculus with Derive* (1992). See
 [research/derive-reference.md](research/derive-reference.md) for the facts and sources.
+Since 2026-12-03 Derive's **behaviour** is the default for every open choice (results, defaults,
+echo, one-key flow), unless a decision departs from it on purpose ([ADR 0020](adr/0020-derive-behaviour-by-default.md)).
 
 **Confirmed:**
 
