@@ -278,6 +278,8 @@ Common to all Phase 1 steps:
   `feat(expr): serde support via canonical text`.
 
 ### P1.10 LaTeX printer
+- **Status:** done (2026-12-03): `print_latex`, rules T1–T11 decided in rendering.md §3a, 18 inline
+  snapshot tests.
 - **Scope:** `src/print/latex.rs`, `tests/latex.rs` + `insta` snapshots.
 - **Spec:** export-quality LaTeX, rules T1–T11 in [`rendering.md`](rendering.md) §3a;
   `print_latex(&Expr) -> String`.
@@ -294,7 +296,14 @@ Common to all Phase 1 steps:
 - **Executor:** vibe `skill="simplify"` (or `simplify-fanout` for the parser) → Claude reviews.
 - **Scope:** `crates/acas-expr/src/`.
 - **Spec:** review all of `acas-expr` for reuse, simplification and clarity without changing
-  behaviour; tests unchanged.
+  behaviour; tests unchanged. Known items from earlier steps:
+  - `parser.rs`: character-mode splitting and the `tight` flag are computed twice; `postfix`
+    counts its `!` levels by hand; splitting is quadratic (a 5000-letter word takes ≈ 7 s).
+  - `relation.rs`: relation detection repeated in the `Add` and `Mul` branches; clones in the
+    `Div` and `Pow` branches.
+  - `latex.rs`: deciding whether content is tall prints it to a string first.
+  - `names.rs`: the doc comment of `builtin_accepts` still says one-sided `lim` is not typeable.
+  - Not a simplification, decide separately: relation errors (R2–R4) span the whole input.
 - **Acceptance:** `just ci`. Phase 1 is not finished before this step.
 - **Commits:** `refactor(expr): …` (one per coherent change).
 
