@@ -83,6 +83,44 @@ pub fn render(
     font: &MathFont,
     size: f32,
 ) -> Result<DisplayList, RenderError> {
-    let _ = (expr, selection, font, size);
-    todo!()
+    let mathml = acas_expr::print_mathml(expr, selection, &acas_expr::MathTheme::default());
+    let math_font = load_font(font)?;
+    let root = formulary::parse(&mathml).map_err(|e| RenderError::MathMl(e.to_string()))?;
+    let laid = formulary::layout(
+        &root,
+        &math_font,
+        &formulary::LayoutOptions { font_size: size },
+    );
+    Ok(DisplayList {
+        width: laid.width,
+        ascent: laid.ascent,
+        descent: laid.descent,
+        items: laid.items.iter().filter_map(convert_item).collect(),
+    })
+}
+
+/// Loads `font`'s embedded bytes as a formulary math font.
+fn load_font(font: &MathFont) -> Result<formulary::MathFont<'static>, RenderError> {
+    formulary::MathFont::new(font.bytes, 0).map_err(|e| RenderError::Font {
+        name: font.name.to_string(),
+        reason: e.to_string(),
+    })
+}
+
+/// Maps one formulary item to a [`DisplayItem`], keeping painter's order; `None` for the
+/// variants this crate does not draw.
+fn convert_item(item: &formulary::Item) -> Option<DisplayItem> {
+    match *item {
+        formulary::Item::Glyph { id, x, y, size, .. } => Some(DisplayItem::Glyph {
+            id: id.0,
+            x,
+            y,
+            size,
+        }),
+        formulary::Item::Rule { x, y, w, h, .. } => Some(DisplayItem::Rule { x, y, w, h }),
+        formulary::Item::Background { x, y, w, h, .. } => {
+            Some(DisplayItem::Background { x, y, w, h })
+        }
+        _ => None,
+    }
 }

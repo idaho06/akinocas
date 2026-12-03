@@ -36,19 +36,23 @@ impl MathFont {
 
     /// Every bundled font, the default first.
     pub fn bundled() -> &'static [MathFont] {
-        todo!()
+        const BUNDLED: [MathFont; 3] = [
+            MathFont::STIX_TWO_MATH,
+            MathFont::LATIN_MODERN_MATH,
+            MathFont::NEW_COMPUTER_MODERN_MATH,
+        ];
+        &BUNDLED
     }
 
     /// The bundled font with this display name, if there is one.
     pub fn by_name(name: &str) -> Option<MathFont> {
-        let _ = name;
-        todo!()
+        Self::bundled().iter().copied().find(|f| f.name == name)
     }
 }
 
 impl Default for MathFont {
     /// STIX Two Math.
     fn default() -> Self {
-        todo!()
+        MathFont::STIX_TWO_MATH
     }
 }
