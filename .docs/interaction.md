@@ -159,7 +159,7 @@ show it after a short delay, e.g. 300 ms, so fast typists don't see it flash.)
 | Topic | Proposal |
 |---|---|
 | Window layout | algebra window + optional plot pane, plain egui panels in v1 |
-| Domain | real by default; complex per session |
+| Domain | **Decided (owner, 2026-12-03):** variables are real by default (`i` is a variable, N5); complex per session. As in Derive, results are not restricted to the domain: Solve and Simplify return complex values (`x^3 = −8` → `−2, 1 ± √3·î`; Principal branch, ADR 0019) |
 | Angles | radians by default |
 | Exact vs approximate | exact; `N` approximates with a digits option (preference default 10; ADR 0019) |
 | 2D plots v1 | explicit, parametric, implicit; several curves per plot |

@@ -49,7 +49,7 @@
 |---|---|---|---|
 | `input_mode` | `character` / `word` | `character` | D |
 | `implicit_mul` | `normal` / `tight` | `normal` | D |
-| `domain` | `real` / `complex` | `real` | P |
+| `domain` | `real` / `complex` (the variables' domain; results may still be complex, as in Derive) | `real` | D |
 | `angle_unit` | `radian` / `degree` | `radian` | P |
 | `assumptions` | per-variable declarations, e.g. `x > 0`, `n integer` | none | P (maps to symplex assumptions; U) |
 

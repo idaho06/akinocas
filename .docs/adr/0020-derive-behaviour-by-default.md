@@ -33,6 +33,7 @@ While reviewing spike S6, the owner set a general rule for these choices.
 ## Consequences
 
 - Proposals in the docs cite the Derive behaviour they follow, or say why they depart from it.
-- Open defaults that were argued on other grounds should be checked against Derive at gate G0. One
-  example is README question 1's "domain real": Derive solves `x^3 = −8` to all three roots,
-  complex ones included.
+- Open defaults that were argued on other grounds should be checked against Derive at gate G0.
+  First case: README question 1's "domain real". Settled by the owner on 2026-12-03: variables stay
+  real by default, but results are not restricted to it, so `x^3 = −8` solves to all three roots,
+  as in Derive (interaction.md §7).

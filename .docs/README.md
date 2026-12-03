@@ -123,7 +123,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 
 | # | Question | Proposal | Where |
 |---|---|---|---|
-| 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table; check each against Derive (ADR 0020): Derive solves `x^3 = −8` to complex roots too | interaction.md §7 |
+| 1 | Proposed defaults: layout, domain real, radians, exact-first, plot features, help | as in table; check each against Derive (ADR 0020). Domain Decided 2026-12-03: variables real, results may be complex (Derive solves `x^3 = −8` to complex roots) | interaction.md §7 |
 | 2 | Draft key map and plot-mode keys | as drafted | interaction.md §3 |
 | 6 | Command on a selection: replace in the entry, or output only the part? | replace in the entry (Derive-like), option for part only | document-model.md §2 |
 | 7 | Re-evaluate: append a new entry or replace? | append | document-model.md §2 |
