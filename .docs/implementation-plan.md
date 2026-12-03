@@ -297,8 +297,8 @@ Common to all Phase 1 steps:
 ### P1.11 MathML printer with highlight
 - **Status:** done (2026-12-03): `print_mathml` and `MathTheme`, rules ML1–ML13 in rendering.md §3,
   28 tests (inline snapshots, highlight placement, a 1,000-case property test over every path),
-  plus a refactor commit. ML8's unparenthesised exponent was confirmed by the owner from Derive; the
-  LaTeX printer's `x^{(a + 1)}` is worth a separate look. Follow-up for Phase 2: an `acas-render`
+  plus a refactor commit. ML8's unparenthesised exponent was confirmed by the owner from Derive, and the
+  LaTeX printer now matches it (`x^{a + 1}`, T7). Follow-up for Phase 2: an `acas-render`
   test that feeds `print_mathml` output through formulary.
 - **Executor:** Claude (shared generator + tests) → vibe (printer) → optional vibe `simplify`.
 - **Scope:** `src/print/mathml.rs`, `src/print/mod.rs`, `src/lib.rs`, `tests/mathml.rs` + inline
