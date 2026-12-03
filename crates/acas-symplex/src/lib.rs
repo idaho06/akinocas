@@ -3,10 +3,12 @@
 //! Our AST is converted to symplex's public interchange type `symplex::tree::ExprTree` only when a
 //! command runs (S1 §6); symplex internals are never used.
 
+mod engine;
 mod from_tree;
 mod present;
 mod to_tree;
 
+pub use engine::SymplexEngine;
 pub use from_tree::from_tree;
 pub use present::present;
 pub use to_tree::{ConvertError, to_tree};

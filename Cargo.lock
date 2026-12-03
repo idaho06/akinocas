@@ -47,6 +47,7 @@ dependencies = [
 name = "acas-symplex"
 version = "0.0.0"
 dependencies = [
+ "acas-engine",
  "acas-expr",
  "num-bigint",
  "num-rational",
