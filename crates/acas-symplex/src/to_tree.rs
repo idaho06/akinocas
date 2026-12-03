@@ -20,25 +20,25 @@ pub enum ConvertError {
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     match expr {
-        Expr::Int(n) => Ok(num(n.to_string(), "1")),
-        Expr::Rational(q) => Ok(num(q.numer().to_string(), &q.denom().to_string())),
+        Expr::Int(n) => Ok(num(n, 1)),
+        Expr::Rational(q) => Ok(rational_tree(q)),
         Expr::Decimal(d) => Ok(rational_tree(&decimal_value(d))),
         Expr::Sym(name) => Ok(symbol(name.as_str())),
         Expr::Node(head, children) => node(head, children),
     }
 }
 
-/// A `Num` node from numerator and denominator strings.
-fn num(numer: String, denom: &str) -> ExprTree {
+/// A `Num` node from a numerator and a denominator.
+fn num(numer: impl ToString, denom: impl ToString) -> ExprTree {
     ExprTree::Num {
-        numer,
-        denom: denom.to_owned(),
+        numer: numer.to_string(),
+        denom: denom.to_string(),
     }
 }
 
 /// A `Num` node from an exact rational (already in lowest terms, denominator > 0).
 fn rational_tree(q: &BigRational) -> ExprTree {
-    num(q.numer().to_string(), &q.denom().to_string())
+    num(q.numer(), q.denom())
 }
 
 /// The exact value of a decimal `mantissa · 10^exp10` as a rational in lowest terms.
@@ -64,6 +64,11 @@ fn symbol(name: &str) -> ExprTree {
     }
 }
 
+/// Boxes a tree.
+fn bx(t: ExprTree) -> Box<ExprTree> {
+    Box::new(t)
+}
+
 /// Converts every child; errors propagate.
 fn children_trees(children: &[Expr]) -> Result<Vec<ExprTree>, ConvertError> {
     children.iter().map(to_tree).collect()
@@ -85,6 +90,22 @@ fn args<const N: usize>(head: &Head, children: &[Expr]) -> Result<[ExprTree; N],
         .map_err(|_| malformed(head, children.len(), &N.to_string()))
 }
 
+/// Converts the first `N` of exactly `N + 1` children; the last child is returned unconverted
+/// so the caller can inspect it (for example a literal integer order) before converting.
+fn args_with_last<'a, const N: usize>(
+    head: &Head,
+    children: &'a [Expr],
+) -> Result<([ExprTree; N], &'a Expr), ConvertError> {
+    let expected = (N + 1).to_string();
+    let Some((last, prefix)) = children.split_last() else {
+        return Err(malformed(head, children.len(), &expected));
+    };
+    if prefix.len() != N {
+        return Err(malformed(head, children.len(), &expected));
+    }
+    Ok((args::<N>(head, prefix)?, last))
+}
+
 /// Converts a `Node` by its head.
 fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     match head {
@@ -96,13 +117,13 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         }),
         Head::Neg => {
             let [a] = args::<1>(head, children)?;
-            Ok(ExprTree::Neg { inner: Box::new(a) })
+            Ok(ExprTree::Neg { inner: bx(a) })
         }
         Head::Pow => {
             let [base, exp] = args::<2>(head, children)?;
             Ok(ExprTree::Pow {
-                base: Box::new(base),
-                exp: Box::new(exp),
+                base: bx(base),
+                exp: bx(exp),
             })
         }
         Head::Div => {
@@ -111,8 +132,8 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
                 factors: vec![
                     a,
                     ExprTree::Pow {
-                        base: Box::new(b),
-                        exp: Box::new(num("-1".to_owned(), "1")),
+                        base: bx(b),
+                        exp: bx(num(-1, 1)),
                     },
                 ],
             })
@@ -124,49 +145,7 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
                 args: vec![a],
             })
         }
-        Head::Eq => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Eq_ {
-                lhs: Box::new(a),
-                rhs: Box::new(b),
-            })
-        }
-        Head::Ne => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Ne {
-                lhs: Box::new(a),
-                rhs: Box::new(b),
-            })
-        }
-        Head::Gt => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Gt {
-                lhs: Box::new(a),
-                rhs: Box::new(b),
-            })
-        }
-        Head::Ge => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Ge {
-                lhs: Box::new(a),
-                rhs: Box::new(b),
-            })
-        }
-        // symplex has no Lt/Le: a < b is b > a, a ≤ b is b ≥ a.
-        Head::Lt => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Gt {
-                lhs: Box::new(b),
-                rhs: Box::new(a),
-            })
-        }
-        Head::Le => {
-            let [a, b] = args::<2>(head, children)?;
-            Ok(ExprTree::Ge {
-                lhs: Box::new(b),
-                rhs: Box::new(a),
-            })
-        }
+        Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => relation(head, children),
         Head::Define => Err(ConvertError::Unsupported(
             "definitions have no symplex tree".to_owned(),
         )),
@@ -187,19 +166,19 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         Head::Sum => {
             let [body, var, lower, upper] = args::<4>(head, children)?;
             Ok(ExprTree::Sum {
-                body: Box::new(body),
-                var: Box::new(var),
-                lower: Box::new(lower),
-                upper: Box::new(upper),
+                body: bx(body),
+                var: bx(var),
+                lower: bx(lower),
+                upper: bx(upper),
             })
         }
         Head::Product => {
             let [body, var, lower, upper] = args::<4>(head, children)?;
             Ok(ExprTree::Product_ {
-                body: Box::new(body),
-                var: Box::new(var),
-                lower: Box::new(lower),
-                upper: Box::new(upper),
+                body: bx(body),
+                var: bx(var),
+                lower: bx(lower),
+                upper: bx(upper),
             })
         }
         Head::Taylor => taylor(children),
@@ -209,14 +188,42 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     }
 }
 
+/// A binary relation; symplex has no Lt/Le, so those swap sides (a < b is b > a, a ≤ b is b ≥ a).
+fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
+    let [a, b] = args::<2>(head, children)?;
+    let (lhs, rhs) = if matches!(head, Head::Lt | Head::Le) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    Ok(match head {
+        Head::Eq => ExprTree::Eq_ {
+            lhs: bx(lhs),
+            rhs: bx(rhs),
+        },
+        Head::Ne => ExprTree::Ne {
+            lhs: bx(lhs),
+            rhs: bx(rhs),
+        },
+        Head::Gt | Head::Lt => ExprTree::Gt {
+            lhs: bx(lhs),
+            rhs: bx(rhs),
+        },
+        _ => ExprTree::Ge {
+            lhs: bx(lhs),
+            rhs: bx(rhs),
+        }, // Ge | Le
+    })
+}
+
 /// A built-in function: named one-argument variants, n-ary min/max, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
-    let args = children_trees(children)?;
-    if args.len() == 1
-        && let Some(tree) = one_arg_builtin(name.as_str(), &args[0])
+    if let Some(mk) = one_arg_builtin(name.as_str())
+        && let [child] = children
     {
-        return Ok(tree);
+        return Ok(mk(bx(to_tree(child)?)));
     }
+    let args = children_trees(children)?;
     match name.as_str() {
         "max" if !args.is_empty() => Ok(ExprTree::Max { args }),
         "min" if !args.is_empty() => Ok(ExprTree::Min { args }),
@@ -227,45 +234,41 @@ fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     }
 }
 
-/// The named one-argument variant for `name`, if there is one.
-fn one_arg_builtin(name: &str, arg: &ExprTree) -> Option<ExprTree> {
-    let arg = Box::new(arg.clone());
+/// The named one-argument variant constructor for `name`, if there is one.
+fn one_arg_builtin(name: &str) -> Option<fn(Box<ExprTree>) -> ExprTree> {
     Some(match name {
-        "sqrt" => ExprTree::Sqrt { arg },
-        "exp" => ExprTree::Exp { arg },
-        "ln" => ExprTree::Ln { arg },
-        "abs" => ExprTree::Abs { arg },
-        "sign" => ExprTree::Sign { arg },
-        "floor" => ExprTree::Floor { arg },
-        "ceil" => ExprTree::Ceiling { arg },
-        "sin" => ExprTree::Sin { arg },
-        "cos" => ExprTree::Cos { arg },
-        "tan" => ExprTree::Tan { arg },
-        "asin" => ExprTree::Asin { arg },
-        "acos" => ExprTree::Acos { arg },
-        "atan" => ExprTree::Atan { arg },
-        "sinh" => ExprTree::Sinh { arg },
-        "cosh" => ExprTree::Cosh { arg },
-        "tanh" => ExprTree::Tanh { arg },
-        "asinh" => ExprTree::Asinh { arg },
-        "acosh" => ExprTree::Acosh { arg },
-        "atanh" => ExprTree::Atanh { arg },
-        "erf" => ExprTree::Erf { arg },
-        "gamma" => ExprTree::Gamma { arg },
+        "sqrt" => |arg| ExprTree::Sqrt { arg },
+        "exp" => |arg| ExprTree::Exp { arg },
+        "ln" => |arg| ExprTree::Ln { arg },
+        "abs" => |arg| ExprTree::Abs { arg },
+        "sign" => |arg| ExprTree::Sign { arg },
+        "floor" => |arg| ExprTree::Floor { arg },
+        "ceil" => |arg| ExprTree::Ceiling { arg },
+        "sin" => |arg| ExprTree::Sin { arg },
+        "cos" => |arg| ExprTree::Cos { arg },
+        "tan" => |arg| ExprTree::Tan { arg },
+        "asin" => |arg| ExprTree::Asin { arg },
+        "acos" => |arg| ExprTree::Acos { arg },
+        "atan" => |arg| ExprTree::Atan { arg },
+        "sinh" => |arg| ExprTree::Sinh { arg },
+        "cosh" => |arg| ExprTree::Cosh { arg },
+        "tanh" => |arg| ExprTree::Tanh { arg },
+        "asinh" => |arg| ExprTree::Asinh { arg },
+        "acosh" => |arg| ExprTree::Acosh { arg },
+        "atanh" => |arg| ExprTree::Atanh { arg },
+        "erf" => |arg| ExprTree::Erf { arg },
+        "gamma" => |arg| ExprTree::Gamma { arg },
         _ => return None,
     })
 }
 
 /// `Diff [f, x, n]`: `n` nested derivatives (order 0 is `f` itself).
 fn derivative(children: &[Expr]) -> Result<ExprTree, ConvertError> {
-    if children.len() != 3 {
-        return Err(malformed(&Head::Diff, children.len(), "3"));
-    }
-    let mut body = to_tree(&children[0])?;
-    let var = Box::new(to_tree(&children[1])?);
+    let ([mut body, var], order) = args_with_last::<2>(&Head::Diff, children)?;
+    let var = bx(var);
     // A non-negative order that fits in u32; anything else (symbolic, negative, huge) is refused
     // instead of nesting without bound.
-    let order = match &children[2] {
+    let order = match order {
         Expr::Int(n) => u32::try_from(n).map_err(|_| {
             ConvertError::Unsupported(format!("Diff: derivative order {n} is out of range"))
         })?,
@@ -277,7 +280,7 @@ fn derivative(children: &[Expr]) -> Result<ExprTree, ConvertError> {
     };
     for _ in 0..order {
         body = ExprTree::Derivative {
-            body: Box::new(body),
+            body: bx(body),
             var: var.clone(),
         };
     }
@@ -290,17 +293,17 @@ fn integral(children: &[Expr]) -> Result<ExprTree, ConvertError> {
         2 => {
             let [body, var] = args::<2>(&Head::Integral, children)?;
             Ok(ExprTree::Integral {
-                body: Box::new(body),
-                var: Box::new(var),
+                body: bx(body),
+                var: bx(var),
             })
         }
         4 => {
             let [body, var, lower, upper] = args::<4>(&Head::Integral, children)?;
             Ok(ExprTree::DefiniteIntegral {
-                body: Box::new(body),
-                var: Box::new(var),
-                lower: Box::new(lower),
-                upper: Box::new(upper),
+                body: bx(body),
+                var: bx(var),
+                lower: bx(lower),
+                upper: bx(upper),
             })
         }
         n => Err(malformed(&Head::Integral, n, "2 or 4")),
@@ -313,9 +316,9 @@ fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
         3 => {
             let [body, var, point] = args::<3>(&Head::Limit, children)?;
             Ok(ExprTree::Limit {
-                body: Box::new(body),
-                var: Box::new(var),
-                point: Box::new(point),
+                body: bx(body),
+                var: bx(var),
+                point: bx(point),
             })
         }
         4 => Err(ConvertError::Unsupported(
@@ -327,13 +330,8 @@ fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
 
 /// `Taylor [f, x, p, n]` becomes a series of exclusive order `n + 1`.
 fn taylor(children: &[Expr]) -> Result<ExprTree, ConvertError> {
-    if children.len() != 4 {
-        return Err(malformed(&Head::Taylor, children.len(), "4"));
-    }
-    let body = Box::new(to_tree(&children[0])?);
-    let var = Box::new(to_tree(&children[1])?);
-    let point = Box::new(to_tree(&children[2])?);
-    let degree = match &children[3] {
+    let ([body, var, point], degree) = args_with_last::<3>(&Head::Taylor, children)?;
+    let degree = match degree {
         Expr::Int(n) => n.clone(),
         other => {
             return Err(ConvertError::Unsupported(format!(
@@ -341,11 +339,10 @@ fn taylor(children: &[Expr]) -> Result<ExprTree, ConvertError> {
             )));
         }
     };
-    let order = num((degree + BigInt::from(1)).to_string(), "1");
     Ok(ExprTree::Series {
-        body,
-        var,
-        point,
-        order: Box::new(order),
+        body: bx(body),
+        var: bx(var),
+        point: bx(point),
+        order: bx(num(degree + BigInt::from(1), 1)),
     })
 }
