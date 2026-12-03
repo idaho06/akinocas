@@ -51,17 +51,19 @@ fn simplify(expr: &Expr) -> Result<Expr, EngineError> {
 /// back, present. The time limit is not enforced here (only a process runner can, Phase 4).
 fn simplify_one(expr: &Expr) -> Result<Expr, EngineError> {
     let ctx = Context::new();
-    let tree = to_tree(expr).map_err(engine_error)?;
+    let tree = to_tree(expr)?;
     let simplified = ctx.from_tree(&tree).simplify().to_tree();
-    let expr = from_tree(&simplified).map_err(engine_error)?;
+    let expr = from_tree(&simplified)?;
     Ok(present(expr))
 }
 
-/// Maps a conversion error to an engine error: `Unsupported` stays `Unsupported` (the engine
-/// cannot hold the input), a malformed tree is `Internal` (a bug in our conversion).
-fn engine_error(error: ConvertError) -> EngineError {
-    match error {
-        ConvertError::Unsupported(message) => EngineError::Unsupported(message),
-        ConvertError::Malformed(message) => EngineError::Internal(message),
+impl From<ConvertError> for EngineError {
+    /// Maps a conversion error to an engine error: `Unsupported` stays `Unsupported` (the engine
+    /// cannot hold the input), a malformed tree is `Internal` (a bug in our conversion).
+    fn from(error: ConvertError) -> Self {
+        match error {
+            ConvertError::Unsupported(message) => EngineError::Unsupported(message),
+            ConvertError::Malformed(message) => EngineError::Internal(message),
+        }
     }
 }
