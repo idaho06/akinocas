@@ -122,6 +122,10 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
   …), then `docs: choose math renderer (ADR 0016)`.
 
 ### S4 — build times and Windows
+- **Status:** done 2026-12-03 — **passed**: a one-line edit rebuilds `acas-expr` in 0.4 s on Linux
+  (egui app ~2 s; Windows VM 1.5 s / 9 s); symplex and eframe build on Windows with plain MSVC;
+  the S2 worker works on Windows (spawn ~11 ms, kill ~6 ms, children exit with the parent, Job
+  Object memory cap works). Report in [`research/spike-s4-build.md`](research/spike-s4-build.md).
 - **Executor:** Claude (Linux, and Windows over SSH on the VM: development-workflow.md §9).
 - **Scope:** `.docs/research/spike-s4-build.md` (uses the S1, S2 and S3 projects; small Windows port of S2).
 - **Spec:** clean and incremental build times of a crate depending on symplex and of the S3 app, on

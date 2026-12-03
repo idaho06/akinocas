@@ -48,4 +48,9 @@ never finish. Rust cannot kill a thread. symplex's `Budget` does not limit calcu
 - No CPU or memory leak from stuck jobs: a killed worker releases everything (S2: kill < 1 ms).
 - Cost: a few ms per worker spawn, < 1 ms per request; packaging of the worker entry point; every
   request and result shape must be serializable.
-- Windows: spawn cost, kill and the children-exit-with-parent behaviour are verified in S4.
+- Windows (verified in S4, 2026-12-03, 4-vCPU VM): spawn + first job ~11 ms, ~1.7 ms per request,
+  kill ~6 ms; workers exit within ~8 ms when the parent is killed, through stdin EOF alone (no
+  Job Object needed). A Job Object memory cap works (the worker aborts with `0xC0000409`) but
+  needs `windows-sys` and `unsafe` FFI, which the workspace forbids; it caps committed memory,
+  while Linux `prlimit --as` caps address space. The cap stays optional, as decided above. See
+  [`spike-s4-build.md`](../research/spike-s4-build.md) §4–5.
