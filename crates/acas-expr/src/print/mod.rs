@@ -5,6 +5,7 @@ use num_bigint::BigInt;
 
 pub mod canonical;
 pub mod latex;
+pub mod mathml;
 
 /// A precedence level of printed output, loosest to tightest — the parser's grammar order:
 /// relation/define, sum, product, unary sign, power, postfix `!`, atom. A printer parenthesises
