@@ -107,6 +107,9 @@ with a short report in `.docs/research/spike-<name>.md` and, where a decision re
 - **Commits:** `spike: engine cancellation patterns`, `docs: record spike s2 results (ADR 0011)`.
 
 ### S3 — renderer comparison (needs the owner's display session)
+- **Status:** done 2026-12-03 — **passed**; formulary + our glyph-texture painter (painter B),
+  STIX Two Math default, font user-selectable (ADR 0016); report in
+  [`research/spike-s3-render.md`](research/spike-s3-render.md).
 - **Executor:** Claude (MathML corpus, harness) → vibe (glyph painter in egui, small tasks) →
   **Owner** (run, screenshots).
 - **Scope:** `spikes/s3-render/`, `.docs/research/spike-s3-render.md`, ADR 0016.

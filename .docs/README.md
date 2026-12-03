@@ -54,6 +54,8 @@ Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-
 capabilities — **passed**);
 [`research/spike-s2-cancel.md`](research/spike-s2-cancel.md) (spike S2: time limits and cancellation —
 **passed**, recommends a child-process engine worker);
+[`research/spike-s3-render.md`](research/spike-s3-render.md) (spike S3: math renderer comparison —
+**passed**, formulary + our glyph-texture painter);
 [`research/derive-reference.md`](research/derive-reference.md) (how Derive 3.14 worked and how
 *Exploring Derive* used it, with the features AkinoCAS may adopt).
 
