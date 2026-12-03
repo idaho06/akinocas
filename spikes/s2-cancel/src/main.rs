@@ -69,10 +69,17 @@ fn child_basics() {
         let t = Instant::now();
         let mut w = Worker::spawn(cap).expect("spawn");
         let (o, _) = w.run(Req::text("simplify", "x+x"), Duration::from_secs(10), None);
-        comm = std::fs::read_to_string(format!("/proc/{}/comm", w.pid))
-            .unwrap_or_default()
-            .trim()
-            .to_string();
+        #[cfg(target_os = "linux")]
+        {
+            comm = std::fs::read_to_string(format!("/proc/{}/comm", w.pid))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            comm = "n/a".into();
+        }
         assert!(matches!(o, Outcome::Ok(_)), "{o:?}");
         cold.push(ms(t));
     }
