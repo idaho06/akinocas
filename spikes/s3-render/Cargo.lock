@@ -2869,6 +2869,8 @@ dependencies = [
  "eframe",
  "formulary",
  "latex-rust",
+ "skrifa 0.49.0",
+ "tiny-skia",
 ]
 
 [[package]]
