@@ -82,6 +82,9 @@ needed**.
 ### Owner's live test (Linux/Wayland and the Windows VM, 2026-12-03)
 
 - formulary + painter B correct for every formula; same output on Windows (DX12).
+- Scale factor: `pixels_per_point` 1.00 on both Linux and the Windows VM. The HiDPI placement
+  rules (physical pixel size, snapped origin) are unit-tested at 1, 1.5 and 2, but scales above 1
+  were **not checked on screen** (Unverified; check in the real app, Phase 2).
 - No jitter while tabbing the highlight through every element.
 - Latin Modern Math and New Computer Modern Math look nearly identical; STIX Two Math is a bit
   bolder and better on a dark background. The owner prefers **STIX Two Math** and wants the math

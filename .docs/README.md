@@ -30,7 +30,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0001](adr/0001-platform-language-license.md) | Platform, language, license, audience | Decided |
 | [0002](adr/0002-cas-engine-symplex.md) | CAS engine: symplex behind an adapter | Decided |
 | [0003](adr/0003-own-ast-and-syntax.md) | We own the AST and the input syntax | Decided |
-| [0004](adr/0004-math-rendering-pipeline.md) | Rendering via MathML + formulary; LaTeX for export | Decided (library final after spike S3) |
+| [0004](adr/0004-math-rendering-pipeline.md) | Rendering via MathML + formulary; LaTeX for export | Decided (library confirmed by S3, ADR 0016) |
 | [0005](adr/0005-interaction-model.md) | Keyboard-first, mixed modal; menus/forms for settings | Decided (key map Proposed) |
 | [0006](adr/0006-command-registry.md) | One command registry for keys, menus, palette | Decided |
 | [0007](adr/0007-document-model.md) | Numbered entries, snapshot results, whole-session undo | Decided |
@@ -42,7 +42,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0013](adr/0013-step-by-step-deferred.md) | Step-by-step explanations deferred | Decided |
 | [0014](adr/0014-development-workflow.md) | TDD, just, manual commits, vibe | Decided |
 | [0015](adr/0015-hosting-provider-neutral.md) | GitHub as plain remote, no hosted CI | Decided |
-| 0016 | reserved: renderer (spike S3) | — |
+| [0016](adr/0016-math-renderer.md) | formulary + our glyph-texture painter, STIX Two Math default (spike S3) | Decided |
 | [0017](adr/0017-egui-version-and-keyboard.md) | egui 0.38 and our own keyboard layer (spike S5) | Decided |
 | [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (some details Proposed) |
 | [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed; Factor and Branch Decided) |

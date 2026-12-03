@@ -1,7 +1,8 @@
 # AkinoCAS — Math rendering
 
-> Direction Decided (ADR 0004). Library choice: `formulary` preferred, final after spike S3.
-> Everything about painting is **Proposed/Unverified** until the spike.
+> Direction Decided (ADR 0004). Spike S3 passed: `formulary` + our glyph-texture painter, STIX Two
+> Math by default (ADR 0016, Decided); report in
+> [`research/spike-s3-render.md`](research/spike-s3-render.md).
 
 ## 1. Goal
 
@@ -40,7 +41,7 @@ LaTeX printing (`acas-expr`) is a separate path, used only for export and clipbo
 | `Neg(a)` | `<mo>−</mo>` | `−a` |
 | `Call(f, args)` | `<mi>f</mi><mo>&#x2061;</mo><mrow><mo>(</mo>…<mo>)</mo></mrow>` (function application) | `f(x)` |
 | `Diff(f, x, 1)` | `<mfrac><mi>d</mi><mrow><mi>d</mi><mi>x</mi></mrow></mfrac>` + f | d/dx f |
-| `Integral(f, x, a, b)` | `<munderover><mo>∫</mo>…` (large operator) + `dx` | ∫ₐᵇ f dx |
+| `Integral(f, x, a, b)` | `<msubsup><mo>∫</mo>…` (limits beside the sign, as `\int_a^b`; S3) + `dx` | ∫ₐᵇ f dx |
 | `Sum`/`Product` | `<munderover><mo>∑</mo>…` | ∑ / ∏ with limits |
 | `Limit(f, x, p)` | `<munder><mo>lim</mo>…` | lim_{x→p} |
 | `Matrix` | `<mtable>` inside stretchy brackets | matrix |
@@ -53,12 +54,13 @@ not; selection only adds the attribute `mathbackground="#3a5f9f55"` (color from 
 `mrow` of the selected node. Because the element structure is identical for every selection, the
 geometry is identical by construction (verify that `mathbackground` itself never affects layout).
 Nodes printed without their own element otherwise (e.g. one factor of an invisible-times product)
-get one anyway.
+get one anyway. Exception found in S3: a negative term of a sum prints as `<mo>−</mo>` + operand
+without its own `<mrow>` (wrapped, the `−` becomes a prefix operator with prefix spacing). Open
+(P1.11): `x_1^2` as `msup(msub(x,1),2)` (power after the subscript) or `msubsup` (stacked, as TeX).
 
-**Acceptance criterion (S3):** layout positions are identical for every selection of the same
-expression (otherwise formulas jitter as the selection moves); also check that the extra `mrow`s do
-not change spacing compared with minimal MathML (operator spacing in MathML can depend on `mrow`
-grouping).
+**Acceptance criterion (S3) — met:** layout positions are identical for every selection of the
+same expression (0 of 426 variants moved), and the extra `mrow`s do not change spacing compared
+with minimal MathML.
 
 ## 3a. LaTeX export rules (P1.10; each becomes a snapshot test)
 
@@ -110,16 +112,19 @@ above.
 
 ## 4. Fonts
 
-- Default (P): **Latin Modern Math** (closest to LaTeX's default look) or **New Computer Modern Math**.
-- Alternatives: STIX Two Math.
-- Fonts are bundled with the app (`assets/fonts/`), licenses **Unverified** (believed GUST / OFL);
-  check and record in `assets/fonts/LICENSES.md` when vendoring.
+- Default: **STIX Two Math** (owner's choice after S3; ADR 0016). The user can pick the math font
+  in the settings: STIX Two Math, Latin Modern Math, New Computer Modern Math (the last two look
+  nearly identical; closest to LaTeX's default look). Any installed MATH font is a later option.
+- Fonts are bundled with the app (`assets/fonts/`): STIX Two Math OFL-1.1, Latin Modern Math and
+  New Computer Modern Math GUST Font License (checked in S3, see
+  `spikes/s3-render/fonts/LICENSES.md`); record them in `assets/fonts/LICENSES.md` when vendoring.
 - UI text (menus, status bar) uses egui's default font; math uses the math font.
 
-## 5. Painting glyphs in egui (decided in spike S3)
+## 5. Painting glyphs in egui (decided in spike S3: option B)
 
-egui's text API draws shaped Unicode text, not arbitrary glyph ids (**Unverified** — check against
-the egui version in use during S3); math layout produces glyph ids
+egui's text API draws shaped Unicode text, not arbitrary glyph ids (checked for egui 0.38 in S3:
+the glyph atlas is private and the `GlyphRasterizer` hook works per string); math layout produces
+glyph ids
 (stretchy delimiters, large operators and size variants have no code point). Options:
 
 | Option | How | Pros | Cons |
@@ -128,13 +133,15 @@ the egui version in use during S3); math layout produces glyph ids
 | B. Rasterized glyph textures | `skrifa` outline → rasterize (e.g. `tiny-skia` or `zeno`) at the needed pixel size → texture atlas | best small-size quality, cheap drawing | re-rasterize on zoom/DPI change; atlas management |
 | C. `latex-rust` egui backend | use its tessellation | already works | ties us to `latex-rust` and egui 0.36 |
 
-Proposed: try B first (text quality at normal sizes matters most), keep A as fallback.
+Decided by S3 (ADR 0016): **B**, rasterized at the physical pixel size, drawn 1:1 on a
+pixel-snapped origin, rules snapped to whole pixels; the owner judged the result correct. A stays a
+fallback; C is out (egui 0.36).
 
 ## 6. Caching and performance
 
 - `DisplayList` cache keyed by `(entry id, selection path, font size, theme)`; invalidated on change.
-- The live preview re-lays-out on every keystroke; target < 2 ms for typical one-line expressions
-  (**Unverified**; measured in S3).
+- The live preview re-lays-out on every keystroke; target < 2 ms for typical one-line expressions.
+  Measured in S3: formulary 10–30 µs per formula on the dev machine, ≤ 0.2 ms in the Windows VM.
 - Glyph cache keyed by `(glyph id, pixel size)`.
 
 ## 7. Spike S3 — renderer comparison (Phase 0)
@@ -151,3 +158,7 @@ matrices, stretchy parentheses, long sums, Greek, definitions.
 | Windows | builds and runs on Windows |
 
 Compare `formulary` (MathML) and `latex-rust` (LaTeX). Choose one; record the outcome as ADR 0016.
+
+**Result (2026-12-03):** formulary passes all five; latex-rust fails the highlight criterion
+(`\colorbox` moves glyphs) and its own painter needs egui 0.36. Details in
+[`research/spike-s3-render.md`](research/spike-s3-render.md); decision in ADR 0016.

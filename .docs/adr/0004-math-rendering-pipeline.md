@@ -1,7 +1,7 @@
 # ADR 0004 — Math rendering: own layout pipeline via MathML + `formulary`; LaTeX for export only
 
-- **Status:** Decided (direction). Library choice: `formulary` preferred, final after the renderer
-  spike — "if you find a better alternative when evaluating the crates, go for it" (owner).
+- **Status:** Decided (direction). Library choice: `formulary`, confirmed by spike S3 (ADR 0016,
+  Decided) — "if you find a better alternative when evaluating the crates, go for it" (owner).
 - **Date:** 2026-12-02
 
 ## Context
@@ -17,7 +17,8 @@ part of the input, and egui has no math typesetting.
   **display list** (`acas-render`) → painted in `acas-app` (glyph outlines or cached glyph textures).
 - LaTeX is produced only for **export** (copy as LaTeX, save as `.tex`).
 - Default font: a Computer-Modern-style math font (Latin Modern Math or New Computer Modern Math) for
-  the "looks like LaTeX" goal; user-selectable later.
+  the "looks like LaTeX" goal; user-selectable later. *Superseded by ADR 0016:* STIX Two Math is the
+  default (owner's choice after S3), the math font is user-selectable.
 - `acas-render` sits behind its own interface so `latex-rust` (or another layout engine) can replace
   `formulary`.
 
@@ -26,8 +27,8 @@ part of the input, and egui has no math typesetting.
 - Highlighting is a property of the generated MathML; arrow-key navigation runs on our AST.
 - **Mouse click-to-select** needs a box → node map that neither library provides; deferred (fork to
   carry node ids, or our own layout later).
-- We must paint glyphs by glyph id ourselves (egui's text API probably cannot — Unverified), see the
-  renderer spike.
+- We must paint glyphs by glyph id ourselves (egui 0.38's text API cannot — checked in S3; ADR 0016,
+  painter B).
 - The highlight wrapper must **not change the layout geometry** (otherwise formulas jitter while the
   selection moves) — an acceptance criterion of the spike.
 
