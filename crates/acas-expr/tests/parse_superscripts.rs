@@ -19,7 +19,7 @@ fn err(input: &str) -> ParseError {
 }
 
 fn sin(arg: Expr) -> Expr {
-    call("sin", vec![arg])
+    func("sin", vec![arg])
 }
 
 // ---- L3a: the lexer reads `²` as `^` `2` ----
