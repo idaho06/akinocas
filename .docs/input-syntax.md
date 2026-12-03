@@ -255,6 +255,18 @@ From lowest to highest:
   `TooDeep`. `(`, `[`, a function's parentheses, a sign, the operand of `^` and each `!` add a
   level. The limit protects the stack: one level costs about 2–4 KiB in release and 8–16 KiB in
   debug builds. Decided by the owner on 2026-12-03.
+- **E4 (D)** An error from equation arithmetic (R2–R4) underlines the operand at fault, as typed
+  (with its parentheses and a leading `-`); an operand that is a group of implicit factors (tight
+  mode) is underlined as a whole:
+  - `UnknownSign`: the factor or divisor whose sign is unknown or zero (the first one): `k #5` →
+    `k`, `#5 / k` → `k`, `#5 * 0` → `0`;
+  - `RelationOperand`: the relation that cannot be used there: `[#4, 1]` → `#4`,
+    `(a < b) = c` → `(a < b)`, `#5^2` → `#5`, `(x = 1)!` → `(x = 1)`, `#3 * #3` → the second
+    `#3`;
+  - `MixedRelations`: the first relation term that cannot be combined with the first relation:
+    `#5 + #3` → `#3`, `#5 - #5` → `- #5`, `#6 + #6` → the second `#6`.
+
+  Decided by the owner on 2026-12-03 (before: the whole input).
 
 ## 10. Open questions
 
