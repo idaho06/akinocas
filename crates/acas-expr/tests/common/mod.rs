@@ -1,6 +1,8 @@
-//! Helpers shared by the parser tests. Each test binary uses only some of them.
+//! Helpers shared by the tests. Each test binary uses only some of them.
 
 #![allow(dead_code)]
+
+pub mod generate;
 
 use acas_expr::build::sym;
 use acas_expr::names::{UserName, UserNames};
