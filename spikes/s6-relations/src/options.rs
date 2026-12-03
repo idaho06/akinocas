@@ -55,6 +55,33 @@ fn rows() -> Vec<(&'static str, &'static str, &'static str, Probe)> {
                 .to_string()
         }),
         ("factor", "x^2*y - y", "factor_all()", |c| p(c, "x^2*y - y").factor_all().to_string()),
+        // Derive's lower amounts: Trivial (common factors) and Squarefree
+        ("factor", "7*x + 21*z - 35*y", "factor_terms() (trivial)", |c| {
+            let (g, rest) = p(c, "7*x + 21*z - 35*y").factor_terms();
+            format!("{g} · ({rest})")
+        }),
+        ("factor", "6*x^3 + 9*x^2", "factor_terms() (trivial)", |c| {
+            let (g, rest) = p(c, "6*x^3 + 9*x^2").factor_terms();
+            format!("{g} · ({rest})")
+        }),
+        ("factor", "6*x^3 + 9*x^2", "content_primitive(x)", |c| {
+            let (g, rest) = p(c, "6*x^3 + 9*x^2").content_primitive(&x(c));
+            format!("{g} · ({rest})")
+        }),
+        ("factor", "expand((x^2-1)^2*(x^2-4))", "sqf_list(x) (squarefree)", |c| {
+            let e = p(c, "(x^2-1)^2*(x^2-4)").expand();
+            match e.sqf_list(&x(c)) {
+                Some((k, parts)) => {
+                    let ps: Vec<String> =
+                        parts.iter().map(|(f, m)| format!("({f})^{m}")).collect();
+                    format!("{e} → {k} · {}", ps.join(" · "))
+                }
+                None => format!("{e} → None"),
+            }
+        }),
+        ("factor", "expand((x^2-1)^2*(x^2-4))", "factor(x) (rational)", |c| {
+            p(c, "(x^2-1)^2*(x^2-4)").expand().factor(&x(c)).to_string()
+        }),
         // Trig direction: auto / expand / collect
         ("trig", "sin(2*x)", "simplify()", |c| p(c, "sin(2*x)").simplify().to_string()),
         ("trig", "sin(2*x)", "expand_trig()", |c| p(c, "sin(2*x)").expand_trig().to_string()),
@@ -77,6 +104,15 @@ fn rows() -> Vec<(&'static str, &'static str, &'static str, Probe)> {
         ("branch", "(-8)^(1/3)", "eval_decimal(15)", |c| {
             res(p(c, "(-8)^(1/3)").eval_decimal(15))
         }),
+        // Derive shows the principal value exactly: 1 + sqrt(3)*i
+        ("branch", "(-8)^(1/3)", "simplify()", |c| p(c, "(-8)^(1/3)").simplify().to_string()),
+        ("branch", "(-8)^(1/3)", "expand_complex()", |c| {
+            p(c, "(-8)^(1/3)").expand_complex().to_string()
+        }),
+        ("branch", "(-8)^(1/3)", "expand_complex().simplify()", |c| {
+            p(c, "(-8)^(1/3)").expand_complex().simplify().to_string()
+        }),
+        ("branch", "(-1)^(1/2)", "simplify()", |c| p(c, "(-1)^(1/2)").simplify().to_string()),
         ("branch", "-8", "real_root(3)", |c| res(p(c, "-8").real_root(3))),
         ("branch", "-8", "cbrt()", |c| p(c, "-8").cbrt().to_string()),
         ("branch", "x^3 + 8", "solve(x)", |c| res(p(c, "x^3 + 8").solve(&x(c)).map(|v| list(&v)))),
