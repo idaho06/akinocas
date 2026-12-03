@@ -29,12 +29,12 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         // Arithmetic and relations, exactly as they are.
         ExprTree::Add { terms } => Ok(node(Head::Add, kids(terms)?)),
         ExprTree::Mul { factors } => Ok(node(Head::Mul, kids(factors)?)),
-        ExprTree::Neg { inner } => Ok(node(Head::Neg, vec![from_tree(inner)?])),
-        ExprTree::Pow { base, exp } => Ok(node(Head::Pow, vec![from_tree(base)?, from_tree(exp)?])),
-        ExprTree::Eq_ { lhs, rhs } => relation(Head::Eq, lhs, rhs),
-        ExprTree::Ne { lhs, rhs } => relation(Head::Ne, lhs, rhs),
-        ExprTree::Gt { lhs, rhs } => relation(Head::Gt, lhs, rhs),
-        ExprTree::Ge { lhs, rhs } => relation(Head::Ge, lhs, rhs),
+        ExprTree::Neg { inner } => Ok(node(Head::Neg, all(&[inner])?)),
+        ExprTree::Pow { base, exp } => Ok(node(Head::Pow, all(&[base, exp])?)),
+        ExprTree::Eq_ { lhs, rhs } => Ok(node(Head::Eq, all(&[lhs, rhs])?)),
+        ExprTree::Ne { lhs, rhs } => Ok(node(Head::Ne, all(&[lhs, rhs])?)),
+        ExprTree::Gt { lhs, rhs } => Ok(node(Head::Gt, all(&[lhs, rhs])?)),
+        ExprTree::Ge { lhs, rhs } => Ok(node(Head::Ge, all(&[lhs, rhs])?)),
         // Our named one-argument functions.
         ExprTree::Sqrt { arg } => func1("sqrt", arg),
         ExprTree::Exp { arg } => func1("exp", arg),
@@ -75,68 +75,39 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::Arg { arg } => func1("Arg", arg),
         ExprTree::Heaviside { arg } => func1("Heaviside", arg),
         ExprTree::DiracDelta { arg } => func1("DiracDelta", arg),
-        ExprTree::Beta { a, b } => Ok(func("Beta", vec![from_tree(a)?, from_tree(b)?])),
-        ExprTree::Polygamma { n, arg } => {
-            Ok(func("Polygamma", vec![from_tree(n)?, from_tree(arg)?]))
-        }
-        ExprTree::Atan2 { y, x } => Ok(func("Atan2", vec![from_tree(y)?, from_tree(x)?])),
-        ExprTree::KroneckerDelta { i, j } => {
-            Ok(func("KroneckerDelta", vec![from_tree(i)?, from_tree(j)?]))
-        }
+        ExprTree::Beta { a, b } => Ok(func("Beta", all(&[a, b])?)),
+        ExprTree::Polygamma { n, arg } => Ok(func("Polygamma", all(&[n, arg])?)),
+        ExprTree::Atan2 { y, x } => Ok(func("Atan2", all(&[y, x])?)),
+        ExprTree::KroneckerDelta { i, j } => Ok(func("KroneckerDelta", all(&[i, j])?)),
         ExprTree::RootOf { poly, var, index } => root_of(poly, var.as_deref(), index),
         ExprTree::Apply { name, args } => apply(name, args),
         // Calculus.
-        ExprTree::Derivative { body, var } => derivative(body, var),
-        ExprTree::Integral { body, var } => Ok(node(
-            Head::Integral,
-            vec![from_tree(body)?, from_tree(var)?],
-        )),
+        ExprTree::Derivative { body, var } => {
+            // A derivative of order one: `Diff [body, var, 1]` (nesting stays nested).
+            let mut children = all(&[body, var])?;
+            children.push(Expr::Int(BigInt::from(1)));
+            Ok(node(Head::Diff, children))
+        }
+        ExprTree::Integral { body, var } => Ok(node(Head::Integral, all(&[body, var])?)),
         ExprTree::DefiniteIntegral {
             body,
             var,
             lower,
             upper,
-        } => Ok(node(
-            Head::Integral,
-            vec![
-                from_tree(body)?,
-                from_tree(var)?,
-                from_tree(lower)?,
-                from_tree(upper)?,
-            ],
-        )),
-        ExprTree::Limit { body, var, point } => Ok(node(
-            Head::Limit,
-            vec![from_tree(body)?, from_tree(var)?, from_tree(point)?],
-        )),
+        } => Ok(node(Head::Integral, all(&[body, var, lower, upper])?)),
+        ExprTree::Limit { body, var, point } => Ok(node(Head::Limit, all(&[body, var, point])?)),
         ExprTree::Sum {
             body,
             var,
             lower,
             upper,
-        } => Ok(node(
-            Head::Sum,
-            vec![
-                from_tree(body)?,
-                from_tree(var)?,
-                from_tree(lower)?,
-                from_tree(upper)?,
-            ],
-        )),
+        } => Ok(node(Head::Sum, all(&[body, var, lower, upper])?)),
         ExprTree::Product_ {
             body,
             var,
             lower,
             upper,
-        } => Ok(node(
-            Head::Product,
-            vec![
-                from_tree(body)?,
-                from_tree(var)?,
-                from_tree(lower)?,
-                from_tree(upper)?,
-            ],
-        )),
+        } => Ok(node(Head::Product, all(&[body, var, lower, upper])?)),
         ExprTree::Series {
             body,
             var,
@@ -147,60 +118,40 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::EulerGamma => Ok(opaque("EulerGamma", Vec::new())),
         ExprTree::Catalan => Ok(opaque("Catalan", Vec::new())),
         ExprTree::GoldenRatio => Ok(opaque("GoldenRatio", Vec::new())),
-        ExprTree::PhysicalConstant { value, .. } => {
-            Ok(opaque("PhysicalConstant", vec![from_tree(value)?]))
-        }
+        ExprTree::PhysicalConstant { value, .. } => Ok(opaque("PhysicalConstant", all(&[value])?)),
         ExprTree::ComplexInfinity => Ok(opaque("ComplexInfinity", Vec::new())),
         ExprTree::NaN => Ok(opaque("NaN", Vec::new())),
         ExprTree::BoolTrue => Ok(opaque("BoolTrue", Vec::new())),
         ExprTree::BoolFalse => Ok(opaque("BoolFalse", Vec::new())),
         ExprTree::And { args } => Ok(opaque("And", kids(args)?)),
         ExprTree::Or { args } => Ok(opaque("Or", kids(args)?)),
-        ExprTree::Not { arg } => Ok(opaque("Not", vec![from_tree(arg)?])),
+        ExprTree::Not { arg } => Ok(opaque("Not", all(&[arg])?)),
         ExprTree::Piecewise { pieces } => piecewise(pieces),
         ExprTree::EmptySet => Ok(opaque("EmptySet", Vec::new())),
         ExprTree::UniversalSet => Ok(opaque("UniversalSet", Vec::new())),
-        ExprTree::Interval { start, end, .. } => {
-            Ok(opaque("Interval", vec![from_tree(start)?, from_tree(end)?]))
-        }
+        ExprTree::Interval { start, end, .. } => Ok(opaque("Interval", all(&[start, end])?)),
         ExprTree::FiniteSet { elements } => Ok(opaque("FiniteSet", kids(elements)?)),
         ExprTree::SetUnion { sets } => Ok(opaque("SetUnion", kids(sets)?)),
         ExprTree::SetIntersection { sets } => Ok(opaque("SetIntersection", kids(sets)?)),
-        ExprTree::SetComplement { set, universe } => Ok(opaque(
-            "SetComplement",
-            vec![from_tree(set)?, from_tree(universe)?],
-        )),
-        ExprTree::LaplaceTransform { body, t, s } => Ok(opaque(
-            "LaplaceTransform",
-            vec![from_tree(body)?, from_tree(t)?, from_tree(s)?],
-        )),
-        ExprTree::InverseLaplaceTransform { body, s, t } => Ok(opaque(
-            "InverseLaplaceTransform",
-            vec![from_tree(body)?, from_tree(s)?, from_tree(t)?],
-        )),
-        ExprTree::Residue { body, var, point } => Ok(opaque(
-            "Residue",
-            vec![from_tree(body)?, from_tree(var)?, from_tree(point)?],
-        )),
-        ExprTree::DSolve { expr, func, var } => Ok(opaque(
-            "DSolve",
-            vec![from_tree(expr)?, from_tree(func)?, from_tree(var)?],
-        )),
-        ExprTree::RootSum { poly, body, sumvar } => Ok(opaque(
-            "RootSum",
-            vec![from_tree(poly)?, from_tree(body)?, from_tree(sumvar)?],
-        )),
-        ExprTree::ConditionSet { var, condition } => Ok(opaque(
-            "ConditionSet",
-            vec![from_tree(var)?, from_tree(condition)?],
-        )),
-        ExprTree::Subs { body, var, point } => Ok(opaque(
-            "Subs",
-            vec![from_tree(body)?, from_tree(var)?, from_tree(point)?],
-        )),
-        ExprTree::ImageSet { var, body } => {
-            Ok(opaque("ImageSet", vec![from_tree(var)?, from_tree(body)?]))
+        ExprTree::SetComplement { set, universe } => {
+            Ok(opaque("SetComplement", all(&[set, universe])?))
         }
+        ExprTree::LaplaceTransform { body, t, s } => {
+            Ok(opaque("LaplaceTransform", all(&[body, t, s])?))
+        }
+        ExprTree::InverseLaplaceTransform { body, s, t } => {
+            Ok(opaque("InverseLaplaceTransform", all(&[body, s, t])?))
+        }
+        ExprTree::Residue { body, var, point } => Ok(opaque("Residue", all(&[body, var, point])?)),
+        ExprTree::DSolve { expr, func, var } => Ok(opaque("DSolve", all(&[expr, func, var])?)),
+        ExprTree::RootSum { poly, body, sumvar } => {
+            Ok(opaque("RootSum", all(&[poly, body, sumvar])?))
+        }
+        ExprTree::ConditionSet { var, condition } => {
+            Ok(opaque("ConditionSet", all(&[var, condition])?))
+        }
+        ExprTree::Subs { body, var, point } => Ok(opaque("Subs", all(&[body, var, point])?)),
+        ExprTree::ImageSet { var, body } => Ok(opaque("ImageSet", all(&[var, body])?)),
     }
 }
 
@@ -234,23 +185,6 @@ fn number(numer: &str, denom: &str) -> Result<Expr, ConvertError> {
     })
 }
 
-/// A binary relation `lhs <head> rhs`.
-fn relation(head: Head, lhs: &ExprTree, rhs: &ExprTree) -> Result<Expr, ConvertError> {
-    Ok(node(head, vec![from_tree(lhs)?, from_tree(rhs)?]))
-}
-
-/// `Derivative` is a derivative of order one: `Diff [body, var, 1]` (nesting stays nested).
-fn derivative(body: &ExprTree, var: &ExprTree) -> Result<Expr, ConvertError> {
-    Ok(node(
-        Head::Diff,
-        vec![
-            from_tree(body)?,
-            from_tree(var)?,
-            Expr::Int(BigInt::from(1)),
-        ],
-    ))
-}
-
 /// `Series` with an exclusive integer order `n ≥ 1` is a Taylor polynomial of degree `n − 1`;
 /// any other order stays opaque.
 fn series(
@@ -264,21 +198,11 @@ fn series(
         && let Ok(n) = numer.parse::<BigInt>()
         && n >= BigInt::from(1)
     {
-        let degree = Expr::Int(n - BigInt::from(1));
-        Ok(node(
-            Head::Taylor,
-            vec![from_tree(body)?, from_tree(var)?, from_tree(point)?, degree],
-        ))
+        let mut children = all(&[body, var, point])?;
+        children.push(Expr::Int(n - BigInt::from(1)));
+        Ok(node(Head::Taylor, children))
     } else {
-        Ok(opaque(
-            "Series",
-            vec![
-                from_tree(body)?,
-                from_tree(var)?,
-                from_tree(point)?,
-                from_tree(order)?,
-            ],
-        ))
+        Ok(opaque("Series", all(&[body, var, point, order])?))
     }
 }
 
@@ -288,12 +212,10 @@ fn root_of(
     var: Option<&ExprTree>,
     index: &ExprTree,
 ) -> Result<Expr, ConvertError> {
-    let mut children = vec![from_tree(poly)?];
-    if let Some(var) = var {
-        children.push(from_tree(var)?);
-    }
-    children.push(from_tree(index)?);
-    Ok(func("RootOf", children))
+    let mut trees = vec![poly];
+    trees.extend(var);
+    trees.push(index);
+    Ok(func("RootOf", all(&trees)?))
 }
 
 /// `Apply`: `factorial` is a factorial node, a built-in name a function, anything else a call.
@@ -322,6 +244,11 @@ fn kids(trees: &[ExprTree]) -> Result<Vec<Expr>, ConvertError> {
     trees.iter().map(from_tree).collect()
 }
 
+/// Converts boxed child trees in order; errors propagate.
+fn all(trees: &[&ExprTree]) -> Result<Vec<Expr>, ConvertError> {
+    trees.iter().copied().map(from_tree).collect()
+}
+
 /// `Node(head, children)`.
 fn node(head: Head, children: Vec<Expr>) -> Expr {
     Expr::Node(head, children)
@@ -334,7 +261,7 @@ fn func(name: &str, children: Vec<Expr>) -> Expr {
 
 /// `Fn(name)[arg]`.
 fn func1(name: &str, arg: &ExprTree) -> Result<Expr, ConvertError> {
-    Ok(func(name, vec![from_tree(arg)?]))
+    Ok(func(name, all(&[arg])?))
 }
 
 /// `Opaque(name)[children]`.
