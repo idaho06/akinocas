@@ -1,0 +1,54 @@
+//! The bundled math fonts. [`MathFont`] is the only source of font bytes in AkinoCAS, including
+//! for `acas-app`'s rasteriser.
+
+/// A bundled OpenType math font (it has a MATH table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MathFont {
+    /// The font's display name, for example `"STIX Two Math"`.
+    pub name: &'static str,
+    /// The file name under `assets/fonts/`, as listed in `LICENSES.md`.
+    pub file: &'static str,
+    /// The font file's bytes, embedded at build time.
+    pub bytes: &'static [u8],
+}
+
+impl MathFont {
+    /// STIX Two Math (SIL OFL 1.1), the default.
+    pub const STIX_TWO_MATH: MathFont = MathFont {
+        name: "STIX Two Math",
+        file: "STIXTwoMath-Regular.otf",
+        bytes: include_bytes!("../assets/fonts/STIXTwoMath-Regular.otf"),
+    };
+
+    /// Latin Modern Math (GUST Font License).
+    pub const LATIN_MODERN_MATH: MathFont = MathFont {
+        name: "Latin Modern Math",
+        file: "latinmodern-math.otf",
+        bytes: include_bytes!("../assets/fonts/latinmodern-math.otf"),
+    };
+
+    /// New Computer Modern Math (GUST Font License).
+    pub const NEW_COMPUTER_MODERN_MATH: MathFont = MathFont {
+        name: "New Computer Modern Math",
+        file: "NewCMMath-Regular.otf",
+        bytes: include_bytes!("../assets/fonts/NewCMMath-Regular.otf"),
+    };
+
+    /// Every bundled font, the default first.
+    pub fn bundled() -> &'static [MathFont] {
+        todo!()
+    }
+
+    /// The bundled font with this display name, if there is one.
+    pub fn by_name(name: &str) -> Option<MathFont> {
+        let _ = name;
+        todo!()
+    }
+}
+
+impl Default for MathFont {
+    /// STIX Two Math.
+    fn default() -> Self {
+        todo!()
+    }
+}

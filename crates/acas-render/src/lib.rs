@@ -2,3 +2,9 @@
 //! MathML → display-list layout. Rasterising belongs to `acas-app`.
 //!
 //! The fonts and their licences live in `assets/fonts/` (see `LICENSES.md` there).
+
+mod font;
+mod layout;
+
+pub use font::MathFont;
+pub use layout::{DisplayItem, DisplayList, RenderError, render};
