@@ -1,6 +1,10 @@
 //! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
 
-use acas_engine::{Engine, EngineRequest, EngineResponse};
+use acas_engine::{Engine, EngineError, EngineOp, EngineRequest, EngineResponse};
+use acas_expr::Expr;
+use symplex::context::Context;
+
+use crate::{ConvertError, from_tree, present, to_tree};
 
 /// The symplex computer algebra engine.
 ///
@@ -12,7 +16,7 @@ pub struct SymplexEngine;
 impl SymplexEngine {
     /// A new engine.
     pub fn new() -> Self {
-        todo!()
+        Self
     }
 }
 
@@ -21,7 +25,43 @@ impl Engine for SymplexEngine {
     /// user typed (S6 §1). Conversion errors map to `Unsupported` (the engine cannot hold the
     /// input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        let _ = req;
-        todo!()
+        let EngineOp::Simplify(expr) = &req.op;
+        Ok(vec![simplify(expr)?])
+    }
+}
+
+/// Simplifies one expression. A binary relation is simplified side by side — symplex would
+/// collapse the whole relation to True/False and lose `<`/`<=` — and rebuilt with the head the
+/// user typed.
+fn simplify(expr: &Expr) -> Result<Expr, EngineError> {
+    if let Expr::Node(head, children) = expr
+        && head.is_relation()
+        && let [lhs, rhs] = children.as_slice()
+    {
+        Ok(Expr::Node(
+            head.clone(),
+            vec![simplify_one(lhs)?, simplify_one(rhs)?],
+        ))
+    } else {
+        simplify_one(expr)
+    }
+}
+
+/// Simplifies one non-relation expression in a fresh symplex context: convert, simplify, convert
+/// back, present. The time limit is not enforced here (only a process runner can, Phase 4).
+fn simplify_one(expr: &Expr) -> Result<Expr, EngineError> {
+    let ctx = Context::new();
+    let tree = to_tree(expr).map_err(engine_error)?;
+    let simplified = ctx.from_tree(&tree).simplify().to_tree();
+    let expr = from_tree(&simplified).map_err(engine_error)?;
+    Ok(present(expr))
+}
+
+/// Maps a conversion error to an engine error: `Unsupported` stays `Unsupported` (the engine
+/// cannot hold the input), a malformed tree is `Internal` (a bug in our conversion).
+fn engine_error(error: ConvertError) -> EngineError {
+    match error {
+        ConvertError::Unsupported(message) => EngineError::Unsupported(message),
+        ConvertError::Malformed(message) => EngineError::Internal(message),
     }
 }
