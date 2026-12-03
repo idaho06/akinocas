@@ -41,46 +41,55 @@ pub struct Entry {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
     entries: Vec<Entry>,
-    next_id: u64,
+    /// The last id issued (0 = none); the next append issues `last_id + 1`.
+    last_id: u64,
 }
 
 impl Session {
     /// An empty session.
     pub fn new() -> Self {
-        todo!()
+        Self::default()
     }
 
     /// Appends an entry at the end and returns its new id.
     pub fn append(&mut self, expr: Expr, input: Option<String>, provenance: Provenance) -> EntryId {
-        let _ = (expr, input, provenance);
-        todo!()
+        self.last_id += 1;
+        let id = EntryId(self.last_id);
+        self.entries.push(Entry {
+            id,
+            expr,
+            input,
+            provenance,
+        });
+        id
     }
 
     /// All entries in display order (`#1` first).
     pub fn entries(&self) -> &[Entry] {
-        todo!()
+        &self.entries
     }
 
     /// The entry with this id, if it exists.
     pub fn get(&self, id: EntryId) -> Option<&Entry> {
-        let _ = id;
-        todo!()
+        self.entries.iter().find(|e| e.id == id)
     }
 
     /// The entry shown as `#n` (1-based position), if it exists.
     pub fn by_position(&self, n: usize) -> Option<&Entry> {
-        let _ = n;
-        todo!()
+        self.entries.get(n.checked_sub(1)?)
     }
 
     /// The 1-based position (`n` of `#n`) of the entry with this id, if it exists.
     pub fn position_of(&self, id: EntryId) -> Option<usize> {
-        let _ = id;
-        todo!()
+        self.entries.iter().position(|e| e.id == id).map(|i| i + 1)
     }
 
     /// The entries' expressions by position, for `#n` references on the author line (S4).
     pub fn parse_entries(&self) -> Entries {
-        todo!()
+        let mut entries = Entries::new();
+        for (i, entry) in self.entries.iter().enumerate() {
+            entries.insert(i + 1, entry.expr.clone());
+        }
+        entries
     }
 }
