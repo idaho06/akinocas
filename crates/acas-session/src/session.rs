@@ -25,7 +25,7 @@ pub struct Session {
     definitions: Definitions,
     /// The last id issued (0 = none); the next entry issues `last_id + 1`.
     last_id: u64,
-    /// The undo/redo history of snapshots (P3.6); not part of equality.
+    /// The undo/redo history of snapshots (P3.6).
     history: UndoStack,
 }
 
@@ -175,19 +175,19 @@ impl Session {
         let Some(index) = self.index_of(id) else {
             return Err(EditError::NoSuchEntry(id));
         };
-        let old = &self.entries[index];
-        if !matches!(old.body, Body::Comment(_)) {
-            return Err(EditError::NotAComment(id));
-        }
-        let input = old.input.clone();
-        let provenance = old.provenance.clone();
+        let entry = {
+            let old = &self.entries[index];
+            if !matches!(old.body, Body::Comment(_)) {
+                return Err(EditError::NotAComment(id));
+            }
+            Arc::new(Entry {
+                id,
+                body: Body::Comment(text),
+                input: old.input.clone(),
+                provenance: old.provenance.clone(),
+            })
+        };
         self.checkpoint();
-        let entry = Arc::new(Entry {
-            id,
-            body: Body::Comment(text),
-            input,
-            provenance,
-        });
         self.entries[index] = entry;
         Ok(())
     }
