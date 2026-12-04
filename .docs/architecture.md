@@ -171,7 +171,7 @@ pub enum EngineOp {
     Expand { expr: Expr, vars: Vec<Name> },              // empty = all; rational → partial fractions
     Factor { expr: Expr, amount: FactorAmount, vars: Vec<Name> },
     Approximate { expr: Expr, digits: u32 },
-    Solve { expr: Expr, vars: Vec<Name>, branch: Branch }, // one result per solution
+    Solve { expr: Expr, vars: Vec<Name> },              // one result per solution, every root
     Check(Expr),                                         // true / false / echo + note
 }
 pub type EngineResponse = Result<EngineOutput, EngineError>;

@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–3 done 2026-12-04, the rest pending)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -193,13 +193,24 @@ line. Record the results here and remove "pending".
    - **A function applied to a matrix is shown without parentheses:** `DET [matrix]`. The
      brackets group the argument.
    - Eigenvectors were not checked.
-4. **Branch Any** (P4.19 waits for it):
-   1. author `Branch := Any`;
-   2. `(-8)^(1/3)`, Simplify;
-   3. `x^3 = -8`, soLve;
-   4. `SQRT(x^2)`, Simplify;
-   5. `Branch := Real`, then repeat item 4;
-   6. `Branch := Principal`, then repeat item 4.
+4. **Branch** (P4.10, P4.15, P4.19) — **done**, owner, 2026-12-04, same session, domain Real.
+   `Branch := …` was authored as an entry, and it took effect for the entries after it:
+
+   | Branch | `(-8)^(1/3)`, Simplify | `x^3 = -8`, soLve | `SQRT(x^2)`, Simplify |
+   |---|---|---|---|
+   | Any | `−2` | `x = −2`, `x = 1 + √3·î`, `x = 1 − √3·î` | `x` |
+   | Real | `−2` | the same three entries | `\|x\|` |
+   | Principal | `1 + √3·î` | the same three entries | `\|x\|` |
+
+   Findings:
+   - **Branch changes Simplify only.** soLve gives every root, complex ones included, under all
+     three branches, in the Real domain too. Each root is its own entry, annotated `Solve(#n)`.
+   - **Principal:** odd roots of negative numbers take the principal complex value.
+   - **Real:** odd roots of negative numbers take the real root. `√(x²)` is `|x|`.
+   - **Any:** the real root as well, and `√(x²)` is `x`. Any picks the simplest branch:
+     `(x²)^(1/2)` → `x`.
+   - The setting is an assignment entry, `Branch := …`. We plan it as a Simplify option
+     (ADR 0019, ADR 0024 §7), so here we differ from Derive.
 5. **Degrees** (optional; P4.8 proposes a rule until then):
    1. author `Angle := Degree`;
    2. `SIN(30)`, Simplify;

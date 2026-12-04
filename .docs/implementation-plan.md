@@ -741,7 +741,7 @@ Detailed at the Phase 4 mini-gate on 2026-12-04. The owner's decisions are in
 - the default time limit is 30 s;
 - the option layout is Derive's.
 
-Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4.19 waits for it.
+Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optional; P4.8 proposes a rule until then.
 
 - **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
   step says otherwise. In a probe step, Claude writes a short exploratory test, records what it
@@ -835,7 +835,7 @@ Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4
         Expand { expr: Expr, vars: Vec<Name> },              // empty = all (Derive)
         Factor { expr: Expr, amount: FactorAmount, vars: Vec<Name> },
         Approximate { expr: Expr, digits: u32 },
-        Solve { expr: Expr, vars: Vec<Name>, branch: Branch },
+        Solve { expr: Expr, vars: Vec<Name> },              // Branch does not apply (§2b, check 4)
         Check(Expr),
     }
     ```
@@ -1024,8 +1024,8 @@ Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4
     `Context::symbol_with`:
     - its `Assumption` if there is one;
     - otherwise real in the `Real` domain and complex in the `Complex` domain.
-  - A Solve unknown under Branch Principal is declared complex, so `x^3 = −8` still gives three
-    roots (P4.15).
+  - A Solve unknown is always declared complex, so `x^3 = −8` gives three roots in either
+    domain, as Derive does (derive-reference §2b, check 4; P4.15).
   - Tests:
     - `sqrt(x^2)` → `|x|` by default, `x` with `x > 0`, and unchanged in the complex domain;
     - `ln(exp(x))` → `x` by default.
@@ -1074,11 +1074,11 @@ Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4
       `a, b > 0`. This follows Derive's "valid for the declared domains".
     - Collect is `log_combine()` then `simplify()` (the call exists in symplex 0.60.1; a test
       pins its behaviour).
-  - Branch (Derive's Branch setting changed Simplify's results: with Branch Real,
-    `(−8)^(1/3)` = `−2`, derive-reference §5):
+  - Branch (derive-reference §2b, check 4; §5):
     - Principal applies `expand_complex()` to roots of negative numbers: `(−8)^(1/3)` →
-      `1 + √3·i`;
-    - Real applies `real_root`: `(−8)^(1/3)` → `−2`.
+      `1 + √3·i`, and `√(x²)` → `|x|`;
+    - Real applies `real_root`: `(−8)^(1/3)` → `−2`, and `√(x²)` → `|x|`;
+    - Any is P4.19.
   - `ops::simplify::capabilities()` lists exactly the modes that pass.
 - **Commits:** `test(symplex): specify simplify options`, `feat(symplex): simplify trig, log and
   branch options`.
@@ -1156,10 +1156,9 @@ Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4
   - A `Vector` of equations is a system. It uses `polysys::solve_system_ex`, and each solution is
     one `[x = a, y = b]` (P).
   - No solution gives empty `results` and `note = "No solutions found"` (Derive's message).
-  - Branch:
-    - Principal declares the unknown complex: `x^3 = −8` → `x = −2`, `x = 1 + √3·i`,
-      `x = 1 − √3·i`;
-    - Real uses `real_roots` and gives `x = −2`.
+  - **Every root, complex ones included** (derive-reference §2b, check 4). Branch does not
+    apply to Solve. The unknown is declared complex (P4.8): `x^3 = −8` → `x = −2`,
+    `x = 1 + √3·i`, `x = 1 − √3·i`, in either domain.
   - Degree ≥ 5 keeps `RootOf(p, k)` results (honest).
   - **Inequalities (P, gap recorded):** symplex solves some, but the result is a union of
     intervals, which needs logic heads (`or`/`and`) that our AST lacks. Phase 4 returns
@@ -1231,12 +1230,16 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
 - **Commits:** test and feat for each sub-step.
 
 ### P4.19 Branch Any
-- **Waits for:** the owner's DOSBox check (derive-reference §2b, check 4).
-- **Executor:** Claude (probe against the check's results) → Claude (tests) → vibe, or a docs-only
-  step.
+- **Derive check:** derive-reference §2b, check 4, done 2026-12-04.
+- **Executor:** Claude (probe) → Claude (tests) → vibe, or a docs-only step.
+- **Scope:** `crates/acas-symplex/src/ops/simplify.rs`, `tests/simplify_options.rs`,
+  `research/phase4-probes.md`.
 - **Spec:**
-  - If symplex can give Derive's Any results, Simplify and Solve gain `Branch::Any` with golden
-    rows from the screenshots.
+  - Any is a Simplify option only. Solve has no branch.
+  - Any gives `(−8)^(1/3)` → `−2` (as Real) and `√(x²)` → `x`. The probe looks for symplex's
+    forced power simplification (`(x²)^(1/2)` → `x`).
+  - If it passes, `Branch(Any)` joins `ops::simplify::capabilities()`, with the check's rows as
+    golden rows.
   - Otherwise Any stays out of the capabilities and is recorded as **Unverified** later work
     (ADR 0019, 0020 item 4).
 - **Commits:** `docs: record branch any check`, then a test and a feat commit if implemented.

@@ -65,6 +65,12 @@ Derive's configuration as disliked.
     after a probe (P4.13).
   - Branch Any waits for the owner's Derive check (derive-reference §2b).
 
+- **2026-12-04 (owner's Derive check 4, derive-reference §2b).**
+  - Branch changes Simplify only.
+  - soLve gives every root, complex ones included, under every branch, so Solve has no branch
+    option. This replaces Decision item 1's "Solve and roots: branch".
+  - Any gives the real root and `√(x²)` → `x` (P4.19).
+
 ## Consequences
 
 - No "settings as entries" in the document.
