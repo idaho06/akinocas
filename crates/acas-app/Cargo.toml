@@ -1,0 +1,17 @@
+[package]
+name = "acas-app"
+description = "AkinoCAS desktop app: egui window, author line, entry list, math painter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+acas-expr = { path = "../acas-expr" }
+acas-render = { path = "../acas-render" }
+skrifa = "=0.49.0"
+tiny-skia = "0.11"
+
