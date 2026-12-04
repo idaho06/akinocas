@@ -154,10 +154,9 @@ impl KeyLayer {
                 }
                 if *pressed
                     && !is_modifier_key(*key)
-                    && let Some(command) = self.home_command(*key, *repeat)
+                    && let Some(command) = Self::home_command(*key, *repeat)
                 {
-                    out.commands.push(command);
-                    self.swallow_text = true;
+                    self.apply(command, out);
                 }
                 true
             }
@@ -167,12 +166,9 @@ impl KeyLayer {
     }
 
     /// The command of a plain-chord Home key press, if bound; repeats only reach navigation.
-    fn home_command(&mut self, key: Key, repeat: bool) -> Option<KeyCommand> {
+    fn home_command(key: Key, repeat: bool) -> Option<KeyCommand> {
         let command = match key {
-            Key::A if !repeat => {
-                self.mode = Mode::Author;
-                KeyCommand::AuthorStart
-            }
+            Key::A if !repeat => KeyCommand::AuthorStart,
             Key::S if !repeat => KeyCommand::Simplify,
             Key::ArrowUp => KeyCommand::NavPrev,
             Key::ArrowDown => KeyCommand::NavNext,
@@ -205,9 +201,19 @@ impl KeyLayer {
             (Key::Escape, _) => KeyCommand::AuthorCancel,
             _ => return false,
         };
-        out.commands.push(command);
-        self.mode = Mode::Home;
-        self.swallow_text = true;
+        self.apply(command, out);
         true
+    }
+
+    /// Records a recognised command: pushes it to `out`, swallows its `Text`, and moves to the
+    /// command's mode (AuthorStart enters Author, accepting or cancelling returns Home).
+    fn apply(&mut self, command: KeyCommand, out: &mut KeyOutput) {
+        out.commands.push(command);
+        self.swallow_text = true;
+        self.mode = match command {
+            KeyCommand::AuthorStart => Mode::Author,
+            KeyCommand::AuthorAccept | KeyCommand::AuthorCancel => Mode::Home,
+            _ => self.mode,
+        };
     }
 }
