@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_expr::{Path, parse_canonical, print_canonical};
+use acas_expr::{Expr, Path, parse_canonical, print_canonical};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -78,7 +78,7 @@ impl Session {
             format: FORMAT,
             format_version: FORMAT_VERSION,
             app_version: env!("CARGO_PKG_VERSION"),
-            settings: SettingsV1::from_settings(self.settings()),
+            settings: self.settings().clone(),
             entries: self
                 .entries()
                 .iter()
@@ -134,7 +134,8 @@ struct FileV1 {
     format: &'static str,
     format_version: u32,
     app_version: &'static str,
-    settings: SettingsV1,
+    #[serde(with = "SessionSettingsDef")]
+    settings: SessionSettings,
     entries: Vec<EntryV1>,
 }
 
@@ -142,7 +143,8 @@ struct FileV1 {
 /// [`Value`] before [`migrate`], so reading does not need it here.
 #[derive(Deserialize)]
 struct FileBodyV1 {
-    settings: SettingsV1,
+    #[serde(with = "SessionSettingsDef")]
+    settings: SessionSettings,
     entries: Vec<EntryV1>,
 }
 
@@ -150,7 +152,7 @@ impl FileBodyV1 {
     /// Rebuilds the session: the entries in file order (duplicate ids refused), the
     /// definitions rebuilt and an empty history, with `last_id` the largest id named anywhere.
     fn into_session(self) -> Result<Session, FileError> {
-        let settings = SessionSettings::from(self.settings);
+        let settings = self.settings;
         let mut entries: Vec<Arc<Entry>> = Vec::with_capacity(self.entries.len());
         let mut seen: HashSet<u64> = HashSet::new();
         for entry in self.entries {
@@ -201,13 +203,7 @@ impl EntryV1 {
         let body = if self.kind == "comment" {
             Body::Comment(self.text)
         } else {
-            let expr = parse_canonical(&self.text).map_err(|err| {
-                FileError::Invalid(format!(
-                    "entry #{}: the text {:?} is not a canonical expression: {err}",
-                    self.id, self.text
-                ))
-            })?;
-            Body::Expr(expr)
+            Body::Expr(parse_entry_expr(id, "entry text", &self.text)?)
         };
         let provenance = self.provenance.into_provenance(id)?;
         Ok(Entry {
@@ -217,6 +213,17 @@ impl EntryV1 {
             provenance,
         })
     }
+}
+
+/// Parses canonical expression text belonging to entry `id`; text that does not parse is
+/// refused as [`FileError::Invalid`], saying which entry and what text.
+fn parse_entry_expr(id: EntryId, what: &str, text: &str) -> Result<Expr, FileError> {
+    parse_canonical(text).map_err(|err| {
+        FileError::Invalid(format!(
+            "entry #{}: the {what} {text:?} does not parse as a canonical expression: {err}",
+            id.0
+        ))
+    })
 }
 
 /// An entry's kind as the file spells it.
@@ -249,7 +256,8 @@ enum ProvenanceV1 {
         inputs: Vec<u64>,
         selection: Option<Vec<usize>>,
         args: BTreeMap<String, ArgV1>,
-        settings: SettingsV1,
+        #[serde(with = "SessionSettingsDef")]
+        settings: SessionSettings,
     },
 }
 
@@ -271,7 +279,7 @@ impl ProvenanceV1 {
                     .iter()
                     .map(|(name, arg)| (name.clone(), ArgV1::from_arg(arg)))
                     .collect(),
-                settings: SettingsV1::from_settings(settings),
+                settings: settings.clone(),
             },
         }
     }
@@ -297,7 +305,7 @@ impl ProvenanceV1 {
                     inputs,
                     selection,
                     args,
-                    settings: SessionSettings::from(settings),
+                    settings,
                 })
             }
         }
@@ -329,150 +337,59 @@ impl ArgV1 {
         match self {
             Self::Int(value) => Ok(ArgValue::Int(value)),
             Self::Text(text) => Ok(ArgValue::Text(text)),
-            Self::Expr { expr } => parse_canonical(&expr).map(ArgValue::Expr).map_err(|err| {
-                FileError::Invalid(format!(
-                    "entry #{}: the argument expression {expr:?} does not parse: {err}",
-                    id.0
-                ))
-            }),
+            Self::Expr { expr } => Ok(ArgValue::Expr(parse_entry_expr(
+                id,
+                "argument expression",
+                &expr,
+            )?)),
         }
     }
 }
 
-/// The settings as the file spells them.
+/// The settings as the file spells them: a serde remote mirror of [`SessionSettings`], so the
+/// public type carries no serde derives. The enum fields go through their own remote mirrors.
 #[derive(Serialize, Deserialize)]
-struct SettingsV1 {
-    input_mode: InputModeV1,
-    implicit_mul: ImplicitMulV1,
-    domain: DomainV1,
-    angle_unit: AngleUnitV1,
+#[serde(remote = "SessionSettings")]
+struct SessionSettingsDef {
+    #[serde(with = "InputModeDef")]
+    input_mode: InputMode,
+    #[serde(with = "ImplicitMulDef")]
+    implicit_mul: ImplicitMul,
+    #[serde(with = "DomainDef")]
+    domain: Domain,
+    #[serde(with = "AngleUnitDef")]
+    angle_unit: AngleUnit,
     assumptions: Vec<String>,
 }
 
-impl SettingsV1 {
-    fn from_settings(settings: &SessionSettings) -> Self {
-        Self {
-            input_mode: InputModeV1::from(settings.input_mode),
-            implicit_mul: ImplicitMulV1::from(settings.implicit_mul),
-            domain: DomainV1::from(settings.domain),
-            angle_unit: AngleUnitV1::from(settings.angle_unit),
-            assumptions: settings.assumptions.clone(),
-        }
-    }
-}
-
-impl From<SettingsV1> for SessionSettings {
-    fn from(settings: SettingsV1) -> Self {
-        Self {
-            input_mode: InputMode::from(settings.input_mode),
-            implicit_mul: ImplicitMul::from(settings.implicit_mul),
-            domain: Domain::from(settings.domain),
-            angle_unit: AngleUnit::from(settings.angle_unit),
-            assumptions: settings.assumptions,
-        }
-    }
-}
-
-/// Character or word mode, as the file spells it.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum InputModeV1 {
+/// Serde remote mirror of [`InputMode`]: the file spells the variants in snake_case.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "InputMode", rename_all = "snake_case")]
+enum InputModeDef {
     Character,
     Word,
 }
 
-impl From<InputMode> for InputModeV1 {
-    fn from(mode: InputMode) -> Self {
-        match mode {
-            InputMode::Character => Self::Character,
-            InputMode::Word => Self::Word,
-        }
-    }
-}
-
-impl From<InputModeV1> for InputMode {
-    fn from(mode: InputModeV1) -> Self {
-        match mode {
-            InputModeV1::Character => Self::Character,
-            InputModeV1::Word => Self::Word,
-        }
-    }
-}
-
-/// Implicit multiplication precedence, as the file spells it.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ImplicitMulV1 {
+/// Serde remote mirror of [`ImplicitMul`]: the file spells the variants in snake_case.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "ImplicitMul", rename_all = "snake_case")]
+enum ImplicitMulDef {
     Normal,
     Tight,
 }
 
-impl From<ImplicitMul> for ImplicitMulV1 {
-    fn from(mul: ImplicitMul) -> Self {
-        match mul {
-            ImplicitMul::Normal => Self::Normal,
-            ImplicitMul::Tight => Self::Tight,
-        }
-    }
-}
-
-impl From<ImplicitMulV1> for ImplicitMul {
-    fn from(mul: ImplicitMulV1) -> Self {
-        match mul {
-            ImplicitMulV1::Normal => Self::Normal,
-            ImplicitMulV1::Tight => Self::Tight,
-        }
-    }
-}
-
-/// The variables' domain, as the file spells it.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum DomainV1 {
+/// Serde remote mirror of [`Domain`]: the file spells the variants in snake_case.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Domain", rename_all = "snake_case")]
+enum DomainDef {
     Real,
     Complex,
 }
 
-impl From<Domain> for DomainV1 {
-    fn from(domain: Domain) -> Self {
-        match domain {
-            Domain::Real => Self::Real,
-            Domain::Complex => Self::Complex,
-        }
-    }
-}
-
-impl From<DomainV1> for Domain {
-    fn from(domain: DomainV1) -> Self {
-        match domain {
-            DomainV1::Real => Self::Real,
-            DomainV1::Complex => Self::Complex,
-        }
-    }
-}
-
-/// The unit of trigonometric arguments, as the file spells it.
-#[derive(Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AngleUnitV1 {
+/// Serde remote mirror of [`AngleUnit`]: the file spells the variants in snake_case.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "AngleUnit", rename_all = "snake_case")]
+enum AngleUnitDef {
     Radian,
     Degree,
-}
-
-impl From<AngleUnit> for AngleUnitV1 {
-    fn from(unit: AngleUnit) -> Self {
-        match unit {
-            AngleUnit::Radian => Self::Radian,
-            AngleUnit::Degree => Self::Degree,
-        }
-    }
-}
-
-impl From<AngleUnitV1> for AngleUnit {
-    fn from(unit: AngleUnitV1) -> Self {
-        match unit {
-            AngleUnitV1::Radian => Self::Radian,
-            AngleUnitV1::Degree => Self::Degree,
-        }
-    }
 }
