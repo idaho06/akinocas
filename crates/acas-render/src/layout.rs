@@ -3,7 +3,7 @@
 //! Coordinates: x to the right, y **down**, the formula's baseline at y = 0, origin at its left
 //! edge. Lengths are in the unit of the `size` passed to [`render`] (the em size).
 
-use crate::{LoadedFont, MathFont};
+use crate::LoadedFont;
 use acas_expr::{Expr, Path};
 
 /// One drawable, in painter's order.
@@ -84,11 +84,10 @@ pub fn render(
     size: f32,
 ) -> Result<DisplayList, RenderError> {
     let mathml = acas_expr::print_mathml(expr, selection, &acas_expr::MathTheme::default());
-    let math_font = load_font(font.font())?;
     let root = formulary::parse(&mathml).map_err(|e| RenderError::MathMl(e.to_string()))?;
     let laid = formulary::layout(
         &root,
-        &math_font,
+        font.math(),
         &formulary::LayoutOptions { font_size: size },
     );
     Ok(DisplayList {
@@ -96,14 +95,6 @@ pub fn render(
         ascent: laid.ascent,
         descent: laid.descent,
         items: laid.items.iter().filter_map(convert_item).collect(),
-    })
-}
-
-/// Loads `font`'s embedded bytes as a formulary math font.
-fn load_font(font: &MathFont) -> Result<formulary::MathFont<'static>, RenderError> {
-    formulary::MathFont::new(font.bytes, 0).map_err(|e| RenderError::Font {
-        name: font.name.to_string(),
-        reason: e.to_string(),
     })
 }
 

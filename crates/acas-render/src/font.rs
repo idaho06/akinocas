@@ -60,18 +60,28 @@ impl Default for MathFont {
 /// A [`MathFont`] parsed once for layout, so [`crate::render`] does not reload it on every call.
 pub struct LoadedFont {
     font: MathFont,
+    math: formulary::MathFont<'static>,
 }
 
 impl LoadedFont {
     /// Parses `font` as a math font.
     pub fn new(font: MathFont) -> Result<Self, crate::RenderError> {
-        let _ = font;
-        todo!("P2.6 follow-up")
+        let math =
+            formulary::MathFont::new(font.bytes, 0).map_err(|e| crate::RenderError::Font {
+                name: font.name.to_string(),
+                reason: e.to_string(),
+            })?;
+        Ok(Self { font, math })
     }
 
     /// The font this was loaded from.
     pub fn font(&self) -> &MathFont {
         &self.font
+    }
+
+    /// The parsed font, for formulary.
+    pub(crate) fn math(&self) -> &formulary::MathFont<'static> {
+        &self.math
     }
 }
 
