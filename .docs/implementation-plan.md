@@ -882,7 +882,8 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     so JSON's nesting limit of 128 never applies (ADR 0011):
     - `WorkerRequest { job: u64, request: EngineRequest }`;
     - `WorkerReply { job: u64, response: EngineResponse }`;
-    - the worker's first line is `Ready { protocol: u32 }`, with protocol version 1.
+    - the worker's first line is `Ready { protocol: u32 }`, with protocol version 1 (P4.3 adds
+      `capabilities`).
   - `pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> io::Result<()>`:
     - it runs one job at a time (P);
     - each job runs on a thread with a 64 MiB stack (P; S2 §6), and the stack is a parameter
@@ -916,8 +917,10 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     - the worker exits or closes stdout: `Internal("engine worker stopped")`, then respawn.
   - Replies with stale job ids are dropped.
   - A reader thread per worker forwards lines over a channel. stderr is inherited.
-  - `capabilities()` comes from a `Capabilities` request answered by the worker (P): a variant
-    of the protocol messages, not an `EngineOp`.
+  - `capabilities()` are the ones the worker announced in its first line,
+    `Ready { protocol, capabilities }` (owner, 2026-12-04). `Engine::capabilities(&self)` cannot
+    do I/O, so the runner keeps what the newest worker announced. Protocol version stays 1
+    (nothing released).
   - Dropping the runner closes stdin and kills the worker.
   - `acas-test-worker` serves a scripted engine. It reads `Simplify` of a symbol:
     - `spin` loops forever;
@@ -930,8 +933,9 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     `cargo test -p acas-engine --all-features`.
   - Tests use `env!("CARGO_BIN_EXE_acas-test-worker")`:
     - echo round trip;
-    - `spin` with a 300 ms limit returns `Timeout` within 100 ms of the deadline, the old process
-      is gone, and the next request works;
+    - `spin` with a 300 ms limit returns `Timeout` within 250 ms of the deadline (owner,
+      2026-12-04: kill and respawn included, slower on Windows), the old process is gone (checked
+      through `/proc` on Linux only), and the next request works;
     - cancel at 300 ms likewise gives `Cancelled`;
     - `abort` gives `Internal`, and the next request works;
     - `huge` gives `TooLarge`;
