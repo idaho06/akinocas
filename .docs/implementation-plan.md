@@ -446,6 +446,15 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(symplex): specify symplex to ast conversion`, `feat(symplex): convert symplex to ast`.
 
 ### P2.5 `acas-symplex`: Simplify and a minimal presentation pass
+- **Status:** done (2026-12-04), split in two TDD steps:
+  - P2.5a presentation pass: 16 tests (`8ed4918`, `4c254b4`, refactor `edab2d4`). Owner decision
+    (2026-12-04): the plan's three rules **plus** a negative leading coefficient as a negation
+    (`(−2)·x` → `−(2x)`) and negative powers as division (`a·b⁻¹` → `a/b`, `x^(−1/2)` → `1/sqrt(x)`).
+    Folding nested derivatives and term order stay for Phase 4.
+  - P2.5b `SymplexEngine`: 11 tests (`83bf948`, `a59b753`, refactor `6934943`), with 38 golden
+    results in `tests/fixtures/simplify.txt` produced by symplex and checked by hand. Term order is
+    symplex's (`1 + x^2 + 2*x`); `sqrt(x)^2` → `x` assumes x ≥ 0 (symplex's choice). A fresh
+    `Context` per request; `From<ConvertError> for EngineError`.
 - **Scope:** `crates/acas-symplex/src/{engine,present}.rs`, `tests/{simplify,present}.rs`,
   `tests/fixtures/corpus.txt` (the S1 corpus subset).
 - **Spec:**

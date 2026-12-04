@@ -122,7 +122,7 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | S6 symplex relations + command options | done, passed — [`research/spike-s6-relations.md`](research/spike-s6-relations.md) |
 | Phase 1 | P1.1–P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, MathML printer, simplification pass) |
 | Gate G0 | done 2026-12-03 (ADR 0021; re-plan approved) — milestone **M0** |
-| Phase 2 | **in progress**: P2.1–P2.4 and P2.6 done; P2.5 next |
+| Phase 2 | **in progress**: P2.1–P2.6 done (session, engine, symplex adapter, render); next P2.7 `acas-app` window and painter |
 
 ## Open questions (to confirm with the owner)
 
