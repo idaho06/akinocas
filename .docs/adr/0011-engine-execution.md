@@ -42,6 +42,15 @@ never finish. Rust cannot kill a thread. symplex's `Budget` does not limit calcu
   displaying.
 - An in-process runner (thread) stays for tests and `FakeEngine`.
 
+## Amendments
+
+- **2026-12-04 (owner, Phase 4 mini-gate, [ADR 0024](0024-phase-4-engine-decisions.md)).**
+  - The worker is the app binary started with `--engine-worker`, not a separate binary.
+  - There is no hard memory cap in v1.
+  - The default time limit is 30 s.
+  - The nesting limit is `acas-expr`'s `MAX_DEPTH` = 100 (E3, P), not 1000. The worker refuses
+    deeper or larger results with `EngineError::TooLarge`.
+
 ## Consequences
 
 - The UI never blocks; a "computing…" indicator and `Esc` to cancel are part of v1.

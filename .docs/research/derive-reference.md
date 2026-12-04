@@ -128,6 +128,37 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
+## 2b. Pending checks for Phase 4 (asked 2026-12-04, results not yet recorded)
+
+The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
+press Enter at every prompt and send a screenshot that shows the new entries and the annotation
+line. Record the results here and remove "pending".
+
+1. **Term order with several variables** (P4.9 waits for it):
+   1. `(x + y + 1)^2`, Expand;
+   2. `y^2 + 3 + x*y + x^3`, Simplify;
+   3. `(b + a + 2)^2`, Expand;
+   4. `1/(x^2 - 1)`, Expand (partial fractions, §7).
+2. **approX with free variables** (P4.14 waits for it):
+   1. `x + SQRT(2)`, approX;
+   2. `SIN(x) + pi*x`, approX.
+3. **Matrix function names** (P4.18b uses Derive's names if they differ from ours):
+   1. author `[[1, 2], [3, 4]]`;
+   2. Simplify `DET(#n)`, `#n^-1` and the transpose (Derive's transpose operator);
+   3. Simplify `ROW_REDUCE(#n)` and `EIGENVALUES(#n)`. If a name is unknown, note what Derive
+      says.
+4. **Branch Any** (P4.19 waits for it):
+   1. author `Branch := Any`;
+   2. `(-8)^(1/3)`, Simplify;
+   3. `x^3 = -8`, soLve;
+   4. `SQRT(x^2)`, Simplify;
+   5. `Branch := Real`, then repeat item 4;
+   6. `Branch := Principal`, then repeat item 4.
+5. **Degrees** (optional; P4.8 proposes a rule until then):
+   1. author `Angle := Degree`;
+   2. `SIN(30)`, Simplify;
+   3. `ASIN(1/2)`, Simplify.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
@@ -376,14 +407,14 @@ not test it.
 | D9 | Demo files (step-through replay with narration) | absent | later: "replay session" mode — enables tutorials built from the book's activities | — |
 | D10 | Settings as entries | Session settings in a side table | **Decided**: no settings entries; choices are command options recorded in provenance (ADR 0019) | — |
 | D11 | Precision Exact / Approximate / Mixed + digits; approX | `N` approximate | **Decided**: digits is an option of Approximate (ADR 0019); Mixed later | — |
-| D12 | Simplification direction settings (trig expand/collect, branch) | absent | **Decided**: command options (ADR 0019); Branch Principal / Real / Any, default Principal (2026-12-03) | checked (S6): trig, Principal and Real supported; Any Unverified |
-| D13 | Factor amounts (trivial … complex) | one Factor | **Decided**: all five amounts, default Rational (owner, 2026-12-03; ADR 0019) | S6: Trivial, Squarefree, Rational supported; raDical/Complex need the adapter to find the extension (Phase 4) |
+| D12 | Simplification direction settings (trig expand/collect, branch) | absent | **Decided**: command options (ADR 0019); Branch Principal / Real / Any, default Principal (2026-12-03); Simplify gets Trigonometry and Logarithm Auto / Collect / Expand, as in Derive (ADR 0024) | checked (S6): trig, Principal and Real supported; Any: owner's check pending (§2b) |
+| D13 | Factor amounts (trivial … complex) | one Factor | **Decided**: all five amounts, default Rational (owner, 2026-12-03; ADR 0019) | S6: Trivial, Squarefree, Rational supported; raDical/Complex: the adapter finds the extension from the roots (ADR 0024; probe in P4.13) |
 | D14 | Declare variable domain (positive, interval) | `assumptions` in settings | adopt (form → visible declaration entry) | Unverified |
 | D15 | Character mode only for undeclared names | Q13 proposes LHS of `:=` read in word mode | adopt Derive's rule (it answers Q13/Q7) | — |
 | D16 | `#e`, `#i`, plain `e`/`i` free | Q5 proposes e always reserved, i when complex | **Decided**: keep `e` always and `i` in the complex domain (input-syntax N5) | — |
 | D17 | `sin x` without parentheses | F2: error "did you mean sin(x)?" | **Decided**: accept one simple argument; ambiguous cases are errors (input-syntax F2) | — |
 | D18 | Stable labels | Positional `#n` + stable EntryId | keep positional (simpler; renumbering is a Derive chore) — README Q20 | — |
-| D19 | soLve: each solution its own entry; numeric solve in interval; `@n` constants | Solve result shape unspecified | adopt "one entry per solution" as option; numeric solve later | one entry per solution checked by hand (§2a) |
+| D19 | soLve: each solution its own entry; numeric solve in interval; `@n` constants | Solve result shape unspecified | **Decided**: one entry per solution (ADR 0024); numeric solve later | one entry per solution checked by hand (§2a) |
 | D20 | Calculus commands create unevaluated operator, then Simplify (or Ctrl-Enter) | F4: calculus functions stored unevaluated | adopt; add "and simplify" modifier (Ctrl+Enter) | — |
 | D21 | Commands distribute over vectors; `VECTOR(u,k,m,n,s)` | absent | later (owner, 2026-12-02); first candidate after v1 | Unverified |
 | D22 | Plot list with Delete Butlast; Plot distributes over list; families | several curves per plot (v1) | later (owner, 2026-12-02) | — |

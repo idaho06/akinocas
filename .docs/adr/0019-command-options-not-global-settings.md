@@ -1,7 +1,8 @@
 # ADR 0019 — Transformation choices are command options, not global settings
 
 - **Status:** Decided (the owner chose "Options per command", 2026-12-02). The option lists below
-  are **Proposed**.
+  were **Proposed**; Factor and Branch were decided on 2026-12-03, and the Expand and Simplify
+  layout on 2026-12-04 (ADR 0024).
 - **Date:** 2026-12-02
 - **Background:** [research/derive-reference.md](../research/derive-reference.md) §5 and D10–D12.
 
@@ -51,6 +52,18 @@ Derive's configuration as disliked.
     solving to `−2, 1 ± √3·î`. symplex gives the exact principal value through
     `expand_complex()`, since `simplify()` leaves `cbrt(-8)`. It gives Real through `real_root`,
     `real_roots` or solving with a real symbol. Any is Unverified.
+
+- **2026-12-04 (owner, Phase 4 mini-gate, [ADR 0024](0024-phase-4-engine-decisions.md)).**
+  - Option layout as in Derive:
+    - Expand asks for variables only (Enter = all), and a rational expression gives partial
+      fractions;
+    - Simplify has Trigonometry (Auto / Collect / Expand), Logarithm (Auto / Collect / Expand)
+      and Branch (Principal / Real / Any), defaults Auto, Auto and Principal.
+
+    Decision item 1's "Expand: what" and "Simplify: trig form" lists are replaced by this.
+  - Factor raDical and Complex find their extension from the roots of each irreducible factor,
+    after a probe (P4.13).
+  - Branch Any waits for the owner's Derive check (derive-reference §2b).
 
 ## Consequences
 

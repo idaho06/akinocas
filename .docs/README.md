@@ -45,11 +45,12 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0016](adr/0016-math-renderer.md) | formulary + our glyph-texture painter, STIX Two Math default (spike S3) | Decided |
 | [0017](adr/0017-egui-version-and-keyboard.md) | egui 0.38 and our own keyboard layer (spike S5) | Decided |
 | [0018](adr/0018-guess-and-check.md) | Guess and check in v1: `expr =`, Check, equation arithmetic | Decided (some details Proposed) |
-| [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (option lists Proposed; Factor and Branch Decided) |
+| [0019](adr/0019-command-options-not-global-settings.md) | Transformation choices are command options, not global settings | Decided (Factor and Branch 2026-12-03; Expand and Simplify layout 2026-12-04, ADR 0024) |
 | [0020](adr/0020-derive-behaviour-by-default.md) | Derive's behaviour is the default for open choices | Decided |
 | [0021](adr/0021-gate-g0-decisions.md) | Gate G0 decisions: commands on a part (rewrite vs build), keys `L`/`X`, 6 digits, radians, layout | Decided |
 | [0022](adr/0022-ui-fonts.md) | UI fonts: bundled Noto Sans + Mono (OFL), not egui's default fonts (Ubuntu Font Licence) | Decided |
 | [0023](adr/0023-nested-groups-in-canonical-text.md) | Nested groups in canonical text: parentheses keep a same-head group on load; round trip modulo C6 | Decided |
+| [0024](adr/0024-phase-4-engine-decisions.md) | Phase 4 mini-gate: one entry per solution, Factor extensions from roots, `--engine-worker`, no memory cap, 30 s limit, Derive's option layout | Decided (step details Proposed) |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
@@ -126,10 +127,15 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | Gate G0 | done 2026-12-03 (ADR 0021; re-plan approved) — milestone **M0** |
 | Phase 2 | done 2026-12-04 (session, engine, symplex adapter, render, `acas-app` window, author line, entry list, `S` → Simplify) — milestone **M1** |
 | Phase 3 | done 2026-12-04 (nested groups in canonical text, ADR 0023; settings, entry kinds and comments, provenance, definitions, borrowing parse context, editing, undo/redo, `.acas` save/load, golden files and round-trip properties) |
-| Phase 4 | **next**: mini-gate — detail the engine phase with the owner |
+| Phase 4 | mini-gate done 2026-12-04 (ADR 0024; plan detailed to P4.1–P4.21); **next: P4.1a** engine option, settings and capability types. P4.9, P4.14, P4.18b and P4.19 wait for the owner's Derive checks (derive-reference §2b) |
 
 ## Open questions (to confirm with the owner)
 
-None open. Gate G0 (2026-12-03) answered the remaining questions (1, 2, 6–9, 11, 19–23):
+- Derive checks for Phase 4 (pending, derive-reference §2b): several-variable term order, approX
+  with free variables, matrix function names, Branch Any.
+- Solving inequalities needs logic heads (`or`/`and`) in the AST; decide before Phase 6
+  (ADR 0024, recorded gap).
+
+Earlier ones are closed. Gate G0 (2026-12-03) answered the remaining questions (1, 2, 6–9, 11, 19–23):
 see [ADR 0021](adr/0021-gate-g0-decisions.md). Question 23 (a hands-on Derive 3.14 session) became
 the source of research/derive-reference.md §2a. New questions are added here as they come up.

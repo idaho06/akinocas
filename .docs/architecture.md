@@ -156,30 +156,45 @@ Details: [`document-model.md`](document-model.md).
 
 ### 4.3 `acas-engine`
 
+Phase 4 types (ADR 0024; full field lists in implementation-plan P4.1a–P4.1b):
+
 ```rust
 pub trait Engine: Send {
     fn capabilities(&self) -> Capabilities;
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse;
 }
 #[derive(Serialize, Deserialize)]
-pub struct EngineRequest { op: EngineOp, env: Definitions, settings: EvalSettings, time_limit_ms: u64 }
+pub struct EngineRequest { op: EngineOp, env: Env, settings: EvalSettings, time_limit_ms: u64 }
 #[derive(Serialize, Deserialize)]
 pub enum EngineOp {
-    Simplify(Expr), Expand(Expr), Factor(Expr), Approximate { expr: Expr, digits: u32 },
-    // ADR 0019: ops gain option fields (e.g. Factor { expr, level }, Expand { expr, what });
-    // ADR 0018: Simplify of a relation works per side; Check(Expr) → verdict true/false/unknown
-    Solve { equations: Vec<Expr>, vars: Vec<Name> },
-    Evaluate(Expr),          // evaluate Diff/Integral/Limit/Sum/Product/Taylor nodes inside
-    Substitute { expr: Expr, var: Name, value: Expr },
-    // matrices: Det, Inverse, Transpose, Eigen, Rref, …
+    Simplify { expr: Expr, options: SimplifyOptions },   // trig, log, branch (Derive's settings)
+    Expand { expr: Expr, vars: Vec<Name> },              // empty = all; rational → partial fractions
+    Factor { expr: Expr, amount: FactorAmount, vars: Vec<Name> },
+    Approximate { expr: Expr, digits: u32 },
+    Solve { expr: Expr, vars: Vec<Name>, branch: Branch }, // one result per solution
+    Check(Expr),                                         // true / false / echo + note
 }
-pub enum EngineResponse { Ok(Vec<Expr>), Err(EngineError) }
-pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), Internal(String) }
+pub type EngineResponse = Result<EngineOutput, EngineError>;
+pub struct EngineOutput { results: Vec<Expr>, note: Option<String> }
+pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), TooLarge(String), Internal(String) }
 ```
 
-Job runner: one **child-process worker** (killed and respawned on timeout/cancel/crash), requests and
-responses as canonical text over stdin/stdout, job ids, per
-[ADR 0011](adr/0011-engine-execution.md) (Decided after spike S2); an in-process runner for tests. `FakeEngine` (scripted responses) is used by
+- Simplify, Expand, Factor and Approximate work side by side on a relation (ADR 0018).
+- Calculus nodes (`Diff`, `Integral`, `Limit`, `Sum`, `Product`, `Taylor`) and matrix
+  expressions are evaluated by Simplify, as in Derive (D20).
+- Substitute is a tree substitution in `acas-expr`, not an engine operation (ADR 0018 item 5).
+- `Env` holds the session's definitions. The engine expands them in our AST before converting.
+- `EvalSettings` holds the domain, the angle unit and the assumptions. They are acas-engine's own
+  serde types, and the caller converts the session's.
+
+Job runner: `ProcessRunner` (ADR 0011, ADR 0024):
+- one warm child-process worker, `acas-app --engine-worker`;
+- one JSON line per message, with expressions as canonical text;
+- job ids;
+- the worker is killed and respawned on a timeout, cancel or crash;
+- results are capped in size and depth (`TooLarge`).
+
+`SyncRunner` runs in process, for tests. `FakeEngine` (scripted responses) is used by
 `acas-commands` tests.
 
 ### 4.4 `acas-commands`

@@ -1,8 +1,9 @@
 # AkinoCAS — Implementation plan
 
-> Phases 0–2 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
-> 0021): Phases 2–3 are detailed to step level, and Phases 4–9 are named steps, each detailed at
-> a mini-gate before the phase starts. Approved by the owner on 2026-12-03.
+> Phases 0–3 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
+> 0021): Phases 2–3 were detailed to step level, and Phases 4–9 named, each detailed at a
+> mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
+> its mini-gate on 2026-12-04 (ADR 0024).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -599,12 +600,12 @@ chosen once; the round trip follows C6 (ADR 0023).
 ### P3.1 Session settings
 - **Status:** done (2026-12-04): 6 tests (`45fee50`, `2e350c3`; written by Claude, too small for
   vibe). `input_mode` and `implicit_mul` reuse `acas-expr`'s enums; `assumptions` is
-  `Vec<String>` (raw text, typed in P4.4).
+  `Vec<String>` (raw text, parsed by the engine's `Assumption::parse`, P4.1a, and used from P4.8).
 - **Scope:** `src/settings.rs`, `src/session.rs`, `tests/settings.rs`.
 - **Spec (document-model §3):**
   - `SessionSettings { input_mode, implicit_mul, domain, angle_unit, assumptions }`;
   - defaults: character mode, normal precedence, real domain, radians (ADR 0021 §11);
-  - `assumptions` is a list, empty by default, with no behaviour until P4.4 (P);
+  - `assumptions` is a list, empty by default, with no behaviour until P4.8 (P);
   - `Session::settings()` and `Session::set_settings(..)`.
 - **Commits:** `test(session): specify session settings`, `feat(session): session settings`.
 
@@ -728,47 +729,524 @@ chosen once; the round trip follows C6 (ADR 0023).
 
 ---
 
-## Phases 4–9: named steps
-
-Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–3 level, the owner
-approves, then `docs: detail phase N`.
-
 ## Phase 4: engine (full)
+
+Detailed at the Phase 4 mini-gate on 2026-12-04. The owner's decisions are in
+[ADR 0024](adr/0024-phase-4-engine-decisions.md):
+
+- Solve gives one entry per solution;
+- Factor raDical/Complex find their extension from the roots;
+- the worker is `acas-app --engine-worker`;
+- there is no memory cap in v1;
+- the default time limit is 30 s;
+- the option layout is Derive's.
+
+Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and P4.19 wait for them.
+
+- **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
+  step says otherwise. In a probe step, Claude writes a short exploratory test, records what it
+  finds in `research/phase4-probes.md` (created by the first probe step, P4.5) and marks it
+  **Unverified** until a test pins it.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …`, then optionally
+  `refactor(<crate>): …`.
+- **Acceptance:** `just test <crate>` for each crate the step touches, plus `just lint`. Add
+  `just deny` when the step adds a dependency.
+- **Golden fixtures** follow P2.5b. symplex produces them, Claude checks them by hand, and each
+  operation has its own file `crates/acas-symplex/tests/fixtures/<op>.txt` with lines
+  `input ⟶ result`, both in canonical text.
+- **Engine operations follow Derive (ADR 0020).** The calculus commands build an unevaluated node,
+  and Simplify evaluates it (derive-reference §7, D20). Matrix operations are matrix arithmetic and
+  functions that Simplify evaluates. Substitute is a tree substitution in `acas-expr` (ADR 0018
+  item 5). So `EngineOp` has only Simplify, Expand, Factor, Approximate, Solve and Check.
+- **Side by side:** Simplify, Expand, Factor and Approximate on a relation work on each side
+  separately and keep the typed head (S6 §1).
+- **One module per operation.** P4.1b creates `crates/acas-symplex/src/ops/` with a stub per
+  operation, each returning `Unsupported`. It also creates `calculus` and `matrix` stubs that
+  Simplify already calls. Each module holds its own capabilities. An operation step then touches
+  only its module, test file and fixture.
+- **Parallelism:** after P4.9, these groups have disjoint scopes and can run as parallel vibe
+  jobs after their test commits. Steps inside a group run in order.
+  - P4.10;
+  - P4.11;
+  - P4.12 → P4.13;
+  - P4.14;
+  - P4.15;
+  - P4.16;
+  - P4.17a → P4.17b → P4.17c → P4.18a → P4.18b, because 17b and 18a both edit `to_tree.rs`.
+- **Depth (P):** the nesting limit stays at `acas-expr`'s `MAX_DEPTH` = 100 (E3) everywhere.
+  - `MAX_DEPTH` counts parser nesting levels, not tree depth. So the worker's test is that the
+    result's canonical text parses back with `parse_canonical`.
+  - A result that fails that test is refused with `EngineError::TooLarge`, so the app and the
+    session file never meet text they cannot parse.
+  - This replaces the "about 1000" of S2 §6, which predates E3.
+  - A job thread's large stack is still needed for symplex's own recursion.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P4.1a Engine option, settings and capability types (additive)
+- **Scope:** `crates/acas-engine/src/{lib,options,env,settings,cancel,capabilities}.rs`,
+  `tests/{options,settings,capabilities}.rs`. Nothing existing changes.
+- **Spec:**
+  - Options (`options.rs`), all serde, with `Default` as marked:
+    - `TrigMode::{Auto*, Collect, Expand}` and `LogMode::{Auto*, Collect, Expand}`;
+    - `Branch::{Principal*, Real, Any}`;
+    - `FactorAmount::{Trivial, Squarefree, Rational*, Radical, Complex}`;
+    - `SimplifyOptions { trig, log, branch }`.
+  - The settings (`settings.rs`), acas-engine's own serde types. `acas-session` does not depend
+    on `acas-engine`, so the caller converts (`acas-app` now, `acas-commands` in Phase 5):
+    - `EvalSettings { domain: Domain, angle_unit: AngleUnit, assumptions: Vec<Assumption> }`;
+    - `Domain::{Real, Complex}` and `AngleUnit::{Radian, Degree}`;
+    - `Assumption { var: Name, domain: VarDomain }`;
+    - `VarDomain::{Real, Complex, Integer, Positive, Negative, NonNegative, NonPositive}` (P);
+    - `Assumption::parse(&str) -> Result<Assumption, EngineError>`, which accepts `x > 0`,
+      `x >= 0`, `x < 0`, `x <= 0`, `x real`, `x complex` and `x integer` (P).
+  - The definitions (`env.rs`): `Env { defs: Vec<EnvDef> }` with
+    `EnvDef { target: Expr, value: Expr }`, at most one per name (the session already applies
+    "later wins").
+  - `CancelToken` (`cancel.rs`) wraps `Arc<AtomicBool>` and has `new`, `cancel`, `is_cancelled`
+    and `Clone`. It is not serialized.
+  - Capabilities (`capabilities.rs`):
+    - `Capability::{Op(OpKind), Trig(TrigMode), Log(LogMode), Branch(Branch), Factor(FactorAmount)}`;
+    - `OpKind::{Simplify, Expand, Factor, Approximate, Solve, Check}`;
+    - `Capabilities(BTreeSet<Capability>)` with `supports(&Capability) -> bool`;
+    - `Capabilities::all()`.
+  - Tests: serde round trips, defaults, and `Assumption::parse` accepting and refusing.
+- **Acceptance:** `just test acas-engine`, `just lint`.
+- **Commits:** `test(engine): specify engine options, settings and capabilities`,
+  `feat(engine): engine options, settings and capabilities`.
+
+### P4.1b Full request, response and trait
 - **Scope:**
-  - `crates/acas-engine` (protocol, `ProcessRunner`, a full `EngineRequest` with `CancelToken`, `env`,
-    `settings` and `capabilities()`);
-  - `crates/acas-symplex` (operations, adapter, presentation);
-  - the worker entry point in `crates/acas-app`.
-- **Acceptance:** `just test acas-engine`, `just test acas-symplex`, `just lint`; runaway cases are
-  killed on Linux and on the Windows VM.
-- **Mini-gate decides:**
-  - Solve: one entry per solution, as in Derive (§2a; Proposed);
-  - the Factor raDical/Complex adapter (S6);
-  - Branch Any;
-  - confirm: **no memory cap in v1** (S2 §6, S4: it needs a Job Object and `unsafe` on Windows).
-- **P4.1 Worker binary and protocol.**
-  - `acas-app --engine-worker`, or a separate binary;
-  - canonical text over stdin/stdout;
-  - a parser depth limit of about 1000;
-  - job threads with large stacks (S2 §6).
-- **P4.2 `ProcessRunner`.**
-  - one warm worker; timeout, cancel, kill and respawn;
-  - a result-size cap;
-  - exits on stdin EOF (S4).
-- **P4.3 Big integers.** Probe symplex's caps, raise them, and test that `1000!` and `2^1001` are
-  exact and that `9^9^9` is killed (ADR 0021 §5).
-- **P4.4 Assumptions.** Variables are declared with `symbol_with` before converting (S6).
-- **P4.5–P4.n** One operation per step, each with golden tests:
-  - Expand (what), Factor (5 amounts, Rational default), Approximate (digits, default 6), each side
-    by side on relations (S6 §1);
-  - Solve, Substitute (unsimplified), Check;
-  - Diff (order), Integrate, Limit (direction), Taylor (degree → `series` n+1), Sum, Product;
-  - matrix operations (adapter maths), Branch.
-- **Later steps:**
-  - user definitions expanded in our AST (repeat `subs` until nothing changes; a recursion guard);
-  - the full presentation pass; term order as in Derive (descending powers, constant last;
-    seen in M1, P2.9);
-  - the capability table.
+  - `crates/acas-engine/src/{request,engine,fake,runner}.rs` and `tests/{request,fake,runner}.rs`;
+  - `crates/acas-symplex/src/{lib,engine}.rs`,
+    `src/ops/{mod,simplify,expand,factor,approximate,solve,check,calculus,matrix}.rs` (stubs) and
+    `tests/simplify.rs`;
+  - `crates/acas-app/src/app.rs`, `tests/simplify_key.rs`.
+
+  It ripples into `acas-symplex` and `acas-app`, as P3.2 did.
+- **Spec:**
+  - The operations:
+
+    ```rust
+    pub enum EngineOp {
+        Simplify { expr: Expr, options: SimplifyOptions },
+        Expand { expr: Expr, vars: Vec<Name> },              // empty = all (Derive)
+        Factor { expr: Expr, amount: FactorAmount, vars: Vec<Name> },
+        Approximate { expr: Expr, digits: u32 },
+        Solve { expr: Expr, vars: Vec<Name>, branch: Branch },
+        Check(Expr),
+    }
+    ```
+
+  - The request is `EngineRequest { op, env: Env, settings: EvalSettings, time_limit_ms: u64 }`.
+  - The response:
+    - `EngineOutput { results: Vec<Expr>, note: Option<String> }`;
+    - `EngineResponse = Result<EngineOutput, EngineError>`;
+    - `note` is status-line text, such as Check's reason or Solve's "No solutions found" (P).
+  - `EngineError` gains `TooLarge(String)` for a result over the size or depth cap.
+  - The trait:
+
+    ```rust
+    pub trait Engine: Send {
+        fn capabilities(&self) -> Capabilities;
+        fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse;
+    }
+    ```
+
+    `FakeEngine` reports `Capabilities::all()`. `SyncRunner::run(req, cancel)` passes the token
+    through.
+  - `SymplexEngine` dispatches each op to `ops::<op>::run`:
+    - only `simplify` is real: today's code, plus a shared `ops::per_side(expr, f)` for
+      relations;
+    - the other ops return `Unsupported`;
+    - Simplify's bottom-up walk calls `ops::calculus::eval(node)` and `ops::matrix::eval(node)`,
+      stubs that leave the node unchanged, so P4.17 and P4.18 never edit `simplify.rs`;
+    - each `ops/<op>.rs` has `pub fn capabilities() -> Vec<Capability>`, and the engine takes
+      the union. Today that is `Op(Simplify)`, `Trig(Auto)`, `Log(Auto)` and
+      `Branch(Principal)`.
+  - `acas-app` sends `EngineOp::Simplify` with default options, an empty `Env` and settings
+    converted from the session's, and reads `results`.
+  - Request and response still serialize (serde round-trip tests).
+- **Acceptance:** `just test acas-engine`, `just test acas-symplex`, `just test acas-app`,
+  `just lint`.
+- **Commits:** `test(engine): specify full requests and engine trait`,
+  `feat(engine): full request, response and engine trait`.
+
+### P4.2 Worker protocol and serve loop
+- **Scope:** `crates/acas-engine/src/{protocol,worker}.rs`, `tests/worker.rs`. Adds `serde_json` as
+  a normal dependency.
+- **Spec:**
+  - The wire carries one JSON object per line (P). Expressions inside are canonical-text strings,
+    so JSON's nesting limit of 128 never applies (ADR 0011):
+    - `WorkerRequest { job: u64, request: EngineRequest }`;
+    - `WorkerReply { job: u64, response: EngineResponse }`;
+    - the worker's first line is `Ready { protocol: u32 }`, with protocol version 1.
+  - `pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> io::Result<()>`:
+    - it runs one job at a time (P);
+    - each job runs on a thread with a 64 MiB stack (P; S2 §6), and the stack is a parameter
+      for tests;
+    - a panic in a job becomes `Internal("panic: <message>")`, and the worker keeps serving;
+    - **result caps (P):**
+      - canonical text over 1,000,000 characters gives `TooLarge("result has N characters")`;
+      - text that `parse_canonical` does not accept (it nests deeper than `MAX_DEPTH`) gives
+        `TooLarge("result nests too deeply")`;
+      - the character cap is a parameter with this default;
+    - EOF on input returns `Ok(())`, and the caller then exits the process (S4: this is how
+      workers die with the app);
+    - a line that does not parse gives a reply with `Internal`. The job id is taken from the
+      line if it can be read, and is 0 otherwise.
+  - Tests use in-memory pipes and `FakeEngine`, plus a panicking engine written in the test file.
+- **Acceptance:** `just test acas-engine`, `just lint`, `just deny`.
+- **Commits:** `test(engine): specify worker protocol`, `feat(engine): worker protocol and serve loop`.
+
+### P4.3 `ProcessRunner`
+- **Scope:** `crates/acas-engine/src/{process,protocol,worker}.rs`, `src/bin/acas-test-worker.rs`,
+  `tests/process.rs`, `Cargo.toml` (a `[[bin]]` with `required-features = ["test-worker"]`, so it
+  is built only by `just test`, which uses `--all-features`).
+- **Spec:**
+  - `WorkerCommand { program: PathBuf, args: Vec<String> }`.
+  - `ProcessRunner::new(cmd) -> Result<Self, EngineError>` spawns one warm worker and waits for
+    `Ready`.
+  - `impl Engine for ProcessRunner`. `run` writes the request and waits for the reply with the
+    same job id until one of these happens:
+    - the deadline `time_limit_ms` passes: kill, respawn, `Timeout`;
+    - the cancel token is set, checked every 10 ms (P): kill, respawn, `Cancelled`;
+    - the worker exits or closes stdout: `Internal("engine worker stopped")`, then respawn.
+  - Replies with stale job ids are dropped.
+  - A reader thread per worker forwards lines over a channel. stderr is inherited.
+  - `capabilities()` comes from a `Capabilities` request answered by the worker (P): a variant
+    of the protocol messages, not an `EngineOp`.
+  - Dropping the runner closes stdin and kills the worker.
+  - `acas-test-worker` serves a scripted engine. It reads `Simplify` of a symbol:
+    - `spin` loops forever;
+    - `panic` panics;
+    - `abort` calls `process::abort`;
+    - `huge` returns a 2,000,000-character sum;
+    - anything else is echoed back.
+  - `tests/process.rs` starts with `#![cfg(feature = "test-worker")]`, so a plain
+    `cargo test -p acas-engine` still compiles. The vibe spec's DONE WHEN uses
+    `cargo test -p acas-engine --all-features`.
+  - Tests use `env!("CARGO_BIN_EXE_acas-test-worker")`:
+    - echo round trip;
+    - `spin` with a 300 ms limit returns `Timeout` within 100 ms of the deadline, the old process
+      is gone, and the next request works;
+    - cancel at 300 ms likewise gives `Cancelled`;
+    - `abort` gives `Internal`, and the next request works;
+    - `huge` gives `TooLarge`;
+    - after the runner is dropped, the worker exits within 1 s.
+- **Acceptance:** `just test acas-engine`, `just lint`, plus `just test acas-engine` on the Windows VM
+  (`ssh akinocas-win`, development-workflow §9).
+- **Commits:** `test(engine): specify process runner`, `feat(engine): process runner with timeout,
+  cancel and respawn`.
+
+### P4.4 Worker entry point in `acas-app`
+- **Scope:** `crates/acas-app/src/{main,lib,app}.rs`, `tests/worker.rs`.
+- **Spec:**
+  - `acas-app --engine-worker` (ADR 0024) runs
+    `acas_engine::serve(SymplexEngine::new(), stdin.lock(), stdout.lock())` before anything
+    starts eframe, then exits 0.
+  - Any other arguments start the app as today.
+  - The app builds `ProcessRunner::new(WorkerCommand { program: current_exe()?, args:
+    ["--engine-worker"] })`. If the spawn fails, the status line shows the error and the app runs
+    with no engine.
+  - `DEFAULT_TIME_LIMIT_MS = 30_000` (ADR 0024). It becomes a preference in P8.2.
+  - The request still runs on the UI thread, blocking for at most the time limit. The effect
+    runtime and a background job arrive in P5.2 and P6.7 (P).
+  - The test runs `env!("CARGO_BIN_EXE_acas-app") --engine-worker` through `ProcessRunner`. It
+    checks that `Simplify((x^2 - 1)/(x - 1))` gives `x + 1`, and that closing stdin ends the
+    process.
+- **Acceptance:** `just test acas-app`, `just lint`; the same test on the Windows VM.
+- **Commits:** `test(app): specify engine worker entry point`, `feat(app): run the engine in a
+  worker process`.
+
+### P4.5 Big integers (ADR 0021 §5)
+- **Executor:** Claude (probe) → Claude (tests) → vibe.
+- **Scope:** `crates/acas-symplex/src/{context,ops/simplify}.rs`, `tests/bigint.rs`,
+  `crates/acas-app/tests/worker.rs`, `research/phase4-probes.md`.
+- **Probe (Unverified):**
+  - where `EvalConfig::{max_pow_exponent, max_result_digits}` and the factorial limit are set
+    per `Context`;
+  - which values make `1000!`, `2^1001` and `100000!` exact;
+  - what `9^9^9` does then.
+- **Spec:**
+  - `fn new_context(settings: &EvalSettings) -> Context` is the one place every op gets its
+    context. It raises the caps to the probe's values (P: unbounded, or the largest the API takes).
+  - Runaway jobs are stopped by the time limit and `TooLarge`, not by low caps.
+  - Tests:
+    - `1000!` equals the product computed with `num-bigint` in the test;
+    - `2^1001` is exact;
+    - through the worker, `9^9^9` with a 2 s limit gives `Timeout` or `TooLarge`, never a hang.
+- **Commits:** `docs: record big integer probe`, `test(symplex): specify exact large integers`,
+  `feat(symplex): raise symplex number caps`.
+
+### P4.6 Substitute in `acas-expr` (ADR 0018 item 5)
+- **Scope:** `crates/acas-expr/src/{lib,substitute}.rs`, `tests/substitute.rs`.
+- **Spec:**
+  - `pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr`.
+  - The substitution is simultaneous: `x → y, y → x` swaps.
+  - A pattern matches every structurally equal subtree. A symbol pattern matches its free
+    occurrences only.
+  - The bound variable of `Diff`, `Integral`, `Sum`, `Product`, `Limit` and `Taylor` is not
+    replaced inside the node's body (P).
+  - The result is **not** simplified.
+  - An inserted value keeps its own node, so a sum inserted into a sum stays nested (ADR 0021
+    §2). Normal form is not required of the result.
+  - Pure tree code with no engine. Phase 5's Substitute command and P4.7 use it.
+- **Acceptance:** `just test acas-expr`, `just lint`.
+- **Commits:** `test(expr): specify substitution`, `feat(expr): simultaneous tree substitution`.
+
+### P4.7 Definitions expanded before every operation
+- **Scope:** `crates/acas-engine/src/env.rs`, `tests/env.rs`, `crates/acas-symplex/src/engine.rs`.
+- **Spec (derive-reference §6; S1 §5):**
+  - `Env::expand(&self, expr: &Expr) -> Result<Expr, EngineError>`:
+    - defined variables are substituted again and again until no defined name is left
+      (`a := b + 1`, `b := 2` gives `a·b` → `(2 + 1)·2`);
+    - a call `f(args)` whose arity matches `f(params) := body` becomes `body` with the
+      parameters substituted simultaneously (P4.6);
+    - nested definitions work (`g` uses `f`);
+    - an undefined call stays as it is.
+  - Recursion guard (P): a name met again while its own expansion is in progress, or more than
+    64 expansion rounds, gives `Math("recursive definition of f")`.
+  - Bound variables follow P4.6.
+  - `SymplexEngine::run` expands the op's expression with `req.env` before converting. A
+    definition entry itself (`Define`) stays `Unsupported` as a command target (P).
+- **Acceptance:** `just test acas-engine`, `just test acas-symplex`, `just lint`.
+- **Commits:** `test(engine): specify definition expansion`, `feat(engine): expand definitions
+  before engine operations`.
+
+### P4.8 Domain, assumptions and angle unit in the adapter
+- **Scope:** `crates/acas-symplex/src/{context,to_tree}.rs`, `tests/settings.rs`, and the P2.5b
+  fixture `tests/fixtures/simplify.txt` where results change.
+- **Spec (S6 §2; ADR 0020 consequences):**
+  - Before converting, every free variable of the expression is declared with
+    `Context::symbol_with`:
+    - its `Assumption` if there is one;
+    - otherwise real in the `Real` domain and complex in the `Complex` domain.
+  - A Solve unknown under Branch Principal is declared complex, so `x^3 = −8` still gives three
+    roots (P4.15).
+  - Tests:
+    - `sqrt(x^2)` → `|x|` by default, `x` with `x > 0`, and unchanged in the complex domain;
+    - `ln(exp(x))` → `x` by default.
+  - Degrees (P, **Unverified** until derive-reference §2b, check 5): in `Degree`, the argument of
+    every trig function is multiplied by `pi/180` before converting, so `sin(30)` → `1/2`.
+  - P2.5b goldens that change are checked by hand again in this step's test commit.
+- **Commits:** `test(symplex): specify domain, assumptions and angle unit`, `feat(symplex): declare
+  variables from settings and assumptions`.
+
+### P4.9 Full presentation pass and Derive term order
+- **Waits for:** derive-reference §2b, check 1 (several-variable order).
+- **Scope:** `crates/acas-symplex/src/present.rs`, `tests/present.rs`,
+  `tests/fixtures/simplify.txt`.
+- **Spec (S1 §6; P2.9):**
+  - **Term order as in Derive:** descending powers with the constant last (`x² − x + 2`). The
+    several-variable order follows the DOSBox result.
+  - The terms of a sum are sorted only when they are polynomial terms. Other sums keep symplex's
+    order (P).
+  - Nested `Derivative`s fold back into `Diff(f, x, n)`.
+  - `Gt`/`Ge` that symplex made from a typed `Lt`/`Le` keep the typed head. This already holds
+    for side-by-side ops; the rule covers results that hold relations.
+  - `-1/2*x^(-2)` → `−1/(2x²)` (S6 §3).
+  - Coverage: every rule of P2.5a still holds, and new rows go in `present.rs`'s table tests.
+  - The P2.5b goldens are regenerated and checked by hand.
+- **Commits:** `test(symplex): specify Derive term order`, `feat(symplex): full presentation pass`.
+
+### P4.10 Simplify options
+- **Scope:** `crates/acas-symplex/src/ops/simplify.rs`, `tests/simplify_options.rs`,
+  `tests/fixtures/simplify_options.txt`.
+- **Spec (ADR 0019 as amended by ADR 0024; S6 §4; derive-reference §5):**
+  - Derive's Exponential setting (Auto / Collect / Expand) and Trigonometry "toward Sines /
+    Cosines" are not in Phase 4 (P). ADR 0024 records them as gaps to settle with the owner.
+  - Trigonometry:
+    - Auto is `simplify()`;
+    - Expand is `expand_trig()` then `simplify()`;
+    - Collect is `trig_combine()` then `simplify()`. S6 §3 found `trig_combine` untidy; the
+      test checks that `sin x cos y + cos x sin y` → `sin(x + y)`.
+  - Logarithm:
+    - Auto is `simplify()`;
+    - Expand is `expand_log()`, which is valid only under assumptions, so `ln(a·b)` stays unless
+      `a, b > 0`. This follows Derive's "valid for the declared domains".
+    - Collect needs a symplex call that the probe finds (**Unverified**). Without one, it is left
+      out of the capabilities.
+  - Branch (Derive's Branch setting changed Simplify's results: with Branch Real,
+    `(−8)^(1/3)` = `−2`, derive-reference §5):
+    - Principal applies `expand_complex()` to roots of negative numbers: `(−8)^(1/3)` →
+      `1 + √3·i`;
+    - Real applies `real_root`: `(−8)^(1/3)` → `−2`.
+  - `ops::simplify::capabilities()` lists exactly the modes that pass.
+- **Commits:** `test(symplex): specify simplify options`, `feat(symplex): simplify trig, log and
+  branch options`.
+
+### P4.11 Expand
+- **Scope:** `crates/acas-symplex/src/ops/expand.rs`, `tests/expand.rs`, `tests/fixtures/expand.txt`.
+- **Spec (derive-reference §2a, §7):**
+  - `Expand { expr, vars }` uses `expand()`, side by side on relations.
+  - A rational expression in one variable (P: in the chosen variable) gives
+    `partial_fractions(var)`, as Derive does: `1/(x² − 1)` → `1/(2(x − 1)) − 1/(2(x + 1))`.
+  - With `vars` given: expand with respect to those variables only. The probe finds the call
+    (**Unverified**). Without one, `vars` is ignored and the capability notes it.
+  - Golden rows include §2a's `(a + b)^2` → `a² + 2·a·b + b²`.
+- **Commits:** `test(symplex): specify expand`, `feat(symplex): expand`.
+
+### P4.12 Factor: Trivial, Squarefree, Rational
+- **Scope:** `crates/acas-symplex/src/ops/factor.rs`, `tests/factor.rs`, `tests/fixtures/factor.txt`.
+- **Spec (ADR 0019; S6 §4):**
+  - Trivial is `factor_terms()`.
+  - Squarefree is `sqf_list(x)`, rebuilt as a product of powers.
+  - Rational is `factor(var)` with one variable, otherwise `factor_all()`.
+  - Each works side by side on relations.
+  - An integer factors into primes (`360` → `2^3·3^2·5`, derive-reference §7). The probe finds
+    symplex's call (**Unverified**).
+  - Nothing to factor echoes the input.
+- **Commits:** `test(symplex): specify factor amounts`, `feat(symplex): factor trivial, squarefree and
+  rational`.
+
+### P4.13 Factor: raDical and Complex (ADR 0024)
+- **Executor:** Claude (probe) → Claude (tests) → vibe.
+- **Scope:** `crates/acas-symplex/src/ops/factor.rs`, `tests/factor_extension.rs`,
+  `research/phase4-probes.md`.
+- **Spec:**
+  - Factor over the rationals first.
+  - For each irreducible factor, `solve` it and collect the square roots in its roots, plus `i`
+    for Complex.
+  - Call `factor_extension(x, &extension)`.
+  - A factor whose roots are not radicals (`RootOf`) stays unsplit, which echoes as Derive does.
+  - Tests:
+    - Radical: `x^2 − 2` → `(x + √2)(x − √2)`;
+    - Complex: `x^2 + 2` → `(x + √2·i)(x − √2·i)`;
+    - Radical: `x^4 − 4` → `(x² + 2)(x + √2)(x − √2)`;
+    - Complex splits it fully;
+    - `x^5 − x − 1` is unchanged.
+  - If the probe fails beyond quadratic factors, the step ships quadratics only and records the
+    gap. If it fails entirely, the two amounts stay out of the capabilities (ADR 0020 item 4).
+- **Commits:** `docs: record factor extension probe`, `test(symplex): specify radical and complex
+  factoring`, `feat(symplex): factor over radical and complex extensions`.
+
+### P4.14 Approximate
+- **Waits for:** derive-reference §2b, check 2 (approX with free variables).
+- **Scope:** `crates/acas-symplex/src/ops/approximate.rs`, `tests/approximate.rs`,
+  `tests/fixtures/approximate.txt`.
+- **Spec (ADR 0021 §7; derive-reference §2a):**
+  - `Approximate { expr, digits }` gives a `Decimal` with `digits` significant digits, and a
+    trailing zero is shown: `sin(1)` → `0.841470`, `√2` → `1.41421`.
+  - It parses `eval_decimal`'s text, including the exponent form `1e40` and the complex form
+    `a + b*i`.
+  - Free variables follow the DOSBox result. P: approximate every numeric subterm and keep the
+    symbols, so `x + √2` → `x + 1.41421`.
+  - It works side by side on relations.
+- **Commits:** `test(symplex): specify approximate`, `feat(symplex): approximate`.
+
+### P4.15 Solve (ADR 0024: one entry per solution)
+- **Scope:** `crates/acas-symplex/src/ops/solve.rs`, `tests/solve.rs`, `tests/fixtures/solve.txt`.
+- **Spec (derive-reference §2a, §7; S1 §3; S6 §4):**
+  - `results` holds one `x = value` per solution. Phase 5 appends one entry each, all with the
+    same provenance.
+  - A non-relation `e` is solved as `e = 0` (§2a).
+  - `vars` empty means the only free variable; with several, `Unsupported("choose a variable")`
+    (the form will ask, Phase 6).
+  - A `Vector` of equations is a system. It uses `polysys::solve_system_ex`, and each solution is
+    one `[x = a, y = b]` (P).
+  - No solution gives empty `results` and `note = "No solutions found"` (Derive's message).
+  - Branch:
+    - Principal declares the unknown complex: `x^3 = −8` → `x = −2`, `x = 1 + √3·i`,
+      `x = 1 − √3·i`;
+    - Real uses `real_roots` and gives `x = −2`.
+  - Degree ≥ 5 keeps `RootOf(p, k)` results (honest).
+  - **Inequalities (P, gap recorded):** symplex solves some, but the result is a union of
+    intervals, which needs logic heads (`or`/`and`) that our AST lacks. Phase 4 returns
+    `Unsupported("solving inequalities is not available yet")`. ADR 0024 records the gap, to be
+    settled before Phase 6.
+- **Commits:** `test(symplex): specify solve`, `feat(symplex): solve with one result per solution`.
+
+### P4.16 Check (ADR 0018 amendment 2026-12-03)
+- **Scope:** `crates/acas-symplex/src/ops/check.rs`, `tests/check.rs`, `tests/fixtures/check.txt`
+  (S6 §2's 37 pairs).
+- **Spec:**
+  - The result is `true` when `Ex::equals` or `Equation::is_identity` is `Some(true)`, and `false`
+    when `equals` is `Some(false)`.
+  - Otherwise the relation is echoed unchanged, with `note` "depends on x" (`is_identity` is
+    `Some(false)`) or "could not decide".
+  - `true` and `false` are `Sym("true")` and `Sym("false")` (P).
+  - An inequality between numbers is decided as in S6 §3. Any other inequality is echoed with
+    "could not decide".
+  - A non-relation gives `Unsupported("Check needs a relation")`.
+  - Assumptions apply: `ln(a·b) = ln a + ln b` is true with `a, b > 0`.
+- **Commits:** `test(symplex): specify check`, `feat(symplex): check verdicts`.
+
+### P4.17 Calculus evaluated by Simplify (D20)
+Simplify walks the AST bottom-up. A calculus node whose body is already simplified is computed
+with its symplex call. A node symplex cannot do stays unevaluated (the honest result: `∫x^x dx`).
+The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Only P4.17b edits
+`to_tree.rs`. Three TDD steps, each with its own test file and fixture:
+
+- **P4.17a Diff and Integrate.**
+  - `diff(f, x, n)` uses `diff_n`.
+  - `int(f, x)` uses `integrate`, and `int(f, x, a, b)` uses `integrate_definite`, infinite
+    bounds included.
+  - Scope: `src/ops/calculus.rs`, `tests/calculus_diff_int.rs`.
+- **P4.17b Limit and Taylor.**
+  - A two-sided limit uses `limit`. A one-sided limit uses `limit_left`/`limit_right` from the
+    node's direction, so `to_tree` no longer refuses it. A limit that does not exist stays
+    unevaluated.
+  - `taylor(f, x, p, n)` uses `series(x, p, n + 1)`, with the order term dropped (S1 §3).
+  - Scope: `src/ops/calculus.rs`, `src/to_tree.rs`, `tests/calculus_lim_taylor.rs`.
+- **P4.17c Sum and Product.**
+  - `summation` and `product_over`, with ∞ allowed.
+  - Scope: `src/ops/calculus.rs`, `tests/calculus_sum_prod.rs`.
+- **Commits:** a test and a feat commit for each sub-step (`test(symplex): specify … evaluation`,
+  `feat(symplex): evaluate …`).
+
+### P4.18 Matrices (P2.3 decision: they arrive here)
+- **P4.18a Conversion and arithmetic.**
+  - `Vector` and `Matrix` convert to `symplex::matrix::Matrix` in the adapter, not in
+    `ExprTree`. A vector is a one-row matrix (P).
+  - Simplify evaluates `+`, `−`, `·` (matmul), scalar·matrix, `A^n` and `A^(−1)` (inverse; a
+    singular matrix echoes, derive-reference §6 echo 1).
+  - A shape mismatch gives `Math(…)`.
+  - Scope: `crates/acas-symplex/src/{ops/matrix,to_tree,from_tree}.rs`, `tests/matrix.rs`.
+- **P4.18b Matrix functions.**
+  - Simplify evaluates `det`, `transpose`, `row_reduce`, `eigenvalues` and `eigenvectors`
+    (P names; derive-reference §2b, check 3 confirms Derive's).
+  - The names are added to `acas-expr`'s function table (F5).
+  - Scope: `crates/acas-expr/src/names.rs` (and its tests),
+    `crates/acas-symplex/src/ops/matrix.rs`, `tests/matrix_functions.rs`.
+- **Commits:** test and feat for each sub-step.
+
+### P4.19 Branch Any
+- **Waits for:** the owner's DOSBox check (derive-reference §2b, check 4).
+- **Executor:** Claude (probe against the check's results) → Claude (tests) → vibe, or a docs-only
+  step.
+- **Spec:**
+  - If symplex can give Derive's Any results, Simplify and Solve gain `Branch::Any` with golden
+    rows from the screenshots.
+  - Otherwise Any stays out of the capabilities and is recorded as **Unverified** later work
+    (ADR 0019, 0020 item 4).
+- **Commits:** `docs: record branch any check`, then a test and a feat commit if implemented.
+
+### P4.20 Capability table
+- **Scope:** `crates/acas-symplex/src/{engine,capabilities}.rs`, `tests/capabilities.rs`.
+- **Spec:**
+  - `SymplexEngine::capabilities()` lists exactly what P4.10–P4.19 delivered.
+  - A test runs every listed capability on one fixture row and expects success.
+  - It runs each `OpKind` or option **not** listed and expects `Unsupported`.
+  - The forms (Phase 6) offer only listed options (ADR 0019).
+  - `ProcessRunner` answers the same table through the worker (P4.3).
+- **Commits:** `test(symplex): specify capability table`, `feat(symplex): capability table`.
+
+### P4.21 Phase check
+- **Executor:** Claude, with the owner for the Windows VM run if SSH is unavailable.
+- **Spec:**
+  - `just ci` on Linux and on the Windows VM.
+  - Through `acas-app --engine-worker`, runaway cases are killed and the next request works, on
+    both systems: `expand((x+y+z+w+1)^60)` with a 2 s limit, and `9^9^9`. This is an ignored
+    test run with `just test-slow` (a new recipe, P).
+  - Update the README status row and this section's statuses.
+- **Commits:** `chore: add slow test recipe`, `docs: record phase 4 done`.
+
+---
+
+## Phases 5–9: named steps
+
+Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–4 level, the owner
+approves, then `docs: detail phase N`.
 
 ## Phase 5: commands and keys
 - **Scope:** `crates/acas-commands` (new), `crates/acas-keys` (new), `crates/acas-app` (adapter).
