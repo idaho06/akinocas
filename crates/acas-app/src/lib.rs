@@ -4,6 +4,7 @@
 pub mod app;
 pub mod atlas;
 pub mod fonts;
+pub mod keys;
 pub mod paint;
 pub mod raster;
 pub mod snap;
