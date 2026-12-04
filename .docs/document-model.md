@@ -28,7 +28,9 @@
    research/derive-reference.md §2a):
    - **rewriting commands** (Simplify, Expand, Factor, Approximate): the result entry is `#k` with
      the subtree at `p` replaced; the rest is untouched and the replaced part stays **nested**
-     (`2 + 3 + (x + 1)`), so the entry is not in parser normal form;
+     (`2 + 3 + (x + 1)`), so the entry is not in parser normal form. The session file keeps the
+     nesting: the canonical text has the parentheses, and the canonical parser keeps a
+     parenthesised same-head group (input-syntax C7, ADR 0023);
    - **building commands** (Calculus, Solve): the result is built from the subexpression at `p`
      alone (`d/da (a + b)^2`).
 
@@ -101,6 +103,9 @@ sticky and easy to forget.
 Rules:
 
 - `text` is the **canonical form** ([`input-syntax.md`](input-syntax.md) §8). `input` is optional.
+- Round trip (ADR 0023): an entry in normal form, or with nested groups, reloads exactly. An
+  engine-only node reloads as its canonical text reads (C6: `Rational(3/4)` as `3/4`), so save →
+  load → save gives the same file.
 - Unknown fields are ignored when reading (forward tolerance); `format_version` higher than supported →
   refuse with a clear message.
 - Migrations: `fn migrate(value: serde_json::Value, from: u32) -> Result<Value>` chain, each version

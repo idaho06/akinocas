@@ -235,8 +235,10 @@ From lowest to highest:
   form** (property test). It cannot hold for arbitrary ASTs: `Int(-2)` and `Neg(Int(2))` print alike,
   and so do nested and flat sums. The **normal form** is whatever the parser produces; it is
   defined in [`architecture.md`](architecture.md) §4.1 (no negative literals, flat `Add`/`Mul` with
-  ≥ 2 children, subtraction as `Add[a, Neg b]`, fixed arities). The proptest generator produces only
-  normal-form trees, and a separate test checks that the parser's output is always normal form.
+  ≥ 2 children, subtraction as `Add[a, Neg b]`, fixed arities). The property also holds for
+  normal-form trees with **same-head groups** (an `Add` inside an `Add`, a `Mul` inside a `Mul`),
+  which the canonical parser keeps (C7). The proptest generator produces only such trees, and a
+  separate test checks that the parser's output is always normal form.
 - **C4 (D)** The raw input text is also kept (`input` field) for history and editing, but is never
   re-parsed to obtain the meaning.
 - **C5 (D)** Layout: `+`, `-`, relations and `:=` have a space on each side, a comma is followed
@@ -247,6 +249,12 @@ From lowest to highest:
   `3/4` and reads back as `Div(3, 4)` (the same value); an `Opaque` node or an engine function
   that is not built in prints as `name(args)` and reads back as a call. The value is kept, and
   C3's round trip covers parser output only. Decided by the owner on 2026-12-03.
+- **C7 (D)** Nested groups (ADR 0023). In canonical text only, an operand in explicit parentheses
+  whose head is the same `Add` or `Mul` as its parent's stays one child: `2 + 3 + (x + 1)` reads
+  back as `Add[2, 3, Add[x, 1]]`, and `(a*b)*c` as `Mul[Mul[a, b], c]`. The canonical printer
+  parenthesises every same-head child, the first factor of a product included. Typed input still
+  flattens. This keeps a part replaced by a rewriting command nested in the session file
+  (ADR 0021 §2). Decided by the owner on 2026-12-04.
 
 ## 9. Errors
 

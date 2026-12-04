@@ -49,6 +49,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0020](adr/0020-derive-behaviour-by-default.md) | Derive's behaviour is the default for open choices | Decided |
 | [0021](adr/0021-gate-g0-decisions.md) | Gate G0 decisions: commands on a part (rewrite vs build), keys `L`/`X`, 6 digits, radians, layout | Decided |
 | [0022](adr/0022-ui-fonts.md) | UI fonts: bundled Noto Sans + Mono (OFL), not egui's default fonts (Ubuntu Font Licence) | Decided |
+| [0023](adr/0023-nested-groups-in-canonical-text.md) | Nested groups in canonical text: parentheses keep a same-head group on load; round trip modulo C6 | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

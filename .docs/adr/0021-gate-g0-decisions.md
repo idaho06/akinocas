@@ -73,6 +73,8 @@ what Derive does (ADR 0020). The owner checked the unclear ones in a real Derive
   `2+3+(x+1)` is flattened by the parser (normal form), so the session format needs a way to keep
   the grouping. Options are an explicit grouping marker in the canonical form, or a structural JSON
   form for non-normal trees. To be designed in Phase 3.
+  Resolved by [ADR 0023](0023-nested-groups-in-canonical-text.md) (P3.0, 2026-12-04): the canonical
+  parser keeps a parenthesised group.
 - Derive puts each Solve solution in its own entry (§2a; D19). This is **Proposed** for us and is
   decided at the Phase 4 gate.
 - `interaction.md`, `document-model.md`, `input-syntax.md` and the README are updated to match.
