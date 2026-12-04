@@ -579,6 +579,10 @@ chosen once; the round trip follows C6 (ADR 0023).
     nodes.
 
 ### P3.0b `acas-expr`: canonical text keeps nested groups
+- **Status:** done (2026-12-04): 10 new tests (`3e5366b`, `29b9617`, refactor `127bf50`). The
+  parser keeps a group only when the operand's tokens are exactly one balanced `( … )` pair, so
+  `((b + c))` is one group and `(a)*(b)` is not. The printers share `factor_level`. The proptest
+  generator's `grouped()` nests about half of its sums and products.
 - **Scope:** `crates/acas-expr/src/{parser.rs,print/}`, `crates/acas-expr/tests/canonical.rs`, and the
   proptest generator in `crates/acas-expr/tests/common/`.
 - **Spec (C7):**
