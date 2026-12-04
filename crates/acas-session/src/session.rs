@@ -10,30 +10,33 @@ use crate::entry::{Body, Entry, EntryId};
 use crate::error::EditError;
 use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
-use crate::undo::{Snapshot, UndoStack};
+use crate::undo::UndoStack;
 
-/// The open document: settings and entries in display order. The entries are shared behind
-/// [`Arc`], so cloning a session shares them instead of deep-copying. Every successful change is
-/// recorded in an undo history of at most [`crate::UNDO_LIMIT`] steps, so [`Session::undo`] and
-/// [`Session::redo`] can step back and forth through the changes; the history is not part of
-/// equality.
+/// The document a session edits: its settings and its entries in display order. This is what
+/// two sessions compare, what an undo step keeps and what a file holds. The entries are shared
+/// behind [`Arc`], so a copy is cheap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Document {
+    pub(crate) settings: SessionSettings,
+    pub(crate) entries: Vec<Arc<Entry>>,
+}
+
+/// The open document with its derived state: the definitions it makes, the id counter and an
+/// undo history of at most [`crate::UNDO_LIMIT`] steps. Two sessions are equal when their
+/// documents are; the history and the id counter are not compared.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
-    settings: SessionSettings,
-    entries: Vec<Arc<Entry>>,
-    /// The definitions the entries make, kept up to date on every change.
+    doc: Document,
+    /// The definitions the entries make, rebuilt on every change.
     definitions: Definitions,
-    /// The last id issued (0 = none); the next entry issues `last_id + 1`.
+    /// The last id issued (0 = none); ids are never reused, not even after an undo.
     last_id: u64,
-    /// The undo/redo history of snapshots (P3.6).
     history: UndoStack,
 }
 
-/// Two sessions are equal when their documents are: the settings and the entries in display
-/// order. The history, the id counter and the cached definitions are not compared.
 impl PartialEq for Session {
     fn eq(&self, other: &Self) -> bool {
-        self.settings == other.settings && self.entries == other.entries
+        self.doc == other.doc
     }
 }
 
@@ -45,80 +48,42 @@ impl Session {
         Self::default()
     }
 
-    /// Builds a session from already-built parts, as loading a file does (P3.7): the
-    /// definitions are rebuilt from the entries and the history starts empty. `last_id` is
-    /// the highest id in use, so the next entry gets a fresh one.
-    pub(crate) fn from_parts(
-        settings: SessionSettings,
-        entries: Vec<Arc<Entry>>,
-        last_id: u64,
-    ) -> Self {
-        let mut session = Self {
-            settings,
-            entries,
-            definitions: Definitions::default(),
+    /// A session holding `doc` with an empty history, as loading a file builds it (P3.7);
+    /// `last_id` is the highest id in use.
+    pub(crate) fn from_document(doc: Document, last_id: u64) -> Self {
+        let definitions = Definitions::from_entries(doc.entries.iter().map(Arc::as_ref));
+        Self {
+            doc,
+            definitions,
             last_id,
             history: UndoStack::default(),
-        };
-        session.rebuild_definitions();
-        session
+        }
     }
 
     /// The session's settings.
     pub fn settings(&self) -> &SessionSettings {
-        &self.settings
+        &self.doc.settings
     }
 
-    /// Replaces the session's settings; the entries are not touched. The previous settings are
-    /// recorded as an undo step.
+    /// Replaces the session's settings; the entries are not touched.
     pub fn set_settings(&mut self, settings: SessionSettings) {
-        self.checkpoint();
-        self.settings = settings;
+        self.change(|doc| doc.settings = settings);
     }
 
     /// Appends an expression entry at the end and returns its new id.
     pub fn append(&mut self, expr: Expr, input: Option<String>, provenance: Provenance) -> EntryId {
-        self.push(Body::Expr(expr), input, provenance)
+        self.insert(self.doc.entries.len(), Body::Expr(expr), input, provenance)
     }
 
-    /// Appends a comment at the end and returns its new id. The comment takes the next id like
-    /// any other entry (ids are shared and never repeat), with no input and authored provenance.
+    /// Appends a comment at the end and returns its new id, with no input and authored
+    /// provenance.
     pub fn append_comment(&mut self, text: String) -> EntryId {
-        self.push(Body::Comment(text), None, Provenance::Authored)
+        let end = self.doc.entries.len();
+        self.insert(end, Body::Comment(text), None, Provenance::Authored)
     }
 
-    /// Appends one entry and returns its new id. The state before the append is recorded as an
-    /// undo step.
-    fn push(&mut self, body: Body, input: Option<String>, provenance: Provenance) -> EntryId {
-        self.checkpoint();
-        let entry = self.new_entry(body, input, provenance);
-        let id = entry.id;
-        // appended last, so it is the latest definition of its name
-        self.definitions.record(&entry);
-        self.entries.push(entry);
-        id
-    }
-
-    /// Issues the next id (never reused) and builds the entry holding it.
-    fn new_entry(
-        &mut self,
-        body: Body,
-        input: Option<String>,
-        provenance: Provenance,
-    ) -> Arc<Entry> {
-        self.last_id += 1;
-        Arc::new(Entry {
-            id: EntryId(self.last_id),
-            body,
-            input,
-            provenance,
-        })
-    }
-
-    /// Inserts an expression entry at position `n` (1-based, `1..=len+1`; len+1 appends): the
-    /// new entry becomes `#n` and the entries from `#n` on shift one place down. Returns a
-    /// fresh id, never a reused one. On [`EditError::NoSuchPosition`] nothing changes. The
-    /// definitions are rebuilt, so an inserted definition does not win over a later one.
+    /// Inserts an expression entry at position `n` (`1..=len+1`; `len+1` appends): it becomes
+    /// `#n` and the entries from `#n` on shift down. Returns its new id.
     pub fn insert_at(
         &mut self,
         n: usize,
@@ -126,126 +91,81 @@ impl Session {
         input: Option<String>,
         provenance: Provenance,
     ) -> Result<EntryId, EditError> {
-        self.insert_entry_at(n, Body::Expr(expr), input, provenance)
+        let index = self.insertion_index(n)?;
+        Ok(self.insert(index, Body::Expr(expr), input, provenance))
     }
 
-    /// Inserts a comment at position `n` (1-based), like [`Session::insert_at`]: no input and
-    /// authored provenance.
+    /// Inserts a comment at position `n`, like [`Session::insert_at`].
     pub fn insert_comment_at(&mut self, n: usize, text: String) -> Result<EntryId, EditError> {
-        self.insert_entry_at(n, Body::Comment(text), None, Provenance::Authored)
+        let index = self.insertion_index(n)?;
+        Ok(self.insert(index, Body::Comment(text), None, Provenance::Authored))
     }
 
-    /// Inserts one entry at position `n` (1-based, `1..=len+1`) and returns its new id; on
-    /// error nothing changes, not even the id counter. The definitions are rebuilt in the new
-    /// display order.
-    fn insert_entry_at(
-        &mut self,
-        n: usize,
-        body: Body,
-        input: Option<String>,
-        provenance: Provenance,
-    ) -> Result<EntryId, EditError> {
-        if n == 0 || n > self.entries.len() + 1 {
-            return Err(EditError::NoSuchPosition(n));
-        }
-        self.checkpoint();
-        let entry = self.new_entry(body, input, provenance);
-        let id = entry.id;
-        self.entries.insert(n - 1, entry);
-        self.rebuild_definitions();
-        Ok(id)
-    }
-
-    /// Removes the entry with this id and returns it: later entries shift up one place (their
-    /// `#n` decreases by one), the id is never reused, and the definitions are rebuilt — a
-    /// deleted definition disappears and an earlier one of the same name comes back. On
-    /// [`EditError::NoSuchEntry`] nothing changes.
+    /// Removes the entry with this id and returns it; the entries below shift up.
     pub fn delete(&mut self, id: EntryId) -> Result<Arc<Entry>, EditError> {
-        let Some(index) = self.index_of(id) else {
-            return Err(EditError::NoSuchEntry(id));
-        };
-        self.checkpoint();
-        let entry = self.entries.remove(index);
-        self.rebuild_definitions();
-        Ok(entry)
+        let index = self.require(id)?;
+        let removed = Arc::clone(&self.doc.entries[index]);
+        self.change(|doc| {
+            doc.entries.remove(index);
+        });
+        Ok(removed)
     }
 
-    /// Moves the entry with this id to position `n` (1-based, `1..=len`); the other entries
-    /// keep their relative order. The id is checked first, then the position; on either error
-    /// nothing changes. The definitions are rebuilt, so the later position wins.
+    /// Moves the entry with this id to position `n` (`1..=len`); the others keep their order.
     pub fn move_to(&mut self, id: EntryId, n: usize) -> Result<(), EditError> {
-        let Some(index) = self.index_of(id) else {
-            return Err(EditError::NoSuchEntry(id));
-        };
-        if n == 0 || n > self.entries.len() {
+        let from = self.require(id)?;
+        if n == 0 || n > self.doc.entries.len() {
             return Err(EditError::NoSuchPosition(n));
         }
-        self.checkpoint();
-        let entry = self.entries.remove(index);
-        self.entries.insert(n - 1, entry);
-        self.rebuild_definitions();
-        Ok(())
-    }
-
-    /// Replaces a comment's text with a new snapshot behind a new [`Arc`], keeping its id,
-    /// input, provenance and position. On [`EditError::NoSuchEntry`] or
-    /// [`EditError::NotAComment`] (an expression entry) nothing changes.
-    pub fn edit_comment(&mut self, id: EntryId, text: String) -> Result<(), EditError> {
-        let Some(index) = self.index_of(id) else {
-            return Err(EditError::NoSuchEntry(id));
-        };
-        let entry = {
-            let old = &self.entries[index];
-            if !matches!(old.body, Body::Comment(_)) {
-                return Err(EditError::NotAComment(id));
+        let to = n - 1;
+        self.change(|doc| {
+            if from < to {
+                doc.entries[from..=to].rotate_left(1);
+            } else {
+                doc.entries[to..=from].rotate_right(1);
             }
-            Arc::new(Entry {
-                id,
-                body: Body::Comment(text),
-                input: old.input.clone(),
-                provenance: old.provenance.clone(),
-            })
-        };
-        self.checkpoint();
-        self.entries[index] = entry;
+        });
         Ok(())
     }
 
-    /// Replaces the whole session with `other` (what loading a file does, P3.7): the current
-    /// state is recorded as an undo step, then `other`'s settings and entries are taken and the
-    /// definitions rebuilt. The id counter becomes the maximum of both, so ids stay unique
-    /// across the old document (reachable again by an undo) and the new one. `other`'s own
-    /// history is discarded.
+    /// Replaces a comment's text, keeping its id, input, provenance and position. Expressions
+    /// are snapshots and cannot be edited.
+    pub fn edit_comment(&mut self, id: EntryId, text: String) -> Result<(), EditError> {
+        let index = self.require(id)?;
+        let old = &self.doc.entries[index];
+        if !matches!(old.body, Body::Comment(_)) {
+            return Err(EditError::NotAComment(id));
+        }
+        let edited = Arc::new(Entry {
+            id,
+            body: Body::Comment(text),
+            input: old.input.clone(),
+            provenance: old.provenance.clone(),
+        });
+        self.change(|doc| doc.entries[index] = edited);
+        Ok(())
+    }
+
+    /// Replaces the whole document with `other`'s, as loading a file does (P3.7). The id
+    /// counter becomes the higher of the two, so ids stay unique across the old document
+    /// (reachable again by an undo) and the new one. `other`'s history is discarded.
     pub fn replace_all(&mut self, other: Session) {
-        self.checkpoint();
-        self.settings = other.settings;
-        self.entries = other.entries;
+        self.history.record(self.doc.clone());
+        self.doc = other.doc;
+        self.definitions = other.definitions;
         self.last_id = self.last_id.max(other.last_id);
-        self.rebuild_definitions();
     }
 
-    /// Undoes the last change: the current state goes onto the redo stack and the newest undo
-    /// snapshot is restored (entries and settings, the definitions rebuilt). The id counter is
-    /// not lowered, so no id is ever reissued. Returns whether there was a step to undo.
+    /// Undoes the last change. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
-        let Some(snapshot) = self.history.pop_undo() else {
-            return false;
-        };
-        self.history.push_redo(self.snapshot());
-        self.restore(snapshot);
-        true
+        let previous = self.history.undo(self.doc.clone());
+        previous.map(|doc| self.restore(doc)).is_some()
     }
 
-    /// Redoes the last undone change: the current state goes back onto the undo stack and the
-    /// newest redo snapshot is restored, like [`Session::undo`]. Returns whether there was a
-    /// step to redo.
+    /// Redoes the last undone change. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
-        let Some(snapshot) = self.history.pop_redo() else {
-            return false;
-        };
-        self.history.push_undo(self.snapshot());
-        self.restore(snapshot);
-        true
+        let next = self.history.redo(self.doc.clone());
+        next.map(|doc| self.restore(doc)).is_some()
     }
 
     /// Whether there is a change to undo.
@@ -258,33 +178,58 @@ impl Session {
         self.history.can_redo()
     }
 
-    /// Records the current state (entries + settings) as an undo step and clears the redo
-    /// stack. Called after an edit has been validated, before it is applied, so a refused edit
-    /// records nothing.
-    fn checkpoint(&mut self) {
-        self.history.record(self.snapshot());
-    }
-
-    /// The current state as a snapshot (the entries are shared, not deep-copied).
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            entries: self.entries.clone(),
-            settings: self.settings.clone(),
-        }
-    }
-
-    /// Restores a snapshot: entries and settings, the definitions rebuilt. The id counter is
-    /// untouched, so undo and redo never lower it.
-    fn restore(&mut self, snapshot: Snapshot) {
-        self.entries = snapshot.entries;
-        self.settings = snapshot.settings;
+    /// Every edit goes through here, after it has been validated (a refused edit records
+    /// nothing): the document before it becomes an undo step, the edit is applied and the
+    /// definitions are rebuilt (document-model §2.2: the later definition of a name wins).
+    fn change(&mut self, edit: impl FnOnce(&mut Document)) {
+        self.history.record(self.doc.clone());
+        edit(&mut self.doc);
         self.rebuild_definitions();
     }
 
-    /// Rebuilds the definitions environment from the entries in display order (document-model
-    /// §2.2): the later definition of a name wins.
+    /// Inserts a new entry at `index` (0-based, already checked) with the next id.
+    fn insert(
+        &mut self,
+        index: usize,
+        body: Body,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> EntryId {
+        self.last_id += 1;
+        let id = EntryId(self.last_id);
+        let entry = Arc::new(Entry {
+            id,
+            body,
+            input,
+            provenance,
+        });
+        self.change(|doc| doc.entries.insert(index, entry));
+        id
+    }
+
+    /// The 0-based index for inserting at position `n` (`1..=len+1`).
+    fn insertion_index(&self, n: usize) -> Result<usize, EditError> {
+        if n == 0 || n > self.doc.entries.len() + 1 {
+            return Err(EditError::NoSuchPosition(n));
+        }
+        Ok(n - 1)
+    }
+
+    /// The index of the entry with this id, or [`EditError::NoSuchEntry`].
+    fn require(&self, id: EntryId) -> Result<usize, EditError> {
+        self.index_of(id).ok_or(EditError::NoSuchEntry(id))
+    }
+
+    /// Restores an earlier or later document from the history. The id counter is untouched,
+    /// so no id is ever reissued.
+    fn restore(&mut self, doc: Document) {
+        self.doc = doc;
+        self.rebuild_definitions();
+    }
+
+    /// Rebuilds the definitions environment from the entries in display order.
     fn rebuild_definitions(&mut self) {
-        self.definitions = Definitions::from_entries(self.entries.iter().map(Arc::as_ref));
+        self.definitions = Definitions::from_entries(self.doc.entries.iter().map(Arc::as_ref));
     }
 
     /// The definitions environment: every definition entry, the later one winning (P3.3).
@@ -294,17 +239,17 @@ impl Session {
 
     /// All entries in display order (`#1` first).
     pub fn entries(&self) -> &[Arc<Entry>] {
-        &self.entries
+        &self.doc.entries
     }
 
     /// The entry with this id, if it exists.
     pub fn get(&self, id: EntryId) -> Option<&Entry> {
-        self.entries.get(self.index_of(id)?).map(Arc::as_ref)
+        self.doc.entries.get(self.index_of(id)?).map(Arc::as_ref)
     }
 
     /// The entry shown as `#n` (1-based position), if it exists.
     pub fn by_position(&self, n: usize) -> Option<&Entry> {
-        self.entries.get(n.checked_sub(1)?).map(Arc::as_ref)
+        self.doc.entries.get(n.checked_sub(1)?).map(Arc::as_ref)
     }
 
     /// The 1-based position (`n` of `#n`) of the entry with this id, if it exists.
@@ -314,15 +259,15 @@ impl Session {
 
     /// The index of the entry with this id in `entries`, if it exists.
     fn index_of(&self, id: EntryId) -> Option<usize> {
-        self.entries.iter().position(|e| e.id == id)
+        self.doc.entries.iter().position(|e| e.id == id)
     }
 
     /// The context to parse author-line input in (P3.4): the settings' modes, the names the
     /// definitions introduce and the entries for `#n`, all borrowed from the session.
     pub fn parse_context(&self) -> ParseContext<'_> {
         ParseContext {
-            input_mode: self.settings.input_mode,
-            implicit_mul: self.settings.implicit_mul,
+            input_mode: self.doc.settings.input_mode,
+            implicit_mul: self.doc.settings.implicit_mul,
             user_names: self.definitions.user_names(),
             entries: self,
         }
@@ -379,8 +324,8 @@ impl EntryLookup for Session {
 
     fn entry_range(&self) -> Option<(usize, usize)> {
         let has_value = |e: &Arc<Entry>| e.expr().is_some();
-        let first = self.entries.iter().position(has_value)? + 1;
-        let last = self.entries.iter().rposition(has_value)? + 1;
+        let first = self.doc.entries.iter().position(has_value)? + 1;
+        let last = self.doc.entries.iter().rposition(has_value)? + 1;
         Some((first, last))
     }
 }

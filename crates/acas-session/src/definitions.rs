@@ -30,7 +30,7 @@ pub struct Definitions {
 impl Definitions {
     /// The definitions made by `entries`, in display order: a later definition of a name
     /// replaces an earlier one.
-    pub fn from_entries<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
+    pub(crate) fn from_entries<'a>(entries: impl IntoIterator<Item = &'a Entry>) -> Self {
         let mut defs = Self::default();
         for entry in entries {
             defs.record(entry);
@@ -39,7 +39,7 @@ impl Definitions {
     }
 
     /// Records `entry` if it is a definition, replacing any earlier definition of its name.
-    pub(crate) fn record(&mut self, entry: &Entry) {
+    fn record(&mut self, entry: &Entry) {
         let Some(Expr::Node(Head::Define, sides)) = entry.expr() else {
             return;
         };

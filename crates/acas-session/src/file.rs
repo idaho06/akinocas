@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::entry::{Body, Entry, EntryId, EntryKind};
 use crate::provenance::{ArgValue, Provenance};
-use crate::session::Session;
+use crate::session::{Document, Session};
 use crate::settings::{AngleUnit, Domain, SessionSettings};
 
 /// The `format` field's value: this file is an AkinoCAS session.
@@ -152,7 +152,6 @@ impl FileBodyV1 {
     /// Rebuilds the session: the entries in file order (duplicate ids refused), the
     /// definitions rebuilt and an empty history, with `last_id` the largest id named anywhere.
     fn into_session(self) -> Result<Session, FileError> {
-        let settings = self.settings;
         let mut entries: Vec<Arc<Entry>> = Vec::with_capacity(self.entries.len());
         let mut seen: HashSet<u64> = HashSet::new();
         for entry in self.entries {
@@ -166,7 +165,11 @@ impl FileBodyV1 {
             .map(|entry| entry_max_id(entry))
             .max()
             .unwrap_or(0);
-        Ok(Session::from_parts(settings, entries, last_id))
+        let doc = Document {
+            settings: self.settings,
+            entries,
+        };
+        Ok(Session::from_document(doc, last_id))
     }
 }
 
