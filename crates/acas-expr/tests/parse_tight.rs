@@ -9,7 +9,7 @@ use acas_expr::parser::{ImplicitMul, ParseContext, parse};
 mod common;
 use common::{a, b, c, parse_ok, word_ctx, x, y};
 
-fn ctx(implicit_mul: ImplicitMul) -> ParseContext {
+fn ctx(implicit_mul: ImplicitMul) -> ParseContext<'static> {
     ParseContext {
         implicit_mul,
         ..word_ctx()

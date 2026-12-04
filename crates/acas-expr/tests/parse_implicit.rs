@@ -10,7 +10,7 @@ mod common;
 use common::{parse_ok, word_ctx, x, y};
 
 /// Word mode, normal implicit multiplication (the default).
-fn ctx() -> ParseContext {
+fn ctx() -> ParseContext<'static> {
     word_ctx()
 }
 

@@ -9,7 +9,7 @@ use acas_expr::{Expr, Head, ParseError, ParseErrorKind};
 mod common;
 use common::{a, b, c, parse_err, parse_ok, word_ctx, x};
 
-fn ctx() -> ParseContext {
+fn ctx() -> ParseContext<'static> {
     word_ctx()
 }
 

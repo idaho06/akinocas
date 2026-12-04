@@ -86,7 +86,7 @@ fn e2_unknown_entry_names_the_range() {
     entries.insert(2, int(2));
     entries.insert(5, int(5));
     let ctx = ParseContext {
-        entries,
+        entries: &entries,
         ..Default::default()
     };
     let e = parse_err("x + #9", &ctx);
