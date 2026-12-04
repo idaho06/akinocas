@@ -27,8 +27,14 @@ pub fn parse_err(input: &str, ctx: &ParseContext) -> ParseError {
     }
 }
 
+/// `value` borrowed for the rest of the test run, so a helper can return a [`ParseContext`]
+/// that borrows its names or entries (P3.4).
+pub fn leak<T>(value: T) -> &'static T {
+    Box::leak(Box::new(value))
+}
+
 /// The default context in word mode.
-pub fn word_ctx() -> ParseContext {
+pub fn word_ctx() -> ParseContext<'static> {
     ParseContext {
         input_mode: InputMode::Word,
         ..Default::default()

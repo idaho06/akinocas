@@ -1,7 +1,7 @@
 //! Minimal session (implementation-plan P2.1; document-model.md §1; ADR 0021 §4).
 
 use acas_expr::build::*;
-use acas_expr::parser::{ParseContext, parse};
+use acas_expr::parser::{EntryLookup, parse};
 use acas_expr::{Expr, Path};
 use std::collections::BTreeMap;
 
@@ -27,7 +27,7 @@ fn new_session_is_empty() {
     let s = Session::new();
     assert!(s.entries().is_empty());
     assert_eq!(s.by_position(1), None);
-    assert_eq!(s.parse_entries(), Default::default());
+    assert_eq!(s.entry_range(), None);
 }
 
 #[test]
@@ -99,23 +99,19 @@ fn command_provenance_is_kept() {
 }
 
 #[test]
-fn parse_entries_are_keyed_by_position() {
+fn entry_lookup_is_by_position() {
     let (s, _) = abc();
-    let entries = s.parse_entries();
-    assert_eq!(entries.get(1), Some(&sym("a")));
-    assert_eq!(entries.get(3), Some(&sym("c")));
-    assert_eq!(entries.get(0), None);
-    assert_eq!(entries.get(4), None);
+    assert_eq!(s.entry(1), Some(&sym("a")));
+    assert_eq!(s.entry(3), Some(&sym("c")));
+    assert_eq!(s.entry(0), None);
+    assert_eq!(s.entry(4), None);
+    assert_eq!(s.entry_range(), Some((1, 3)));
 }
 
 #[test]
 fn hash_n_on_the_author_line_reads_the_session() {
     let mut s = Session::new();
     typed(&mut s, add(vec![sym("a"), sym("b")]));
-    let ctx = ParseContext {
-        entries: s.parse_entries(),
-        ..Default::default()
-    };
-    let parsed = parse("#1^2", &ctx).expect("#1 resolves");
+    let parsed = parse("#1^2", &s.parse_context()).expect("#1 resolves");
     assert_eq!(parsed, pow(add(vec![sym("a"), sym("b")]), int(2)));
 }

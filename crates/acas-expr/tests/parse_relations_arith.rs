@@ -7,7 +7,7 @@ use acas_expr::parser::{Entries, ImplicitMul, ParseContext, parse};
 use acas_expr::{Expr, Head, ParseErrorKind};
 
 mod common;
-use common::{parse_ok, x};
+use common::{leak, parse_ok, x};
 
 /// `2x + 3`
 fn lhs3() -> Expr {
@@ -15,15 +15,20 @@ fn lhs3() -> Expr {
 }
 
 /// #3: 2x + 3 = 11 · #4: x = 3 · #5: x < 4 · #6: x ≠ 1 · #7: 3x = 6
-fn ctx() -> ParseContext {
+fn entries() -> Entries {
     let mut entries = Entries::new();
     entries.insert(3, eq(lhs3(), int(11)));
     entries.insert(4, eq(x(), int(3)));
     entries.insert(5, node(Head::Lt, vec![x(), int(4)]));
     entries.insert(6, node(Head::Ne, vec![x(), int(1)]));
     entries.insert(7, eq(mul(vec![int(3), x()]), int(6)));
+    entries
+}
+
+/// The entries above.
+fn ctx() -> ParseContext<'static> {
     ParseContext {
-        entries,
+        entries: leak(entries()),
         ..Default::default()
     }
 }
@@ -221,8 +226,12 @@ fn r3_negative_number_flips_the_direction() {
 
 #[test]
 fn r3_other_inequalities_flip_too() {
-    let mut c = ctx();
-    c.entries.insert(8, node(Head::Le, vec![x(), int(4)]));
+    let mut more = entries();
+    more.insert(8, node(Head::Le, vec![x(), int(4)]));
+    let c = ParseContext {
+        entries: &more,
+        ..Default::default()
+    };
     let e = parse("-#8", &c).expect("parses");
     assert_eq!(e, rel(Head::Ge, neg(x()), neg(int(4))));
 }

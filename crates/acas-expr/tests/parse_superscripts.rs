@@ -110,7 +110,7 @@ fn l3a_relation_operand_as_for_caret() {
     entries.insert(4, eq(x(), int(3)));
     entries.insert(5, node(Head::Lt, vec![x(), int(4)]));
     let ctx = ParseContext {
-        entries,
+        entries: &entries,
         ..Default::default()
     };
     assert_eq!(parse_ok("#4²", &ctx), parse_ok("#4^2", &ctx));

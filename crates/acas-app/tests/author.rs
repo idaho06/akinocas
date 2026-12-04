@@ -7,7 +7,8 @@ use common::*;
 
 use acas_app::app::AUTHOR_ID;
 use acas_app::keys::Mode;
-use acas_expr::parser::{ParseContext, parse};
+use acas_expr::build::*;
+use acas_expr::parser::parse;
 use acas_session::Provenance;
 use eframe::egui::{self, Key};
 use egui_kittest::kittest::Queryable;
@@ -17,11 +18,7 @@ fn focused_on_author(h: &App) -> bool {
 }
 
 fn parsed(input: &str, h: &App) -> acas_expr::Expr {
-    let ctx = ParseContext {
-        entries: h.state().session().parse_entries(),
-        ..Default::default()
-    };
-    parse(input, &ctx).expect("parses")
+    parse(input, &h.state().session().parse_context()).expect("parses")
 }
 
 // ---- start --------------------------------------------------------------------------------------
@@ -86,6 +83,17 @@ fn entry_references_are_resolved() {
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[2].expr(), Some(&parsed("(x+1)*y", &h)));
     assert_eq!(entries[2].input.as_deref(), Some("#1*#2"));
+}
+
+#[test]
+fn the_author_line_knows_the_sessions_definitions() {
+    // P3.4: `ab := 5` makes `ab` a known name, so `2ab` is 2·ab, not 2·a·b (N2)
+    let mut h = app();
+    author(&mut h, "ab:=5");
+    author(&mut h, "2ab");
+    let entries = h.state().session().entries();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("ab")])));
 }
 
 #[test]

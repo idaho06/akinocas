@@ -7,11 +7,11 @@ use acas_expr::parser::ParseContext;
 use acas_expr::{Expr, Head, ParseError, ParseErrorKind};
 
 mod common;
-use common::{parse_err, parse_ok, user_names, word_ctx, x, y};
+use common::{leak, parse_err, parse_ok, user_names, word_ctx, x, y};
 
-fn ctx_with(names: &[(&str, UserName)]) -> ParseContext {
+fn ctx_with(names: &[(&str, UserName)]) -> ParseContext<'static> {
     ParseContext {
-        user_names: user_names(names),
+        user_names: leak(user_names(names)),
         ..Default::default()
     }
 }

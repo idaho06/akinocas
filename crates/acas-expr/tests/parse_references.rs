@@ -2,20 +2,20 @@
 //! Character mode (the default). Relations as operands (`#3 - 3` on an equation) are P1.7b.
 
 use acas_expr::build::*;
-use acas_expr::parser::{Entries, ParseContext, parse};
-use acas_expr::{Expr, ParseErrorKind};
+use acas_expr::parser::{Entries, EntryLookup, ParseContext, parse};
+use acas_expr::{Expr, Hint, ParseErrorKind};
 
 mod common;
-use common::parse_ok;
+use common::{leak, parse_ok};
 
 /// Entry 1 = `a + b`, entry 2 = `3x`, entry 3 = `x^2`.
-fn ctx() -> ParseContext {
+fn ctx() -> ParseContext<'static> {
     let mut entries = Entries::new();
     entries.insert(1, add(vec![sym("a"), sym("b")]));
     entries.insert(2, mul(vec![int(3), sym("x")]));
     entries.insert(3, pow(sym("x"), int(2)));
     ParseContext {
-        entries,
+        entries: leak(entries),
         ..Default::default()
     }
 }
@@ -78,4 +78,44 @@ fn s4_missing_entry_is_an_error() {
 fn no_entries_by_default() {
     let e = parse("#1", &ParseContext::default()).expect_err("no entries");
     assert_eq!(e.kind, ParseErrorKind::UnknownEntry(1));
+}
+
+/// A session-like lookup (P3.4): entries by position, where some positions hold no value (a
+/// comment in the session).
+#[derive(Debug)]
+struct Rows(Vec<Option<Expr>>);
+
+impl EntryLookup for Rows {
+    fn entry(&self, n: usize) -> Option<&Expr> {
+        self.0.get(n.checked_sub(1)?)?.as_ref()
+    }
+
+    fn entry_range(&self) -> Option<(usize, usize)> {
+        let first = self.0.iter().position(Option::is_some)? + 1;
+        let last = self.0.iter().rposition(Option::is_some)? + 1;
+        Some((first, last))
+    }
+}
+
+#[test]
+fn any_entry_lookup_can_be_borrowed() {
+    let rows = Rows(vec![None, Some(sym("a")), None, Some(sym("b")), None]);
+    let ctx = ParseContext {
+        entries: &rows,
+        ..Default::default()
+    };
+    assert_eq!(parse_ok("#2 + #4", &ctx), add(vec![sym("a"), sym("b")]));
+    let e = parse("#3", &ctx).expect_err("no value at #3");
+    assert_eq!(e.kind, ParseErrorKind::UnknownEntry(3));
+    assert_eq!(e.hint, Some(Hint::EntryRange { first: 2, last: 4 }));
+}
+
+#[test]
+fn entries_report_their_range() {
+    let mut entries = Entries::new();
+    assert_eq!(entries.entry_range(), None);
+    entries.insert(2, sym("a"));
+    entries.insert(5, sym("b"));
+    assert_eq!(entries.entry_range(), Some((2, 5)));
+    assert_eq!(EntryLookup::entry(&entries, 5), Some(&sym("b")));
 }

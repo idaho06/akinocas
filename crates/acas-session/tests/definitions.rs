@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::names::UserName;
-use acas_expr::parser::{ParseContext, parse};
+use acas_expr::parser::parse;
 use acas_session::{EntryId, Provenance, Session, SessionSettings};
 
 fn typed(s: &mut Session, expr: Expr) -> EntryId {
@@ -112,9 +112,8 @@ fn user_names_reach_the_parser() {
     // N2: in character mode a user-defined name is known, so `2ab` is 2·ab, not 2·a·b
     let mut s = Session::new();
     typed(&mut s, define(sym("ab"), int(5)));
-    let ctx = ParseContext {
-        user_names: s.definitions().user_names().clone(),
-        ..Default::default()
-    };
-    assert_eq!(parse("2ab", &ctx), Ok(mul(vec![int(2), sym("ab")])));
+    assert_eq!(
+        parse("2ab", &s.parse_context()),
+        Ok(mul(vec![int(2), sym("ab")]))
+    );
 }

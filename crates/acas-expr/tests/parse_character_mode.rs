@@ -12,7 +12,7 @@ use acas_expr::parser::{ImplicitMul, InputMode, ParseContext, parse};
 use acas_expr::{Expr, ParseErrorKind};
 
 mod common;
-use common::{parse_ok, user_names, word_ctx, x, y};
+use common::{leak, parse_ok, user_names, word_ctx, x, y};
 
 /// Splits `word` in character mode and returns the parts as text.
 fn split<'a>(word: &'a str, user: &UserNames) -> Vec<&'a str> {
@@ -30,9 +30,9 @@ fn with_user(names: &[(&str, UserName)]) -> UserNames {
     user_names(names)
 }
 
-fn char_ctx(user: UserNames) -> ParseContext {
+fn char_ctx(user: UserNames) -> ParseContext<'static> {
     ParseContext {
-        user_names: user,
+        user_names: leak(user),
         ..Default::default()
     }
 }

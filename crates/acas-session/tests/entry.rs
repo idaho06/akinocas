@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use acas_expr::build::*;
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Head, ParseErrorKind};
+use acas_expr::parser::parse;
+use acas_expr::{Expr, Head, Hint, ParseErrorKind};
 use acas_session::{Body, Entry, EntryId, EntryKind, Provenance, Session};
 
 fn kind_of(expr: Expr) -> EntryKind {
@@ -78,14 +78,12 @@ fn hash_n_counts_comments_but_a_comment_has_no_value() {
     s.append(sym("a"), None, Provenance::Authored);
     s.append_comment("note".into());
     s.append(sym("b"), None, Provenance::Authored);
-    let ctx = ParseContext {
-        entries: s.parse_entries(),
-        ..Default::default()
-    };
+    let ctx = s.parse_context();
     // positions count comments, so `#3` is `b`; `#2` names the comment, which has no value
     assert_eq!(parse("#3", &ctx), Ok(sym("b")));
     let err = parse("#2", &ctx).expect_err("a comment is not an expression");
     assert_eq!(err.kind, ParseErrorKind::UnknownEntry(2));
+    assert_eq!(err.hint, Some(Hint::EntryRange { first: 1, last: 3 }));
 }
 
 #[test]

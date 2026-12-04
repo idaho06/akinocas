@@ -91,7 +91,7 @@ fn right_side_uses_session_names() {
     let mut user = UserNames::new();
     user.define("ab", UserName::Variable);
     let ctx = ParseContext {
-        user_names: user,
+        user_names: &user,
         ..Default::default()
     };
     assert_eq!(
