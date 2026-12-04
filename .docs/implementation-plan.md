@@ -489,6 +489,15 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
   `feat(render): lay out formulas with formulary`.
 
 ### P2.7 `acas-app`: window and display-list painter
+- **Status:** done (2026-12-04), after a step 0 in `acas-render`: `LoadedFont` loads the math
+  font once and `render` takes it (`bc03680`, `114cfd2`). Split in two TDD steps:
+  - P2.7a raster + atlas, egui-free: `rasterize`, `mask_rect`/`snap_rect` and `GlyphAtlas`
+    (square pages, shelf packing, 1-texel padding, a bigger page for an oversized glyph, dirty
+    rects) (`85231a1`, `1d38611`, refactor `5fbaab1`).
+  - P2.7b painter + window: one NEAREST texture per atlas page updated with `set_partial`, DX12 on
+    Windows (`4d5654e`, `8202cdd`, refactor `a21d173`). `just deny` rejected egui's default fonts
+    (Ubuntu Font Licence), so the app bundles Noto Sans / Noto Sans Mono with STIX Two Math as
+    the fallback for the UI arrows (ADR 0022, `cb7ebce`).
 - **Scope:** `crates/acas-app/{Cargo.toml,src/{lib,main,paint,atlas}.rs}`, `tests/paint.rs`. Adds
   `eframe`, `skrifa` and `tiny-skia`; `egui_kittest` (dev).
 - **Spec:**
@@ -500,6 +509,13 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(app): specify display-list painting`, `feat(app): window and glyph-atlas painter`.
 
 ### P2.8 `acas-app`: entry list and author line
+- **Status:** done (2026-12-04), split in two TDD steps:
+  - P2.8a key layer (`keys.rs`, 22 tests): exact chords, `Text` swallowing across frames, repeats
+    run only navigation, modes Home/Author (`5a6ba18`, `f79e312`, refactor `a3e0c85`). Temporary
+    until `acas-keys` (P5.3).
+  - P2.8b author line + entry list (14 tests): `A` starts authoring, Enter appends, Esc cancels,
+    ↑/↓/Home/End move the highlight, the list scrolls only when the highlight changes
+    (`e1d781f`, `af14bf6`, refactor `56ca7bd`).
 - **Scope:** `crates/acas-app/src/{app,entries,author}.rs`, `tests/author.rs`.
 - **Spec:**
   - the entry list shows `#n: <typeset>`, and ↑/↓ move the highlight;
@@ -513,6 +529,19 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 - **Commits:** `test(app): specify author line and entry list`, `feat(app): author line and entry list`.
 
 ### P2.9 `S` hard-wired to Simplify
+- **Status:** done (2026-12-04) → **M1 reached.** `AkinoApp<E: Engine = SymplexEngine>`; the status
+  line shows the highlighted entry's origin (`typed`, `Simplify(#n)`) or an engine error until the
+  next key command (8 tests; `2fa0186`, `346c1c8`, refactor `2b15468`). After the owner's first
+  screenshot: readable ink on the highlighted row and `#n:` labels on the formula's baseline
+  (`fe6950c`, `89b5ef4`, refactor `01bf807`). Windows CI then overflowed the stack in
+  `acas-expr`'s E3 test (debug frames are > 20 KiB per level there): the Windows executable gets
+  an 8 MiB main-thread stack and test threads get 8 MiB via `.cargo/config.toml`
+  (`1006008`, `239fb95`).
+  - **Owner check (2026-12-04):** `just ci` green on Linux and on the Windows VM at `239fb95`;
+    screenshots on Linux and Windows (DX12) at 100 %, and Windows at 125 % and 150 % display
+    scale: sharp glyphs and rules, labels on the baseline. 200 % not shown.
+  - **Open for Phase 4:** term order comes from symplex (`2 + x² − x`, `43 + x³ + …`); Derive
+    prints descending powers (`x² − x + 2`). Belongs to the full presentation pass.
 - **Executor:** Claude (tests) → vibe, then the owner.
 - **Scope:** `crates/acas-app/src/app.rs`, `tests/simplify_key.rs`.
 - **Spec:**
@@ -645,7 +674,8 @@ approves, then `docs: detail phase N`.
   - matrix operations (adapter maths), Branch.
 - **Later steps:**
   - user definitions expanded in our AST (repeat `subs` until nothing changes; a recursion guard);
-  - the full presentation pass;
+  - the full presentation pass; term order as in Derive (descending powers, constant last;
+    seen in M1, P2.9);
   - the capability table.
 
 ## Phase 5: commands and keys

@@ -47,9 +47,9 @@ rendering.md §7, on Linux and Windows, with three OpenType MATH fonts.
 - Preview layout costs about 10–30 µs per formula (≤ 0.2 ms worst in the Windows VM), so the live
   preview can re-lay-out on every keystroke without a cache; the `DisplayList` cache of
   rendering.md §6 is an optimisation, not a requirement.
-- Painter B was judged on screen only at `pixels_per_point` 1.00 (Linux and Windows); its HiDPI
-  rules are unit-tested at 1, 1.5 and 2. Check a scaled display (125 %, 200 %) once the app draws
-  math (Unverified).
+- Painter B's HiDPI rules are unit-tested at 1, 1.5 and 2. On screen (M1, 2026-12-04, owner's
+  screenshots): sharp at 100 % on Linux and Windows and at 125 % and 150 % on Windows; 200 % not
+  yet shown.
 - Mouse click-to-select still needs a box → node map that formulary does not provide (ADR 0004);
   unchanged.
 
