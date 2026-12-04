@@ -119,27 +119,27 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
 /// Presents one factor of a product. A top-level `Pow` keeps a negative literal exponent for
 /// rule 4a (rule 3 applies only outside a product); every other rule applies as usual.
 fn present_factor(factor: Expr) -> Expr {
-    match factor {
-        Expr::Node(Head::Pow, args) => {
-            let args: Vec<Expr> = args.into_iter().map(present).collect();
-            match <[Expr; 2]>::try_from(args) {
-                Ok([b, e]) => present_pow_factor(b, e),
-                Err(args) => Expr::Node(Head::Pow, args),
-            }
-        }
-        other => present(other),
+    match into_pow(factor) {
+        Ok((b, e)) => present_pow_factor(present(b), present(e)),
+        Err(other) => present(other),
     }
 }
 
 /// Splits a factor `Pow[b, Neg(k)]` with `k` an `Int` or `Rational` literal into `(b, k)` for
 /// rule 4a; `Err(f)` returns the factor unchanged.
 fn negative_power(f: Expr) -> Result<(Expr, Expr), Expr> {
-    match f {
+    let (b, e) = into_pow(f)?;
+    match into_neg_literal(e) {
+        Ok(k) => Ok((b, k)),
+        Err(e) => Err(pow(b, e)),
+    }
+}
+
+/// Splits `Pow[b, e]` into `(b, e)`; anything else (a malformed `Pow` included) is `Err` unchanged.
+fn into_pow(e: Expr) -> Result<(Expr, Expr), Expr> {
+    match e {
         Expr::Node(Head::Pow, args) => match <[Expr; 2]>::try_from(args) {
-            Ok([b, e]) => match into_neg_literal(e) {
-                Ok(k) => Ok((b, k)),
-                Err(e) => Err(pow(b, e)),
-            },
+            Ok([b, e]) => Ok((b, e)),
             Err(args) => Err(Expr::Node(Head::Pow, args)),
         },
         other => Err(other),

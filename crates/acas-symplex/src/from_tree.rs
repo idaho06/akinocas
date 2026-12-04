@@ -4,7 +4,8 @@
 //! presentation pass, P2.5). Engine functions we have no head for keep every argument; variants we
 //! cannot classify become `Opaque` nodes.
 
-use acas_expr::names::BUILTIN_FUNCTIONS;
+use acas_expr::build::{func, node, sym};
+use acas_expr::names::is_builtin_function;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -222,7 +223,7 @@ fn root_of(
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
-    } else if BUILTIN_FUNCTIONS.contains(&name) {
+    } else if is_builtin_function(name) {
         Ok(func(name, kids(args)?))
     } else {
         Ok(node(Head::Call(Name::new(name)), kids(args)?))
@@ -249,16 +250,6 @@ fn all(trees: &[&ExprTree]) -> Result<Vec<Expr>, ConvertError> {
     trees.iter().copied().map(from_tree).collect()
 }
 
-/// `Node(head, children)`.
-fn node(head: Head, children: Vec<Expr>) -> Expr {
-    Expr::Node(head, children)
-}
-
-/// `Fn(name)[children]`.
-fn func(name: &str, children: Vec<Expr>) -> Expr {
-    node(Head::Fn(Name::new(name)), children)
-}
-
 /// `Fn(name)[arg]`.
 fn func1(name: &str, arg: &ExprTree) -> Result<Expr, ConvertError> {
     Ok(func(name, all(&[arg])?))
@@ -267,9 +258,4 @@ fn func1(name: &str, arg: &ExprTree) -> Result<Expr, ConvertError> {
 /// `Opaque(name)[children]`.
 fn opaque(name: &str, children: Vec<Expr>) -> Expr {
     node(Head::Opaque(name.to_owned()), children)
-}
-
-/// A plain symbol.
-fn sym(name: &str) -> Expr {
-    Expr::Sym(Name::new(name))
 }

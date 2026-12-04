@@ -96,12 +96,11 @@ fn args_with_last<'a, const N: usize>(
     head: &Head,
     children: &'a [Expr],
 ) -> Result<([ExprTree; N], &'a Expr), ConvertError> {
-    let expected = (N + 1).to_string();
-    let Some((last, prefix)) = children.split_last() else {
-        return Err(malformed(head, children.len(), &expected));
+    let [prefix @ .., last] = children else {
+        return Err(malformed(head, children.len(), &(N + 1).to_string()));
     };
     if prefix.len() != N {
-        return Err(malformed(head, children.len(), &expected));
+        return Err(malformed(head, children.len(), &(N + 1).to_string()));
     }
     Ok((args::<N>(head, prefix)?, last))
 }
@@ -191,28 +190,15 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
 /// A binary relation; symplex has no Lt/Le, so those swap sides (a < b is b > a, a ≤ b is b ≥ a).
 fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     let [a, b] = args::<2>(head, children)?;
-    let (lhs, rhs) = if matches!(head, Head::Lt | Head::Le) {
-        (b, a)
-    } else {
-        (a, b)
-    };
+    let (a, b) = (bx(a), bx(b));
     Ok(match head {
-        Head::Eq => ExprTree::Eq_ {
-            lhs: bx(lhs),
-            rhs: bx(rhs),
-        },
-        Head::Ne => ExprTree::Ne {
-            lhs: bx(lhs),
-            rhs: bx(rhs),
-        },
-        Head::Gt | Head::Lt => ExprTree::Gt {
-            lhs: bx(lhs),
-            rhs: bx(rhs),
-        },
-        _ => ExprTree::Ge {
-            lhs: bx(lhs),
-            rhs: bx(rhs),
-        }, // Ge | Le
+        Head::Eq => ExprTree::Eq_ { lhs: a, rhs: b },
+        Head::Ne => ExprTree::Ne { lhs: a, rhs: b },
+        Head::Gt => ExprTree::Gt { lhs: a, rhs: b },
+        Head::Lt => ExprTree::Gt { lhs: b, rhs: a },
+        Head::Ge => ExprTree::Ge { lhs: a, rhs: b },
+        Head::Le => ExprTree::Ge { lhs: b, rhs: a },
+        _ => unreachable!("`relation` is called only for relation heads"),
     })
 }
 
