@@ -1,19 +1,22 @@
-# Simplify golden results (implementation-plan P2.5): typed input ==> canonical result.
-# Produced by symplex 0.60.1 and checked by hand (2026-12-04). Term order is symplex's own;
-# a term-order rule is Phase 4. sqrt(x)^2 ==> x assumes x >= 0 (symplex's choice).
-x^2 + 2*x + 1  ==>  1 + x^2 + 2*x
-(x + 1)*(x - 1)  ==>  -1 + x^2
+# Simplify golden results (implementation-plan P2.5, P4.9): typed input ==> canonical result.
+# Produced by symplex 0.60.1 and checked by hand (2026-12-04; term order 2026-12-05). Term order
+# is Derive's (P4.9, derive-reference §2b check 1): a polynomial sum is lexicographic in the
+# variables' alphabetical order, constant last; a monomial's factors are the number then the
+# names; a sum of two terms with only the first negative reads `positive - negative` (check 6).
+# Variables are real by default (P4.8). sqrt(x)^2 ==> x is symplex's choice.
+x^2 + 2*x + 1  ==>  x^2 + 2*x + 1
+(x + 1)*(x - 1)  ==>  x^2 - 1
 -x + 5  ==>  5 - x
-3*x*y - y^3  ==>  -y^3 + 3*x*y
+3*x*y - y^3  ==>  3*x*y - y^3
 1/2*x  ==>  1/2*x
 x/2  ==>  1/2*x
 -7  ==>  -7
 2^100  ==>  1267650600228229401496703205376
 1.5  ==>  3/2
 0.1 + 0.2  ==>  3/10
-1/(x + 1)  ==>  1/(1 + x)
-(x^2 - 1)/(x - 1)  ==>  1 + x
-x/y/2  ==>  1/2*x/y
+1/(x + 1)  ==>  1/(x + 1)
+(x^2 - 1)/(x - 1)  ==>  x + 1
+x/y/2  ==>  x/(2*y)
 x + x  ==>  2*x
 x - x  ==>  0
 2*x + 3*x  ==>  5*x
@@ -33,9 +36,18 @@ sin(pi/6)  ==>  1/2
 cos(0)  ==>  1
 abs(-3)  ==>  3
 (a + b)^2  ==>  (a + b)^2
-a*x^2 + b*x + c  ==>  c + a*x^2 + b*x
+a*x^2 + b*x + c  ==>  a*x^2 + b*x + c
 38*42 = 1596  ==>  1596 = 1596
 x + x = 2*x  ==>  2*x = 2*x
-x <= x + 1  ==>  x <= 1 + x
+x <= x + 1  ==>  x <= x + 1
 2*x + 3*x > 10  ==>  5*x > 10
 1/x + 1/x  ==>  2/x
+y^2 + 3 + x*y + x^3  ==>  x^3 + x*y + y^2 + 3
+2 + b + a  ==>  a + b + 2
+b*a*2  ==>  2*a*b
+-1/(2*x^2)  ==>  -(1/(2*x^2))
+1 - x^2  ==>  1 - x^2
+y - x  ==>  y - x
+2*x + 1 - x^2  ==>  -x^2 + 2*x + 1
+1 - 2*x - x^2  ==>  -x^2 - 2*x + 1
+-x - 1  ==>  -x - 1

@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, check 6 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -215,6 +215,22 @@ line. Record the results here and remove "pending".
    1. author `Angle := Degree`;
    2. `SIN(30)`, Simplify;
    3. `ASIN(1/2)`, Simplify.
+6. **A leading negative term** (P4.9) — **done**, owner, 2026-12-05, fresh session, default
+   settings, each entry simplified:
+
+   | Entry | Result | Lexicographic order (check 1) would give |
+   |---|---|---|
+   | `5 - x` | `5 - x` | `-x + 5` |
+   | `1 - x^2` | `1 - x^2` | `-x^2 + 1` |
+   | `y - x` | `y - x` | `-x + y` |
+   | `2*x + 1 - x^2` | `-x^2 + 2·x + 1` | the same |
+   | `1 - 2*x - x^2` | `-x^2 - 2·x + 1` | the same |
+   | `-x - 1` | `-x - 1` | the same |
+
+   Finding: the order is check 1's, except that **a sum of exactly two terms whose first term
+   is negative and second positive is written `positive − negative`**. With three or more
+   terms, or two negative terms, a leading minus stays. Check 1's partial fractions
+   `1/(2·(x − 1)) − 1/(2·(x + 1))` fit the same rule.
 
 ## 3. Provenance: annotations (M 3.12)
 

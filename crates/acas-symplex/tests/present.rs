@@ -1,5 +1,7 @@
-//! The presentation pass (implementation-plan P2.5; research/spike-s1-symplex.md §6).
+//! The presentation pass (implementation-plan P2.5, P4.9; research/spike-s1-symplex.md §6).
 //! Owner decision 2026-12-04: the plan's three rules plus negative coefficients and division.
+//! P4.9 adds Derive's term and factor order (derive-reference §2b, check 1), rational
+//! coefficients of quotients (S6 §3) and folded derivatives.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, is_normal_form};
@@ -220,6 +222,291 @@ fn present_is_idempotent() {
         mul(vec![neg(int(2)), x(), pow(y(), neg(int(1)))]),
         pow(x(), neg(half())),
         func("exp", vec![pow(x(), half())]),
+    ];
+    for e in cases {
+        let once = present(e);
+        assert_eq!(present(once.clone()), once);
+    }
+}
+
+// ---------------------------------------------------------------- rule 6: Derive's term order
+// (implementation-plan P4.9; derive-reference §2b, check 1)
+
+fn diff(f: Expr, var: &str, n: u64) -> Expr {
+    node(acas_expr::Head::Diff, vec![f, sym(var), int(n)])
+}
+
+#[test]
+fn a_polynomial_sum_has_descending_powers_and_the_constant_last() {
+    // 1 + x² + 2x → x² + 2x + 1
+    assert_eq!(
+        p(add(vec![int(1), pow(x(), int(2)), mul(vec![int(2), x()])])),
+        add(vec![pow(x(), int(2)), mul(vec![int(2), x()]), int(1)])
+    );
+    // −1 + x² → x² − 1
+    assert_eq!(
+        p(add(vec![neg(int(1)), pow(x(), int(2))])),
+        add(vec![pow(x(), int(2)), neg(int(1))])
+    );
+    // 1 + x → x + 1
+    assert_eq!(p(add(vec![int(1), x()])), add(vec![x(), int(1)]));
+}
+
+#[test]
+fn several_variables_are_ordered_lexicographically_by_name() {
+    // y² + 3 + x·y + x³ → x³ + x·y + y² + 3 (check 1, row 2)
+    assert_eq!(
+        p(add(vec![
+            pow(y(), int(2)),
+            int(3),
+            mul(vec![x(), y()]),
+            pow(x(), int(3)),
+        ])),
+        add(vec![
+            pow(x(), int(3)),
+            mul(vec![x(), y()]),
+            pow(y(), int(2)),
+            int(3),
+        ])
+    );
+    // x² + 2xy + 2x + y² + 2y + 1 is already in order (check 1, row 1).
+    let ordered = add(vec![
+        pow(x(), int(2)),
+        mul(vec![int(2), x(), y()]),
+        mul(vec![int(2), x()]),
+        pow(y(), int(2)),
+        mul(vec![int(2), y()]),
+        int(1),
+    ]);
+    assert_eq!(p(ordered.clone()), ordered);
+}
+
+#[test]
+fn the_typed_order_of_names_does_not_matter() {
+    // b² + 4 + 2·b·a + a² → a² + 2·a·b + b² + 4 (check 1, row 3)
+    let (a, b) = (sym("a"), sym("b"));
+    assert_eq!(
+        p(add(vec![
+            pow(b.clone(), int(2)),
+            int(4),
+            mul(vec![int(2), b.clone(), a.clone()]),
+            pow(a.clone(), int(2)),
+        ])),
+        add(vec![
+            pow(a.clone(), int(2)),
+            mul(vec![int(2), a, b.clone()]),
+            pow(b, int(2)),
+            int(4),
+        ])
+    );
+}
+
+#[test]
+fn coefficients_and_signs_come_along_with_their_terms() {
+    // c + a·x² + b·x → a·x² + b·x + c
+    let (a, b, c) = (sym("a"), sym("b"), sym("c"));
+    assert_eq!(
+        p(add(vec![
+            c.clone(),
+            mul(vec![a.clone(), pow(x(), int(2))]),
+            mul(vec![b.clone(), x()]),
+        ])),
+        add(vec![mul(vec![a, pow(x(), int(2))]), mul(vec![b, x()]), c])
+    );
+    // −y³ + 3·x·y → 3·x·y − y³
+    assert_eq!(
+        p(add(vec![
+            neg(pow(y(), int(3))),
+            mul(vec![int(3), x(), y()]),
+        ])),
+        add(vec![mul(vec![int(3), x(), y()]), neg(pow(y(), int(3)))])
+    );
+    // 1/2 + 1/2·x → 1/2·x + 1/2
+    assert_eq!(
+        p(add(vec![half(), mul(vec![half(), x()])])),
+        add(vec![mul(vec![half(), x()]), half()])
+    );
+}
+
+// Derive check 6 (derive-reference §2b): two terms, only the first negative → `positive −
+// negative`; otherwise a leading minus stays.
+
+#[test]
+fn two_terms_read_positive_minus_negative() {
+    // 5 − x, 1 − x², y − x stay as Derive writes them.
+    let cases = vec![
+        add(vec![int(5), neg(x())]),
+        add(vec![int(1), neg(pow(x(), int(2)))]),
+        add(vec![y(), neg(x())]),
+    ];
+    for e in cases {
+        assert_eq!(p(e.clone()), e);
+    }
+    // −x + 5 → 5 − x
+    assert_eq!(p(add(vec![neg(x()), int(5)])), add(vec![int(5), neg(x())]));
+}
+
+#[test]
+fn three_terms_keep_a_leading_minus() {
+    // 2x + 1 − x² → −x² + 2x + 1
+    assert_eq!(
+        p(add(vec![
+            mul(vec![int(2), x()]),
+            int(1),
+            neg(pow(x(), int(2))),
+        ])),
+        add(vec![neg(pow(x(), int(2))), mul(vec![int(2), x()]), int(1)])
+    );
+    // 1 − 2x − x² → −x² − 2x + 1
+    assert_eq!(
+        p(add(vec![
+            int(1),
+            neg(mul(vec![int(2), x()])),
+            neg(pow(x(), int(2))),
+        ])),
+        add(vec![
+            neg(pow(x(), int(2))),
+            neg(mul(vec![int(2), x()])),
+            int(1)
+        ])
+    );
+}
+
+#[test]
+fn two_negative_terms_keep_their_order() {
+    // −x − 1 stays; −1 − x → −x − 1.
+    let e = add(vec![neg(x()), neg(int(1))]);
+    assert_eq!(p(e.clone()), e);
+    assert_eq!(p(add(vec![neg(int(1)), neg(x())])), e);
+}
+
+#[test]
+fn the_two_term_rule_applies_to_other_sums_too() {
+    // −sin(x) + 1 → 1 − sin(x) (P: Derive's partial fractions in check 1 fit the rule).
+    let sin = func("sin", vec![x()]);
+    assert_eq!(
+        p(add(vec![neg(sin.clone()), int(1)])),
+        add(vec![int(1), neg(sin)])
+    );
+}
+
+#[test]
+fn other_sums_keep_their_order() {
+    let cases = vec![
+        add(vec![pow(sym("e"), x()), x()]),
+        add(vec![int(1), func("sin", vec![x()])]),
+        add(vec![int(1), sym("pi")]),
+        add(vec![int(1), mul(vec![int(2), sym("pi"), x()])]),
+        add(vec![int(1), pow(x(), half())]),
+        add(vec![int(1), div(int(1), x())]),
+    ];
+    for e in cases {
+        let once = p(e.clone());
+        // Unchanged apart from the earlier rules (none apply here).
+        assert_eq!(once, present(e), "kept");
+    }
+    // Explicitly: e^x + x and 1 + sin(x) are not reordered.
+    let e = add(vec![int(1), func("sin", vec![x()])]);
+    assert_eq!(p(e.clone()), e);
+}
+
+#[test]
+fn ordering_applies_inside_other_nodes() {
+    // 1/(1 + x) → 1/(x + 1); sin(1 + x) → sin(x + 1)
+    assert_eq!(
+        p(pow(add(vec![int(1), x()]), neg(int(1)))),
+        div(int(1), add(vec![x(), int(1)]))
+    );
+    assert_eq!(
+        p(func("sin", vec![add(vec![int(1), x()])])),
+        func("sin", vec![add(vec![x(), int(1)])])
+    );
+}
+
+// ---------------------------------------------------------------- rule 7: factor order
+
+#[test]
+fn monomial_factors_are_the_number_then_the_names() {
+    let (a, b) = (sym("a"), sym("b"));
+    assert_eq!(
+        p(mul(vec![int(2), b.clone(), a.clone()])),
+        mul(vec![int(2), a.clone(), b.clone()])
+    );
+    assert_eq!(p(mul(vec![y(), x()])), mul(vec![x(), y()]));
+    assert_eq!(
+        p(mul(vec![pow(y(), int(2)), int(3), x()])),
+        mul(vec![int(3), x(), pow(y(), int(2))])
+    );
+}
+
+#[test]
+fn other_products_keep_their_order() {
+    let e = mul(vec![pow(sym("e"), x()), func("ln", vec![x()])]);
+    assert_eq!(p(e.clone()), e);
+    let e = mul(vec![int(2), func("sqrt", vec![int(2)])]);
+    assert_eq!(p(e.clone()), e);
+}
+
+// ---------------------------------------------------------------- rule 8: rational coefficients
+
+#[test]
+fn a_rational_coefficient_of_a_quotient_splits() {
+    // −1/2·x⁻² → −1/(2·x²) (S6 §3)
+    assert_eq!(
+        p(mul(vec![neg(half()), pow(x(), neg(int(2)))])),
+        neg(div(int(1), mul(vec![int(2), pow(x(), int(2))])))
+    );
+    // 1/2·x·y⁻¹ → x/(2·y)
+    assert_eq!(
+        p(mul(vec![half(), x(), pow(y(), neg(int(1)))])),
+        div(x(), mul(vec![int(2), y()]))
+    );
+    // 3/4·y⁻¹ → 3/(4·y)
+    assert_eq!(
+        p(mul(vec![rational(3, 4), pow(y(), neg(int(1)))])),
+        div(int(3), mul(vec![int(4), y()]))
+    );
+}
+
+#[test]
+fn a_rational_coefficient_without_a_quotient_stays() {
+    assert_eq!(p(mul(vec![half(), x()])), mul(vec![half(), x()]));
+}
+
+// ---------------------------------------------------------------- rule 9: derivatives
+
+#[test]
+fn nested_derivatives_fold() {
+    let f = call("f", vec![x()]);
+    assert_eq!(
+        p(diff(diff(f.clone(), "x", 1), "x", 1)),
+        diff(f.clone(), "x", 2)
+    );
+    assert_eq!(
+        p(diff(diff(diff(f.clone(), "x", 1), "x", 1), "x", 1)),
+        diff(f.clone(), "x", 3)
+    );
+    assert_eq!(
+        p(diff(diff(f.clone(), "x", 2), "x", 1)),
+        diff(f.clone(), "x", 3)
+    );
+}
+
+#[test]
+fn derivatives_in_different_variables_stay_nested() {
+    let f = call("f", vec![x(), y()]);
+    let e = diff(diff(f, "y", 1), "x", 1);
+    assert_eq!(p(e.clone()), e);
+}
+
+#[test]
+fn the_new_rules_are_idempotent() {
+    let cases = vec![
+        add(vec![int(1), pow(x(), int(2)), mul(vec![int(2), x()])]),
+        mul(vec![int(2), sym("b"), sym("a")]),
+        mul(vec![neg(half()), pow(x(), neg(int(2)))]),
+        diff(diff(call("f", vec![x()]), "x", 1), "x", 1),
+        add(vec![neg(x()), int(5)]),
     ];
     for e in cases {
         let once = present(e);
