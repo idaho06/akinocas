@@ -10,10 +10,14 @@ use crate::entry::{Body, Entry, EntryId};
 use crate::error::EditError;
 use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
+use crate::undo::{Snapshot, UndoStack};
 
 /// The open document: settings and entries in display order. The entries are shared behind
-/// [`Arc`], so cloning a session shares them instead of deep-copying.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// [`Arc`], so cloning a session shares them instead of deep-copying. Every successful change is
+/// recorded in an undo history of at most [`crate::UNDO_LIMIT`] steps, so [`Session::undo`] and
+/// [`Session::redo`] can step back and forth through the changes; the history is not part of
+/// equality.
+#[derive(Clone, Debug, Default)]
 pub struct Session {
     settings: SessionSettings,
     entries: Vec<Arc<Entry>>,
@@ -21,7 +25,19 @@ pub struct Session {
     definitions: Definitions,
     /// The last id issued (0 = none); the next entry issues `last_id + 1`.
     last_id: u64,
+    /// The undo/redo history of snapshots (P3.6); not part of equality.
+    history: UndoStack,
 }
+
+/// Two sessions are equal when their documents are: the settings and the entries in display
+/// order. The history, the id counter and the cached definitions are not compared.
+impl PartialEq for Session {
+    fn eq(&self, other: &Self) -> bool {
+        self.settings == other.settings && self.entries == other.entries
+    }
+}
+
+impl Eq for Session {}
 
 impl Session {
     /// An empty session with the default settings.
@@ -34,8 +50,10 @@ impl Session {
         &self.settings
     }
 
-    /// Replaces the session's settings; the entries are not touched.
+    /// Replaces the session's settings; the entries are not touched. The previous settings are
+    /// recorded as an undo step.
     pub fn set_settings(&mut self, settings: SessionSettings) {
+        self.checkpoint();
         self.settings = settings;
     }
 
@@ -50,8 +68,10 @@ impl Session {
         self.push(Body::Comment(text), None, Provenance::Authored)
     }
 
-    /// Appends one entry and returns its new id.
+    /// Appends one entry and returns its new id. The state before the append is recorded as an
+    /// undo step.
     fn push(&mut self, body: Body, input: Option<String>, provenance: Provenance) -> EntryId {
+        self.checkpoint();
         let entry = self.new_entry(body, input, provenance);
         let id = entry.id;
         // appended last, so it is the latest definition of its name
@@ -109,6 +129,7 @@ impl Session {
         if n == 0 || n > self.entries.len() + 1 {
             return Err(EditError::NoSuchPosition(n));
         }
+        self.checkpoint();
         let entry = self.new_entry(body, input, provenance);
         let id = entry.id;
         self.entries.insert(n - 1, entry);
@@ -124,6 +145,7 @@ impl Session {
         let Some(index) = self.index_of(id) else {
             return Err(EditError::NoSuchEntry(id));
         };
+        self.checkpoint();
         let entry = self.entries.remove(index);
         self.rebuild_definitions();
         Ok(entry)
@@ -139,6 +161,7 @@ impl Session {
         if n == 0 || n > self.entries.len() {
             return Err(EditError::NoSuchPosition(n));
         }
+        self.checkpoint();
         let entry = self.entries.remove(index);
         self.entries.insert(n - 1, entry);
         self.rebuild_definitions();
@@ -156,14 +179,87 @@ impl Session {
         if !matches!(old.body, Body::Comment(_)) {
             return Err(EditError::NotAComment(id));
         }
+        let input = old.input.clone();
+        let provenance = old.provenance.clone();
+        self.checkpoint();
         let entry = Arc::new(Entry {
             id,
             body: Body::Comment(text),
-            input: old.input.clone(),
-            provenance: old.provenance.clone(),
+            input,
+            provenance,
         });
         self.entries[index] = entry;
         Ok(())
+    }
+
+    /// Replaces the whole session with `other` (what loading a file does, P3.7): the current
+    /// state is recorded as an undo step, then `other`'s settings and entries are taken and the
+    /// definitions rebuilt. The id counter becomes the maximum of both, so ids stay unique
+    /// across the old document (reachable again by an undo) and the new one. `other`'s own
+    /// history is discarded.
+    pub fn replace_all(&mut self, other: Session) {
+        self.checkpoint();
+        self.settings = other.settings;
+        self.entries = other.entries;
+        self.last_id = self.last_id.max(other.last_id);
+        self.rebuild_definitions();
+    }
+
+    /// Undoes the last change: the current state goes onto the redo stack and the newest undo
+    /// snapshot is restored (entries and settings, the definitions rebuilt). The id counter is
+    /// not lowered, so no id is ever reissued. Returns whether there was a step to undo.
+    pub fn undo(&mut self) -> bool {
+        let Some(snapshot) = self.history.pop_undo() else {
+            return false;
+        };
+        self.history.push_redo(self.snapshot());
+        self.restore(snapshot);
+        true
+    }
+
+    /// Redoes the last undone change: the current state goes back onto the undo stack and the
+    /// newest redo snapshot is restored, like [`Session::undo`]. Returns whether there was a
+    /// step to redo.
+    pub fn redo(&mut self) -> bool {
+        let Some(snapshot) = self.history.pop_redo() else {
+            return false;
+        };
+        self.history.push_undo(self.snapshot());
+        self.restore(snapshot);
+        true
+    }
+
+    /// Whether there is a change to undo.
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    /// Whether there is an undone change to redo.
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    /// Records the current state (entries + settings) as an undo step and clears the redo
+    /// stack. Called after an edit has been validated, before it is applied, so a refused edit
+    /// records nothing.
+    fn checkpoint(&mut self) {
+        self.history.record(self.snapshot());
+    }
+
+    /// The current state as a snapshot (the entries are shared, not deep-copied).
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            entries: self.entries.clone(),
+            settings: self.settings.clone(),
+        }
+    }
+
+    /// Restores a snapshot: entries and settings, the definitions rebuilt. The id counter is
+    /// untouched, so undo and redo never lower it.
+    fn restore(&mut self, snapshot: Snapshot) {
+        self.entries = snapshot.entries;
+        self.settings = snapshot.settings;
+        self.rebuild_definitions();
     }
 
     /// Rebuilds the definitions environment from the entries in display order (document-model

@@ -11,6 +11,7 @@ mod error;
 mod provenance;
 mod session;
 mod settings;
+mod undo;
 
 pub use definitions::{Definition, Definitions};
 pub use entry::{Body, Entry, EntryId, EntryKind};
@@ -18,3 +19,4 @@ pub use error::EditError;
 pub use provenance::{ArgValue, Provenance};
 pub use session::Session;
 pub use settings::{AngleUnit, Domain, SessionSettings};
+pub use undo::UNDO_LIMIT;
