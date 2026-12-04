@@ -6,7 +6,10 @@ it updates the label.
 
 ## P4.5 Big integers (2026-12-04)
 
-**Status:** Unverified until P4.5's tests pin it.
+**Status:** pinned by P4.5's tests (`crates/acas-symplex/tests/bigint.rs`; the runaway test in
+`crates/acas-app/tests/worker.rs`), 2026-12-04. Both caps are `usize::MAX` in
+`crates/acas-symplex/src/context.rs`. Through the worker, `9^9^9` with a 2 s limit gives `Timeout`
+after 2.0 s, and the next request works.
 
 **Where the caps are.** symplex 0.60.1 `symplex::config::EvalConfig`, given once per context with
 `Context::with_config(EvalConfig { .. })` (`Context::new()` uses the defaults):
@@ -28,7 +31,7 @@ it updates the label.
 | `100000!` (456,574 digits) | stays `100000!` | exact, **7 s** |
 | `9^9^9` = `9^387420489` | stays `9^387420489` | **not finished after 20 s** |
 
-**Conclusions (P, for P4.5's test commit):**
+**Conclusions (confirmed by the owner in P4.5's commits):**
 
 - Set `max_pow_exponent` and `max_result_digits` to `usize::MAX` in the one place every op gets its
   context. Every integer result is then exact, as in Derive (derive-reference §2a item 6: `1000!`
