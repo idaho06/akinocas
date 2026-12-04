@@ -3,7 +3,6 @@
 use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineRequest, EngineResponse,
 };
-use std::collections::BTreeSet;
 
 use crate::{ConvertError, ops};
 
@@ -50,7 +49,7 @@ impl Engine for SymplexEngine {
             ops::calculus::capabilities(),
             ops::matrix::capabilities(),
         ];
-        Capabilities(all.into_iter().flatten().collect::<BTreeSet<_>>())
+        Capabilities(all.into_iter().flatten().collect())
     }
 }
 
