@@ -85,11 +85,11 @@ impl Session {
                 .map(|entry| EntryV1::from_entry(entry))
                 .collect(),
         };
-        // Serializing these plain mirror types to a Value cannot fail (no custom serializers,
-        // no non-string map keys), and neither can pretty-printing a Value; the fallbacks only
-        // keep the no-panic rule should that ever change.
-        let value = serde_json::to_value(&file).unwrap_or(Value::Null);
-        serde_json::to_string_pretty(&value).unwrap_or_else(|_| "null".to_string())
+        // Written from the structs, not a `Value`, so the keys keep the order of
+        // document-model §4 (a `Value` sorts them). Serializing these plain mirror types cannot
+        // fail (no custom serializers, no non-string map keys); the fallback only keeps the
+        // no-panic rule should that ever change.
+        serde_json::to_string_pretty(&file).unwrap_or_else(|_| "null".to_string())
     }
 
     /// Loads a session from `*.acas` JSON text: parses it, checks the `format` field, reads
