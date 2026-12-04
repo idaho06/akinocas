@@ -7,8 +7,8 @@ use common::*;
 use acas_app::app::AkinoApp;
 use acas_app::worker;
 use acas_engine::{
-    CancelToken, Engine, EngineOp, EngineOutput, EngineRequest, ProcessRunner, SimplifyOptions,
-    WorkerCommand,
+    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, ProcessRunner,
+    SimplifyOptions, WorkerCommand,
 };
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -98,6 +98,35 @@ fn the_worker_simplifies_through_the_process_runner() {
         "{results:?}"
     );
     assert_eq!(runner.run(&request, &CancelToken::new()), in_process);
+}
+
+#[test]
+fn a_runaway_integer_is_stopped_by_the_time_limit() {
+    // 9^9^9 = 9^387420489 has about 370 million digits. With the caps lifted (P4.5) symplex
+    // tries to compute it; the worker's time limit stops it, and the next request works.
+    let mut runner = ProcessRunner::new(worker_command()).expect("the worker starts");
+    let request = |text: &str, time_limit_ms| EngineRequest {
+        op: EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        env: Default::default(),
+        settings: Default::default(),
+        time_limit_ms,
+    };
+    let start = Instant::now();
+    let got = runner.run(&request("9^9^9", 2_000), &CancelToken::new());
+    let elapsed = start.elapsed();
+    assert!(
+        matches!(got, Err(EngineError::Timeout | EngineError::TooLarge(_))),
+        "{got:?}"
+    );
+    assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+    assert!(
+        runner
+            .run(&request("1 + 1", 30_000), &CancelToken::new())
+            .is_ok()
+    );
 }
 
 #[test]
