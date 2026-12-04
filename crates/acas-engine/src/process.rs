@@ -176,22 +176,12 @@ impl Worker {
     /// Waits for the worker's first stdout line and checks that it is a [`Ready`] for
     /// [`PROTOCOL_VERSION`]; returns the capabilities it announces.
     fn await_ready(&self) -> Result<Capabilities, EngineError> {
-        let line = match self.lines.recv_timeout(ProcessRunner::START_TIMEOUT) {
-            Ok(line) => line,
-            Err(_) => {
-                return Err(EngineError::Internal(
-                    "engine worker did not say Ready".into(),
-                ));
-            }
-        };
-        let ready = match serde_json::from_str::<Ready>(&line) {
-            Ok(ready) => ready,
-            Err(_) => {
-                return Err(EngineError::Internal(
-                    "engine worker did not say Ready".into(),
-                ));
-            }
-        };
+        let ready = self
+            .lines
+            .recv_timeout(ProcessRunner::START_TIMEOUT)
+            .ok()
+            .and_then(|line| serde_json::from_str::<Ready>(&line).ok())
+            .ok_or_else(|| EngineError::Internal("engine worker did not say Ready".into()))?;
         if ready.protocol != PROTOCOL_VERSION {
             return Err(EngineError::Internal(format!(
                 "engine worker speaks protocol {}",
