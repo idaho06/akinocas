@@ -1,8 +1,8 @@
 # AkinoCAS — Implementation plan
 
-> Phases 0–1 are done. Re-planned at gate G0 (2026-12-03; decisions in ADR 0021): Phases 2–3 are
-> detailed to step level, and Phases 4–9 are named steps, each detailed at a mini-gate before the
-> phase starts. Approved by the owner on 2026-12-03.
+> Phases 0–2 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
+> 0021): Phases 2–3 are detailed to step level, and Phases 4–9 are named steps, each detailed at
+> a mini-gate before the phase starts. Approved by the owner on 2026-12-03.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -559,79 +559,134 @@ as a new entry. Engine calls are synchronous in Phase 2. The worker process come
 
 ## Phase 3: session model (full)
 
-All steps are in `crates/acas-session/`, unless noted. **Acceptance:** `just test acas-session`
-and `just lint`.
+Detailed again on 2026-12-04, after P3.0, to fix gaps found against the code: a `Comment` entry
+changes `Entry`, which `acas-app` reads; provenance needs the settings first; the `Arc` storage is
+chosen once; the round trip follows C6 (ADR 0023).
+
+- **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …`, then optionally
+  `refactor(<crate>): …`.
+- **Acceptance:** `just test <crate>` for each crate the step touches, plus `just lint`.
+- Steps are in `crates/acas-session/` unless the scope says otherwise.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P3.0 Design: keeping nested groups in the session file (owner decision)
-- **Executor:** Claude with the owner.
-- **Scope:** `.docs/document-model.md` §4, `.docs/input-syntax.md` §8, a new ADR.
-- **Spec:**
-  - ADR 0021 §2 keeps a replaced part nested (`2 + 3 + (x + 1)`);
-  - the printers already show the grouping (checked at G0), but `parse_canonical` flattens it (C3),
-    and the session file stores canonical text, so a saved and reloaded session loses it;
-  - engine requests may flatten: Derive itself merges the nesting when it rewrites the whole entry;
-  - options: a grouping marker in canonical text, or a structural JSON form for non-normal trees;
-  - decide one; P3.6 implements it.
-- **Commits:** `docs: decide how sessions keep nested groups`.
+- **Status:** done (2026-12-04), ADR 0023 (`9237f9a`):
+  - in canonical text, a parenthesised group with the same head as its parent (`Add` or `Mul`)
+    stays nested, and typed input still flattens (input-syntax C7);
+  - the canonical printer parenthesises every such group, the first factor of a product included;
+  - the round trip is exact for normal form plus nested groups, and modulo C6 for engine-only
+    nodes.
 
-### P3.1 Entry kinds and full provenance
-- **Scope:** `src/{entry,provenance}.rs`, `tests/{entry,provenance}.rs`.
+### P3.0b `acas-expr`: canonical text keeps nested groups
+- **Scope:** `crates/acas-expr/src/{parser.rs,print/}`, `crates/acas-expr/tests/canonical.rs`, and the
+  proptest generator in `crates/acas-expr/tests/common/`.
+- **Spec (C7):**
+  - `parse_canonical("2 + 3 + (x + 1)")` is `Add[2, 3, Add[x, 1]]`, and `parse_canonical("(a*b)*c")`
+    is `Mul[Mul[a, b], c]`;
+  - `parse` (typed input) still flattens both;
+  - `print_canonical(Mul[Mul[a, b], c])` is `(a*b)*c`; a nested sum already prints its
+    parentheses;
+  - LaTeX and MathML show the same grouping;
+  - the C3 proptest generator adds same-head groups.
+- **Acceptance:** `just test acas-expr`.
+- **Commits:** `test(expr): specify nested groups in canonical text`, `feat(expr): keep nested groups in canonical text`.
+
+### P3.1 Session settings
+- **Scope:** `src/settings.rs`, `src/session.rs`, `tests/settings.rs`.
+- **Spec (document-model §3):**
+  - `SessionSettings { input_mode, implicit_mul, domain, angle_unit, assumptions }`;
+  - defaults: character mode, normal precedence, real domain, radians (ADR 0021 §11);
+  - `assumptions` is a list, empty by default, with no behaviour until P4.4 (P);
+  - `Session::settings()` and `Session::set_settings(..)`.
+- **Commits:** `test(session): specify session settings`, `feat(session): session settings`.
+
+### P3.2 Entry kinds and full provenance
+- **Scope:** `src/{entry,provenance,session}.rs`, `tests/{entry,provenance}.rs`. It also touches
+  `crates/acas-app/src/{entries,status,author,app}.rs` and their tests, which read `Entry`.
 - **Spec:**
-  - `EntryKind::{Expression, Equation, Definition, Comment}`;
-  - `Comment` is set explicitly and holds text, not an `Expr`; the other kinds are derived from the
-    expression's head;
-  - `Provenance::Command` gains `args` (command options, ADR 0019) and the settings used;
-  - the status-line text uses primes for a selection (`Simplify(#18')`, ADR 0021 §1).
+  - `Entry { id, body, input, provenance }`, with `Body::{Expr(Expr), Comment(String)}` (P);
+  - `Entry::kind()` returns `EntryKind::{Expression, Equation, Definition, Comment}`:
+    - `Comment` comes from the body (it is set explicitly and holds text, not an `Expr`);
+    - the other kinds come from the expression's head;
+  - entries are stored as `Vec<Arc<Entry>>` from this step on, so that P3.6 snapshots are cheap,
+    and `entries()` returns `&[Arc<Entry>]`;
+  - `Provenance::Command` gains:
+    - `args: BTreeMap<String, ArgValue>`, with `ArgValue::{Int(i64), Text(String), Expr(Expr)}`
+      (P; command options, ADR 0019);
+    - `settings: SessionSettings`, the settings used;
+  - `Session::origin_text(id)` gives the status-line text (moved from `acas-app/src/status.rs`):
+    - `typed`;
+    - `Simplify(#n)`;
+    - primes for a selection, `Simplify(#18')` (ADR 0021 §1);
+    - `#?` for an input that no longer exists.
+- **Acceptance:** `just test acas-session`, `just test acas-app`, `just lint`.
 - **Commits:** `test(session): specify entry kinds and provenance`, `feat(session): entry kinds and provenance`.
 
-### P3.2 Definitions environment
-- **Scope:** `src/definitions.rs`, `tests/definitions.rs`.
-- **Spec:**
-  - document-model §2.2: the later definition wins, and deleting a definition removes it;
-  - `UserNames` for the parser come from the definitions.
+### P3.3 Definitions environment
+- **Scope:** `src/definitions.rs`, `src/session.rs`, `tests/definitions.rs`.
+- **Spec (document-model §2.2):**
+  - the later definition (higher position) wins;
+  - deleting a definition entry removes the definition;
+  - the parser's `UserNames` come from the definitions, cached in `Session` and rebuilt when the
+    entries change.
 - **Commits:** `test(session): specify definitions environment`, `feat(session): definitions environment`.
 
-### P3.3 Session settings and parse context
-- **Scope:** `src/settings.rs`, `tests/settings.rs`.
+### P3.4 Parse context that borrows the session
+- **Scope:** `crates/acas-expr/src/parser.rs` (and its tests that build a `ParseContext`),
+  `src/session.rs`, `tests/parse_context.rs`, `crates/acas-app/src/author.rs`.
 - **Spec:**
-  - `SessionSettings { input_mode, implicit_mul, domain, angle_unit }` (document-model §3; radians
-    by default, ADR 0021 §11);
-  - `Session::parse_context()` builds a `ParseContext` from the settings, the definitions (P3.2) and
-    the entries.
-- **Commits:** `test(session): specify settings and parse context`, `feat(session): settings and parse context`.
+  - `ParseContext<'a>` borrows `&'a UserNames` and reads the entries through a lookup trait,
+    `fn entry(&self, n: usize) -> Option<&Expr>` (P);
+  - `Entries` implements the trait (it stays for the tests), and so does `Session`;
+  - `Session::parse_context()` builds a context from the settings, definitions and entries
+    without copying any `Expr`;
+  - `parse_entries` is removed;
+  - this was the P6.9 item "the author preview copies every entry's `Expr`".
+- **Acceptance:** `just test acas-expr`, `just test acas-session`, `just test acas-app`, `just lint`.
+- **Commits:** `test(session): specify borrowing parse context`, `feat(session): borrowing parse context`.
 
-### P3.4 Insert, delete and move entries
+### P3.5 Insert, delete, move and edit entries
 - **Scope:** `src/session.rs`, `tests/editing.rs`.
 - **Spec:**
-  - positional `#n` with stable ids (ADR 0021 §4);
-  - provenance keeps ids;
-  - a deleted input shows as `#?` in the status line.
-- **Commits:** `test(session): specify entry editing`, `feat(session): insert, delete and move entries`.
+  - `insert_at(n, ..)`, `delete(id)`, `move_to(id, n)`, `edit_comment(id, text)`;
+  - expressions are snapshots, so only a comment's text can be edited (P);
+  - positional `#n` with stable ids (ADR 0021 §4): ids are never reused, and provenance keeps
+    ids;
+  - a deleted input shows as `#?` (`origin_text`, P3.2).
+- **Commits:** `test(session): specify entry editing`, `feat(session): insert, delete, move and edit entries`.
 
-### P3.5 Undo and redo
-- **Scope:** `src/undo.rs`, `tests/undo.rs`.
-- **Spec:**
-  - snapshot-based, with `Arc` entries;
-  - every state change is undoable;
-  - a cap of 500 steps (document-model §2.6).
+### P3.6 Undo and redo
+- **Scope:** `src/undo.rs`, `src/session.rs`, `tests/undo.rs`.
+- **Spec (document-model §2.6):**
+  - each snapshot holds `(Vec<Arc<Entry>>, SessionSettings)`;
+  - the last issued id stays outside the snapshots, so undo never reissues an id;
+  - every state change is undoable: append, insert, delete, edit, move, settings, and
+    `replace_all` (used by load);
+  - the stack is capped at 500 steps;
+  - a new change clears the redo stack.
 - **Commits:** `test(session): specify undo and redo`, `feat(session): undo and redo`.
 
-### P3.6 JSON save and load
-- **Scope:** `src/file.rs`, `tests/file.rs`, `tests/fixtures/`. Adds `serde_json`.
-- **Spec:**
-  - the schema of document-model §4 (`*.acas`, `format_version` 1);
+### P3.7 JSON save and load
+- **Scope:** `src/file.rs`, `tests/file.rs`, `tests/fixtures/`. Adds `serde`, `serde_json` and
+  `acas-expr`'s `serde` feature.
+- **Spec (document-model §4, `*.acas`, `format_version` 1):**
+  - `kind` is written for readers and ignored on load (P3.2 derives it);
   - unknown fields are ignored;
-  - a newer version is refused with a clear message;
-  - a migration-chain hook;
-  - nested groups kept as decided in P3.0.
-- **Acceptance:** add `just deny`.
+  - a newer `format_version` is refused with a clear message;
+  - a `migrate(value, from)` chain hook;
+  - nested groups follow ADR 0023, with no extra field.
+- **Acceptance:** `just test acas-session`, `just lint`, `just deny`.
 - **Commits:** `test(session): specify session file`, `feat(session): save and load sessions`.
 
-### P3.7 Fixtures and round-trip properties
+### P3.8 Golden fixtures and round-trip properties
+- **Executor:** Claude (tests only).
 - **Scope:** `tests/{fixtures/,roundtrip.rs}`.
 - **Spec:**
-  - golden session files;
-  - proptest: save then load equals the original, including nested parts and engine-only nodes.
+  - golden `.acas` files;
+  - proptest, for trees in normal form and with nested groups: save → load equals the original;
+  - for engine-only nodes (`Rational`, negative literals, `Opaque`, engine functions): save →
+    load → save gives the same text (modulo C6, ADR 0023).
 - **Commits:** `test(session): golden fixtures and round trip`.
 
 ---
@@ -717,9 +772,8 @@ approves, then `docs: detail phase N`.
     scrolled out of view. Entries never change after they are appended (C4), so keep a
     `DisplayList` per `EntryId`, dropped only when the font or size changes, and draw only the
     visible rows (`ScrollArea::show_rows` / `show_viewport`);
-  - the author preview parses again and copies every entry's `Expr` through
-    `Session::parse_entries`. Parse once per edit, and let `ParseContext` borrow the entries (a
-    lookup trait or `Entries<'a>`) instead of owning a copy;
+  - the author preview parses again on every frame. Parse once per edit (the copying of every
+    entry's `Expr` is gone with P3.4's borrowing `ParseContext`);
   - smaller: one `set_partial` per atlas page per frame instead of one per new glyph, and parse
     the glyph font once (let `LoadedFont` serve the painter and the rasteriser, one font id).
   - Acceptance: a test that a frame with many entries lays out none of them again.
