@@ -1,6 +1,9 @@
 //! AkinoCAS desktop app (architecture.md §4.6; ADR 0016, 0017): the egui window, the author line,
 //! the entry list and painter B, which draws `acas-render` display lists from a glyph atlas.
 
+pub mod app;
 pub mod atlas;
+pub mod fonts;
+pub mod paint;
 pub mod raster;
 pub mod snap;
