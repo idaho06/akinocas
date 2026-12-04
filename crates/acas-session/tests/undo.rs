@@ -7,6 +7,9 @@ use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_session::{AngleUnit, Body, EntryId, Provenance, Session, SessionSettings, UNDO_LIMIT};
 
+/// One named change to a session.
+type Step = (&'static str, Box<dyn Fn(&mut Session)>);
+
 fn typed(s: &mut Session, expr: Expr) -> EntryId {
     s.append(expr, None, Provenance::Authored)
 }
@@ -72,7 +75,7 @@ fn undo_steps_back_one_change_at_a_time() {
 fn every_edit_is_undoable() {
     let (mut s, ids) = abc();
     let note = s.append_comment("draft".into());
-    let steps: Vec<(&str, Box<dyn Fn(&mut Session)>)> = vec![
+    let steps: Vec<Step> = vec![
         (
             "insert",
             Box::new(|s| {
