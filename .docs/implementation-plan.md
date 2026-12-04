@@ -741,7 +741,7 @@ Detailed at the Phase 4 mini-gate on 2026-12-04. The owner's decisions are in
 - the default time limit is 30 s;
 - the option layout is Derive's.
 
-Derive check 1 is done. Three are pending (derive-reference §2b): P4.14, P4.18b and P4.19 wait for them.
+Derive checks 1–2 are done. Two are pending (derive-reference §2b): P4.18b and P4.19 wait for them.
 
 - **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
   step says otherwise. In a probe step, Claude writes a short exploratory test, records what it
@@ -1129,7 +1129,7 @@ Derive check 1 is done. Three are pending (derive-reference §2b): P4.14, P4.18b
   factoring`, `feat(symplex): factor over radical and complex extensions`.
 
 ### P4.14 Approximate
-- **Waits for:** derive-reference §2b, check 2 (approX with free variables).
+- **Derive check:** derive-reference §2b, check 2, done 2026-12-04.
 - **Scope:** `crates/acas-symplex/src/ops/approximate.rs`, `tests/approximate.rs`,
   `tests/fixtures/approximate.txt`.
 - **Spec (ADR 0021 §7; derive-reference §2a):**
@@ -1137,8 +1137,11 @@ Derive check 1 is done. Three are pending (derive-reference §2b): P4.14, P4.18b
     trailing zero is shown: `sin(1)` → `0.841470`, `√2` → `1.41421`.
   - It parses `eval_decimal`'s text, including the exponent form `1e40` and the complex form
     `a + b*i`.
-  - Free variables follow the DOSBox result. P: approximate every numeric subterm and keep the
-    symbols, so `x + √2` → `x + 1.41421`.
+  - Free variables (derive-reference §2b, check 2): every numeric subterm is approximated and
+    the symbols are kept:
+    - `x + √2` → `x + 1.41421`;
+    - `sin(x) + π·x` → `sin(x) + 3.14159·x`, with the sum's order kept;
+    - both are golden rows.
   - It works side by side on relations.
 - **Commits:** `test(symplex): specify approximate`, `feat(symplex): approximate`.
 

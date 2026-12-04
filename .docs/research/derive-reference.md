@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; check 1 done 2026-12-04, the rest pending)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–2 done 2026-12-04, the rest pending)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -158,9 +158,19 @@ line. Record the results here and remove "pending".
    - **Simplify sorts as well,** not only Expand (row 2).
    - **Partial fractions** keep the factor order of the denominator's roots: `x − 1`, then
      `x + 1`. The numerators are `1` over `2·(…)`, a number times a factor, not `1/2·1/(x − 1)`.
-2. **approX with free variables** (P4.14 waits for it):
-   1. `x + SQRT(2)`, approX;
-   2. `SIN(x) + pi*x`, approX.
+2. **approX with free variables** (P4.14) — **done**, owner, 2026-12-04, same session:
+
+   | # | Entry | Command | Result | Annotation |
+   |---|---|---|---|---|
+   | 1 | `x + SQRT(2)` | approX | `x + 1.41421` | `Approx(#9)` |
+   | 2 | `SIN(x) + pi*x` | approX | `SIN(x) + 3.14159·x` | `Approx(#11)` |
+
+   Findings:
+   - **A free variable stays a symbol.** Every numeric subterm becomes a 6-digit decimal: `√2`
+     becomes `1.41421` and `π` becomes `3.14159`.
+   - **A function of a free variable stays as it is** (`SIN(x)`).
+   - **The coefficient goes in front of the variable** (`3.14159·x`).
+   - **approX does not reorder the sum:** `SIN(x)` stays first.
 3. **Matrix function names** (P4.18b uses Derive's names if they differ from ours):
    1. author `[[1, 2], [3, 4]]`;
    2. Simplify `DET(#n)`, `#n^-1` and the transpose (Derive's transpose operator);

@@ -127,12 +127,12 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | Gate G0 | done 2026-12-03 (ADR 0021; re-plan approved) — milestone **M0** |
 | Phase 2 | done 2026-12-04 (session, engine, symplex adapter, render, `acas-app` window, author line, entry list, `S` → Simplify) — milestone **M1** |
 | Phase 3 | done 2026-12-04 (nested groups in canonical text, ADR 0023; settings, entry kinds and comments, provenance, definitions, borrowing parse context, editing, undo/redo, `.acas` save/load, golden files and round-trip properties) |
-| Phase 4 | mini-gate done 2026-12-04 (ADR 0024; plan detailed to P4.1–P4.21); P4.1a done (engine options, settings, assumptions, cancel token, capabilities; `Name` serde); **next: P4.1b** full request, response and engine trait. P4.14, P4.18b and P4.19 wait for the owner's Derive checks (derive-reference §2b; check 1, term order, done) |
+| Phase 4 | mini-gate done 2026-12-04 (ADR 0024; plan detailed to P4.1–P4.21); P4.1a done (engine options, settings, assumptions, cancel token, capabilities; `Name` serde); **next: P4.1b** full request, response and engine trait. P4.18b and P4.19 wait for the owner's Derive checks (derive-reference §2b; checks 1–2 done) |
 
 ## Open questions (to confirm with the owner)
 
-- Derive checks for Phase 4 (pending, derive-reference §2b): approX with free variables, matrix
-  function names, Branch Any. (Check 1, term order, is done.)
+- Derive checks for Phase 4 (pending, derive-reference §2b): matrix function names, Branch Any.
+  (Checks 1–2, term order and approX with free variables, are done.)
 - Solving inequalities needs logic heads (`or`/`and`) in the AST; decide before Phase 6
   (ADR 0024, recorded gap).
 
