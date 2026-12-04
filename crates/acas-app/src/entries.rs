@@ -2,11 +2,12 @@
 //! its typeset formula — in a vertical scroll area, the highlighted row marked with the
 //! selection background and scrolled into view.
 
-use acas_expr::Expr;
+use acas_expr::{Expr, print_canonical};
 use acas_session::Entry;
 use eframe::egui;
 
 use crate::app::FormulaPainter;
+use crate::paint::PaintColors;
 
 /// Draws the entry list into `ui`.
 pub(crate) fn show(
@@ -32,8 +33,9 @@ pub(crate) fn show(
         });
 }
 
-/// One entry row of the list: `#n:` then the typeset formula, on a selection background when
-/// highlighted, and scrolled into view then.
+/// One entry row of the list: `#n:` then the typeset formula, the label on the formula's
+/// baseline. A highlighted row has the selection background, is inked in the selection's text
+/// colour (readable on that background) and is scrolled into view when it becomes highlighted.
 fn entry_row(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
@@ -42,19 +44,60 @@ fn entry_row(
     highlighted: bool,
     scrolled_to: &mut Option<usize>,
 ) {
-    let frame = if highlighted {
-        egui::Frame::NONE.fill(ui.visuals().selection.bg_fill)
+    let visuals = ui.visuals();
+    let (frame, colors) = if highlighted {
+        let colors = PaintColors {
+            ink: visuals.selection.stroke.color,
+            highlight: visuals.selection.bg_fill,
+        };
+        (egui::Frame::NONE.fill(visuals.selection.bg_fill), colors)
     } else {
-        egui::Frame::NONE
+        (egui::Frame::NONE, PaintColors::from_visuals(visuals))
     };
     let inner = frame.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(format!("#{n}:"));
-            painter.paint_expr(ui, expr);
-        });
+        ui.horizontal_top(|ui| row_contents(ui, painter, expr, n, colors));
     });
     if highlighted && *scrolled_to != Some(n) {
         inner.response.scroll_to_me(None);
         *scrolled_to = Some(n);
     }
+}
+
+/// The label and the formula of a row, both pushed down so their baselines meet; if the layout
+/// fails, the label and the canonical text.
+fn row_contents(
+    ui: &mut egui::Ui,
+    painter: &mut FormulaPainter<'_>,
+    expr: &Expr,
+    n: usize,
+    colors: PaintColors,
+) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let label = ui
+        .painter()
+        .layout_no_wrap(format!("#{n}:"), font, colors.ink);
+    let Ok(list) = painter.layout(expr) else {
+        ui.label(label);
+        ui.label(print_canonical(expr));
+        return;
+    };
+    let label_ascent = baseline_offset(&label);
+    let top = list.ascent.max(label_ascent);
+    ui.vertical(|ui| {
+        ui.add_space(top - label_ascent);
+        ui.label(label);
+    });
+    ui.vertical(|ui| {
+        ui.add_space(top - list.ascent);
+        painter.paint_list_inline(ui, &list, colors);
+    });
+}
+
+/// The distance from the top of a one-line `galley` to its baseline.
+fn baseline_offset(galley: &egui::Galley) -> f32 {
+    galley
+        .rows
+        .first()
+        .map(|row| row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y))
+        .unwrap_or(0.0)
 }

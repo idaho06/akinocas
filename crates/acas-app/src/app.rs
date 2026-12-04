@@ -273,21 +273,33 @@ impl<'a> FormulaPainter<'a> {
     /// The typeset form of `expr` at the cursor: laid out at [`FORMULA_SIZE`] and painted, or its
     /// canonical text label if the layout fails.
     pub(crate) fn paint_expr(&mut self, ui: &mut egui::Ui, expr: &Expr) {
-        match render(expr, None, self.font, FORMULA_SIZE) {
-            Ok(list) => self.paint_list_inline(ui, &list),
+        match self.layout(expr) {
+            Ok(list) => {
+                let colors = PaintColors::from_visuals(ui.visuals());
+                self.paint_list_inline(ui, &list, colors);
+            }
             Err(_) => {
                 ui.label(print_canonical(expr));
             }
         }
     }
 
-    /// Paints `list` inline at the cursor: a `(width, ascent + descent)` hover-sensing painter,
-    /// its baseline-left corner at the allocated rect's left top plus the ascent.
-    fn paint_list_inline(&mut self, ui: &mut egui::Ui, list: &DisplayList) {
+    /// `expr` laid out at [`FORMULA_SIZE`].
+    pub(crate) fn layout(&self, expr: &Expr) -> Result<DisplayList, RenderError> {
+        render(expr, None, self.font, FORMULA_SIZE)
+    }
+
+    /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)` hover-sensing
+    /// painter, its baseline-left corner at the allocated rect's left top plus the ascent.
+    pub(crate) fn paint_list_inline(
+        &mut self,
+        ui: &mut egui::Ui,
+        list: &DisplayList,
+        colors: PaintColors,
+    ) {
         let size = egui::vec2(list.width, list.ascent + list.descent);
         let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
         let origin = response.rect.left_top() + egui::vec2(0.0, list.ascent);
-        let colors = PaintColors::from_visuals(ui.visuals());
         paint_list(
             &painter,
             self.glyphs,
