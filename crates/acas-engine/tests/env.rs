@@ -1,0 +1,243 @@
+//! Definitions expanded before every operation (implementation-plan P4.7; derive-reference §6).
+//! Results are compared as trees: expansion does not simplify, and inserted values keep their
+//! own nodes.
+
+use acas_engine::{EngineError, Env, EnvDef};
+use acas_expr::build::*;
+use acas_expr::{Expr, Head};
+
+fn env(defs: &[(Expr, Expr)]) -> Env {
+    Env {
+        defs: defs
+            .iter()
+            .map(|(target, value)| EnvDef {
+                target: target.clone(),
+                value: value.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn expand(defs: &[(Expr, Expr)], expr: &Expr) -> Result<Expr, EngineError> {
+    env(defs).expand(expr)
+}
+
+fn recursive(name: &str) -> Result<Expr, EngineError> {
+    Err(EngineError::Math(format!("recursive definition of {name}")))
+}
+
+// ---------------------------------------------------------------- variables
+
+#[test]
+fn no_definitions_change_nothing() {
+    let e = add(vec![sym("a"), call("f", vec![sym("x")])]);
+    assert_eq!(expand(&[], &e), Ok(e));
+}
+
+#[test]
+fn a_defined_variable_is_replaced() {
+    let e = add(vec![sym("a"), sym("x")]);
+    assert_eq!(
+        expand(&[(sym("a"), int(3))], &e),
+        Ok(add(vec![int(3), sym("x")]))
+    );
+}
+
+#[test]
+fn values_are_expanded_until_no_defined_name_is_left() {
+    // a := b + 1, b := 2: a·b → (2 + 1)·2.
+    let defs = [(sym("a"), add(vec![sym("b"), int(1)])), (sym("b"), int(2))];
+    assert_eq!(
+        expand(&defs, &mul(vec![sym("a"), sym("b")])),
+        Ok(mul(vec![add(vec![int(2), int(1)]), int(2)]))
+    );
+}
+
+#[test]
+fn a_name_used_twice_is_expanded_twice() {
+    assert_eq!(
+        expand(&[(sym("a"), int(2))], &add(vec![sym("a"), sym("a")])),
+        Ok(add(vec![int(2), int(2)]))
+    );
+}
+
+#[test]
+fn the_order_of_definitions_does_not_matter() {
+    let defs = [(sym("b"), int(2)), (sym("a"), add(vec![sym("b"), int(1)]))];
+    assert_eq!(expand(&defs, &sym("a")), Ok(add(vec![int(2), int(1)])));
+}
+
+// ---------------------------------------------------------------- functions
+
+#[test]
+fn a_call_becomes_the_body_with_the_arguments() {
+    let defs = [(call("f", vec![sym("x")]), pow(sym("x"), int(2)))];
+    assert_eq!(
+        expand(&defs, &call("f", vec![int(3)])),
+        Ok(pow(int(3), int(2)))
+    );
+    let y1 = add(vec![sym("y"), int(1)]);
+    assert_eq!(
+        expand(&defs, &call("f", vec![y1.clone()])),
+        Ok(pow(y1, int(2)))
+    );
+}
+
+#[test]
+fn parameters_are_replaced_simultaneously() {
+    let defs = [(
+        call("g", vec![sym("x"), sym("y")]),
+        add(vec![sym("x"), neg(sym("y"))]),
+    )];
+    assert_eq!(
+        expand(&defs, &call("g", vec![sym("y"), sym("x")])),
+        Ok(add(vec![sym("y"), neg(sym("x"))]))
+    );
+}
+
+#[test]
+fn a_call_with_another_arity_stays() {
+    let defs = [(call("f", vec![sym("x")]), pow(sym("x"), int(2)))];
+    let e = call("f", vec![int(1), int(2)]);
+    assert_eq!(expand(&defs, &e), Ok(e));
+}
+
+#[test]
+fn an_undefined_call_stays_but_its_arguments_expand() {
+    let defs = [(sym("a"), int(1))];
+    assert_eq!(
+        expand(&defs, &call("h", vec![sym("a")])),
+        Ok(call("h", vec![int(1)]))
+    );
+    assert_eq!(
+        expand(&defs, &func("sin", vec![sym("a")])),
+        Ok(func("sin", vec![int(1)]))
+    );
+}
+
+#[test]
+fn definitions_may_use_each_other() {
+    // f(x) := x^2, g(x) := f(x) + 1: g(2) → 2^2 + 1.
+    let defs = [
+        (call("f", vec![sym("x")]), pow(sym("x"), int(2))),
+        (
+            call("g", vec![sym("x")]),
+            add(vec![call("f", vec![sym("x")]), int(1)]),
+        ),
+    ];
+    assert_eq!(
+        expand(&defs, &call("g", vec![int(2)])),
+        Ok(add(vec![pow(int(2), int(2)), int(1)]))
+    );
+}
+
+#[test]
+fn a_function_body_may_use_a_defined_variable() {
+    // f(x) := a·x, a := 3: f(2) → 3·2.
+    let defs = [
+        (call("f", vec![sym("x")]), mul(vec![sym("a"), sym("x")])),
+        (sym("a"), int(3)),
+    ];
+    assert_eq!(
+        expand(&defs, &call("f", vec![int(2)])),
+        Ok(mul(vec![int(3), int(2)]))
+    );
+}
+
+#[test]
+fn a_parameter_shadows_a_defined_variable_of_the_same_name() {
+    // x := 5, f(x) := x + 1: f(2) → 2 + 1, not 5 + 1.
+    let defs = [
+        (sym("x"), int(5)),
+        (call("f", vec![sym("x")]), add(vec![sym("x"), int(1)])),
+    ];
+    assert_eq!(
+        expand(&defs, &call("f", vec![int(2)])),
+        Ok(add(vec![int(2), int(1)]))
+    );
+}
+
+// ---------------------------------------------------------------- recursion guard
+
+#[test]
+fn a_self_referring_variable_is_an_error() {
+    let defs = [(sym("a"), add(vec![sym("a"), int(1)]))];
+    assert_eq!(expand(&defs, &sym("a")), recursive("a"));
+}
+
+#[test]
+fn a_cycle_of_variables_is_an_error() {
+    let defs = [(sym("a"), sym("b")), (sym("b"), sym("a"))];
+    assert!(
+        matches!(expand(&defs, &sym("a")), Err(EngineError::Math(m)) if m.starts_with("recursive definition of ")),
+    );
+}
+
+#[test]
+fn a_recursive_function_is_an_error() {
+    // f(x) := f(x - 1) + 1.
+    let defs = [(
+        call("f", vec![sym("x")]),
+        add(vec![
+            call("f", vec![add(vec![sym("x"), neg(int(1))])]),
+            int(1),
+        ]),
+    )];
+    assert_eq!(expand(&defs, &call("f", vec![int(3)])), recursive("f"));
+}
+
+#[test]
+fn expansions_nest_at_most_max_depth() {
+    assert_eq!(Env::MAX_DEPTH, 64);
+    // v0 := v1, v1 := v2, …, v(n-1) := 1.
+    let chain = |n: usize| -> Vec<(Expr, Expr)> {
+        (0..n)
+            .map(|i| {
+                let value = if i + 1 == n {
+                    int(1)
+                } else {
+                    sym(&format!("v{}", i + 1))
+                };
+                (sym(&format!("v{i}")), value)
+            })
+            .collect()
+    };
+    assert_eq!(expand(&chain(10), &sym("v0")), Ok(int(1)));
+    assert!(matches!(
+        expand(&chain(70), &sym("v0")),
+        Err(EngineError::Math(m)) if m.starts_with("recursive definition of ")
+    ));
+}
+
+// ---------------------------------------------------------------- bound variables
+
+#[test]
+fn a_bound_variable_is_not_expanded_in_the_body() {
+    // x := 3, a := 2: ∫ x·a dx → ∫ x·2 dx.
+    let defs = [(sym("x"), int(3)), (sym("a"), int(2))];
+    let e = node(
+        Head::Integral,
+        vec![mul(vec![sym("x"), sym("a")]), sym("x")],
+    );
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(node(
+            Head::Integral,
+            vec![mul(vec![sym("x"), int(2)]), sym("x")]
+        ))
+    );
+}
+
+#[test]
+fn bounds_are_outside_the_binding() {
+    // x := 3: ∫_0^x x dx → ∫_0^3 x dx.
+    let defs = [(sym("x"), int(3))];
+    let e = node(Head::Integral, vec![sym("x"), sym("x"), int(0), sym("x")]);
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(node(
+            Head::Integral,
+            vec![sym("x"), sym("x"), int(0), int(3)]
+        ))
+    );
+}
