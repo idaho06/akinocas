@@ -667,6 +667,10 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify borrowing parse context`, `feat(session): borrowing parse context`.
 
 ### P3.5 Insert, delete, move and edit entries
+- **Status:** done (2026-12-04): 19 tests (`8b200eb`, `d28efa3`, refactor `f400381`). Adds
+  `thiserror`; `EditError::{NoSuchPosition, NoSuchEntry, NotAComment}` leaves the session
+  unchanged. Inserts, deletes and moves rebuild the definitions; an append records the new entry
+  directly.
 - **Scope:** `src/session.rs`, `tests/editing.rs`.
 - **Spec:**
   - `insert_at(n, ..)`, `delete(id)`, `move_to(id, n)`, `edit_comment(id, text)`;
@@ -677,6 +681,10 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify entry editing`, `feat(session): insert, delete, move and edit entries`.
 
 ### P3.6 Undo and redo
+- **Status:** done (2026-12-04): 13 tests (`7e194ba`, lint fix `a10ff42`, `eb1b68c`, refactor
+  `0cfc081`). `Session` equality now compares only settings and entries (not the history or the
+  id counter), so an undone session equals its earlier self. `replace_all` (for loading) keeps
+  the id counter at the higher of the two sessions.
 - **Scope:** `src/undo.rs`, `src/session.rs`, `tests/undo.rs`.
 - **Spec (document-model §2.6):**
   - each snapshot holds `(Vec<Arc<Entry>>, SessionSettings)`;
