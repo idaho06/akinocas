@@ -1,7 +1,6 @@
 //! The application state and its egui UI: the entry list and the author line (P2.8).
 
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, ParseError, print_canonical};
+use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
 use acas_session::{Provenance, Session};
 use eframe::egui;
@@ -51,8 +50,19 @@ impl AkinoApp {
         let ctx = ui.ctx().clone();
         self.keyboard(&ctx);
         self.focus_author(&ctx);
-        egui::Panel::bottom("author").show(ui, |ui| crate::author::show(self, ui));
-        egui::CentralPanel::default().show(ui, |ui| crate::entries::show(self, ui));
+        let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs);
+        egui::Panel::bottom("author").show(ui, |ui| {
+            crate::author::show(&mut self.author, &self.session, &mut painter, ui)
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            crate::entries::show(
+                self.session.entries(),
+                self.highlight,
+                &mut self.scrolled_to,
+                &mut painter,
+                ui,
+            )
+        });
     }
 
     /// The keyboard layer, before any widget: it takes this frame's events out of egui and gives
@@ -112,7 +122,7 @@ impl AkinoApp {
         if self.author.trim().is_empty() {
             return;
         }
-        match self.parse_author() {
+        match crate::author::parse_author(&self.author, &self.session) {
             Ok(expr) => {
                 let input = Some(self.author.clone());
                 let id = self.session.append(expr, input, Provenance::Authored);
@@ -133,84 +143,6 @@ impl AkinoApp {
             let current = self.highlight.unwrap_or(len).clamp(1, len);
             Some(f(current, len))
         };
-    }
-
-    /// The author line's text buffer, for the text field.
-    pub(crate) fn author_mut(&mut self) -> &mut String {
-        &mut self.author
-    }
-
-    /// Parses the author line's current text against the session's entries (`#n` references).
-    pub(crate) fn parse_author(&self) -> Result<Expr, ParseError> {
-        let context = ParseContext {
-            entries: self.session.parse_entries(),
-            ..Default::default()
-        };
-        parse(&self.author, &context)
-    }
-
-    /// How many entries the session has.
-    pub(crate) fn entry_count(&self) -> usize {
-        self.session.entries().len()
-    }
-
-    /// One entry row of the list: `#n:` then the typeset formula, on a selection background when
-    /// highlighted, and scrolled into view then.
-    pub(crate) fn entry_row(&mut self, ui: &mut egui::Ui, n: usize) {
-        let Some(entry) = n.checked_sub(1).and_then(|i| self.session.entries().get(i)) else {
-            return;
-        };
-        let rendered = render(&entry.expr, None, &self.font, FORMULA_SIZE);
-        let fallback = print_canonical(&entry.expr);
-        let highlighted = self.highlight == Some(n);
-        let frame = if highlighted {
-            egui::Frame::NONE.fill(ui.visuals().selection.bg_fill)
-        } else {
-            egui::Frame::NONE
-        };
-        let inner = frame.show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(format!("#{n}:"));
-                match &rendered {
-                    Ok(list) => self.paint_list_inline(ui, list),
-                    Err(_) => {
-                        ui.label(fallback.as_str());
-                    }
-                }
-            });
-        });
-        if highlighted && self.scrolled_to != Some(n) {
-            inner.response.scroll_to_me(None);
-            self.scrolled_to = Some(n);
-        }
-    }
-
-    /// The typeset form of `expr` at the cursor: laid out at [`FORMULA_SIZE`] and painted, or its
-    /// canonical text if the layout fails.
-    pub(crate) fn paint_expr(&mut self, ui: &mut egui::Ui, expr: &Expr) {
-        match render(expr, None, &self.font, FORMULA_SIZE) {
-            Ok(list) => self.paint_list_inline(ui, &list),
-            Err(_) => {
-                ui.label(print_canonical(expr));
-            }
-        }
-    }
-
-    /// Paints `list` inline at the cursor: a `(width, ascent + descent)` hover-sensing painter,
-    /// its baseline-left corner at the allocated rect's left top plus the ascent.
-    pub(crate) fn paint_list_inline(&mut self, ui: &mut egui::Ui, list: &DisplayList) {
-        let size = egui::vec2(list.width, list.ascent + list.descent);
-        let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
-        let origin = response.rect.left_top() + egui::vec2(0.0, list.ascent);
-        let colors = PaintColors::from_visuals(ui.visuals());
-        paint_list(
-            &painter,
-            &mut self.glyphs,
-            list,
-            self.font.font(),
-            origin,
-            colors,
-        );
     }
 
     /// The glyph atlas and its textures.
@@ -236,6 +168,48 @@ impl AkinoApp {
     /// Which part of the window owns the keyboard.
     pub fn mode(&self) -> Mode {
         self.keys.mode()
+    }
+}
+
+/// The typesetting kit the views paint formulas with: the loaded font and the glyph atlas with
+/// its textures.
+pub(crate) struct FormulaPainter<'a> {
+    font: &'a LoadedFont,
+    glyphs: &'a mut AtlasTextures,
+}
+
+impl<'a> FormulaPainter<'a> {
+    /// A painter over the app's `font` and `glyphs`.
+    fn new(font: &'a LoadedFont, glyphs: &'a mut AtlasTextures) -> Self {
+        Self { font, glyphs }
+    }
+
+    /// The typeset form of `expr` at the cursor: laid out at [`FORMULA_SIZE`] and painted, or its
+    /// canonical text label if the layout fails.
+    pub(crate) fn paint_expr(&mut self, ui: &mut egui::Ui, expr: &Expr) {
+        match render(expr, None, self.font, FORMULA_SIZE) {
+            Ok(list) => self.paint_list_inline(ui, &list),
+            Err(_) => {
+                ui.label(print_canonical(expr));
+            }
+        }
+    }
+
+    /// Paints `list` inline at the cursor: a `(width, ascent + descent)` hover-sensing painter,
+    /// its baseline-left corner at the allocated rect's left top plus the ascent.
+    fn paint_list_inline(&mut self, ui: &mut egui::Ui, list: &DisplayList) {
+        let size = egui::vec2(list.width, list.ascent + list.descent);
+        let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
+        let origin = response.rect.left_top() + egui::vec2(0.0, list.ascent);
+        let colors = PaintColors::from_visuals(ui.visuals());
+        paint_list(
+            &painter,
+            self.glyphs,
+            list,
+            self.font.font(),
+            origin,
+            colors,
+        );
     }
 }
 

@@ -2,25 +2,33 @@
 //! current text below it — typeset when it parses, the parse error with its hint when it does
 //! not.
 
+use acas_expr::parser::{ParseContext, parse};
+use acas_expr::{Expr, ParseError};
+use acas_session::Session;
 use eframe::egui;
 
-use crate::app::{AUTHOR_ID, AkinoApp};
+use crate::app::{AUTHOR_ID, FormulaPainter};
 
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// `egui::Id::unique(AUTHOR_ID)` in Author mode), and below it the preview of the current text
 /// when it is not blank.
-pub(crate) fn show(app: &mut AkinoApp, ui: &mut egui::Ui) {
+pub(crate) fn show(
+    author: &mut String,
+    session: &Session,
+    painter: &mut FormulaPainter<'_>,
+    ui: &mut egui::Ui,
+) {
     ui.add(
-        egui::TextEdit::singleline(app.author_mut())
+        egui::TextEdit::singleline(author)
             .id(egui::Id::unique(AUTHOR_ID))
             .desired_width(f32::INFINITY)
             .hint_text("Enter: append · Esc: cancel"),
     );
-    if app.author_text().trim().is_empty() {
+    if author.trim().is_empty() {
         return;
     }
-    match app.parse_author() {
-        Ok(expr) => app.paint_expr(ui, &expr),
+    match parse_author(author, session) {
+        Ok(expr) => painter.paint_expr(ui, &expr),
         Err(err) => {
             ui.label(err.kind.to_string());
             if let Some(hint) = err.hint {
@@ -28,4 +36,13 @@ pub(crate) fn show(app: &mut AkinoApp, ui: &mut egui::Ui) {
             }
         }
     }
+}
+
+/// Parses the author line's text `author` against the session's entries (`#n` references).
+pub(crate) fn parse_author(author: &str, session: &Session) -> Result<Expr, ParseError> {
+    let context = ParseContext {
+        entries: session.parse_entries(),
+        ..Default::default()
+    };
+    parse(author, &context)
 }
