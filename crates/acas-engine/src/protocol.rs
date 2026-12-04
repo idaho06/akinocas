@@ -4,17 +4,20 @@
 //! limit never applies. The worker's first line is [`Ready`]; then it answers each
 //! [`WorkerRequest`] with a [`WorkerReply`] carrying the same job id.
 
-use crate::{EngineRequest, EngineResponse};
+use crate::{Capabilities, EngineRequest, EngineResponse};
 use serde::{Deserialize, Serialize};
 
 /// The protocol version the worker announces in [`Ready`].
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// The worker's first line: it is ready and speaks this protocol version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// The worker's first line: it is ready, speaks this protocol version and has these
+/// capabilities (so the runner answers `capabilities()` without a round trip).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ready {
     /// The protocol version, [`PROTOCOL_VERSION`].
     pub protocol: u32,
+    /// The worker engine's capabilities.
+    pub capabilities: Capabilities,
 }
 
 /// One job sent to the worker.

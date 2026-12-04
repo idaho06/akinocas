@@ -179,6 +179,16 @@ fn ready_comes_first_and_eof_ends_the_loop() {
 }
 
 #[test]
+fn ready_carries_the_engines_capabilities() {
+    let lines = run(FakeEngine::new(), "");
+    let ready: Ready = serde_json::from_str(&lines[0]).expect("Ready");
+    assert_eq!(ready.capabilities, Capabilities::all());
+    let lines = run(Echo, "");
+    let ready: Ready = serde_json::from_str(&lines[0]).expect("Ready");
+    assert_eq!(ready.capabilities, Capabilities::default());
+}
+
+#[test]
 fn serve_uses_the_default_config() {
     let mut output = Vec::new();
     let input = format!("{}\n", line(&simplify(3, sym("x"))));

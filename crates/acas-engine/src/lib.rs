@@ -2,8 +2,8 @@
 //!
 //! It holds the requests and responses (six operations, definitions and settings), the
 //! [`Engine`] trait with cancellation and capabilities, a scripted [`FakeEngine`] for tests and
-//! the in-process [`SyncRunner`], and the worker's line protocol and [`serve`] loop. The process
-//! runner arrives in P4.3.
+//! the in-process [`SyncRunner`], the worker's line protocol and [`serve`] loop, and the
+//! [`ProcessRunner`] that runs a worker process with a time limit and cancellation.
 
 mod cancel;
 mod capabilities;
@@ -11,6 +11,7 @@ mod engine;
 mod env;
 mod fake;
 mod options;
+mod process;
 mod protocol;
 mod request;
 mod runner;
@@ -23,6 +24,7 @@ pub use engine::Engine;
 pub use env::{Env, EnvDef};
 pub use fake::FakeEngine;
 pub use options::{Branch, FactorAmount, LogMode, SimplifyOptions, TrigMode};
+pub use process::{ProcessRunner, WorkerCommand};
 pub use protocol::{PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest};
 pub use request::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};
 pub use runner::SyncRunner;

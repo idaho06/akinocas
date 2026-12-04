@@ -42,8 +42,8 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 
 /// Serves `engine` over a line protocol until `input` ends:
 ///
-/// - writes [`crate::Ready`] first, then one [`crate::WorkerReply`] line per request line, and
-///   flushes after each line;
+/// - writes [`crate::Ready`] first, with the engine's capabilities, then one
+///   [`crate::WorkerReply`] line per request line, and flushes after each line;
 /// - runs one job at a time, each on a thread with `config.stack_size`;
 /// - a panic in a job becomes `EngineError::Internal("panic: <message>")`, and serving goes on;
 /// - a result whose canonical text has more than `config.max_chars` characters gives
@@ -60,6 +60,7 @@ pub fn serve_with<E: Engine>(
 ) -> io::Result<()> {
     let ready = serde_json::to_string(&Ready {
         protocol: PROTOCOL_VERSION,
+        capabilities: Default::default(), // P4.3: the engine's capabilities
     })
     .map_err(io::Error::other)?;
     write_line(&mut output, &ready)?;

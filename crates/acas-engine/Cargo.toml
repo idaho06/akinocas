@@ -14,3 +14,13 @@ acas-expr = { path = "../acas-expr", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
+
+[features]
+# Builds the scripted `acas-test-worker` binary that tests/process.rs drives. `just test` uses
+# `--all-features`, so the tests always get it.
+test-worker = []
+
+[[bin]]
+name = "acas-test-worker"
+path = "src/bin/acas-test-worker.rs"
+required-features = ["test-worker"]
