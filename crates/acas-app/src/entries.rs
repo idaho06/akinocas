@@ -1,9 +1,11 @@
 //! The entry list (P2.8): every session entry as one row of the central panel — `#n:` followed by
-//! its typeset formula — in a vertical scroll area, the highlighted row marked with the
-//! selection background and scrolled into view.
+//! its typeset formula, or by the comment text for a comment — in a vertical scroll area, the
+//! highlighted row marked with the selection background and scrolled into view.
+
+use std::sync::Arc;
 
 use acas_expr::{Expr, print_canonical};
-use acas_session::Entry;
+use acas_session::{Body, Entry};
 use eframe::egui;
 
 use crate::app::FormulaPainter;
@@ -11,7 +13,7 @@ use crate::paint::PaintColors;
 
 /// Draws the entry list into `ui`.
 pub(crate) fn show(
-    entries: &[Entry],
+    entries: &[Arc<Entry>],
     highlight: Option<usize>,
     scrolled_to: &mut Option<usize>,
     painter: &mut FormulaPainter<'_>,
@@ -24,7 +26,7 @@ pub(crate) fn show(
                 entry_row(
                     ui,
                     painter,
-                    &entry.expr,
+                    entry,
                     i + 1,
                     highlight == Some(i + 1),
                     scrolled_to,
@@ -33,13 +35,13 @@ pub(crate) fn show(
         });
 }
 
-/// One entry row of the list: `#n:` then the typeset formula, the label on the formula's
+/// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
 /// baseline. A highlighted row has the selection background, is inked in the selection's text
 /// colour (readable on that background) and is scrolled into view when it becomes highlighted.
 fn entry_row(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
-    expr: &Expr,
+    entry: &Entry,
     n: usize,
     highlighted: bool,
     scrolled_to: &mut Option<usize>,
@@ -52,7 +54,7 @@ fn entry_row(
         frame = frame.fill(colors.highlight);
     }
     let inner = frame.show(ui, |ui| {
-        ui.horizontal_top(|ui| row_contents(ui, painter, expr, n, colors));
+        ui.horizontal_top(|ui| row_contents(ui, painter, entry, n, colors));
     });
     if highlighted && *scrolled_to != Some(n) {
         inner.response.scroll_to_me(None);
@@ -60,12 +62,12 @@ fn entry_row(
     }
 }
 
-/// The label and the formula of a row, both pushed down so their baselines meet; if the layout
-/// fails, the label and the canonical text.
+/// The label and the contents of a row: the typeset formula of an expression, or the comment
+/// text as a plain label.
 fn row_contents(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
-    expr: &Expr,
+    entry: &Entry,
     n: usize,
     colors: PaintColors,
 ) {
@@ -73,6 +75,25 @@ fn row_contents(
     let label = ui
         .painter()
         .layout_no_wrap(format!("#{n}:"), font, colors.ink);
+    match &entry.body {
+        Body::Expr(expr) => formula_contents(ui, painter, expr, label, colors),
+        Body::Comment(text) => {
+            ui.label(label);
+            // the row's ink, so the text stays readable on the highlight
+            ui.label(egui::RichText::new(text).color(colors.ink));
+        }
+    }
+}
+
+/// The label and the formula of a row, both pushed down so their baselines meet; if the layout
+/// fails, the label and the canonical text.
+fn formula_contents(
+    ui: &mut egui::Ui,
+    painter: &mut FormulaPainter<'_>,
+    expr: &Expr,
+    label: Arc<egui::Galley>,
+    colors: PaintColors,
+) {
     let Ok(list) = painter.layout(expr) else {
         ui.label(label);
         ui.label(print_canonical(expr));

@@ -7,6 +7,7 @@ use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
 use acas_session::{Provenance, Session};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
+use std::collections::BTreeMap;
 
 use crate::keys::{KeyCommand, KeyLayer, Mode};
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
@@ -172,8 +173,9 @@ impl<E: Engine> AkinoApp<E> {
 
     /// `S` in Home: simplifies the highlighted entry and appends the first result as a new
     /// highlighted entry. Hard-wired here, temporary until the Phase 5 command registry. With no
-    /// highlighted entry it does nothing (no engine request); an engine error or an empty answer
-    /// only sets the status-line message, keeping the highlight.
+    /// highlighted entry, or a highlighted comment (which has no expression), it does nothing
+    /// (no engine request); an engine error or an empty answer only sets the status-line
+    /// message, keeping the highlight.
     fn simplify(&mut self) {
         let Some(n) = self.highlight else {
             return;
@@ -181,9 +183,12 @@ impl<E: Engine> AkinoApp<E> {
         let Some(entry) = self.session.by_position(n) else {
             return;
         };
+        let Some(expr) = entry.expr() else {
+            return;
+        };
         let input_id = entry.id;
         let request = EngineRequest {
-            op: EngineOp::Simplify(entry.expr.clone()),
+            op: EngineOp::Simplify(expr.clone()),
             time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
         };
         // The engine's answer as the entry to append, or why there is none.
@@ -206,6 +211,8 @@ impl<E: Engine> AkinoApp<E> {
                         command: crate::status::SIMPLIFY_COMMAND.into(),
                         inputs: vec![input_id],
                         selection: None,
+                        args: BTreeMap::new(),
+                        settings: self.session.settings().clone(),
                     },
                 );
                 self.highlight = self.session.position_of(id);

@@ -1,49 +1,21 @@
-//! Entries and the session (document-model.md §1; ADR 0021 §4).
+//! The session: settings and entries in display order (document-model.md §1; ADR 0021 §4).
 
+use std::sync::Arc;
+
+use acas_expr::Expr;
 use acas_expr::parser::Entries;
-use acas_expr::{Expr, Path};
 
+use crate::entry::{Body, Entry, EntryId};
+use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
 
-/// The stable id of an entry. Ids start at 1, increase by one per appended entry and are never
-/// reused, so they survive insertions and deletions (unlike the positional `#n`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EntryId(pub u64);
-
-/// How an entry was produced.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Provenance {
-    /// Typed on the author line.
-    Authored,
-    /// The result of a command.
-    Command {
-        /// The command id, for example `"algebra.simplify"`.
-        command: String,
-        /// The entries the command read.
-        inputs: Vec<EntryId>,
-        /// The selected subexpression of the input, if the command ran on a part.
-        selection: Option<Path>,
-    },
-}
-
-/// One line of the algebra window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    /// Stable id.
-    pub id: EntryId,
-    /// The expression (canonical meaning; the input text is never re-parsed, C4).
-    pub expr: Expr,
-    /// The text the user typed, if the entry was typed.
-    pub input: Option<String>,
-    /// How the entry was produced.
-    pub provenance: Provenance,
-}
-
-/// The open document: settings and entries in display order.
+/// The open document: settings and entries in display order. The entries are shared behind
+/// [`Arc`], so cloning a session is cheap and shares them (no deep copy) — undo snapshots rely
+/// on that (P3.6).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
     settings: SessionSettings,
-    entries: Vec<Entry>,
+    entries: Vec<Arc<Entry>>,
     /// The last id issued (0 = none); the next append issues `last_id + 1`.
     last_id: u64,
 }
@@ -64,32 +36,43 @@ impl Session {
         self.settings = settings;
     }
 
-    /// Appends an entry at the end and returns its new id.
+    /// Appends an expression entry at the end and returns its new id.
     pub fn append(&mut self, expr: Expr, input: Option<String>, provenance: Provenance) -> EntryId {
+        self.push(Body::Expr(expr), input, provenance)
+    }
+
+    /// Appends a comment at the end and returns its new id. The comment takes the next id like
+    /// any other entry (ids are shared and never repeat), with no input and authored provenance.
+    pub fn append_comment(&mut self, text: String) -> EntryId {
+        self.push(Body::Comment(text), None, Provenance::Authored)
+    }
+
+    /// Appends one entry and returns its new id.
+    fn push(&mut self, body: Body, input: Option<String>, provenance: Provenance) -> EntryId {
         self.last_id += 1;
         let id = EntryId(self.last_id);
-        self.entries.push(Entry {
+        self.entries.push(Arc::new(Entry {
             id,
-            expr,
+            body,
             input,
             provenance,
-        });
+        }));
         id
     }
 
     /// All entries in display order (`#1` first).
-    pub fn entries(&self) -> &[Entry] {
+    pub fn entries(&self) -> &[Arc<Entry>] {
         &self.entries
     }
 
     /// The entry with this id, if it exists.
     pub fn get(&self, id: EntryId) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.id == id)
+        self.entries.iter().find(|e| e.id == id).map(Arc::as_ref)
     }
 
     /// The entry shown as `#n` (1-based position), if it exists.
     pub fn by_position(&self, n: usize) -> Option<&Entry> {
-        self.entries.get(n.checked_sub(1)?)
+        self.entries.get(n.checked_sub(1)?).map(Arc::as_ref)
     }
 
     /// The 1-based position (`n` of `#n`) of the entry with this id, if it exists.
@@ -98,11 +81,50 @@ impl Session {
     }
 
     /// The entries' expressions by position, for `#n` references on the author line (S4).
+    /// Comments count as positions but have no value, so `#n` on a comment is an unknown entry.
     pub fn parse_entries(&self) -> Entries {
         let mut entries = Entries::new();
         for (i, entry) in self.entries.iter().enumerate() {
-            entries.insert(i + 1, entry.expr.clone());
+            if let Some(expr) = entry.expr() {
+                entries.insert(i + 1, expr.clone());
+            }
         }
         entries
+    }
+
+    /// The status-line origin text of the entry with this id (interaction.md §1), or `None` if
+    /// the id is not in the session. `name` maps a command id to its display name. An authored
+    /// entry (a typed expression or a comment) reads `typed`; a command reads its name followed
+    /// by its inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in
+    /// the session, and the first input primed when the command ran on a selection (ADR 0021
+    /// §1), for example `Simplify(#2')`.
+    pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> &str) -> Option<String> {
+        let entry = self.get(id)?;
+        match &entry.provenance {
+            Provenance::Authored => Some("typed".to_string()),
+            Provenance::Command {
+                command,
+                inputs,
+                selection,
+                ..
+            } => {
+                let inputs = inputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, id)| {
+                        let mut text = match self.position_of(*id) {
+                            Some(n) => format!("#{n}"),
+                            None => "#?".to_string(),
+                        };
+                        if i == 0 && selection.is_some() {
+                            text.push('\'');
+                        }
+                        text
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Some(format!("{}({})", name(command), inputs))
+            }
+        }
     }
 }
