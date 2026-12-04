@@ -1,0 +1,177 @@
+//! The engine worker entry point: `acas-app --engine-worker` serves symplex, and the app runs its
+//! engine through it (implementation-plan P4.4; ADR 0024 §5).
+
+mod common;
+use common::*;
+
+use acas_app::app::AkinoApp;
+use acas_app::worker;
+use acas_engine::{
+    CancelToken, Engine, EngineOp, EngineOutput, EngineRequest, ProcessRunner, SimplifyOptions,
+    WorkerCommand,
+};
+use acas_expr::Expr;
+use acas_expr::build::*;
+use acas_expr::parser::{ParseContext, parse};
+use acas_symplex::SymplexEngine;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+fn typed(text: &str) -> Expr {
+    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+/// The built executable started as a worker.
+fn worker_command() -> WorkerCommand {
+    WorkerCommand {
+        program: env!("CARGO_BIN_EXE_acas-app").into(),
+        args: vec![worker::FLAG.into()],
+    }
+}
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|a| (*a).to_owned()).collect()
+}
+
+// ---------------------------------------------------------------- the flag
+
+#[test]
+fn the_flag_is_engine_worker() {
+    assert_eq!(worker::FLAG, "--engine-worker");
+}
+
+#[test]
+fn the_flag_right_after_the_program_asks_for_a_worker() {
+    assert!(worker::requested(args(&["acas-app", "--engine-worker"])));
+}
+
+#[test]
+fn other_arguments_start_the_app() {
+    assert!(!worker::requested(args(&["acas-app"])));
+    assert!(!worker::requested(args(&[])));
+    assert!(!worker::requested(args(&["acas-app", "session.acas"])));
+    assert!(!worker::requested(args(&[
+        "acas-app",
+        "x",
+        "--engine-worker"
+    ])));
+    assert!(
+        !worker::requested(args(&["--engine-worker"])),
+        "that is the program name"
+    );
+}
+
+#[test]
+fn the_app_starts_its_own_executable_as_the_worker() {
+    let cmd = worker::command().expect("current executable");
+    assert_eq!(
+        cmd.program,
+        std::env::current_exe().expect("current executable")
+    );
+    assert_eq!(cmd.args, [worker::FLAG]);
+}
+
+// ---------------------------------------------------------------- the worker process
+
+#[test]
+fn the_worker_simplifies_through_the_process_runner() {
+    let mut runner = ProcessRunner::new(worker_command()).expect("the worker starts");
+    let request = EngineRequest {
+        op: EngineOp::Simplify {
+            expr: typed("(x^2 - 1)/(x - 1)"),
+            options: SimplifyOptions::default(),
+        },
+        env: Default::default(),
+        settings: Default::default(),
+        time_limit_ms: 30_000,
+    };
+    assert_eq!(
+        runner.run(&request, &CancelToken::new()),
+        Ok(EngineOutput {
+            results: vec![add(vec![sym("x"), int(1)])],
+            note: None,
+        })
+    );
+}
+
+#[test]
+fn the_worker_announces_the_symplex_capabilities() {
+    let runner = ProcessRunner::new(worker_command()).expect("the worker starts");
+    assert_eq!(runner.capabilities(), SymplexEngine::new().capabilities());
+}
+
+#[test]
+fn closing_stdin_ends_the_worker() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_acas-app"))
+        .arg(worker::FLAG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawns");
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut first)
+        .expect("reads");
+    assert!(
+        first.starts_with(&format!("{{\"protocol\":{}", acas_engine::PROTOCOL_VERSION)),
+        "the first line is Ready: {first}"
+    );
+    drop(child.stdin.take());
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("waits") {
+            break status;
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            let _ = child.kill();
+            panic!("the worker did not exit after stdin closed");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "{status:?}");
+}
+
+// ---------------------------------------------------------------- the app over the worker
+
+#[test]
+fn the_app_simplifies_through_the_worker() {
+    let mut h = harness(AkinoApp::with_worker_command(worker_command()).expect("app"));
+    assert!(h.state().engine().is_some());
+    author(&mut h, "x+x");
+    letter(&mut h, 's');
+    let entries = h.state().session().entries();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("x")])));
+}
+
+#[test]
+fn an_app_whose_worker_cannot_start_opens_without_an_engine() {
+    let cmd = WorkerCommand {
+        program: "/nonexistent/acas-no-such-worker".into(),
+        args: vec![],
+    };
+    let mut h = harness(AkinoApp::with_worker_command(cmd).expect("the app still opens"));
+    assert!(h.state().engine().is_none());
+    h.run();
+    let status = h.state().status_text();
+    assert!(status.starts_with("engine not available: "), "{status}");
+    assert!(status.contains("cannot start engine worker"), "{status}");
+}
+
+#[test]
+fn s_without_an_engine_shows_why_and_appends_nothing() {
+    let cmd = WorkerCommand {
+        program: "/nonexistent/acas-no-such-worker".into(),
+        args: vec![],
+    };
+    let mut h = harness(AkinoApp::with_worker_command(cmd).expect("app"));
+    author(&mut h, "x+x");
+    letter(&mut h, 's');
+    assert_eq!(h.state().session().entries().len(), 1);
+    let status = h.state().status_text();
+    assert!(
+        status.starts_with("Simplify(#1): engine not available: "),
+        "{status}"
+    );
+}

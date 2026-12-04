@@ -8,6 +8,7 @@ pub mod keys;
 pub mod paint;
 pub mod raster;
 pub mod snap;
+pub mod worker;
 
 mod author;
 mod entries;

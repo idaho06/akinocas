@@ -5,6 +5,9 @@ use acas_app::fonts::install_fonts;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    if acas_app::worker::requested(std::env::args()) {
+        std::process::exit(acas_app::worker::run());
+    }
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
@@ -17,7 +20,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(AkinoApp::new()?))
+            Ok(Box::new(AkinoApp::with_worker()?))
         }),
     )
 }

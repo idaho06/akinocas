@@ -5,7 +5,7 @@
 mod common;
 use common::*;
 
-use acas_app::app::{AkinoApp, eval_settings};
+use acas_app::app::{AkinoApp, DEFAULT_TIME_LIMIT_MS, eval_settings};
 use acas_engine::{
     AngleUnit as EngineAngle, Assumption, Domain as EngineDomain, EngineError, EngineOp,
     EngineOutput, Env, EvalSettings, FakeEngine, SimplifyOptions, VarDomain,
@@ -37,6 +37,7 @@ fn typed(text: &str) -> Expr {
 fn requests(h: &App<FakeEngine>) -> Vec<Expr> {
     h.state()
         .engine()
+        .expect("an engine")
         .requests()
         .iter()
         .map(|r| match &r.op {
@@ -78,8 +79,10 @@ fn s_sends_default_options_no_definitions_and_the_session_settings() {
     let mut h = app(vec![Ok(vec![typed("2x")])]);
     author(&mut h, "x+x");
     letter(&mut h, 's');
-    let reqs = h.state().engine().requests();
+    let reqs = h.state().engine().expect("an engine").requests();
     assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].time_limit_ms, DEFAULT_TIME_LIMIT_MS);
+    assert_eq!(DEFAULT_TIME_LIMIT_MS, 30_000, "ADR 0024 §6");
     assert_eq!(
         reqs[0].op,
         EngineOp::Simplify {

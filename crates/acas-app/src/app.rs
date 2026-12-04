@@ -3,7 +3,7 @@
 
 use acas_engine::{
     AngleUnit, Assumption, CancelToken, Domain, Engine, EngineError, EngineOp, EngineRequest, Env,
-    EvalSettings, SimplifyOptions, SyncRunner,
+    EvalSettings, ProcessRunner, SimplifyOptions, SyncRunner, WorkerCommand,
 };
 use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
@@ -21,9 +21,10 @@ pub const AUTHOR_ID: &str = "author";
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
 
-/// The time limit of a simplify request, in milliseconds. `SyncRunner` cannot enforce it — a slow
-/// engine blocks the UI thread; Phase 4's process runner enforces limits.
-const SIMPLIFY_TIME_LIMIT_MS: u64 = 10_000;
+/// The time limit of an engine request, in milliseconds (ADR 0024 §6; a preference in P8.2). The
+/// worker process enforces it; the request still blocks the UI thread until then (P4.4; the
+/// background job arrives in P5.2 and P6.7).
+pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
 /// The engine's settings for a session's settings: domain and angle unit carry over, and each
 /// assumption is read with `Assumption::parse`. An assumption it cannot read is an error.
@@ -63,17 +64,37 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
     /// changes and the mouse wheel stays free otherwise.
     scrolled_to: Option<usize>,
-    /// Runs engine requests in the UI thread (Phase 2; the worker process comes in Phase 4).
-    runner: SyncRunner<E>,
+    /// Runs engine requests in the UI thread; `None` when the engine could not start.
+    runner: Option<SyncRunner<E>>,
+    /// Why there is no engine, when `runner` is `None`.
+    engine_error: Option<String>,
     /// A message for the status line (an engine error), shown until the next key command.
     message: Option<String>,
 }
 
 impl AkinoApp {
-    /// A new app with the symplex engine, the default math font and an empty session. Fails only
-    /// if a bundled font cannot be loaded.
+    /// A new app with the symplex engine in this process, the default math font and an empty
+    /// session (tests; the executable uses [`AkinoApp::with_worker`]). Fails only if a bundled
+    /// font cannot be loaded.
     pub fn new() -> Result<Self, RenderError> {
         Self::with_engine(SymplexEngine::new())
+    }
+}
+
+impl AkinoApp<ProcessRunner> {
+    /// The app the executable runs: the engine in a worker process started with
+    /// [`crate::worker::command`]. See [`AkinoApp::with_worker_command`].
+    pub fn with_worker() -> Result<Self, RenderError> {
+        todo!("P4.4")
+    }
+
+    /// A new app whose engine is a worker started with `cmd`. If the worker cannot start, the app
+    /// still opens, with no engine: the status line shows `engine not available: <reason>`, and
+    /// `S` shows the same reason instead of sending a request. Fails only if a bundled font
+    /// cannot be loaded.
+    pub fn with_worker_command(cmd: WorkerCommand) -> Result<Self, RenderError> {
+        let _ = cmd;
+        todo!("P4.4")
     }
 }
 
@@ -89,7 +110,8 @@ impl<E: Engine> AkinoApp<E> {
             highlight: None,
             author: String::new(),
             scrolled_to: None,
-            runner: SyncRunner::new(engine),
+            runner: Some(SyncRunner::new(engine)),
+            engine_error: None,
             message: None,
         })
     }
@@ -228,11 +250,13 @@ impl<E: Engine> AkinoApp<E> {
             },
             env: Env::default(),
             settings,
-            time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
+            time_limit_ms: DEFAULT_TIME_LIMIT_MS,
+        };
+        let Some(runner) = self.runner.as_mut() else {
+            todo!("P4.4: no engine: show {:?}", self.engine_error)
         };
         // The engine's answer as the entry to append, or why there is none.
-        let result = self
-            .runner
+        let result = runner
             .run(&request, &CancelToken::new())
             .map_err(|e| e.to_string())
             .and_then(|output| {
@@ -286,9 +310,10 @@ impl<E: Engine> AkinoApp<E> {
         self.keys.mode()
     }
 
-    /// The engine, for inspection (a `FakeEngine`'s requests in tests).
-    pub fn engine(&self) -> &E {
-        self.runner.engine()
+    /// The engine, for inspection (a `FakeEngine`'s requests in tests); `None` when it could
+    /// not start.
+    pub fn engine(&self) -> Option<&E> {
+        self.runner.as_ref().map(SyncRunner::engine)
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the
