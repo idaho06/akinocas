@@ -1,13 +1,12 @@
 //! Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
 
+use crate::context::new_context;
+use crate::{from_tree, present, to_tree};
 use acas_engine::{
-    Branch, Capability, EngineError, EngineOutput, EngineResponse, LogMode, OpKind,
+    Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
 use acas_expr::Expr;
-use symplex::context::Context;
-
-use crate::{from_tree, present, to_tree};
 
 /// What Simplify can do for now: the operation itself, with the default options only
 /// (Auto, Auto, Principal).
@@ -23,14 +22,18 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// Simplifies one expression. Options other than the default are refused (the engine's
 /// capabilities list only them). A relation is simplified side by side and keeps the head the
 /// user typed (S6 §1).
-pub(crate) fn run(expr: &Expr, options: &SimplifyOptions) -> EngineResponse {
+pub(crate) fn run(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> EngineResponse {
     if options != &SimplifyOptions::default() {
         return Err(EngineError::Unsupported(format!(
             "simplify options {options:?}"
         )));
     }
     let walked = walk(expr)?;
-    let result = super::per_side(&walked, simplify_one)?;
+    let result = super::per_side(&walked, |e| simplify_one(e, settings))?;
     Ok(EngineOutput {
         results: vec![result],
         note: None,
@@ -53,10 +56,10 @@ fn walk(expr: &Expr) -> Result<Expr, EngineError> {
     super::calculus::eval(expr).and_then(super::matrix::eval)
 }
 
-/// Simplifies one non-relation expression in a fresh symplex context: convert, simplify, convert
-/// back, present. The time limit is not enforced here (only a process runner can, Phase 4).
-fn simplify_one(expr: &Expr) -> Result<Expr, EngineError> {
-    let ctx = Context::new();
+/// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
+/// convert, simplify, convert back, present. The time limit is enforced by the worker process.
+fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
     let tree = to_tree(expr)?;
     let simplified = ctx.from_tree(&tree).simplify().to_tree();
     let expr = from_tree(&simplified)?;

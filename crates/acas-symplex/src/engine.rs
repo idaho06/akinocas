@@ -28,7 +28,9 @@ impl Engine for SymplexEngine {
     /// tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         match &req.op {
-            EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options),
+            EngineOp::Simplify { expr, options } => {
+                ops::simplify::run(expr, options, &req.settings)
+            }
             EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars),
             EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars),
             EngineOp::Approximate { expr, digits } => ops::approximate::run(expr, *digits),
