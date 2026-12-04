@@ -1,7 +1,7 @@
 //! The application state and its egui UI: the entry list, the author line (P2.8) and the
 //! hard-wired Simplify key with its status line (P2.9).
 
-use acas_engine::{Engine, SyncRunner};
+use acas_engine::{Engine, EngineOp, EngineRequest, SyncRunner};
 use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
 use acas_session::{Provenance, Session};
@@ -16,6 +16,10 @@ pub const AUTHOR_ID: &str = "author";
 
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
+
+/// The time limit of a simplify request, in milliseconds. `SyncRunner` cannot enforce it — a slow
+/// engine blocks the UI thread; Phase 4's process runner enforces limits.
+const SIMPLIFY_TIME_LIMIT_MS: u64 = 10_000;
 
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
 /// `acas_engine::FakeEngine`).
@@ -68,7 +72,10 @@ impl<E: Engine> AkinoApp<E> {
         let ctx = ui.ctx().clone();
         self.keyboard(&ctx);
         self.focus_author(&ctx);
+        let status = self.status_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs);
+        // Declared before the author panel so the status line is the lowest panel.
+        egui::Panel::bottom("status").show(ui, |ui| crate::status::show(&status, ui));
         egui::Panel::bottom("author").show(ui, |ui| {
             crate::author::show(&mut self.author, &self.session, &mut painter, ui)
         });
@@ -117,15 +124,15 @@ impl<E: Engine> AkinoApp<E> {
         }
     }
 
-    /// Applies one command of the keyboard layer.
+    /// Applies one command of the keyboard layer. The pending status-line message is cleared
+    /// first, so it shows until the next key command.
     fn apply(&mut self, command: KeyCommand) {
+        self.message = None;
         match command {
             KeyCommand::AuthorStart => {} // the focus step above focuses the author line
             KeyCommand::AuthorAccept => self.accept(),
             KeyCommand::AuthorCancel => self.author.clear(),
-            KeyCommand::Simplify => {
-                // P2.9: the simplify command is not wired up yet.
-            }
+            KeyCommand::Simplify => self.simplify(),
             KeyCommand::NavPrev => self.navigate(|n, _len| n.saturating_sub(1).max(1)),
             KeyCommand::NavNext => self.navigate(|n, len| (n + 1).min(len)),
             KeyCommand::NavFirst => self.navigate(|_n, _len| 1),
@@ -163,6 +170,49 @@ impl<E: Engine> AkinoApp<E> {
         };
     }
 
+    /// `S` in Home: simplifies the highlighted entry and appends the first result as a new
+    /// highlighted entry. Hard-wired here, temporary until the Phase 5 command registry. With no
+    /// highlighted entry it does nothing (no engine request); an engine error or an empty answer
+    /// only sets the status-line message, keeping the highlight.
+    fn simplify(&mut self) {
+        let Some(n) = self.highlight else {
+            return;
+        };
+        let Some((input_id, expr)) = self
+            .session
+            .by_position(n)
+            .map(|entry| (entry.id, entry.expr.clone()))
+        else {
+            return;
+        };
+        let request = EngineRequest {
+            op: EngineOp::Simplify(expr),
+            time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
+        };
+        match self.runner.run(&request) {
+            Ok(results) => match results.into_iter().next() {
+                Some(expr) => {
+                    let id = self.session.append(
+                        expr,
+                        None,
+                        Provenance::Command {
+                            command: crate::status::SIMPLIFY_COMMAND.into(),
+                            inputs: vec![input_id],
+                            selection: None,
+                        },
+                    );
+                    self.highlight = self.session.position_of(id);
+                }
+                None => {
+                    self.message = Some(format!("Simplify(#{n}): the engine gave no result"));
+                }
+            },
+            Err(e) => {
+                self.message = Some(format!("Simplify(#{n}): {e}"));
+            }
+        }
+    }
+
     /// The glyph atlas and its textures.
     pub fn glyphs(&self) -> &AtlasTextures {
         &self.glyphs
@@ -196,8 +246,16 @@ impl<E: Engine> AkinoApp<E> {
     /// The status line's text: the pending message (an engine error) if there is one, else the
     /// highlighted entry's origin — `typed`, or `Simplify(#n)` (interaction.md §1).
     pub fn status_text(&self) -> String {
-        let _ = &self.message;
-        todo!("P2.9")
+        if let Some(message) = &self.message {
+            return message.clone();
+        }
+        let Some(n) = self.highlight else {
+            return String::new();
+        };
+        match self.session.by_position(n) {
+            Some(entry) => crate::status::origin_text(&self.session, entry),
+            None => String::new(),
+        }
     }
 }
 
