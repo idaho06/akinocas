@@ -677,3 +677,19 @@ proptest! {
         }
     }
 }
+
+// ---- C7: nested groups show their parentheses (ADR 0023) ----
+
+#[test]
+fn c7_nested_groups() {
+    let (a, b, c) = (sym("a"), sym("b"), sym("c"));
+    assert_snapshot!(built(vec![
+        ("2 + 3 + (x + 1)", add(vec![int(2), int(3), add(vec![x(), int(1)])])),
+        ("a*(b*c)", mul(vec![a.clone(), mul(vec![b.clone(), c.clone()])])),
+        ("(a*b)*c", mul(vec![mul(vec![a, b]), c])),
+    ]), @r"
+    2 + 3 + (x + 1)  =>  <mrow><mn>2</mn><mo>+</mo><mn>3</mn><mo>+</mo><mrow><mo>(</mo><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><mo>)</mo></mrow></mrow>
+    a*(b*c)  =>  <mrow><mi>a</mi><mo>&#x2062;</mo><mrow><mo>(</mo><mrow><mi>b</mi><mo>&#x2062;</mo><mi>c</mi></mrow><mo>)</mo></mrow></mrow>
+    (a*b)*c  =>  <mrow><mrow><mo>(</mo><mrow><mi>a</mi><mo>&#x2062;</mo><mi>b</mi></mrow><mo>)</mo></mrow><mo>&#x2062;</mo><mi>c</mi></mrow>
+    ");
+}

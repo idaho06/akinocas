@@ -1,8 +1,9 @@
-//! Canonical text (input-syntax.md C1–C6; implementation-plan P1.9): layout examples, the
-//! canonical parse context, engine-only nodes, and the round-trip property over generated
-//! parser-shaped trees.
+//! Canonical text (input-syntax.md C1–C7; implementation-plan P1.9, P3.0b): layout examples, the
+//! canonical parse context, nested groups, engine-only nodes, and the round-trip property over
+//! generated parser-shaped trees, with and without nested groups.
 
 use acas_expr::build::*;
+use acas_expr::parser::ParseContext;
 use acas_expr::{
     Decimal, Expr, Head, Name, ParseErrorKind, is_normal_form, parse_canonical, print_canonical,
 };
@@ -12,7 +13,8 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 
 mod common;
-use common::generate::top;
+use common::generate::{grouped, top};
+use common::parse_ok;
 
 fn x() -> Expr {
     sym("x")
@@ -204,6 +206,63 @@ fn c2_no_entries_or_guesses() {
     assert!(parse_canonical("x =").is_err());
 }
 
+// ---- C7: nested groups (ADR 0023) ----
+
+#[test]
+fn c7_nested_sum_stays_nested() {
+    check(
+        add(vec![int(2), int(3), add(vec![x(), int(1)])]),
+        "2 + 3 + (x + 1)",
+    );
+    check(add(vec![add(vec![x(), int(1)]), int(2)]), "(x + 1) + 2");
+    check(add(vec![a(), add(vec![neg(b()), c()])]), "a + (-b + c)");
+    check(
+        add(vec![a(), add(vec![b(), add(vec![c(), x()])])]),
+        "a + (b + (c + x))",
+    );
+}
+
+#[test]
+fn c7_nested_product_stays_nested() {
+    check(mul(vec![a(), mul(vec![b(), c()])]), "a*(b*c)");
+    check(mul(vec![mul(vec![a(), b()]), c()]), "(a*b)*c");
+    check(mul(vec![mul(vec![neg(int(2)), x()]), sym("y")]), "(-2*x)*y");
+    check(mul(vec![mul(vec![div(a(), b()), c()]), x()]), "(a/b*c)*x");
+}
+
+#[test]
+fn c7_printer_brackets_a_leading_product() {
+    // the first factor is written at product level; a same-head group still needs parentheses
+    let leading = mul(vec![mul(vec![a(), b()]), c()]);
+    assert_eq!(print_canonical(&leading), "(a*b)*c");
+    let flat = mul(vec![div(a(), b()), c()]);
+    assert_eq!(print_canonical(&flat), "a/b*c");
+}
+
+#[test]
+fn c7_a_negated_sum_is_already_normal_form() {
+    // `a - (b + c)` is `Add[a, Neg(Add[b, c])]`: the inner sum is under a `Neg`, not a group
+    check(add(vec![a(), neg(add(vec![b(), c()]))]), "a - (b + c)");
+}
+
+#[test]
+fn c7_extra_parentheses_make_one_group() {
+    let grouped = add(vec![a(), add(vec![b(), c()])]);
+    assert_eq!(parse_canonical("a + ((b + c))"), Ok(grouped));
+    assert_eq!(parse_canonical("((a + b))"), Ok(add(vec![a(), b()])));
+}
+
+#[test]
+fn c7_typed_input_still_flattens() {
+    let ctx = ParseContext::default();
+    assert_eq!(
+        parse_ok("2 + 3 + (x + 1)", &ctx),
+        add(vec![int(2), int(3), x(), int(1)])
+    );
+    assert_eq!(parse_ok("(a*b)*c", &ctx), mul(vec![a(), b(), c()]));
+    assert_eq!(parse_ok("a*(b*c)", &ctx), mul(vec![a(), b(), c()]));
+}
+
 // ---- C6: engine-only nodes ----
 
 #[test]
@@ -235,6 +294,26 @@ proptest! {
         let text = print_canonical(&e);
         prop_assert_eq!(parse_canonical(&text), Ok(e), "text: {}", text);
     }
+
+    #[test]
+    fn c7_round_trip_with_nested_groups(e in grouped()) {
+        let text = print_canonical(&e);
+        prop_assert_eq!(parse_canonical(&text), Ok(e), "text: {}", text);
+    }
+}
+
+#[test]
+fn grouped_generator_produces_nested_groups() {
+    // guards the generator: the C7 property must see same-head groups, not only flat trees
+    let mut runner = proptest::test_runner::TestRunner::default();
+    let nested = (0..500)
+        .map(|_| grouped().new_tree(&mut runner).expect("tree").current())
+        .filter(|tree| !is_normal_form(tree))
+        .count();
+    assert!(
+        nested > 100,
+        "only {nested} of 500 trees have a nested group"
+    );
 }
 
 #[test]

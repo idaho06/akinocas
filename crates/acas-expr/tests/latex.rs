@@ -487,3 +487,21 @@ fn t11_vectors_and_matrices() {
     [[x]]  =>  \begin{pmatrix} x \end{pmatrix}
     ");
 }
+
+// ---- C7: nested groups show their parentheses (ADR 0023) ----
+
+#[test]
+fn c7_nested_groups() {
+    let (a, b, c) = (sym("a"), sym("b"), sym("c"));
+    assert_snapshot!(built(vec![
+        ("2 + 3 + (x + 1)", add(vec![int(2), int(3), add(vec![x(), int(1)])])),
+        ("(x + 1) + 2", add(vec![add(vec![x(), int(1)]), int(2)])),
+        ("a*(b*c)", mul(vec![a.clone(), mul(vec![b.clone(), c.clone()])])),
+        ("(a*b)*c", mul(vec![mul(vec![a, b]), c])),
+    ]), @r"
+    2 + 3 + (x + 1)  =>  2 + 3 + (x + 1)
+    (x + 1) + 2  =>  (x + 1) + 2
+    a*(b*c)  =>  a (b c)
+    (a*b)*c  =>  (a b) c
+    ");
+}

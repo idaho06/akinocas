@@ -1,5 +1,7 @@
 //! A generator of random normal-form trees shaped like parser output, shared by the property
-//! tests of the printers (canonical round trip, MathML highlight).
+//! tests of the printers (canonical round trip, MathML highlight). [`grouped`] also keeps
+//! same-head groups (an `Add` inside an `Add`, a `Mul` inside a `Mul`), as a rewriting command
+//! on a part leaves them (input-syntax C7, ADR 0023).
 
 use acas_expr::build::*;
 use acas_expr::{Decimal, Expr, Head};
@@ -80,14 +82,42 @@ fn calculus(inner: BoxedStrategy<Expr>) -> impl Strategy<Value = Expr> {
     ]
 }
 
+/// The n-ary `head` over 2–4 children, flat (normal form). With `groups`, about half of the
+/// nodes also get a same-head group: one child `c` becomes `head[c, extra]`, at any position.
+fn n_ary(head: Head, inner: BoxedStrategy<Expr>, groups: bool) -> impl Strategy<Value = Expr> {
+    (
+        proptest::collection::vec(inner.clone(), 2..=4),
+        inner,
+        0usize..4,
+        any::<bool>(),
+    )
+        .prop_map(move |(children, extra, at, nest)| {
+            if !groups {
+                return flat(head.clone(), children);
+            }
+            let mut children = children;
+            if nest {
+                let k = at % children.len();
+                let child = children[k].clone();
+                children[k] = node(head.clone(), vec![child, extra]);
+            }
+            node(head.clone(), children)
+        })
+}
+
 /// Expressions without relations or definitions, shaped like parser output.
 pub fn expr() -> impl Strategy<Value = Expr> {
-    leaf().prop_recursive(4, 40, 4, |inner| {
+    expr_with(false)
+}
+
+/// Like [`expr`], with nested groups when `groups` is set.
+fn expr_with(groups: bool) -> impl Strategy<Value = Expr> {
+    leaf().prop_recursive(4, 40, 4, move |inner| {
         let i = || inner.clone();
         let item = inner.clone().prop_filter("not a vector", |e| !is_vector(e));
         prop_oneof![
-            proptest::collection::vec(i(), 2..=4).prop_map(|cs| flat(Head::Add, cs)),
-            proptest::collection::vec(i(), 2..=4).prop_map(|cs| flat(Head::Mul, cs)),
+            n_ary(Head::Add, i().boxed(), groups),
+            n_ary(Head::Mul, i().boxed(), groups),
             i().prop_map(neg),
             (i(), i()).prop_map(|(a, b)| div(a, b)),
             (i(), i()).prop_map(|(a, b)| pow(a, b)),
@@ -111,12 +141,20 @@ pub fn expr() -> impl Strategy<Value = Expr> {
 }
 
 pub fn relation() -> impl Strategy<Value = Expr> {
+    relation_with(false)
+}
+
+fn relation_with(groups: bool) -> impl Strategy<Value = Expr> {
     let heads =
         proptest::sample::select(&[Head::Eq, Head::Ne, Head::Lt, Head::Le, Head::Gt, Head::Ge][..]);
-    (heads, expr(), expr()).prop_map(|(h, l, r)| node(h, vec![l, r]))
+    (heads, expr_with(groups), expr_with(groups)).prop_map(|(h, l, r)| node(h, vec![l, r]))
 }
 
 pub fn definition() -> impl Strategy<Value = Expr> {
+    definition_with(false)
+}
+
+fn definition_with(groups: bool) -> impl Strategy<Value = Expr> {
     let target = prop_oneof![
         proptest::sample::select(DEFINED).prop_map(sym),
         (
@@ -125,9 +163,26 @@ pub fn definition() -> impl Strategy<Value = Expr> {
         )
             .prop_map(|(f, ps)| call(f, ps.into_iter().map(sym).collect())),
     ];
-    (target, prop_oneof![expr(), relation()]).prop_map(|(t, rhs)| define(t, rhs))
+    (
+        target,
+        prop_oneof![expr_with(groups), relation_with(groups)],
+    )
+        .prop_map(|(t, rhs)| define(t, rhs))
 }
 
 pub fn top() -> impl Strategy<Value = Expr> {
-    prop_oneof![6 => expr(), 2 => relation(), 1 => definition()]
+    top_with(false)
+}
+
+/// Like [`top`], keeping same-head groups: normal form except for nested `Add`/`Mul` nodes.
+pub fn grouped() -> impl Strategy<Value = Expr> {
+    top_with(true)
+}
+
+fn top_with(groups: bool) -> impl Strategy<Value = Expr> {
+    prop_oneof![
+        6 => expr_with(groups),
+        2 => relation_with(groups),
+        1 => definition_with(groups),
+    ]
 }
