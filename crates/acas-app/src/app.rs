@@ -1,8 +1,11 @@
-//! The application state and its egui UI: the entry list and the author line (P2.8).
+//! The application state and its egui UI: the entry list, the author line (P2.8) and the
+//! hard-wired Simplify key with its status line (P2.9).
 
+use acas_engine::{Engine, SyncRunner};
 use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
 use acas_session::{Provenance, Session};
+use acas_symplex::SymplexEngine;
 use eframe::egui;
 
 use crate::keys::{KeyCommand, KeyLayer, Mode};
@@ -14,8 +17,9 @@ pub const AUTHOR_ID: &str = "author";
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
 
-/// The AkinoCAS window.
-pub struct AkinoApp {
+/// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
+/// `acas_engine::FakeEngine`).
+pub struct AkinoApp<E: Engine = SymplexEngine> {
     font: LoadedFont,
     glyphs: AtlasTextures,
     keys: KeyLayer,
@@ -27,12 +31,24 @@ pub struct AkinoApp {
     /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
     /// changes and the mouse wheel stays free otherwise.
     scrolled_to: Option<usize>,
+    /// Runs engine requests in the UI thread (Phase 2; the worker process comes in Phase 4).
+    runner: SyncRunner<E>,
+    /// A message for the status line (an engine error), shown until the next key command.
+    message: Option<String>,
 }
 
 impl AkinoApp {
-    /// A new app with the default math font and an empty session. Fails only if a bundled font
-    /// cannot be loaded.
+    /// A new app with the symplex engine, the default math font and an empty session. Fails only
+    /// if a bundled font cannot be loaded.
     pub fn new() -> Result<Self, RenderError> {
+        Self::with_engine(SymplexEngine::new())
+    }
+}
+
+impl<E: Engine> AkinoApp<E> {
+    /// A new app over `engine`, with the default math font and an empty session. Fails only if a
+    /// bundled font cannot be loaded.
+    pub fn with_engine(engine: E) -> Result<Self, RenderError> {
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
@@ -41,6 +57,8 @@ impl AkinoApp {
             highlight: None,
             author: String::new(),
             scrolled_to: None,
+            runner: SyncRunner::new(engine),
+            message: None,
         })
     }
 
@@ -169,6 +187,18 @@ impl AkinoApp {
     pub fn mode(&self) -> Mode {
         self.keys.mode()
     }
+
+    /// The engine, for inspection (a `FakeEngine`'s requests in tests).
+    pub fn engine(&self) -> &E {
+        self.runner.engine()
+    }
+
+    /// The status line's text: the pending message (an engine error) if there is one, else the
+    /// highlighted entry's origin — `typed`, or `Simplify(#n)` (interaction.md §1).
+    pub fn status_text(&self) -> String {
+        let _ = &self.message;
+        todo!("P2.9")
+    }
 }
 
 /// The typesetting kit the views paint formulas with: the loaded font and the glyph atlas with
@@ -213,7 +243,7 @@ impl<'a> FormulaPainter<'a> {
     }
 }
 
-impl eframe::App for AkinoApp {
+impl<E: Engine> eframe::App for AkinoApp<E> {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
