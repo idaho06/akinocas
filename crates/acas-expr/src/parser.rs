@@ -163,8 +163,7 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
 /// Parses `input` in the fixed canonical context (C2): word mode, no implicit multiplication
 /// (juxtaposition is `UnexpectedToken`), every `name(` an application — a built-in function with
 /// its normal argument checks, otherwise a user function call of any arity — and no user names
-/// or entries. A same-head `Add`/`Mul` operand written as one parenthesised group stays a single
-/// child instead of being spliced (C7, nested groups, ADR 0023).
+/// or entries. Nothing is spliced flat, so a parenthesised same-head group stays nested (C7).
 pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
     let ctx = ParseContext {
         input_mode: InputMode::Word,
@@ -511,47 +510,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Whether the tokens in `span` are exactly one balanced `(` … `)` pair (C7, ADR 0023): the
-    /// first token of the span is `(`, the last is `)`, and that `)` is the one that closes that
-    /// `(` — so the span of `(a)*(b)`, which starts with `(` and ends with `)` but holds two
-    /// pairs, is not one group. Doubled parentheses count as one group: the outer pair of
-    /// `((b + c))` is the pair.
-    fn is_paren_group(&self, span: &Range<usize>) -> bool {
-        // Tokens are in source order, so the span's tokens are one contiguous slice: from the
-        // first token starting at or after `span.start` up to the first starting at or after
-        // `span.end`.
-        let lo = self
-            .tokens
-            .partition_point(|tok| tok.span.start < span.start);
-        let hi = self.tokens.partition_point(|tok| tok.span.start < span.end);
-        let mut depth = 0usize;
-        let mut count = 0usize;
-        let mut first_close = None;
-        for tok in &self.tokens[lo..hi] {
-            if tok.span.end > span.end {
-                continue;
-            }
-            count += 1;
-            if count == 1 && tok.kind != TokenKind::LParen {
-                return false;
-            }
-            match tok.kind {
-                TokenKind::LParen => depth += 1,
-                TokenKind::RParen => {
-                    if depth == 0 {
-                        return false;
-                    }
-                    depth -= 1;
-                    if depth == 0 && first_close.is_none() {
-                        first_close = Some(count);
-                    }
-                }
-                _ => {}
-            }
-        }
-        count > 0 && first_close == Some(count)
-    }
-
     /// `sum {',' sum}`: the items of an argument list or a bracket list, each with its span.
     fn comma_list(&mut self) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
         let mut items = Vec::new();
@@ -580,9 +538,8 @@ impl<'a> Parser<'a> {
     /// (R2–R4), so a relation operand is distributed as soon as its node exists. A lone operand
     /// of an `Add`/`Mul` is returned unchanged (normal form: ≥ 2 children); otherwise the
     /// operands are spliced flat first, each spliced child keeping the span of the operand it
-    /// came from — except in the canonical context (C7), where a same-head operand written as
-    /// one parenthesised group in the source stays a single child (a nested group, ADR 0023).
-    /// A relation error is reported on the span of the child at fault (E4).
+    /// came from. The canonical context splices nothing (C7, ADR 0023): there a same-head
+    /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault (E4).
     fn build(&self, head: Head, operands: Vec<(Expr, Range<usize>)>) -> Result<Expr, ParseError> {
         let mut flat = operands;
         if matches!(head, Head::Add | Head::Mul) {
@@ -594,9 +551,7 @@ impl<'a> Parser<'a> {
             let mut spliced = Vec::with_capacity(flat.len());
             for (expr, span) in flat {
                 match expr {
-                    Expr::Node(h, children)
-                        if h == head && !(self.canonical && self.is_paren_group(&span)) =>
-                    {
+                    Expr::Node(h, children) if h == head && !self.canonical => {
                         spliced.extend(children.into_iter().map(|c| (c, span.clone())));
                     }
                     other => spliced.push((other, span)),

@@ -84,18 +84,13 @@ fn calculus(inner: BoxedStrategy<Expr>) -> impl Strategy<Value = Expr> {
 
 /// The n-ary `head` over 2–4 children, flat (normal form). With `groups`, about half of the
 /// nodes also get a same-head group: one child `c` becomes `head[c, extra]`, at any position.
-fn n_ary(head: Head, inner: BoxedStrategy<Expr>, groups: bool) -> impl Strategy<Value = Expr> {
-    (
-        proptest::collection::vec(inner.clone(), 2..=4),
-        inner,
-        0usize..4,
-        any::<bool>(),
-    )
-        .prop_map(move |(children, extra, at, nest)| {
-            if !groups {
-                return flat(head.clone(), children);
-            }
-            let mut children = children;
+fn n_ary(head: Head, inner: BoxedStrategy<Expr>, groups: bool) -> BoxedStrategy<Expr> {
+    let children = proptest::collection::vec(inner.clone(), 2..=4);
+    if !groups {
+        return children.prop_map(move |cs| flat(head.clone(), cs)).boxed();
+    }
+    (children, inner, 0usize..4, any::<bool>())
+        .prop_map(move |(mut children, extra, at, nest)| {
             if nest {
                 let k = at % children.len();
                 let child = children[k].clone();
@@ -103,15 +98,12 @@ fn n_ary(head: Head, inner: BoxedStrategy<Expr>, groups: bool) -> impl Strategy<
             }
             node(head.clone(), children)
         })
+        .boxed()
 }
 
-/// Expressions without relations or definitions, shaped like parser output.
-pub fn expr() -> impl Strategy<Value = Expr> {
-    expr_with(false)
-}
-
-/// Like [`expr`], with nested groups when `groups` is set.
-fn expr_with(groups: bool) -> impl Strategy<Value = Expr> {
+/// Expressions without relations or definitions, shaped like parser output; with nested
+/// groups when `groups` is set.
+fn expr(groups: bool) -> impl Strategy<Value = Expr> {
     leaf().prop_recursive(4, 40, 4, move |inner| {
         let i = || inner.clone();
         let item = inner.clone().prop_filter("not a vector", |e| !is_vector(e));
@@ -140,21 +132,13 @@ fn expr_with(groups: bool) -> impl Strategy<Value = Expr> {
     })
 }
 
-pub fn relation() -> impl Strategy<Value = Expr> {
-    relation_with(false)
-}
-
-fn relation_with(groups: bool) -> impl Strategy<Value = Expr> {
+fn relation(groups: bool) -> impl Strategy<Value = Expr> {
     let heads =
         proptest::sample::select(&[Head::Eq, Head::Ne, Head::Lt, Head::Le, Head::Gt, Head::Ge][..]);
-    (heads, expr_with(groups), expr_with(groups)).prop_map(|(h, l, r)| node(h, vec![l, r]))
+    (heads, expr(groups), expr(groups)).prop_map(|(h, l, r)| node(h, vec![l, r]))
 }
 
-pub fn definition() -> impl Strategy<Value = Expr> {
-    definition_with(false)
-}
-
-fn definition_with(groups: bool) -> impl Strategy<Value = Expr> {
+fn definition(groups: bool) -> impl Strategy<Value = Expr> {
     let target = prop_oneof![
         proptest::sample::select(DEFINED).prop_map(sym),
         (
@@ -163,11 +147,7 @@ fn definition_with(groups: bool) -> impl Strategy<Value = Expr> {
         )
             .prop_map(|(f, ps)| call(f, ps.into_iter().map(sym).collect())),
     ];
-    (
-        target,
-        prop_oneof![expr_with(groups), relation_with(groups)],
-    )
-        .prop_map(|(t, rhs)| define(t, rhs))
+    (target, prop_oneof![expr(groups), relation(groups)]).prop_map(|(t, rhs)| define(t, rhs))
 }
 
 pub fn top() -> impl Strategy<Value = Expr> {
@@ -181,8 +161,8 @@ pub fn grouped() -> impl Strategy<Value = Expr> {
 
 fn top_with(groups: bool) -> impl Strategy<Value = Expr> {
     prop_oneof![
-        6 => expr_with(groups),
-        2 => relation_with(groups),
-        1 => definition_with(groups),
+        6 => expr(groups),
+        2 => relation(groups),
+        1 => definition(groups),
     ]
 }

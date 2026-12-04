@@ -1,7 +1,7 @@
 //! Printers: expression tree → text, plus the small helpers both printers share.
 
 use crate::ast::{Expr, Head};
-use num_bigint::{BigInt, Sign};
+use num_bigint::BigInt;
 
 pub mod canonical;
 pub mod latex;
@@ -26,9 +26,6 @@ pub(crate) enum Level {
 /// overrides this.
 pub(crate) fn level_of(expr: &Expr) -> Level {
     match expr {
-        // A negative integer (an engine result, C6) prints with its `-`, so it binds like a
-        // `Neg`: `a*(-1)`, `(-2)^x`, as it reads back.
-        Expr::Int(n) if n.sign() == Sign::Minus => Level::Neg,
         Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
         // A rational prints as a quotient, so it binds like a `Div`.
         Expr::Rational(_) => Level::Product,

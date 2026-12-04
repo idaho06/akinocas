@@ -249,9 +249,6 @@ From lowest to highest:
   `3/4` and reads back as `Div(3, 4)` (the same value); an `Opaque` node or an engine function
   that is not built in prints as `name(args)` and reads back as a call. The value is kept, and
   C3's round trip covers parser output only. Decided by the owner on 2026-12-03.
-  A negative integer (`Int(-2)`) binds like a negation, `a*(-2)` and `(-2)^x`, and after the
-  first term of a sum prints as a subtraction, `a - 2`, so a reloaded file saves the same text
-  (ADR 0023; found by the P3.8 round-trip property, 2026-12-04).
 - **C7 (D)** Nested groups (ADR 0023). In canonical text only, an operand in explicit parentheses
   whose head is the same `Add` or `Mul` as its parent's stays one child: `2 + 3 + (x + 1)` reads
   back as `Add[2, 3, Add[x, 1]]`, and `(a*b)*c` as `Mul[Mul[a, b], c]`. The canonical printer

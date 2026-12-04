@@ -107,15 +107,17 @@ fn session_of(exprs: &[Expr]) -> Session {
     s
 }
 
-/// Engine-only leaves (C6): exact fractions and negative integers, which the parser never
-/// produces.
+/// Engine-only leaves (C6): exact fractions, which the parser never produces, and their
+/// negations. A negative engine value arrives as `Neg(literal)` (`acas-symplex`'s `from_tree`),
+/// so literals stay ≥ 0 as in normal form.
 fn engine_leaf() -> impl Strategy<Value = Expr> {
+    let fraction = (1i64..50, 2i64..50).prop_filter_map("a proper fraction", |(p, q)| {
+        let r = BigRational::new(BigInt::from(p), BigInt::from(q));
+        (!r.is_integer()).then_some(Expr::Rational(r))
+    });
     prop_oneof![
-        (1i64..50, 2i64..50).prop_filter_map("a proper fraction", |(p, q)| {
-            let r = BigRational::new(BigInt::from(p), BigInt::from(q));
-            (!r.is_integer()).then_some(Expr::Rational(r))
-        }),
-        (1i64..1000).prop_map(|n| Expr::Int(BigInt::from(-n))),
+        fraction.clone(),
+        fraction.prop_map(neg),
         "[a-z]".prop_map(|v| sym(&v)),
     ]
 }

@@ -5,13 +5,16 @@ use acas_expr::build::*;
 use acas_expr::parser::{Entries, Input, ParseContext, parse, parse_input};
 use acas_expr::{ParseError, ParseErrorKind, is_normal_form};
 
+mod common;
+use common::leak;
+
 /// #1: a + b · #4: x = 3
 fn ctx() -> ParseContext<'static> {
     let mut entries = Entries::new();
     entries.insert(1, add(vec![sym("a"), sym("b")]));
     entries.insert(4, eq(sym("x"), int(3)));
     ParseContext {
-        entries: Box::leak(Box::new(entries)),
+        entries: leak(entries),
         ..Default::default()
     }
 }

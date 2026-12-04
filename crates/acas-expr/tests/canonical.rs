@@ -275,21 +275,6 @@ fn c6_rational_prints_as_a_quotient() {
 }
 
 #[test]
-fn c6_a_negative_integer_term_prints_as_a_subtraction() {
-    // engine results may hold `Int(-2)`: `a + -2` would reload as `a - 2` and save differently,
-    // so the term prints as the subtraction it reads back as (a text fixpoint, ADR 0023)
-    let minus_two = Expr::Int(BigInt::from(-2));
-    let e = add(vec![a(), minus_two.clone()]);
-    assert_eq!(print_canonical(&e), "a - 2");
-    assert_eq!(
-        parse_canonical("a - 2").map(|r| print_canonical(&r)),
-        Ok("a - 2".into())
-    );
-    // the first term keeps its sign
-    assert_eq!(print_canonical(&add(vec![minus_two, a()])), "-2 + a");
-}
-
-#[test]
 fn c6_engine_functions_print_as_calls() {
     let opaque = node(Head::Opaque("RootOf".into()), vec![x(), int(1)]);
     assert_eq!(print_canonical(&opaque), "RootOf(x, 1)");

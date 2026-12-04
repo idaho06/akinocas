@@ -9,7 +9,6 @@
 use super::{Level, factor_level, is_int_one, level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
-use num_bigint::Sign;
 
 /// Prints `expr` as canonical text (C1, C5, C6).
 pub fn print_canonical(expr: &Expr) -> String {
@@ -129,22 +128,13 @@ fn write_decimal(d: &Decimal, out: &mut String) {
 }
 
 /// Appends an `Add`: terms at product level; a `Neg` term after the first becomes ` - u`, where
-/// the parser reads a full product after the `-` (so `a - 2*x`, `a - -b`, `a - (b + c)`). A
-/// negative integer after the first term (an engine result, C6) is written the same way, `a - 2`,
-/// because that is how it reads back: `a + -2` would save differently after one reload.
+/// the parser reads a full product after the `-` (so `a - 2*x`, `a - -b`, `a - (b + c)`).
 fn write_sum(terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
             if let Some(u) = neg_operand(term) {
                 out.push_str(" - ");
                 write_expr(u, Level::Product, out);
-                continue;
-            }
-            if let Expr::Int(n) = term
-                && n.sign() == Sign::Minus
-            {
-                out.push_str(" - ");
-                out.push_str(&n.magnitude().to_string());
                 continue;
             }
             out.push_str(" + ");
@@ -155,8 +145,7 @@ fn write_sum(terms: &[Expr], out: &mut String) {
 
 /// Appends a `Mul`: factors joined by `*`, the first at product level (a leading `-` or `/`
 /// stays bare: `-2*x^2`, `a/b*c`), the rest at power level (parenthesised there: `a*(b/c)`,
-/// `a*(-b)`). C7 (ADR 0023): a first factor that is itself a `Mul` — a nested group — is written
-/// at power level too, so it keeps its parentheses: `(a*b)*c`.
+/// `a*(-b)`); see [`factor_level`] for a nested group: `(a*b)*c`.
 fn write_product(factors: &[Expr], out: &mut String) {
     for (i, factor) in factors.iter().enumerate() {
         if i > 0 {

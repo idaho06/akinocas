@@ -713,10 +713,10 @@ chosen once; the round trip follows C6 (ADR 0023).
 
 ### P3.8 Golden fixtures and round-trip properties
 - **Status:** done (2026-12-04): golden `tests/fixtures/v1-basic.acas` and 3 properties
-  (`7186e0f`), checked with 5000 cases. They found two bugs, fixed by Claude: the writer sorted
-  keys alphabetically (`93eeebb`), and a negative integer from the engine did not reach a text
-  fixpoint (`a + -2`, `1/2*-1`; `6c7ef9d`, input-syntax C6). Uses `acas-expr`'s tree generator
-  by path.
+  (`7186e0f`), checked with 5000 cases. They found that the writer sorted keys alphabetically
+  (`93eeebb`). A negative-integer printing fix (`6c7ef9d`) was reverted by the Phase 3 review:
+  engine numbers reach the session as `Neg(literal)` (`from_tree`), so literals stay ≥ 0 and the
+  generator no longer makes `Int(-n)`. Uses `acas-expr`'s tree generator by path.
 - **Executor:** Claude (tests only).
 - **Scope:** `tests/{fixtures/,roundtrip.rs}`.
 - **Spec:**
