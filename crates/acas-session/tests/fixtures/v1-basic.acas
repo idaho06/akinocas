@@ -1,0 +1,90 @@
+{
+  "format": "akinocas-session",
+  "format_version": 1,
+  "app_version": "0.0.0",
+  "settings": {
+    "input_mode": "character",
+    "implicit_mul": "normal",
+    "domain": "real",
+    "angle_unit": "radian",
+    "assumptions": []
+  },
+  "entries": [
+    {
+      "id": 1,
+      "kind": "definition",
+      "text": "f(x) := x^2",
+      "input": "f(x):=x^2",
+      "provenance": {
+        "type": "authored"
+      }
+    },
+    {
+      "id": 2,
+      "kind": "equation",
+      "text": "2*x + 3 = 11",
+      "input": "2x+3=11",
+      "provenance": {
+        "type": "authored"
+      }
+    },
+    {
+      "id": 3,
+      "kind": "comment",
+      "text": "solve the equation next",
+      "provenance": {
+        "type": "authored"
+      }
+    },
+    {
+      "id": 4,
+      "kind": "expression",
+      "text": "diff(f(x), x)",
+      "provenance": {
+        "type": "command",
+        "command": "calculus.diff",
+        "inputs": [
+          1
+        ],
+        "selection": [
+          0
+        ],
+        "args": {
+          "order": 1,
+          "var": "x"
+        },
+        "settings": {
+          "input_mode": "character",
+          "implicit_mul": "normal",
+          "domain": "real",
+          "angle_unit": "radian",
+          "assumptions": []
+        }
+      }
+    },
+    {
+      "id": 5,
+      "kind": "equation",
+      "text": "2*x + (3 + 0) = 11",
+      "provenance": {
+        "type": "command",
+        "command": "algebra.simplify",
+        "inputs": [
+          2
+        ],
+        "selection": [
+          0,
+          1
+        ],
+        "args": {},
+        "settings": {
+          "input_mode": "character",
+          "implicit_mul": "normal",
+          "domain": "real",
+          "angle_unit": "radian",
+          "assumptions": []
+        }
+      }
+    }
+  ]
+}

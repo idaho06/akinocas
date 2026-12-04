@@ -73,6 +73,9 @@ name = "acas-session"
 version = "0.0.0"
 dependencies = [
  "acas-expr",
+ "num-bigint",
+ "num-rational",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
