@@ -45,15 +45,12 @@ fn entry_row(
     scrolled_to: &mut Option<usize>,
 ) {
     let visuals = ui.visuals();
-    let (frame, colors) = if highlighted {
-        let colors = PaintColors {
-            ink: visuals.selection.stroke.color,
-            highlight: visuals.selection.bg_fill,
-        };
-        (egui::Frame::NONE.fill(visuals.selection.bg_fill), colors)
-    } else {
-        (egui::Frame::NONE, PaintColors::from_visuals(visuals))
-    };
+    let mut frame = egui::Frame::NONE;
+    let mut colors = PaintColors::from_visuals(visuals);
+    if highlighted {
+        colors.ink = visuals.selection.stroke.color;
+        frame = frame.fill(colors.highlight);
+    }
     let inner = frame.show(ui, |ui| {
         ui.horizontal_top(|ui| row_contents(ui, painter, expr, n, colors));
     });
@@ -83,21 +80,27 @@ fn row_contents(
     };
     let label_ascent = baseline_offset(&label);
     let top = list.ascent.max(label_ascent);
-    ui.vertical(|ui| {
-        ui.add_space(top - label_ascent);
+    at_baseline(ui, label_ascent, top, |ui| {
         ui.label(label);
     });
-    ui.vertical(|ui| {
-        ui.add_space(top - list.ascent);
-        painter.paint_list_inline(ui, &list, colors);
+    at_baseline(ui, list.ascent, top, |ui| {
+        painter.paint_list_inline(ui, &list, colors)
     });
 }
 
-/// The distance from the top of a one-line `galley` to its baseline.
+/// Runs `child` in a vertical strip pushed down by `top - ascent`, so the child's baseline
+/// (at `ascent` from its top) sits `top` points below the row's top.
+fn at_baseline(ui: &mut egui::Ui, ascent: f32, top: f32, child: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.add_space(top - ascent);
+        child(ui);
+    });
+}
+
+/// The distance from the top of a one-line `galley` to its baseline: the row's offset plus its
+/// first glyph's `pos.y` (the baseline within the row).
 fn baseline_offset(galley: &egui::Galley) -> f32 {
-    galley
-        .rows
-        .first()
-        .map(|row| row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y))
-        .unwrap_or(0.0)
+    galley.rows.first().map_or(0.0, |row| {
+        row.pos.y + row.glyphs.first().map_or(0.0, |g| g.pos.y)
+    })
 }

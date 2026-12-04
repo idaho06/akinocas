@@ -273,15 +273,11 @@ impl<'a> FormulaPainter<'a> {
     /// The typeset form of `expr` at the cursor: laid out at [`FORMULA_SIZE`] and painted, or its
     /// canonical text label if the layout fails.
     pub(crate) fn paint_expr(&mut self, ui: &mut egui::Ui, expr: &Expr) {
-        match self.layout(expr) {
-            Ok(list) => {
-                let colors = PaintColors::from_visuals(ui.visuals());
-                self.paint_list_inline(ui, &list, colors);
-            }
-            Err(_) => {
-                ui.label(print_canonical(expr));
-            }
-        }
+        let Ok(list) = self.layout(expr) else {
+            ui.label(print_canonical(expr));
+            return;
+        };
+        self.paint_list_inline(ui, &list, PaintColors::from_visuals(ui.visuals()));
     }
 
     /// `expr` laid out at [`FORMULA_SIZE`].
@@ -297,8 +293,10 @@ impl<'a> FormulaPainter<'a> {
         list: &DisplayList,
         colors: PaintColors,
     ) {
-        let size = egui::vec2(list.width, list.ascent + list.descent);
-        let (response, painter) = ui.allocate_painter(size, egui::Sense::hover());
+        let (response, painter) = ui.allocate_painter(
+            egui::vec2(list.width, list.ascent + list.descent),
+            egui::Sense::hover(),
+        );
         let origin = response.rect.left_top() + egui::vec2(0.0, list.ascent);
         paint_list(
             &painter,
