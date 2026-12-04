@@ -85,7 +85,15 @@ impl AkinoApp<ProcessRunner> {
     /// The app the executable runs: the engine in a worker process started with
     /// [`crate::worker::command`]. See [`AkinoApp::with_worker_command`].
     pub fn with_worker() -> Result<Self, RenderError> {
-        todo!("P4.4")
+        match crate::worker::command() {
+            Ok(cmd) => Self::with_worker_command(cmd),
+            Err(e) => {
+                let reason = format!("cannot find the app executable: {e}");
+                let mut app = Self::build(None, Some(reason.clone()))?;
+                app.message = Some(format!("engine not available: {reason}"));
+                Ok(app)
+            }
+        }
     }
 
     /// A new app whose engine is a worker started with `cmd`. If the worker cannot start, the app
@@ -93,8 +101,14 @@ impl AkinoApp<ProcessRunner> {
     /// `S` shows the same reason instead of sending a request. Fails only if a bundled font
     /// cannot be loaded.
     pub fn with_worker_command(cmd: WorkerCommand) -> Result<Self, RenderError> {
-        let _ = cmd;
-        todo!("P4.4")
+        match ProcessRunner::new(cmd) {
+            Ok(runner) => Self::with_engine(runner),
+            Err(e) => {
+                let mut app = Self::build(None, Some(e.to_string()))?;
+                app.message = Some(format!("engine not available: {e}"));
+                Ok(app)
+            }
+        }
     }
 }
 
@@ -102,6 +116,16 @@ impl<E: Engine> AkinoApp<E> {
     /// A new app over `engine`, with the default math font and an empty session. Fails only if a
     /// bundled font cannot be loaded.
     pub fn with_engine(engine: E) -> Result<Self, RenderError> {
+        Self::build(Some(SyncRunner::new(engine)), None)
+    }
+
+    /// Builds the app around `runner` (`None` when the engine could not start, with
+    /// `engine_error` as the reason), with the default math font and an empty session. Fails only
+    /// if a bundled font cannot be loaded.
+    fn build(
+        runner: Option<SyncRunner<E>>,
+        engine_error: Option<String>,
+    ) -> Result<Self, RenderError> {
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
@@ -110,8 +134,8 @@ impl<E: Engine> AkinoApp<E> {
             highlight: None,
             author: String::new(),
             scrolled_to: None,
-            runner: Some(SyncRunner::new(engine)),
-            engine_error: None,
+            runner,
+            engine_error,
             message: None,
         })
     }
@@ -253,7 +277,9 @@ impl<E: Engine> AkinoApp<E> {
             time_limit_ms: DEFAULT_TIME_LIMIT_MS,
         };
         let Some(runner) = self.runner.as_mut() else {
-            todo!("P4.4: no engine: show {:?}", self.engine_error)
+            let reason = self.engine_error.as_deref().unwrap_or("no engine");
+            self.message = Some(format!("Simplify(#{n}): engine not available: {reason}"));
+            return;
         };
         // The engine's answer as the entry to append, or why there is none.
         let result = runner

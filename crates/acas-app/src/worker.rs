@@ -11,17 +11,29 @@ pub const FLAG: &str = "--engine-worker";
 /// an engine worker: the first argument after the program is [`FLAG`]. Any other arguments
 /// start the app.
 pub fn requested(args: impl IntoIterator<Item = String>) -> bool {
-    let _ = args.into_iter();
-    todo!("P4.4")
+    args.into_iter().nth(1).is_some_and(|arg| arg == FLAG)
 }
 
 /// Serves `acas_symplex::SymplexEngine` on stdin and stdout until stdin closes. Returns the exit
 /// code: 0 when stdin closed, 1 after an I/O error (written to stderr).
 pub fn run() -> i32 {
-    todo!("P4.4")
+    match acas_engine::serve(
+        acas_symplex::SymplexEngine::new(),
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    ) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("engine worker: {e}");
+            1
+        }
+    }
 }
 
 /// How the app starts its worker: this executable with [`FLAG`].
 pub fn command() -> std::io::Result<WorkerCommand> {
-    todo!("P4.4")
+    Ok(WorkerCommand {
+        program: std::env::current_exe()?,
+        args: vec![FLAG.to_owned()],
+    })
 }
