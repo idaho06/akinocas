@@ -2,76 +2,21 @@
 //! `egui_kittest`. These prove the app's logic on synthetic events, not the behaviour of a real
 //! keyboard layout (that is the owner's live check). A key press is `Key` down, `Text`, `Key` up.
 
-use acas_app::app::{AUTHOR_ID, AkinoApp};
-use acas_app::fonts::install_fonts;
+mod common;
+use common::*;
+
+use acas_app::app::AUTHOR_ID;
 use acas_app::keys::Mode;
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::Provenance;
-use eframe::egui::{self, Event, Key, Modifiers};
-use egui_kittest::Harness;
+use eframe::egui::{self, Key};
 use egui_kittest::kittest::Queryable;
 
-fn app() -> Harness<'static, AkinoApp> {
-    Harness::builder()
-        .with_size([900.0, 600.0])
-        .with_max_steps(40)
-        .with_context_setup(install_fonts)
-        .build_ui_state(
-            |ui, app: &mut AkinoApp| app.show(ui),
-            AkinoApp::new().expect("app"),
-        )
-}
-
-fn key_event(key: Key, pressed: bool) -> Event {
-    Event::Key {
-        key,
-        physical_key: Some(key),
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-/// One key press with optional text, then a few frames.
-fn press_with(h: &mut Harness<'_, AkinoApp>, key: Key, text: Option<&str>) {
-    h.event(key_event(key, true));
-    if let Some(t) = text {
-        h.event(Event::Text(t.into()));
-    }
-    h.event(key_event(key, false));
-    h.run_steps(3);
-}
-
-fn press(h: &mut Harness<'_, AkinoApp>, key: Key) {
-    press_with(h, key, None);
-}
-
-/// A letter key as typed: key and its text.
-fn letter(h: &mut Harness<'_, AkinoApp>, c: char) {
-    let key = Key::from_name(&c.to_ascii_uppercase().to_string()).expect("letter key");
-    press_with(h, key, Some(&c.to_string()));
-}
-
-/// Text as the text field receives it (one `Text` event per character).
-fn type_text(h: &mut Harness<'_, AkinoApp>, s: &str) {
-    for c in s.chars() {
-        h.event(Event::Text(c.to_string()));
-    }
-    h.run_steps(3);
-}
-
-/// `A`, the text, `Enter`.
-fn author(h: &mut Harness<'_, AkinoApp>, input: &str) {
-    letter(h, 'a');
-    type_text(h, input);
-    press(h, Key::Enter);
-}
-
-fn focused_on_author(h: &Harness<'_, AkinoApp>) -> bool {
+fn focused_on_author(h: &App) -> bool {
     h.ctx.memory(|m| m.focused()) == Some(egui::Id::unique(AUTHOR_ID))
 }
 
-fn parsed(input: &str, h: &Harness<'_, AkinoApp>) -> acas_expr::Expr {
+fn parsed(input: &str, h: &App) -> acas_expr::Expr {
     let ctx = ParseContext {
         entries: h.state().session().parse_entries(),
         ..Default::default()

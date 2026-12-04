@@ -1,6 +1,9 @@
 //! The glyph atlas (P2.7a; ADR 0016 §3): one cache by (font, glyph, pixel size), masks packed into
 //! square pages, dirty regions for upload.
 
+mod common;
+use common::*;
+
 use acas_app::atlas::{AtlasSlot, GlyphAtlas, GlyphKey, PixelRect};
 use acas_app::raster::rasterize;
 use acas_render::MathFont;
@@ -8,12 +11,6 @@ use skrifa::MetadataProvider;
 
 const STIX: MathFont = MathFont::STIX_TWO_MATH;
 const LM: MathFont = MathFont::LATIN_MODERN_MATH;
-
-fn glyph_id(font: &MathFont, c: char) -> u16 {
-    let f = skrifa::FontRef::new(font.bytes).expect("font");
-    let id = f.charmap().map(c).expect("mapped").to_u32();
-    u16::try_from(id).expect("u16 id")
-}
 
 /// The texels of `slot` copied out of its page.
 fn texels(atlas: &GlyphAtlas, slot: &AtlasSlot) -> Vec<u8> {
@@ -24,15 +21,6 @@ fn texels(atlas: &GlyphAtlas, slot: &AtlasSlot) -> Vec<u8> {
         out.extend_from_slice(&page.alpha[start..start + slot.bbox.width as usize]);
     }
     out
-}
-
-fn rect(slot: &AtlasSlot) -> PixelRect {
-    PixelRect {
-        x: slot.x,
-        y: slot.y,
-        w: slot.bbox.width,
-        h: slot.bbox.height,
-    }
 }
 
 fn overlaps(a: PixelRect, b: PixelRect) -> bool {
@@ -134,7 +122,7 @@ fn slots_never_overlap_and_stay_inside_their_page() {
         assert!(a.x + a.bbox.width <= size && a.y + a.bbox.height <= size);
         for b in &slots[i + 1..] {
             assert!(
-                a.page != b.page || !overlaps(rect(a), rect(b)),
+                a.page != b.page || !overlaps(a.rect(), b.rect()),
                 "{a:?} overlaps {b:?}"
             );
         }
@@ -168,7 +156,7 @@ fn new_slots_are_reported_dirty_once() {
         assert!(
             dirty
                 .iter()
-                .any(|&(page, r)| page == slot.page && contains(r, rect(&slot))),
+                .any(|&(page, r)| page == slot.page && contains(r, slot.rect())),
             "{slot:?} not in {dirty:?}"
         );
     }

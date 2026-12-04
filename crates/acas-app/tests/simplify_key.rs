@@ -2,68 +2,21 @@
 //! status line showing the highlighted entry's origin (interaction.md §1). Headless with
 //! `egui_kittest` and a scripted `FakeEngine`, plus one smoke test with the symplex engine.
 
+mod common;
+use common::*;
+
 use acas_app::app::AkinoApp;
-use acas_app::fonts::install_fonts;
 use acas_engine::{EngineError, EngineOp, FakeEngine};
 use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::Provenance;
-use eframe::egui::{Event, Key, Modifiers};
-use egui_kittest::Harness;
+use eframe::egui::Key;
 use egui_kittest::kittest::Queryable;
-
-type App<E> = Harness<'static, AkinoApp<E>>;
-
-fn harness<E: acas_engine::Engine + 'static>(app: AkinoApp<E>) -> App<E> {
-    Harness::builder()
-        .with_size([900.0, 600.0])
-        .with_max_steps(40)
-        .with_context_setup(install_fonts)
-        .build_ui_state(|ui, app: &mut AkinoApp<E>| app.show(ui), app)
-}
 
 /// An app whose engine gives these responses, in order.
 fn app(responses: Vec<Result<Vec<Expr>, EngineError>>) -> App<FakeEngine> {
     harness(AkinoApp::with_engine(FakeEngine::with_responses(responses)).expect("app"))
-}
-
-fn key_event(key: Key, pressed: bool) -> Event {
-    Event::Key {
-        key,
-        physical_key: Some(key),
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-fn press_with<E: acas_engine::Engine>(h: &mut App<E>, key: Key, text: Option<&str>) {
-    h.event(key_event(key, true));
-    if let Some(t) = text {
-        h.event(Event::Text(t.into()));
-    }
-    h.event(key_event(key, false));
-    h.run_steps(3);
-}
-
-fn press<E: acas_engine::Engine>(h: &mut App<E>, key: Key) {
-    press_with(h, key, None);
-}
-
-fn letter<E: acas_engine::Engine>(h: &mut App<E>, c: char) {
-    let key = Key::from_name(&c.to_ascii_uppercase().to_string()).expect("letter key");
-    press_with(h, key, Some(&c.to_string()));
-}
-
-/// `A`, the text, `Enter`.
-fn author<E: acas_engine::Engine>(h: &mut App<E>, input: &str) {
-    letter(h, 'a');
-    for c in input.chars() {
-        h.event(Event::Text(c.to_string()));
-    }
-    h.run_steps(3);
-    press(h, Key::Enter);
 }
 
 fn typed(text: &str) -> Expr {

@@ -2,78 +2,12 @@
 //! inked in the selection's text colour (readable on the selection background), and the `#n:`
 //! label sits on the formula's baseline.
 
-use acas_app::app::AkinoApp;
-use acas_app::fonts::install_fonts;
-use eframe::egui::{self, Color32, Event, Key, Modifiers, Shape, TextureId};
-use egui_kittest::Harness;
+mod common;
+use common::*;
 
-fn app() -> Harness<'static, AkinoApp> {
-    Harness::builder()
-        .with_size([900.0, 600.0])
-        .with_max_steps(40)
-        .with_context_setup(install_fonts)
-        .build_ui_state(
-            |ui, app: &mut AkinoApp| app.show(ui),
-            AkinoApp::new().expect("app"),
-        )
-}
+use eframe::egui::{Color32, Shape};
 
-fn key_event(key: Key, pressed: bool) -> Event {
-    Event::Key {
-        key,
-        physical_key: Some(key),
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    }
-}
-
-fn press_with(h: &mut Harness<'_, AkinoApp>, key: Key, text: Option<&str>) {
-    h.event(key_event(key, true));
-    if let Some(t) = text {
-        h.event(Event::Text(t.into()));
-    }
-    h.event(key_event(key, false));
-    h.run_steps(3);
-}
-
-/// `A`, the text, `Enter`.
-fn author(h: &mut Harness<'_, AkinoApp>, input: &str) {
-    press_with(h, Key::A, Some("a"));
-    for c in input.chars() {
-        h.event(Event::Text(c.to_string()));
-    }
-    h.run_steps(3);
-    press_with(h, Key::Enter, None);
-}
-
-/// Every shape of the last frame, nested `Shape::Vec`s flattened.
-fn shapes(h: &Harness<'_, AkinoApp>) -> Vec<Shape> {
-    fn flatten(shape: &Shape, out: &mut Vec<Shape>) {
-        match shape {
-            Shape::Vec(inner) => inner.iter().for_each(|s| flatten(s, out)),
-            other => out.push(other.clone()),
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        flatten(&clipped.shape, &mut out);
-    }
-    out
-}
-
-/// The glyph meshes of formulas (egui's own font texture is `Managed(0)`), in paint order.
-fn glyph_meshes(h: &Harness<'_, AkinoApp>) -> Vec<egui::Mesh> {
-    shapes(h)
-        .into_iter()
-        .filter_map(|s| match s {
-            Shape::Mesh(m) if m.texture_id != TextureId::Managed(0) => Some((*m).clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-fn ink_colours(h: &Harness<'_, AkinoApp>) -> Vec<Color32> {
+fn ink_colours(h: &App) -> Vec<Color32> {
     let mut colours: Vec<Color32> = glyph_meshes(h)
         .iter()
         .flat_map(|m| m.vertices.iter().map(|v| v.color))
@@ -84,7 +18,7 @@ fn ink_colours(h: &Harness<'_, AkinoApp>) -> Vec<Color32> {
 }
 
 /// The baseline (y, in points) of the text shape that shows exactly `text`.
-fn text_baseline(h: &Harness<'_, AkinoApp>, text: &str) -> f32 {
+fn text_baseline(h: &App, text: &str) -> f32 {
     shapes(h)
         .into_iter()
         .find_map(|s| match s {

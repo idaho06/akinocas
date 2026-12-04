@@ -1,17 +1,14 @@
 //! Glyph rasterising (P2.7a; ADR 0016 §3). Adapted from spike S3's raster tests.
 
+mod common;
+use common::*;
+
 use acas_app::raster::{GlyphMask, rasterize};
 use acas_render::MathFont;
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 
 const LM: MathFont = MathFont::LATIN_MODERN_MATH;
-
-fn glyph_id(font: &MathFont, c: char) -> u16 {
-    let f = skrifa::FontRef::new(font.bytes).expect("font");
-    let id = f.charmap().map(c).expect("mapped").to_u32();
-    u16::try_from(id).expect("u16 id")
-}
 
 /// The outline's bounds in pixels at `px` per em, y up (font convention).
 fn bounds(font: &MathFont, id: u16, px: f32) -> (f32, f32, f32, f32) {

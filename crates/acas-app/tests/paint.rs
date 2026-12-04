@@ -1,13 +1,16 @@
 //! Painter B in egui (P2.7b; ADR 0016 §3): display lists drawn from the glyph atlas and the app's UI
 //! fonts, headless with `egui_kittest`.
 
+mod common;
+use common::*;
+
 use acas_app::fonts::install_fonts;
 use acas_app::paint::{AtlasTextures, PaintColors, paint_list};
 use acas_app::raster::rasterize;
 use acas_expr::build::*;
 use acas_expr::{Expr, Path};
 use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
-use eframe::egui::{self, Shape, TextureId};
+use eframe::egui::{self, Shape};
 use egui_kittest::Harness;
 
 const SIZE: f32 = 24.0;
@@ -64,29 +67,6 @@ fn painted(ppp: f32) -> Harness<'static, Canvas> {
     h
 }
 
-/// Every shape of the last frame, nested `Shape::Vec`s flattened.
-fn shapes(h: &Harness<'_, Canvas>) -> Vec<Shape> {
-    fn flatten(shape: &Shape, out: &mut Vec<Shape>) {
-        match shape {
-            Shape::Vec(inner) => inner.iter().for_each(|s| flatten(s, out)),
-            other => out.push(other.clone()),
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &h.output().shapes {
-        flatten(&clipped.shape, &mut out);
-    }
-    out
-}
-
-/// Meshes drawn with one of our textures (egui's own font texture is `Managed(0)`).
-fn glyph_meshes(h: &Harness<'_, Canvas>) -> usize {
-    shapes(h)
-        .iter()
-        .filter(|s| matches!(s, Shape::Mesh(m) if m.texture_id != TextureId::Managed(0)))
-        .count()
-}
-
 fn inked_glyphs(list: &DisplayList, ppp: f32) -> usize {
     list.items
         .iter()
@@ -124,7 +104,7 @@ fn every_inked_glyph_is_drawn_as_one_textured_mesh() {
         let h = painted(ppp);
         let expected = inked_glyphs(&h.state().list, ppp);
         assert!(expected >= 4, "x, 2, +, 1, y …: {expected}");
-        assert_eq!(glyph_meshes(&h), expected, "at ppp {ppp}");
+        assert_eq!(glyph_meshes(&h).len(), expected, "at ppp {ppp}");
     }
 }
 
