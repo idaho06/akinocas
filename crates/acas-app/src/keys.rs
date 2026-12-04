@@ -20,14 +20,28 @@ pub enum Chord {
 
 /// The chord class of `modifiers`.
 pub fn chord(modifiers: Modifiers) -> Chord {
-    let _ = modifiers;
-    todo!("P2.8a")
+    let ctrl = modifiers.ctrl || modifiers.command || modifiers.mac_cmd;
+    match (ctrl, modifiers.alt) {
+        (false, false) => Chord::Plain,
+        (true, false) => Chord::Ctrl,
+        (false, true) => Chord::Alt,
+        (true, true) => Chord::CtrlAlt,
+    }
 }
 
 /// Whether `key` is a modifier key (Shift, Ctrl, Alt, Super; left or right).
 pub fn is_modifier_key(key: Key) -> bool {
-    let _ = key;
-    todo!("P2.8a")
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    )
 }
 
 /// Which part of the window owns the keyboard.
@@ -91,7 +105,109 @@ impl KeyLayer {
     /// Feeds one frame's events, in order: each event goes to the handler of the mode current at
     /// that point, because a key may change the mode for the events after it.
     pub fn process(&mut self, events: Vec<Event>) -> KeyOutput {
-        let _ = (events, self.swallow_text);
-        todo!("P2.8a")
+        let mut out = KeyOutput::default();
+        for event in events {
+            if self.swallow(&event) {
+                continue;
+            }
+            let handled = match self.mode {
+                Mode::Home => self.home(&event, &mut out),
+                Mode::Author => self.author(&event, &mut out),
+            };
+            if !handled {
+                out.kept.push(event);
+            }
+        }
+        out
+    }
+
+    /// The `Text` of a handled key may arrive in a later frame: drop the first `Text` while
+    /// `swallow_text` is set. Any non-modifier key press cancels the swallow and is not dropped.
+    fn swallow(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Text(_) if self.swallow_text => {
+                self.swallow_text = false;
+                true
+            }
+            Event::Key {
+                key, pressed: true, ..
+            } if !is_modifier_key(*key) => {
+                self.swallow_text = false;
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Home: every plain-chord key and all text are handled; other chords pass through.
+    fn home(&mut self, event: &Event, out: &mut KeyOutput) -> bool {
+        match event {
+            Event::Key {
+                key,
+                pressed,
+                repeat,
+                modifiers,
+                ..
+            } => {
+                if chord(*modifiers) != Chord::Plain {
+                    return false;
+                }
+                if *pressed
+                    && !is_modifier_key(*key)
+                    && let Some(command) = self.home_command(*key, *repeat)
+                {
+                    out.commands.push(command);
+                    self.swallow_text = true;
+                }
+                true
+            }
+            Event::Text(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The command of a plain-chord Home key press, if bound; repeats only reach navigation.
+    fn home_command(&mut self, key: Key, repeat: bool) -> Option<KeyCommand> {
+        let command = match key {
+            Key::A if !repeat => {
+                self.mode = Mode::Author;
+                KeyCommand::AuthorStart
+            }
+            Key::S if !repeat => KeyCommand::Simplify,
+            Key::ArrowUp => KeyCommand::NavPrev,
+            Key::ArrowDown => KeyCommand::NavNext,
+            Key::Home => KeyCommand::NavFirst,
+            Key::End => KeyCommand::NavLast,
+            _ => return None,
+        };
+        Some(command)
+    }
+
+    /// Author: only Enter, Escape and Tab are handled; everything else reaches the text field.
+    fn author(&mut self, event: &Event, out: &mut KeyOutput) -> bool {
+        let Event::Key {
+            key,
+            pressed,
+            modifiers,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        if *key == Key::Tab {
+            return true;
+        }
+        if !*pressed {
+            return false;
+        }
+        let command = match (*key, chord(*modifiers)) {
+            (Key::Enter, Chord::Plain) => KeyCommand::AuthorAccept,
+            (Key::Escape, _) => KeyCommand::AuthorCancel,
+            _ => return false,
+        };
+        out.commands.push(command);
+        self.mode = Mode::Home;
+        self.swallow_text = true;
+        true
     }
 }
