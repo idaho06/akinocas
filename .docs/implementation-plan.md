@@ -636,6 +636,9 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify entry kinds and provenance`, `feat(session): entry kinds and provenance`.
 
 ### P3.3 Definitions environment
+- **Status:** done (2026-12-04): 9 tests (`a8e136f`, `4706616`; written by Claude). `Definitions`
+  maps a name to `Definition { id, target, value }` and keeps the parser's `UserNames`; an append
+  records the new entry, and `Definitions::from_entries` rebuilds the map (for P3.5).
 - **Scope:** `src/definitions.rs`, `src/session.rs`, `tests/definitions.rs`.
 - **Spec (document-model §2.2):**
   - the later definition (higher position) wins;
@@ -645,6 +648,11 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify definitions environment`, `feat(session): definitions environment`.
 
 ### P3.4 Parse context that borrows the session
+- **Status:** done (2026-12-04): 8 new tests plus the existing parser tests adapted (`4041fa9`,
+  `68119c1`, `63962df`). `EntryLookup { entry, entry_range }` is implemented by `Entries` and
+  `Session`; `ParseContext::default()` borrows static empty names and entries. The vibe job hit
+  its 30-minute limit after the `acas-expr` part, and Claude finished the session and app parts.
+  The author line now follows the session's settings and definitions.
 - **Scope:** `crates/acas-expr/src/parser.rs` (and its tests that build a `ParseContext`),
   `src/session.rs`, `tests/parse_context.rs`, `crates/acas-app/src/author.rs`.
 - **Spec:**
