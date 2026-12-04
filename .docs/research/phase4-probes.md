@@ -43,7 +43,9 @@ after 2.0 s, and the next request works.
 
 ## P4.8 Domain, assumptions and angle unit (2026-12-04)
 
-**Status:** Unverified until P4.8's tests (`crates/acas-symplex/tests/settings.rs`) pin it.
+**Status:** pinned by P4.8's tests (`crates/acas-symplex/tests/settings.rs`), 2026-12-05.
+Implemented in `crates/acas-symplex/src/context.rs` (`declare`, `to_radians`). The degrees rule
+stays **Unverified** against Derive (check 5).
 
 **Mechanism.** `Context::symbol_with(name, &[Assumption])` declares a symbol by name in a
 context, and `Context::from_tree` interns names in the same table, so declaring each free variable
