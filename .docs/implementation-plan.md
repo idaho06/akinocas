@@ -784,7 +784,8 @@ Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and 
 
 ### P4.1a Engine option, settings and capability types (additive)
 - **Scope:** `crates/acas-engine/src/{lib,options,env,settings,cancel,capabilities}.rs`,
-  `tests/{options,settings,capabilities}.rs`. Nothing existing changes.
+  `tests/{options,settings,capabilities}.rs`; `crates/acas-expr/src/serde_impl.rs`,
+  `tests/serde.rs`. Additive only.
 - **Spec:**
   - Options (`options.rs`), all serde, with `Default` as marked:
     - `TrigMode::{Auto*, Collect, Expand}` and `LogMode::{Auto*, Collect, Expand}`;
@@ -809,6 +810,8 @@ Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and 
     - `OpKind::{Simplify, Expand, Factor, Approximate, Solve, Check}`;
     - `Capabilities(BTreeSet<Capability>)` with `supports(&Capability) -> bool`;
     - `Capabilities::all()`.
+  - `acas_expr::Name` gains serde behind the existing `serde` feature, as a plain string
+    (`Assumption` here and `vars: Vec<Name>` in P4.1b need it).
   - Tests: serde round trips, defaults, and `Assumption::parse` accepting and refusing.
 - **Acceptance:** `just test acas-engine`, `just lint`.
 - **Commits:** `test(engine): specify engine options, settings and capabilities`,
@@ -1064,8 +1067,8 @@ Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and 
     - Auto is `simplify()`;
     - Expand is `expand_log()`, which is valid only under assumptions, so `ln(a·b)` stays unless
       `a, b > 0`. This follows Derive's "valid for the declared domains".
-    - Collect needs a symplex call that the probe finds (**Unverified**). Without one, it is left
-      out of the capabilities.
+    - Collect is `log_combine()` then `simplify()` (the call exists in symplex 0.60.1; a test
+      pins its behaviour).
   - Branch (Derive's Branch setting changed Simplify's results: with Branch Real,
     `(−8)^(1/3)` = `−2`, derive-reference §5):
     - Principal applies `expand_complex()` to roots of negative numbers: `(−8)^(1/3)` →
@@ -1093,8 +1096,8 @@ Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and 
   - Squarefree is `sqf_list(x)`, rebuilt as a product of powers.
   - Rational is `factor(var)` with one variable, otherwise `factor_all()`.
   - Each works side by side on relations.
-  - An integer factors into primes (`360` → `2^3·3^2·5`, derive-reference §7). The probe finds
-    symplex's call (**Unverified**).
+  - An integer factors into primes (`360` → `2^3·3^2·5`, derive-reference §7) with symplex's
+    `ntheory::factorint(n) -> Vec<(BigInt, u32)>`; the test confirms its public path.
   - Nothing to factor echoes the input.
 - **Commits:** `test(symplex): specify factor amounts`, `feat(symplex): factor trivial, squarefree and
   rational`.
@@ -1204,7 +1207,8 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - Scope: `crates/acas-symplex/src/{ops/matrix,to_tree,from_tree}.rs`, `tests/matrix.rs`.
 - **P4.18b Matrix functions.**
   - Simplify evaluates `det`, `transpose`, `row_reduce`, `eigenvalues` and `eigenvectors`
-    (P names; derive-reference §2b, check 3 confirms Derive's).
+    (P names; derive-reference §2b, check 3 confirms Derive's). The symplex calls are
+    `Matrix::rref`, `Matrix::eigenvals` and `Matrix::eigenvects` (`domains::matrix`).
   - The names are added to `acas-expr`'s function table (F5).
   - Scope: `crates/acas-expr/src/names.rs` (and its tests),
     `crates/acas-symplex/src/ops/matrix.rs`, `tests/matrix_functions.rs`.
