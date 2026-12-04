@@ -2,7 +2,7 @@
 //! into the form a person would write. It changes the shape, never the value.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use acas_expr::build::{div, func, int, mul, neg, pow, sym};
 use acas_expr::names::CONSTANTS;
@@ -230,10 +230,11 @@ fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
 // ---------------------------------------------------------------- rule 6: term order of a sum
 
 /// Rule 6a: the exponent map (name → total exponent) of a monomial term, or `None` when the term
-/// is not a monomial. A monomial is, after removing one optional `Neg` wrapper, a number literal,
-/// a `Sym` that is not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, or a `Mul` whose
-/// factors are all of those kinds (numbers anywhere).
-fn monomial_exponents(term: &Expr) -> Option<BTreeMap<&str, BigInt>> {
+/// is not a monomial. The names are owned, so the map can be paired with its term for the sort.
+/// A monomial is, after removing one optional `Neg` wrapper, a number literal, a `Sym` that is
+/// not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, or a `Mul` whose factors are all
+/// of those kinds (numbers anywhere).
+fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
     let body = match term {
         Expr::Node(Head::Neg, children) => match children.as_slice() {
             [inner] => inner,
@@ -251,7 +252,9 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<&str, BigInt>> {
                     Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
                     other => {
                         let (name, k) = symbol_factor(other)?;
-                        let entry = exponents.entry(name).or_insert_with(|| BigInt::from(0));
+                        let entry = exponents
+                            .entry(name.to_owned())
+                            .or_insert_with(|| BigInt::from(0));
                         *entry += k;
                     }
                 }
@@ -259,7 +262,7 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<&str, BigInt>> {
         }
         other => {
             let (name, k) = symbol_factor(other)?;
-            exponents.insert(name, k);
+            exponents.insert(name.to_owned(), k);
         }
     }
     Some(exponents)
@@ -284,39 +287,33 @@ fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
 /// is kept. The names are the alphabetically sorted union of the terms' names; two terms compare
 /// by their exponent of the first name, higher first, then the next name, and so on, so a
 /// constant term (no names) comes last. The sort is stable.
-fn sort_terms(mut terms: Vec<Expr>) -> Vec<Expr> {
-    if !terms.iter().all(|t| monomial_exponents(t).is_some()) {
+fn sort_terms(terms: Vec<Expr>) -> Vec<Expr> {
+    // Rule 6a once per term; the maps own their names, so they can be paired with the terms.
+    let Some(maps) = terms
+        .iter()
+        .map(monomial_exponents)
+        .collect::<Option<Vec<_>>>()
+    else {
         return terms;
-    }
-    // Owned names, so the sort below can borrow `terms` mutably.
-    let mut names: Vec<String> = Vec::new();
-    for term in &terms {
-        if let Some(exponents) = monomial_exponents(term) {
-            for name in exponents.keys() {
-                names.push(String::from(*name));
-            }
-        }
-    }
-    names.sort();
-    names.dedup();
-    terms.sort_by(|a, b| {
-        let ea = monomial_exponents(a);
-        let eb = monomial_exponents(b);
-        compare_exponents(ea.as_ref(), eb.as_ref(), &names)
-    });
-    terms
+    };
+    // The alphabetically sorted union of the terms' names.
+    let names: BTreeSet<String> = maps.iter().flat_map(|m| m.keys().cloned()).collect();
+    // Decorate, stable-sort by the exponent maps, undecorate.
+    let mut decorated: Vec<(Expr, BTreeMap<String, BigInt>)> =
+        terms.into_iter().zip(maps).collect();
+    decorated.sort_by(|(_, ea), (_, eb)| compare_exponents(ea, eb, &names));
+    decorated.into_iter().map(|(term, _)| term).collect()
 }
 
 /// The rule 6b comparison of two monomials by `names`: higher exponent first.
 fn compare_exponents(
-    a: Option<&BTreeMap<&str, BigInt>>,
-    b: Option<&BTreeMap<&str, BigInt>>,
-    names: &[String],
+    a: &BTreeMap<String, BigInt>,
+    b: &BTreeMap<String, BigInt>,
+    names: &BTreeSet<String>,
 ) -> Ordering {
-    let zero = BigInt::from(0);
     for name in names {
-        let ea = a.and_then(|m| m.get(name.as_str())).unwrap_or(&zero);
-        let eb = b.and_then(|m| m.get(name.as_str())).unwrap_or(&zero);
+        let ea = a.get(name.as_str()).unwrap_or(&BigInt::ZERO);
+        let eb = b.get(name.as_str()).unwrap_or(&BigInt::ZERO);
         if ea != eb {
             return eb.cmp(ea);
         }
@@ -349,11 +346,7 @@ fn is_neg(e: &Expr) -> bool {
 /// (check 1: `2·a·b`). Any other factor keeps the list's order.
 fn sort_factors(factors: &mut [Expr]) {
     if factors.iter().all(is_simple_factor) {
-        factors.sort_by(|a, b| {
-            let ka = factor_key(a);
-            let kb = factor_key(b);
-            ka.cmp(&kb)
-        });
+        factors.sort_by(|a, b| factor_key(a).cmp(&factor_key(b)));
     }
 }
 
@@ -391,14 +384,15 @@ fn split_rational_coefficient(numerator: &mut Vec<Expr>, denominator: &mut Vec<E
     let Some((p, q)) = leading_rational(numerator) else {
         return;
     };
-    if q == BigInt::from(1) {
+    if q == BigInt::ONE {
         return;
     }
-    numerator[0] = Expr::Int(p.clone());
-    denominator.insert(0, Expr::Int(q));
     if as_u64(&p) == Some(1) && numerator.len() > 1 {
         numerator.remove(0);
+    } else {
+        numerator[0] = Expr::Int(p.clone());
     }
+    denominator.insert(0, Expr::Int(q));
 }
 
 /// The leading `Rational(p, q)` of a factor list, if any.
