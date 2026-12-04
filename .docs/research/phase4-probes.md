@@ -40,3 +40,29 @@ after 2.0 s, and the next request works.
   `100000!` fits the worker's 1,000,000-character result cap, so it passes.
 - Tests use `1000!` and `2^1001` only. `100000!` takes seconds even in release and much longer in
   the debug test build, so it stays out of the normal test run (P4.21's slow tests may add it).
+
+## P4.8 Domain, assumptions and angle unit (2026-12-04)
+
+**Status:** Unverified until P4.8's tests (`crates/acas-symplex/tests/settings.rs`) pin it.
+
+**Mechanism.** `Context::symbol_with(name, &[Assumption])` declares a symbol by name in a
+context, and `Context::from_tree` interns names in the same table, so declaring each free variable
+before converting applies the declaration (S6 §2). An undeclared symbol behaves as complex.
+Constants (`pi`, `e`, `i`, `inf`) become `ExprTree` constants in `to_tree` and are not symbols.
+
+**Measured** (simplify through our pipeline):
+
+| Input | Undeclared | Real | Positive | Complex |
+|---|---|---|---|---|
+| `sqrt(x^2)` | `sqrt(x^2)` | `abs(x)` | `x` | `sqrt(x^2)` |
+| `ln(exp(x))` | `ln(e^x)` | `x` | `x` | `ln(e^x)` |
+| `abs(x)^2` | `abs(x)^2` | `x^2` | `x^2` | `abs(x)^2` |
+| `x/abs(x)` | `x/abs(x)` | `x/abs(x)` | `1` | `x/abs(x)` |
+| `ln(a*b)` | `ln(a*b)` | `ln(a*b)` | `ln(a*b)` (expanding needs P4.10) | `ln(a*b)` |
+| `sin(30*pi/180)` | `1/2` | `1/2` | `1/2` | `1/2` |
+
+- With every free variable real, no Simplify golden row (P2.5b, 38 rows) changes through the
+  engine, which works on each side of a relation separately.
+- Degrees (P, still **Unverified** against Derive, derive-reference §2b check 5): multiplying each
+  trig argument by `pi/180` before converting gives exact values (`sin(30)` → `1/2`). Inverse trig
+  results in degrees are not converted back (left for the Derive check).
