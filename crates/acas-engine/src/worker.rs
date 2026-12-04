@@ -1,7 +1,11 @@
 //! The worker's serve loop (implementation-plan P4.2). `acas-app --engine-worker` runs it over
 //! stdin and stdout (P4.4).
 
-use crate::Engine;
+use crate::{
+    CancelToken, Engine, EngineError, EngineRequest, EngineResponse, PROTOCOL_VERSION, Ready,
+    WorkerReply, WorkerRequest,
+};
+use acas_expr::{parse_canonical, print_canonical};
 use std::io::{self, BufRead, Write};
 
 /// How [`serve_with`] runs jobs and caps results.
@@ -47,11 +51,106 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 ///   read from the line if it can be, and 0 otherwise;
 /// - EOF on `input` returns `Ok(())`. An I/O error is returned.
 pub fn serve_with<E: Engine>(
-    engine: E,
+    mut engine: E,
     input: impl BufRead,
-    output: impl Write,
+    mut output: impl Write,
     config: ServeConfig,
 ) -> io::Result<()> {
-    let _ = (engine, input, output, config);
-    todo!("P4.2")
+    let ready = serde_json::to_string(&Ready {
+        protocol: PROTOCOL_VERSION,
+    })
+    .map_err(io::Error::other)?;
+    write_line(&mut output, &ready)?;
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (job, response) = match serde_json::from_str::<WorkerRequest>(&line) {
+            Ok(req) => {
+                let response = run_job(&mut engine, &req.request, config)?;
+                (req.job, response)
+            }
+            Err(e) => (
+                job_id_of(&line),
+                Err(EngineError::Internal(format!("cannot read request: {e}"))),
+            ),
+        };
+        let reply = WorkerReply { job, response };
+        let text = serde_json::to_string(&reply).map_err(io::Error::other)?;
+        write_line(&mut output, &text)?;
+    }
+    Ok(())
+}
+
+/// Writes one protocol line (the text plus a newline) and flushes.
+fn write_line(output: &mut impl Write, text: &str) -> io::Result<()> {
+    output.write_all(text.as_bytes())?;
+    output.write_all(b"\n")?;
+    output.flush()
+}
+
+/// The `job` field of a line that is not a request, or 0 when it has none.
+fn job_id_of(line: &str) -> u64 {
+    serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|value| value.get("job")?.as_u64())
+        .unwrap_or(0)
+}
+
+/// Runs one job on a thread with `config.stack_size` (printing and parsing a deep result needs
+/// the stack too), caps its result, and turns a panic into an internal error. A thread that
+/// cannot be spawned is an I/O error.
+fn run_job<E: Engine>(
+    engine: &mut E,
+    req: &EngineRequest,
+    config: ServeConfig,
+) -> io::Result<EngineResponse> {
+    std::thread::scope(|scope| {
+        let job = std::thread::Builder::new()
+            .name("engine-job".into())
+            .stack_size(config.stack_size)
+            .spawn_scoped(scope, || {
+                check_caps(engine.run(req, &CancelToken::new()), config.max_chars)
+            })?;
+        match job.join() {
+            Ok(response) => Ok(response),
+            Err(payload) => Ok(Err(EngineError::Internal(format!(
+                "panic: {}",
+                panic_message(&*payload)
+            )))),
+        }
+    })
+}
+
+/// Caps an `Ok` result: each result's canonical text may have at most `max_chars` characters and
+/// must parse back. An `Err` passes through unchanged.
+fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
+    let Ok(output) = response else {
+        return response;
+    };
+    for expr in &output.results {
+        let text = print_canonical(expr);
+        let chars = text.chars().count();
+        if chars > max_chars {
+            return Err(EngineError::TooLarge(format!(
+                "result has {chars} characters"
+            )));
+        }
+        if parse_canonical(&text).is_err() {
+            return Err(EngineError::TooLarge("result nests too deeply".into()));
+        }
+    }
+    Ok(output)
+}
+
+/// The message of a panic payload, or "unknown panic".
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".into()
+    }
 }
