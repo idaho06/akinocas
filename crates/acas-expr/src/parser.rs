@@ -38,18 +38,45 @@ pub enum ImplicitMul {
     Tight,
 }
 
-/// Settings that affect parsing. More fields (known names, entry lookup) come in later steps;
-/// build it with `..Default::default()`.
-#[derive(Clone, Debug, Default)]
-pub struct ParseContext {
+/// A source of entries for `#n` references (S4), looked up by position. The session implements
+/// it over its entries; [`Entries`] is the owned map the tests and canonical text use.
+pub trait EntryLookup: std::fmt::Debug {
+    /// The expression shown as `#n` (1-based position), or `None` when there is no entry at
+    /// that position or it has no value (a comment).
+    fn entry(&self, n: usize) -> Option<&Expr>;
+
+    /// The smallest and largest `n` that have a value, or `None` when there are none (for the
+    /// `UnknownEntry` hint, S4).
+    fn entry_range(&self) -> Option<(usize, usize)>;
+}
+
+/// Settings that affect parsing, borrowing the known names and the entries from their owner
+/// (a session): nothing is copied. Build it with `..Default::default()`.
+#[derive(Clone, Debug)]
+pub struct ParseContext<'a> {
     /// Character or word mode.
     pub input_mode: InputMode,
     /// Precedence of implicit multiplication.
     pub implicit_mul: ImplicitMul,
     /// The names the session's definitions introduce (known names in character mode, N2).
-    pub user_names: UserNames,
-    /// The session's entries, for `#n` references (S4).
-    pub entries: Entries,
+    pub user_names: &'a UserNames,
+    /// The entries, for `#n` references (S4).
+    pub entries: &'a dyn EntryLookup,
+}
+
+impl Default for ParseContext<'_> {
+    /// The default context: character mode, normal implicit multiplication, no user names and
+    /// no entries.
+    fn default() -> Self {
+        static NO_USER_NAMES: UserNames = UserNames::new();
+        static NO_ENTRIES: Entries = Entries::new();
+        Self {
+            input_mode: InputMode::default(),
+            implicit_mul: ImplicitMul::default(),
+            user_names: &NO_USER_NAMES,
+            entries: &NO_ENTRIES,
+        }
+    }
 }
 
 /// The expressions of the session's entries by entry number (1-based), for `#n` references
@@ -59,8 +86,8 @@ pub struct Entries(BTreeMap<usize, Expr>);
 
 impl Entries {
     /// No entries.
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new() -> Self {
+        Self(BTreeMap::new())
     }
 
     /// Sets the expression of entry `number`.
@@ -72,10 +99,14 @@ impl Entries {
     pub fn get(&self, number: usize) -> Option<&Expr> {
         self.0.get(&number)
     }
+}
 
-    /// The smallest and largest entry numbers present, if there are any (for the
-    /// `UnknownEntry` hint, S4).
-    pub(crate) fn first_last(&self) -> Option<(usize, usize)> {
+impl EntryLookup for Entries {
+    fn entry(&self, n: usize) -> Option<&Expr> {
+        self.get(n)
+    }
+
+    fn entry_range(&self) -> Option<(usize, usize)> {
         Some((*self.0.keys().next()?, *self.0.keys().next_back()?))
     }
 }
@@ -155,13 +186,13 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
     if let Some((d, define_span)) = define {
         return parse_definition(tokens, d, define_span, input, ctx, canonical);
     }
-    let tokens = prepare_tokens(tokens, ctx, &ctx.user_names, canonical);
+    let tokens = prepare_tokens(tokens, ctx, ctx.user_names, canonical);
     let mut parser = Parser::from_tokens(
         tokens,
         input,
         is_tight(ctx),
-        &ctx.user_names,
-        &ctx.entries,
+        ctx.user_names,
+        ctx.entries,
         canonical,
     );
     let expr = parse_relation(&mut parser)?;
@@ -260,8 +291,7 @@ fn parse_definition(
         &names,
         canonical,
     );
-    let mut parser =
-        Parser::from_tokens(rhs, input, is_tight(ctx), &names, &ctx.entries, canonical);
+    let mut parser = Parser::from_tokens(rhs, input, is_tight(ctx), &names, ctx.entries, canonical);
     let rhs = parse_relation(&mut parser)?;
     let target = if params.is_empty() {
         Expr::Sym(Name::new(name))
@@ -399,8 +429,8 @@ struct Parser<'a> {
     tight: bool,
     /// The session's user-defined names (N2, F1): which names are user functions.
     user_names: &'a UserNames,
-    /// The session's entries, for `#n` references (S4).
-    entries: &'a Entries,
+    /// The entries, for `#n` references (S4).
+    entries: &'a dyn EntryLookup,
     /// The fixed canonical context (C2): no implicit multiplication, every `name(` an
     /// application, built-ins only with parentheses.
     canonical: bool,
@@ -418,7 +448,7 @@ impl<'a> Parser<'a> {
         input: &'a str,
         tight: bool,
         user_names: &'a UserNames,
-        entries: &'a Entries,
+        entries: &'a dyn EntryLookup,
         canonical: bool,
     ) -> Self {
         Self {
@@ -891,7 +921,7 @@ impl<'a> Parser<'a> {
             TokenKind::EntryRef(n) => {
                 self.bump();
                 // S4: a copy of the entry's expression, like a parenthesised expression.
-                self.entries.get(n).cloned().ok_or(ParseError {
+                self.entries.entry(n).cloned().ok_or(ParseError {
                     kind: ParseErrorKind::UnknownEntry(n),
                     span: tok.span,
                     hint: Some(self.entry_hint()),
@@ -1134,7 +1164,7 @@ impl<'a> Parser<'a> {
     /// The hint for an `UnknownEntry` error (S4): the range of entries that do exist, or
     /// `NoEntries` when there are none.
     fn entry_hint(&self) -> Hint {
-        match self.entries.first_last() {
+        match self.entries.entry_range() {
             Some((first, last)) => Hint::EntryRange { first, last },
             None => Hint::NoEntries,
         }

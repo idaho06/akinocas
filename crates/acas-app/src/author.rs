@@ -2,7 +2,7 @@
 //! current text below it — typeset when it parses, the parse error with its hint when it does
 //! not.
 
-use acas_expr::parser::{ParseContext, parse};
+use acas_expr::parser::parse;
 use acas_expr::{Expr, ParseError};
 use acas_session::Session;
 use eframe::egui;
@@ -38,11 +38,8 @@ pub(crate) fn show(
     }
 }
 
-/// Parses the author line's text `author` against the session's entries (`#n` references).
+/// Parses the author line's text `author` in the session's context: its settings, the names its
+/// definitions introduce and its entries (`#n` references).
 pub(crate) fn parse_author(author: &str, session: &Session) -> Result<Expr, ParseError> {
-    let context = ParseContext {
-        entries: session.parse_entries(),
-        ..Default::default()
-    };
-    parse(author, &context)
+    parse(author, &session.parse_context())
 }

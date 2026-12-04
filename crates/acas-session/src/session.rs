@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use acas_expr::Expr;
-use acas_expr::parser::Entries;
+use acas_expr::parser::{EntryLookup, ParseContext};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
@@ -95,16 +95,15 @@ impl Session {
         self.entries.iter().position(|e| e.id == id)
     }
 
-    /// The entries' expressions by position, for `#n` references on the author line (S4).
-    /// Comments count as positions but have no value, so `#n` on a comment is an unknown entry.
-    pub fn parse_entries(&self) -> Entries {
-        let mut entries = Entries::new();
-        for (i, entry) in self.entries.iter().enumerate() {
-            if let Some(expr) = entry.expr() {
-                entries.insert(i + 1, expr.clone());
-            }
+    /// The context to parse author-line input in (P3.4): the settings' modes, the names the
+    /// definitions introduce and the entries for `#n`, all borrowed from the session.
+    pub fn parse_context(&self) -> ParseContext<'_> {
+        ParseContext {
+            input_mode: self.settings.input_mode,
+            implicit_mul: self.settings.implicit_mul,
+            user_names: self.definitions.user_names(),
+            entries: self,
         }
-        entries
     }
 
     /// The status-line origin text of the entry with this id (interaction.md §1), or `None` if
@@ -146,5 +145,20 @@ impl Session {
             text.push('\'');
         }
         text
+    }
+}
+
+/// `#n` on the author line (S4): the expression at position `n`. Comments count as positions but
+/// have no value, so `#n` on a comment is an unknown entry.
+impl EntryLookup for Session {
+    fn entry(&self, n: usize) -> Option<&Expr> {
+        self.by_position(n)?.expr()
+    }
+
+    fn entry_range(&self) -> Option<(usize, usize)> {
+        let has_value = |e: &Arc<Entry>| e.expr().is_some();
+        let first = self.entries.iter().position(has_value)? + 1;
+        let last = self.entries.iter().rposition(has_value)? + 1;
+        Some((first, last))
     }
 }

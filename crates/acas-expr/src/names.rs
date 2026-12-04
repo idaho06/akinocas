@@ -102,8 +102,8 @@ pub struct UserNames(BTreeMap<String, UserName>);
 
 impl UserNames {
     /// No user-defined names.
-    pub fn new() -> Self {
-        Self::default()
+    pub const fn new() -> Self {
+        Self(BTreeMap::new())
     }
 
     /// Records a definition of `name`; a later definition replaces an earlier one.
