@@ -1,0 +1,244 @@
+//! Tree substitution (implementation-plan P4.6; ADR 0018 item 5). Results are compared as trees:
+//! substitution does not simplify and keeps inserted values as their own nodes.
+
+use acas_expr::build::*;
+use acas_expr::{Expr, Head, substitute};
+
+fn pairs(list: &[(Expr, Expr)]) -> Vec<(Expr, Expr)> {
+    list.to_vec()
+}
+
+fn sub(expr: &Expr, list: &[(Expr, Expr)]) -> Expr {
+    substitute(expr, &pairs(list))
+}
+
+fn integral(body: Expr, var: &str) -> Expr {
+    node(Head::Integral, vec![body, sym(var)])
+}
+
+fn definite(body: Expr, var: &str, a: Expr, b: Expr) -> Expr {
+    node(Head::Integral, vec![body, sym(var), a, b])
+}
+
+// ---------------------------------------------------------------- basics
+
+#[test]
+fn no_pairs_change_nothing() {
+    let e = add(vec![pow(sym("x"), int(2)), sym("y")]);
+    assert_eq!(sub(&e, &[]), e);
+}
+
+#[test]
+fn a_symbol_is_replaced_everywhere_and_nothing_is_simplified() {
+    let e = add(vec![pow(sym("x"), int(2)), sym("x")]);
+    assert_eq!(
+        sub(&e, &[(sym("x"), int(2))]),
+        add(vec![pow(int(2), int(2)), int(2)])
+    );
+}
+
+#[test]
+fn pairs_apply_simultaneously() {
+    let e = add(vec![sym("x"), neg(sym("y"))]);
+    assert_eq!(
+        sub(&e, &[(sym("x"), sym("y")), (sym("y"), sym("x"))]),
+        add(vec![sym("y"), neg(sym("x"))])
+    );
+}
+
+#[test]
+fn an_inserted_value_is_not_searched_again() {
+    let x_plus_1 = add(vec![sym("x"), int(1)]);
+    assert_eq!(
+        sub(&pow(sym("x"), int(2)), &[(sym("x"), x_plus_1.clone())]),
+        pow(x_plus_1, int(2))
+    );
+}
+
+#[test]
+fn a_compound_pattern_matches_equal_subtrees_only() {
+    let x2 = pow(sym("x"), int(2));
+    let e = add(vec![x2.clone(), func("sin", vec![x2.clone()]), sym("x")]);
+    assert_eq!(
+        sub(&e, &[(x2, sym("u"))]),
+        add(vec![sym("u"), func("sin", vec![sym("u")]), sym("x")])
+    );
+}
+
+#[test]
+fn the_outermost_match_wins_then_the_first_pair() {
+    let x_plus_1 = add(vec![sym("x"), int(1)]);
+    let e = func("sin", vec![x_plus_1.clone()]);
+    // The whole `x + 1` matches before its child `x` is looked at.
+    assert_eq!(
+        sub(&e, &[(sym("x"), sym("w")), (x_plus_1.clone(), sym("z"))]),
+        func("sin", vec![sym("z")])
+    );
+    // Two patterns equal to the same subtree: the first pair is used.
+    assert_eq!(
+        sub(&sym("x"), &[(sym("x"), int(1)), (sym("x"), int(2))]),
+        int(1)
+    );
+}
+
+#[test]
+fn a_sum_inserted_into_a_sum_stays_nested() {
+    let e = add(vec![sym("a"), sym("d")]);
+    let b_plus_c = add(vec![sym("b"), sym("c")]);
+    assert_eq!(
+        sub(&e, &[(sym("a"), b_plus_c.clone())]),
+        add(vec![b_plus_c, sym("d")])
+    );
+}
+
+#[test]
+fn relations_and_vectors_are_substituted_inside() {
+    let e = eq(pow(sym("x"), int(3)), neg(int(8)));
+    assert_eq!(
+        sub(&e, &[(sym("x"), neg(int(2)))]),
+        eq(pow(neg(int(2)), int(3)), neg(int(8)))
+    );
+    let v = vector(vec![sym("x"), sym("y")]);
+    assert_eq!(
+        sub(&v, &[(sym("y"), int(3))]),
+        vector(vec![sym("x"), int(3)])
+    );
+}
+
+#[test]
+fn a_symbol_pattern_never_matches_a_function_name() {
+    let e = call("f", vec![sym("x")]);
+    assert_eq!(sub(&e, &[(sym("f"), sym("g"))]), e);
+    assert_eq!(sub(&e, &[(sym("x"), int(1))]), call("f", vec![int(1)]));
+    let s = func("sin", vec![sym("sin")]);
+    assert_eq!(sub(&s, &[(sym("sin"), int(0))]), func("sin", vec![int(0)]));
+}
+
+#[test]
+fn the_whole_expression_can_match() {
+    let e = add(vec![sym("a"), sym("b")]);
+    assert_eq!(sub(&e, &[(e.clone(), sym("s"))]), sym("s"));
+}
+
+// ---------------------------------------------------------------- bound variables (P)
+
+#[test]
+fn an_integrals_variable_is_bound_in_its_body() {
+    let e = integral(mul(vec![sym("a"), sym("x")]), "x");
+    assert_eq!(
+        sub(&e, &[(sym("x"), int(2)), (sym("a"), int(3))]),
+        integral(mul(vec![int(3), sym("x")]), "x")
+    );
+}
+
+#[test]
+fn a_definite_integrals_bounds_are_outside_the_binding() {
+    let e = definite(sym("x"), "x", sym("a"), sym("x"));
+    assert_eq!(
+        sub(&e, &[(sym("a"), int(0)), (sym("x"), int(5))]),
+        definite(sym("x"), "x", int(0), int(5))
+    );
+}
+
+#[test]
+fn a_pattern_containing_the_bound_variable_does_not_match_in_the_body() {
+    let x2 = pow(sym("x"), int(2));
+    let e = add(vec![x2.clone(), integral(x2.clone(), "x")]);
+    assert_eq!(
+        sub(&e, &[(x2.clone(), sym("u"))]),
+        add(vec![sym("u"), integral(x2, "x")])
+    );
+}
+
+#[test]
+fn a_pattern_without_the_bound_variable_matches_in_the_body() {
+    let a2 = pow(sym("a"), int(2));
+    let e = integral(mul(vec![a2.clone(), sym("x")]), "x");
+    assert_eq!(
+        sub(&e, &[(a2, sym("c"))]),
+        integral(mul(vec![sym("c"), sym("x")]), "x")
+    );
+}
+
+#[test]
+fn a_sum_and_a_product_bind_their_index() {
+    for head in [Head::Sum, Head::Product] {
+        let e = node(
+            head.clone(),
+            vec![mul(vec![sym("k"), sym("n")]), sym("k"), int(1), sym("n")],
+        );
+        assert_eq!(
+            sub(&e, &[(sym("k"), int(2)), (sym("n"), int(10))]),
+            node(
+                head,
+                vec![mul(vec![sym("k"), int(10)]), sym("k"), int(1), int(10)]
+            )
+        );
+    }
+}
+
+#[test]
+fn a_derivative_binds_its_variable_but_not_its_order() {
+    let e = node(
+        Head::Diff,
+        vec![pow(sym("x"), sym("n")), sym("x"), sym("n")],
+    );
+    assert_eq!(
+        sub(&e, &[(sym("x"), int(2)), (sym("n"), int(3))]),
+        node(Head::Diff, vec![pow(sym("x"), int(3)), sym("x"), int(3)])
+    );
+}
+
+#[test]
+fn a_limit_binds_its_variable_and_keeps_its_direction() {
+    let e = node(
+        Head::Limit,
+        vec![div(int(1), sym("x")), sym("x"), sym("p"), sym("left")],
+    );
+    assert_eq!(
+        sub(
+            &e,
+            &[
+                (sym("x"), int(1)),
+                (sym("p"), int(0)),
+                (sym("left"), int(9))
+            ]
+        ),
+        node(
+            Head::Limit,
+            vec![div(int(1), sym("x")), sym("x"), int(0), sym("left")]
+        )
+    );
+    let two_sided = node(Head::Limit, vec![sym("x"), sym("x"), sym("p")]);
+    assert_eq!(
+        sub(&two_sided, &[(sym("p"), int(0))]),
+        node(Head::Limit, vec![sym("x"), sym("x"), int(0)])
+    );
+}
+
+#[test]
+fn a_taylor_polynomial_binds_its_variable_only() {
+    let e = node(
+        Head::Taylor,
+        vec![func("exp", vec![sym("x")]), sym("x"), sym("p"), sym("n")],
+    );
+    assert_eq!(
+        sub(
+            &e,
+            &[(sym("x"), int(7)), (sym("p"), int(0)), (sym("n"), int(4))]
+        ),
+        node(
+            Head::Taylor,
+            vec![func("exp", vec![sym("x")]), sym("x"), int(0), int(4)]
+        )
+    );
+}
+
+#[test]
+fn a_binder_with_another_variable_does_not_shield_x() {
+    let e = integral(mul(vec![sym("x"), sym("t")]), "t");
+    assert_eq!(
+        sub(&e, &[(sym("x"), int(2))]),
+        integral(mul(vec![int(2), sym("t")]), "t")
+    );
+}

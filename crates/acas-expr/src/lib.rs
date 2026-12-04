@@ -11,6 +11,7 @@ pub mod print;
 pub mod relation;
 #[cfg(feature = "serde")]
 mod serde_impl;
+mod substitute;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
 pub use error::{Hint, ParseError, ParseErrorKind};
@@ -19,3 +20,4 @@ pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical};
 pub use print::latex::print_latex;
 pub use print::mathml::{MathTheme, print_mathml};
+pub use substitute::substitute;
