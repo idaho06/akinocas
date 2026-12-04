@@ -351,12 +351,18 @@ impl Printer<'_> {
 
     /// Appends a `Mul` (ML6): the first factor at product level, the rest at power level,
     /// separated by invisible times — or by `<mo>·</mo>` before a factor that starts with a
-    /// number, a `Neg`, and before a fraction right after a numeric factor.
+    /// number, a `Neg`, and before a fraction right after a numeric factor. C7 (ADR 0023): a
+    /// first factor that is itself a `Mul` — a nested group — is written at power level too, so
+    /// it keeps its parentheses.
     fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
         for (i, factor) in factors.iter().enumerate() {
-            let min = if i == 0 { Level::Product } else { Level::Power };
+            let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
+                Level::Product
+            } else {
+                Level::Power
+            };
             let start = self.out.len();
             if in_exp && is_frac(factor) {
                 // ML7: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).

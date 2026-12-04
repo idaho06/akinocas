@@ -191,7 +191,9 @@ fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
 
 /// Appends a `Mul` (T6): the first factor at product level (a leading `Neg` stays bare), the
 /// rest at power level, separated by one space — or ` \cdot ` before a factor that starts with a
-/// digit or is a `Neg`, and before a `\frac` that directly follows a numeric factor.
+/// digit or is a `Neg`, and before a `\frac` that directly follows a numeric factor. C7
+/// (ADR 0023): a first factor that is itself a `Mul` — a nested group — is written at power level
+/// too, so it keeps its parentheses: `(a b) c`.
 fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
     let mut prev_numeric = false;
     for (i, factor) in factors.iter().enumerate() {
@@ -200,7 +202,11 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
             // T3: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
             write_wrapped(factor, in_exp, &mut text);
         } else {
-            let min = if i == 0 { Level::Product } else { Level::Power };
+            let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
+                Level::Product
+            } else {
+                Level::Power
+            };
             write_loose(factor, min, in_exp, &mut text);
         }
         let numeric = text.starts_with(|c: char| c.is_ascii_digit());

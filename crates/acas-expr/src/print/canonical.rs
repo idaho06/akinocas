@@ -1,9 +1,10 @@
-//! Canonical text, the storage format (input-syntax.md C1–C6).
+//! Canonical text, the storage format (input-syntax.md C1–C7).
 //!
 //! [`print_canonical`] writes a tree in word mode with explicit `*`, the C5 layout and only the
 //! parentheses the tree needs; [`parse_canonical`] reads it back in the fixed canonical context
 //! (C2): word mode, no implicit multiplication, every `name(` a function application. For every
-//! tree the parser produces, `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
+//! tree the parser produces, and for normal-form trees with same-head groups (C7, ADR 0023),
+//! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
 use super::{Level, is_int_one, level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
@@ -144,15 +145,19 @@ fn write_sum(terms: &[Expr], out: &mut String) {
 
 /// Appends a `Mul`: factors joined by `*`, the first at product level (a leading `-` or `/`
 /// stays bare: `-2*x^2`, `a/b*c`), the rest at power level (parenthesised there: `a*(b/c)`,
-/// `a*(-b)`).
+/// `a*(-b)`). C7 (ADR 0023): a first factor that is itself a `Mul` — a nested group — is written
+/// at power level too, so it keeps its parentheses: `(a*b)*c`.
 fn write_product(factors: &[Expr], out: &mut String) {
     for (i, factor) in factors.iter().enumerate() {
         if i > 0 {
             out.push('*');
-            write_expr(factor, Level::Power, out);
-        } else {
-            write_expr(factor, Level::Product, out);
         }
+        let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
+            Level::Product
+        } else {
+            Level::Power
+        };
+        write_expr(factor, min, out);
     }
 }
 
