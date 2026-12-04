@@ -81,8 +81,9 @@ impl Entries {
 }
 
 /// The deepest nesting the parser accepts; deeper input is `TooDeep` (E3). It protects the stack:
-/// one level costs about 2–4 KiB in release and 8–16 KiB in debug builds, so 100 levels fit a
-/// 2 MiB test thread and leave room on Windows' 1 MiB main thread.
+/// one level costs a few KiB in release and over 20 KiB in Windows debug builds, so 100 levels
+/// overflow a 2 MiB thread there. The app's main thread and the test threads get 8 MiB
+/// (`acas_app::MAIN_STACK_BYTES`, `.cargo/config.toml`).
 pub const MAX_DEPTH: usize = 100;
 
 /// What the author line asked for (R1).

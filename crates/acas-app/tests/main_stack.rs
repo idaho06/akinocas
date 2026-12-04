@@ -38,7 +38,7 @@ fn pipeline(text: &str) {
 
 #[test]
 fn the_main_stack_is_at_least_8_mib() {
-    assert!(MAIN_STACK_BYTES >= 8 * 1024 * 1024);
+    const { assert!(MAIN_STACK_BYTES >= 8 * 1024 * 1024) };
 }
 
 #[test]

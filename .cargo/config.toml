@@ -1,0 +1,4 @@
+[env]
+# Test threads get the app's main-thread stack (crates/acas-app/src/stack.rs, 8 MiB) instead of
+# the 2 MiB default: Windows debug frames overflow 2 MiB at the parser's MAX_DEPTH.
+RUST_MIN_STACK = "8388608"
