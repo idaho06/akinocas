@@ -1,0 +1,64 @@
+//! Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
+
+use acas_engine::{
+    Branch, Capability, EngineError, EngineOutput, EngineResponse, LogMode, OpKind,
+    SimplifyOptions, TrigMode,
+};
+use acas_expr::Expr;
+use symplex::context::Context;
+
+use crate::{from_tree, present, to_tree};
+
+/// What Simplify can do for now: the operation itself, with the default options only
+/// (Auto, Auto, Principal).
+pub(crate) fn capabilities() -> Vec<Capability> {
+    vec![
+        Capability::Op(OpKind::Simplify),
+        Capability::Trig(TrigMode::Auto),
+        Capability::Log(LogMode::Auto),
+        Capability::Branch(Branch::Principal),
+    ]
+}
+
+/// Simplifies one expression. Options other than the default are refused (the engine's
+/// capabilities list only them). A relation is simplified side by side and keeps the head the
+/// user typed (S6 §1).
+pub(crate) fn run(expr: &Expr, options: &SimplifyOptions) -> EngineResponse {
+    if options != &SimplifyOptions::default() {
+        return Err(EngineError::Unsupported(format!(
+            "simplify options {options:?}"
+        )));
+    }
+    let walked = walk(expr)?;
+    let result = super::per_side(&walked, simplify_one)?;
+    Ok(EngineOutput {
+        results: vec![result],
+        note: None,
+    })
+}
+
+/// Walks `expr` bottom-up (children first), running the calculus and then the matrix pass on
+/// every node.
+fn walk(expr: &Expr) -> Result<Expr, EngineError> {
+    let expr = match expr {
+        Expr::Node(head, children) => Expr::Node(
+            head.clone(),
+            children
+                .iter()
+                .map(walk)
+                .collect::<Result<Vec<_>, EngineError>>()?,
+        ),
+        leaf => leaf.clone(),
+    };
+    super::calculus::eval(expr).and_then(super::matrix::eval)
+}
+
+/// Simplifies one non-relation expression in a fresh symplex context: convert, simplify, convert
+/// back, present. The time limit is not enforced here (only a process runner can, Phase 4).
+fn simplify_one(expr: &Expr) -> Result<Expr, EngineError> {
+    let ctx = Context::new();
+    let tree = to_tree(expr)?;
+    let simplified = ctx.from_tree(&tree).simplify().to_tree();
+    let expr = from_tree(&simplified)?;
+    Ok(present(expr))
+}

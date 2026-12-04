@@ -5,6 +5,7 @@
 
 mod engine;
 mod from_tree;
+mod ops;
 mod present;
 mod to_tree;
 

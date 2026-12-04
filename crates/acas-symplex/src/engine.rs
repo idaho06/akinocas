@@ -1,13 +1,11 @@
 //! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
 
 use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse,
+    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineRequest, EngineResponse,
 };
-use acas_expr::Expr;
-use symplex::context::Context;
+use std::collections::BTreeSet;
 
-use crate::{ConvertError, from_tree, present, to_tree};
+use crate::{ConvertError, ops};
 
 /// The symplex computer algebra engine.
 ///
@@ -24,50 +22,36 @@ impl SymplexEngine {
 }
 
 impl Engine for SymplexEngine {
-    /// `Simplify` gives one result. A relation is simplified side by side and keeps the head the
-    /// user typed (S6 §1). Conversion errors map to `Unsupported` (the engine cannot hold the
-    /// input) and `Internal` (a malformed tree).
+    /// Dispatches the request to its operation's module in [`ops`]. `Simplify` gives one result;
+    /// a relation is simplified side by side and keeps the head the user typed (S6 §1). The
+    /// definitions, settings and cancel token are not used yet (later steps). Conversion errors
+    /// map to `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed
+    /// tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         match &req.op {
-            EngineOp::Simplify { expr, .. } => Ok(EngineOutput {
-                results: vec![simplify(expr)?],
-                note: None,
-            }),
-            _ => todo!("P4.1b: dispatch to ops::<op>::run"),
+            EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options),
+            EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars),
+            EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars),
+            EngineOp::Approximate { expr, digits } => ops::approximate::run(expr, *digits),
+            EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars),
+            EngineOp::Check(expr) => ops::check::run(expr),
         }
     }
 
-    /// The union of each operation module's capabilities.
+    /// The union of all eight operation modules' capabilities.
     fn capabilities(&self) -> Capabilities {
-        todo!("P4.1b")
+        let all = [
+            ops::simplify::capabilities(),
+            ops::expand::capabilities(),
+            ops::factor::capabilities(),
+            ops::approximate::capabilities(),
+            ops::solve::capabilities(),
+            ops::check::capabilities(),
+            ops::calculus::capabilities(),
+            ops::matrix::capabilities(),
+        ];
+        Capabilities(all.into_iter().flatten().collect::<BTreeSet<_>>())
     }
-}
-
-/// Simplifies one expression. A binary relation is simplified side by side — symplex would
-/// collapse the whole relation to True/False and lose `<`/`<=` — and rebuilt with the head the
-/// user typed.
-fn simplify(expr: &Expr) -> Result<Expr, EngineError> {
-    if let Expr::Node(head, children) = expr
-        && head.is_relation()
-        && let [lhs, rhs] = children.as_slice()
-    {
-        Ok(Expr::Node(
-            head.clone(),
-            vec![simplify_one(lhs)?, simplify_one(rhs)?],
-        ))
-    } else {
-        simplify_one(expr)
-    }
-}
-
-/// Simplifies one non-relation expression in a fresh symplex context: convert, simplify, convert
-/// back, present. The time limit is not enforced here (only a process runner can, Phase 4).
-fn simplify_one(expr: &Expr) -> Result<Expr, EngineError> {
-    let ctx = Context::new();
-    let tree = to_tree(expr)?;
-    let simplified = ctx.from_tree(&tree).simplify().to_tree();
-    let expr = from_tree(&simplified)?;
-    Ok(present(expr))
 }
 
 impl From<ConvertError> for EngineError {

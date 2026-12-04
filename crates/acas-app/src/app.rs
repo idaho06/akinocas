@@ -2,8 +2,8 @@
 //! hard-wired Simplify key with its status line (P2.9).
 
 use acas_engine::{
-    CancelToken, Engine, EngineError, EngineOp, EngineRequest, Env, EvalSettings, SimplifyOptions,
-    SyncRunner,
+    AngleUnit, Assumption, CancelToken, Domain, Engine, EngineError, EngineOp, EngineRequest, Env,
+    EvalSettings, SimplifyOptions, SyncRunner,
 };
 use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
@@ -29,7 +29,24 @@ const SIMPLIFY_TIME_LIMIT_MS: u64 = 10_000;
 /// assumption is read with `Assumption::parse`. An assumption it cannot read is an error.
 /// (`acas-session` does not depend on `acas-engine`, so the app converts.)
 pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineError> {
-    todo!("P4.1b: convert {settings:?}")
+    let domain = match settings.domain {
+        acas_session::Domain::Real => Domain::Real,
+        acas_session::Domain::Complex => Domain::Complex,
+    };
+    let angle_unit = match settings.angle_unit {
+        acas_session::AngleUnit::Radian => AngleUnit::Radian,
+        acas_session::AngleUnit::Degree => AngleUnit::Degree,
+    };
+    let assumptions = settings
+        .assumptions
+        .iter()
+        .map(|text| Assumption::parse(text))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(EvalSettings {
+        domain,
+        angle_unit,
+        assumptions,
+    })
 }
 
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
@@ -197,13 +214,20 @@ impl<E: Engine> AkinoApp<E> {
             return;
         };
         let input_id = entry.id;
+        let settings = match eval_settings(self.session.settings()) {
+            Ok(settings) => settings,
+            Err(e) => {
+                self.message = Some(format!("Simplify(#{n}): {e}"));
+                return;
+            }
+        };
         let request = EngineRequest {
             op: EngineOp::Simplify {
                 expr: expr.clone(),
                 options: SimplifyOptions::default(),
             },
             env: Env::default(),
-            settings: EvalSettings::default(),
+            settings,
             time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
         };
         // The engine's answer as the entry to append, or why there is none.

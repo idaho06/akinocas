@@ -19,8 +19,8 @@ impl<E: Engine> SyncRunner<E> {
 
     /// Runs one request and returns the engine's response. The cancel token is passed to the
     /// engine.
-    pub fn run(&mut self, _req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
-        todo!("P4.1b: pass the request and the token to the engine")
+    pub fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
+        self.engine.run(req, cancel)
     }
 
     /// The engine, for inspection (for example a [`crate::FakeEngine`]'s requests).
