@@ -19,7 +19,7 @@ pub struct Session {
     entries: Vec<Arc<Entry>>,
     /// The definitions the entries make, kept up to date on every change.
     definitions: Definitions,
-    /// The last id issued (0 = none); the next append issues `last_id + 1`.
+    /// The last id issued (0 = none); the next entry issues `last_id + 1`.
     last_id: u64,
 }
 
@@ -52,25 +52,34 @@ impl Session {
 
     /// Appends one entry and returns its new id.
     fn push(&mut self, body: Body, input: Option<String>, provenance: Provenance) -> EntryId {
-        self.last_id += 1;
-        let id = EntryId(self.last_id);
-        let entry = Arc::new(Entry {
-            id,
-            body,
-            input,
-            provenance,
-        });
+        let entry = self.new_entry(body, input, provenance);
+        let id = entry.id;
         // appended last, so it is the latest definition of its name
         self.definitions.record(&entry);
         self.entries.push(entry);
         id
     }
 
-    /// Inserts an expression entry at position `n` (1-based): the new entry becomes `#n` and
-    /// the entries from `#n` on shift one place down. `n` may be 1..=len+1, where len+1
-    /// appends at the end. Returns the new entry's id — a fresh id like `push`, never a reused
-    /// one. On [`EditError::NoSuchPosition`] nothing changes. The definitions are rebuilt, so
-    /// an inserted definition does not win over a later one.
+    /// Issues the next id (never reused) and builds the entry holding it.
+    fn new_entry(
+        &mut self,
+        body: Body,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Arc<Entry> {
+        self.last_id += 1;
+        Arc::new(Entry {
+            id: EntryId(self.last_id),
+            body,
+            input,
+            provenance,
+        })
+    }
+
+    /// Inserts an expression entry at position `n` (1-based, `1..=len+1`; len+1 appends): the
+    /// new entry becomes `#n` and the entries from `#n` on shift one place down. Returns a
+    /// fresh id, never a reused one. On [`EditError::NoSuchPosition`] nothing changes. The
+    /// definitions are rebuilt, so an inserted definition does not win over a later one.
     pub fn insert_at(
         &mut self,
         n: usize,
@@ -81,15 +90,15 @@ impl Session {
         self.insert_entry_at(n, Body::Expr(expr), input, provenance)
     }
 
-    /// Inserts a comment at position `n` (1-based), like [`Session::insert_at`]: same position
-    /// rule and fresh id, with no input and authored provenance.
+    /// Inserts a comment at position `n` (1-based), like [`Session::insert_at`]: no input and
+    /// authored provenance.
     pub fn insert_comment_at(&mut self, n: usize, text: String) -> Result<EntryId, EditError> {
         self.insert_entry_at(n, Body::Comment(text), None, Provenance::Authored)
     }
 
-    /// Inserts one entry at position `n` (1-based) and returns its new id. The position must
-    /// be 1..=len+1; otherwise the error is returned before anything changes. The definitions
-    /// are rebuilt from the entries in their new display order.
+    /// Inserts one entry at position `n` (1-based, `1..=len+1`) and returns its new id; on
+    /// error nothing changes, not even the id counter. The definitions are rebuilt in the new
+    /// display order.
     fn insert_entry_at(
         &mut self,
         n: usize,
@@ -100,23 +109,17 @@ impl Session {
         if n == 0 || n > self.entries.len() + 1 {
             return Err(EditError::NoSuchPosition(n));
         }
-        self.last_id += 1;
-        let id = EntryId(self.last_id);
-        let entry = Arc::new(Entry {
-            id,
-            body,
-            input,
-            provenance,
-        });
+        let entry = self.new_entry(body, input, provenance);
+        let id = entry.id;
         self.entries.insert(n - 1, entry);
         self.rebuild_definitions();
         Ok(id)
     }
 
-    /// Removes the entry with this id and returns it. The entries below it shift up one place
-    /// (their `#n` decreases by one), the id is never reused, and the definitions are rebuilt:
-    /// a deleted definition disappears and an earlier definition of the same name comes back.
-    /// On [`EditError::NoSuchEntry`] nothing changes.
+    /// Removes the entry with this id and returns it: later entries shift up one place (their
+    /// `#n` decreases by one), the id is never reused, and the definitions are rebuilt — a
+    /// deleted definition disappears and an earlier one of the same name comes back. On
+    /// [`EditError::NoSuchEntry`] nothing changes.
     pub fn delete(&mut self, id: EntryId) -> Result<Arc<Entry>, EditError> {
         let Some(index) = self.index_of(id) else {
             return Err(EditError::NoSuchEntry(id));
@@ -126,9 +129,9 @@ impl Session {
         Ok(entry)
     }
 
-    /// Moves the entry with this id to position `n` (1-based); the other entries keep their
-    /// relative order. The id is checked first, then the position (`n` must be 1..=len); on
-    /// either error nothing changes. The definitions are rebuilt, so the later position wins.
+    /// Moves the entry with this id to position `n` (1-based, `1..=len`); the other entries
+    /// keep their relative order. The id is checked first, then the position; on either error
+    /// nothing changes. The definitions are rebuilt, so the later position wins.
     pub fn move_to(&mut self, id: EntryId, n: usize) -> Result<(), EditError> {
         let Some(index) = self.index_of(id) else {
             return Err(EditError::NoSuchEntry(id));
@@ -142,8 +145,8 @@ impl Session {
         Ok(())
     }
 
-    /// Replaces a comment's text, keeping its id, input, provenance and position: the entry is
-    /// replaced by a new snapshot behind a new [`Arc`]. On [`EditError::NoSuchEntry`] or
+    /// Replaces a comment's text with a new snapshot behind a new [`Arc`], keeping its id,
+    /// input, provenance and position. On [`EditError::NoSuchEntry`] or
     /// [`EditError::NotAComment`] (an expression entry) nothing changes.
     pub fn edit_comment(&mut self, id: EntryId, text: String) -> Result<(), EditError> {
         let Some(index) = self.index_of(id) else {
