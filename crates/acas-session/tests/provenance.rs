@@ -7,24 +7,8 @@ use acas_expr::Path;
 use acas_expr::build::*;
 use acas_session::{AngleUnit, ArgValue, EntryId, Provenance, Session, SessionSettings};
 
-/// The display name the app gives a command id (the registry arrives in Phase 5).
-fn name(command: &str) -> &str {
-    match command {
-        "algebra.simplify" => "Simplify",
-        "calculus.diff" => "Differentiate",
-        other => other,
-    }
-}
-
-fn command(command: &str, inputs: Vec<EntryId>, selection: Option<Path>) -> Provenance {
-    Provenance::Command {
-        command: command.into(),
-        inputs,
-        selection,
-        args: BTreeMap::new(),
-        settings: SessionSettings::default(),
-    }
-}
+mod common;
+use common::{command, name};
 
 /// `#1 = a`, `#2 = b`.
 fn two() -> (Session, EntryId, EntryId) {

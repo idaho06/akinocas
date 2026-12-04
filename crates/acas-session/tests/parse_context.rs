@@ -1,14 +1,13 @@
 //! The parse context of a session (implementation-plan P3.4): the settings, the definitions'
 //! names and the entries, all borrowed from the session.
 
+use acas_expr::ParseErrorKind;
 use acas_expr::build::*;
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
-use acas_expr::{Expr, ParseErrorKind};
-use acas_session::{Provenance, Session, SessionSettings};
+use acas_session::{Session, SessionSettings};
 
-fn typed(s: &mut Session, expr: Expr) {
-    s.append(expr, None, Provenance::Authored);
-}
+mod common;
+use common::typed;
 
 #[test]
 fn a_new_session_parses_in_the_default_context() {

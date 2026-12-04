@@ -1,56 +1,12 @@
 //! Inserting, deleting, moving and editing entries (implementation-plan P3.5;
 //! document-model.md §1, §2.2; ADR 0021 §4): positions `#n` change, ids never do.
 
-use std::collections::BTreeMap;
-
-use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::parse;
-use acas_session::{Body, EditError, EntryId, Provenance, Session, SessionSettings};
+use acas_session::{Body, EditError, EntryId, Provenance, Session};
 
-fn typed(s: &mut Session, expr: Expr) -> EntryId {
-    s.append(expr, None, Provenance::Authored)
-}
-
-/// `#1 = a`, `#2 = b`, `#3 = c`.
-fn abc() -> (Session, [EntryId; 3]) {
-    let mut s = Session::new();
-    let ids = [
-        typed(&mut s, sym("a")),
-        typed(&mut s, sym("b")),
-        typed(&mut s, sym("c")),
-    ];
-    (s, ids)
-}
-
-/// The expressions in display order, `?` for a comment.
-fn order(s: &Session) -> Vec<String> {
-    s.entries()
-        .iter()
-        .map(|e| match &e.body {
-            Body::Expr(Expr::Sym(name)) => name.as_str().to_string(),
-            Body::Expr(other) => format!("{other:?}"),
-            Body::Comment(_) => "?".to_string(),
-        })
-        .collect()
-}
-
-fn simplify_of(input: EntryId) -> Provenance {
-    Provenance::Command {
-        command: "algebra.simplify".into(),
-        inputs: vec![input],
-        selection: None,
-        args: BTreeMap::new(),
-        settings: SessionSettings::default(),
-    }
-}
-
-fn name(command: &str) -> &str {
-    match command {
-        "algebra.simplify" => "Simplify",
-        other => other,
-    }
-}
+mod common;
+use common::{abc, command, name, order, typed};
 
 // ---- insert ----
 
@@ -96,7 +52,7 @@ fn a_comment_can_be_inserted() {
     let note = s
         .insert_comment_at(2, "next: factor".into())
         .expect("position 2");
-    assert_eq!(order(&s), ["a", "?", "b", "c"]);
+    assert_eq!(order(&s), ["a", "?next: factor", "b", "c"]);
     assert_eq!(
         s.get(note).map(|e| &e.body),
         Some(&Body::Comment("next: factor".into()))
@@ -147,7 +103,11 @@ fn delete_an_unknown_id_is_refused() {
 #[test]
 fn provenance_keeps_ids_across_edits() {
     let (mut s, ids) = abc();
-    let result = s.append(sym("b2"), None, simplify_of(ids[1]));
+    let result = s.append(
+        sym("b2"),
+        None,
+        command("algebra.simplify", vec![ids[1]], None),
+    );
     assert_eq!(s.origin_text(result, name).as_deref(), Some("Simplify(#2)"));
     s.insert_at(1, sym("x"), None, Provenance::Authored)
         .expect("position 1");

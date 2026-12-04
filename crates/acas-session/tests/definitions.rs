@@ -1,17 +1,13 @@
 //! The definitions environment (implementation-plan P3.3; document-model.md §2.2). Deleting and
 //! moving a definition are covered with entry editing (P3.5).
 
-use std::collections::BTreeMap;
-
-use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::names::UserName;
 use acas_expr::parser::parse;
-use acas_session::{EntryId, Provenance, Session, SessionSettings};
+use acas_session::Session;
 
-fn typed(s: &mut Session, expr: Expr) -> EntryId {
-    s.append(expr, None, Provenance::Authored)
-}
+mod common;
+use common::{command, typed};
 
 #[test]
 fn a_new_session_defines_nothing() {
@@ -86,13 +82,7 @@ fn only_definition_entries_define() {
 fn a_definition_from_a_command_defines_too() {
     let mut s = Session::new();
     let first = typed(&mut s, define(sym("a"), add(vec![int(1), int(2)])));
-    let prov = Provenance::Command {
-        command: "algebra.simplify".into(),
-        inputs: vec![first],
-        selection: None,
-        args: BTreeMap::new(),
-        settings: SessionSettings::default(),
-    };
+    let prov = command("algebra.simplify", vec![first], None);
     let result = s.append(define(sym("a"), int(3)), None, prov);
     assert_eq!(s.definitions().get("a").map(|d| d.id), Some(result));
 }

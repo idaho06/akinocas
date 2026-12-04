@@ -3,39 +3,14 @@
 
 use std::sync::Arc;
 
-use acas_expr::Expr;
 use acas_expr::build::*;
-use acas_session::{AngleUnit, Body, EntryId, Provenance, Session, SessionSettings, UNDO_LIMIT};
+use acas_session::{AngleUnit, EntryId, Provenance, Session, SessionSettings, UNDO_LIMIT};
+
+mod common;
+use common::{abc, order, typed};
 
 /// One named change to a session.
 type Step = (&'static str, Box<dyn Fn(&mut Session)>);
-
-fn typed(s: &mut Session, expr: Expr) -> EntryId {
-    s.append(expr, None, Provenance::Authored)
-}
-
-/// The entry names in display order, `?` for a comment.
-fn order(s: &Session) -> Vec<String> {
-    s.entries()
-        .iter()
-        .map(|e| match &e.body {
-            Body::Expr(Expr::Sym(name)) => name.as_str().to_string(),
-            Body::Expr(other) => format!("{other:?}"),
-            Body::Comment(text) => format!("?{text}"),
-        })
-        .collect()
-}
-
-/// `#1 = a`, `#2 = b`, `#3 = c`, with the three appends in the history.
-fn abc() -> (Session, [EntryId; 3]) {
-    let mut s = Session::new();
-    let ids = [
-        typed(&mut s, sym("a")),
-        typed(&mut s, sym("b")),
-        typed(&mut s, sym("c")),
-    ];
-    (s, ids)
-}
 
 #[test]
 fn a_new_session_has_nothing_to_undo_or_redo() {

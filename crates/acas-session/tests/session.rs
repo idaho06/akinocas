@@ -1,26 +1,13 @@
 //! Minimal session (implementation-plan P2.1; document-model.md §1; ADR 0021 §4).
 
+use acas_expr::Path;
 use acas_expr::build::*;
 use acas_expr::parser::{EntryLookup, parse};
-use acas_expr::{Expr, Path};
-use std::collections::BTreeMap;
 
-use acas_session::{EntryId, Provenance, Session, SessionSettings};
+use acas_session::{EntryId, Provenance, Session};
 
-fn typed(session: &mut Session, expr: Expr) -> EntryId {
-    session.append(expr, None, Provenance::Authored)
-}
-
-/// `#1 = a`, `#2 = b`, `#3 = c`.
-fn abc() -> (Session, [EntryId; 3]) {
-    let mut s = Session::new();
-    let ids = [
-        typed(&mut s, sym("a")),
-        typed(&mut s, sym("b")),
-        typed(&mut s, sym("c")),
-    ];
-    (s, ids)
-}
+mod common;
+use common::{abc, command, typed};
 
 #[test]
 fn new_session_is_empty() {
@@ -86,13 +73,7 @@ fn position_of_id() {
 #[test]
 fn command_provenance_is_kept() {
     let (mut s, ids) = abc();
-    let prov = Provenance::Command {
-        command: "algebra.simplify".into(),
-        inputs: vec![ids[0]],
-        selection: Some(Path(vec![1])),
-        args: BTreeMap::new(),
-        settings: SessionSettings::default(),
-    };
+    let prov = command("algebra.simplify", vec![ids[0]], Some(Path(vec![1])));
     let id = s.append(sym("d"), None, prov.clone());
     assert_eq!(id, EntryId(4));
     assert_eq!(s.get(id).map(|e| &e.provenance), Some(&prov));
