@@ -711,6 +711,18 @@ approves, then `docs: detail phase N`.
 - **P6.6** Which-key popup.
 - **P6.7** Computing indicator and `Esc` cancel.
 - **P6.8** Error display.
+- **P6.9** Per-frame cost (found by the Phase 2 simplify review, 2026-12-04). Today every
+  repaint (a mouse move, a caret blink) does work that grows with the session:
+  - every entry is laid out again (`render`: MathML, `formulary` parse and layout), even when
+    scrolled out of view. Entries never change after they are appended (C4), so keep a
+    `DisplayList` per `EntryId`, dropped only when the font or size changes, and draw only the
+    visible rows (`ScrollArea::show_rows` / `show_viewport`);
+  - the author preview parses again and copies every entry's `Expr` through
+    `Session::parse_entries`. Parse once per edit, and let `ParseContext` borrow the entries (a
+    lookup trait or `Entries<'a>`) instead of owning a copy;
+  - smaller: one `set_partial` per atlas page per frame instead of one per new glyph, and parse
+    the glyph font once (let `LoadedFont` serve the painter and the rasteriser, one font id).
+  - Acceptance: a test that a frame with many entries lays out none of them again.
 
 ## Phase 7: plotting
 - **Scope:** `crates/acas-plot` (new), `crates/acas-app` (pane, keys), `crates/acas-session` (plots in
