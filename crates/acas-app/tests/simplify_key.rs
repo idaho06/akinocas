@@ -10,7 +10,9 @@ use acas_engine::{EngineError, EngineOp, FakeEngine};
 use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
-use acas_session::Provenance;
+use std::collections::BTreeMap;
+
+use acas_session::{Provenance, SessionSettings};
 use eframe::egui::Key;
 use egui_kittest::kittest::Queryable;
 
@@ -42,7 +44,7 @@ fn s_simplifies_the_highlighted_entry_into_a_new_one() {
     assert_eq!(requests(&h), [typed("x+x")]);
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
-    assert_eq!(entries[1].expr, typed("2x"));
+    assert_eq!(entries[1].expr(), Some(&typed("2x")));
     assert_eq!(entries[1].input, None, "a result has no typed input");
     assert_eq!(
         entries[1].provenance,
@@ -50,6 +52,8 @@ fn s_simplifies_the_highlighted_entry_into_a_new_one() {
             command: "algebra.simplify".into(),
             inputs: vec![entries[0].id],
             selection: None,
+            args: BTreeMap::new(),
+            settings: SessionSettings::default(),
         }
     );
     assert_eq!(
@@ -137,5 +141,5 @@ fn the_symplex_engine_simplifies_for_real() {
     letter(&mut h, 's');
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
-    assert_eq!(entries[1].expr, mul(vec![int(2), sym("x")]));
+    assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("x")])));
 }

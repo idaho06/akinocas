@@ -3,7 +3,9 @@
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path};
-use acas_session::{EntryId, Provenance, Session};
+use std::collections::BTreeMap;
+
+use acas_session::{EntryId, Provenance, Session, SessionSettings};
 
 fn typed(session: &mut Session, expr: Expr) -> EntryId {
     session.append(expr, None, Provenance::Authored)
@@ -40,7 +42,7 @@ fn append_keeps_order_and_contents() {
     let id = s.append(sym("x"), Some("x".into()), Provenance::Authored);
     let entry = &s.entries()[0];
     assert_eq!(entry.id, id);
-    assert_eq!(entry.expr, sym("x"));
+    assert_eq!(entry.expr(), Some(&sym("x")));
     assert_eq!(entry.input.as_deref(), Some("x"));
     assert_eq!(entry.provenance, Provenance::Authored);
 }
@@ -48,14 +50,18 @@ fn append_keeps_order_and_contents() {
 #[test]
 fn entries_are_in_display_order() {
     let (s, _) = abc();
-    let exprs: Vec<_> = s.entries().iter().map(|e| e.expr.clone()).collect();
+    let exprs: Vec<_> = s
+        .entries()
+        .iter()
+        .filter_map(|e| e.expr().cloned())
+        .collect();
     assert_eq!(exprs, vec![sym("a"), sym("b"), sym("c")]);
 }
 
 #[test]
 fn get_by_id() {
     let (s, ids) = abc();
-    assert_eq!(s.get(ids[1]).map(|e| &e.expr), Some(&sym("b")));
+    assert_eq!(s.get(ids[1]).and_then(|e| e.expr()), Some(&sym("b")));
     assert_eq!(s.get(EntryId(99)), None);
     assert_eq!(s.get(EntryId(0)), None);
 }
@@ -63,8 +69,8 @@ fn get_by_id() {
 #[test]
 fn by_position_is_one_based() {
     let (s, _) = abc();
-    assert_eq!(s.by_position(1).map(|e| &e.expr), Some(&sym("a")));
-    assert_eq!(s.by_position(3).map(|e| &e.expr), Some(&sym("c")));
+    assert_eq!(s.by_position(1).and_then(|e| e.expr()), Some(&sym("a")));
+    assert_eq!(s.by_position(3).and_then(|e| e.expr()), Some(&sym("c")));
     assert_eq!(s.by_position(0), None);
     assert_eq!(s.by_position(4), None);
 }
@@ -84,6 +90,8 @@ fn command_provenance_is_kept() {
         command: "algebra.simplify".into(),
         inputs: vec![ids[0]],
         selection: Some(Path(vec![1])),
+        args: BTreeMap::new(),
+        settings: SessionSettings::default(),
     };
     let id = s.append(sym("d"), None, prov.clone());
     assert_eq!(id, EntryId(4));

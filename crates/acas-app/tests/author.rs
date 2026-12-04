@@ -63,7 +63,7 @@ fn typing_then_enter_appends_an_entry() {
     let app = h.state();
     assert_eq!(app.session().entries().len(), 1);
     let entry = &app.session().entries()[0];
-    assert_eq!(entry.expr, parsed("x^2+1", &h));
+    assert_eq!(entry.expr(), Some(&parsed("x^2+1", &h)));
     assert_eq!(
         entry.input.as_deref(),
         Some("x^2+1"),
@@ -84,7 +84,7 @@ fn entry_references_are_resolved() {
     author(&mut h, "#1*#2");
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 3);
-    assert_eq!(entries[2].expr, parsed("(x+1)*y", &h));
+    assert_eq!(entries[2].expr(), Some(&parsed("(x+1)*y", &h)));
     assert_eq!(entries[2].input.as_deref(), Some("#1*#2"));
 }
 
