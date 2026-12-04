@@ -86,13 +86,18 @@ fn the_worker_simplifies_through_the_process_runner() {
         settings: Default::default(),
         time_limit_ms: 30_000,
     };
-    assert_eq!(
-        runner.run(&request, &CancelToken::new()),
-        Ok(EngineOutput {
-            results: vec![add(vec![sym("x"), int(1)])],
-            note: None,
-        })
+    // The worker gives what symplex gives in this process: `x + 1` up to term order, which the
+    // presentation pass settles in P4.9.
+    let in_process = SymplexEngine::new().run(&request, &CancelToken::new());
+    let Ok(EngineOutput { results, note }) = &in_process else {
+        panic!("{in_process:?}");
+    };
+    assert_eq!(note, &None);
+    assert!(
+        results == &[add(vec![sym("x"), int(1)])] || results == &[add(vec![int(1), sym("x")])],
+        "{results:?}"
     );
+    assert_eq!(runner.run(&request, &CancelToken::new()), in_process);
 }
 
 #[test]
