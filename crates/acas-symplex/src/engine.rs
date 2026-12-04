@@ -1,8 +1,9 @@
 //! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
 
 use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineRequest, EngineResponse,
+    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineRequest, EngineResponse, Env,
 };
+use acas_expr::{Expr, Head};
 
 use crate::{ConvertError, ops};
 
@@ -21,13 +22,15 @@ impl SymplexEngine {
 }
 
 impl Engine for SymplexEngine {
-    /// Dispatches the request to its operation's module in [`ops`]. `Simplify` gives one result;
-    /// a relation is simplified side by side and keeps the head the user typed (S6 §1). The
-    /// definitions, settings and cancel token are not used yet (later steps). Conversion errors
-    /// map to `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed
-    /// tree).
+    /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
+    /// definition is not a command target), then dispatches the expanded operation to its
+    /// module in [`ops`]. `Simplify` gives one result; a relation is simplified side by side
+    /// and keeps the head the user typed (S6 §1). The settings and cancel token are not used
+    /// yet (later steps). Conversion errors map to `Unsupported` (the engine cannot hold the
+    /// input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
-        match &req.op {
+        let op = expand_op(&req.op, &req.env)?;
+        match &op {
             EngineOp::Simplify { expr, options } => {
                 ops::simplify::run(expr, options, &req.settings)
             }
@@ -64,4 +67,42 @@ impl From<ConvertError> for EngineError {
             ConvertError::Malformed(message) => EngineError::Internal(message),
         }
     }
+}
+
+/// The operation with its expression expanded with `env`'s definitions ([`Env::expand`]).
+fn expand_op(op: &EngineOp, env: &Env) -> Result<EngineOp, EngineError> {
+    Ok(match op {
+        EngineOp::Simplify { expr, options } => EngineOp::Simplify {
+            expr: expand_expr(env, expr)?,
+            options: *options,
+        },
+        EngineOp::Expand { expr, vars } => EngineOp::Expand {
+            expr: expand_expr(env, expr)?,
+            vars: vars.clone(),
+        },
+        EngineOp::Factor { expr, amount, vars } => EngineOp::Factor {
+            expr: expand_expr(env, expr)?,
+            amount: *amount,
+            vars: vars.clone(),
+        },
+        EngineOp::Approximate { expr, digits } => EngineOp::Approximate {
+            expr: expand_expr(env, expr)?,
+            digits: *digits,
+        },
+        EngineOp::Solve { expr, vars } => EngineOp::Solve {
+            expr: expand_expr(env, expr)?,
+            vars: vars.clone(),
+        },
+        EngineOp::Check(expr) => EngineOp::Check(expand_expr(env, expr)?),
+    })
+}
+
+/// `expr` expanded with `env`'s definitions; a definition at the top is not a command target.
+fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
+    if matches!(expr, Expr::Node(Head::Define, _)) {
+        return Err(EngineError::Unsupported(
+            "a definition is not a command target".into(),
+        ));
+    }
+    env.expand(expr)
 }
