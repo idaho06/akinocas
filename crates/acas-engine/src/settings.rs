@@ -62,42 +62,31 @@ impl Assumption {
         }
 
         let input = text.trim();
-        let mut chars = input.chars();
-        let Some(first) = chars.next() else {
-            return Err(refused(text));
-        };
-        if !first.is_alphabetic() {
+        let name_end = input
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(input.len());
+        let (name, tail) = input.split_at(name_end);
+        if !name.starts_with(|c: char| c.is_alphabetic()) {
             return Err(refused(text));
         }
-        let mut end = first.len_utf8();
-        for c in chars {
-            if !c.is_alphanumeric() && c != '_' {
-                break;
-            }
-            end += c.len_utf8();
-        }
-        let name = &input[..end];
-        let tail = input[end..].trim_start();
-        for (op, domain) in [
+        let tail = tail.trim_start();
+        let domain = [
             (">=", VarDomain::NonNegative),
             ("<=", VarDomain::NonPositive),
             (">", VarDomain::Positive),
             ("<", VarDomain::Negative),
-        ] {
-            if let Some(rhs) = tail.strip_prefix(op)
-                && rhs.trim() == "0"
-            {
-                return Ok(Assumption {
-                    var: Name::new(name),
-                    domain,
-                });
-            }
-        }
-        let domain = match tail {
-            "real" => VarDomain::Real,
-            "complex" => VarDomain::Complex,
-            "integer" => VarDomain::Integer,
-            _ => return Err(refused(text)),
+        ]
+        .into_iter()
+        .find(|(op, _)| tail.strip_prefix(op).is_some_and(|rhs| rhs.trim() == "0"))
+        .map(|(_, domain)| domain)
+        .or(match tail {
+            "real" => Some(VarDomain::Real),
+            "complex" => Some(VarDomain::Complex),
+            "integer" => Some(VarDomain::Integer),
+            _ => None,
+        });
+        let Some(domain) = domain else {
+            return Err(refused(text));
         };
         Ok(Assumption {
             var: Name::new(name),

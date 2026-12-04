@@ -43,31 +43,32 @@ pub struct Capabilities(pub BTreeSet<Capability>);
 impl Capabilities {
     /// Every capability there is (the fake engine's set).
     pub fn all() -> Self {
+        let ops = [
+            OpKind::Simplify,
+            OpKind::Expand,
+            OpKind::Factor,
+            OpKind::Approximate,
+            OpKind::Solve,
+            OpKind::Check,
+        ];
+        let trig_modes = [TrigMode::Auto, TrigMode::Collect, TrigMode::Expand];
+        let log_modes = [LogMode::Auto, LogMode::Collect, LogMode::Expand];
+        let branches = [Branch::Principal, Branch::Real, Branch::Any];
+        let factor_amounts = [
+            FactorAmount::Trivial,
+            FactorAmount::Squarefree,
+            FactorAmount::Rational,
+            FactorAmount::Radical,
+            FactorAmount::Complex,
+        ];
         Self(
-            [
-                Capability::Op(OpKind::Simplify),
-                Capability::Op(OpKind::Expand),
-                Capability::Op(OpKind::Factor),
-                Capability::Op(OpKind::Approximate),
-                Capability::Op(OpKind::Solve),
-                Capability::Op(OpKind::Check),
-                Capability::Trig(TrigMode::Auto),
-                Capability::Trig(TrigMode::Collect),
-                Capability::Trig(TrigMode::Expand),
-                Capability::Log(LogMode::Auto),
-                Capability::Log(LogMode::Collect),
-                Capability::Log(LogMode::Expand),
-                Capability::Branch(Branch::Principal),
-                Capability::Branch(Branch::Real),
-                Capability::Branch(Branch::Any),
-                Capability::Factor(FactorAmount::Trivial),
-                Capability::Factor(FactorAmount::Squarefree),
-                Capability::Factor(FactorAmount::Rational),
-                Capability::Factor(FactorAmount::Radical),
-                Capability::Factor(FactorAmount::Complex),
-            ]
-            .into_iter()
-            .collect(),
+            ops.into_iter()
+                .map(Capability::Op)
+                .chain(trig_modes.into_iter().map(Capability::Trig))
+                .chain(log_modes.into_iter().map(Capability::Log))
+                .chain(branches.into_iter().map(Capability::Branch))
+                .chain(factor_amounts.into_iter().map(Capability::Factor))
+                .collect(),
         )
     }
 
