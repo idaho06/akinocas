@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–2 done 2026-12-04, the rest pending)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–3 done 2026-12-04, the rest pending)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -171,11 +171,28 @@ line. Record the results here and remove "pending".
    - **A function of a free variable stays as it is** (`SIN(x)`).
    - **The coefficient goes in front of the variable** (`3.14159·x`).
    - **approX does not reorder the sum:** `SIN(x)` stays first.
-3. **Matrix function names** (P4.18b uses Derive's names if they differ from ours):
-   1. author `[[1, 2], [3, 4]]`;
-   2. Simplify `DET(#n)`, `#n^-1` and the transpose (Derive's transpose operator);
-   3. Simplify `ROW_REDUCE(#n)` and `EIGENVALUES(#n)`. If a name is unknown, note what Derive
-      says.
+3. **Matrix function names** (P4.18b) — **done**, owner, 2026-12-04, same session. `#13` is the
+   authored `[[1, 2], [3, 4]]`; each input was authored, then simplified:
+
+   | Authored | Shown as | Simplify result | Annotation |
+   |---|---|---|---|
+   | `DET(#13)` | `DET [[1, 2], [3, 4]]` | `−2` | `Simp(#14)` |
+   | `#13^-1` | `[[1, 2], [3, 4]]^−1` | `[[−2, 1], [3/2, −1/2]]` | `Simp(#16)` |
+   | ``#13` `` | ``[[1, 2], [3, 4]]` `` | `[[1, 3], [2, 4]]` | `Simp(#18)` |
+   | `ROW_REDUCE(#13)` | `ROW_REDUCE [[1, 2], [3, 4]]` | `[[1, 0], [0, 1]]` | `Simp(#20)` |
+   | `EIGENVALUES(#13)` | `EIGENVALUES [[1, 2], [3, 4]]` | `[w = √33/2 + 5/2, w = 5/2 − √33/2]` | `Simp(#22)` |
+
+   Findings:
+   - **Names:** `DET`, `ROW_REDUCE` and `EIGENVALUES` are Derive's names. The inverse is
+     `A^-1`, with exact fractions.
+   - **Transpose is a postfix backquote**, ``A` ``. Derive shows it after the matrix's
+     bracket.
+   - **EIGENVALUES gives one entry: a vector of equations in the variable `w`.** It is not one
+     entry per value, as soLve gives.
+   - **Each `#13` was replaced by a copy of the matrix when authored,** as our S4 does.
+   - **A function applied to a matrix is shown without parentheses:** `DET [matrix]`. The
+     brackets group the argument.
+   - Eigenvectors were not checked.
 4. **Branch Any** (P4.19 waits for it):
    1. author `Branch := Any`;
    2. `(-8)^(1/3)`, Simplify;

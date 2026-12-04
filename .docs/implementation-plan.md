@@ -741,7 +741,7 @@ Detailed at the Phase 4 mini-gate on 2026-12-04. The owner's decisions are in
 - the default time limit is 30 s;
 - the option layout is Derive's.
 
-Derive checks 1–2 are done. Two are pending (derive-reference §2b): P4.18b and P4.19 wait for them.
+Derive checks 1–3 are done. Check 4 is pending (derive-reference §2b), and P4.19 waits for it.
 
 - **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
   step says otherwise. In a probe step, Claude writes a short exploratory test, records what it
@@ -1214,9 +1214,17 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - A shape mismatch gives `Math(…)`.
   - Scope: `crates/acas-symplex/src/{ops/matrix,to_tree,from_tree}.rs`, `tests/matrix.rs`.
 - **P4.18b Matrix functions.**
-  - Simplify evaluates `det`, `transpose`, `row_reduce`, `eigenvalues` and `eigenvectors`
-    (P names; derive-reference §2b, check 3 confirms Derive's). The symplex calls are
-    `Matrix::rref`, `Matrix::eigenvals` and `Matrix::eigenvects` (`domains::matrix`).
+  - Simplify evaluates `det`, `row_reduce`, `eigenvalues`, `eigenvectors` (P, not checked in
+    Derive) and the transpose. The names are Derive's (derive-reference §2b, check 3). The
+    symplex calls are `Matrix::rref`, `Matrix::eigenvals` and `Matrix::eigenvects`
+    (`domains::matrix`).
+  - `eigenvalues(A)` gives **one** result, a vector of equations in `w`, as Derive:
+    `[[1, 2], [3, 4]]` → `[w = √33/2 + 5/2, w = 5/2 − √33/2]`.
+  - **Transpose is Derive's postfix backquote**, ``A` ``. P: the lexer and parser read it
+    as a postfix operator, like `!`. It is stored as `transpose(A)`, and the canonical and
+    display printers write ``A` ``. This adds `crates/acas-expr/src/{lexer,parser}.rs`, the
+    printers and their tests to this step's scope. The owner confirms in the test commit.
+  - The five rows of check 3 are golden rows.
   - The names are added to `acas-expr`'s function table (F5).
   - Scope: `crates/acas-expr/src/names.rs` (and its tests),
     `crates/acas-symplex/src/ops/matrix.rs`, `tests/matrix_functions.rs`.
