@@ -5,6 +5,7 @@ use std::sync::Arc;
 use acas_expr::Expr;
 use acas_expr::parser::Entries;
 
+use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
 use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
@@ -15,6 +16,8 @@ use crate::settings::SessionSettings;
 pub struct Session {
     settings: SessionSettings,
     entries: Vec<Arc<Entry>>,
+    /// The definitions the entries make, kept up to date on every change.
+    definitions: Definitions,
     /// The last id issued (0 = none); the next append issues `last_id + 1`.
     last_id: u64,
 }
@@ -50,13 +53,21 @@ impl Session {
     fn push(&mut self, body: Body, input: Option<String>, provenance: Provenance) -> EntryId {
         self.last_id += 1;
         let id = EntryId(self.last_id);
-        self.entries.push(Arc::new(Entry {
+        let entry = Arc::new(Entry {
             id,
             body,
             input,
             provenance,
-        }));
+        });
+        // appended last, so it is the latest definition of its name
+        self.definitions.record(&entry);
+        self.entries.push(entry);
         id
+    }
+
+    /// The definitions environment: every definition entry, the later one winning (P3.3).
+    pub fn definitions(&self) -> &Definitions {
+        &self.definitions
     }
 
     /// All entries in display order (`#1` first).
