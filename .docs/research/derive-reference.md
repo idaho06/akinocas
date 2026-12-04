@@ -128,17 +128,36 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Pending checks for Phase 4 (asked 2026-12-04, results not yet recorded)
+## 2b. Checks for Phase 4 (asked 2026-12-04; check 1 done 2026-12-04, the rest pending)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
 line. Record the results here and remove "pending".
 
-1. **Term order with several variables** (P4.9 waits for it):
-   1. `(x + y + 1)^2`, Expand;
-   2. `y^2 + 3 + x*y + x^3`, Simplify;
-   3. `(b + a + 2)^2`, Expand;
-   4. `1/(x^2 - 1)`, Expand (partial fractions, §7).
+1. **Term order with several variables** (P4.9) — **done**, owner, 2026-12-04, fresh session,
+   default settings:
+
+   | # | Entry | Command | Result | Annotation |
+   |---|---|---|---|---|
+   | 1 | `(x + y + 1)^2` | Expand | `x^2 + 2·x·y + 2·x + y^2 + 2·y + 1` | `Expd(#1)` |
+   | 2 | `y^2 + 3 + x*y + x^3` | Simplify | `x^3 + x·y + y^2 + 3` | `Simp(#3)` |
+   | 3 | `(b + a + 2)^2` | Expand | `a^2 + 2·a·b + 4·a + b^2 + 4·b + 4` | `Expd(#5)` |
+   | 4 | `1/(x^2 - 1)` | Expand | `1/(2·(x − 1)) − 1/(2·(x + 1))` | `Expd(#7)` |
+
+   Findings:
+   - **The order of a polynomial sum is lexicographic, with the variables in alphabetical
+     order:**
+     - terms are sorted by descending power of the first variable;
+     - ties are broken by descending power of the next variable;
+     - the constant comes last.
+
+     So `2·x·y` comes before `2·x`, and `2·x` before `y^2`. It is not total degree, which
+     would put `y^2` before `2·x`.
+   - **The typed order does not matter:** `(b + a + 2)^2` gives `a` first.
+   - **Factors in a product are alphabetical too:** `2·a·b` and `x·y`, with the number first.
+   - **Simplify sorts as well,** not only Expand (row 2).
+   - **Partial fractions** keep the factor order of the denominator's roots: `x − 1`, then
+     `x + 1`. The numerators are `1` over `2·(…)`, a number times a factor, not `1/2·1/(x − 1)`.
 2. **approX with free variables** (P4.14 waits for it):
    1. `x + SQRT(2)`, approX;
    2. `SIN(x) + pi*x`, approX.

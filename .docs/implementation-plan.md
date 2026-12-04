@@ -741,7 +741,7 @@ Detailed at the Phase 4 mini-gate on 2026-12-04. The owner's decisions are in
 - the default time limit is 30 s;
 - the option layout is Derive's.
 
-Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and P4.19 wait for them.
+Derive check 1 is done. Three are pending (derive-reference §2b): P4.14, P4.18b and P4.19 wait for them.
 
 - **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
   step says otherwise. In a probe step, Claude writes a short exploratory test, records what it
@@ -1036,12 +1036,17 @@ Four Derive checks are pending (derive-reference §2b). P4.9, P4.14, P4.18b and 
   variables from settings and assumptions`.
 
 ### P4.9 Full presentation pass and Derive term order
-- **Waits for:** derive-reference §2b, check 1 (several-variable order).
+- **Derive check:** derive-reference §2b, check 1, done 2026-12-04.
 - **Scope:** `crates/acas-symplex/src/present.rs`, `tests/present.rs`,
   `tests/fixtures/simplify.txt`.
 - **Spec (S1 §6; P2.9):**
-  - **Term order as in Derive:** descending powers with the constant last (`x² − x + 2`). The
-    several-variable order follows the DOSBox result.
+  - **Term order as in Derive** (derive-reference §2b, check 1):
+    - lexicographic, with the variables in alphabetical order;
+    - descending power of the first variable, ties broken by the next variable, constant last:
+      `x^2 + 2·x·y + 2·x + y^2 + 2·y + 1`, and `(b + a + 2)^2` gives `a^2 + 2·a·b + 4·a + …`;
+    - the factors of a product are alphabetical after the number: `2·a·b`;
+    - Simplify's results are ordered too (`x^3 + x·y + y^2 + 3`);
+    - the four rows of check 1 are golden rows.
   - The terms of a sum are sorted only when they are polynomial terms. Other sums keep symplex's
     order (P).
   - Nested `Derivative`s fold back into `Diff(f, x, n)`.
