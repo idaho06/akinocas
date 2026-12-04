@@ -7,3 +7,6 @@ pub mod fonts;
 pub mod paint;
 pub mod raster;
 pub mod snap;
+
+// `winit` is a dependency only to enable its default features (see Cargo.toml).
+use winit as _;

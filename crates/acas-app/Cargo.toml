@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+include = ["src/**", "assets/fonts/**", "Cargo.toml"]
 
 [lints]
 workspace = true
@@ -12,9 +13,21 @@ workspace = true
 [dependencies]
 acas-expr = { path = "../acas-expr" }
 acas-render = { path = "../acas-render" }
-eframe = "=0.38.0"
+# No `default_fonts`: egui's fonts include Ubuntu-Light (Ubuntu Font Licence); we bundle Noto
+# (assets/fonts/LICENSES.md, ADR 0022). No `system_fonts` or `web_screen_reader` either.
+eframe = { version = "=0.38.0", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "links",
+    "wayland",
+    "wgpu",
+    "x11",
+] }
 skrifa = "=0.49.0"
 tiny-skia = "0.11"
+# Only for its default features (Wayland client-side decorations, wayland-dlopen), which eframe's
+# default `winit/default` feature would enable; the version eframe 0.38 uses.
+winit = "0.30.13"
 
 [dev-dependencies]
 egui_kittest = "=0.38.0"
