@@ -60,7 +60,7 @@ pub fn serve_with<E: Engine>(
 ) -> io::Result<()> {
     let ready = serde_json::to_string(&Ready {
         protocol: PROTOCOL_VERSION,
-        capabilities: Default::default(), // P4.3: the engine's capabilities
+        capabilities: engine.capabilities(),
     })
     .map_err(io::Error::other)?;
     write_line(&mut output, &ready)?;

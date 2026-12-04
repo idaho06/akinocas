@@ -1,9 +1,16 @@
 //! The process runner: the engine in a worker process, with a time limit and cancellation
 //! (implementation-plan P4.3; ADR 0011, ADR 0024 §5).
 
-use crate::{CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse};
+use crate::{
+    CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse,
+    PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest,
+};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// How to start a worker: `program args…`. The worker speaks the line protocol of
 /// [`crate::serve`] on stdin and stdout; its stderr is inherited.
@@ -29,7 +36,14 @@ pub struct WorkerCommand {
 /// - Dropping the runner closes the worker's stdin, kills it and waits for it.
 #[derive(Debug)]
 pub struct ProcessRunner {
-    _todo: (),
+    /// How to start a worker again after a kill.
+    cmd: WorkerCommand,
+    /// The current worker, if one is running.
+    worker: Option<Worker>,
+    /// The capabilities the current worker announced in its `Ready` line.
+    capabilities: Capabilities,
+    /// The job id of the next request.
+    next_job: u64,
 }
 
 impl ProcessRunner {
@@ -42,28 +56,218 @@ impl ProcessRunner {
     /// first line is not `Ready`, that sends nothing within [`Self::START_TIMEOUT`], or that
     /// speaks another protocol version is `EngineError::Internal`.
     pub fn new(cmd: WorkerCommand) -> Result<Self, EngineError> {
-        let _ = cmd;
-        todo!("P4.3")
+        let (worker, capabilities) = spawn_worker(&cmd)?;
+        Ok(Self {
+            cmd,
+            worker: Some(worker),
+            capabilities,
+            next_job: 1,
+        })
     }
 
     /// The current worker's process id, if a worker is running.
     pub fn worker_id(&self) -> Option<u32> {
-        todo!("P4.3")
+        self.worker.as_ref().map(|worker| worker.child.id())
+    }
+
+    /// Starts a worker and stores it with the capabilities it announced; the error goes back to
+    /// the caller.
+    fn respawn(&mut self) -> Result<(), EngineError> {
+        let (worker, capabilities) = spawn_worker(&self.cmd)?;
+        self.capabilities = capabilities;
+        self.worker = Some(worker);
+        Ok(())
+    }
+
+    /// Kills the current worker, if any, and starts a new one right away. When the new one cannot
+    /// start, the runner is left without a worker and the next `run` tries again.
+    fn replace_worker(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.kill();
+        }
+        let _ = self.respawn();
+    }
+
+    /// Waits for the reply with job id `job` until `time_limit_ms` passes or `cancel` is set.
+    fn wait_reply(&mut self, job: u64, time_limit_ms: u64, cancel: &CancelToken) -> EngineResponse {
+        let deadline = Instant::now().checked_add(Duration::from_millis(time_limit_ms));
+        loop {
+            if cancel.is_cancelled() {
+                self.replace_worker();
+                return Err(EngineError::Cancelled);
+            }
+            let now = Instant::now();
+            let wait = match deadline {
+                Some(deadline) if now >= deadline => {
+                    self.replace_worker();
+                    return Err(EngineError::Timeout);
+                }
+                Some(deadline) => Self::POLL.min(deadline - now),
+                None => Self::POLL,
+            };
+            let received = match self.worker.as_mut() {
+                Some(worker) => worker.lines.recv_timeout(wait),
+                None => Err(RecvTimeoutError::Disconnected),
+            };
+            match received {
+                Ok(line) => {
+                    if let Some(response) = reply_for(&line, job) {
+                        return response;
+                    }
+                    // A stale reply or a junk line: drop it and keep waiting.
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.replace_worker();
+                    return Err(EngineError::Internal("engine worker stopped".into()));
+                }
+            }
+        }
     }
 }
 
 impl Engine for ProcessRunner {
     fn capabilities(&self) -> Capabilities {
-        todo!("P4.3")
+        self.capabilities.clone()
     }
 
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
-        let _ = (req, cancel);
-        todo!("P4.3")
+        if self.worker.is_none() {
+            self.respawn()?;
+        }
+        let job = self.next_job;
+        self.next_job += 1;
+        let line = serde_json::to_string(&WorkerRequest {
+            job,
+            request: req.clone(),
+        })
+        .map_err(|e| EngineError::Internal(format!("cannot serialize request: {e}")))?;
+        let sent = self
+            .worker
+            .as_mut()
+            .is_some_and(|worker| send(worker, &line).is_ok());
+        if !sent {
+            self.replace_worker();
+            return Err(EngineError::Internal("engine worker stopped".into()));
+        }
+        self.wait_reply(job, req.time_limit_ms, cancel)
     }
 }
 
 impl Drop for ProcessRunner {
     /// Closes the worker's stdin, kills it and waits for it (P4.3).
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.kill();
+        }
+    }
+}
+
+/// A running worker process: its child, its stdin (an `Option` so it can be closed) and the
+/// channel of its stdout lines.
+#[derive(Debug)]
+struct Worker {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: Receiver<String>,
+}
+
+impl Worker {
+    /// Waits for the worker's first stdout line and checks that it is a [`Ready`] for
+    /// [`PROTOCOL_VERSION`]; returns the capabilities it announces.
+    fn await_ready(&self) -> Result<Capabilities, EngineError> {
+        let line = match self.lines.recv_timeout(ProcessRunner::START_TIMEOUT) {
+            Ok(line) => line,
+            Err(_) => {
+                return Err(EngineError::Internal(
+                    "engine worker did not say Ready".into(),
+                ));
+            }
+        };
+        let ready = match serde_json::from_str::<Ready>(&line) {
+            Ok(ready) => ready,
+            Err(_) => {
+                return Err(EngineError::Internal(
+                    "engine worker did not say Ready".into(),
+                ));
+            }
+        };
+        if ready.protocol != PROTOCOL_VERSION {
+            return Err(EngineError::Internal(format!(
+                "engine worker speaks protocol {}",
+                ready.protocol
+            )));
+        }
+        Ok(ready.capabilities)
+    }
+
+    /// Closes the worker's stdin, kills it and waits for it, so no zombie remains. Errors are
+    /// ignored: the worker is dead either way.
+    fn kill(mut self) {
+        drop(self.stdin.take());
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Spawns `cmd`'s worker with a reader thread on its stdout and waits for its `Ready` line,
+/// returning the worker and the capabilities it announced. Any failure kills the child and is
+/// an `EngineError::Internal` naming the cause.
+fn spawn_worker(cmd: &WorkerCommand) -> Result<(Worker, Capabilities), EngineError> {
+    let mut child = Command::new(&cmd.program)
+        .args(&cmd.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| EngineError::Internal(format!("cannot start engine worker: {e}")))?;
+    let worker = Worker {
+        stdin: child.stdin.take(),
+        lines: stdout_lines(child.stdout.take()),
+        child,
+    };
+    match worker.await_ready() {
+        Ok(capabilities) => Ok((worker, capabilities)),
+        Err(e) => {
+            worker.kill();
+            Err(e)
+        }
+    }
+}
+
+/// Starts the detached `engine-reader` thread that sends each of the worker's stdout lines on
+/// the returned channel, stopping at EOF or a read error (then the sender is dropped, so the
+/// receiver sees `Disconnected`). Without a stdout pipe, or when the thread cannot start, the
+/// receiver sees `Disconnected` right away.
+fn stdout_lines(stdout: Option<ChildStdout>) -> Receiver<String> {
+    let (sender, receiver) = mpsc::channel();
+    if let Some(stdout) = stdout {
+        let _ = thread::Builder::new()
+            .name("engine-reader".into())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    let Ok(line) = line else { break };
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+    }
+    receiver
+}
+
+/// Writes one protocol line (the text plus a newline) to the worker's stdin and flushes.
+fn send(worker: &mut Worker, line: &str) -> io::Result<()> {
+    let stdin = worker
+        .stdin
+        .as_mut()
+        .ok_or_else(|| io::Error::other("engine worker has no stdin"))?;
+    writeln!(stdin, "{line}")?;
+    stdin.flush()
+}
+
+/// The response of the reply for job `job` in `line`, if `line` is one.
+fn reply_for(line: &str, job: u64) -> Option<EngineResponse> {
+    let reply: WorkerReply = serde_json::from_str(line).ok()?;
+    (reply.job == job).then_some(reply.response)
 }
