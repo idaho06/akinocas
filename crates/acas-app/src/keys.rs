@@ -158,10 +158,7 @@ impl KeyLayer {
                 if chord(*modifiers) != Chord::Plain {
                     return false;
                 }
-                if *pressed
-                    && !is_modifier_key(*key)
-                    && let Some(command) = Self::home_command(*key, *repeat)
-                {
+                if *pressed && let Some(command) = Self::home_command(*key, *repeat) {
                     self.apply(command, out);
                 }
                 true

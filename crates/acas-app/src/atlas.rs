@@ -58,6 +58,18 @@ pub struct AtlasSlot {
     pub bbox: GlyphBox,
 }
 
+impl AtlasSlot {
+    /// The texels the mask covers in its page.
+    pub fn rect(&self) -> PixelRect {
+        PixelRect {
+            x: self.x,
+            y: self.y,
+            w: self.bbox.width,
+            h: self.bbox.height,
+        }
+    }
+}
+
 /// One square page of coverage texels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtlasPage {
@@ -142,15 +154,7 @@ impl GlyphAtlas {
             }
         }
         let slot = AtlasSlot { page, x, y, bbox };
-        self.dirty.push((
-            slot.page,
-            PixelRect {
-                x: slot.x,
-                y: slot.y,
-                w: slot.bbox.width,
-                h: slot.bbox.height,
-            },
-        ));
+        self.dirty.push((slot.page, slot.rect()));
         Some(slot)
     }
 
@@ -193,10 +197,11 @@ impl GlyphAtlas {
 
     /// Starts a new page big enough for a `w`×`h` mask and resets the shelf to its top-left.
     fn push_page(&mut self, w: u32, h: u32) {
-        let size = if w <= self.page_size && h <= self.page_size {
+        let need = w.max(h);
+        let size = if need <= self.page_size {
             self.page_size
         } else {
-            self.page_size.max(w.max(h).saturating_add(PAD))
+            need.saturating_add(PAD)
         };
         let n = size as usize;
         self.pages.push(AtlasPage {

@@ -9,7 +9,7 @@ const NOTO_SANS: &str = "Noto Sans";
 /// The bundled monospace UI font.
 const NOTO_SANS_MONO: &str = "Noto Sans Mono";
 /// The bundled math font, the fallback of every family.
-const STIX_TWO_MATH: &str = "STIX Two Math";
+const STIX_TWO_MATH: &str = MathFont::STIX_TWO_MATH.name;
 
 /// Every bundled font: its egui name and its bytes.
 const FONT_DATA: [(&str, &[u8]); 3] = [

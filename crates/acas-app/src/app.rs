@@ -186,16 +186,16 @@ impl<E: Engine> AkinoApp<E> {
             op: EngineOp::Simplify(entry.expr.clone()),
             time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
         };
-        // The engine's answer as the entry to append, or the status-line message.
+        // The engine's answer as the entry to append, or why there is none.
         let result = self
             .runner
             .run(&request)
-            .map_err(|e| format!("Simplify(#{n}): {e}"))
+            .map_err(|e| e.to_string())
             .and_then(|results| {
                 results
                     .into_iter()
                     .next()
-                    .ok_or_else(|| format!("Simplify(#{n}): the engine gave no result"))
+                    .ok_or_else(|| "the engine gave no result".to_owned())
             });
         match result {
             Ok(expr) => {
@@ -210,7 +210,7 @@ impl<E: Engine> AkinoApp<E> {
                 );
                 self.highlight = self.session.position_of(id);
             }
-            Err(message) => self.message = Some(message),
+            Err(reason) => self.message = Some(format!("Simplify(#{n}): {reason}")),
         }
     }
 

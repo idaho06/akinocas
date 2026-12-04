@@ -89,7 +89,6 @@ struct PathPen {
     min_y: f32,
     max_x: f32,
     max_y: f32,
-    points: usize,
 }
 
 impl PathPen {
@@ -100,7 +99,6 @@ impl PathPen {
             min_y: f32::INFINITY,
             max_x: f32::NEG_INFINITY,
             max_y: f32::NEG_INFINITY,
-            points: 0,
         }
     }
 
@@ -111,17 +109,12 @@ impl PathPen {
         self.min_y = self.min_y.min(y);
         self.max_x = self.max_x.max(x);
         self.max_y = self.max_y.max(y);
-        self.points += 1;
         y
     }
 
     /// The bounds of all points in y-down pixels, or `None` if there were none.
     fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
-        if self.points == 0 {
-            None
-        } else {
-            Some((self.min_x, self.min_y, self.max_x, self.max_y))
-        }
+        (self.min_x <= self.max_x).then_some((self.min_x, self.min_y, self.max_x, self.max_y))
     }
 
     fn finish(self) -> Option<tiny_skia::Path> {
