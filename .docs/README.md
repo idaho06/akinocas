@@ -61,7 +61,9 @@ capabilities — **passed**);
 [`research/spike-s3-render.md`](research/spike-s3-render.md) (spike S3: math renderer comparison —
 **passed**, formulary + our glyph-texture painter);
 [`research/derive-reference.md`](research/derive-reference.md) (how Derive 3.14 worked and how
-*Exploring Derive* used it, with the features AkinoCAS may adopt).
+*Exploring Derive* used it, with the features AkinoCAS may adopt);
+[`research/phase4-probes.md`](research/phase4-probes.md) (symplex behaviour probed before Phase 4
+steps).
 
 ## Decision log of the brainstorm (chronological)
 
