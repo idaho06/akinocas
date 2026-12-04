@@ -1,7 +1,9 @@
 //! Presentation MathML for the screen (rendering.md §3, rules ML1–ML13): laid out by formulary
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
-use super::{Level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point};
+use super::{
+    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
+};
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::GREEK_LETTERS;
 
@@ -358,11 +360,7 @@ impl Printer<'_> {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
         for (i, factor) in factors.iter().enumerate() {
-            let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
-                Level::Product
-            } else {
-                Level::Power
-            };
+            let min = factor_level(i, factor);
             let start = self.out.len();
             if in_exp && is_frac(factor) {
                 // ML7: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).

@@ -6,7 +6,7 @@
 //! tree the parser produces, and for normal-form trees with same-head groups (C7, ADR 0023),
 //! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
-use super::{Level, is_int_one, level_of, neg_operand, write_decimal_point};
+use super::{Level, factor_level, is_int_one, level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
 
@@ -152,12 +152,7 @@ fn write_product(factors: &[Expr], out: &mut String) {
         if i > 0 {
             out.push('*');
         }
-        let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
-            Level::Product
-        } else {
-            Level::Power
-        };
-        write_expr(factor, min, out);
+        write_expr(factor, factor_level(i, factor), out);
     }
 }
 

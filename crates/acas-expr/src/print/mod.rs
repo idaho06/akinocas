@@ -53,6 +53,17 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
+/// The level a factor of a `Mul` is written at (C7, ADR 0023): the first factor at product
+/// level — unless it is itself a `Mul`, a nested group, which stays parenthesised at power
+/// level — and every later factor at power level.
+pub(crate) fn factor_level(i: usize, factor: &Expr) -> Level {
+    if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
+        Level::Product
+    } else {
+        Level::Power
+    }
+}
+
 /// The operand `u` when `term` is a `Neg` of one child — a subtraction term in a sum.
 pub(crate) fn neg_operand(term: &Expr) -> Option<&Expr> {
     if let Expr::Node(Head::Neg, children) = term

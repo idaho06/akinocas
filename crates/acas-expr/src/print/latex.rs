@@ -1,7 +1,9 @@
 //! LaTeX export (rendering.md §3a, rules T1–T11): math-mode LaTeX for "copy as LaTeX" and `.tex`
 //! export.
 
-use super::{Level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point};
+use super::{
+    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
+};
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::GREEK_NAMES;
 
@@ -202,12 +204,7 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
             // T3: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
             write_wrapped(factor, in_exp, &mut text);
         } else {
-            let min = if i == 0 && !matches!(factor, Expr::Node(Head::Mul, _)) {
-                Level::Product
-            } else {
-                Level::Power
-            };
-            write_loose(factor, min, in_exp, &mut text);
+            write_loose(factor, factor_level(i, factor), in_exp, &mut text);
         }
         let numeric = text.starts_with(|c: char| c.is_ascii_digit());
         if i > 0 {

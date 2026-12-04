@@ -487,11 +487,18 @@ impl<'a> Parser<'a> {
     /// pairs, is not one group. Doubled parentheses count as one group: the outer pair of
     /// `((b + c))` is the pair.
     fn is_paren_group(&self, span: &Range<usize>) -> bool {
+        // Tokens are in source order, so the span's tokens are one contiguous slice: from the
+        // first token starting at or after `span.start` up to the first starting at or after
+        // `span.end`.
+        let lo = self
+            .tokens
+            .partition_point(|tok| tok.span.start < span.start);
+        let hi = self.tokens.partition_point(|tok| tok.span.start < span.end);
         let mut depth = 0usize;
         let mut count = 0usize;
         let mut first_close = None;
-        for tok in &self.tokens {
-            if tok.span.start < span.start || tok.span.end > span.end {
+        for tok in &self.tokens[lo..hi] {
+            if tok.span.end > span.end {
                 continue;
             }
             count += 1;
