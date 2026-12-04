@@ -3,6 +3,8 @@
 use acas_expr::parser::Entries;
 use acas_expr::{Expr, Path};
 
+use crate::settings::SessionSettings;
+
 /// The stable id of an entry. Ids start at 1, increase by one per appended entry and are never
 /// reused, so they survive insertions and deletions (unlike the positional `#n`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,18 +39,29 @@ pub struct Entry {
     pub provenance: Provenance,
 }
 
-/// The open document: entries in display order.
+/// The open document: settings and entries in display order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
+    settings: SessionSettings,
     entries: Vec<Entry>,
     /// The last id issued (0 = none); the next append issues `last_id + 1`.
     last_id: u64,
 }
 
 impl Session {
-    /// An empty session.
+    /// An empty session with the default settings.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The session's settings.
+    pub fn settings(&self) -> &SessionSettings {
+        &self.settings
+    }
+
+    /// Replaces the session's settings; the entries are not touched.
+    pub fn set_settings(&mut self, settings: SessionSettings) {
+        self.settings = settings;
     }
 
     /// Appends an entry at the end and returns its new id.
