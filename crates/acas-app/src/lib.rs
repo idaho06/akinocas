@@ -9,5 +9,8 @@ pub mod paint;
 pub mod raster;
 pub mod snap;
 
+mod author;
+mod entries;
+
 // `winit` is a dependency only to enable its default features (see Cargo.toml).
 use winit as _;
