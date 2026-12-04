@@ -228,8 +228,11 @@ fn an_already_cancelled_token_cancels_at_once() {
 fn a_crashed_worker_is_an_internal_error_and_is_replaced() {
     let mut r = runner();
     let old = r.worker_id().expect("worker");
+    // On Windows an aborted process ends only after the OS has handled the fail-fast crash:
+    // about 2 s on an idle VM, more under the parallel test load. The limit leaves room for it,
+    // so the runner sees the pipe close rather than its own deadline.
     assert_eq!(
-        run(&mut r, sym("abort"), 5000),
+        run(&mut r, sym("abort"), 30_000),
         Err(EngineError::Internal("engine worker stopped".into()))
     );
     assert_ne!(r.worker_id(), Some(old));
