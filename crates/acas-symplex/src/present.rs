@@ -1,16 +1,28 @@
 //! The presentation pass (implementation-plan P2.5; S1 §6): rewrites a converted symplex result
 //! into the form a person would write. It changes the shape, never the value.
 
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
 use acas_expr::build::{div, func, int, mul, neg, pow, sym};
+use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Head};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 
 /// Rewrites a converted engine result for display, bottom-up:
 ///
 /// 1. `exp(x)` → `e^x`;
 /// 2. `x^(1/2)` → `sqrt(x)`;
 /// 3. a negative leading coefficient becomes a negation: `(−c)·a·b` → `−(c·a·b)`, `(−1)·a` → `−a`;
-/// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`.
+/// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
+/// 5. `Add` and `Mul` are flattened: no child with the parent's head;
+/// 6. Derive's term order in a sum (derive-reference §2b, checks 1 and 6): when every term is
+///    a monomial, the terms sort by descending exponent in the alphabetically ordered variable
+///    names, so a constant term comes last; and a two-term sum `−a + b` reads `b − a`;
+/// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
+///    `2·a·b`;
+/// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
+/// 9. nested derivatives in the same variable fold: `Diff[Diff[f, x, m], x, n]` → `Diff[f, x, m+n]`.
 ///
 /// Sums with a negated term (`a + (−b)`) are already our subtraction form.
 pub fn present(expr: Expr) -> Expr {
@@ -36,8 +48,13 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
             Ok([b, e]) => present_pow(b, e),
             Err(children) => Expr::Node(Head::Pow, children),
         },
-        // Rule 5: no `Add` directly inside an `Add`.
-        Head::Add => Expr::Node(Head::Add, flatten(children, &Head::Add)),
+        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order.
+        Head::Add => {
+            let terms = flatten(children, &Head::Add);
+            Expr::Node(Head::Add, two_term_order(sort_terms(terms)))
+        }
+        // Rule 9: nested derivatives in the same variable fold.
+        Head::Diff => fold_diff(children),
         _ => Expr::Node(head, children),
     }
 }
@@ -76,8 +93,10 @@ fn presented_power(b: Expr, k: Expr) -> Expr {
     if is_one(&k) { b } else { present(pow(b, k)) }
 }
 
-/// Rule 4: presents a product. A factor that is a negative power `b^(−k)` becomes a denominator
-/// factor (4a); a leading `Neg(c)` factor with `c` a literal negates the result (4b, 4d).
+/// Rules 4, 7 and 8: presents a product. A factor that is a negative power `b^(−k)` becomes a
+/// denominator factor (4a); the factor lists get Derive's order, numbers first then by name
+/// (rule 7); a leading `Neg(c)` factor with `c` a literal negates the result (4b, 4d); a leading
+/// rational coefficient of a quotient splits into `p / (q·…)` (rule 8).
 fn present_mul(factors: Vec<Expr>) -> Expr {
     // Present the factors; a top-level negative power keeps its exponent for rule 4a.
     let presented: Vec<Expr> = factors.into_iter().map(present_factor).collect();
@@ -92,6 +111,10 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
             Err(f) => numerator.push(f),
         }
     }
+    // Rule 7: Derive's factor order (check 1: `2·a·b`), before rule 4b looks at the leading
+    // factor (a `Neg(number)` sorts as a number, so it stays in front).
+    sort_factors(&mut numerator);
+    sort_factors(&mut denominator);
     // Rule 4b: a leading negative literal coefficient negates the product; `−1` drops out.
     let mut negative = false;
     if !numerator.is_empty() {
@@ -105,6 +128,8 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
             Err(f) => numerator.insert(0, f),
         }
     }
+    // Rule 8: a rational leading coefficient of a quotient splits (S6 §3).
+    split_rational_coefficient(&mut numerator, &mut denominator);
     // Rule 4c: the value is `N / D`, or just `N` without denominator factors.
     let n = product(numerator);
     let value = if denominator.is_empty() {
@@ -200,4 +225,216 @@ fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
         }
     }
     flat
+}
+
+// ---------------------------------------------------------------- rule 6: term order of a sum
+
+/// Rule 6a: the exponent map (name → total exponent) of a monomial term, or `None` when the term
+/// is not a monomial. A monomial is, after removing one optional `Neg` wrapper, a number literal,
+/// a `Sym` that is not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, or a `Mul` whose
+/// factors are all of those kinds (numbers anywhere).
+fn monomial_exponents(term: &Expr) -> Option<BTreeMap<&str, BigInt>> {
+    let body = match term {
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [inner] => inner,
+            _ => return None,
+        },
+        other => other,
+    };
+    let mut exponents = BTreeMap::new();
+    match body {
+        // A number literal: the constant term, with no names.
+        Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
+        Expr::Node(Head::Mul, factors) => {
+            for factor in factors {
+                match factor {
+                    Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
+                    other => {
+                        let (name, k) = symbol_factor(other)?;
+                        let entry = exponents.entry(name).or_insert_with(|| BigInt::from(0));
+                        *entry += k;
+                    }
+                }
+            }
+        }
+        other => {
+            let (name, k) = symbol_factor(other)?;
+            exponents.insert(name, k);
+        }
+    }
+    Some(exponents)
+}
+
+/// Rule 6a/7: the `(name, exponent)` of a symbol factor — a non-constant `Sym` (exponent 1) or a
+/// `Pow(Sym, Int ≥ 1)` of a non-constant name; `None` for anything else, constants included.
+fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
+    match factor {
+        Expr::Sym(name) if !is_constant(name.as_str()) => Some((name.as_str(), BigInt::from(1))),
+        Expr::Node(Head::Pow, args) => match args.as_slice() {
+            [Expr::Sym(name), Expr::Int(k)] if !is_constant(name.as_str()) && is_positive(k) => {
+                Some((name.as_str(), k.clone()))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Rule 6b: sorts the terms of a sum when every term is a monomial (rule 6a); otherwise the order
+/// is kept. The names are the alphabetically sorted union of the terms' names; two terms compare
+/// by their exponent of the first name, higher first, then the next name, and so on, so a
+/// constant term (no names) comes last. The sort is stable.
+fn sort_terms(mut terms: Vec<Expr>) -> Vec<Expr> {
+    if !terms.iter().all(|t| monomial_exponents(t).is_some()) {
+        return terms;
+    }
+    // Owned names, so the sort below can borrow `terms` mutably.
+    let mut names: Vec<String> = Vec::new();
+    for term in &terms {
+        if let Some(exponents) = monomial_exponents(term) {
+            for name in exponents.keys() {
+                names.push(String::from(*name));
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    terms.sort_by(|a, b| {
+        let ea = monomial_exponents(a);
+        let eb = monomial_exponents(b);
+        compare_exponents(ea.as_ref(), eb.as_ref(), &names)
+    });
+    terms
+}
+
+/// The rule 6b comparison of two monomials by `names`: higher exponent first.
+fn compare_exponents(
+    a: Option<&BTreeMap<&str, BigInt>>,
+    b: Option<&BTreeMap<&str, BigInt>>,
+    names: &[String],
+) -> Ordering {
+    let zero = BigInt::from(0);
+    for name in names {
+        let ea = a.and_then(|m| m.get(name.as_str())).unwrap_or(&zero);
+        let eb = b.and_then(|m| m.get(name.as_str())).unwrap_or(&zero);
+        if ea != eb {
+            return eb.cmp(ea);
+        }
+    }
+    Ordering::Equal
+}
+
+/// Rule 6c: a two-term sum whose only negative term comes first reads `positive − negative`:
+/// `−a + b` → `b − a`. Two negative terms, or only the second one, keep their order.
+fn two_term_order(mut terms: Vec<Expr>) -> Vec<Expr> {
+    if let [first, second] = terms.as_slice()
+        && is_neg(first)
+        && !is_neg(second)
+    {
+        terms.swap(0, 1);
+    }
+    terms
+}
+
+/// Whether `e` is a `Neg` node.
+fn is_neg(e: &Expr) -> bool {
+    matches!(e, Expr::Node(Head::Neg, _))
+}
+
+// ---------------------------------------------------------------- rule 7: factor order of a product
+
+/// Rule 7: stable-sorts a factor list when every factor is simple — a number literal (a
+/// `Neg(number)` counts as a number, so it stays in front for rule 4b), a non-constant `Sym`, or
+/// a `Pow(Sym, Int ≥ 1)` of a non-constant name: numbers first, then by the symbol's name
+/// (check 1: `2·a·b`). Any other factor keeps the list's order.
+fn sort_factors(factors: &mut [Expr]) {
+    if factors.iter().all(is_simple_factor) {
+        factors.sort_by(|a, b| {
+            let ka = factor_key(a);
+            let kb = factor_key(b);
+            ka.cmp(&kb)
+        });
+    }
+}
+
+/// Rule 7: whether `factor` is simple for the product order (see [`sort_factors`]).
+fn is_simple_factor(factor: &Expr) -> bool {
+    match factor {
+        Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => true,
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [inner] => matches!(inner, Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_)),
+            _ => false,
+        },
+        _ => symbol_factor(factor).is_some(),
+    }
+}
+
+/// Rule 7: the sort key of a simple factor — `(0, "")` for a number, `(1, name)` for a symbol or
+/// a power of one.
+fn factor_key(factor: &Expr) -> (u8, &str) {
+    match symbol_factor(factor) {
+        Some((name, _)) => (1, name),
+        None => (0, ""),
+    }
+}
+
+// ---------------------------------------------------------------- rule 8: rational coefficient of a quotient
+
+/// Rule 8 (S6 §3): when the product is a quotient and, after rule 4b, its leading numerator
+/// factor is the rational `p/q` with `q ≠ 1`, that factor becomes `Int p` and `Int q` goes first
+/// in the denominator list; `Int 1` drops out when other numerator factors remain.
+/// `(1/2)·x·y^(−1)` → `x/(2·y)`, `(−1/2)·x^(−2)` → `−(1/(2·x^2))`.
+fn split_rational_coefficient(numerator: &mut Vec<Expr>, denominator: &mut Vec<Expr>) {
+    if denominator.is_empty() {
+        return;
+    }
+    let Some((p, q)) = leading_rational(numerator) else {
+        return;
+    };
+    if q == BigInt::from(1) {
+        return;
+    }
+    numerator[0] = Expr::Int(p.clone());
+    denominator.insert(0, Expr::Int(q));
+    if as_u64(&p) == Some(1) && numerator.len() > 1 {
+        numerator.remove(0);
+    }
+}
+
+/// The leading `Rational(p, q)` of a factor list, if any.
+fn leading_rational(factors: &[Expr]) -> Option<(BigInt, BigInt)> {
+    match factors.first() {
+        Some(Expr::Rational(q)) => Some((q.numer().clone(), q.denom().clone())),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------- rule 9: nested derivatives fold
+
+/// Rule 9: `Diff[Diff[f, x, m], x, n]` with the same variable `x` and integer orders `m`, `n`
+/// folds into `Diff[f, x, m + n]` (bottom-up, so deeper nests fold fully). Different variables or
+/// non-`Int` orders stay nested.
+fn fold_diff(children: Vec<Expr>) -> Expr {
+    if let [Expr::Node(Head::Diff, inner), Expr::Sym(var), Expr::Int(n)] = children.as_slice()
+        && let [f, Expr::Sym(inner_var), Expr::Int(m)] = inner.as_slice()
+        && inner_var == var
+    {
+        return Expr::Node(
+            Head::Diff,
+            vec![f.clone(), Expr::Sym(var.clone()), Expr::Int(m + n)],
+        );
+    }
+    Expr::Node(Head::Diff, children)
+}
+
+// ---------------------------------------------------------------- small predicates
+
+/// Whether `name` is one of the reserved constants (`pi`, `e`, `i`, `inf`) — not a variable.
+fn is_constant(name: &str) -> bool {
+    CONSTANTS.contains(&name)
+}
+
+/// Whether the integer `k` is ≥ 1 (normal-form integers are ≥ 0).
+fn is_positive(k: &BigInt) -> bool {
+    k.sign() == Sign::Plus
 }
