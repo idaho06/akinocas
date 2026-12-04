@@ -77,12 +77,17 @@ fn row_contents(
         .layout_no_wrap(format!("#{n}:"), font, colors.ink);
     match &entry.body {
         Body::Expr(expr) => formula_contents(ui, painter, expr, label, colors),
+        // the row's ink, so the text stays readable on the highlight
         Body::Comment(text) => {
-            ui.label(label);
-            // the row's ink, so the text stays readable on the highlight
-            ui.label(egui::RichText::new(text).color(colors.ink));
+            plain_contents(ui, label, egui::RichText::new(text).color(colors.ink))
         }
     }
+}
+
+/// The label and a plain text side by side: a comment, or a formula whose layout failed.
+fn plain_contents(ui: &mut egui::Ui, label: Arc<egui::Galley>, text: impl Into<egui::WidgetText>) {
+    ui.label(label);
+    ui.label(text);
 }
 
 /// The label and the formula of a row, both pushed down so their baselines meet; if the layout
@@ -95,8 +100,7 @@ fn formula_contents(
     colors: PaintColors,
 ) {
     let Ok(list) = painter.layout(expr) else {
-        ui.label(label);
-        ui.label(print_canonical(expr));
+        plain_contents(ui, label, print_canonical(expr));
         return;
     };
     let label_ascent = baseline_offset(&label);

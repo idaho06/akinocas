@@ -54,13 +54,14 @@ impl Entry {
         }
     }
 
-    /// The entry's kind: a comment from its body, the rest from the expression's root head.
+    /// The entry's kind: a comment if it has no expression, the rest from the expression's
+    /// root head.
     pub fn kind(&self) -> EntryKind {
-        match &self.body {
-            Body::Comment(_) => EntryKind::Comment,
-            Body::Expr(Expr::Node(head, _)) if head.is_relation() => EntryKind::Equation,
-            Body::Expr(Expr::Node(Head::Define, _)) => EntryKind::Definition,
-            Body::Expr(_) => EntryKind::Expression,
+        match self.expr() {
+            None => EntryKind::Comment,
+            Some(Expr::Node(head, _)) if head.is_relation() => EntryKind::Equation,
+            Some(Expr::Node(Head::Define, _)) => EntryKind::Definition,
+            Some(_) => EntryKind::Expression,
         }
     }
 }

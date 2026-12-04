@@ -10,8 +10,7 @@ use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
 
 /// The open document: settings and entries in display order. The entries are shared behind
-/// [`Arc`], so cloning a session is cheap and shares them (no deep copy) — undo snapshots rely
-/// on that (P3.6).
+/// [`Arc`], so cloning a session shares them instead of deep-copying.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
     settings: SessionSettings,
@@ -67,7 +66,7 @@ impl Session {
 
     /// The entry with this id, if it exists.
     pub fn get(&self, id: EntryId) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.id == id).map(Arc::as_ref)
+        self.entries.get(self.index_of(id)?).map(Arc::as_ref)
     }
 
     /// The entry shown as `#n` (1-based position), if it exists.
@@ -77,7 +76,12 @@ impl Session {
 
     /// The 1-based position (`n` of `#n`) of the entry with this id, if it exists.
     pub fn position_of(&self, id: EntryId) -> Option<usize> {
-        self.entries.iter().position(|e| e.id == id).map(|i| i + 1)
+        self.index_of(id).map(|i| i + 1)
+    }
+
+    /// The index of the entry with this id in `entries`, if it exists.
+    fn index_of(&self, id: EntryId) -> Option<usize> {
+        self.entries.iter().position(|e| e.id == id)
     }
 
     /// The entries' expressions by position, for `#n` references on the author line (S4).
@@ -108,23 +112,28 @@ impl Session {
                 selection,
                 ..
             } => {
+                let primed = selection.is_some();
                 let inputs = inputs
                     .iter()
                     .enumerate()
-                    .map(|(i, id)| {
-                        let mut text = match self.position_of(*id) {
-                            Some(n) => format!("#{n}"),
-                            None => "#?".to_string(),
-                        };
-                        if i == 0 && selection.is_some() {
-                            text.push('\'');
-                        }
-                        text
-                    })
+                    .map(|(i, input)| self.input_text(*input, primed && i == 0))
                     .collect::<Vec<_>>()
                     .join(", ");
                 Some(format!("{}({})", name(command), inputs))
             }
         }
+    }
+
+    /// One input's text in [`Session::origin_text`]: its current position `#n`, or `#?` if it is
+    /// no longer in the session, primed with `'` when the command ran on a selection.
+    fn input_text(&self, id: EntryId, primed: bool) -> String {
+        let mut text = match self.position_of(id) {
+            Some(n) => format!("#{n}"),
+            None => "#?".to_string(),
+        };
+        if primed {
+            text.push('\'');
+        }
+        text
     }
 }
