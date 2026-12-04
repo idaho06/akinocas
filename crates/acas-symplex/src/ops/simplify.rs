@@ -1,6 +1,6 @@
 //! Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
 
-use crate::context::new_context;
+use crate::context::{declare, new_context, to_radians};
 use crate::{from_tree, present, to_tree};
 use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
@@ -57,10 +57,13 @@ fn walk(expr: &Expr) -> Result<Expr, EngineError> {
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
+/// the free variables are declared and trig arguments are converted from degrees (P4.8), then
 /// convert, simplify, convert back, present. The time limit is enforced by the worker process.
 fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context(settings);
-    let tree = to_tree(expr)?;
+    declare(&ctx, expr, settings)?;
+    let expr = to_radians(expr, settings);
+    let tree = to_tree(&expr)?;
     let simplified = ctx.from_tree(&tree).simplify().to_tree();
     let expr = from_tree(&simplified)?;
     Ok(present(expr))
