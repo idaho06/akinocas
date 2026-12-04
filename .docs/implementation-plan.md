@@ -696,6 +696,10 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify undo and redo`, `feat(session): undo and redo`.
 
 ### P3.7 JSON save and load
+- **Status:** done (2026-12-04): 21 tests (`65b449c`, `f1f7f6d`, refactor `1a7f988`, key order
+  `93eeebb`). `Session::to_json` / `from_json`, `FileError`, `migrate`; private serde mirror
+  types (serde `remote` for the settings), so the public types carry no serde. Adds `serde` and
+  `serde_json`. A loaded session's next id is above every id the file names, inputs included.
 - **Scope:** `src/file.rs`, `tests/file.rs`, `tests/fixtures/`. Adds `serde`, `serde_json` and
   `acas-expr`'s `serde` feature.
 - **Spec (document-model §4, `*.acas`, `format_version` 1):**
@@ -708,6 +712,11 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify session file`, `feat(session): save and load sessions`.
 
 ### P3.8 Golden fixtures and round-trip properties
+- **Status:** done (2026-12-04): golden `tests/fixtures/v1-basic.acas` and 3 properties
+  (`7186e0f`), checked with 5000 cases. They found two bugs, fixed by Claude: the writer sorted
+  keys alphabetically (`93eeebb`), and a negative integer from the engine did not reach a text
+  fixpoint (`a + -2`, `1/2*-1`; `6c7ef9d`, input-syntax C6). Uses `acas-expr`'s tree generator
+  by path.
 - **Executor:** Claude (tests only).
 - **Scope:** `tests/{fixtures/,roundtrip.rs}`.
 - **Spec:**

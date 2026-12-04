@@ -125,7 +125,8 @@ Derive research session (2026-12-02), from the Derive 3.14 manual and *Exploring
 | Phase 1 | P1.1–P1.12 done (types, normal form, `Path`, lexer, parser: implicit multiplication, tight and character mode, functions, definitions, vectors, references, equation arithmetic, trailing `=`, error hints, nesting limit, canonical printer, serde, LaTeX printer, MathML printer, simplification pass) |
 | Gate G0 | done 2026-12-03 (ADR 0021; re-plan approved) — milestone **M0** |
 | Phase 2 | done 2026-12-04 (session, engine, symplex adapter, render, `acas-app` window, author line, entry list, `S` → Simplify) — milestone **M1** |
-| Phase 3 | **in progress**: P3.0 (ADR 0023), P3.0b, P3.1–P3.6 done; next P3.7 |
+| Phase 3 | done 2026-12-04 (nested groups in canonical text, ADR 0023; settings, entry kinds and comments, provenance, definitions, borrowing parse context, editing, undo/redo, `.acas` save/load, golden files and round-trip properties) |
+| Phase 4 | **next**: mini-gate — detail the engine phase with the owner |
 
 ## Open questions (to confirm with the owner)
 
