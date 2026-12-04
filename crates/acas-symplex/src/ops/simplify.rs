@@ -62,8 +62,8 @@ fn walk(expr: &Expr) -> Result<Expr, EngineError> {
 fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context(settings);
     declare(&ctx, expr, settings)?;
-    let expr = to_radians(expr, settings);
-    let tree = to_tree(&expr)?;
+    let radians = to_radians(expr, settings);
+    let tree = to_tree(&radians)?;
     let simplified = ctx.from_tree(&tree).simplify().to_tree();
     let expr = from_tree(&simplified)?;
     Ok(present(expr))
