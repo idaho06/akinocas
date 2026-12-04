@@ -9,6 +9,7 @@
 use super::{Level, factor_level, is_int_one, level_of, neg_operand, write_decimal_point};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
+use num_bigint::Sign;
 
 /// Prints `expr` as canonical text (C1, C5, C6).
 pub fn print_canonical(expr: &Expr) -> String {
@@ -128,13 +129,22 @@ fn write_decimal(d: &Decimal, out: &mut String) {
 }
 
 /// Appends an `Add`: terms at product level; a `Neg` term after the first becomes ` - u`, where
-/// the parser reads a full product after the `-` (so `a - 2*x`, `a - -b`, `a - (b + c)`).
+/// the parser reads a full product after the `-` (so `a - 2*x`, `a - -b`, `a - (b + c)`). A
+/// negative integer after the first term (an engine result, C6) is written the same way, `a - 2`,
+/// because that is how it reads back: `a + -2` would save differently after one reload.
 fn write_sum(terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
             if let Some(u) = neg_operand(term) {
                 out.push_str(" - ");
                 write_expr(u, Level::Product, out);
+                continue;
+            }
+            if let Expr::Int(n) = term
+                && n.sign() == Sign::Minus
+            {
+                out.push_str(" - ");
+                out.push_str(&n.magnitude().to_string());
                 continue;
             }
             out.push_str(" + ");
