@@ -43,11 +43,36 @@ pub struct Capabilities(pub BTreeSet<Capability>);
 impl Capabilities {
     /// Every capability there is (the fake engine's set).
     pub fn all() -> Self {
-        todo!("P4.1a")
+        Self(
+            [
+                Capability::Op(OpKind::Simplify),
+                Capability::Op(OpKind::Expand),
+                Capability::Op(OpKind::Factor),
+                Capability::Op(OpKind::Approximate),
+                Capability::Op(OpKind::Solve),
+                Capability::Op(OpKind::Check),
+                Capability::Trig(TrigMode::Auto),
+                Capability::Trig(TrigMode::Collect),
+                Capability::Trig(TrigMode::Expand),
+                Capability::Log(LogMode::Auto),
+                Capability::Log(LogMode::Collect),
+                Capability::Log(LogMode::Expand),
+                Capability::Branch(Branch::Principal),
+                Capability::Branch(Branch::Real),
+                Capability::Branch(Branch::Any),
+                Capability::Factor(FactorAmount::Trivial),
+                Capability::Factor(FactorAmount::Squarefree),
+                Capability::Factor(FactorAmount::Rational),
+                Capability::Factor(FactorAmount::Radical),
+                Capability::Factor(FactorAmount::Complex),
+            ]
+            .into_iter()
+            .collect(),
+        )
     }
 
     /// Whether the set holds this capability.
     pub fn supports(&self, cap: &Capability) -> bool {
-        todo!("P4.1a: {cap:?}")
+        self.0.contains(cap)
     }
 }

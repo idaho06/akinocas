@@ -19,13 +19,17 @@ impl<'de> Deserialize<'de> for Expr {
 }
 
 impl Serialize for Name {
-    fn serialize<S: Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
-        todo!("P4.1a: a name serializes as its text")
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
     }
 }
 
 impl<'de> Deserialize<'de> for Name {
-    fn deserialize<D: Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
-        todo!("P4.1a: a non-empty string reads back as a name")
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        if text.is_empty() {
+            return Err(D::Error::custom("empty name"));
+        }
+        Ok(Name::new(text))
     }
 }

@@ -57,7 +57,52 @@ impl Assumption {
     /// Reads a declaration as the session stores it: `x > 0`, `x >= 0`, `x < 0`, `x <= 0`,
     /// `x real`, `x complex` or `x integer`. Anything else is `EngineError::Unsupported`.
     pub fn parse(text: &str) -> Result<Assumption, EngineError> {
-        todo!("P4.1a: parse {text}")
+        fn refused(text: &str) -> EngineError {
+            EngineError::Unsupported(format!("cannot read assumption `{text}`"))
+        }
+
+        let input = text.trim();
+        let mut chars = input.chars();
+        let Some(first) = chars.next() else {
+            return Err(refused(text));
+        };
+        if !first.is_alphabetic() {
+            return Err(refused(text));
+        }
+        let mut end = first.len_utf8();
+        for c in chars {
+            if !c.is_alphanumeric() && c != '_' {
+                break;
+            }
+            end += c.len_utf8();
+        }
+        let name = &input[..end];
+        let tail = input[end..].trim_start();
+        for (op, domain) in [
+            (">=", VarDomain::NonNegative),
+            ("<=", VarDomain::NonPositive),
+            (">", VarDomain::Positive),
+            ("<", VarDomain::Negative),
+        ] {
+            if let Some(rhs) = tail.strip_prefix(op)
+                && rhs.trim() == "0"
+            {
+                return Ok(Assumption {
+                    var: Name::new(name),
+                    domain,
+                });
+            }
+        }
+        let domain = match tail {
+            "real" => VarDomain::Real,
+            "complex" => VarDomain::Complex,
+            "integer" => VarDomain::Integer,
+            _ => return Err(refused(text)),
+        };
+        Ok(Assumption {
+            var: Name::new(name),
+            domain,
+        })
     }
 }
 
