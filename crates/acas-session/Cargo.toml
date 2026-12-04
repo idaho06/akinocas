@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 acas-expr = { path = "../acas-expr" }
+thiserror = "2.0.21"

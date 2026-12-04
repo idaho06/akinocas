@@ -7,6 +7,7 @@ use acas_expr::parser::{EntryLookup, ParseContext};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
+use crate::error::EditError;
 use crate::provenance::Provenance;
 use crate::settings::SessionSettings;
 
@@ -63,6 +64,109 @@ impl Session {
         self.definitions.record(&entry);
         self.entries.push(entry);
         id
+    }
+
+    /// Inserts an expression entry at position `n` (1-based): the new entry becomes `#n` and
+    /// the entries from `#n` on shift one place down. `n` may be 1..=len+1, where len+1
+    /// appends at the end. Returns the new entry's id — a fresh id like `push`, never a reused
+    /// one. On [`EditError::NoSuchPosition`] nothing changes. The definitions are rebuilt, so
+    /// an inserted definition does not win over a later one.
+    pub fn insert_at(
+        &mut self,
+        n: usize,
+        expr: Expr,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Result<EntryId, EditError> {
+        self.insert_entry_at(n, Body::Expr(expr), input, provenance)
+    }
+
+    /// Inserts a comment at position `n` (1-based), like [`Session::insert_at`]: same position
+    /// rule and fresh id, with no input and authored provenance.
+    pub fn insert_comment_at(&mut self, n: usize, text: String) -> Result<EntryId, EditError> {
+        self.insert_entry_at(n, Body::Comment(text), None, Provenance::Authored)
+    }
+
+    /// Inserts one entry at position `n` (1-based) and returns its new id. The position must
+    /// be 1..=len+1; otherwise the error is returned before anything changes. The definitions
+    /// are rebuilt from the entries in their new display order.
+    fn insert_entry_at(
+        &mut self,
+        n: usize,
+        body: Body,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Result<EntryId, EditError> {
+        if n == 0 || n > self.entries.len() + 1 {
+            return Err(EditError::NoSuchPosition(n));
+        }
+        self.last_id += 1;
+        let id = EntryId(self.last_id);
+        let entry = Arc::new(Entry {
+            id,
+            body,
+            input,
+            provenance,
+        });
+        self.entries.insert(n - 1, entry);
+        self.rebuild_definitions();
+        Ok(id)
+    }
+
+    /// Removes the entry with this id and returns it. The entries below it shift up one place
+    /// (their `#n` decreases by one), the id is never reused, and the definitions are rebuilt:
+    /// a deleted definition disappears and an earlier definition of the same name comes back.
+    /// On [`EditError::NoSuchEntry`] nothing changes.
+    pub fn delete(&mut self, id: EntryId) -> Result<Arc<Entry>, EditError> {
+        let Some(index) = self.index_of(id) else {
+            return Err(EditError::NoSuchEntry(id));
+        };
+        let entry = self.entries.remove(index);
+        self.rebuild_definitions();
+        Ok(entry)
+    }
+
+    /// Moves the entry with this id to position `n` (1-based); the other entries keep their
+    /// relative order. The id is checked first, then the position (`n` must be 1..=len); on
+    /// either error nothing changes. The definitions are rebuilt, so the later position wins.
+    pub fn move_to(&mut self, id: EntryId, n: usize) -> Result<(), EditError> {
+        let Some(index) = self.index_of(id) else {
+            return Err(EditError::NoSuchEntry(id));
+        };
+        if n == 0 || n > self.entries.len() {
+            return Err(EditError::NoSuchPosition(n));
+        }
+        let entry = self.entries.remove(index);
+        self.entries.insert(n - 1, entry);
+        self.rebuild_definitions();
+        Ok(())
+    }
+
+    /// Replaces a comment's text, keeping its id, input, provenance and position: the entry is
+    /// replaced by a new snapshot behind a new [`Arc`]. On [`EditError::NoSuchEntry`] or
+    /// [`EditError::NotAComment`] (an expression entry) nothing changes.
+    pub fn edit_comment(&mut self, id: EntryId, text: String) -> Result<(), EditError> {
+        let Some(index) = self.index_of(id) else {
+            return Err(EditError::NoSuchEntry(id));
+        };
+        let old = &self.entries[index];
+        if !matches!(old.body, Body::Comment(_)) {
+            return Err(EditError::NotAComment(id));
+        }
+        let entry = Arc::new(Entry {
+            id,
+            body: Body::Comment(text),
+            input: old.input.clone(),
+            provenance: old.provenance.clone(),
+        });
+        self.entries[index] = entry;
+        Ok(())
+    }
+
+    /// Rebuilds the definitions environment from the entries in display order (document-model
+    /// §2.2): the later definition of a name wins.
+    fn rebuild_definitions(&mut self) {
+        self.definitions = Definitions::from_entries(self.entries.iter().map(Arc::as_ref));
     }
 
     /// The definitions environment: every definition entry, the later one winning (P3.3).

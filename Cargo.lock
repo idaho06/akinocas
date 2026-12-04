@@ -73,6 +73,7 @@ name = "acas-session"
 version = "0.0.0"
 dependencies = [
  "acas-expr",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
