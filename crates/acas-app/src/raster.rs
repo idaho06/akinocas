@@ -48,8 +48,10 @@ pub fn rasterize(font: &MathFont, id: u16, px_size: f32) -> Option<GlyphMask> {
     let path = pen.finish()?;
     let left = min_x.floor() as i32;
     let top = min_y.floor() as i32;
-    let width = u32::try_from((max_x.ceil() - min_x.floor()) as i64).ok()?;
-    let height = u32::try_from((max_y.ceil() - min_y.floor()) as i64).ok()?;
+    // Both spans are positive (checked above); the saturating cast only clamps absurd sizes,
+    // which `Pixmap::new` rejects anyway.
+    let width = (max_x.ceil() - min_x.floor()) as u32;
+    let height = (max_y.ceil() - min_y.floor()) as u32;
     let mut pixmap = Pixmap::new(width, height)?;
     let mut paint = Paint::default();
     paint.set_color_rgba8(255, 255, 255, 255);

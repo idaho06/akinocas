@@ -103,12 +103,13 @@ impl GlyphAtlas {
     /// packing it on first use. `None` for a glyph without ink; that answer is cached too.
     pub fn glyph(&mut self, font: &MathFont, id: u16, px_size: f32) -> Option<AtlasSlot> {
         let key = GlyphKey::new(font, id, px_size);
-        if !self.cache.contains_key(&key) {
-            self.rasterized += 1;
-            let slot = self.pack(font, id, px_size);
-            self.cache.insert(key, slot);
+        if let Some(&slot) = self.cache.get(&key) {
+            return slot;
         }
-        self.cache.get(&key).copied().flatten()
+        self.rasterized += 1;
+        let slot = self.pack(font, id, px_size);
+        self.cache.insert(key, slot);
+        slot
     }
 
     /// How many glyphs were rasterised (cache misses, ink-less glyphs included).
@@ -142,12 +143,12 @@ impl GlyphAtlas {
         }
         let slot = AtlasSlot { page, x, y, bbox };
         self.dirty.push((
-            page,
+            slot.page,
             PixelRect {
-                x,
-                y,
-                w: bbox.width,
-                h: bbox.height,
+                x: slot.x,
+                y: slot.y,
+                w: slot.bbox.width,
+                h: slot.bbox.height,
             },
         ));
         Some(slot)
@@ -156,42 +157,38 @@ impl GlyphAtlas {
     /// Where a `w`×`h` mask goes: the current shelf of the last page, a fresh shelf below it, or
     /// a new page. Returns `(page, x, y)`.
     fn place(&mut self, w: u32, h: u32) -> (usize, u32, u32) {
-        if !self.fits_last(w, h) {
-            self.push_page(w, h);
-        }
-        let page = self.pages.len() - 1;
-        let size = self.pages[page].size;
-        if self.shelf_x.saturating_add(w) <= size && self.shelf_y.saturating_add(h) <= size {
-            let at = (self.shelf_x, self.shelf_y);
-            self.shelf_x = self.shelf_x.saturating_add(w.saturating_add(PAD));
-            self.shelf_h = self.shelf_h.max(h);
-            (page, at.0, at.1)
-        } else {
-            let y = self
-                .shelf_y
-                .saturating_add(self.shelf_h)
-                .saturating_add(PAD);
+        let (page, x, y) = match self.slot_in_last(w, h) {
+            Some((x, y)) => (self.pages.len() - 1, x, y),
+            None => {
+                self.push_page(w, h);
+                (self.pages.len() - 1, 0, 0)
+            }
+        };
+        if y > self.shelf_y {
+            // A fresh shelf below the current one (always `> shelf_y`, as PAD ≥ 1) becomes the
+            // current shelf.
             self.shelf_y = y;
-            self.shelf_x = w.saturating_add(PAD);
             self.shelf_h = h;
-            (page, 0, y)
+        } else {
+            self.shelf_h = self.shelf_h.max(h);
         }
+        self.shelf_x = x + w + PAD;
+        (page, x, y)
     }
 
-    /// Whether a `w`×`h` mask fits the last page, in the current shelf or a fresh shelf below it.
-    fn fits_last(&self, w: u32, h: u32) -> bool {
-        let Some(last) = self.pages.last() else {
-            return false;
-        };
-        let size = last.size;
-        (self.shelf_x.saturating_add(w) <= size && self.shelf_y.saturating_add(h) <= size)
-            || (w <= size
-                && self
-                    .shelf_y
-                    .saturating_add(self.shelf_h)
-                    .saturating_add(PAD)
-                    .saturating_add(h)
-                    <= size)
+    /// Where a `w`×`h` mask would go in the last page — `(x, y)` in the current shelf, or `(0, y)`
+    /// on a fresh shelf below it — or `None` when the last page cannot hold the mask. Shelf
+    /// coordinates never exceed the page size, so the plain arithmetic cannot overflow.
+    fn slot_in_last(&self, w: u32, h: u32) -> Option<(u32, u32)> {
+        let size = self.pages.last()?.size;
+        if w > size || h > size {
+            return None;
+        }
+        if self.shelf_x <= size - w && self.shelf_y <= size - h {
+            return Some((self.shelf_x, self.shelf_y));
+        }
+        let y = self.shelf_y + self.shelf_h + PAD;
+        (y <= size - h).then_some((0, y))
     }
 
     /// Starts a new page big enough for a `w`×`h` mask and resets the shelf to its top-left.
