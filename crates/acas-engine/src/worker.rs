@@ -6,7 +6,9 @@ use crate::{
     WorkerReply, WorkerRequest,
 };
 use acas_expr::{parse_canonical, print_canonical};
+use std::any::Any;
 use std::io::{self, BufRead, Write};
+use std::thread;
 
 /// How [`serve_with`] runs jobs and caps results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +87,7 @@ pub fn serve_with<E: Engine>(
 
 /// Writes one protocol line (the text plus a newline) and flushes.
 fn write_line(output: &mut impl Write, text: &str) -> io::Result<()> {
-    output.write_all(text.as_bytes())?;
-    output.write_all(b"\n")?;
+    writeln!(output, "{text}")?;
     output.flush()
 }
 
@@ -106,20 +107,19 @@ fn run_job<E: Engine>(
     req: &EngineRequest,
     config: ServeConfig,
 ) -> io::Result<EngineResponse> {
-    std::thread::scope(|scope| {
-        let job = std::thread::Builder::new()
+    thread::scope(|scope| {
+        let job = thread::Builder::new()
             .name("engine-job".into())
             .stack_size(config.stack_size)
             .spawn_scoped(scope, || {
                 check_caps(engine.run(req, &CancelToken::new()), config.max_chars)
             })?;
-        match job.join() {
-            Ok(response) => Ok(response),
-            Err(payload) => Ok(Err(EngineError::Internal(format!(
+        Ok(job.join().unwrap_or_else(|payload| {
+            Err(EngineError::Internal(format!(
                 "panic: {}",
                 panic_message(&*payload)
-            )))),
-        }
+            )))
+        }))
     })
 }
 
@@ -145,7 +145,7 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
 }
 
 /// The message of a panic payload, or "unknown panic".
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+fn panic_message(payload: &(dyn Any + Send)) -> String {
     if let Some(message) = payload.downcast_ref::<&str>() {
         (*message).to_owned()
     } else if let Some(message) = payload.downcast_ref::<String>() {
