@@ -178,38 +178,39 @@ impl<E: Engine> AkinoApp<E> {
         let Some(n) = self.highlight else {
             return;
         };
-        let Some((input_id, expr)) = self
-            .session
-            .by_position(n)
-            .map(|entry| (entry.id, entry.expr.clone()))
-        else {
+        let Some(entry) = self.session.by_position(n) else {
             return;
         };
+        let input_id = entry.id;
         let request = EngineRequest {
-            op: EngineOp::Simplify(expr),
+            op: EngineOp::Simplify(entry.expr.clone()),
             time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
         };
-        match self.runner.run(&request) {
-            Ok(results) => match results.into_iter().next() {
-                Some(expr) => {
-                    let id = self.session.append(
-                        expr,
-                        None,
-                        Provenance::Command {
-                            command: crate::status::SIMPLIFY_COMMAND.into(),
-                            inputs: vec![input_id],
-                            selection: None,
-                        },
-                    );
-                    self.highlight = self.session.position_of(id);
-                }
-                None => {
-                    self.message = Some(format!("Simplify(#{n}): the engine gave no result"));
-                }
-            },
-            Err(e) => {
-                self.message = Some(format!("Simplify(#{n}): {e}"));
+        // The engine's answer as the entry to append, or the status-line message.
+        let result = self
+            .runner
+            .run(&request)
+            .map_err(|e| format!("Simplify(#{n}): {e}"))
+            .and_then(|results| {
+                results
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| format!("Simplify(#{n}): the engine gave no result"))
+            });
+        match result {
+            Ok(expr) => {
+                let id = self.session.append(
+                    expr,
+                    None,
+                    Provenance::Command {
+                        command: crate::status::SIMPLIFY_COMMAND.into(),
+                        inputs: vec![input_id],
+                        selection: None,
+                    },
+                );
+                self.highlight = self.session.position_of(id);
             }
+            Err(message) => self.message = Some(message),
         }
     }
 
@@ -249,13 +250,10 @@ impl<E: Engine> AkinoApp<E> {
         if let Some(message) = &self.message {
             return message.clone();
         }
-        let Some(n) = self.highlight else {
-            return String::new();
-        };
-        match self.session.by_position(n) {
-            Some(entry) => crate::status::origin_text(&self.session, entry),
-            None => String::new(),
-        }
+        self.highlight
+            .and_then(|n| self.session.by_position(n))
+            .map(|entry| crate::status::origin_text(&self.session, entry))
+            .unwrap_or_default()
     }
 }
 
