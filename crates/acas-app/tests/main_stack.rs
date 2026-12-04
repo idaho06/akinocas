@@ -4,7 +4,7 @@
 //! told otherwise (build.rs); debug frames there overflowed a 2 MiB test thread at depth 100.
 
 use acas_app::MAIN_STACK_BYTES;
-use acas_engine::{Engine, EngineOp, EngineRequest};
+use acas_engine::{CancelToken, Engine, EngineOp, EngineRequest};
 use acas_expr::parser::{MAX_DEPTH, ParseContext, parse};
 use acas_render::{LoadedFont, MathFont, render};
 use acas_symplex::SymplexEngine;
@@ -29,11 +29,16 @@ fn pipeline(text: &str) {
     let font = LoadedFont::new(MathFont::default()).expect("bundled font");
     render(&expr, None, &font, 22.0).expect("layout");
     let request = EngineRequest {
-        op: EngineOp::Simplify(expr),
+        op: EngineOp::Simplify {
+            expr,
+            options: Default::default(),
+        },
+        env: Default::default(),
+        settings: Default::default(),
         time_limit_ms: 10_000,
     };
     // An engine error is fine here; only a stack overflow is not.
-    let _ = SymplexEngine::new().run(&request);
+    let _ = SymplexEngine::new().run(&request, &CancelToken::new());
 }
 
 #[test]

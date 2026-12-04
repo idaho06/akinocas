@@ -1,6 +1,6 @@
 //! A scripted engine for tests.
 
-use crate::{Engine, EngineError, EngineRequest, EngineResponse};
+use crate::{CancelToken, Capabilities, Engine, EngineRequest, EngineResponse};
 use std::collections::VecDeque;
 
 /// An engine that answers from a script, in order, and records every request it gets.
@@ -38,12 +38,13 @@ impl FakeEngine {
 }
 
 impl Engine for FakeEngine {
-    fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        self.requests.push(req.clone());
-        self.responses.pop_front().unwrap_or_else(|| {
-            Err(EngineError::Internal(
-                "FakeEngine: no scripted response left".into(),
-            ))
-        })
+    /// Every capability.
+    fn capabilities(&self) -> Capabilities {
+        todo!("P4.1b")
+    }
+
+    /// The next scripted response; the cancel token is ignored.
+    fn run(&mut self, _req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
+        todo!("P4.1b: record the request, answer the next response or `EngineError::Internal`")
     }
 }

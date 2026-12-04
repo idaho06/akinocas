@@ -1,10 +1,13 @@
 //! The application state and its egui UI: the entry list, the author line (P2.8) and the
 //! hard-wired Simplify key with its status line (P2.9).
 
-use acas_engine::{Engine, EngineOp, EngineRequest, SyncRunner};
+use acas_engine::{
+    CancelToken, Engine, EngineError, EngineOp, EngineRequest, Env, EvalSettings, SimplifyOptions,
+    SyncRunner,
+};
 use acas_expr::{Expr, print_canonical};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
-use acas_session::{Provenance, Session};
+use acas_session::{Provenance, Session, SessionSettings};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
 use std::collections::BTreeMap;
@@ -21,6 +24,13 @@ const FORMULA_SIZE: f32 = 22.0;
 /// The time limit of a simplify request, in milliseconds. `SyncRunner` cannot enforce it — a slow
 /// engine blocks the UI thread; Phase 4's process runner enforces limits.
 const SIMPLIFY_TIME_LIMIT_MS: u64 = 10_000;
+
+/// The engine's settings for a session's settings: domain and angle unit carry over, and each
+/// assumption is read with `Assumption::parse`. An assumption it cannot read is an error.
+/// (`acas-session` does not depend on `acas-engine`, so the app converts.)
+pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineError> {
+    todo!("P4.1b: convert {settings:?}")
+}
 
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
 /// `acas_engine::FakeEngine`).
@@ -188,16 +198,22 @@ impl<E: Engine> AkinoApp<E> {
         };
         let input_id = entry.id;
         let request = EngineRequest {
-            op: EngineOp::Simplify(expr.clone()),
+            op: EngineOp::Simplify {
+                expr: expr.clone(),
+                options: SimplifyOptions::default(),
+            },
+            env: Env::default(),
+            settings: EvalSettings::default(),
             time_limit_ms: SIMPLIFY_TIME_LIMIT_MS,
         };
         // The engine's answer as the entry to append, or why there is none.
         let result = self
             .runner
-            .run(&request)
+            .run(&request, &CancelToken::new())
             .map_err(|e| e.to_string())
-            .and_then(|results| {
-                results
+            .and_then(|output| {
+                output
+                    .results
                     .into_iter()
                     .next()
                     .ok_or_else(|| "the engine gave no result".to_owned())

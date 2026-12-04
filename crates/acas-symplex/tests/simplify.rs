@@ -1,6 +1,9 @@
-//! The symplex engine: Simplify (implementation-plan P2.5; S1 §3, S6 §1).
+//! The symplex engine: Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
 
-use acas_engine::{Engine, EngineError, EngineOp, EngineRequest, SyncRunner};
+use acas_engine::{
+    Branch, CancelToken, Capabilities, Capability, Engine, EngineError, EngineOp, EngineOutput,
+    EngineRequest, FactorAmount, LogMode, OpKind, SimplifyOptions, SyncRunner, TrigMode,
+};
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Head, print_canonical};
@@ -10,15 +13,37 @@ fn typed(text: &str) -> Expr {
     parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
 }
 
-fn request(expr: Expr) -> EngineRequest {
+fn request_for(op: EngineOp) -> EngineRequest {
     EngineRequest {
-        op: EngineOp::Simplify(expr),
+        op,
+        env: Default::default(),
+        settings: Default::default(),
         time_limit_ms: 10_000,
     }
 }
 
+fn request(expr: Expr) -> EngineRequest {
+    request_for(EngineOp::Simplify {
+        expr,
+        options: SimplifyOptions::default(),
+    })
+}
+
+fn run(op: EngineOp) -> Result<EngineOutput, EngineError> {
+    SymplexEngine::new().run(&request_for(op), &CancelToken::new())
+}
+
 fn simplify(expr: Expr) -> Result<Vec<Expr>, EngineError> {
-    SymplexEngine::new().run(&request(expr))
+    SymplexEngine::new()
+        .run(&request(expr), &CancelToken::new())
+        .map(|out| out.results)
+}
+
+fn one(results: Vec<Expr>) -> EngineOutput {
+    EngineOutput {
+        results,
+        note: None,
+    }
 }
 
 fn simplify_one(expr: Expr) -> Expr {
@@ -122,8 +147,8 @@ fn a_malformed_tree_is_an_internal_error() {
 fn runs_through_the_sync_runner() {
     let mut runner = SyncRunner::new(SymplexEngine::new());
     assert_eq!(
-        runner.run(&request(typed("x + x"))),
-        Ok(vec![mul(vec![int(2), sym("x")])])
+        runner.run(&request(typed("x + x")), &CancelToken::new()),
+        Ok(one(vec![mul(vec![int(2), sym("x")])]))
     );
 }
 
@@ -131,12 +156,120 @@ fn runs_through_the_sync_runner() {
 fn one_engine_serves_many_requests() {
     let mut engine = SymplexEngine::new();
     for _ in 0..3 {
-        assert_eq!(engine.run(&request(typed("x - x"))), Ok(vec![int(0)]));
+        assert_eq!(
+            engine.run(&request(typed("x - x")), &CancelToken::new()),
+            Ok(one(vec![int(0)]))
+        );
     }
 }
 
 #[test]
 fn is_an_engine_object() {
     let mut engine: Box<dyn Engine> = Box::new(SymplexEngine::new());
-    assert_eq!(engine.run(&request(typed("2 + 3"))), Ok(vec![int(5)]));
+    assert_eq!(
+        engine.run(&request(typed("2 + 3")), &CancelToken::new()),
+        Ok(one(vec![int(5)]))
+    );
+}
+
+#[test]
+fn simplify_gives_no_note() {
+    assert_eq!(
+        run(EngineOp::Simplify {
+            expr: typed("x + x"),
+            options: SimplifyOptions::default(),
+        })
+        .map(|out| out.note),
+        Ok(None)
+    );
+}
+
+// ---------------------------------------------------------------- capabilities (P4.1b)
+
+#[test]
+fn capabilities_are_simplify_with_default_options() {
+    let expected = Capabilities(
+        [
+            Capability::Op(OpKind::Simplify),
+            Capability::Trig(TrigMode::Auto),
+            Capability::Log(LogMode::Auto),
+            Capability::Branch(Branch::Principal),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    assert_eq!(SymplexEngine::new().capabilities(), expected);
+}
+
+#[test]
+fn the_other_operations_are_unsupported_for_now() {
+    let x = typed("x^2 - 1");
+    let ops = [
+        EngineOp::Expand {
+            expr: x.clone(),
+            vars: vec![],
+        },
+        EngineOp::Factor {
+            expr: x.clone(),
+            amount: FactorAmount::Rational,
+            vars: vec![],
+        },
+        EngineOp::Approximate {
+            expr: x.clone(),
+            digits: 6,
+        },
+        EngineOp::Solve {
+            expr: x.clone(),
+            vars: vec![],
+        },
+        EngineOp::Check(typed("x = x")),
+    ];
+    for op in ops {
+        assert!(
+            matches!(run(op.clone()), Err(EngineError::Unsupported(_))),
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn simplify_options_outside_the_capabilities_are_unsupported() {
+    let options = [
+        SimplifyOptions {
+            trig: TrigMode::Expand,
+            ..SimplifyOptions::default()
+        },
+        SimplifyOptions {
+            trig: TrigMode::Collect,
+            ..SimplifyOptions::default()
+        },
+        SimplifyOptions {
+            log: LogMode::Expand,
+            ..SimplifyOptions::default()
+        },
+        SimplifyOptions {
+            log: LogMode::Collect,
+            ..SimplifyOptions::default()
+        },
+        SimplifyOptions {
+            branch: Branch::Real,
+            ..SimplifyOptions::default()
+        },
+        SimplifyOptions {
+            branch: Branch::Any,
+            ..SimplifyOptions::default()
+        },
+    ];
+    for options in options {
+        assert!(
+            matches!(
+                run(EngineOp::Simplify {
+                    expr: typed("x + x"),
+                    options,
+                }),
+                Err(EngineError::Unsupported(_))
+            ),
+            "{options:?}"
+        );
+    }
 }

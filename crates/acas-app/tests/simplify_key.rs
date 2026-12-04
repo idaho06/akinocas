@@ -5,19 +5,28 @@
 mod common;
 use common::*;
 
-use acas_app::app::AkinoApp;
-use acas_engine::{EngineError, EngineOp, FakeEngine};
+use acas_app::app::{AkinoApp, eval_settings};
+use acas_engine::{
+    AngleUnit as EngineAngle, Assumption, Domain as EngineDomain, EngineError, EngineOp,
+    EngineOutput, Env, EvalSettings, FakeEngine, SimplifyOptions, VarDomain,
+};
 use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use std::collections::BTreeMap;
 
-use acas_session::{Provenance, SessionSettings};
+use acas_session::{AngleUnit, Domain, Provenance, SessionSettings};
 use eframe::egui::Key;
 use egui_kittest::kittest::Queryable;
 
-/// An app whose engine gives these responses, in order.
+/// An app whose engine gives these results (no notes), in order.
 fn app(responses: Vec<Result<Vec<Expr>, EngineError>>) -> App<FakeEngine> {
+    let responses = responses.into_iter().map(|r| {
+        r.map(|results| EngineOutput {
+            results,
+            note: None,
+        })
+    });
     harness(AkinoApp::with_engine(FakeEngine::with_responses(responses)).expect("app"))
 }
 
@@ -31,7 +40,8 @@ fn requests(h: &App<FakeEngine>) -> Vec<Expr> {
         .requests()
         .iter()
         .map(|r| match &r.op {
-            EngineOp::Simplify(expr) => expr.clone(),
+            EngineOp::Simplify { expr, .. } => expr.clone(),
+            other => panic!("only Simplify is sent, got {other:?}"),
         })
         .collect()
 }
@@ -61,6 +71,76 @@ fn s_simplifies_the_highlighted_entry_into_a_new_one() {
         Some(2),
         "the result is highlighted"
     );
+}
+
+#[test]
+fn s_sends_default_options_no_definitions_and_the_session_settings() {
+    let mut h = app(vec![Ok(vec![typed("2x")])]);
+    author(&mut h, "x+x");
+    letter(&mut h, 's');
+    let reqs = h.state().engine().requests();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(
+        reqs[0].op,
+        EngineOp::Simplify {
+            expr: typed("x+x"),
+            options: SimplifyOptions::default(),
+        }
+    );
+    assert_eq!(reqs[0].env, Env::default());
+    assert_eq!(
+        reqs[0].settings,
+        eval_settings(&SessionSettings::default()).expect("default settings convert")
+    );
+}
+
+// ---------------------------------------------------------------- settings conversion (P4.1b)
+
+#[test]
+fn default_session_settings_convert_to_default_eval_settings() {
+    assert_eq!(
+        eval_settings(&SessionSettings::default()),
+        Ok(EvalSettings::default())
+    );
+}
+
+#[test]
+fn domain_angle_unit_and_assumptions_convert() {
+    let session = SessionSettings {
+        domain: Domain::Complex,
+        angle_unit: AngleUnit::Degree,
+        assumptions: vec!["x > 0".into(), "n integer".into()],
+        ..SessionSettings::default()
+    };
+    assert_eq!(
+        eval_settings(&session),
+        Ok(EvalSettings {
+            domain: EngineDomain::Complex,
+            angle_unit: EngineAngle::Degree,
+            assumptions: vec![
+                Assumption {
+                    var: acas_expr::Name::new("x"),
+                    domain: VarDomain::Positive,
+                },
+                Assumption {
+                    var: acas_expr::Name::new("n"),
+                    domain: VarDomain::Integer,
+                },
+            ],
+        })
+    );
+}
+
+#[test]
+fn an_unreadable_assumption_is_an_error() {
+    let session = SessionSettings {
+        assumptions: vec!["x > 0".into(), "x positive".into()],
+        ..SessionSettings::default()
+    };
+    assert!(matches!(
+        eval_settings(&session),
+        Err(EngineError::Unsupported(_))
+    ));
 }
 
 #[test]

@@ -1,40 +1,144 @@
-//! Requests and responses serialize with canonical text inside (implementation-plan P2.2;
+//! Requests and responses serialize with canonical text inside (implementation-plan P2.2, P4.1b;
 //! architecture.md §4.3).
 
-use acas_engine::{EngineError, EngineOp, EngineRequest, EngineResponse};
+use acas_engine::{
+    AngleUnit, Assumption, Branch, Domain, EngineError, EngineOp, EngineOutput, EngineRequest,
+    EngineResponse, Env, EnvDef, EvalSettings, FactorAmount, LogMode, SimplifyOptions, TrigMode,
+    VarDomain,
+};
 use acas_expr::build::*;
-use acas_expr::print_canonical;
+use acas_expr::{Expr, Name, print_canonical};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::fmt::Debug;
 
-fn simplify(expr: acas_expr::Expr) -> EngineRequest {
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) {
+    let text = serde_json::to_string(value).expect("serializes");
+    let back: T = serde_json::from_str(&text).expect("deserializes");
+    assert_eq!(&back, value);
+}
+
+fn request(op: EngineOp) -> EngineRequest {
     EngineRequest {
-        op: EngineOp::Simplify(expr),
+        op,
+        env: Env::default(),
+        settings: EvalSettings::default(),
         time_limit_ms: 5000,
     }
 }
 
+fn every_op() -> Vec<EngineOp> {
+    let e = pow(add(vec![sym("a"), sym("b")]), int(2));
+    vec![
+        EngineOp::Simplify {
+            expr: e.clone(),
+            options: SimplifyOptions::default(),
+        },
+        EngineOp::Simplify {
+            expr: e.clone(),
+            options: SimplifyOptions {
+                trig: TrigMode::Expand,
+                log: LogMode::Collect,
+                branch: Branch::Real,
+            },
+        },
+        EngineOp::Expand {
+            expr: e.clone(),
+            vars: vec![],
+        },
+        EngineOp::Expand {
+            expr: e.clone(),
+            vars: vec![Name::new("a")],
+        },
+        EngineOp::Factor {
+            expr: e.clone(),
+            amount: FactorAmount::Radical,
+            vars: vec![Name::new("a"), Name::new("b")],
+        },
+        EngineOp::Approximate {
+            expr: e.clone(),
+            digits: 6,
+        },
+        EngineOp::Solve {
+            expr: eq(pow(sym("x"), int(3)), neg(int(8))),
+            vars: vec![Name::new("x")],
+        },
+        EngineOp::Check(eq(sym("x"), sym("x"))),
+    ]
+}
+
+fn eq(lhs: Expr, rhs: Expr) -> Expr {
+    node(acas_expr::Head::Eq, vec![lhs, rhs])
+}
+
 #[test]
-fn request_round_trips_through_json() {
-    let req = simplify(pow(add(vec![sym("a"), sym("b")]), int(2)));
-    let text = serde_json::to_string(&req).expect("serializes");
-    let back: EngineRequest = serde_json::from_str(&text).expect("deserializes");
-    assert_eq!(back, req);
+fn every_op_round_trips_through_json() {
+    for op in every_op() {
+        round_trip(&request(op));
+    }
+}
+
+#[test]
+fn a_full_request_round_trips() {
+    let req = EngineRequest {
+        op: EngineOp::Simplify {
+            expr: call("f", vec![sym("a")]),
+            options: SimplifyOptions::default(),
+        },
+        env: Env {
+            defs: vec![EnvDef {
+                target: sym("a"),
+                value: int(2),
+            }],
+        },
+        settings: EvalSettings {
+            domain: Domain::Complex,
+            angle_unit: AngleUnit::Degree,
+            assumptions: vec![Assumption {
+                var: Name::new("a"),
+                domain: VarDomain::Positive,
+            }],
+        },
+        time_limit_ms: 30_000,
+    };
+    round_trip(&req);
 }
 
 #[test]
 fn request_holds_canonical_text() {
     let expr = add(vec![sym("x"), int(1)]);
-    let req = simplify(expr.clone());
+    let req = request(EngineOp::Simplify {
+        expr: expr.clone(),
+        options: SimplifyOptions::default(),
+    });
     let json: serde_json::Value = serde_json::to_value(&req).expect("serializes");
-    assert_eq!(json["op"]["Simplify"], print_canonical(&expr));
+    assert_eq!(json["op"]["Simplify"]["expr"], print_canonical(&expr));
     assert_eq!(json["time_limit_ms"], 5000);
 }
 
 #[test]
+fn output_defaults_to_no_results_and_no_note() {
+    assert_eq!(
+        EngineOutput::default(),
+        EngineOutput {
+            results: vec![],
+            note: None,
+        }
+    );
+}
+
+#[test]
 fn ok_response_round_trips() {
-    let resp: EngineResponse = Ok(vec![sym("x"), int(2)]);
-    let text = serde_json::to_string(&resp).expect("serializes");
-    let back: EngineResponse = serde_json::from_str(&text).expect("deserializes");
-    assert_eq!(back, resp);
+    let resp: EngineResponse = Ok(EngineOutput {
+        results: vec![sym("x"), int(2)],
+        note: None,
+    });
+    round_trip(&resp);
+    let with_note: EngineResponse = Ok(EngineOutput {
+        results: vec![],
+        note: Some("No solutions found".into()),
+    });
+    round_trip(&with_note);
 }
 
 #[test]
@@ -45,12 +149,11 @@ fn every_error_round_trips() {
         EngineError::Cancelled,
         EngineError::Math("division by zero".into()),
         EngineError::Internal("panic".into()),
+        EngineError::TooLarge("result has 2000000 characters".into()),
     ];
     for err in errors {
         let resp: EngineResponse = Err(err);
-        let text = serde_json::to_string(&resp).expect("serializes");
-        let back: EngineResponse = serde_json::from_str(&text).expect("deserializes");
-        assert_eq!(back, resp);
+        round_trip(&resp);
     }
 }
 
@@ -59,4 +162,6 @@ fn errors_have_messages() {
     let msg = EngineError::Math("division by zero".into()).to_string();
     assert!(msg.contains("division by zero"), "{msg}");
     assert!(!EngineError::Timeout.to_string().is_empty());
+    let msg = EngineError::TooLarge("result nests too deeply".into()).to_string();
+    assert!(msg.contains("result nests too deeply"), "{msg}");
 }

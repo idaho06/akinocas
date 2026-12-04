@@ -1,6 +1,9 @@
 //! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
 
-use acas_engine::{Engine, EngineError, EngineOp, EngineRequest, EngineResponse};
+use acas_engine::{
+    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
+    EngineResponse,
+};
 use acas_expr::Expr;
 use symplex::context::Context;
 
@@ -24,9 +27,19 @@ impl Engine for SymplexEngine {
     /// `Simplify` gives one result. A relation is simplified side by side and keeps the head the
     /// user typed (S6 §1). Conversion errors map to `Unsupported` (the engine cannot hold the
     /// input) and `Internal` (a malformed tree).
-    fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        let EngineOp::Simplify(expr) = &req.op;
-        Ok(vec![simplify(expr)?])
+    fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
+        match &req.op {
+            EngineOp::Simplify { expr, .. } => Ok(EngineOutput {
+                results: vec![simplify(expr)?],
+                note: None,
+            }),
+            _ => todo!("P4.1b: dispatch to ops::<op>::run"),
+        }
+    }
+
+    /// The union of each operation module's capabilities.
+    fn capabilities(&self) -> Capabilities {
+        todo!("P4.1b")
     }
 }
 

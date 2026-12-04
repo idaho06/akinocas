@@ -1,8 +1,8 @@
 //! The AkinoCAS engine interface (architecture.md §4.3).
 //!
-//! Phase 2 (P2.2) holds only what the walking skeleton needs: a `Simplify` request, the
-//! [`Engine`] trait, a scripted [`FakeEngine`] for tests and the in-process [`SyncRunner`].
-//! Phase 4 adds cancellation, capabilities, definitions, settings and the process runner.
+//! It holds the requests and responses (six operations, definitions and settings), the
+//! [`Engine`] trait with cancellation and capabilities, a scripted [`FakeEngine`] for tests and
+//! the in-process [`SyncRunner`]. The process runner arrives in P4.3.
 
 mod cancel;
 mod capabilities;
@@ -20,6 +20,6 @@ pub use engine::Engine;
 pub use env::{Env, EnvDef};
 pub use fake::FakeEngine;
 pub use options::{Branch, FactorAmount, LogMode, SimplifyOptions, TrigMode};
-pub use request::{EngineError, EngineOp, EngineRequest, EngineResponse};
+pub use request::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};
 pub use runner::SyncRunner;
 pub use settings::{AngleUnit, Assumption, Domain, EvalSettings, VarDomain};

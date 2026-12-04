@@ -1,14 +1,55 @@
 //! Requests and responses. Both serialize with serde; every [`Expr`] inside is stored as its
 //! canonical text (architecture.md §4.3).
 
-use acas_expr::Expr;
+use crate::{Env, EvalSettings, FactorAmount, SimplifyOptions};
+use acas_expr::{Expr, Name};
 use serde::{Deserialize, Serialize};
 
-/// One engine operation.
+/// One engine operation (implementation-plan P4.1b). Calculus and matrix expressions are
+/// evaluated by Simplify, and Substitute is a tree substitution in `acas-expr`, so neither is
+/// an operation here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EngineOp {
     /// Simplify an expression (a relation is simplified side by side).
-    Simplify(Expr),
+    Simplify {
+        /// The expression.
+        expr: Expr,
+        /// Trigonometry, Logarithm and Branch.
+        options: SimplifyOptions,
+    },
+    /// Expand an expression.
+    Expand {
+        /// The expression.
+        expr: Expr,
+        /// The variables to expand with respect to; empty means all (Derive).
+        vars: Vec<Name>,
+    },
+    /// Factor an expression.
+    Factor {
+        /// The expression.
+        expr: Expr,
+        /// How far to factor.
+        amount: FactorAmount,
+        /// The variables to factor with respect to; empty means all.
+        vars: Vec<Name>,
+    },
+    /// Approximate an expression.
+    Approximate {
+        /// The expression.
+        expr: Expr,
+        /// Significant digits.
+        digits: u32,
+    },
+    /// Solve an equation, an expression (as `= 0`) or a vector of equations. Every root is
+    /// given; Branch does not apply (derive-reference §2b, check 4).
+    Solve {
+        /// The equation or system.
+        expr: Expr,
+        /// The unknowns; empty means the only free variable.
+        vars: Vec<Name>,
+    },
+    /// Decide whether a relation holds.
+    Check(Expr),
 }
 
 /// A request to the engine.
@@ -16,7 +57,11 @@ pub enum EngineOp {
 pub struct EngineRequest {
     /// What to do.
     pub op: EngineOp,
-    /// The time limit in milliseconds. Only a process runner can enforce it (Phase 4).
+    /// The definitions in force.
+    pub env: Env,
+    /// The session settings the engine needs.
+    pub settings: EvalSettings,
+    /// The time limit in milliseconds. Only a process runner can enforce it.
     pub time_limit_ms: u64,
 }
 
@@ -38,7 +83,20 @@ pub enum EngineError {
     /// A bug or a crash in the engine.
     #[error("internal engine error: {0}")]
     Internal(String),
+    /// The result is over the size or nesting cap.
+    #[error("result too large: {0}")]
+    TooLarge(String),
 }
 
-/// The engine's answer: one or more result expressions, or an error.
-pub type EngineResponse = Result<Vec<Expr>, EngineError>;
+/// The engine's results: one or more expressions (Solve gives one per solution, and none when
+/// there is no solution), and an optional status-line note.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineOutput {
+    /// The results, in order.
+    pub results: Vec<Expr>,
+    /// Status-line text, such as Check's reason or Solve's "No solutions found".
+    pub note: Option<String>,
+}
+
+/// The engine's answer: results, or an error.
+pub type EngineResponse = Result<EngineOutput, EngineError>;

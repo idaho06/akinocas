@@ -1,6 +1,6 @@
 //! The in-process runner.
 
-use crate::{Engine, EngineRequest, EngineResponse};
+use crate::{CancelToken, Engine, EngineRequest, EngineResponse};
 
 /// Runs requests on an engine in the calling thread (tests and Phase 2).
 ///
@@ -17,9 +17,10 @@ impl<E: Engine> SyncRunner<E> {
         Self { engine }
     }
 
-    /// Runs one request and returns the engine's response.
-    pub fn run(&mut self, req: &EngineRequest) -> EngineResponse {
-        self.engine.run(req)
+    /// Runs one request and returns the engine's response. The cancel token is passed to the
+    /// engine.
+    pub fn run(&mut self, _req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
+        todo!("P4.1b: pass the request and the token to the engine")
     }
 
     /// The engine, for inspection (for example a [`crate::FakeEngine`]'s requests).
