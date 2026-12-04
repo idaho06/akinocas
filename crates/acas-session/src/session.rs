@@ -45,6 +45,25 @@ impl Session {
         Self::default()
     }
 
+    /// Builds a session from already-built parts, as loading a file does (P3.7): the
+    /// definitions are rebuilt from the entries and the history starts empty. `last_id` is
+    /// the highest id in use, so the next entry gets a fresh one.
+    pub(crate) fn from_parts(
+        settings: SessionSettings,
+        entries: Vec<Arc<Entry>>,
+        last_id: u64,
+    ) -> Self {
+        let mut session = Self {
+            settings,
+            entries,
+            definitions: Definitions::default(),
+            last_id,
+            history: UndoStack::default(),
+        };
+        session.rebuild_definitions();
+        session
+    }
+
     /// The session's settings.
     pub fn settings(&self) -> &SessionSettings {
         &self.settings
