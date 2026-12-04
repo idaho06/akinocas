@@ -1,0 +1,142 @@
+//! Evaluation settings, assumptions and definitions (implementation-plan P4.1a).
+
+use acas_engine::{
+    AngleUnit, Assumption, CancelToken, Domain, EngineError, Env, EnvDef, EvalSettings, VarDomain,
+};
+use acas_expr::Name;
+use acas_expr::build::*;
+
+fn assume(var: &str, domain: VarDomain) -> Assumption {
+    Assumption {
+        var: Name::new(var),
+        domain,
+    }
+}
+
+#[test]
+fn settings_default_to_real_radian_and_no_assumptions() {
+    assert_eq!(
+        EvalSettings::default(),
+        EvalSettings {
+            domain: Domain::Real,
+            angle_unit: AngleUnit::Radian,
+            assumptions: vec![],
+        }
+    );
+}
+
+#[test]
+fn settings_round_trip() {
+    let settings = EvalSettings {
+        domain: Domain::Complex,
+        angle_unit: AngleUnit::Degree,
+        assumptions: vec![
+            assume("x", VarDomain::Positive),
+            assume("n", VarDomain::Integer),
+        ],
+    };
+    let text = serde_json::to_string(&settings).expect("serializes");
+    let back: EvalSettings = serde_json::from_str(&text).expect("deserializes");
+    assert_eq!(back, settings);
+}
+
+#[test]
+fn assumption_var_is_stored_as_text() {
+    let json = serde_json::to_value(assume("x", VarDomain::Positive)).expect("serializes");
+    assert_eq!(json["var"], "x");
+}
+
+#[test]
+fn parse_accepts_each_form() {
+    let cases = [
+        ("x > 0", "x", VarDomain::Positive),
+        ("x >= 0", "x", VarDomain::NonNegative),
+        ("x < 0", "x", VarDomain::Negative),
+        ("x <= 0", "x", VarDomain::NonPositive),
+        ("x real", "x", VarDomain::Real),
+        ("x complex", "x", VarDomain::Complex),
+        ("n integer", "n", VarDomain::Integer),
+    ];
+    for (text, var, domain) in cases {
+        assert_eq!(Assumption::parse(text), Ok(assume(var, domain)), "{text}");
+    }
+}
+
+#[test]
+fn parse_ignores_spacing() {
+    assert_eq!(
+        Assumption::parse("x>0"),
+        Ok(assume("x", VarDomain::Positive))
+    );
+    assert_eq!(
+        Assumption::parse("  y<=0 "),
+        Ok(assume("y", VarDomain::NonPositive))
+    );
+    assert_eq!(
+        Assumption::parse("t   real"),
+        Ok(assume("t", VarDomain::Real))
+    );
+    assert_eq!(
+        Assumption::parse("alpha_2 > 0"),
+        Ok(assume("alpha_2", VarDomain::Positive))
+    );
+}
+
+#[test]
+fn parse_refuses_anything_else() {
+    for text in [
+        "",
+        "x",
+        "x > 1",
+        "0 < x",
+        "x = 0",
+        "x == 0",
+        "x positive",
+        "x real y",
+        "2 > 0",
+        "x + y > 0",
+        "> 0",
+        "real",
+    ] {
+        assert!(
+            matches!(Assumption::parse(text), Err(EngineError::Unsupported(_))),
+            "{text:?} should be refused"
+        );
+    }
+}
+
+#[test]
+fn env_defaults_empty_and_round_trips() {
+    assert!(Env::default().defs.is_empty());
+    let env = Env {
+        defs: vec![
+            EnvDef {
+                target: sym("a"),
+                value: add(vec![sym("b"), int(1)]),
+            },
+            EnvDef {
+                target: call("f", vec![sym("x")]),
+                value: pow(sym("x"), int(2)),
+            },
+        ],
+    };
+    let text = serde_json::to_string(&env).expect("serializes");
+    let back: Env = serde_json::from_str(&text).expect("deserializes");
+    assert_eq!(back, env);
+}
+
+#[test]
+fn cancel_token_starts_clear() {
+    assert!(!CancelToken::new().is_cancelled());
+    assert!(!CancelToken::default().is_cancelled());
+}
+
+#[test]
+fn cancel_is_seen_by_clones_across_threads() {
+    let token = CancelToken::new();
+    let seen = token.clone();
+    std::thread::spawn(move || token.cancel())
+        .join()
+        .expect("thread runs");
+    assert!(seen.is_cancelled());
+}

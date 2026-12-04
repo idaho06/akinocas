@@ -1,7 +1,8 @@
 //! `serde` support (feature `serde`): an [`Expr`] is stored as its canonical text (C1–C4), so
-//! saved files stay readable and independent of the tree's internal layout.
+//! saved files stay readable and independent of the tree's internal layout. A [`Name`] is stored
+//! as its text.
 
-use crate::{Expr, parse_canonical, print_canonical};
+use crate::{Expr, Name, parse_canonical, print_canonical};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 impl Serialize for Expr {
@@ -14,5 +15,17 @@ impl<'de> Deserialize<'de> for Expr {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
         parse_canonical(&text).map_err(D::Error::custom)
+    }
+}
+
+impl Serialize for Name {
+    fn serialize<S: Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
+        todo!("P4.1a: a name serializes as its text")
+    }
+}
+
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: Deserializer<'de>>(_deserializer: D) -> Result<Self, D::Error> {
+        todo!("P4.1a: a non-empty string reads back as a name")
     }
 }

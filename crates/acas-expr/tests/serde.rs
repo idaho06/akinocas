@@ -83,3 +83,27 @@ fn error_message_names_the_parse_error() {
     let err = from_json("\"x +\"").unwrap_err().to_string();
     assert!(err.contains("unexpected end of input"), "{err}");
 }
+
+// A `Name` serializes as its text (implementation-plan P4.1a).
+
+#[test]
+fn name_serializes_as_its_text() {
+    let name = acas_expr::Name::new("x1");
+    assert_eq!(serde_json::to_string(&name).unwrap(), "\"x1\"");
+}
+
+#[test]
+fn name_round_trips() {
+    for text in ["x", "alpha", "x_2"] {
+        let name = acas_expr::Name::new(text);
+        let json = serde_json::to_string(&name).unwrap();
+        let back: acas_expr::Name = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, name);
+    }
+}
+
+#[test]
+fn empty_name_is_refused() {
+    assert!(serde_json::from_str::<acas_expr::Name>("\"\"").is_err());
+    assert!(serde_json::from_str::<acas_expr::Name>("3").is_err());
+}
