@@ -115,6 +115,36 @@ impl Head {
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge
         )
     }
+
+    /// Whether this head binds child 1 as a variable in child 0: `Diff`, `Integral`, `Limit`,
+    /// `Sum`, `Product`, `Taylor`.
+    ///
+    /// ```
+    /// use acas_expr::Head;
+    ///
+    /// assert!(Head::Sum.is_binder());
+    /// assert!(!Head::Add.is_binder());
+    /// ```
+    pub fn is_binder(&self) -> bool {
+        matches!(
+            self,
+            Head::Diff | Head::Integral | Head::Limit | Head::Sum | Head::Product | Head::Taylor
+        )
+    }
+}
+
+impl Expr {
+    /// The variable this node binds, if it is a binder ([`Head::is_binder`]) with a `Sym` in
+    /// child 1: in `Diff [f, x, n]` that is `x`, and the body (child 0) treats it as bound.
+    pub fn bound_variable(&self) -> Option<&Name> {
+        match self {
+            Expr::Node(head, children) if head.is_binder() => match children.get(1) {
+                Some(Expr::Sym(name)) => Some(name),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 /// Child indices from the root to a subexpression; empty = the whole expression.

@@ -36,10 +36,7 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
         return expr.clone();
     };
     // A binding head with a `Sym` in child 1 binds that variable in its body (child 0).
-    let bound_var = match (is_binder(head), children.get(1)) {
-        (true, Some(Expr::Sym(name))) => Some(name),
-        _ => None,
-    };
+    let bound_var = expr.bound_variable();
     let children: Vec<Expr> = children
         .iter()
         .enumerate()
@@ -73,13 +70,4 @@ fn contains_symbol(expr: &Expr, name: &Name) -> bool {
         Expr::Node(_, children) => children.iter().any(|c| contains_symbol(c, name)),
         _ => false,
     }
-}
-
-/// Whether `head` binds its child 1 as a variable: `Diff`, `Integral`, `Limit`, `Sum`, `Product`,
-/// `Taylor`.
-fn is_binder(head: &Head) -> bool {
-    matches!(
-        head,
-        Head::Diff | Head::Integral | Head::Limit | Head::Sum | Head::Product | Head::Taylor
-    )
 }

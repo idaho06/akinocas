@@ -91,22 +91,22 @@ impl Env {
                 }
             }
             Expr::Node(head, children) => {
-                if let Some(bound) = binder_variable(head, children) {
+                if let Some(bound) = expr.bound_variable() {
                     // A binder: its body (child 0) does not expand the bound variable; the
                     // bound variable itself (child 1) and a limit's direction (child 3) are
                     // kept; the other children are outside the binding.
                     let mut inner = shadowed.to_vec();
                     inner.push(bound.clone());
-                    let mut walked = Vec::with_capacity(children.len());
-                    for (i, child) in children.iter().enumerate() {
-                        let next = match i {
-                            0 => self.walk(child, stack, &inner)?,
-                            1 => child.clone(),
-                            3 if matches!(head, Head::Limit) => child.clone(),
-                            _ => self.walk(child, stack, shadowed)?,
-                        };
-                        walked.push(next);
-                    }
+                    let walked = children
+                        .iter()
+                        .enumerate()
+                        .map(|(i, child)| match i {
+                            0 => self.walk(child, stack, &inner),
+                            1 => Ok(child.clone()),
+                            3 if matches!(head, Head::Limit) => Ok(child.clone()),
+                            _ => self.walk(child, stack, shadowed),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
                     Ok(Expr::Node(head.clone(), walked))
                 } else if let Head::Call(name) = head {
                     // A call: the arguments expand first; a matching definition then replaces
@@ -151,17 +151,4 @@ fn enter(stack: &mut Vec<Name>, name: &Name) -> Result<(), EngineError> {
     }
     stack.push(name.clone());
     Ok(())
-}
-
-/// The bound variable of a binder node (`Diff`, `Integral`, `Limit`, `Sum`, `Product`,
-/// `Taylor`) with at least two children and a `Sym` in child 1.
-fn binder_variable<'a>(head: &Head, children: &'a [Expr]) -> Option<&'a Name> {
-    let is_binder = matches!(
-        head,
-        Head::Diff | Head::Integral | Head::Limit | Head::Sum | Head::Product | Head::Taylor
-    );
-    match (is_binder, children.get(1)) {
-        (true, Some(Expr::Sym(name))) => Some(name),
-        _ => None,
-    }
 }
