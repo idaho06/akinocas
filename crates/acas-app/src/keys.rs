@@ -102,6 +102,12 @@ impl KeyLayer {
         self.mode
     }
 
+    /// Switches to `mode`, for the app to overrule the layer (an input that does not parse keeps
+    /// the author line open after Enter).
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+    }
+
     /// Feeds one frame's events, in order: each event goes to the handler of the mode current at
     /// that point, because a key may change the mode for the events after it.
     pub fn process(&mut self, events: Vec<Event>) -> KeyOutput {

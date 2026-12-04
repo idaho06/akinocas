@@ -1,7 +1,6 @@
-//! Painter B in egui (P2.7b; ADR 0016 §3): display lists drawn from the glyph atlas, the app's UI
-//! fonts and the app shell, headless with `egui_kittest`.
+//! Painter B in egui (P2.7b; ADR 0016 §3): display lists drawn from the glyph atlas and the app's UI
+//! fonts, headless with `egui_kittest`.
 
-use acas_app::app::AkinoApp;
 use acas_app::fonts::install_fonts;
 use acas_app::paint::{AtlasTextures, PaintColors, paint_list};
 use acas_app::raster::rasterize;
@@ -199,18 +198,4 @@ fn ui_arrows_render_with_the_app_fonts() {
             ui.label("↑ ↓ ← →");
         });
     h.run();
-}
-
-#[test]
-fn the_app_shows_a_formula() {
-    let mut h = Harness::builder()
-        .with_size([800.0, 600.0])
-        .with_context_setup(install_fonts)
-        .build_ui_state(
-            |ui, app: &mut AkinoApp| app.show(ui),
-            AkinoApp::new().expect("app"),
-        );
-    h.run();
-    assert!(h.state().glyphs().atlas().rasterized() > 0);
-    assert!(h.state().glyphs().texture_count() > 0);
 }

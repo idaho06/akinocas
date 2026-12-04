@@ -1,68 +1,77 @@
-//! The application state and its egui UI.
+//! The application state and its egui UI: the entry list and the author line (P2.8).
 
-use acas_expr::build::*;
-use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
+use acas_render::{LoadedFont, MathFont, RenderError};
+use acas_session::Session;
 use eframe::egui;
 
-use crate::paint::{AtlasTextures, PaintColors, paint_list};
+use crate::keys::{KeyLayer, Mode};
+use crate::paint::AtlasTextures;
 
-/// The em size of the demo formula, in points.
-const DEMO_SIZE: f32 = 32.0;
-/// The margin around the demo formula, in points.
-const MARGIN: f32 = 10.0;
+/// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
+pub const AUTHOR_ID: &str = "author";
 
-/// The AkinoCAS window. For now (P2.7) it shows one fixed formula.
+/// The AkinoCAS window.
 pub struct AkinoApp {
     font: LoadedFont,
     glyphs: AtlasTextures,
-    // Temporary until P2.8: one fixed demo formula, `(x² + 1) / y`.
-    demo: DisplayList,
+    keys: KeyLayer,
+    session: Session,
+    /// The highlighted entry's position (`n` of `#n`), if there are entries.
+    highlight: Option<usize>,
+    /// The author line's text.
+    author: String,
 }
 
 impl AkinoApp {
-    /// A new app with the default math font. Fails only if a bundled font cannot be loaded.
+    /// A new app with the default math font and an empty session. Fails only if a bundled font
+    /// cannot be loaded.
     pub fn new() -> Result<Self, RenderError> {
-        let font = LoadedFont::new(MathFont::default())?;
-        // Temporary until P2.8: a fixed demo formula.
-        let demo = render(
-            &div(add(vec![pow(sym("x"), int(2)), int(1)]), sym("y")),
-            None,
-            &font,
-            DEMO_SIZE,
-        )?;
         Ok(Self {
-            font,
+            font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
-            demo,
+            keys: KeyLayer::new(),
+            session: Session::new(),
+            highlight: None,
+            author: String::new(),
         })
     }
 
-    /// Draws the whole window into `ui`.
+    /// Draws the whole window into `ui`, after running the keyboard layer on this frame's
+    /// events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        egui::CentralPanel::default().show(ui, |ui| {
-            let margin = egui::vec2(MARGIN, MARGIN);
-            // The painter's box: the formula plus the margin on every side.
-            let size =
-                egui::vec2(self.demo.width, self.demo.ascent + self.demo.descent) + 2.0 * margin;
-            let (_, painter) = ui.allocate_painter(size, egui::Sense::hover());
-            // The formula's baseline-left corner: the box corner, inset by the margin and
-            // dropped by the ascent.
-            let origin =
-                painter.clip_rect().left_top() + margin + egui::vec2(0.0, self.demo.ascent);
-            paint_list(
-                &painter,
-                &mut self.glyphs,
-                &self.demo,
-                self.font.font(),
-                origin,
-                PaintColors::from_visuals(ui.visuals()),
-            );
-        });
+        let _ = (
+            ui,
+            &self.font,
+            &mut self.keys,
+            &mut self.highlight,
+            &mut self.author,
+        );
+        todo!("P2.8b")
     }
 
     /// The glyph atlas and its textures.
     pub fn glyphs(&self) -> &AtlasTextures {
         &self.glyphs
+    }
+
+    /// The session (the entries).
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The highlighted entry's position (`n` of `#n`), if there are entries.
+    pub fn highlighted(&self) -> Option<usize> {
+        self.highlight
+    }
+
+    /// The author line's current text.
+    pub fn author_text(&self) -> &str {
+        &self.author
+    }
+
+    /// Which part of the window owns the keyboard.
+    pub fn mode(&self) -> Mode {
+        self.keys.mode()
     }
 }
 

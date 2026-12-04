@@ -327,3 +327,13 @@ fn ctrl_enter_is_not_plain_enter() {
     assert!(out.commands.is_empty());
     assert_eq!(layer.mode(), Mode::Author);
 }
+
+#[test]
+fn the_app_can_reopen_the_author_line() {
+    let mut layer = author_layer();
+    layer.process(vec![down(Key::Enter), up(Key::Enter)]);
+    assert_eq!(layer.mode(), Mode::Home);
+    layer.set_mode(Mode::Author);
+    let out = layer.process(letter(Key::X, "x"));
+    assert_eq!(texts(&out.kept), ["x"], "keys type text again");
+}

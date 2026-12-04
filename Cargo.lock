@@ -24,6 +24,7 @@ version = "0.0.0"
 dependencies = [
  "acas-expr",
  "acas-render",
+ "acas-session",
  "eframe",
  "egui_kittest",
  "skrifa 0.49.0",
