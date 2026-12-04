@@ -36,27 +36,16 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
         return expr.clone();
     };
     // A binding head with a `Sym` in child 1 binds that variable in its body (child 0).
-    let bound_var: Option<&Name> = if is_binder(head) && children.len() >= 2 {
-        match &children[1] {
-            Expr::Sym(name) => Some(name),
-            _ => None,
-        }
-    } else {
-        None
+    let bound_var = match (is_binder(head), children.get(1)) {
+        (true, Some(Expr::Sym(name))) => Some(name),
+        _ => None,
     };
     let children: Vec<Expr> = children
         .iter()
         .enumerate()
         .map(|(i, child)| match (bound_var, i) {
-            // The body: patterns containing the bound variable must not match.
-            (Some(var), 0) => {
-                let filtered: Vec<&(Expr, Expr)> = pairs
-                    .iter()
-                    .copied()
-                    .filter(|(pattern, _)| !contains_symbol(pattern, var))
-                    .collect();
-                subst(child, &filtered)
-            }
+            // The body: only patterns without the bound variable may match.
+            (Some(var), 0) => subst(child, &without_symbol(pairs, var)),
             // The bound variable itself, and a limit's direction, are kept as is.
             (Some(_), 1) => child.clone(),
             (Some(_), 3) if matches!(head, Head::Limit) => child.clone(),
@@ -65,6 +54,16 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
         })
         .collect();
     Expr::Node(head.clone(), children)
+}
+
+/// The pairs whose pattern does not mention `var`: only those may match inside a body that
+/// binds `var`.
+fn without_symbol<'a>(pairs: &[&'a (Expr, Expr)], var: &Name) -> Vec<&'a (Expr, Expr)> {
+    pairs
+        .iter()
+        .copied()
+        .filter(|(pattern, _)| !contains_symbol(pattern, var))
+        .collect()
 }
 
 /// Whether `expr` has a `Sym` leaf named `name` anywhere in the tree.
