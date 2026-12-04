@@ -597,6 +597,9 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(expr): specify nested groups in canonical text`, `feat(expr): keep nested groups in canonical text`.
 
 ### P3.1 Session settings
+- **Status:** done (2026-12-04): 6 tests (`45fee50`, `2e350c3`; written by Claude, too small for
+  vibe). `input_mode` and `implicit_mul` reuse `acas-expr`'s enums; `assumptions` is
+  `Vec<String>` (raw text, typed in P4.4).
 - **Scope:** `src/settings.rs`, `src/session.rs`, `tests/settings.rs`.
 - **Spec (document-model §3):**
   - `SessionSettings { input_mode, implicit_mul, domain, angle_unit, assumptions }`;
@@ -606,6 +609,11 @@ chosen once; the round trip follows C6 (ADR 0023).
 - **Commits:** `test(session): specify session settings`, `feat(session): session settings`.
 
 ### P3.2 Entry kinds and full provenance
+- **Status:** done (2026-12-04): 18 tests (`a0662e9`, `5461a5a`, refactor `317e8fb`). Module split:
+  `entry.rs`, `provenance.rs`. `origin_text(id, name)` takes the command-name lookup from the
+  caller (the registry arrives in Phase 5); only the first input is primed; a comment reads
+  `typed`, and `#n` on a comment is an unknown entry. `S` on a comment does nothing. A comment
+  row has not been seen on screen yet (no way to type one until editing commands exist).
 - **Scope:** `src/{entry,provenance,session}.rs`, `tests/{entry,provenance}.rs`. It also touches
   `crates/acas-app/src/{entries,status,author,app}.rs` and their tests, which read `Entry`.
 - **Spec:**
