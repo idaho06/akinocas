@@ -87,12 +87,7 @@ impl AkinoApp<ProcessRunner> {
     pub fn with_worker() -> Result<Self, RenderError> {
         match crate::worker::command() {
             Ok(cmd) => Self::with_worker_command(cmd),
-            Err(e) => {
-                let reason = format!("cannot find the app executable: {e}");
-                let mut app = Self::build(None, Some(reason.clone()))?;
-                app.message = Some(format!("engine not available: {reason}"));
-                Ok(app)
-            }
+            Err(e) => Self::without_engine(format!("cannot find the app executable: {e}")),
         }
     }
 
@@ -103,12 +98,18 @@ impl AkinoApp<ProcessRunner> {
     pub fn with_worker_command(cmd: WorkerCommand) -> Result<Self, RenderError> {
         match ProcessRunner::new(cmd) {
             Ok(runner) => Self::with_engine(runner),
-            Err(e) => {
-                let mut app = Self::build(None, Some(e.to_string()))?;
-                app.message = Some(format!("engine not available: {e}"));
-                Ok(app)
-            }
+            Err(e) => Self::without_engine(e.to_string()),
         }
+    }
+
+    /// A new app with no engine: the status line shows `engine not available: <reason>`, and `S`
+    /// shows the same reason instead of sending a request. Fails only if a bundled font cannot
+    /// be loaded.
+    fn without_engine(reason: String) -> Result<Self, RenderError> {
+        let message = format!("engine not available: {reason}");
+        let mut app = Self::build(None, Some(reason))?;
+        app.message = Some(message);
+        Ok(app)
     }
 }
 
