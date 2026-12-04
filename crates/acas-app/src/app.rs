@@ -40,13 +40,15 @@ impl AkinoApp {
     /// Draws the whole window into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         egui::CentralPanel::default().show(ui, |ui| {
-            let size = egui::vec2(
-                self.demo.width + 2.0 * MARGIN,
-                self.demo.ascent + self.demo.descent + 2.0 * MARGIN,
-            );
+            let margin = egui::vec2(MARGIN, MARGIN);
+            // The painter's box: the formula plus the margin on every side.
+            let size =
+                egui::vec2(self.demo.width, self.demo.ascent + self.demo.descent) + 2.0 * margin;
             let (_, painter) = ui.allocate_painter(size, egui::Sense::hover());
+            // The formula's baseline-left corner: the box corner, inset by the margin and
+            // dropped by the ascent.
             let origin =
-                painter.clip_rect().left_top() + egui::vec2(MARGIN, MARGIN + self.demo.ascent);
+                painter.clip_rect().left_top() + margin + egui::vec2(0.0, self.demo.ascent);
             paint_list(
                 &painter,
                 &mut self.glyphs,

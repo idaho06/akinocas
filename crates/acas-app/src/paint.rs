@@ -86,7 +86,7 @@ pub fn paint_list(
         ppp,
         colors,
     };
-    for (item, slot) in list.items.iter().zip(&slots) {
+    for (item, slot) in list.items.iter().zip(slots) {
         match *item {
             DisplayItem::Background { x, y, w, h } => {
                 paint_rect(&frame, x, y, w, h, frame.colors.highlight);
@@ -96,14 +96,15 @@ pub fn paint_list(
             }
             DisplayItem::Glyph { x, y, .. } => {
                 if let Some(slot) = slot {
-                    paint_glyph(&frame, slot, x, y);
+                    paint_glyph(&frame, &slot, x, y);
                 }
             }
         }
     }
 }
 
-/// The slot of every glyph item of `list`, rasterised at `size * ppp` physical pixels per em.
+/// One slot per item of `list` (`None` for non-glyph items and ink-less glyphs), rasterised at
+/// `size * ppp` physical pixels per em.
 fn rasterize_glyphs(
     glyphs: &mut AtlasTextures,
     list: &DisplayList,
@@ -124,8 +125,7 @@ fn rasterize_glyphs(
 fn sync_textures(painter: &egui::Painter, glyphs: &mut AtlasTextures) {
     let dirty = glyphs.atlas.take_dirty();
     let uploaded = glyphs.textures.len();
-    while glyphs.textures.len() < glyphs.atlas.pages().len() {
-        let page = glyphs.textures.len();
+    for page in uploaded..glyphs.atlas.pages().len() {
         let image = page_image(&glyphs.atlas.pages()[page]);
         let handle = painter.ctx().load_texture(
             format!("glyph-atlas-{page}"),
@@ -147,27 +147,31 @@ fn sync_textures(painter: &egui::Painter, glyphs: &mut AtlasTextures) {
     }
 }
 
-/// A whole atlas page as a white image whose alpha is the coverage.
+/// A whole atlas page as a white image whose alpha is the coverage: the page-sized rect.
 fn page_image(page: &AtlasPage) -> egui::ColorImage {
-    let size = page.size as usize;
-    let rgba: Vec<u8> = page
-        .alpha
-        .iter()
-        .flat_map(|&a| [255, 255, 255, a])
-        .collect();
-    egui::ColorImage::from_rgba_unmultiplied([size, size], &rgba)
+    let size = page.size;
+    let full = PixelRect {
+        x: 0,
+        y: 0,
+        w: size,
+        h: size,
+    };
+    rect_image(page, full)
 }
 
-/// A dirty `rect` of an atlas `page` as a white image whose alpha is the coverage.
+/// A `rect` of an atlas `page` as a white image whose alpha is the coverage.
 fn rect_image(page: &AtlasPage, rect: PixelRect) -> egui::ColorImage {
     let stride = page.size as usize;
+    let x = rect.x as usize;
     let w = rect.w as usize;
     let mut rgba = Vec::with_capacity(w * rect.h as usize * 4);
     for row in rect.y..rect.y + rect.h {
-        let start = row as usize * stride + rect.x as usize;
-        for &a in &page.alpha[start..start + w] {
-            rgba.extend_from_slice(&[255, 255, 255, a]);
-        }
+        let start = row as usize * stride + x;
+        rgba.extend(
+            page.alpha[start..start + w]
+                .iter()
+                .flat_map(|&a| [255, 255, 255, a]),
+        );
     }
     egui::ColorImage::from_rgba_unmultiplied([w, rect.h as usize], &rgba)
 }
