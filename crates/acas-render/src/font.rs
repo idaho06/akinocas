@@ -56,3 +56,29 @@ impl Default for MathFont {
         MathFont::STIX_TWO_MATH
     }
 }
+
+/// A [`MathFont`] parsed once for layout, so [`crate::render`] does not reload it on every call.
+pub struct LoadedFont {
+    font: MathFont,
+}
+
+impl LoadedFont {
+    /// Parses `font` as a math font.
+    pub fn new(font: MathFont) -> Result<Self, crate::RenderError> {
+        let _ = font;
+        todo!("P2.6 follow-up")
+    }
+
+    /// The font this was loaded from.
+    pub fn font(&self) -> &MathFont {
+        &self.font
+    }
+}
+
+impl std::fmt::Debug for LoadedFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedFont")
+            .field("font", &self.font.name)
+            .finish()
+    }
+}

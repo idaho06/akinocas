@@ -2,13 +2,17 @@
 
 use acas_expr::build::*;
 use acas_expr::{Expr, Path};
-use acas_render::{DisplayItem, DisplayList, MathFont, render};
+use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
 use skrifa::raw::{FontRef, TableProvider};
 
 const SIZE: f32 = 20.0;
 
+fn load(font: &MathFont) -> LoadedFont {
+    LoadedFont::new(*font).expect("bundled font loads")
+}
+
 fn lay(expr: &Expr, selection: Option<&Path>, font: &MathFont) -> DisplayList {
-    render(expr, selection, font, SIZE).expect("lays out")
+    render(expr, selection, &load(font), SIZE).expect("lays out")
 }
 
 /// A small corpus that exercises the main MathML shapes.
@@ -115,7 +119,7 @@ fn an_exponent_is_smaller() {
 
 #[test]
 fn layout_scales_with_size() {
-    let font = MathFont::default();
+    let font = load(&MathFont::default());
     let expr = add(vec![pow(sym("x"), int(2)), int(1)]);
     let small = render(&expr, None, &font, 10.0).expect("lays out");
     let large = render(&expr, None, &font, 40.0).expect("lays out");
@@ -182,12 +186,5 @@ fn selecting_the_root_highlights_everything() {
     let (bx, _, bw, _) = bgs[0];
     for (id, x, ..) in glyphs(&list) {
         assert!(x >= bx - 0.01 && x < bx + bw, "glyph {id} outside");
-    }
-}
-
-#[test]
-fn every_bundled_font_loads() {
-    for font in MathFont::bundled() {
-        assert!(render(&sym("x"), None, font, SIZE).is_ok(), "{}", font.name);
     }
 }

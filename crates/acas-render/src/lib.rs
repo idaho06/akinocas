@@ -6,5 +6,5 @@
 mod font;
 mod layout;
 
-pub use font::MathFont;
+pub use font::{LoadedFont, MathFont};
 pub use layout::{DisplayItem, DisplayList, RenderError, render};
