@@ -1050,12 +1050,17 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
       `x^2 + 2·x·y + 2·x + y^2 + 2·y + 1`, and `(b + a + 2)^2` gives `a^2 + 2·a·b + 4·a + …`;
     - the factors of a product are alphabetical after the number: `2·a·b`;
     - Simplify's results are ordered too (`x^3 + x·y + y^2 + 3`);
-    - the four rows of check 1 are golden rows.
+    - the four rows of check 1 are golden rows;
+    - a sum of exactly two terms with only the first negative reads `positive − negative`
+      (`5 − x`, `y − x`; derive-reference §2b, check 6, 2026-12-05). It applies to every sum.
+      With three or more terms a leading minus stays (`−x² + 2x + 1`).
   - The terms of a sum are sorted only when they are polynomial terms. Other sums keep symplex's
     order (P).
   - Nested `Derivative`s fold back into `Diff(f, x, n)`.
   - `Gt`/`Ge` that symplex made from a typed `Lt`/`Le` keep the typed head. This already holds
-    for side-by-side ops; the rule covers results that hold relations.
+    for side-by-side ops. **Not done in P4.9:** the presentation pass cannot know the typed head,
+    and no Phase 4 result holds another inequality (inequality solving is a recorded gap,
+    ADR 0024). It returns with that gap.
   - `-1/2*x^(-2)` → `−1/(2x²)` (S6 §3).
   - Coverage: every rule of P2.5a still holds, and new rows go in `present.rs`'s table tests.
   - The P2.5b goldens are regenerated and checked by hand.
