@@ -22,6 +22,10 @@ check:
 test crate="":
     cargo test --all-features {{ if crate == "" { "--workspace" } else { "-p " + crate } }}
 
+# Run one integration test file of a crate (`just test-file acas-symplex simplify`)
+test-file crate file:
+    cargo test --all-features -p {{ crate }} --test {{ file }}
+
 # Format all code
 fmt:
     cargo fmt --all
