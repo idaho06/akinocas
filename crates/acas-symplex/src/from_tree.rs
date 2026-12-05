@@ -13,6 +13,9 @@ use symplex::tree::ExprTree;
 
 use crate::ConvertError;
 
+/// The function name of a `RootOf` node — the one place the string is spelled.
+pub(crate) const ROOT_OF: &str = "RootOf";
+
 /// Converts a symplex tree to an expression.
 ///
 /// Fails only on malformed numbers (a numerator or denominator that is not an integer, or a zero
@@ -216,7 +219,7 @@ fn root_of(
     let mut trees = vec![poly];
     trees.extend(var);
     trees.push(index);
-    Ok(func("RootOf", all(&trees)?))
+    Ok(func(ROOT_OF, all(&trees)?))
 }
 
 /// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`

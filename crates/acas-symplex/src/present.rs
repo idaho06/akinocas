@@ -9,6 +9,8 @@ use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
 
+use crate::context::has_free_variable;
+
 /// Rewrites a converted engine result for display, bottom-up:
 ///
 /// 1. `exp(x)` → `e^x`;
@@ -74,7 +76,18 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
         // 8b quotient terms by their numerator.
         Head::Add => {
             let terms = flatten(children, &Head::Add);
-            let terms = two_term_order(irrational_constants_first(sort_terms(terms)));
+            // Rule 6: each term is classified once (rule 6a's monomial map, free variable,
+            // `i`), and 6b/6d/6e all read that classification.
+            let mut terms: Vec<(Expr, TermClass)> = terms
+                .into_iter()
+                .map(|term| {
+                    let class = classify_term(&term);
+                    (term, class)
+                })
+                .collect();
+            sort_terms(&mut terms);
+            irrational_constants_first(&mut terms);
+            let terms = two_term_order(terms.into_iter().map(|(term, _)| term).collect());
             Expr::Node(Head::Add, leading_minus_on_numerator(terms))
         }
         // Rule 9: nested derivatives in the same variable fold.
@@ -243,7 +256,7 @@ fn as_u64(n: &BigInt) -> Option<u64> {
 
 /// Builds a product from presented factors: the single factor when there is one, `Mul[...]` when
 /// there are several, `Int 1` when there are none (rule 4c). `Mul` factors are flattened (rule 5).
-fn product(factors: Vec<Expr>) -> Expr {
+pub(crate) fn product(factors: Vec<Expr>) -> Expr {
     let mut flat = flatten(factors, &Head::Mul);
     match flat.len() {
         0 => int(1),
@@ -295,10 +308,9 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
         Expr::Node(Head::Mul, factors) => {
             for factor in factors {
                 match factor {
-                    Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
                     // Rule 6a, check 10: a factor with no free variable is a numeric
-                    // coefficient (`sqrt(2)*x` is a monomial); the imaginary unit `i` is not
-                    // one, so 6d can group the imaginary part.
+                    // coefficient (`sqrt(2)*x` is a monomial, a number literal too); the
+                    // imaginary unit `i` is not one, so 6d can group the imaginary part.
                     other if is_numeric_coefficient(other) => {}
                     other => {
                         let (name, k) = symbol_factor(other)?;
@@ -327,7 +339,7 @@ fn is_numeric_coefficient(factor: &Expr) -> bool {
 
 /// Rule 6a/7: the `(name, exponent)` of a symbol factor — a non-constant `Sym` (exponent 1) or a
 /// `Pow(Sym, Int ≥ 1)` of a non-constant name; `None` for anything else, constants included.
-fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
+pub(crate) fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
     match factor {
         Expr::Sym(name) if !is_constant(name.as_str()) => Some((name.as_str(), BigInt::from(1))),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
@@ -340,71 +352,84 @@ fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
     }
 }
 
-/// Rule 6b/6d: the term order of a sum. When every term is a monomial (rule 6a), rule 6b sorts
-/// them (the sort below); otherwise rule 6d groups the terms — see [`order_mixed_terms`].
-fn sort_terms(terms: Vec<Expr>) -> Vec<Expr> {
-    // Rule 6a once per term; the maps own their names, so they can be paired with the terms.
-    let Some(maps) = terms
-        .iter()
-        .map(monomial_exponents)
-        .collect::<Option<Vec<_>>>()
-    else {
-        // Rule 6d: not every term is a monomial.
-        return order_mixed_terms(terms);
-    };
-    // The alphabetically sorted union of the terms' names.
-    let names: BTreeSet<String> = maps.iter().flat_map(|m| m.keys().cloned()).collect();
-    // Decorate, stable-sort by the exponent maps, undecorate.
-    let mut decorated: Vec<(Expr, BTreeMap<String, BigInt>)> =
-        terms.into_iter().zip(maps).collect();
-    decorated.sort_by(|(_, ea), (_, eb)| compare_exponents(ea, eb, &names));
-    decorated.into_iter().map(|(term, _)| term).collect()
+/// Rule 6a/6d/6e: one sum term's classification, computed once (see [`present_node`]): its
+/// rule 6a monomial exponent map, whether it has a free variable (rule 6d), and whether it
+/// contains the imaginary unit `i` (rule 6d).
+#[derive(Clone)]
+struct TermClass {
+    /// The rule 6a exponent map, `None` when the term is not a monomial.
+    monomial: Option<BTreeMap<String, BigInt>>,
+    /// Whether the term has a free variable.
+    free: bool,
+    /// Whether the term contains `i`.
+    imag: bool,
 }
 
-/// Rule 6d (derive-reference §2b, check 8): the term order of a sum that is not all monomials.
-/// The terms go into three groups, concatenated, each keeping its relative order unless noted:
-/// (a) terms with a free variable that are not monomials; (b) monomial terms with a free
-/// variable, sorted among themselves exactly as rule 6b sorts; (c) terms without a free
-/// variable (the constants), those without the imaginary unit `i` (the real part) before those
-/// with it (the imaginary part).
-fn order_mixed_terms(terms: Vec<Expr>) -> Vec<Expr> {
-    let mut non_monomials: Vec<Expr> = Vec::new();
-    let mut monomials: Vec<Expr> = Vec::new();
-    let mut real: Vec<Expr> = Vec::new();
-    let mut imaginary: Vec<Expr> = Vec::new();
-    for term in terms {
-        if has_free_variable(&term) {
-            if monomial_exponents(&term).is_some() {
-                monomials.push(term);
+/// Classifies one sum term (see [`TermClass`]).
+fn classify_term(term: &Expr) -> TermClass {
+    TermClass {
+        monomial: monomial_exponents(term),
+        free: has_free_variable(term),
+        imag: contains_sym(term, "i"),
+    }
+}
+
+/// Rule 6b/6d: the term order of a sum, in place. When every term is a monomial (rule 6a),
+/// rule 6b sorts them (the sort below); otherwise rule 6d groups the terms — see
+/// [`order_mixed_terms`].
+fn sort_terms(terms: &mut Vec<(Expr, TermClass)>) {
+    if terms.iter().all(|(_, class)| class.monomial.is_some()) {
+        // The alphabetically sorted union of the terms' names.
+        let names: BTreeSet<String> = terms
+            .iter()
+            .flat_map(|(_, class)| class.monomial.iter().flat_map(|m| m.keys().cloned()))
+            .collect();
+        // A stable sort by the precomputed exponent maps.
+        terms.sort_by(|(_, a), (_, b)| match (&a.monomial, &b.monomial) {
+            (Some(ea), Some(eb)) => compare_exponents(ea, eb, &names),
+            _ => Ordering::Equal,
+        });
+    } else {
+        // Rule 6d: not every term is a monomial.
+        order_mixed_terms(terms);
+    }
+}
+
+/// Rule 6d (derive-reference §2b, check 8): the term order of a sum that is not all monomials,
+/// in place. The terms go into three groups, concatenated, each keeping its relative order
+/// unless noted: (a) terms with a free variable that are not monomials; (b) monomial terms with
+/// a free variable, sorted among themselves exactly as rule 6b sorts; (c) terms without a
+/// free variable (the constants), those without the imaginary unit `i` (the real part) before
+/// those with it (the imaginary part).
+fn order_mixed_terms(terms: &mut Vec<(Expr, TermClass)>) {
+    let mut non_monomials: Vec<(Expr, TermClass)> = Vec::new();
+    let mut monomials: Vec<(Expr, TermClass)> = Vec::new();
+    let mut real: Vec<(Expr, TermClass)> = Vec::new();
+    let mut imaginary: Vec<(Expr, TermClass)> = Vec::new();
+    for (term, class) in terms.drain(..) {
+        if class.free {
+            if class.monomial.is_some() {
+                monomials.push((term, class));
             } else {
-                non_monomials.push(term);
+                non_monomials.push((term, class));
             }
-        } else if contains_sym(&term, "i") {
-            imaginary.push(term);
+        } else if class.imag {
+            imaginary.push((term, class));
         } else {
-            real.push(term);
+            real.push((term, class));
         }
     }
-    let mut ordered = non_monomials;
     // Group (b) is all monomials, so this is rule 6b's sort, not another 6d pass.
-    ordered.extend(sort_terms(monomials));
+    sort_terms(&mut monomials);
+    let mut ordered = non_monomials;
+    ordered.extend(monomials);
     ordered.extend(real);
     ordered.extend(imaginary);
-    ordered
-}
-
-/// Rule 6d: whether `term` contains a free variable — a `Sym` leaf that is not a constant (the
-/// leaves [`crate::context::free_names`] collects).
-fn has_free_variable(term: &Expr) -> bool {
-    match term {
-        Expr::Sym(name) => !is_constant(name.as_str()),
-        Expr::Node(_, children) => children.iter().any(has_free_variable),
-        _ => false,
-    }
+    *terms = ordered;
 }
 
 /// Whether `expr` contains a `Sym` leaf named `name` — rule 6d's imaginary unit `i`.
-fn contains_sym(expr: &Expr, name: &str) -> bool {
+pub(crate) fn contains_sym(expr: &Expr, name: &str) -> bool {
     match expr {
         Expr::Sym(n) => n.as_str() == name,
         Expr::Node(_, children) => children.iter().any(|c| contains_sym(c, name)),
@@ -459,24 +484,23 @@ fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
 }
 
 /// Rule 6e (derive-reference §2b check 13): among the real constant terms of a sum (no free
-/// variable, no `i`), the irrational ones (`π`, `√2`, `√33/2`) come before plain numbers, each
-/// group keeping its order: `1 + π` → `π + 1`, `5/2 + √33/2` → `√33/2 + 5/2`. The constant
-/// terms keep the positions they had.
-fn irrational_constants_first(mut terms: Vec<Expr>) -> Vec<Expr> {
+/// variable, no `i` — the classification of [`TermClass`]), the irrational ones (`π`, `√2`,
+/// `√33/2`) come before plain numbers, each group keeping its order: `1 + π` → `π + 1`,
+/// `5/2 + √33/2` → `√33/2 + 5/2`. The constant terms keep the positions they had.
+fn irrational_constants_first(terms: &mut [(Expr, TermClass)]) {
     let slots: Vec<usize> = (0..terms.len())
-        .filter(|&i| !has_free_variable(&terms[i]) && !contains_sym(&terms[i], "i"))
+        .filter(|&i| !terms[i].1.free && !terms[i].1.imag)
         .collect();
-    let mut constants: Vec<Expr> = slots.iter().map(|&i| terms[i].clone()).collect();
+    let mut constants: Vec<(Expr, TermClass)> = slots.iter().map(|&i| terms[i].clone()).collect();
     // A stable sort: irrational terms (not a number literal) first.
-    constants.sort_by_key(is_number_literal);
-    for (slot, term) in slots.into_iter().zip(constants) {
-        terms[slot] = term;
+    constants.sort_by_key(|(term, _)| is_number_literal(term));
+    for (slot, (term, class)) in slots.into_iter().zip(constants) {
+        terms[slot] = (term, class);
     }
-    terms
 }
 
 /// Whether `term` is a number literal, possibly negated (`2`, `5/2`, `−1/2`, `0.5`).
-fn is_number_literal(term: &Expr) -> bool {
+pub(crate) fn is_number_literal(term: &Expr) -> bool {
     match term {
         Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => true,
         Expr::Node(Head::Neg, inner) => {
@@ -535,10 +559,12 @@ fn sort_factors(factors: &mut [Expr]) {
     }
 }
 
-/// Rule 7: whether `factor` is simple for the product order (see [`sort_factors`]).
+/// Rule 7: whether `factor` is simple for the product order (see [`sort_factors`]). A number
+/// literal is covered by [`is_numeric_coefficient`] like any other factor with no free
+/// variable; a `Neg` of a literal stays in front for rule 4b, a `Neg` of anything else is not
+/// simple.
 fn is_simple_factor(factor: &Expr) -> bool {
     match factor {
-        Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => true,
         Expr::Node(Head::Neg, children) => match children.as_slice() {
             [inner] => matches!(inner, Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_)),
             _ => false,

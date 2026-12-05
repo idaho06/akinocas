@@ -37,7 +37,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     // The sides are decided before the context is created (error precedence): an inequality
     // is refused even when declaring the unknown would fail.
     let equation = equation(expr)?;
-    let ctx = new_context(settings);
+    let ctx = new_context();
     declare_except(&ctx, expr, settings, &[unknown])?;
     let equation = equation.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
@@ -75,7 +75,7 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     } else {
         vars.iter().map(Name::as_str).collect()
     };
-    let ctx = new_context(settings);
+    let ctx = new_context();
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {

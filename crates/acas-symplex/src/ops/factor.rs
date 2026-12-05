@@ -17,8 +17,11 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::prelude::Complex64;
 
-use crate::context::{declare, declare_except, free_names, new_context, to_ex};
-use crate::{from_tree, present};
+use crate::context::{
+    declare_except, declared_context, free_names, from_ex, new_context, single_var, target_vars,
+    to_ex,
+};
+use crate::present::{contains_sym, is_number_literal, present, product, symbol_factor};
 
 mod extension;
 
@@ -52,10 +55,11 @@ pub(crate) fn run(
 }
 
 /// Factors one non-relation expression. An integer ≥ 2 goes to [`factor_integer`]; anything
-/// else runs in a fresh symplex context (see [`new_context`]) as in Simplify: the free
+/// else runs in a fresh symplex context (see [`declared_context`]) as in Simplify: the free
 /// variables are declared and the expression is converted with trig arguments in radians
-/// (see [`to_ex`]). raDical and Complex declare the one variable complex, so that solving
-/// the factors finds their complex roots too (derive-reference §2b check 4).
+/// (see [`to_ex`]). raDical and Complex declare the one variable complex instead (see
+/// [`declare_except`]), so that solving the factors finds their complex roots too
+/// (derive-reference §2b check 4).
 fn one(
     expr: &Expr,
     amount: FactorAmount,
@@ -67,15 +71,16 @@ fn one(
     {
         return Ok(factor_integer(n));
     }
-    let ctx = new_context(settings);
-    let var_set = factor_vars(expr, vars);
+    let var_set = target_vars(expr, vars);
     let var = single_var(&var_set);
-    match (amount, var) {
+    let ctx = match (amount, var) {
         (FactorAmount::Radical | FactorAmount::Complex, Some(v)) => {
+            let ctx = new_context();
             declare_except(&ctx, expr, settings, &[v])?;
+            ctx
         }
-        _ => declare(&ctx, expr, settings)?,
-    }
+        _ => declared_context(expr, settings)?,
+    };
     let ex = to_ex(&ctx, expr, settings)?;
     match amount {
         FactorAmount::Trivial => trivial(&ex, expr),
@@ -87,28 +92,9 @@ fn one(
     }
 }
 
-/// The variables to factor in: the request's `vars` when it names them, else the expression's
-/// free names (empty `vars` means all, see [`free_names`]).
-fn factor_vars<'a>(expr: &'a Expr, vars: &'a [Name]) -> BTreeSet<&'a str> {
-    if vars.is_empty() {
-        free_names(expr)
-    } else {
-        vars.iter().map(|v| v.as_str()).collect()
-    }
-}
-
-/// The one variable of `vars`, when there is exactly one.
-fn single_var<'a>(vars: &BTreeSet<&'a str>) -> Option<&'a str> {
-    if vars.len() == 1 {
-        vars.iter().next().copied()
-    } else {
-        None
-    }
-}
-
 /// Converts a symplex value back to our presented AST.
 fn to_expr(ex: &Ex) -> Result<Expr, EngineError> {
-    Ok(present(from_tree(&ex.to_tree())?))
+    Ok(present(from_ex(ex)?))
 }
 
 /// An integer ≥ 2 factors into primes, ascending (`360` → `2^3*3^2*5`, derive-reference §7);
@@ -130,15 +116,15 @@ fn factor_integer(n: &BigInt) -> Expr {
 fn trivial(ex: &Ex, input: &Expr) -> Result<Expr, EngineError> {
     let (gcd, inner) = ex.factor_terms();
     let gcd_e = to_expr(&gcd)?;
-    if is_one(&gcd_e) {
+    if is_one_or_neg_one(&gcd_e) {
         return Ok(input.clone());
     }
     Ok(present(mul(vec![gcd_e, to_expr(&inner)?])))
 }
 
 /// Squarefree: `sqf_list(var)` rebuilt as the content times the powers of the squarefree
-/// factors, in our AST. The variable is the chosen one, or the only free variable; with
-/// several there is nothing this amount does yet.
+/// factors, in our AST (see [`join`]). The variable is the chosen one, or the only free
+/// variable; with several there is nothing this amount does yet.
 fn squarefree(
     ctx: &Context,
     ex: &Ex,
@@ -159,18 +145,15 @@ fn squarefree(
         // Not a polynomial in `var`: nothing to factor.
         return Ok(input.clone());
     };
-    let content_e = to_expr(&content)?;
-    if is_one(&content_e) && parts.iter().all(|(_, m)| *m == 1) {
+    let content = content_of(&content)?;
+    if content.is_none() && parts.iter().all(|(_, m)| *m == 1) {
         return Ok(input.clone());
     }
     let mut factors = Vec::new();
-    if !is_one(&content_e) {
-        factors.push(content_e);
-    }
     for (part, mult) in &parts {
         factors.push(power(to_expr(part)?, *mult));
     }
-    Ok(assemble(factors, Some(var), ctx, settings))
+    Ok(join(content, factors, Some(var), ctx, settings))
 }
 
 /// Rational: the content and the irreducible factors over the rationals — `factor(var)` with
@@ -186,10 +169,10 @@ fn rational(
 ) -> Result<Expr, EngineError> {
     let var = single_var(vars);
     let (_, denom) = ex.as_numer_denom();
-    let quotient = !is_constant(&to_expr(&denom)?);
+    let quotient = !is_constant_ex(&denom)?;
     let target = if quotient { ex.simplify() } else { ex.clone() };
     let (numer, denom) = target.as_numer_denom();
-    if quotient && !is_constant(&to_expr(&denom)?) {
+    if quotient && !is_constant_ex(&denom)? {
         let (nc, nf, _) = rational_parts(ctx, &numer, var)?;
         let (dc, df, _) = rational_parts(ctx, &denom, var)?;
         return Ok(present(div(
@@ -205,7 +188,7 @@ fn rational(
     Ok(join(content, factors, var, ctx, settings))
 }
 
-/// The content (unless one) and the irreducible factors of `ex` over the rationals, and
+/// The content (unless one or −1) and the irreducible factors of `ex` over the rationals, and
 /// whether the factorization changed `ex`'s inner part at all.
 fn rational_parts(
     ctx: &Context,
@@ -217,16 +200,20 @@ fn rational_parts(
         Some(v) => inner.factor(&ctx.symbol(v)),
         None => inner.factor_all(),
     };
-    let inner_e = to_expr(&inner)?;
-    let factored_e = to_expr(&factored)?;
-    let changed = factored_e != inner_e;
-    let factors = flatten_top(factored_e);
-    let gcd_e = to_expr(&gcd)?;
-    let content = if is_one(&gcd_e) { None } else { Some(gcd_e) };
+    let changed = from_ex(&factored)? != from_ex(&inner)?;
+    let factors = flatten_top(to_expr(&factored)?);
+    let content = content_of(&gcd)?;
     Ok((content, factors, changed))
 }
 
-/// The content (when not one) and the factors as one product in Derive's order (see
+/// The content of `ex` as a presented expression, unless it is one or −1 (both are units, so
+/// there is no content to pull out): `None` then.
+fn content_of(ex: &Ex) -> Result<Option<Expr>, EngineError> {
+    let e = to_expr(ex)?;
+    Ok(if is_one_or_neg_one(&e) { None } else { Some(e) })
+}
+
+/// The content (when not a unit) and the factors as one product in Derive's order (see
 /// [`assemble`]).
 fn join(
     content: Option<Expr>,
@@ -268,23 +255,16 @@ fn order_factors(
 ) {
     let Some(var) = var else {
         // Several variables: only the number moves to the front.
-        let mut numbers = Vec::new();
-        let mut rest = Vec::new();
-        for factor in factors.drain(..) {
-            if is_number(&factor) {
-                numbers.push(factor);
-            } else {
-                rest.push(factor);
-            }
-        }
+        let (numbers, rest): (Vec<Expr>, Vec<Expr>) =
+            factors.drain(..).partition(is_number_literal);
         factors.extend(numbers);
         factors.extend(rest);
         return;
     };
     let mut content: Vec<Expr> = Vec::new();
     let mut var_powers: Vec<(BigInt, Expr)> = Vec::new();
-    let mut linear: Vec<(Expr, Expr)> = Vec::new();
-    let mut higher: Vec<(usize, Expr, Expr)> = Vec::new();
+    let mut linear: Vec<(Option<Complex64>, Expr)> = Vec::new();
+    let mut higher: Vec<(usize, Option<Complex64>, Expr)> = Vec::new();
     let mut rest: Vec<Expr> = Vec::new();
     for factor in factors.drain(..) {
         if free_names(&factor).is_empty() {
@@ -293,18 +273,16 @@ fn order_factors(
         } else if let Some(exp) = bare_var_power(&factor, var) {
             var_powers.push((exp, factor));
         } else if let Some(coeffs) = poly_coeffs(&factor, var) {
+            // The sort key is computed once per factor, not inside every comparison.
             let coeffs = trim_zeros(coeffs);
-            if coeffs.is_empty() {
-                rest.push(factor);
-                continue;
-            }
-            let degree = coeffs.len() - 1;
-            if degree == 1 {
-                linear.push((coeffs[0].clone(), factor));
-            } else if degree >= 2 {
-                higher.push((degree, coeffs[degree - 1].clone(), factor));
-            } else {
-                rest.push(factor);
+            match coeffs.len() {
+                0 | 1 => rest.push(factor),
+                2 => linear.push((numeric_key(ctx, settings, &coeffs[0]), factor)),
+                len => higher.push((
+                    len - 1,
+                    numeric_key(ctx, settings, &coeffs[len - 2]),
+                    factor,
+                )),
             }
         } else {
             // Not a polynomial in the variable: symplex's order, at the end.
@@ -313,10 +291,8 @@ fn order_factors(
     }
     var_powers.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A stable sort: factors whose constant does not evaluate keep symplex's order.
-    linear.sort_by(|(ca, _), (cb, _)| cmp_key_desc(ctx, settings, ca, cb));
-    higher.sort_by(|(da, na, _), (db, nb, _)| {
-        da.cmp(db).then_with(|| cmp_key_desc(ctx, settings, na, nb))
-    });
+    linear.sort_by(|(ka, _), (kb, _)| cmp_keys_desc(ka, kb));
+    higher.sort_by(|(da, ka, _), (db, kb, _)| da.cmp(db).then_with(|| cmp_keys_desc(ka, kb)));
     factors.extend(content);
     factors.extend(var_powers.into_iter().map(|(_, f)| f));
     factors.extend(linear.into_iter().map(|(_, f)| f));
@@ -326,16 +302,8 @@ fn order_factors(
 
 /// The exponent when `factor` is a power of the bare variable (`x`, `x^m`); `None` otherwise.
 fn bare_var_power(factor: &Expr, var: &str) -> Option<BigInt> {
-    match factor {
-        Expr::Sym(name) if name.as_str() == var => Some(BigInt::from(1)),
-        Expr::Node(Head::Pow, args) => match args.as_slice() {
-            [Expr::Sym(name), Expr::Int(m)] if name.as_str() == var && *m >= BigInt::from(1) => {
-                Some(m.clone())
-            }
-            _ => None,
-        },
-        _ => None,
-    }
+    let (name, exp) = symbol_factor(factor)?;
+    (name == var).then_some(exp)
 }
 
 /// The numeric value of a constant, for the factor-order keys: the expression converted in
@@ -345,11 +313,11 @@ fn numeric_key(ctx: &Context, settings: &EvalSettings, e: &Expr) -> Option<Compl
     to_ex(ctx, e, settings).ok()?.eval_complex64().ok()
 }
 
-/// Derive's descending order of two constant factors by their keys (see [`cmp_constant_desc`]);
-/// a constant that does not evaluate compares equal, so the stable sort keeps symplex's order.
-fn cmp_key_desc(ctx: &Context, settings: &EvalSettings, a: &Expr, b: &Expr) -> Ordering {
-    match (numeric_key(ctx, settings, a), numeric_key(ctx, settings, b)) {
-        (Some(x), Some(y)) => cmp_constant_desc(&x, &y),
+/// Derive's descending order of two precomputed factor keys (see [`cmp_constant_desc`]); a
+/// constant that does not evaluate compares equal, so the stable sort keeps symplex's order.
+fn cmp_keys_desc(a: &Option<Complex64>, b: &Option<Complex64>) -> Ordering {
+    match (a, b) {
+        (Some(x), Some(y)) => cmp_constant_desc(x, y),
         _ => Ordering::Equal,
     }
 }
@@ -378,7 +346,7 @@ fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
             [inner] => poly_coeffs(inner, var).map(|cs| cs.into_iter().map(neg).collect()),
             _ => None,
         },
-        _ if !contains_var(e, var) => Some(vec![e.clone()]),
+        _ if !contains_sym(e, var) => Some(vec![e.clone()]),
         Expr::Sym(name) if name.as_str() == var => Some(vec![int(0), int(1)]),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
             [base, Expr::Int(k)] if *k >= BigInt::from(1) => {
@@ -439,9 +407,9 @@ fn convolve(a: &[Expr], b: &[Expr]) -> Vec<Expr> {
             if is_zero(x) || is_zero(y) {
                 continue;
             }
-            let m = if is_one(x) {
+            let m = if is_one_or_neg_one(x) {
                 y.clone()
-            } else if is_one(y) {
+            } else if is_one_or_neg_one(y) {
                 x.clone()
             } else {
                 mul(vec![x.clone(), y.clone()])
@@ -469,31 +437,15 @@ fn is_zero(e: &Expr) -> bool {
     matches!(e, Expr::Int(n) if *n == BigInt::ZERO)
 }
 
-/// Whether `expr` contains the variable `var`.
-fn contains_var(expr: &Expr, var: &str) -> bool {
-    match expr {
-        Expr::Sym(name) => name.as_str() == var,
-        Expr::Node(_, children) => children.iter().any(|c| contains_var(c, var)),
-        _ => false,
-    }
-}
-
-/// Whether `e` is the number one (a `Neg` of one counts).
-fn is_one(e: &Expr) -> bool {
+/// Whether `e` is the number one or its negation — both are units, so neither is a content
+/// to pull out (unlike [`present`]'s `is_one`, a `Neg` does not count there).
+fn is_one_or_neg_one(e: &Expr) -> bool {
     match e {
         Expr::Int(n) => *n == BigInt::from(1),
         Expr::Rational(q) => *q.numer() == BigInt::from(1) && *q.denom() == BigInt::from(1),
-        Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_one(inner)),
-        _ => false,
-    }
-}
-
-/// Whether `e` is a number literal (possibly negated) — the factors that come first in a
-/// product.
-fn is_number(e: &Expr) -> bool {
-    match e {
-        Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => true,
-        Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_number(inner)),
+        Expr::Node(Head::Neg, args) => {
+            matches!(args.as_slice(), [inner] if is_one_or_neg_one(inner))
+        }
         _ => false,
     }
 }
@@ -504,8 +456,20 @@ fn is_constant(e: &Expr) -> bool {
     match e {
         Expr::Sym(name) => CONSTANTS.contains(&name.as_str()),
         Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_constant(inner)),
-        _ => is_number(e),
+        _ => is_number_literal(e),
     }
+}
+
+/// Whether the symplex value `ex` is such a constant (see [`is_constant`]), without the
+/// presentation pass: the conversion is raw, and the one presentation rule that could flip
+/// the verdict — a negative non-integer rational presents as a quotient, not a constant —
+/// is checked here.
+fn is_constant_ex(ex: &Ex) -> Result<bool, EngineError> {
+    let e = from_ex(ex)?;
+    Ok(match &e {
+        Expr::Node(Head::Neg, args) if matches!(args.as_slice(), [Expr::Rational(_)]) => false,
+        _ => is_constant(&e),
+    })
 }
 
 /// `base^mult` — `base` itself when `mult == 1`.
@@ -514,16 +478,6 @@ fn power(base: Expr, mult: u32) -> Expr {
         base
     } else {
         pow(base, Expr::Int(BigInt::from(mult)))
-    }
-}
-
-/// A product of factors in our AST: `Mul[...]` when there are several, the factor itself when
-/// there is one, `Int 1` when none.
-fn product(factors: Vec<Expr>) -> Expr {
-    match factors.as_slice() {
-        [] => int(1),
-        [only] => only.clone(),
-        _ => mul(factors),
     }
 }
 

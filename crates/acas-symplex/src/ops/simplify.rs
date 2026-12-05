@@ -97,7 +97,7 @@ fn simplify_one(
             .collect::<Result<Vec<_>, EngineError>>()?;
         return Ok(Expr::Node(head.clone(), children));
     }
-    let rewritten = branch_rewrite(expr, options.branch, settings)?;
+    let rewritten = branch_rewrite(expr, options.branch)?;
     let rewritten = match options.branch {
         Branch::Any => force_denest(&rewritten, settings)?,
         _ => rewritten,
@@ -140,7 +140,7 @@ fn contains_matrix(expr: &Expr) -> bool {
 /// not put in radians here — the main pass below does that once. Returns the denested
 /// expression.
 fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
+    let ctx = new_context();
     for name in free_names(expr) {
         if settings.assumptions.iter().any(|a| a.var.as_str() == name) {
             declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
@@ -155,20 +155,16 @@ fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 /// Rewrites every numeric root of a negative number in `expr` to its value under `branch`
 /// (derive-reference §2b check 4, §5): Principal's explicit principal value, Real's real value
 /// where one exists. Bottom-up, so a root inside a root's base is rewritten first.
-fn branch_rewrite(
-    expr: &Expr,
-    branch: Branch,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
+fn branch_rewrite(expr: &Expr, branch: Branch) -> Result<Expr, EngineError> {
     match expr {
         Expr::Node(head, children) => {
             let children = children
                 .iter()
-                .map(|child| branch_rewrite(child, branch, settings))
+                .map(|child| branch_rewrite(child, branch))
                 .collect::<Result<Vec<_>, EngineError>>()?;
             let node = Expr::Node(head.clone(), children);
             match numeric_root(&node) {
-                Some(exp) => root_value(&node, &exp, branch, settings),
+                Some(exp) => root_value(&node, &exp, branch),
                 None => Ok(node),
             }
         }
@@ -180,16 +176,11 @@ fn branch_rewrite(
 /// principal value; Real's and Any's `(base.real_root(q))^p` when the root index `q` of the
 /// exponent `p/q` is odd (an even `q` has no real root, so the principal value stays,
 /// `(-4)^(1/2)` → `2*i`).
-fn root_value(
-    node: &Expr,
-    exp: &BigRational,
-    branch: Branch,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
+fn root_value(node: &Expr, exp: &BigRational, branch: Branch) -> Result<Expr, EngineError> {
     match branch {
-        Branch::Principal => principal_value(node, settings),
-        Branch::Real | Branch::Any if exp.denom().bit(0) => real_value(node, exp, settings),
-        Branch::Real | Branch::Any => principal_value(node, settings),
+        Branch::Principal => principal_value(node),
+        Branch::Real | Branch::Any if exp.denom().bit(0) => real_value(node, exp),
+        Branch::Real | Branch::Any => principal_value(node),
     }
 }
 
@@ -197,8 +188,8 @@ fn root_value(
 /// expanded into explicit complex form (`(-8)^(1/3)` → `1 + sqrt(3)*i`). `expand_complex` is
 /// never called on a whole expression — in the complex domain it would split a variable `x`
 /// into `Re(x) + Im(x)*i`.
-fn principal_value(node: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
+fn principal_value(node: &Expr) -> Result<Expr, EngineError> {
+    let ctx = new_context();
     let tree = to_tree(node)?;
     let ex = ctx.from_tree(&tree).simplify().expand_complex();
     from_ex(&ex)
@@ -207,15 +198,11 @@ fn principal_value(node: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// Real's value of a numeric root with exponent `p/q` and an odd root index `q`:
 /// `(base.real_root(q))^p`, which the engine evaluates exactly on a numeric base
 /// (`(-8)^(1/3)` → `-2`, `(-8)^(2/3)` → `4`).
-fn real_value(
-    node: &Expr,
-    exp: &BigRational,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
+fn real_value(node: &Expr, exp: &BigRational) -> Result<Expr, EngineError> {
     let (base, _) = pow_parts(node).ok_or_else(|| {
         EngineError::Internal("a numeric root of a negative number is a Pow node".to_owned())
     })?;
-    let ctx = new_context(settings);
+    let ctx = new_context();
     let base_ex = ctx.from_tree(&to_tree(base)?);
     let index = u32::try_from(exp.denom())
         .map_err(|_| EngineError::Math(format!("root index {} is out of range", exp.denom())))?;

@@ -22,8 +22,9 @@ use crate::{from_tree, to_tree};
 /// symplex's caps on automatic numeric evaluation (`max_pow_exponent` 1000, `max_result_digits`
 /// 5000) are lifted, so every integer result is exact, as in Derive (`1000!`, `2^1001`; see
 /// `.docs/research/phase4-probes.md`). A runaway such as `9^9^9` is stopped by the worker's time
-/// limit and result cap instead (ADR 0021 §5). The settings declare variables in P4.8.
-pub(crate) fn new_context(_settings: &EvalSettings) -> Context {
+/// limit and result cap instead (ADR 0021 §5). The request's settings declare the variables in
+/// the context (P4.8, see [`declare`]).
+pub(crate) fn new_context() -> Context {
     Context::with_config(EvalConfig {
         max_pow_exponent: usize::MAX,
         max_result_digits: usize::MAX,
@@ -37,7 +38,7 @@ pub(crate) fn declared_context(
     expr: &Expr,
     settings: &EvalSettings,
 ) -> Result<Context, EngineError> {
-    let ctx = new_context(settings);
+    let ctx = new_context();
     declare(&ctx, expr, settings)?;
     Ok(ctx)
 }
