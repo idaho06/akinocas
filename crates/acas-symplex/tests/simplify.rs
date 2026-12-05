@@ -1,8 +1,8 @@
 //! The symplex engine: Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
 
 use acas_engine::{
-    Branch, CancelToken, Capabilities, Capability, Engine, EngineError, EngineOp, EngineOutput,
-    EngineRequest, FactorAmount, LogMode, OpKind, SimplifyOptions, SyncRunner, TrigMode,
+    Branch, CancelToken, Capability, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
+    LogMode, OpKind, SimplifyOptions, SyncRunner, TrigMode,
 };
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
@@ -187,48 +187,16 @@ fn simplify_gives_no_note() {
 // ---------------------------------------------------------------- capabilities (P4.1b)
 
 #[test]
-fn capabilities_are_simplify_with_default_options() {
-    let expected = Capabilities(
-        [
-            Capability::Op(OpKind::Simplify),
-            Capability::Trig(TrigMode::Auto),
-            Capability::Log(LogMode::Auto),
-            Capability::Branch(Branch::Principal),
-        ]
-        .into_iter()
-        .collect(),
-    );
-    assert_eq!(SymplexEngine::new().capabilities(), expected);
-}
-
-#[test]
-fn the_other_operations_are_unsupported_for_now() {
-    let x = typed("x^2 - 1");
-    let ops = [
-        EngineOp::Expand {
-            expr: x.clone(),
-            vars: vec![],
-        },
-        EngineOp::Factor {
-            expr: x.clone(),
-            amount: FactorAmount::Rational,
-            vars: vec![],
-        },
-        EngineOp::Approximate {
-            expr: x.clone(),
-            digits: 6,
-        },
-        EngineOp::Solve {
-            expr: x.clone(),
-            vars: vec![],
-        },
-        EngineOp::Check(typed("x = x")),
-    ];
-    for op in ops {
-        assert!(
-            matches!(run(op.clone()), Err(EngineError::Unsupported(_))),
-            "{op:?}"
-        );
+fn capabilities_include_simplify_with_default_options() {
+    // The exact table is P4.20's test (tests/capabilities.rs); each operation step adds to it.
+    let caps = SymplexEngine::new().capabilities();
+    for cap in [
+        Capability::Op(OpKind::Simplify),
+        Capability::Trig(TrigMode::Auto),
+        Capability::Log(LogMode::Auto),
+        Capability::Branch(Branch::Principal),
+    ] {
+        assert!(caps.supports(&cap), "{cap:?}");
     }
 }
 

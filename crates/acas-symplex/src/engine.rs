@@ -25,20 +25,23 @@ impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
     /// definition is not a command target), then dispatches the expanded operation to its
     /// module in [`ops`]. `Simplify` gives one result; a relation is simplified side by side
-    /// and keeps the head the user typed (S6 §1). The settings and cancel token are not used
-    /// yet (later steps). Conversion errors map to `Unsupported` (the engine cannot hold the
+    /// and keeps the head the user typed (S6 §1). Every operation gets the request's settings;
+    /// the cancel token is not used yet (the worker enforces the time limit). Conversion errors map to `Unsupported` (the engine cannot hold the
     /// input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
+        let settings = &req.settings;
         match &op {
-            EngineOp::Simplify { expr, options } => {
-                ops::simplify::run(expr, options, &req.settings)
+            EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
+            EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
+            EngineOp::Factor { expr, amount, vars } => {
+                ops::factor::run(expr, *amount, vars, settings)
             }
-            EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars),
-            EngineOp::Factor { expr, amount, vars } => ops::factor::run(expr, *amount, vars),
-            EngineOp::Approximate { expr, digits } => ops::approximate::run(expr, *digits),
-            EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars),
-            EngineOp::Check(expr) => ops::check::run(expr),
+            EngineOp::Approximate { expr, digits } => {
+                ops::approximate::run(expr, *digits, settings)
+            }
+            EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
+            EngineOp::Check(expr) => ops::check::run(expr, settings),
         }
     }
 

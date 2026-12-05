@@ -32,7 +32,7 @@ pub(crate) fn run(
             "simplify options {options:?}"
         )));
     }
-    let walked = walk(expr)?;
+    let walked = walk(expr, settings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, settings))?;
     Ok(EngineOutput {
         results: vec![result],
@@ -42,18 +42,19 @@ pub(crate) fn run(
 
 /// Walks `expr` bottom-up (children first), running the calculus and then the matrix pass on
 /// every node.
-fn walk(expr: &Expr) -> Result<Expr, EngineError> {
+fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let expr = match expr {
         Expr::Node(head, children) => Expr::Node(
             head.clone(),
             children
                 .iter()
-                .map(walk)
+                .map(|child| walk(child, settings))
                 .collect::<Result<Vec<_>, EngineError>>()?,
         ),
         leaf => leaf.clone(),
     };
-    super::calculus::eval(expr).and_then(super::matrix::eval)
+    let expr = super::calculus::eval(expr, settings)?;
+    super::matrix::eval(expr, settings)
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
