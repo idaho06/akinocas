@@ -29,5 +29,11 @@ x | a*x + b = 0  ==>  x = -(b/a)
 - | x = x + 1  ==>  (none)
 - | 1/x = 0  ==>  (none)
 
-# Systems (a vector of equations) wait for P4.15b: the parser refuses relations inside a
-# vector (input-syntax R4), so neither the input nor a `[x = 2, y = 1]` result can be typed.
+# Systems (P4.15b; ADR 0025; derive-reference §2b check 12): a vector of equations, one
+# vector of equations per solution, for all its variables or the chosen ones. Derive 3.14
+# solves the linear one only; symplex also solves the nonlinear one.
+- | [x + y = 3, x - y = 1]  ==>  [x = 2, y = 1]
+x, y | [x + y = 3, x - y = 1]  ==>  [x = 2, y = 1]
+- | [x + y - 3, x - y - 1]  ==>  [x = 2, y = 1]
+- | [x^2 + y^2 = 1, y = x]  ==>  [x = sqrt(2)/2, y = sqrt(2)/2] ; [x = -(sqrt(2)/2), y = -(sqrt(2)/2)]
+- | [x + y = 1, x + y = 2]  ==>  (none)

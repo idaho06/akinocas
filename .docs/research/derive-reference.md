@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–11 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–12 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -306,6 +306,26 @@ line. Record the results here and remove "pending".
 
     Finding: a rational coefficient `p/q` of a product is written as a quotient,
     `p·rest/q`; a number alone stays `1/2`.
+12. **Systems; matrix functions** (P4.15b, P4.18b) — **done**, Claude, 2026-12-05, with
+    `just derive` (soLve: keys `l 1 enter`; Simplify: `s enter`):
+
+    | Entry | Command | Result |
+    |---|---|---|
+    | `[x+y=3,x-y=1]` | soLve | `[x = 2, y = 1]`, annotation `Solve(#1)` |
+    | `[x^2+y^2=1,y=x]` | soLve | a beep and "No solutions found" (owner's screenshot), although `x = y = ±√2/2` are solutions: Derive 3.14 solves linear systems only |
+    | `[x+y=1,x+y=2]` | soLve | a beep, nothing added: no solution ("No solutions found") |
+    | `DET([[1,2],[3,4]])` | Simplify | `−2` |
+    | `DET([[a,b],[c,d]])` | Simplify | `a·d − b·c` |
+    | ``[[1,2],[3,4]]` `` | Simplify | `[[1,3],[2,4]]` |
+    | ``[1,2,3]` `` | Simplify | `[1,2,3]` in linear output |
+    | `ROW_REDUCE([[1,2],[2,4]])` | Simplify | `[[1,2],[0,0]]` |
+    | `EIGENVALUES([[2,0],[0,3]])` | Simplify | `[w = 2, w = 3]` |
+    | `EIGENVECTORS([[2,0],[0,3]])` | Simplify | not a function: read as the product `eigenvectors·[…]` |
+
+    Findings: a system's solution is one vector of equations; no solution is a beep and
+    "No solutions found" on the status line; Derive 3.14 misses the solutions of a nonlinear
+    system (AkinoCAS finds them: a deliberate departure from ADR 0020, confirmed by the owner on 2026-12-05); Derive
+    3.14 has no eigenvectors function.
 
 ## 3. Provenance: annotations (M 3.12)
 

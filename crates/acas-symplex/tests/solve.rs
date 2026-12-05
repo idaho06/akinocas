@@ -106,6 +106,15 @@ fn the_chosen_variable_is_solved_for() {
 }
 
 #[test]
+fn an_inequality_inside_a_system_is_refused() {
+    // Like a lone inequality (P4.15); a system of equations is solved for all its variables.
+    assert!(matches!(
+        run_in(EvalSettings::default(), "[x + y < 3, x - y = 1]", &[]),
+        Err(EngineError::Unsupported(_))
+    ));
+}
+
+#[test]
 fn several_variables_need_a_choice() {
     assert!(matches!(
         run_in(EvalSettings::default(), "a*x + b = 0", &[]),
