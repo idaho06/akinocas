@@ -4,7 +4,7 @@ use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSet
 use acas_expr::{Expr, Name};
 use symplex::prelude::Ex;
 
-use crate::context::{declare, free_names, new_context, to_ex};
+use crate::context::{declared_context, free_names, single_var, to_ex};
 use crate::{from_tree, present};
 
 /// What this operation adds to the engine's capabilities: the operation itself.
@@ -23,13 +23,12 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     })
 }
 
-/// Expands one non-relation expression in a fresh symplex context (see [`new_context`]): the
-/// free variables are declared and the expression is converted with trig arguments in radians
-/// (P4.8, see [`to_ex`]), then expanded (or decomposed into partial fractions), converted back,
-/// presented.
+/// Expands one non-relation expression in a fresh symplex context with its free variables
+/// declared (see [`declared_context`]): the expression is converted with trig arguments in
+/// radians (P4.8, see [`to_ex`]), then expanded (or decomposed into partial fractions),
+/// converted back, presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, expr, settings)?;
+    let ctx = declared_context(expr, settings)?;
     let ex = to_ex(&ctx, expr, settings)?;
     let out = match partial_fraction_var(expr, vars) {
         Some(name) => {
@@ -51,14 +50,7 @@ fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Exp
 fn partial_fraction_var<'a>(expr: &'a Expr, vars: &'a [Name]) -> Option<&'a str> {
     match vars {
         [name] => Some(name.as_str()),
-        _ => {
-            let free = free_names(expr);
-            if free.len() == 1 {
-                free.iter().next().copied()
-            } else {
-                None
-            }
-        }
+        _ => single_var(&free_names(expr)),
     }
 }
 

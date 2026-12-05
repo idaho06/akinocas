@@ -9,8 +9,8 @@ use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::polysys::solve_system_ex;
 
-use crate::context::{declare_except, free_names, new_context, to_ex};
-use crate::{from_tree, present};
+use crate::context::{declare_except, from_ex, math, new_context, single_var, target_vars, to_ex};
+use crate::present;
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -21,23 +21,25 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// See [`solve_equation`] and [`solve_system`].
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     match expr {
-        Expr::Node(Head::Vector, items) => solve_system(expr, items, vars, settings),
+        Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
         _ => solve_equation(expr, vars, settings),
     }
 }
 
-/// Solves one equation for the unknown — the one name of `vars`, else the only free variable
-/// when `vars` is empty; anything else needs a choice. An `Eq` relation `l = r` is solved as
-/// `l - r = 0`, a non-relation expression as `e = 0`. The unknown is declared complex in either
-/// domain (derive-reference §2b check 4), so its complex roots are found in the real domain
-/// too. Inequalities and `≠` are refused. Every root gives one `unknown = root` result, in
-/// symplex's order; no solution gives an empty result with a note.
+/// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
+/// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. The
+/// unknown is declared complex in either domain (derive-reference §2b check 4), so its
+/// complex roots are found in the real domain too. Inequalities and `≠` are refused. Every
+/// root gives one `unknown = root` result, in symplex's order; no solution gives an empty
+/// result with a note.
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let unknown = unknown_of(expr, vars)?;
-    let sides = equation_sides(expr)?;
+    // The sides are decided before the context is created (error precedence): an inequality
+    // is refused even when declaring the unknown would fail.
+    let equation = equation(expr)?;
     let ctx = new_context(settings);
     declare_except(&ctx, expr, settings, &[unknown])?;
-    let equation = equation_ex(&ctx, expr, sides, settings)?;
+    let equation = equation.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
     let roots = or_no_solution(|| equation.solve(&var))?;
     if roots.is_empty() {
@@ -45,7 +47,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     }
     let results = roots
         .iter()
-        .map(|root| Ok(eq(sym(unknown), present(from_tree(&root.to_tree())?))))
+        .map(|root| solution_entry(unknown, root))
         .collect::<Result<Vec<_>, EngineError>>()?;
     Ok(EngineOutput {
         results,
@@ -60,14 +62,16 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// they are declared complex in either domain, like a single equation's unknown. Every solution
 /// gives one result `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution
 /// gives an empty result with a note.
-fn solve_system(
-    system: &Expr,
-    items: &[Expr],
-    vars: &[Name],
-    settings: &EvalSettings,
-) -> EngineResponse {
+fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+    let Expr::Node(Head::Vector, items) = system else {
+        return Err(EngineError::Internal(
+            "a system of equations is a vector".into(),
+        ));
+    };
+    // The unknowns: the given `vars` in their order when there are any, else the free
+    // variables of the vector, alphabetical (see [`target_vars`]).
     let unknowns: Vec<&str> = if vars.is_empty() {
-        free_names(system).into_iter().collect()
+        target_vars(system, vars).into_iter().collect()
     } else {
         vars.iter().map(Name::as_str).collect()
     };
@@ -75,7 +79,7 @@ fn solve_system(
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
-        equations.push(equation_ex(&ctx, item, equation_sides(item)?, settings)?);
+        equations.push(equation(item)?.to_ex(&ctx, settings)?);
     }
     let var_exs: Vec<_> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
     let solutions = or_no_solution(|| solve_system_ex(&equations, &var_exs))?;
@@ -88,7 +92,7 @@ fn solve_system(
             let entries = unknowns
                 .iter()
                 .zip(solution)
-                .map(|(&name, value)| Ok(eq(sym(name), present(from_tree(&value.to_tree())?))))
+                .map(|(&name, value)| solution_entry(name, value))
                 .collect::<Result<Vec<_>, EngineError>>()?;
             Ok(vector(entries))
         })
@@ -99,49 +103,55 @@ fn solve_system(
     })
 }
 
-/// The variable to solve for: the one name of `vars`, else the expression's only free variable
-/// when `vars` is empty; anything else (several names, or none free) needs a choice.
+/// The variable to solve for: the one name of `vars`, else the expression's only free
+/// variable when `vars` is empty; anything else (several names, or none free) needs a choice.
 fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str, EngineError> {
-    match vars {
-        [name] => Ok(name.as_str()),
-        [] => {
-            let free = free_names(expr);
-            match free.iter().next() {
-                Some(name) if free.len() == 1 => Ok(name),
-                _ => Err(EngineError::Unsupported("choose a variable".into())),
-            }
-        }
-        _ => Err(EngineError::Unsupported("choose a variable".into())),
-    }
+    let choice = match vars {
+        [name] => Some(name.as_str()),
+        [] => single_var(&target_vars(expr, vars)),
+        _ => None,
+    };
+    choice.ok_or_else(|| EngineError::Unsupported("choose a variable".into()))
 }
 
-/// The sides of one equation: `Some((l, r))` for an `Eq` relation, solved as `l - r`; `None`
-/// for a non-relation expression, solved as `e = 0`. An inequality or `≠` is refused.
-fn equation_sides(expr: &Expr) -> Result<Option<(&Expr, &Expr)>, EngineError> {
-    match expr {
+/// One equation, as decided from its sides: an `Eq` relation `l = r` is solved as `l - r`, a
+/// non-relation expression as `e = 0`. An inequality or `≠` is refused.
+enum Equation<'a> {
+    /// `l - r`.
+    Sides(&'a Expr, &'a Expr),
+    /// The expression itself, as `e = 0`.
+    Whole(&'a Expr),
+}
+
+/// Decides one equation's sides (see [`Equation`]). An inequality or `≠` is refused.
+fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
+    match item {
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
-            [lhs, rhs] => Ok(Some((lhs, rhs))),
-            _ => Ok(None),
+            [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
+            _ => Ok(Equation::Whole(item)),
         },
         Expr::Node(head, _) if head.is_relation() => Err(EngineError::Unsupported(
             "solving inequalities is not available yet".into(),
         )),
-        _ => Ok(None),
+        _ => Ok(Equation::Whole(item)),
     }
 }
 
-/// One equation as a symplex value in `ctx`, from its [`equation_sides`]: an `Eq` relation as
-/// `l - r`, a non-relation expression as itself.
-fn equation_ex(
-    ctx: &Context,
-    item: &Expr,
-    sides: Option<(&Expr, &Expr)>,
-    settings: &EvalSettings,
-) -> Result<Ex, EngineError> {
-    match sides {
-        Some((lhs, rhs)) => Ok(to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?),
-        None => to_ex(ctx, item, settings),
+impl Equation<'_> {
+    /// The equation as a symplex value in `ctx`: `l - r`, or the expression itself.
+    fn to_ex(&self, ctx: &Context, settings: &EvalSettings) -> Result<Ex, EngineError> {
+        match self {
+            Equation::Sides(lhs, rhs) => {
+                Ok(to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?)
+            }
+            Equation::Whole(item) => to_ex(ctx, item, settings),
+        }
     }
+}
+
+/// One solution entry `name = value`, presented.
+fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
+    Ok(eq(sym(name), present(from_ex(value)?)))
 }
 
 /// Runs a symplex solve, mapping `NoSolution` to an empty list; any other error is a math
@@ -152,7 +162,7 @@ fn or_no_solution<T>(
     match solve() {
         Ok(values) => Ok(values),
         Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
-        Err(e) => Err(EngineError::Math(e.to_string())),
+        Err(e) => Err(math(e)),
     }
 }
 

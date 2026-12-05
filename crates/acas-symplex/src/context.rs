@@ -1,18 +1,21 @@
 //! The one place every operation gets its symplex context (implementation-plan P4.5).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use acas_engine::{AngleUnit, Domain, EngineError, EvalSettings, VarDomain};
 use acas_expr::Expr;
 use acas_expr::Head;
+use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
 use acas_expr::names::CONSTANTS;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
+use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
-use crate::to_tree;
+use crate::{from_tree, to_tree};
 
 /// A fresh symplex context for one request.
 ///
@@ -26,6 +29,28 @@ pub(crate) fn new_context(_settings: &EvalSettings) -> Context {
         max_result_digits: usize::MAX,
         ..EvalConfig::default()
     })
+}
+
+/// A fresh symplex context with `expr`'s free variables declared (see [`declare`]): the
+/// shared start of an operation that converts `expr` (see [`to_ex`]).
+pub(crate) fn declared_context(
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<Context, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, expr, settings)?;
+    Ok(ctx)
+}
+
+/// A symplex value converted back to our AST, raw (no presentation): [`from_tree`] of its
+/// tree.
+pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
+    Ok(from_tree(&ex.to_tree())?)
+}
+
+/// A symplex error as an engine math error.
+pub(crate) fn math(e: SymplexError) -> EngineError {
+    EngineError::Math(e.to_string())
 }
 
 /// The functions whose single argument is an angle.
@@ -60,13 +85,12 @@ pub(crate) fn declare_except(
         } else {
             assumptions_for(name, settings)
         };
-        ctx.symbol_with(name, &assumptions)
-            .map_err(|e| EngineError::Math(e.to_string()))?;
+        ctx.symbol_with(name, &assumptions).map_err(math)?;
     }
     for name in complex {
         if !free.contains(name) {
             ctx.symbol_with(name, &[Assumption::Complex])
-                .map_err(|e| EngineError::Math(e.to_string()))?;
+                .map_err(math)?;
         }
     }
     Ok(())
@@ -75,11 +99,11 @@ pub(crate) fn declare_except(
 /// Converts trig arguments from degrees to radians when the angle unit is Degree
 /// (implementation-plan P4.8; Proposed, unverified against Derive): the argument `a` of every
 /// `sin`, `cos`, `tan`, `cot`, `sec`, `csc` becomes `a*pi/180`. With Radian the expression is
-/// returned unchanged.
-pub(crate) fn to_radians(expr: &Expr, settings: &EvalSettings) -> Expr {
+/// borrowed unchanged.
+pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     match settings.angle_unit {
-        AngleUnit::Radian => expr.clone(),
-        AngleUnit::Degree => in_radians(expr),
+        AngleUnit::Radian => Cow::Borrowed(expr),
+        AngleUnit::Degree => Cow::Owned(in_radians(expr)),
     }
 }
 
@@ -90,7 +114,8 @@ pub(crate) fn to_ex(
     expr: &Expr,
     settings: &EvalSettings,
 ) -> Result<Ex, EngineError> {
-    let tree = to_tree(&to_radians(expr, settings))?;
+    let radians = to_radians(expr, settings);
+    let tree = to_tree(&radians)?;
     Ok(ctx.from_tree(&tree))
 }
 
@@ -113,6 +138,38 @@ pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
     let mut names = BTreeSet::new();
     collect(expr, &mut names);
     names
+}
+
+/// Whether `expr` has a free `Sym` leaf — any symbol but the constants — stopping at the first
+/// one, without allocating the set of [`free_names`].
+pub(crate) fn has_free_variable(expr: &Expr) -> bool {
+    fn has(expr: &Expr) -> bool {
+        match expr {
+            Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => true,
+            Expr::Node(_, children) => children.iter().any(has),
+            _ => false,
+        }
+    }
+    has(expr)
+}
+
+/// The variables an operation targets: the given `vars` when there are any, else the free names
+/// of `expr` (see [`free_names`]).
+pub(crate) fn target_vars<'a>(expr: &'a Expr, vars: &'a [Name]) -> BTreeSet<&'a str> {
+    if vars.is_empty() {
+        free_names(expr)
+    } else {
+        vars.iter().map(Name::as_str).collect()
+    }
+}
+
+/// The one variable of `vars`, when there is exactly one.
+pub(crate) fn single_var<'a>(vars: &BTreeSet<&'a str>) -> Option<&'a str> {
+    if vars.len() == 1 {
+        vars.iter().next().copied()
+    } else {
+        None
+    }
 }
 
 /// The symplex assumptions for `name`: the request's declarations for it in order, or the

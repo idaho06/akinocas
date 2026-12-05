@@ -8,7 +8,7 @@ use acas_expr::{Expr, Head};
 use symplex::eq::Equation;
 use symplex::tree::ExprTree;
 
-use crate::context::{declare, free_names, new_context, to_ex};
+use crate::context::{declared_context, free_names, has_free_variable, to_ex};
 
 /// What Check can do: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -30,12 +30,12 @@ pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
             "a relation must have exactly two sides".into(),
         ));
     };
-    let ctx = new_context(settings);
-    declare(&ctx, expr, settings)?;
+    let ctx = declared_context(expr, settings)?;
     match head {
         Head::Eq => check_eq(expr, lhs, rhs, &ctx, settings),
         Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
         Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, &ctx, settings),
+        // Unreachable after the `is_relation` check above, but the match must stay exhaustive.
         _ => Err(not_a_relation()),
     }
 }
@@ -78,7 +78,7 @@ fn check_ne(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if !free_names(expr).is_empty() {
+    if has_free_variable(expr) {
         return echo(expr, "could not decide");
     }
     let lhs_ex = to_ex(ctx, lhs, settings)?;
@@ -98,7 +98,7 @@ fn check_order(
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if !free_names(expr).is_empty() {
+    if has_free_variable(expr) {
         return echo(expr, "could not decide");
     }
     let simplified = to_ex(ctx, expr, settings)?.simplify();

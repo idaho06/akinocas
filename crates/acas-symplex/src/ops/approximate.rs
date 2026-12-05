@@ -3,7 +3,7 @@
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::{Expr, Head, parse_canonical};
 
-use crate::context::{declare, free_names, new_context, to_ex};
+use crate::context::{declared_context, has_free_variable, math, to_ex};
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -22,26 +22,66 @@ pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineRe
     })
 }
 
-/// Walks `expr` top-down: a maximal numeric subterm that is not an integer is replaced by its
-/// decimal value (see [`decimal_value`]); an integer stays exact, and anything else keeps its
-/// shape with its children walked, so a sum keeps its order and nothing is reordered or
-/// re-simplified.
+/// Walks `expr` in a single bottom-up pass (see [`walk_node`]): a maximal numeric subterm that
+/// is not an integer is replaced by its decimal value (see [`decimal_value`]); an integer stays
+/// exact, and anything else keeps its shape with its children walked, so a sum keeps its order
+/// and nothing is reordered or re-simplified.
 fn walk(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    if is_integer(expr) {
-        return Ok(expr.clone());
+    match walk_node(expr, digits, settings)? {
+        Walked::Integer(expr) | Walked::Rewritten(expr) => Ok(expr),
+        Walked::Numeric => decimal_value(expr, digits, settings),
     }
-    if is_numeric(expr) {
-        return decimal_value(expr, digits, settings);
+}
+
+/// One subterm of the walk: an integer kept exact, a numeric subterm that is not an integer
+/// (evaluated as a whole by the nearest non-numeric ancestor, or by [`walk`] at the root), or a
+/// non-numeric subterm rebuilt with its children walked.
+enum Walked {
+    Integer(Expr),
+    Numeric,
+    Rewritten(Expr),
+}
+
+/// The pass behind [`walk`], a single bottom-up traversal: every node learns from its children
+/// whether it is numeric (no child is non-numeric), so no subtree is walked twice. A numeric
+/// subterm is evaluated exactly once — as a whole, by its nearest non-numeric ancestor (or by
+/// [`walk`] at the root) — the same maximal numeric subterms a top-down walk evaluates.
+fn walk_node(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Walked, EngineError> {
+    if is_integer(expr) {
+        return Ok(Walked::Integer(expr.clone()));
     }
     match expr {
-        Expr::Node(head, children) => Ok(Expr::Node(
-            head.clone(),
-            children
-                .iter()
-                .map(|child| walk(child, digits, settings))
-                .collect::<Result<Vec<_>, EngineError>>()?,
-        )),
-        leaf => Ok(leaf.clone()),
+        Expr::Node(head, children) => {
+            let mut walked = Vec::with_capacity(children.len());
+            let mut numeric = true;
+            for child in children {
+                let child_walked = walk_node(child, digits, settings)?;
+                numeric &= !matches!(child_walked, Walked::Rewritten(_));
+                walked.push(child_walked);
+            }
+            if numeric {
+                // The whole subterm is numeric: the ancestor (or the root) evaluates the
+                // original once, so no rewrite is built here.
+                Ok(Walked::Numeric)
+            } else {
+                let children = children
+                    .iter()
+                    .zip(walked)
+                    .map(|(child, child_walked)| match child_walked {
+                        Walked::Integer(expr) | Walked::Rewritten(expr) => Ok(expr),
+                        Walked::Numeric => decimal_value(child, digits, settings),
+                    })
+                    .collect::<Result<Vec<_>, EngineError>>()?;
+                Ok(Walked::Rewritten(Expr::Node(head.clone(), children)))
+            }
+        }
+        leaf => {
+            if is_numeric(leaf) {
+                Ok(Walked::Numeric)
+            } else {
+                Ok(Walked::Rewritten(leaf.clone()))
+            }
+        }
     }
 }
 
@@ -57,21 +97,21 @@ fn is_integer(expr: &Expr) -> bool {
 
 /// Whether `expr` holds no free variable, so symplex can evaluate it: no `Sym` leaf other
 /// than the constants `pi`, `e`, `i`, `inf` (a symbol or a function of a free variable is
-/// not numeric and stays) — the free names of [`free_names`], empty.
+/// not numeric and stays) — see [`has_free_variable`].
 fn is_numeric(expr: &Expr) -> bool {
-    free_names(expr).is_empty()
+    !has_free_variable(expr)
 }
 
-/// The decimal value of one numeric subterm in a fresh symplex context (see [`new_context`]):
-/// the subterm alone is declared and converted with trig arguments in radians (P4.8, see
-/// [`to_ex`]), then evaluated to `digits` significant digits, correctly rounded by symplex,
-/// with no padding (`1/8` → `0.125`). A symplex error is a math error.
+/// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
+/// free variables declared (see [`declared_context`]): the subterm alone is converted with
+/// trig arguments in radians (P4.8, see [`to_ex`]), then evaluated to `digits` significant
+/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). A symplex error is
+/// a math error.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, expr, settings)?;
+    let ctx = declared_context(expr, settings)?;
     let text = to_ex(&ctx, expr, settings)?
         .eval_decimal(digits)
-        .map_err(|e| EngineError::Math(e.to_string()))?;
+        .map_err(math)?;
     parse_canonical(&text).map_err(|e| {
         EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}"))
     })

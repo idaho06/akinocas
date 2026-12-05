@@ -8,8 +8,7 @@ use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::expr::Ex;
 
-use crate::context::{declare, new_context, to_ex};
-use crate::from_tree;
+use crate::context::{declared_context, from_ex, to_ex};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex
 /// context (the children are already evaluated: Simplify's walk is bottom-up). A node symplex
@@ -177,16 +176,14 @@ fn eval_sum_or_product(
     finish(node, &result)
 }
 
-/// The shared start of every calculus evaluation: a fresh context (see [`new_context`]) with
-/// `node`'s free variables declared (see [`declare`]), and `parts` converted in it (see
-/// [`to_ex`]).
+/// The shared start of every calculus evaluation: a fresh context with `node`'s free variables
+/// declared (see [`declared_context`]), and `parts` converted in it (see [`to_ex`]).
 fn setup(
     node: &Expr,
     parts: &[&Expr],
     settings: &EvalSettings,
 ) -> Result<(Context, Vec<Ex>), EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
+    let ctx = declared_context(node, settings)?;
     let converted = parts
         .iter()
         .map(|part| to_ex(&ctx, part, settings))
@@ -199,7 +196,7 @@ fn setup(
 /// series the remaining order term) is an unevaluated result, so the original node is kept
 /// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
-    let expr = from_tree(&result.to_tree())?;
+    let expr = from_ex(result)?;
     if has_calculus_node(&expr) {
         Ok(node.clone())
     } else {
@@ -207,13 +204,10 @@ fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     }
 }
 
-/// Whether `expr` contains a calculus node anywhere.
+/// Whether `expr` contains a calculus node anywhere (a binder head, see [`Head::is_binder`]).
 fn has_calculus_node(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(
-            Head::Diff | Head::Integral | Head::Limit | Head::Taylor | Head::Sum | Head::Product,
-            _,
-        ) => true,
+        Expr::Node(head, _) if head.is_binder() => true,
         Expr::Node(_, children) => children.iter().any(has_calculus_node),
         _ => false,
     }

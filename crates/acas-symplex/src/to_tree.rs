@@ -42,7 +42,7 @@ fn rational_tree(q: &BigRational) -> ExprTree {
 }
 
 /// The exact value of a decimal `mantissa · 10^exp10` as a rational in lowest terms.
-fn decimal_value(d: &Decimal) -> BigRational {
+pub(crate) fn decimal_value(d: &Decimal) -> BigRational {
     let ten = BigInt::from(10);
     if d.exp10 >= 0 {
         BigRational::from_integer(d.mantissa.clone() * ten.pow(d.exp10.unsigned_abs()))
