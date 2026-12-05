@@ -1,9 +1,9 @@
 # AkinoCAS — Implementation plan
 
-> Phases 0–3 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
+> Phases 0–4 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
 > 0021): Phases 2–3 were detailed to step level, and Phases 4–9 named, each detailed at a
 > mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
-> its mini-gate on 2026-12-04 (ADR 0024).
+> its mini-gate on 2026-12-04 (ADR 0024), and Phase 5 at its mini-gate on 2026-12-05 (ADR 0026).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -1342,7 +1342,7 @@ The `/simplify` review of all Phase 4 code (four reviewers: reuse, simplificatio
 altitude) found these. The cleanups it applied changed no behaviour. These items would, so they
 wait. Each starts with a failing test that shows the problem; none is confirmed yet.
 
-**Possible bugs:**
+**Possible bugs** (both scheduled as P5.0a and P5.0b, ADR 0026):
 1. **A relation inside a vector reaches symplex whole.**
    - Where: Simplify's structural recursion (`crates/acas-symplex/src/ops/simplify.rs`,
      `simplify_one`) handles vectors entry by entry, but `per_side` (`ops/mod.rs`) splits a
@@ -1375,23 +1375,227 @@ wait. Each starts with a failing test that shows the problem; none is confirmed 
 
 ---
 
-## Phases 5–9: named steps
+## Phase 5: commands and keys
+
+Detailed at the Phase 5 mini-gate on 2026-12-05. The owner's decisions are in
+[ADR 0026](adr/0026-phase-5-commands-and-keys.md):
+
+- the key map file names no mode, because the registry gives each command its modes;
+- commands with arguments run with their defaults until the forms (P6.2);
+- engine jobs stay synchronous until P6.7;
+- Phase 4 follow-ups 1 and 2 run first;
+- `AppState` owns the mode;
+- `kind: Rewrite | Build | App`;
+- the matrix commands are Build;
+- provenance arguments need no format change.
+
+Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired `S`, and
+`status.rs`'s `display_name`).
+
+- **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
+  step says otherwise. Each vibe job stays in one crate (P3.4 hit its time limit when it spanned
+  crates).
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …` (or `fix(…)`), then
+  optionally `refactor(<crate>): …`.
+- **Acceptance:** `just test <crate>` for each crate the step touches, plus `just lint`. Add
+  `just deny` when the step adds a crate or a dependency.
+- New crates use `[lints] workspace = true` and `thiserror`, with no `unwrap()` outside tests.
+- **Parallelism:** in each item, the steps joined by ∥ run in parallel:
+  - P5.0a ∥ P5.0b ∥ P5.1;
+  - after P5.2: P5.3a → P5.3b ∥ P5.4 → P5.5;
+  - then P5.6 and P5.7.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P5.0a Free variables respect binders (Phase 4 follow-up 2)
+- **Scope:** `crates/acas-expr/src/` (a new public `free_variables`) and its tests, then
+  `crates/acas-symplex/src/context.rs` and its tests. This is two vibe jobs, one per crate.
+- **Spec:**
+  - `free_variables(&Expr) -> BTreeSet<Name>` is built on `Expr::binder_role`, the way
+    `substitute` and `Env::expand` are.
+  - It leaves out the bound variable of `diff`, `int`, `sum`, `prod`, `lim` and `taylor`, and the
+    `left`/`right` direction of a one-sided limit.
+  - `free_names` in symplex uses it. Solve and Expand on `x + int(t, t)` see only `x`.
+- **Commits:** `test(expr): specify binder-aware free variables`, `feat(expr): binder-aware free
+  variables`, `fix(symplex): free names skip bound variables`.
+
+### P5.0b Relation sides inside vectors (Phase 4 follow-up 1)
+- **Scope:** `crates/acas-symplex/src/ops/{mod,simplify}.rs` and their tests.
+- **Spec:**
+  - Simplify of `[x = 1 + 1, y = 2*1]` gives `[x = 2, y = 2]`, and the same holds for matrix rows.
+  - One structural map in `ops/mod.rs` splits relation sides, vector entries and matrix rows.
+    `per_side` becomes one case of it.
+  - Every golden row is unchanged.
+- **Commits:** `test(symplex): specify relations inside vectors per side`, `fix(symplex): relations
+  inside vectors simplify per side`.
+
+### P5.1 Derive checks for command defaults and parts
+- **Executor:** Claude, with `just derive`, before any test depends on the results. The results
+  go into derive-reference §2b as new checks, each Unverified until a test pins it.
+- **Spec:**
+  - On a whole entry:
+    - Differentiate's default variable and order;
+    - Integrate's default variable, and what blank bounds do;
+    - the prompts and defaults of Limit (Above/Below/Both), Taylor, Sum and Product;
+    - whether soLve asks for a variable when there are several.
+  - Which entry is highlighted after a soLve that gives several roots.
+  - The pre-Phase-6 checklist. Run Substitute, Integrate, Limit, Taylor, Sum and Product on a
+    part, and record for each whether it is Rewrite or Build and what its annotation is. Until
+    now ADR 0021 classified them by extrapolation from Differentiate.
+- **Commit:** `docs: derive checks for command defaults and parts`.
+
+### P5.2 `acas-commands`: the registry (new crate)
+- **Scope:** `crates/acas-commands/{Cargo.toml,src/{lib,spec,registry}.rs}`, `tests/registry.rs`.
+  It depends on `acas-session`, `acas-engine` and `acas-expr`.
+- **Spec:**
+  - `CommandId(String)`.
+  - `CommandSpec { id, name, description, kind: CommandKind, modes: Vec<Mode>,
+    default_keys: Vec<String>, menu: Option<String>, args: Vec<ArgSpec>,
+    applies_to: Applicability }`, with serde.
+  - `CommandKind::{Rewrite, Build, App}` and `Mode::{Home, Author, Select, Plot, Form, Menu}`.
+  - `ArgSpec { name, label, kind: ArgKind }`, where `ArgKind` is one of:
+    - `Choice { options: Vec<(String, char)>, default }`;
+    - `Int { default, min, max }`;
+    - `Vars`, whose default comes from `free_variables` (P5.1);
+    - `Expr { optional }`.
+  - `Applicability::{Always, NeedsEntry, NeedsExpression, NeedsRelation}`.
+  - `Registry::builtin()` holds every id in interaction.md §3. This includes the Author-mode
+    commands `author.accept`, `author.cancel` and `author.accept_simplify` (ADR 0026 §10).
+  - `Registry::get`, `iter` and `display_name(id)`. `display_name` replaces `status.rs`'s match.
+  - `choices_supported(&Capabilities)` leaves out the options the engine does not support
+    (ADR 0019).
+  - The option layout and defaults follow ADR 0019 and ADR 0024: Factor Rational, Approximate 6,
+    Simplify Auto/Auto/Principal.
+- **Tests:**
+  - ids are unique;
+  - default key sequences are unique per mode, and none is a prefix of another in the same mode;
+  - every algebra, calculus and matrix command has its kind;
+  - the defaults are as above;
+  - the option letters are Derive's.
+- **Acceptance:** `just test acas-commands`, `just lint`, `just deny`.
+- **Commits:** `test(commands): specify the command registry`, `feat(commands): command
+  registry`.
+
+### P5.3a `AppState`, `Action`, `Effect`, `update()`: navigation and author
+- **Scope:** `crates/acas-commands/src/{state,action,effect,update}.rs`, `tests/update_nav.rs`.
+- **Spec:**
+  - `AppState { session, mode, highlight: Option<EntryId>, author: String, message, next_job }`.
+  - It ports what `AkinoApp` does today:
+    - `author.start`, `author.accept` and `author.cancel`;
+    - after a parse error the mode stays Author;
+    - `nav.prev`, `nav.next`, `nav.first` and `nav.last`;
+    - after an append, the new entry is highlighted.
+  - New: `entry.delete`, `edit.undo` and `edit.redo`.
+  - Tests take the form "state S + action A ⇒ S′ + effects [E]".
+- **Commits:** `test(commands): specify navigation and author actions`, `feat(commands): app
+  state and update for navigation and author`.
+
+### P5.3b `update()`: commands to effects
+- **Scope:** `crates/acas-commands/src/{run,env,settings}.rs`, `tests/update_commands.rs`.
+- **Spec:**
+  - `eval_settings` moves here from the app.
+  - The new `env_from(&Definitions) -> Env` sends the session's definitions (P4.7 left this to
+    Phase 5).
+  - `Run(id)` first checks applicability. If it fails, the status line gets a message and nothing
+    else happens. Otherwise:
+    - Rewrite on an entry (Simplify, Expand, Factor, Approximate) gives `RunEngine(job, req)` with
+      the default arguments;
+    - Solve gives `RunEngine` with the default variables;
+    - Check gives `RunEngine`;
+    - Build (calculus and matrix) appends the unevaluated node with P5.1's defaults, with no
+      engine call;
+    - an App command does its own state change.
+  - `EngineDone(job, response)`:
+    - an unknown or stale job is ignored;
+    - otherwise it appends one entry per result, so Solve appends one per root (ADR 0024);
+    - a note with no result goes to the status line ("No solutions found"), and a Check note is
+      the reason;
+    - an error becomes `"Name(#n): …"`;
+    - provenance records the arguments in ADR 0026 §9's encoding.
+  - `author.accept_simplify` (`Ctrl+Enter`) and a trailing `=` (ADR 0018) follow the accept with a
+    Simplify.
+  - `entry.reevaluate` (`R`) runs the source entry's provenance command and arguments again on its
+    inputs, and appends the result (ADR 0021 §3).
+  - A command whose effect belongs to Phases 6–8 sets "not available yet" (ADR 0026 §11).
+  - Tests use `FakeEngine` responses fed in as `EngineDone`.
+- **Commits:** `test(commands): specify running commands`, `feat(commands): commands to engine
+  requests and entries`.
+
+### P5.4 `acas-keys`: the key machine (new crate)
+- **Scope:** `crates/acas-keys/{Cargo.toml,src/{chord,event,machine,whichkey}.rs}`,
+  `tests/machine.rs`. It depends on `acas-commands` and needs only P5.2.
+- **Spec (ADR 0017, S5 findings):**
+  - `KeyEvent { key: Key, text: Option<String>, mods, repeat, pressed }` and `Key` are egui-free.
+  - `KeyChord` matching is exact: plain (no modifier or Shift only), Ctrl, or Alt (#1). Ctrl+Alt
+    is never a shortcut (#4).
+  - Letters, digits, F-keys and navigation keys match by key; punctuation matches by text (#3).
+  - A key that ran a command swallows its own `Text`, even when the text arrives a frame later. A
+    key that did nothing passes its text on (#2).
+  - Repeats run only navigation commands (#9).
+  - Alt pressed and released with nothing between gives `menu.open` (#5).
+  - `KeyMachine::feed(mode, &KeyMap, &KeyEvent)` returns one of
+    `KeyOutcome::{Command(id), Pending(prefix), Unbound, Swallowed}`.
+  - `Esc` cancels a pending prefix.
+  - For which-key, `pending_children(prefix)` returns `Vec<(KeyChord, CommandId, name)>`; the popup
+    comes in P6.6.
+  - `KeyMap::defaults(&Registry)`.
+- **Tests:**
+  - the 22 tests in `crates/acas-app/tests/keys.rs`, ported;
+  - prefix namespaces: `S` is Simplify and `C S` is Sum;
+  - S5's Spanish-layout cases (`?`, `ñ`).
+- **Acceptance:** `just test acas-keys`, `just lint`, `just deny`.
+- **Commits:** `test(keys): specify the key machine`, `feat(keys): key machine`.
+
+### P5.5 `acas-keys`: TOML key map merge
+- **Scope:** `crates/acas-keys/src/keymap_toml.rs`, `tests/keymap_toml.rs`. It adds `toml`.
+- **Spec (document-model §6, ADR 0026 §1):**
+  - `KeyMap::merge(defaults, &str) -> (KeyMap, Vec<KeymapIssue>)`.
+  - An override replaces the command's default keys, and `""` unbinds.
+  - `KeymapIssue` is one of `UnknownCommand`, `BadChord`, `Conflict { mode, keys, a, b }` and
+    `PrefixConflict`.
+  - On a conflict the override wins and the default it clashes with is dropped (P).
+  - Reading the file from the config directory comes with the preferences (P8.2).
+- **Acceptance:** `just test acas-keys`, `just lint`, `just deny`.
+- **Commits:** `test(keys): specify key map overrides`, `feat(keys): TOML key map merge`.
+
+### P5.6 `acas-app`: egui adapter and effect runtime
+- **Scope:** `crates/acas-app/src/{app,input,runtime,status}.rs`; delete `keys.rs`. In the tests:
+  `simplify_key.rs` becomes `commands.rs`, `author.rs` is adapted, and `keys.rs` is removed (it
+  was ported in P5.4).
+- **Spec:**
+  - The adapter takes `i.events` and turns each one into a `KeyEvent`. For each event it runs
+    `feed`, then `update`, then the effects. It puts back only the events nothing handled.
+  - It keeps the focus re-request (S5 #7) and Home mode's `move_focus(None)`.
+  - The runtime runs `RunEngine` synchronously through the runner and feeds `EngineDone` back.
+  - `AkinoApp` keeps the rendering: the entries, the author line and the status line.
+- **Tests (kittest and `FakeEngine`):**
+  - `S`, `E`, `F`, `X`, `K` and `L` send the right operations with the default arguments and the
+    session's `Env`;
+  - `C D` appends `diff(…)`;
+  - `Del`, `Ctrl+Z` and `Ctrl+Y` work;
+  - `Ctrl+Enter` on the author line accepts and simplifies;
+  - a command letter in Author mode is typed into the line.
+- **Acceptance:** `just test acas-app`, `just lint`.
+- **Commits:** `test(app): specify keys through the registry`, `feat(app): egui adapter and
+  effect runtime`.
+
+### P5.7 Phase check
+- **Executor:** Claude, with the owner for the live test.
+- **Spec:**
+  - `just ci` on Linux and on the Windows VM.
+  - The owner tests every Phase 5 key live on Linux and Windows:
+    - `S E F X K L R`;
+    - `C D/I/L/T/S/P` and `M …`;
+    - `Del`, `Ctrl+Z/Y` and `Ctrl+Enter`;
+    - the Spanish layout and AltGr.
+  - Update the README status row and this section's statuses.
+- **Commit:** `docs: record phase 5 done`.
+
+---
+
+## Phases 6–9: named steps
 
 Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–4 level, the owner
 approves, then `docs: detail phase N`.
-
-## Phase 5: commands and keys
-- **Scope:** `crates/acas-commands` (new), `crates/acas-keys` (new), `crates/acas-app` (adapter).
-- **Acceptance:** `just test acas-commands`, `just test acas-keys`, `just test acas-app`, `just lint`.
-- **P5.1** Command registry: `CommandSpec` with `kind: Rewrite | Build` (ADR 0021 §1), arguments
-  and their defaults, applicability.
-- **P5.2** `AppState`, `Action`, `Effect`, `update()`: egui-free and unit-tested.
-- **P5.3** `acas-keys` state machine: modes, prefixes, which-key data.
-- **P5.4** TOML key-map merge, with conflict reports.
-- **P5.5** egui adapter with the S5 workarounds; replace the Phase 2 hard-wired `S`.
-- **Default keys:** the key map in interaction.md §3 (`L`, `X`, `K`; ADR 0021).
-- **Before Phase 6:** a DOSBox checklist for Substitute, Integrate, Limit, Taylor, Sum and Product
-  on a part. ADR 0021 classifies them by extrapolation from Differentiate.
 
 ## Phase 6: app UX
 - **Scope:** `crates/acas-app`, `crates/acas-commands`.

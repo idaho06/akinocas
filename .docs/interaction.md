@@ -38,7 +38,7 @@
 | **Form** | transient | a command that needs arguments | `Enter` (run), `Esc` (cancel) | keyboard-first argument dialog |
 | **Menu / Palette** | transient | `Alt`/`F10` / `Ctrl+P` | `Esc` | menus, fuzzy command search |
 
-## 3. Proposed key map (Home and Select modes)
+## 3. Key map (Home and Select modes)
 
 One-shot commands (return to Home, or stay in Select with the result selected — P):
 

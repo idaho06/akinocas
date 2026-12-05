@@ -67,7 +67,8 @@ Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-ses
 - `update()` is pure apart from `state`; effects are values → easy tests: "given state S, action A ⇒
   state S' and effects [E]".
 - Keys go through `acas-keys`: `KeyChord` sequence → `KeyOutcome::{Command(id), Pending(prefix),
-  ModeChange, Unbound}` → `Action::Run(command_id)`.
+  Unbound, Swallowed}` → `Action::Run(command_id)`. `AppState` owns the mode; `acas-keys` reads it
+  before each event and keeps only the pending prefix, the text swallow and Alt-alone (ADR 0026).
 
 ## 4. Core types (Proposed sketches)
 
@@ -198,6 +199,9 @@ Job runner: `ProcessRunner` (ADR 0011, ADR 0024):
 `acas-commands` tests.
 
 ### 4.4 `acas-commands`
+
+ADR 0026 amends this sketch: `CommandSpec` is owned, serializable data with `kind: Rewrite | Build |
+App` and `modes`; implementation-plan P5.2 has the current shape.
 
 ```rust
 pub struct CommandSpec {

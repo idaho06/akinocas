@@ -1,6 +1,6 @@
 # ADR 0005 — Interaction: keyboard-first, mixed modal; settings in menus and forms
 
-- **Status:** Decided (principles). Concrete key map: Proposed ([`interaction.md`](../interaction.md)).
+- **Status:** Decided (principles). Concrete key map: Decided at gate G0 ([ADR 0021](0021-gate-g0-decisions.md), [`interaction.md`](../interaction.md) §3).
 - **Date:** 2026-12-02
 
 ## Context
