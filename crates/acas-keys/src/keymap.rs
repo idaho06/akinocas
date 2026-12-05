@@ -29,34 +29,75 @@ impl KeyMap {
     /// modes, in registry order. A default that does not parse is left out (the registry tests
     /// make sure there is none).
     pub fn defaults(registry: &Registry) -> Self {
-        let _ = registry;
-        todo!("P5.4")
+        let mut map = Self::default();
+        for spec in registry.iter() {
+            for &mode in &spec.modes {
+                for keys in &spec.default_keys {
+                    if let Ok(seq) = KeySeq::parse(keys) {
+                        map.bind(mode, seq, spec.id.clone());
+                    }
+                }
+            }
+        }
+        map
     }
 
     /// Binds `seq` to `id` in `mode`, after any existing bindings.
     pub fn bind(&mut self, mode: Mode, seq: KeySeq, id: CommandId) {
-        let _ = (mode, seq, id);
-        todo!("P5.4")
+        self.bindings.entry(mode).or_default().push((seq, id));
     }
 
     /// What `chords` mean in `mode`.
     pub fn lookup(&self, mode: Mode, chords: &[KeyChord]) -> Lookup {
-        let _ = (mode, chords);
-        todo!("P5.4")
+        let Some(bindings) = self.bindings.get(&mode) else {
+            return Lookup::None;
+        };
+        if chords.is_empty() {
+            return Lookup::None;
+        }
+        let mut prefix = false;
+        for (seq, id) in bindings {
+            if seq.0.as_slice() == chords {
+                return Lookup::Command(id.clone());
+            }
+            if seq.0.len() > chords.len() && seq.0.starts_with(chords) {
+                prefix = true;
+            }
+        }
+        if prefix { Lookup::Prefix } else { Lookup::None }
     }
 
     /// Whether `id` has a binding in `mode`.
     pub fn binds(&self, mode: Mode, id: &str) -> bool {
-        let _ = (mode, id);
-        todo!("P5.4")
+        self.bindings
+            .get(&mode)
+            .is_some_and(|bindings| bindings.iter().any(|(_, cmd)| cmd.as_str() == id))
     }
 
     /// The bindings that continue `prefix` in `mode` by one more chord, as (that chord, the
     /// command), in binding order: the which-key popup's rows (P6.6). A longer binding is
     /// listed only through its next chord once.
     pub fn continuations(&self, mode: Mode, prefix: &[KeyChord]) -> Vec<(KeyChord, Lookup)> {
-        let _ = (mode, prefix);
-        todo!("P5.4")
+        let mut rows = Vec::new();
+        let Some(bindings) = self.bindings.get(&mode) else {
+            return rows;
+        };
+        for (seq, id) in bindings {
+            if seq.0.len() <= prefix.len() || !seq.0.starts_with(prefix) {
+                continue;
+            }
+            let chord = seq.0[prefix.len()].clone();
+            if rows.iter().any(|(c, _)| *c == chord) {
+                continue;
+            }
+            let lookup = if seq.0.len() == prefix.len() + 1 {
+                Lookup::Command(id.clone())
+            } else {
+                Lookup::Prefix
+            };
+            rows.push((chord, lookup));
+        }
+        rows
     }
 }
 
@@ -64,6 +105,14 @@ impl KeyMap {
 /// and the Select-mode moves `select.prev`, `select.next`, `select.parent`, `select.child`,
 /// `select.first`, `select.last`.
 pub fn repeats(id: &str) -> bool {
-    let _ = id;
-    todo!("P5.4")
+    id.starts_with("nav.")
+        || matches!(
+            id,
+            "select.prev"
+                | "select.next"
+                | "select.parent"
+                | "select.child"
+                | "select.first"
+                | "select.last"
+        )
 }

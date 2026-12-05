@@ -4,9 +4,9 @@
 
 use acas_commands::{CommandId, Mode};
 
-use crate::chord::KeyChord;
-use crate::event::KeyEvent;
-use crate::keymap::{KeyMap, Lookup};
+use crate::chord::{ChordClass, KeyChord, Trigger};
+use crate::event::{Key, KeyEvent, Mods};
+use crate::keymap::{KeyMap, Lookup, repeats};
 
 /// What the adapter does with one event.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,8 +59,13 @@ impl KeyMachine {
     ///    release while armed gives `Command(menu.open)` if `mode` binds `menu.open`, else the
     ///    rules above.
     pub fn feed(&mut self, mode: Mode, map: &KeyMap, event: &KeyEvent) -> KeyOutcome {
-        let _ = (mode, map, event);
-        todo!("P5.4")
+        match event {
+            KeyEvent::Press { key, mods, repeat } => {
+                self.feed_press(mode, map, *key, *mods, *repeat)
+            }
+            KeyEvent::Release { key, mods } => self.feed_release(mode, map, *key, *mods),
+            KeyEvent::Text(text) => self.feed_text(mode, map, text),
+        }
     }
 
     /// The pending prefix, empty when none (for the which-key popup, P6.6).
@@ -76,7 +81,146 @@ impl KeyMachine {
     /// Clears the pending prefix and the text swallow (when the mode changes from outside,
     /// such as a click).
     pub fn reset(&mut self) {
-        let _ = (Lookup::None, &self.swallow_text, &self.alt_alone);
-        todo!("P5.4")
+        self.pending.clear();
+        self.swallow_text = false;
+        self.alt_alone = false;
+    }
+
+    /// A press (rule 2–5): `AltLeft` arms Alt alone, any other press disarms it; a press of a
+    /// real key ends the text swallow; then the chord is looked up after the pending prefix.
+    fn feed_press(
+        &mut self,
+        mode: Mode,
+        map: &KeyMap,
+        key: Key,
+        mods: Mods,
+        repeat: bool,
+    ) -> KeyOutcome {
+        if key == Key::AltLeft {
+            // Alt alone: armed, never matched, never ends the swallow; kept from the widgets
+            // where there is no text field (rules 1, 4, 5).
+            self.alt_alone = true;
+            return unbound_outcome(mode, ChordClass::Plain, false);
+        }
+        self.alt_alone = false;
+        if key == Key::Modifier {
+            // Never matches and never ends the swallow (rules 1, 2); the mode rule applies
+            // with its class.
+            return unbound_outcome(mode, ChordClass::of(mods), false);
+        }
+        self.swallow_text = false;
+        let class = ChordClass::of(mods);
+        let chord = KeyChord {
+            class,
+            trigger: Trigger::Key(key),
+        };
+        let lookup = if class == ChordClass::CtrlAlt {
+            // AltGr is never a shortcut (rule 2, S5 #4).
+            Lookup::None
+        } else {
+            map.lookup(mode, &self.pending_with(&chord))
+        };
+        match lookup {
+            Lookup::Command(id) => {
+                self.pending.clear();
+                if repeat && !repeats(id.as_str()) {
+                    // A held key runs a non-navigation command only once (rule 3, S5 #9).
+                    KeyOutcome::Consumed
+                } else {
+                    self.swallow_text = true;
+                    KeyOutcome::Command(id)
+                }
+            }
+            Lookup::Prefix => {
+                self.pending.push(chord);
+                self.swallow_text = true;
+                KeyOutcome::Pending
+            }
+            Lookup::None => {
+                if self.has_pending() {
+                    self.pending.clear();
+                    KeyOutcome::Consumed
+                } else {
+                    unbound_outcome(mode, class, key == Key::Tab)
+                }
+            }
+        }
+    }
+
+    /// A release: never looked up and never changes the pending prefix; the release of an
+    /// armed `AltLeft` opens the menu where `mode` binds it (rule 5), else rule 4.
+    fn feed_release(&mut self, mode: Mode, map: &KeyMap, key: Key, mods: Mods) -> KeyOutcome {
+        if key == Key::AltLeft && self.alt_alone {
+            self.alt_alone = false;
+            if map.binds(mode, "menu.open") {
+                self.swallow_text = true;
+                return KeyOutcome::Command(CommandId::new("menu.open"));
+            }
+        }
+        unbound_outcome(mode, ChordClass::of(mods), key == Key::Tab)
+    }
+
+    /// A text: swallowed whole after a command or a pending prefix (rule 1), else looked up as
+    /// a plain text chord after the pending prefix (rules 2–4).
+    fn feed_text(&mut self, mode: Mode, map: &KeyMap, text: &str) -> KeyOutcome {
+        if self.swallow_text {
+            self.swallow_text = false;
+            return KeyOutcome::Consumed;
+        }
+        let chord = KeyChord {
+            class: ChordClass::Plain,
+            trigger: Trigger::Text(text.to_string()),
+        };
+        match map.lookup(mode, &self.pending_with(&chord)) {
+            Lookup::Command(id) => {
+                self.pending.clear();
+                self.swallow_text = true;
+                KeyOutcome::Command(id)
+            }
+            Lookup::Prefix => {
+                self.pending.push(chord);
+                self.swallow_text = true;
+                KeyOutcome::Pending
+            }
+            Lookup::None => {
+                if self.has_pending() {
+                    self.pending.clear();
+                    KeyOutcome::Consumed
+                } else {
+                    unbound_outcome(mode, ChordClass::Plain, false)
+                }
+            }
+        }
+    }
+
+    /// The pending prefix plus one more chord.
+    fn pending_with(&self, chord: &KeyChord) -> Vec<KeyChord> {
+        let mut chords = self.pending.clone();
+        chords.push(chord.clone());
+        chords
+    }
+}
+
+/// Rule 4: the outcome of an event that is not looked up (a release, a modifier press) or that
+/// matched nothing with nothing pending. Home, Select and Plot (no text field) keep every
+/// plain key and text from the widgets, Author keeps `Tab` from the author line, Form and Menu
+/// pass everything on. `tab` tells whether the event is a `Tab`.
+fn unbound_outcome(mode: Mode, class: ChordClass, tab: bool) -> KeyOutcome {
+    match mode {
+        Mode::Home | Mode::Select | Mode::Plot => {
+            if class == ChordClass::Plain {
+                KeyOutcome::Consumed
+            } else {
+                KeyOutcome::Pass
+            }
+        }
+        Mode::Author => {
+            if tab {
+                KeyOutcome::Consumed
+            } else {
+                KeyOutcome::Pass
+            }
+        }
+        Mode::Form | Mode::Menu => KeyOutcome::Pass,
     }
 }
