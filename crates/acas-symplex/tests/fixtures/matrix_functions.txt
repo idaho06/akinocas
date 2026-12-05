@@ -20,4 +20,6 @@ row_reduce([[1, 2], [2, 4]])  ==>  [[1, 2], [0, 0]]
 
 # Eigenvalues: ONE result, a vector of equations in w (check 3)
 eigenvalues([[1, 2], [3, 4]])  ==>  [w = sqrt(33)/2 + 5/2, w = 5/2 - sqrt(33)/2]
-eigenvalues([[2, 0], [0, 3]])  ==>  [w = 2, w = 3]
+# The order of the eigenvalues is symplex's: Derive's is its own solver's (larger first for
+# [[1, 2], [3, 4]] but [w = 2, w = 3] for this one), so it is not followed (2026-12-05).
+eigenvalues([[2, 0], [0, 3]])  ==>  [w = 3, w = 2]

@@ -473,6 +473,38 @@ fn a_numeric_factor_is_a_coefficient_for_the_term_order() {
 }
 
 #[test]
+fn a_negative_rational_reads_as_typed() {
+    // `-1/2` as the parser reads it (and Derive shows it): the minus on the numerator, not
+    // `-(1/2)` (derive-reference §2b checks 9, 11).
+    assert_eq!(p(neg(half())), div(neg(int(1)), int(2)));
+    assert_eq!(p(neg(rational(3, 4))), div(neg(int(3)), int(4)));
+    // An exponent keeps rule 2/4's handling: x^(-1/2) → 1/sqrt(x).
+    assert_eq!(
+        p(pow(x(), neg(half()))),
+        div(int(1), func("sqrt", vec![x()]))
+    );
+}
+
+#[test]
+fn among_real_constants_radicals_come_before_numbers() {
+    // Check 3: EIGENVALUES gives sqrt(33)/2 + 5/2 and 5/2 - sqrt(33)/2; check 10's monic
+    // factor x + sqrt(5)/2 - 1/2 likewise.
+    let s33 = func("sqrt", vec![int(33)]);
+    assert_eq!(
+        p(add(vec![rational(5, 2), mul(vec![half(), s33.clone()])])),
+        add(vec![div(s33.clone(), int(2)), rational(5, 2)])
+    );
+    // Two terms with only the first negative: check 6 swaps them.
+    assert_eq!(
+        p(add(vec![
+            rational(5, 2),
+            mul(vec![neg(half()), s33.clone()])
+        ])),
+        add(vec![rational(5, 2), neg(div(s33, int(2)))])
+    );
+}
+
+#[test]
 fn a_complex_constant_reads_real_part_then_imaginary_part() {
     // Check 8: x + 1 + sqrt(3)*i, from symplex's 1 + x + sqrt(3)*i.
     let im = mul(vec![func("sqrt", vec![int(3)]), sym("i")]);
