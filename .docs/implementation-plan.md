@@ -1091,6 +1091,12 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
   - `ops::simplify::capabilities()` lists exactly the modes that pass.
 - **Commits:** `test(symplex): specify simplify options`, `feat(symplex): simplify trig, log and
   branch options`.
+- **Done 2026-12-05.** Confirmed by the owner in the test commit:
+  - Trigonometry Expand is `expand_trig()` with no `simplify()` after it, because `simplify()`
+    collects it back;
+  - Principal makes only numeric roots of negative numbers explicit; `expand_complex()` on a
+    whole expression would split a complex `x` into `Re(x) + Im(x)·i`;
+  - the roots are rewritten before simplifying, so their values combine with the rest.
 
 ### P4.11 Expand
 - **Scope:** `crates/acas-symplex/src/ops/expand.rs`, `tests/expand.rs`, `tests/fixtures/expand.txt`.
@@ -1102,6 +1108,8 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     (**Unverified**). Without one, `vars` is ignored and the capability notes it.
   - Golden rows include §2a's `(a + b)^2` → `a² + 2·a·b + b²`.
 - **Commits:** `test(symplex): specify expand`, `feat(symplex): expand`.
+- **Done 2026-12-05.** symplex has no "expand with respect to" call (phase4-probes.md), so
+  chosen variables only pick the variable of partial fractions.
 
 ### P4.12 Factor: Trivial, Squarefree, Rational
 - **Scope:** `crates/acas-symplex/src/ops/factor.rs`, `tests/factor.rs`, `tests/fixtures/factor.txt`.
@@ -1115,6 +1123,9 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
   - Nothing to factor echoes the input.
 - **Commits:** `test(symplex): specify factor amounts`, `feat(symplex): factor trivial, squarefree and
   rational`.
+- **Done 2026-12-05.** Derive check 7 (derive-reference §2b) fixed the factor order:
+  `2·(x + 1)·(x − 1)`. Products are built in our AST, because symplex multiplies a number back
+  into a sum.
 
 ### P4.13 Factor: raDical and Complex (ADR 0024)
 - **Executor:** Claude (probe) → Claude (tests) → vibe.
@@ -1153,6 +1164,8 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     - both are golden rows.
   - It works side by side on relations.
 - **Commits:** `test(symplex): specify approximate`, `feat(symplex): approximate`.
+- **Done 2026-12-05.** Correct rounding (owner): `sin(1)` → `0.841471`, where Derive shows
+  `0.841470`. No padding: `1/8` → `0.125`.
 
 ### P4.15 Solve (ADR 0024: one entry per solution)
 - **Scope:** `crates/acas-symplex/src/ops/solve.rs`, `tests/solve.rs`, `tests/fixtures/solve.txt`.
@@ -1212,6 +1225,7 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - Scope: `src/ops/calculus.rs`, `tests/calculus_sum_prod.rs`.
 - **Commits:** a test and a feat commit for each sub-step (`test(symplex): specify … evaluation`,
   `feat(symplex): evaluate …`).
+- **P4.17a done 2026-12-05.**
 
 ### P4.18 Matrices (P2.3 decision: they arrive here)
 - **P4.18a Conversion and arithmetic.**
