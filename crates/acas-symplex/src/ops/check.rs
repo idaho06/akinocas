@@ -1,16 +1,132 @@
-//! Check (a later step fills it in).
+//! Check (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2): decides whether a
+//! relation holds. The verdict is `true`, `false`, or the relation echoed unchanged with a note
+//! — "depends on …" when it fails at some value of its variables, "could not decide" otherwise.
 
-use acas_engine::{Capability, EngineError, EngineResponse, EvalSettings};
-use acas_expr::Expr;
+use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
+use acas_expr::build::sym;
+use acas_expr::{Expr, Head};
+use symplex::eq::Equation;
+use symplex::tree::ExprTree;
 
-/// Decides whether the relation `expr` holds. Not available yet.
-pub(crate) fn run(_expr: &Expr, _settings: &EvalSettings) -> EngineResponse {
-    Err(EngineError::Unsupported(
-        "Check is not available yet".into(),
-    ))
+use crate::context::{declare, free_names, new_context, to_ex};
+
+/// What Check can do: the operation itself.
+pub(crate) fn capabilities() -> Vec<Capability> {
+    vec![Capability::Op(OpKind::Check)]
 }
 
-/// What this operation adds to the engine's capabilities: nothing for now.
-pub(crate) fn capabilities() -> Vec<Capability> {
-    Vec::new()
+/// Decides the relation `expr` (S6 §2): `=`, `≠` between numbers, and inequalities between
+/// numbers are decided; anything else is echoed with a note. Anything that is not a relation is
+/// refused.
+pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
+    let Expr::Node(head, children) = expr else {
+        return Err(not_a_relation());
+    };
+    if !head.is_relation() {
+        return Err(not_a_relation());
+    }
+    let [lhs, rhs] = children.as_slice() else {
+        return Err(EngineError::Internal(
+            "a relation must have exactly two sides".into(),
+        ));
+    };
+    let ctx = new_context(settings);
+    declare(&ctx, expr, settings)?;
+    match head {
+        Head::Eq => check_eq(expr, lhs, rhs, &ctx, settings),
+        Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
+        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, &ctx, settings),
+        _ => Err(not_a_relation()),
+    }
+}
+
+/// The refusal for an input that is not a relation.
+fn not_a_relation() -> EngineError {
+    EngineError::Unsupported("Check needs a relation".into())
+}
+
+/// `=` (S6 §2): `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
+/// that fails at a sample point is echoed with "depends on …".
+fn check_eq(
+    expr: &Expr,
+    lhs: &Expr,
+    rhs: &Expr,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    let lhs_ex = to_ex(ctx, lhs, settings)?;
+    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    let equal = lhs_ex.equals(&rhs_ex);
+    let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
+    if equal == Some(true) || identity == Some(true) {
+        verdict(true)
+    } else if equal == Some(false) {
+        verdict(false)
+    } else if identity == Some(false) {
+        echo(expr, &depends_note(expr))
+    } else {
+        echo(expr, "could not decide")
+    }
+}
+
+/// `≠`: decided from the equality of the two sides, and only between numbers (S6 §2) — with a
+/// free variable the relation is echoed with "could not decide".
+fn check_ne(
+    expr: &Expr,
+    lhs: &Expr,
+    rhs: &Expr,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    if !free_names(expr).is_empty() {
+        return echo(expr, "could not decide");
+    }
+    let lhs_ex = to_ex(ctx, lhs, settings)?;
+    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    match lhs_ex.equals(&rhs_ex) {
+        Some(true) => verdict(false),
+        Some(false) => verdict(true),
+        None => echo(expr, "could not decide"),
+    }
+}
+
+/// `<`, `≤`, `>`, `≥` (S6 §3): only between numbers, where the whole relation is converted and
+/// simplified — symplex's boolean `True`/`False` is the verdict. Otherwise the relation is echoed
+/// with "could not decide".
+fn check_order(
+    expr: &Expr,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    if !free_names(expr).is_empty() {
+        return echo(expr, "could not decide");
+    }
+    let simplified = to_ex(ctx, expr, settings)?.simplify();
+    match simplified.to_tree() {
+        ExprTree::BoolTrue => verdict(true),
+        ExprTree::BoolFalse => verdict(false),
+        _ => echo(expr, "could not decide"),
+    }
+}
+
+/// The "depends on …" note: the relation's free variables, alphabetically, comma-separated.
+fn depends_note(expr: &Expr) -> String {
+    let names: Vec<&str> = free_names(expr).into_iter().collect();
+    format!("depends on {}", names.join(", "))
+}
+
+/// A decided verdict as the `true`/`false` symbol.
+fn verdict(ok: bool) -> EngineResponse {
+    Ok(EngineOutput {
+        results: vec![sym(if ok { "true" } else { "false" })],
+        note: None,
+    })
+}
+
+/// The relation echoed unchanged, with `note`.
+fn echo(expr: &Expr, note: &str) -> EngineResponse {
+    Ok(EngineOutput {
+        results: vec![expr.clone()],
+        note: Some(note.to_owned()),
+    })
 }
