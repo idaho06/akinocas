@@ -43,18 +43,17 @@ fn mods(modifiers: &egui::Modifiers) -> Mods {
     }
 }
 
-/// egui's `key` as the machine's [`Key`]: letters, digits and F1–F24 by their `name()` (the
-/// letter keys name themselves `"A"`..`"Z"`, the digit keys `"0"`..`"9"`, the function keys
-/// `"F1"`..`"F35"`), the navigation and editing keys by their own variant, the modifier keys
-/// other than left Alt as [`Key::Modifier`], everything else as [`Key::Other`].
+/// egui's `key` as the machine's [`Key`]: letters and digits by their `name()` (the letter keys
+/// name themselves `"A"`..`"Z"`, the digit keys `"0"`..`"9"`), F1–F24 by their `name()` as well,
+/// the navigation and editing keys by their own variant, the modifier keys other than left Alt
+/// as [`Key::Modifier`], everything else as [`Key::Other`].
 fn to_key(key: egui::Key) -> Key {
     let name = key.name();
-    if let Some(c) = single_char(name) {
-        if c.is_ascii_uppercase() {
-            return Key::Letter(c);
-        }
-        if c.is_ascii_digit() {
-            return Key::Digit(c as u8 - b'0');
+    if name.len() == 1 {
+        match name.as_bytes()[0] {
+            c @ b'A'..=b'Z' => return Key::Letter(c as char),
+            c @ b'0'..=b'9' => return Key::Digit(c - b'0'),
+            _ => {}
         }
     }
     if let Some(n) = f_key_number(name) {
@@ -85,15 +84,6 @@ fn to_key(key: egui::Key) -> Key {
         | egui::Key::SuperLeft
         | egui::Key::SuperRight => Key::Modifier,
         _ => Key::Other,
-    }
-}
-
-/// The only character of a one-character `name`, if `name` has exactly one.
-fn single_char(name: &str) -> Option<char> {
-    let mut chars = name.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => Some(c),
-        _ => None,
     }
 }
 
