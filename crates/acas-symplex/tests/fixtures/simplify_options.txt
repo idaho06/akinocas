@@ -1,0 +1,40 @@
+# Simplify options golden results (implementation-plan P4.10; ADR 0019, 0024; S6 §4;
+# derive-reference §2b check 4, §5). Line: `options | assumptions | input ==> result`.
+# options: `trig=auto|expand|collect`, `log=…`, `branch=principal|real`, comma-separated; `-`
+# means all defaults. assumptions: as typed in Declare (`a > 0`), comma-separated; `-` for none.
+# Variables are real by default (P4.8). Produced by symplex 0.60.1 through our pipeline and
+# checked by hand (2026-12-05).
+
+# Trigonometry
+trig=auto | - | sin(2*x)  ==>  sin(2*x)
+trig=expand | - | sin(2*x)  ==>  2*sin(x)*cos(x)
+trig=expand | - | cos(2*x)  ==>  cos(x)^2 - sin(x)^2
+trig=expand | - | sin(x + y)  ==>  sin(x)*cos(y) + sin(y)*cos(x)
+trig=collect | - | sin(x)*cos(y) + cos(x)*sin(y)  ==>  sin(x + y)
+trig=collect | - | 2*sin(x)*cos(x)  ==>  sin(2*x)
+trig=collect | - | cos(x)^2 - sin(x)^2  ==>  cos(2*x)
+trig=expand | - | sin(2*x) = 1  ==>  2*sin(x)*cos(x) = 1
+
+# Logarithm: Expand is valid only for the declared domains
+log=auto | a > 0, b > 0 | ln(a*b)  ==>  ln(a*b)
+log=expand | a > 0, b > 0 | ln(a*b)  ==>  ln(a) + ln(b)
+log=expand | a > 0, b > 0 | ln(a/b)  ==>  ln(a) - ln(b)
+log=expand | x > 0 | ln(x^3)  ==>  3*ln(x)
+log=expand | - | ln(a*b)  ==>  ln(a*b)
+log=expand | - | ln(x^3)  ==>  ln(x^3)
+log=collect | a > 0, b > 0 | ln(a) + ln(b)  ==>  ln(a*b)
+log=collect | a > 0, b > 0 | ln(a) - ln(b)  ==>  ln(a/b)
+log=collect | x > 0 | 2*ln(x)  ==>  ln(x^2)
+log=collect | - | ln(a) + ln(b)  ==>  ln(a) + ln(b)
+
+# Branch (check 4): Principal gives the principal complex root, Real the real one
+branch=principal | - | (-8)^(1/3)  ==>  1 + sqrt(3)*i
+branch=principal | - | (-1)^(1/3)  ==>  1/2 + 1/2*sqrt(3)*i
+branch=principal | - | (-8)^(2/3)  ==>  2*sqrt(3)*i - 2
+branch=principal | - | (-4)^(1/2)  ==>  2*i
+branch=principal | - | sqrt(x^2)  ==>  abs(x)
+branch=real | - | (-8)^(1/3)  ==>  -2
+branch=real | - | (-32)^(1/5)  ==>  -2
+branch=real | - | (-8)^(2/3)  ==>  4
+branch=real | - | (-4)^(1/2)  ==>  2*i
+branch=real | - | sqrt(x^2)  ==>  abs(x)
