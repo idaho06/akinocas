@@ -104,3 +104,12 @@ fn the_capabilities_list_check() {
             .supports(&Capability::Op(OpKind::Check))
     );
 }
+
+#[test]
+fn a_note_leaves_out_bound_variables() {
+    // P5.0a (Phase 4 follow-up 2): `t` is bound by the integral.
+    assert_eq!(
+        check("-", "y = x + int(t, t, 0, a)"),
+        "y = x + int(t, t, 0, a) | depends on a, x, y"
+    );
+}

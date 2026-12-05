@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod error;
+mod free;
 pub mod lexer;
 pub mod names;
 pub mod normal;
@@ -15,6 +16,7 @@ mod substitute;
 
 pub use ast::{Decimal, Expr, Head, Name, Path, build};
 pub use error::{Hint, ParseError, ParseErrorKind};
+pub use free::free_variables;
 pub use normal::is_normal_form;
 pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical};

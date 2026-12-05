@@ -133,3 +133,10 @@ fn the_capabilities_list_solve() {
             .supports(&Capability::Op(OpKind::Solve))
     );
 }
+
+#[test]
+fn a_bound_variable_is_no_candidate_for_the_unknown() {
+    // P5.0a (Phase 4 follow-up 2): the index `k` of the sum is bound, so `x` is the only
+    // variable and needs no choice.
+    assert_eq!(solve("x = sum(k, k, 1, 3)", &[]), "x = 6");
+}
