@@ -4,7 +4,6 @@
 pub mod app;
 pub mod atlas;
 pub mod fonts;
-pub mod keys;
 pub mod paint;
 pub mod raster;
 pub mod snap;
@@ -12,6 +11,8 @@ pub mod worker;
 
 mod author;
 mod entries;
+mod input;
+mod runtime;
 mod stack;
 mod status;
 

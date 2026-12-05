@@ -1,18 +1,18 @@
-//! The application state and its egui UI: the entry list, the author line (P2.8) and the
-//! hard-wired Simplify key with its status line (P2.9).
+//! The application window and its egui UI (architecture.md §4.6; ADR 0016, 0017, 0026 §5): the
+//! entry list, the author line (P2.8) and the status line (P2.9). The egui-free logic lives in
+//! `acas-commands` (`AppState` + `update()`) and `acas-keys` (`KeyMachine`): this frame's egui
+//! events go through the key machine, the commands it recognises through `update()`, and the
+//! engine jobs the effects ask for through the runner, synchronously (ADR 0026 §3).
 
-use acas_engine::{
-    AngleUnit, Assumption, CancelToken, Domain, Engine, EngineError, EngineOp, EngineRequest, Env,
-    EvalSettings, ProcessRunner, SimplifyOptions, SyncRunner, WorkerCommand,
-};
+use acas_commands::{Action, AppState, Mode, Registry};
+use acas_engine::{Engine, ProcessRunner, SyncRunner, WorkerCommand};
 use acas_expr::{Expr, print_canonical};
+use acas_keys::{KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
-use acas_session::{Provenance, Session, SessionSettings};
+use acas_session::Session;
 use acas_symplex::SymplexEngine;
 use eframe::egui;
-use std::collections::BTreeMap;
 
-use crate::keys::{KeyCommand, KeyLayer, Mode};
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
@@ -21,54 +21,26 @@ pub const AUTHOR_ID: &str = "author";
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
 
-/// The time limit of an engine request, in milliseconds (ADR 0024 §6; a preference in P8.2). The
-/// worker process enforces it; the request still blocks the UI thread until then (P4.4; the
-/// background job arrives in P5.2 and P6.7).
-pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
-
-/// The engine's settings for a session's settings: domain and angle unit carry over, and each
-/// assumption is read with `Assumption::parse`. An assumption it cannot read is an error.
-/// (`acas-session` does not depend on `acas-engine`, so the app converts.)
-pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineError> {
-    let domain = match settings.domain {
-        acas_session::Domain::Real => Domain::Real,
-        acas_session::Domain::Complex => Domain::Complex,
-    };
-    let angle_unit = match settings.angle_unit {
-        acas_session::AngleUnit::Radian => AngleUnit::Radian,
-        acas_session::AngleUnit::Degree => AngleUnit::Degree,
-    };
-    let assumptions = settings
-        .assumptions
-        .iter()
-        .map(|text| Assumption::parse(text))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(EvalSettings {
-        domain,
-        angle_unit,
-        assumptions,
-    })
-}
-
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
 /// `acas_engine::FakeEngine`).
 pub struct AkinoApp<E: Engine = SymplexEngine> {
     font: LoadedFont,
     glyphs: AtlasTextures,
-    keys: KeyLayer,
-    session: Session,
-    /// The highlighted entry's position (`n` of `#n`), if there are entries.
-    highlight: Option<usize>,
-    /// The author line's text.
-    author: String,
+    /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
+    /// author line's text and the status-line message.
+    state: AppState,
+    /// The command registry: the status line's display names and the default key sequences.
+    registry: Registry,
+    /// The key map built from the registry's default key sequences.
+    keymap: KeyMap,
+    /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
+    machine: KeyMachine,
     /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
     /// changes and the mouse wheel stays free otherwise.
     scrolled_to: Option<usize>,
     /// Runs engine requests in the UI thread; `Err` is why there is no engine (the engine could
     /// not start).
     runner: Result<SyncRunner<E>, String>,
-    /// A message for the status line (an engine error), shown until the next key command.
-    message: Option<String>,
 }
 
 impl AkinoApp {
@@ -90,10 +62,10 @@ impl AkinoApp<ProcessRunner> {
         }
     }
 
-    /// A new app whose engine is a worker started with `cmd`. If the worker cannot start, the app
-    /// still opens, with no engine: the status line shows `engine not available: <reason>`, and
-    /// `S` shows the same reason instead of sending a request. Fails only if a bundled font
-    /// cannot be loaded.
+    /// A new app whose engine is a worker started with `cmd`. If the worker cannot start, the
+    /// app still opens, with no engine: the status line shows `engine not available: <reason>`,
+    /// and an engine command shows the same reason instead of sending a request. Fails only if
+    /// a bundled font cannot be loaded.
     pub fn with_worker_command(cmd: WorkerCommand) -> Result<Self, RenderError> {
         match ProcessRunner::new(cmd) {
             Ok(runner) => Self::with_engine(runner),
@@ -101,13 +73,13 @@ impl AkinoApp<ProcessRunner> {
         }
     }
 
-    /// A new app with no engine: the status line shows `engine not available: <reason>`, and `S`
-    /// shows the same reason instead of sending a request. Fails only if a bundled font cannot
-    /// be loaded.
+    /// A new app with no engine: the status line shows `engine not available: <reason>`, and an
+    /// engine command shows the same reason instead of sending a request. Fails only if a
+    /// bundled font cannot be loaded.
     fn without_engine(reason: String) -> Result<Self, RenderError> {
         let message = format!("engine not available: {reason}");
         let mut app = Self::build(Err(reason))?;
-        app.message = Some(message);
+        app.state.message = Some(message);
         Ok(app)
     }
 }
@@ -120,23 +92,24 @@ impl<E: Engine> AkinoApp<E> {
     }
 
     /// Builds the app around `runner` (`Err` when the engine could not start, with the reason),
-    /// with the default math font and an empty session. Fails only if a bundled font cannot be
-    /// loaded.
+    /// with the default math font, an empty session, the built-in command registry and its
+    /// default key map. Fails only if a bundled font cannot be loaded.
     fn build(runner: Result<SyncRunner<E>, String>) -> Result<Self, RenderError> {
+        let registry = Registry::builtin();
+        let keymap = KeyMap::defaults(&registry);
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
-            keys: KeyLayer::new(),
-            session: Session::new(),
-            highlight: None,
-            author: String::new(),
+            state: AppState::new(),
+            registry,
+            keymap,
+            machine: KeyMachine::new(),
             scrolled_to: None,
             runner,
-            message: None,
         })
     }
 
-    /// Draws the whole window into `ui`, after running the keyboard layer on this frame's
+    /// Draws the whole window into `ui`, after running the key machine on this frame's
     /// events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -147,12 +120,17 @@ impl<E: Engine> AkinoApp<E> {
         // Declared before the author panel so the status line is the lowest panel.
         egui::Panel::bottom("status").show(ui, |ui| crate::status::show(&status, ui));
         egui::Panel::bottom("author").show(ui, |ui| {
-            crate::author::show(&mut self.author, &self.session, &mut painter, ui)
+            crate::author::show(
+                &mut self.state.author,
+                &self.state.session,
+                &mut painter,
+                ui,
+            )
         });
         egui::CentralPanel::default().show(ui, |ui| {
             crate::entries::show(
-                self.session.entries(),
-                self.highlight,
+                self.state.session.entries(),
+                self.state.highlighted_position(),
                 &mut self.scrolled_to,
                 &mut painter,
                 ui,
@@ -160,152 +138,52 @@ impl<E: Engine> AkinoApp<E> {
         });
     }
 
-    /// The keyboard layer, before any widget: it takes this frame's events out of egui and gives
-    /// back the ones it did not handle, then its commands are applied in order. In Home mode the
-    /// focus move egui derived from Tab/arrows in its begin pass is cancelled, so no Home key
-    /// moves the focus.
+    /// The key adapter, before any widget: each of this frame's events goes to the key machine
+    /// with the mode current at that point (a command may change it mid-frame) — a command runs
+    /// through [`Self::dispatch`], a pending prefix or a consumed event is dropped, and a passed
+    /// event goes back to egui. Afterwards, outside Author mode, the focus move egui derived from
+    /// Tab/arrows in its begin pass is cancelled, so no key moves the focus.
     fn keyboard(&mut self, ctx: &egui::Context) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
-        let out = self.keys.process(events);
-        ctx.input_mut(|i| i.events = out.kept);
-        if self.keys.mode() == Mode::Home {
+        let mut kept = Vec::with_capacity(events.len());
+        for event in events {
+            match crate::input::key_event(&event) {
+                Some(key_event) => {
+                    let mode = self.state.mode;
+                    match self.machine.feed(mode, &self.keymap, &key_event) {
+                        KeyOutcome::Command(id) => self.dispatch(Action::Run(id)),
+                        KeyOutcome::Pending | KeyOutcome::Consumed => {}
+                        KeyOutcome::Pass => kept.push(event),
+                    }
+                }
+                None => kept.push(event),
+            }
+        }
+        ctx.input_mut(|i| i.events = kept);
+        if self.state.mode != Mode::Author {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
-        for command in out.commands {
-            self.apply(command);
-        }
+    }
+
+    /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
+    /// jobs synchronously through the runner (ADR 0026 §3).
+    fn dispatch(&mut self, action: Action) {
+        crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.runner, action);
     }
 
     /// The focus of the author line (S5 #7): in Author mode the line holds the keyboard focus —
-    /// a request can be lost, so it is repeated every frame until it holds; in Home mode it is
-    /// surrendered.
+    /// a request can be lost, so it is repeated every frame until it holds; in any other mode
+    /// the line's focus is surrendered.
     fn focus_author(&self, ctx: &egui::Context) {
         let author = egui::Id::unique(AUTHOR_ID);
         let focused = ctx.memory(|m| m.focused());
-        match self.keys.mode() {
-            Mode::Author if focused != Some(author) => {
+        if self.state.mode == Mode::Author {
+            if focused != Some(author) {
                 ctx.memory_mut(|m| m.request_focus(author));
                 ctx.request_repaint();
             }
-            Mode::Home if focused == Some(author) => {
-                ctx.memory_mut(|m| m.surrender_focus(author));
-            }
-            _ => {}
-        }
-    }
-
-    /// Applies one command of the keyboard layer. The pending status-line message is cleared
-    /// first, so it shows until the next key command.
-    fn apply(&mut self, command: KeyCommand) {
-        self.message = None;
-        match command {
-            KeyCommand::AuthorStart => {} // the focus step above focuses the author line
-            KeyCommand::AuthorAccept => self.accept(),
-            KeyCommand::AuthorCancel => self.author.clear(),
-            KeyCommand::Simplify => self.simplify(),
-            KeyCommand::NavPrev => self.navigate(|n, _len| n.saturating_sub(1).max(1)),
-            KeyCommand::NavNext => self.navigate(|n, len| (n + 1).min(len)),
-            KeyCommand::NavFirst => self.navigate(|_n, _len| 1),
-            KeyCommand::NavLast => self.navigate(|_n, len| len),
-        }
-    }
-
-    /// Enter on the author line: a non-blank text that parses is appended as a new entry (its
-    /// input kept, C4) and highlighted; a text that does not parse stays in the line for fixing
-    /// (the mode goes back to Author).
-    fn accept(&mut self) {
-        if self.author.trim().is_empty() {
-            return;
-        }
-        match crate::author::parse_author(&self.author, &self.session) {
-            Ok(expr) => {
-                let input = Some(self.author.clone());
-                let id = self.session.append(expr, input, Provenance::Authored);
-                self.highlight = self.session.position_of(id);
-                self.author.clear();
-            }
-            Err(_) => self.keys.set_mode(Mode::Author),
-        }
-    }
-
-    /// Moves the highlight with `f` (current position, entry count), clamped to `1..=len`; with
-    /// no entries the highlight stays `None`.
-    fn navigate(&mut self, f: impl FnOnce(usize, usize) -> usize) {
-        let len = self.session.entries().len();
-        self.highlight = if len == 0 {
-            None
-        } else {
-            let current = self.highlight.unwrap_or(len).clamp(1, len);
-            Some(f(current, len))
-        };
-    }
-
-    /// `S` in Home: simplifies the highlighted entry and appends the first result as a new
-    /// highlighted entry. Hard-wired here, temporary until the Phase 5 command registry. With no
-    /// highlighted entry, or a highlighted comment (which has no expression), it does nothing
-    /// (no engine request); an engine error or an empty answer only sets the status-line
-    /// message, keeping the highlight.
-    fn simplify(&mut self) {
-        let Some(n) = self.highlight else {
-            return;
-        };
-        let Some(entry) = self.session.by_position(n) else {
-            return;
-        };
-        let Some(expr) = entry.expr() else {
-            return;
-        };
-        let input_id = entry.id;
-        let settings = match eval_settings(self.session.settings()) {
-            Ok(settings) => settings,
-            Err(e) => {
-                self.message = Some(format!("Simplify(#{n}): {e}"));
-                return;
-            }
-        };
-        let request = EngineRequest {
-            op: EngineOp::Simplify {
-                expr: expr.clone(),
-                options: SimplifyOptions::default(),
-            },
-            env: Env::default(),
-            settings,
-            time_limit_ms: DEFAULT_TIME_LIMIT_MS,
-        };
-        let runner = match self.runner.as_mut() {
-            Ok(runner) => runner,
-            Err(reason) => {
-                self.message = Some(format!("Simplify(#{n}): engine not available: {reason}"));
-                return;
-            }
-        };
-        // The engine's answer as the entry to append, or why there is none.
-        let result = runner
-            .run(&request, &CancelToken::new())
-            .map_err(|e| e.to_string())
-            .and_then(|output| {
-                output
-                    .results
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| "the engine gave no result".to_owned())
-            });
-        match result {
-            Ok(expr) => {
-                let id = self.session.append(
-                    expr,
-                    None,
-                    Provenance::Command {
-                        command: crate::status::SIMPLIFY_COMMAND.into(),
-                        inputs: vec![input_id],
-                        selection: None,
-                        args: BTreeMap::new(),
-                        settings: self.session.settings().clone(),
-                    },
-                );
-                self.highlight = self.session.position_of(id);
-            }
-            Err(reason) => self.message = Some(format!("Simplify(#{n}): {reason}")),
+        } else if focused == Some(author) {
+            ctx.memory_mut(|m| m.surrender_focus(author));
         }
     }
 
@@ -316,25 +194,22 @@ impl<E: Engine> AkinoApp<E> {
 
     /// The session (the entries).
     pub fn session(&self) -> &Session {
-        &self.session
+        &self.state.session
     }
 
     /// The highlighted entry's position (`n` of `#n`), if there are entries.
     pub fn highlighted(&self) -> Option<usize> {
-        self.highlight
+        self.state.highlighted_position()
     }
 
     /// The author line's current text.
     pub fn author_text(&self) -> &str {
-        &self.author
+        &self.state.author
     }
 
     /// Which part of the window owns the keyboard.
-    pub fn mode(&self) -> acas_commands::Mode {
-        match self.keys.mode() {
-            Mode::Home => acas_commands::Mode::Home,
-            Mode::Author => acas_commands::Mode::Author,
-        }
+    pub fn mode(&self) -> Mode {
+        self.state.mode
     }
 
     /// The engine, for inspection (a `FakeEngine`'s requests in tests); `None` when it could
@@ -346,13 +221,7 @@ impl<E: Engine> AkinoApp<E> {
     /// The status line's text: the pending message (an engine error) if there is one, else the
     /// highlighted entry's origin — `typed`, or `Simplify(#n)` (interaction.md §1).
     pub fn status_text(&self) -> String {
-        if let Some(message) = &self.message {
-            return message.clone();
-        }
-        self.highlight
-            .and_then(|n| self.session.by_position(n))
-            .map(|entry| crate::status::origin_text(&self.session, entry))
-            .unwrap_or_default()
+        self.state.status_text(&self.registry)
     }
 }
 
