@@ -511,18 +511,17 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `sum {',' sum}`: the items of an argument list or, with `relations`, `relation {','
-    /// relation}`: the items of a bracket list, which may be relations (R5, ADR 0025). Each item
-    /// comes with its span.
-    fn comma_list(&mut self, relations: bool) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
+    /// `{',' parse_item}` after one item parsed by `parse_item`: the items of an argument list
+    /// ([`Self::sum`]) or of a bracket list ([`Self::relation`] — its items may be relations,
+    /// R5, ADR 0025). Each item comes with its span.
+    fn comma_list(
+        &mut self,
+        parse_item: fn(&mut Self) -> Result<Expr, ParseError>,
+    ) -> Result<Vec<(Expr, Range<usize>)>, ParseError> {
         let mut items = Vec::new();
         loop {
             let start = self.pos;
-            let item = if relations {
-                self.relation()?
-            } else {
-                self.sum()?
-            };
+            let item = parse_item(self)?;
             items.push((item, self.operand_span(start)));
             if self.peek_kind() != Some(&TokenKind::Comma) {
                 return Ok(items);
@@ -855,8 +854,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' sum {',' sum} ']'. A `Name` goes through
-    /// [`Parser::name_operand`]: a function application or a plain `Sym`.
+    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' relation {',' relation} ']'.
+    /// A `Name` goes through [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
             return Err(self.end_error());
@@ -957,7 +956,7 @@ impl<'a> Parser<'a> {
     /// comma-separated arguments at the `sum` level, the argument count checked, then the node
     /// built.
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let mut args = self.comma_list(false)?;
+        let mut args = self.comma_list(Self::sum)?;
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
@@ -1141,12 +1140,13 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses `[item, …]` after the `[` at byte `start` (S1): a vector, or a matrix when every
-    /// item is a vector of the same length (the rows). Rows of different lengths, or rows mixed
-    /// with plain items, are `BadMatrix` spanning the whole bracket.
+    /// Parses `[item, …]` after the `[` at byte `start` (S1): a vector — whose items may be
+    /// relations (R5, ADR 0025) — or a matrix when every item is a vector of the same length
+    /// (the rows). Rows of different lengths, or rows mixed with plain items, are `BadMatrix`
+    /// spanning the whole bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
         self.bump();
-        let items = self.comma_list(true)?;
+        let items = self.comma_list(Self::relation)?;
         let end = self.expect(TokenKind::RBracket)?.span.end;
         if items.iter().all(|(e, _)| vector_len(e).is_none()) {
             return self.build(Head::Vector, items);

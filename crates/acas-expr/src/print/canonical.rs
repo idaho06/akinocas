@@ -100,12 +100,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
             Head::Vector => {
                 // A vector may hold relations (R5), so its items print at relation level.
                 out.push('[');
-                for (i, item) in children.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    write_expr(item, Level::Relation, out);
-                }
+                write_items(children, Level::Relation, out);
                 out.push(']');
             }
             Head::Matrix => {
@@ -174,7 +169,7 @@ fn write_product(factors: &[Expr], out: &mut String) {
 fn write_call(name: &str, args: &[Expr], out: &mut String) {
     out.push_str(name);
     out.push('(');
-    write_items(args, out);
+    write_items(args, Level::Sum, out);
     out.push(')');
 }
 
@@ -190,13 +185,13 @@ fn write_calculus(keyword: &str, children: &[Expr], out: &mut String) {
     write_call(keyword, args, out);
 }
 
-/// Appends `items` at sum level, separated by `, ` (C5).
-fn write_items(items: &[Expr], out: &mut String) {
+/// Appends `items` at level `min`, separated by `, ` (C5).
+fn write_items(items: &[Expr], min: Level, out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        write_expr(item, Level::Sum, out);
+        write_expr(item, min, out);
     }
 }
 

@@ -171,10 +171,9 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         // A vector may hold relations: a system, an `EIGENVALUES` result (R5, ADR 0025).
         Head::Vector => Ok(Expr::Node(Head::Vector, children)),
         // A matrix row may not (R5): the first row holding a relation is at fault.
-        Head::Matrix => match children.iter().position(|row| match row {
-            Expr::Node(Head::Vector, items) => items.iter().any(is_relation),
-            _ => false,
-        }) {
+        Head::Matrix => match children.iter().position(
+            |row| matches!(row, Expr::Node(Head::Vector, items) if items.iter().any(is_relation)),
+        ) {
             Some(i) => Err(RelationError {
                 kind: ParseErrorKind::RelationOperand,
                 child: i,
