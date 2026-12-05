@@ -1,23 +1,28 @@
-//! Factor with the amounts Trivial, Squarefree and Rational (implementation-plan P4.12;
-//! ADR 0019; S6 §4; derive-reference §7). raDical and Complex are a later step (P4.13).
+//! Factor with the amounts Trivial, Squarefree, Rational, raDical and Complex
+//! (implementation-plan P4.12, P4.13; ADR 0019, ADR 0024 §2; S6 §4; derive-reference §7,
+//! §2b checks 7 and 10). raDical and Complex split each irreducible rational factor over the
+//! field of its roots' radicals (see [`extension`]).
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use acas_engine::{
     Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, FactorAmount, OpKind,
 };
-use acas_expr::build::{div, int, mul, pow};
+use acas_expr::build::{add, div, int, mul, neg, pow};
 use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::BigInt;
-use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::expr::Ex;
+use symplex::prelude::Complex64;
 
-use crate::context::{declare, free_names, new_context, to_ex};
+use crate::context::{declare, declare_except, free_names, new_context, to_ex};
 use crate::{from_tree, present};
 
-/// What this operation adds to the engine's capabilities: the operation itself and the three
+mod extension;
+
+/// What this operation adds to the engine's capabilities: the operation itself and the five
 /// amounts implemented here.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![
@@ -25,23 +30,20 @@ pub(crate) fn capabilities() -> Vec<Capability> {
         Capability::Factor(FactorAmount::Trivial),
         Capability::Factor(FactorAmount::Squarefree),
         Capability::Factor(FactorAmount::Rational),
+        Capability::Factor(FactorAmount::Radical),
+        Capability::Factor(FactorAmount::Complex),
     ]
 }
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
 /// as in Derive). A relation is factored side by side and keeps the head the user typed
-/// (S6 §1). Radical and Complex are refused for now (P4.13).
+/// (S6 §1).
 pub(crate) fn run(
     expr: &Expr,
     amount: FactorAmount,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if matches!(amount, FactorAmount::Radical | FactorAmount::Complex) {
-        return Err(EngineError::Unsupported(format!(
-            "factor amount {amount:?} is not available yet"
-        )));
-    }
     let result = super::per_side(expr, |e| one(e, amount, vars, settings))?;
     Ok(EngineOutput {
         results: vec![result],
@@ -52,7 +54,8 @@ pub(crate) fn run(
 /// Factors one non-relation expression. An integer ≥ 2 goes to [`factor_integer`]; anything
 /// else runs in a fresh symplex context (see [`new_context`]) as in Simplify: the free
 /// variables are declared and the expression is converted with trig arguments in radians
-/// (see [`to_ex`]).
+/// (see [`to_ex`]). raDical and Complex declare the one variable complex, so that solving
+/// the factors finds their complex roots too (derive-reference §2b check 4).
 fn one(
     expr: &Expr,
     amount: FactorAmount,
@@ -65,16 +68,22 @@ fn one(
         return Ok(factor_integer(n));
     }
     let ctx = new_context(settings);
-    declare(&ctx, expr, settings)?;
-    let ex = to_ex(&ctx, expr, settings)?;
     let var_set = factor_vars(expr, vars);
+    let var = single_var(&var_set);
+    match (amount, var) {
+        (FactorAmount::Radical | FactorAmount::Complex, Some(v)) => {
+            declare_except(&ctx, expr, settings, &[v])?;
+        }
+        _ => declare(&ctx, expr, settings)?,
+    }
+    let ex = to_ex(&ctx, expr, settings)?;
     match amount {
         FactorAmount::Trivial => trivial(&ex, expr),
-        FactorAmount::Squarefree => squarefree(&ctx, &ex, &var_set, expr),
-        FactorAmount::Rational => rational(&ctx, &ex, &var_set, expr),
-        other => Err(EngineError::Unsupported(format!(
-            "factor amount {other:?} is not available yet"
-        ))),
+        FactorAmount::Squarefree => squarefree(&ctx, &ex, &var_set, expr, settings),
+        FactorAmount::Rational => rational(&ctx, &ex, &var_set, expr, settings),
+        FactorAmount::Radical | FactorAmount::Complex => {
+            extension::run(&ctx, &ex, &var_set, amount, expr, settings)
+        }
     }
 }
 
@@ -135,6 +144,7 @@ fn squarefree(
     ex: &Ex,
     vars: &BTreeSet<&str>,
     input: &Expr,
+    settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let Some(var) = single_var(vars) else {
         if vars.is_empty() {
@@ -160,7 +170,7 @@ fn squarefree(
     for (part, mult) in &parts {
         factors.push(power(to_expr(part)?, *mult));
     }
-    Ok(assemble(factors, Some(var)))
+    Ok(assemble(factors, Some(var), ctx, settings))
 }
 
 /// Rational: the content and the irreducible factors over the rationals — `factor(var)` with
@@ -172,6 +182,7 @@ fn rational(
     ex: &Ex,
     vars: &BTreeSet<&str>,
     input: &Expr,
+    settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let var = single_var(vars);
     let (_, denom) = ex.as_numer_denom();
@@ -181,14 +192,17 @@ fn rational(
     if quotient && !is_constant(&to_expr(&denom)?) {
         let (nc, nf, _) = rational_parts(ctx, &numer, var)?;
         let (dc, df, _) = rational_parts(ctx, &denom, var)?;
-        return Ok(present(div(join(nc, nf, var), join(dc, df, var))));
+        return Ok(present(div(
+            join(nc, nf, var, ctx, settings),
+            join(dc, df, var, ctx, settings),
+        )));
     }
     let (content, factors, changed) = rational_parts(ctx, &target, var)?;
     if !quotient && content.is_none() && !changed {
         // Nothing to factor: an echo.
         return Ok(input.clone());
     }
-    Ok(join(content, factors, var))
+    Ok(join(content, factors, var, ctx, settings))
 }
 
 /// The content (unless one) and the irreducible factors of `ex` over the rationals, and
@@ -214,125 +228,252 @@ fn rational_parts(
 
 /// The content (when not one) and the factors as one product in Derive's order (see
 /// [`assemble`]).
-fn join(content: Option<Expr>, factors: Vec<Expr>, var: Option<&str>) -> Expr {
+fn join(
+    content: Option<Expr>,
+    factors: Vec<Expr>,
+    var: Option<&str>,
+    ctx: &Context,
+    settings: &EvalSettings,
+) -> Expr {
     let mut all = Vec::new();
     if let Some(c) = content {
         all.push(c);
     }
     all.extend(factors);
-    assemble(all, var)
+    assemble(all, var, ctx, settings)
 }
 
 /// The factors as one product in Derive's order (see [`order_factors`]), presented. The product
 /// is built in our AST, never from symplex values: symplex distributes a number times a sum,
 /// so `2*(2*x + 3*y)` would collapse back to `4*x + 6*y`.
-fn assemble(mut factors: Vec<Expr>, var: Option<&str>) -> Expr {
-    order_factors(&mut factors, var);
+fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &EvalSettings) -> Expr {
+    let mut factors = factors;
+    order_factors(&mut factors, var, ctx, settings);
     present(product(factors))
 }
 
-/// Derive's factor order (derive-reference §2b check 7): the number first, then the (powers of)
-/// linear factors in `var` by descending constant term — `(x + 1)` before `(x - 1)` — and all
-/// other factors in the order symplex returned them. Without `var` only the number moves.
-fn order_factors(factors: &mut Vec<Expr>, var: Option<&str>) {
-    let mut numbers = Vec::new();
+/// Derive's factor order (derive-reference §2b check 10): the number (the content) first;
+/// then the powers of the bare variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`); then
+/// the linear factors `(x + c)` by their constant `c`, the real constants first, descending,
+/// then the non-real ones by real part descending and imaginary part descending (the constants
+/// are compared numerically, see [`numeric_key`]); then the factors of higher degree, by degree
+/// ascending, ties by the next coefficient numerically, descending. Factors that are not
+/// polynomials in the variable keep symplex's order at the end. With several variables only
+/// the numbers move to the front.
+fn order_factors(
+    factors: &mut Vec<Expr>,
+    var: Option<&str>,
+    ctx: &Context,
+    settings: &EvalSettings,
+) {
+    let Some(var) = var else {
+        // Several variables: only the number moves to the front.
+        let mut numbers = Vec::new();
+        let mut rest = Vec::new();
+        for factor in factors.drain(..) {
+            if is_number(&factor) {
+                numbers.push(factor);
+            } else {
+                rest.push(factor);
+            }
+        }
+        factors.extend(numbers);
+        factors.extend(rest);
+        return;
+    };
+    let mut content: Vec<Expr> = Vec::new();
+    let mut var_powers: Vec<(BigInt, Expr)> = Vec::new();
     let mut linear: Vec<(Expr, Expr)> = Vec::new();
-    let mut rest = Vec::new();
+    let mut higher: Vec<(usize, Expr, Expr)> = Vec::new();
+    let mut rest: Vec<Expr> = Vec::new();
     for factor in factors.drain(..) {
-        let constant = var.and_then(|v| linear_constant(&factor, v));
-        if is_number(&factor) {
-            numbers.push(factor);
-        } else if let Some(c) = constant {
-            linear.push((c, factor));
+        if free_names(&factor).is_empty() {
+            // The number (the content): a literal or any constant, `sqrt(2)` included.
+            content.push(factor);
+        } else if let Some(exp) = bare_var_power(&factor, var) {
+            var_powers.push((exp, factor));
+        } else if let Some(coeffs) = poly_coeffs(&factor, var) {
+            let coeffs = trim_zeros(coeffs);
+            if coeffs.is_empty() {
+                rest.push(factor);
+                continue;
+            }
+            let degree = coeffs.len() - 1;
+            if degree == 1 {
+                linear.push((coeffs[0].clone(), factor));
+            } else if degree >= 2 {
+                higher.push((degree, coeffs[degree - 1].clone(), factor));
+            } else {
+                rest.push(factor);
+            }
         } else {
+            // Not a polynomial in the variable: symplex's order, at the end.
             rest.push(factor);
         }
     }
-    // A stable sort: factors whose constant term is not numeric keep symplex's order.
-    linear.sort_by(
-        |(a, _), (b, _)| match (numeric_constant(a), numeric_constant(b)) {
-            (Some(x), Some(y)) => y.cmp(&x),
-            _ => std::cmp::Ordering::Equal,
-        },
-    );
-    factors.extend(numbers);
+    var_powers.sort_by(|(a, _), (b, _)| a.cmp(b));
+    // A stable sort: factors whose constant does not evaluate keep symplex's order.
+    linear.sort_by(|(ca, _), (cb, _)| {
+        match (
+            numeric_key(ctx, settings, ca),
+            numeric_key(ctx, settings, cb),
+        ) {
+            (Some(a), Some(b)) => cmp_constant_desc(&a, &b),
+            _ => Ordering::Equal,
+        }
+    });
+    higher.sort_by(|(da, na, _), (db, nb, _)| {
+        da.cmp(db).then_with(|| {
+            match (
+                numeric_key(ctx, settings, na),
+                numeric_key(ctx, settings, nb),
+            ) {
+                (Some(a), Some(b)) => cmp_constant_desc(&a, &b),
+                _ => Ordering::Equal,
+            }
+        })
+    });
+    factors.extend(content);
+    factors.extend(var_powers.into_iter().map(|(_, f)| f));
     factors.extend(linear.into_iter().map(|(_, f)| f));
+    factors.extend(higher.into_iter().map(|(_, _, f)| f));
     factors.extend(rest);
 }
 
-/// The constant term when `factor` is a power of a linear factor in `var` (a sum with exactly
-/// one `coeff*var` term, or `var` itself, possibly negated); `None` otherwise.
-fn linear_constant(factor: &Expr, var: &str) -> Option<Expr> {
+/// The exponent when `factor` is a power of the bare variable (`x`, `x^m`); `None` otherwise.
+fn bare_var_power(factor: &Expr, var: &str) -> Option<BigInt> {
     match factor {
+        Expr::Sym(name) if name.as_str() == var => Some(BigInt::from(1)),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
-            [base, Expr::Int(m)] if *m >= BigInt::from(1) => linear_constant(base, var),
+            [Expr::Sym(name), Expr::Int(m)] if name.as_str() == var && *m >= BigInt::from(1) => {
+                Some(m.clone())
+            }
             _ => None,
         },
-        Expr::Sym(name) if name.as_str() == var => Some(int(0)),
-        Expr::Node(Head::Neg, args) => match args.as_slice() {
-            [inner] => linear_constant(inner, var),
-            _ => None,
-        },
-        Expr::Node(Head::Mul, factors) => {
-            let mut var_factor = None;
-            for f in factors {
-                if contains_var(f, var) {
-                    if var_factor.is_some() {
-                        return None;
-                    }
-                    var_factor = Some(f);
-                }
-            }
-            // The var factor is a `Sym` only when it is `var` itself (`contains_var` matched).
-            match var_factor {
-                Some(Expr::Sym(_)) => Some(int(0)),
-                _ => None,
-            }
+        _ => None,
+    }
+}
+
+/// The numeric value of a constant, for the factor-order keys: the expression converted in
+/// `ctx` and evaluated to a complex number; `None` when it has free variables or does not
+/// evaluate.
+fn numeric_key(ctx: &Context, settings: &EvalSettings, e: &Expr) -> Option<Complex64> {
+    to_ex(ctx, e, settings).ok()?.eval_complex64().ok()
+}
+
+/// Derive's order of two constants (check 10): the real ones first, by descending value; then
+/// the non-real ones by real part descending, then imaginary part descending.
+fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
+    match (a.im == 0.0, b.im == 0.0) {
+        (true, true) => b.re.partial_cmp(&a.re).unwrap_or(Ordering::Equal),
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => {
+            b.re.partial_cmp(&a.re)
+                .unwrap_or(Ordering::Equal)
+                .then(b.im.partial_cmp(&a.im).unwrap_or(Ordering::Equal))
         }
-        Expr::Node(Head::Add, terms) => {
-            let mut var_terms = terms.iter().filter(|t| contains_var(t, var));
-            let (Some(term), None) = (var_terms.next(), var_terms.next()) else {
-                return None;
-            };
-            if !is_linear_term(term, var) {
-                return None;
+    }
+}
+
+/// The coefficients of `e` as a polynomial in `var`, ascending, when it is one; `None`
+/// otherwise. The coefficients are free of `var`. Used for the factor-order keys only, so the
+/// coefficient arithmetic is our plain AST, unsimplified. Powers above 64 are not expanded.
+fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
+    match e {
+        Expr::Node(Head::Neg, args) => match args.as_slice() {
+            [inner] => poly_coeffs(inner, var).map(|cs| cs.into_iter().map(neg).collect()),
+            _ => None,
+        },
+        _ if !contains_var(e, var) => Some(vec![e.clone()]),
+        Expr::Sym(name) if name.as_str() == var => Some(vec![int(0), int(1)]),
+        Expr::Node(Head::Pow, args) => match args.as_slice() {
+            [base, Expr::Int(k)]
+                if *k >= BigInt::from(1) && u32::try_from(k).map(|m| m <= 64) == Ok(true) =>
+            {
+                let p = poly_coeffs(base, var)?;
+                let mut acc = vec![int(1)];
+                for _ in 0..u32::try_from(k).ok()? {
+                    acc = convolve(&acc, &p);
+                }
+                Some(acc)
             }
-            let rest: Vec<Expr> = terms
-                .iter()
-                .filter(|t| !contains_var(t, var))
-                .cloned()
-                .collect();
-            Some(match rest.as_slice() {
-                [] => int(0),
-                [only] => only.clone(),
-                _ => Expr::Node(Head::Add, rest),
-            })
+            _ => None,
+        },
+        Expr::Node(Head::Add, terms) => {
+            let mut acc: Vec<Expr> = Vec::new();
+            for term in terms {
+                acc = add_coeffs(acc, poly_coeffs(term, var)?);
+            }
+            Some(acc)
+        }
+        Expr::Node(Head::Mul, factors) => {
+            let mut acc = vec![int(1)];
+            for factor in factors {
+                acc = convolve(&acc, &poly_coeffs(factor, var)?);
+            }
+            Some(acc)
         }
         _ => None,
     }
 }
 
-/// Whether `term` is `coeff * var` with `coeff` free of `var` (degree exactly one in `var`).
-fn is_linear_term(term: &Expr, var: &str) -> bool {
-    match term {
-        Expr::Sym(name) => name.as_str() == var,
-        Expr::Node(Head::Neg, args) => {
-            matches!(args.as_slice(), [inner] if is_linear_term(inner, var))
-        }
-        Expr::Node(Head::Mul, factors) => {
-            let mut seen = false;
-            for factor in factors {
-                if contains_var(factor, var) {
-                    if seen || !matches!(factor, Expr::Sym(name) if name.as_str() == var) {
-                        return false;
-                    }
-                    seen = true;
-                }
-            }
-            seen
-        }
-        _ => false,
+/// Drops the trailing zero literal coefficients of a polynomial.
+fn trim_zeros(mut coeffs: Vec<Expr>) -> Vec<Expr> {
+    while coeffs.last().is_some_and(is_zero) {
+        coeffs.pop();
     }
+    coeffs
+}
+
+/// Adds two coefficient vectors elementwise (our AST, unsimplified).
+fn add_coeffs(a: Vec<Expr>, b: Vec<Expr>) -> Vec<Expr> {
+    let len = a.len().max(b.len());
+    (0..len)
+        .map(|i| {
+            let x = a.get(i).cloned().unwrap_or_else(|| int(0));
+            let y = b.get(i).cloned().unwrap_or_else(|| int(0));
+            add_expr(x, y)
+        })
+        .collect()
+}
+
+/// The product of two coefficient vectors (polynomial multiplication, unsimplified).
+fn convolve(a: &[Expr], b: &[Expr]) -> Vec<Expr> {
+    let mut out = vec![int(0); a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            if is_zero(x) || is_zero(y) {
+                continue;
+            }
+            let m = if is_one(x) {
+                y.clone()
+            } else if is_one(y) {
+                x.clone()
+            } else {
+                mul(vec![x.clone(), y.clone()])
+            };
+            let k = i + j;
+            out[k] = add_expr(std::mem::replace(&mut out[k], int(0)), m);
+        }
+    }
+    out
+}
+
+/// `a + b`, skipping a zero literal on either side.
+fn add_expr(a: Expr, b: Expr) -> Expr {
+    if is_zero(&a) {
+        b
+    } else if is_zero(&b) {
+        a
+    } else {
+        add(vec![a, b])
+    }
+}
+
+/// Whether `e` is the literal zero.
+fn is_zero(e: &Expr) -> bool {
+    matches!(e, Expr::Int(n) if *n == BigInt::ZERO)
 }
 
 /// Whether `expr` contains the variable `var`.
@@ -371,19 +512,6 @@ fn is_constant(e: &Expr) -> bool {
         Expr::Sym(name) => CONSTANTS.contains(&name.as_str()),
         Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_constant(inner)),
         _ => is_number(e),
-    }
-}
-
-/// The value of a numeric literal `e` (a `Neg` of one counts as negative); `None` otherwise.
-fn numeric_constant(e: &Expr) -> Option<BigRational> {
-    match e {
-        Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
-        Expr::Rational(q) => Some(q.clone()),
-        Expr::Node(Head::Neg, args) => match args.as_slice() {
-            [inner] => numeric_constant(inner).map(|q| -q),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

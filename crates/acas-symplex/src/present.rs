@@ -16,16 +16,18 @@ use num_bigint::{BigInt, Sign};
 /// 3. a negative leading coefficient becomes a negation: `(−c)·a·b` → `−(c·a·b)`, `(−1)·a` → `−a`;
 /// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
 /// 5. `Add` and `Mul` are flattened: no child with the parent's head;
-/// 6. Derive's term order in a sum (derive-reference §2b, checks 1, 6 and 8): a term is a
+/// 6. Derive's term order in a sum (derive-reference §2b, checks 1, 6, 8 and 10): a term is a
 ///    monomial per 6a — a quotient `m/k` of a monomial by a positive integer counts as `m`
-///    (8b) —; when every term is one, they sort by descending exponent in the
+///    (8b), and a factor of a product with no free variable counts as a numeric coefficient
+///    (`sqrt(2)*x` is a monomial, check 10), the imaginary unit `i` excepted —; when every
+///    term is one, they sort by descending exponent in the
 ///    alphabetically ordered variable names, so a constant term comes last (6b); any other sum
 ///    orders stably in three groups — non-monomial terms with a free variable, then monomial
 ///    terms with a free variable in 6b's order, then the terms without a free variable, the
 ///    real part (no `i`) before the imaginary part (6d); and a two-term sum `−a + b` reads
 ///    `b − a` (6c);
 /// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
-///    `2·a·b`;
+///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`, check 10);
 /// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
 ///    Rule 8b (derive-reference §2b, check 11): a non-integer rational coefficient of a
 ///    product without quotient factors becomes a quotient with an integer denominator:
@@ -255,8 +257,9 @@ fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
 /// is not a monomial. The names are owned, so the map can be paired with its term for the sort.
 /// A monomial is, after removing one optional `Neg` wrapper, a number literal, a `Sym` that is
 /// not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, a `Mul` whose factors are all
-/// of those kinds (numbers anywhere), or — rule 8b's quotient term — a `Div` of such a monomial
-/// by a positive integer.
+/// of those kinds (numbers anywhere, and any factor with no free variable as a numeric
+/// coefficient — check 10: `sqrt(2)`, `2^(1/3)`, `pi` —, `i` excepted), or — rule 8b's quotient
+/// term — a `Div` of such a monomial by a positive integer.
 fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
     let body = match term {
         Expr::Node(Head::Neg, children) => match children.as_slice() {
@@ -279,6 +282,10 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
             for factor in factors {
                 match factor {
                     Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
+                    // Rule 6a, check 10: a factor with no free variable is a numeric
+                    // coefficient (`sqrt(2)*x` is a monomial); the imaginary unit `i` is not
+                    // one, so 6d can group the imaginary part.
+                    other if is_numeric_coefficient(other) => {}
                     other => {
                         let (name, k) = symbol_factor(other)?;
                         let entry = exponents
@@ -295,6 +302,13 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
         }
     }
     Some(exponents)
+}
+
+/// Rule 6a/7: whether `factor` is a numeric coefficient — any expression with no free variable
+/// except one containing the imaginary unit `i` (rule 6d groups those as the imaginary part):
+/// `sqrt(2)`, `2^(1/3)`, `pi` are coefficients, `x` and `i` are not.
+fn is_numeric_coefficient(factor: &Expr) -> bool {
+    !has_free_variable(factor) && !contains_sym(factor, "i")
 }
 
 /// Rule 6a/7: the `(name, exponent)` of a symbol factor — a non-constant `Sym` (exponent 1) or a
@@ -433,9 +447,10 @@ fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
 // ---------------------------------------------------------------- rule 7: factor order of a product
 
 /// Rule 7: stable-sorts a factor list when every factor is simple — a number literal (a
-/// `Neg(number)` counts as a number, so it stays in front for rule 4b), a non-constant `Sym`, or
-/// a `Pow(Sym, Int ≥ 1)` of a non-constant name: numbers first, then by the symbol's name
-/// (check 1: `2·a·b`). Any other factor keeps the list's order.
+/// `Neg(number)` counts as a number, so it stays in front for rule 4b), a non-constant `Sym`,
+/// a `Pow(Sym, Int ≥ 1)` of a non-constant name, or any factor with no free variable (a
+/// numeric coefficient such as `sqrt(2)`, check 10, `i` excepted): numbers first, then by the
+/// symbol's name (check 1: `2·a·b`, `sqrt(2)·x`). Any other factor keeps the list's order.
 fn sort_factors(factors: &mut [Expr]) {
     if factors.iter().all(is_simple_factor) {
         factors.sort_by(|a, b| factor_key(a).cmp(&factor_key(b)));
@@ -450,7 +465,9 @@ fn is_simple_factor(factor: &Expr) -> bool {
             [inner] => matches!(inner, Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_)),
             _ => false,
         },
-        _ => symbol_factor(factor).is_some(),
+        // Rule 7, check 10: a factor with no free variable is a number for the factor order
+        // (`sqrt(2)*x`); the imaginary unit `i` is not one.
+        other => is_numeric_coefficient(other) || symbol_factor(other).is_some(),
     }
 }
 
