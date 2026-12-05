@@ -4,7 +4,9 @@
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::{eq, sym, vector};
 use acas_expr::{Expr, Head, Name};
+use symplex::context::Context;
 use symplex::errors::SymplexError;
+use symplex::expr::Ex;
 use symplex::polysys::solve_system_ex;
 
 use crate::context::{declare_except, free_names, new_context, to_ex};
@@ -35,21 +37,11 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     let sides = equation_sides(expr)?;
     let ctx = new_context(settings);
     declare_except(&ctx, expr, settings, &[unknown])?;
-    let equation = match sides {
-        Some((lhs, rhs)) => to_ex(&ctx, lhs, settings)? - to_ex(&ctx, rhs, settings)?,
-        None => to_ex(&ctx, expr, settings)?,
-    };
+    let equation = equation_ex(&ctx, expr, sides, settings)?;
     let var = ctx.symbol(unknown);
-    let roots = match equation.solve(&var) {
-        Ok(roots) => roots,
-        Err(SymplexError::NoSolution { .. }) => Vec::new(),
-        Err(e) => return Err(EngineError::Math(e.to_string())),
-    };
+    let roots = or_no_solution(|| equation.solve(&var))?;
     if roots.is_empty() {
-        return Ok(EngineOutput {
-            results: Vec::new(),
-            note: Some("No solutions found".into()),
-        });
+        return no_solutions();
     }
     let results = roots
         .iter()
@@ -83,23 +75,12 @@ fn solve_system(
     declare_except(&ctx, system, settings, &unknowns)?;
     let mut equations = Vec::with_capacity(items.len());
     for item in items {
-        let equation = match equation_sides(item)? {
-            Some((lhs, rhs)) => to_ex(&ctx, lhs, settings)? - to_ex(&ctx, rhs, settings)?,
-            None => to_ex(&ctx, item, settings)?,
-        };
-        equations.push(equation);
+        equations.push(equation_ex(&ctx, item, equation_sides(item)?, settings)?);
     }
     let var_exs: Vec<_> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
-    let solutions = match solve_system_ex(&equations, &var_exs) {
-        Ok(solutions) => solutions,
-        Err(SymplexError::NoSolution { .. }) => Vec::new(),
-        Err(e) => return Err(EngineError::Math(e.to_string())),
-    };
+    let solutions = or_no_solution(|| solve_system_ex(&equations, &var_exs))?;
     if solutions.is_empty() {
-        return Ok(EngineOutput {
-            results: Vec::new(),
-            note: Some("No solutions found".into()),
-        });
+        return no_solutions();
     }
     let results = solutions
         .iter()
@@ -147,4 +128,38 @@ fn equation_sides(expr: &Expr) -> Result<Option<(&Expr, &Expr)>, EngineError> {
         )),
         _ => Ok(None),
     }
+}
+
+/// One equation as a symplex value in `ctx`, from its [`equation_sides`]: an `Eq` relation as
+/// `l - r`, a non-relation expression as itself.
+fn equation_ex(
+    ctx: &Context,
+    item: &Expr,
+    sides: Option<(&Expr, &Expr)>,
+    settings: &EvalSettings,
+) -> Result<Ex, EngineError> {
+    match sides {
+        Some((lhs, rhs)) => Ok(to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?),
+        None => to_ex(ctx, item, settings),
+    }
+}
+
+/// Runs a symplex solve, mapping `NoSolution` to an empty list; any other error is a math
+/// error.
+fn or_no_solution<T>(
+    solve: impl FnOnce() -> Result<Vec<T>, SymplexError>,
+) -> Result<Vec<T>, EngineError> {
+    match solve() {
+        Ok(values) => Ok(values),
+        Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
+        Err(e) => Err(EngineError::Math(e.to_string())),
+    }
+}
+
+/// The empty result with the "No solutions found" note.
+fn no_solutions() -> EngineResponse {
+    Ok(EngineOutput {
+        results: Vec::new(),
+        note: Some("No solutions found".into()),
+    })
 }

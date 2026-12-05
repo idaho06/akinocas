@@ -24,8 +24,9 @@ use num_bigint::{BigInt, Sign};
 ///    alphabetically ordered variable names, so a constant term comes last (6b); any other sum
 ///    orders stably in three groups — non-monomial terms with a free variable, then monomial
 ///    terms with a free variable in 6b's order, then the terms without a free variable, the
-///    real part (no `i`) before the imaginary part (6d); and a two-term sum `−a + b` reads
-///    `b − a` (6c);
+///    real part (no `i`) before the imaginary part (6d); among the real constant terms the
+///    irrational ones (`π`, `√2`, `√33/2`) come before the plain numbers (6e); and a two-term
+///    sum `−a + b` reads `b − a` (6c);
 /// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
 ///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`, check 10);
 /// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
@@ -69,8 +70,8 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
             Ok([b, e]) => present_pow(b, e),
             Err(children) => Expr::Node(Head::Pow, children),
         },
-        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order, with the
-        // 8b quotient terms ordered by their numerator and read back as products when linear.
+        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order, the
+        // 8b quotient terms by their numerator.
         Head::Add => {
             let terms = flatten(children, &Head::Add);
             let terms = two_term_order(irrational_constants_first(sort_terms(terms)));

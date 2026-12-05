@@ -313,25 +313,9 @@ fn order_factors(
     }
     var_powers.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A stable sort: factors whose constant does not evaluate keep symplex's order.
-    linear.sort_by(|(ca, _), (cb, _)| {
-        match (
-            numeric_key(ctx, settings, ca),
-            numeric_key(ctx, settings, cb),
-        ) {
-            (Some(a), Some(b)) => cmp_constant_desc(&a, &b),
-            _ => Ordering::Equal,
-        }
-    });
+    linear.sort_by(|(ca, _), (cb, _)| cmp_key_desc(ctx, settings, ca, cb));
     higher.sort_by(|(da, na, _), (db, nb, _)| {
-        da.cmp(db).then_with(|| {
-            match (
-                numeric_key(ctx, settings, na),
-                numeric_key(ctx, settings, nb),
-            ) {
-                (Some(a), Some(b)) => cmp_constant_desc(&a, &b),
-                _ => Ordering::Equal,
-            }
-        })
+        da.cmp(db).then_with(|| cmp_key_desc(ctx, settings, na, nb))
     });
     factors.extend(content);
     factors.extend(var_powers.into_iter().map(|(_, f)| f));
@@ -361,6 +345,15 @@ fn numeric_key(ctx: &Context, settings: &EvalSettings, e: &Expr) -> Option<Compl
     to_ex(ctx, e, settings).ok()?.eval_complex64().ok()
 }
 
+/// Derive's descending order of two constant factors by their keys (see [`cmp_constant_desc`]);
+/// a constant that does not evaluate compares equal, so the stable sort keeps symplex's order.
+fn cmp_key_desc(ctx: &Context, settings: &EvalSettings, a: &Expr, b: &Expr) -> Ordering {
+    match (numeric_key(ctx, settings, a), numeric_key(ctx, settings, b)) {
+        (Some(x), Some(y)) => cmp_constant_desc(&x, &y),
+        _ => Ordering::Equal,
+    }
+}
+
 /// Derive's order of two constants (check 10): the real ones first, by descending value; then
 /// the non-real ones by real part descending, then imaginary part descending.
 fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
@@ -388,12 +381,12 @@ fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
         _ if !contains_var(e, var) => Some(vec![e.clone()]),
         Expr::Sym(name) if name.as_str() == var => Some(vec![int(0), int(1)]),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
-            [base, Expr::Int(k)]
-                if *k >= BigInt::from(1) && u32::try_from(k).map(|m| m <= 64) == Ok(true) =>
-            {
+            [base, Expr::Int(k)] if *k >= BigInt::from(1) => {
+                // Powers above 64 are not expanded.
+                let m = u32::try_from(k).ok().filter(|&m| m <= 64)?;
                 let p = poly_coeffs(base, var)?;
                 let mut acc = vec![int(1)];
-                for _ in 0..u32::try_from(k).ok()? {
+                for _ in 0..m {
                     acc = convolve(&acc, &p);
                 }
                 Some(acc)

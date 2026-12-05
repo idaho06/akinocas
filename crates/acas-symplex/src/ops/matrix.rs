@@ -58,10 +58,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// `Add` of matrix operands: same-shape matrices add entry by entry, a `Neg(M)` operand
 /// subtracts. A sum mixing a matrix and a scalar is left unchanged.
 fn eval_add(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
+    let ctx = declared_context(node, settings)?;
     let minus_one = ctx.int(-1);
-    let mut acc: Option<(Matrix, bool)> = None;
+    let mut acc: Option<Matrix> = None;
     let mut any_vector = false;
     for child in children {
         let (operand, positive) = if let Some(inner) = negated_matrix(child) {
@@ -77,11 +76,11 @@ fn eval_add(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
         // A `Neg(M)` operand is a subtraction: its matrix enters negated.
         let m = if positive { m } else { m.scale(&minus_one) };
         acc = Some(match acc {
-            None => (m, is_vector),
-            Some((a, was_vector)) => (a.add(&m).map_err(math)?, was_vector || is_vector),
+            None => m,
+            Some(a) => a.add(&m).map_err(math)?,
         });
     }
-    let (m, _) = acc.ok_or_else(|| EngineError::Internal("an Add without operands".to_owned()))?;
+    let m = acc.ok_or_else(|| EngineError::Internal("an Add without operands".to_owned()))?;
     from_matrix(&m, any_vector)
 }
 
@@ -89,9 +88,7 @@ fn eval_add(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
 
 /// `Neg` of a vector or matrix: every entry negated, the shape kept.
 fn eval_neg(child: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, child, settings)?;
-    let (m, is_vector) = to_matrix(&ctx, child, settings)?;
+    let (ctx, m, is_vector) = matrix_arg(child, child, settings)?;
     from_matrix(&m.scale(&ctx.int(-1)), is_vector)
 }
 
@@ -108,8 +105,7 @@ enum Acc {
 /// is one row by default, a column when it stands to the right of a matrix (`M*v`), and
 /// against another vector the dot product, a scalar (`v*w`).
 fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
+    let ctx = declared_context(node, settings)?;
     let mut acc: Option<Acc> = None;
     for child in children {
         // A negated matrix operand (the walk has normally negated it at its own node already).
@@ -118,8 +114,8 @@ fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
         } else {
             (child, false)
         };
+        let sign = if negated { ctx.int(-1) } else { ctx.one() };
         if let Expr::Node(Head::Vector, items) = operand {
-            let sign = if negated { ctx.int(-1) } else { ctx.one() };
             let row = row_matrix(&ctx, items, settings)?.scale(&sign);
             acc = Some(match acc {
                 None => Acc::Mat(row, true),
@@ -138,7 +134,6 @@ fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
             });
         } else if is_matrix(operand) {
             let (m, _) = to_matrix(&ctx, operand, settings)?;
-            let sign = if negated { ctx.int(-1) } else { ctx.one() };
             let m = m.scale(&sign);
             acc = Some(match acc {
                 None => Acc::Mat(m, false),
@@ -180,9 +175,7 @@ fn eval_pow(node: &Expr, base: &Expr, settings: &EvalSettings) -> Result<Expr, E
     if n.sign() == Sign::NoSign {
         return Ok(node.clone());
     }
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let (m, is_vector) = to_matrix(&ctx, base, settings)?;
+    let (_, m, is_vector) = matrix_arg(node, base, settings)?;
     if n.sign() == Sign::Plus {
         let Some(k) = u32::try_from(&n).ok() else {
             return Ok(node.clone());
@@ -230,9 +223,7 @@ fn eval_fn(
 /// `det(M)`: the determinant of a square matrix, a scalar. A vector or a non-square matrix is
 /// a math error.
 fn eval_det(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, arg, settings)?;
-    let m = square_matrix(&ctx, arg, settings, "det")?;
+    let m = square_matrix(arg, settings, "det")?;
     let det = m.det().map_err(math)?;
     Ok(from_tree(&det.to_tree())?)
 }
@@ -243,17 +234,13 @@ fn eval_transpose(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErr
     if let Expr::Node(Head::Vector, _) = arg {
         return Ok(arg.clone());
     }
-    let ctx = new_context(settings);
-    declare(&ctx, arg, settings)?;
-    let (m, _) = to_matrix(&ctx, arg, settings)?;
+    let (_, m, _) = matrix_arg(arg, arg, settings)?;
     from_matrix(&m.transpose(), false)
 }
 
 /// `row_reduce(M)`: the reduced row echelon form of the matrix, as a matrix.
 fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, arg, settings)?;
-    let (m, _) = to_matrix(&ctx, arg, settings)?;
+    let (_, m, _) = matrix_arg(arg, arg, settings)?;
     let (rref, _) = m.rref();
     from_matrix(&rref, false)
 }
@@ -262,9 +249,7 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
 /// in symplex's order (derive-reference §2b check 3). A vector or a non-square matrix is a
 /// math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, arg, settings)?;
-    let m = square_matrix(&ctx, arg, settings, "eigenvalues")?;
+    let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
     let w = sym("w");
     let items = pairs
@@ -274,15 +259,10 @@ fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
     Ok(vector_node(items))
 }
 
-/// The square-matrix operand of `det` / `eigenvalues` in `ctx`: a vector is refused — a one-row
+/// The square-matrix operand of `det` / `eigenvalues`: a vector is refused — a one-row
 /// matrix is not a square matrix as typed. A non-square matrix is refused by symplex itself.
-fn square_matrix(
-    ctx: &Context,
-    arg: &Expr,
-    settings: &EvalSettings,
-    op: &str,
-) -> Result<Matrix, EngineError> {
-    let (m, is_vector) = to_matrix(ctx, arg, settings)?;
+fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
+    let (_, m, is_vector) = matrix_arg(arg, arg, settings)?;
     if is_vector {
         return Err(EngineError::Math(format!(
             "{op}: requires a square matrix, got a vector"
@@ -292,6 +272,26 @@ fn square_matrix(
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// A fresh context with `expr`'s free variables declared, for one matrix operation (see
+/// [`new_context`], [`declare`]).
+fn declared_context(expr: &Expr, settings: &EvalSettings) -> Result<Context, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, expr, settings)?;
+    Ok(ctx)
+}
+
+/// A fresh declared context for `node`, and its matrix operand `arg` converted in it, with
+/// whether `arg` was a vector.
+fn matrix_arg(
+    node: &Expr,
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<(Context, Matrix, bool), EngineError> {
+    let ctx = declared_context(node, settings)?;
+    let (m, is_vector) = to_matrix(&ctx, arg, settings)?;
+    Ok((ctx, m, is_vector))
+}
 
 /// Whether `expr` is a `Vector` or `Matrix` node.
 fn is_matrix(expr: &Expr) -> bool {

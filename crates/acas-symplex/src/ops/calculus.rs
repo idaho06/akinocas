@@ -5,6 +5,7 @@
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
+use symplex::context::Context;
 use symplex::expr::Ex;
 
 use crate::context::{declare, new_context, to_ex};
@@ -49,10 +50,8 @@ fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<
     if n == 0 {
         return Ok(body.clone());
     }
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let body = to_ex(&ctx, body, settings)?;
-    let result = body.diff_n(&ctx.symbol(name.as_str()), n);
+    let (ctx, parts) = setup(node, &[body], settings)?;
+    let result = parts[0].diff_n(&ctx.symbol(name.as_str()), n);
     finish(node, &result)
 }
 
@@ -72,17 +71,15 @@ fn eval_integral(
     let Expr::Sym(name) = var else {
         return Ok(node.clone());
     };
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let body = to_ex(&ctx, body, settings)?;
+    let parts: &[&Expr] = match bounds {
+        None => &[body],
+        Some((lo, hi)) => &[body, lo, hi],
+    };
+    let (ctx, parts) = setup(node, parts, settings)?;
     let var = ctx.symbol(name.as_str());
     let result = match bounds {
-        None => body.integrate(&var),
-        Some((lo, hi)) => {
-            let lo = to_ex(&ctx, lo, settings)?;
-            let hi = to_ex(&ctx, hi, settings)?;
-            body.integrate_definite(&var, &lo, &hi)
-        }
+        None => parts[0].integrate(&var),
+        Some(_) => parts[0].integrate_definite(&var, &parts[1], &parts[2]),
     };
     finish(node, &result)
 }
@@ -119,15 +116,12 @@ fn eval_limit(
     let Expr::Sym(name) = var else {
         return Ok(node.clone());
     };
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let body = to_ex(&ctx, body, settings)?;
-    let point = to_ex(&ctx, point, settings)?;
+    let (ctx, parts) = setup(node, &[body, point], settings)?;
     let var = ctx.symbol(name.as_str());
     let result = match side {
-        LimitSide::Both => body.limit(&var, &point),
-        LimitSide::Left => body.limit_left(&var, &point),
-        LimitSide::Right => body.limit_right(&var, &point),
+        LimitSide::Both => parts[0].limit(&var, &parts[1]),
+        LimitSide::Left => parts[0].limit_left(&var, &parts[1]),
+        LimitSide::Right => parts[0].limit_right(&var, &parts[1]),
     };
     finish(node, &result)
 }
@@ -154,12 +148,9 @@ fn eval_taylor(
     let Some(order) = u32::try_from(n + BigInt::from(1)).ok() else {
         return Ok(node.clone());
     };
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let body = to_ex(&ctx, body, settings)?;
-    let point = to_ex(&ctx, point, settings)?;
+    let (ctx, parts) = setup(node, &[body, point], settings)?;
     let var = ctx.symbol(name.as_str());
-    let result = body.series(&var, &point, order).simplify();
+    let result = parts[0].series(&var, &parts[1], order).simplify();
     finish(node, &result)
 }
 
@@ -176,18 +167,31 @@ fn eval_sum_or_product(
     let [body, Expr::Sym(name), lower, upper] = children else {
         return Ok(node.clone());
     };
-    let ctx = new_context(settings);
-    declare(&ctx, node, settings)?;
-    let body = to_ex(&ctx, body, settings)?;
-    let lower = to_ex(&ctx, lower, settings)?;
-    let upper = to_ex(&ctx, upper, settings)?;
+    let (ctx, parts) = setup(node, &[body, lower, upper], settings)?;
     let var = ctx.symbol(name.as_str());
     let result = if is_sum {
-        body.summation(&var, &lower, &upper)
+        parts[0].summation(&var, &parts[1], &parts[2])
     } else {
-        body.product_over(&var, &lower, &upper)
+        parts[0].product_over(&var, &parts[1], &parts[2])
     };
     finish(node, &result)
+}
+
+/// The shared start of every calculus evaluation: a fresh context (see [`new_context`]) with
+/// `node`'s free variables declared (see [`declare`]), and `parts` converted in it (see
+/// [`to_ex`]).
+fn setup(
+    node: &Expr,
+    parts: &[&Expr],
+    settings: &EvalSettings,
+) -> Result<(Context, Vec<Ex>), EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let converted = parts
+        .iter()
+        .map(|part| to_ex(&ctx, part, settings))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((ctx, converted))
 }
 
 /// Converts a computed result back to our AST. A result that still contains a calculus node
