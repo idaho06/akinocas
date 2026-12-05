@@ -168,9 +168,12 @@ fn options_combine() {
         settings("a > 0, b > 0"),
         "sin(2*a) + ln(a*b) + (-8)^(1/3)",
     );
-    for part in ["sin(a)*cos(a)", "ln(a)", "ln(b)", "- 2"] {
+    for part in ["sin(a)*cos(a)", "ln(a)", "ln(b)"] {
         assert!(got.contains(part), "{part} in {got}");
     }
+    // The real cube root of -8; where the constant goes in a non-polynomial sum is the
+    // presentation pass's business.
+    assert!(got.starts_with("-2 + ") || got.ends_with(" - 2"), "{got}");
     assert!(
         !got.contains("sin(2*a)") && !got.contains("ln(a*b)"),
         "{got}"
