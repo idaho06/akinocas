@@ -1,0 +1,3 @@
+# Session files are written with LF on every system, and the golden fixtures are compared
+# byte for byte (crates/acas-session/tests/roundtrip.rs). Keep them LF on Windows checkouts too.
+*.acas text eol=lf
