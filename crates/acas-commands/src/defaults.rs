@@ -8,10 +8,8 @@ use acas_expr::{Expr, Name, free_variables};
 /// ([`acas_expr::free_variables`]).
 pub fn preferred_variable(expr: &Expr) -> Option<Name> {
     let free = free_variables(expr);
-    for name in ["x", "y", "z"] {
-        if let Some(found) = free.iter().find(|n| n.as_str() == name) {
-            return Some(found.clone());
-        }
-    }
-    free.into_iter().next()
+    let preferred = ["x", "y", "z"]
+        .into_iter()
+        .find_map(|name| free.iter().find(|n| n.as_str() == name).cloned());
+    preferred.or_else(|| free.into_iter().next())
 }

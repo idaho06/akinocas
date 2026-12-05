@@ -5,7 +5,11 @@ use acas_expr::Expr;
 use acas_expr::build::{int, sym};
 
 use crate::spec::{
-    Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
+    Applicability::{self, Always, NeedsEntry, NeedsExpression, NeedsRelation},
+    ArgKind, ArgSpec, ChoiceOption, CommandId,
+    CommandKind::{self, App, Build, Rewrite},
+    CommandSpec,
+    Mode::{self, Author, Form, Home, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -17,14 +21,7 @@ pub struct Registry {
 impl Registry {
     /// The built-in commands.
     pub fn builtin() -> Self {
-        let commands = author_commands()
-            .into_iter()
-            .chain(algebra_commands())
-            .chain(calculus_commands())
-            .chain(matrix_commands())
-            .chain(app_commands())
-            .collect();
-        Self { commands }
+        Self { commands: specs() }
     }
 
     /// The command with this id.
@@ -70,25 +67,150 @@ fn restrict(spec: &CommandSpec, caps: &Capabilities) -> CommandSpec {
     spec
 }
 
-// ---------------------------------------------------------------- constructors
+// ---------------------------------------------------------------- the command table
 
-/// A command with no arguments; a Rewrite or Build command also gets its menu item.
-fn cmd(
-    id: &str,
-    name: &str,
-    description: &str,
-    kind: CommandKind,
-    keys: &[&str],
-    modes: &[Mode],
-    applies_to: Applicability,
-) -> CommandSpec {
+/// Keys that work in Home only.
+const HOME: &[Mode] = &[Home];
+/// Keys that work in Home and Select.
+const HOME_SELECT: &[Mode] = &[Home, Select];
+/// Keys that work in Select only.
+const SELECT: &[Mode] = &[Select];
+/// Keys that work in the author line.
+const AUTHOR: &[Mode] = &[Author];
+/// Keys that work in the author line and a command's form.
+const AUTHOR_FORM: &[Mode] = &[Author, Form];
+
+/// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
+/// form fields)`.
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    CommandKind,
+    &'static [&'static str],
+    &'static [Mode],
+    Applicability,
+    fn() -> Vec<ArgSpec>,
+);
+
+/// Every built-in command, in registry order — one row per line, which is why rustfmt leaves
+/// the table alone.
+#[rustfmt::skip]
+const COMMANDS: &[Row] = &[
+    // Author-mode keys are commands (ADR 0026 §10).
+    ("author.start", "Author", "Start typing a new entry.", App, &["A"], HOME, Always, no_args),
+    ("author.accept", "Accept", "Insert the author line as a new entry.",
+        App, &["Enter"], AUTHOR, Always, no_args),
+    ("author.cancel", "Cancel", "Leave the author line without inserting.",
+        App, &["Esc"], AUTHOR, Always, no_args),
+    ("author.accept_simplify", "Accept and simplify",
+        "Insert the author line as a new, simplified entry.",
+        App, &["Ctrl+Enter"], AUTHOR, Always, no_args),
+    ("author.insert_entry", "Insert entry", "Insert the highlighted entry into the author line.",
+        App, &["F3"], AUTHOR_FORM, NeedsExpression, no_args),
+    ("author.insert_entry_paren", "Insert entry in parentheses",
+        "Insert the highlighted entry, in parentheses, into the author line.",
+        App, &["F4"], AUTHOR_FORM, NeedsExpression, no_args),
+    // The Algebra menu (interaction.md §4).
+    ("algebra.simplify", "Simplify", "Simplify the selected part.",
+        Rewrite, &["S"], HOME_SELECT, NeedsExpression, simplify_args),
+    ("algebra.expand", "Expand", "Expand the selected part.",
+        Rewrite, &["E"], HOME_SELECT, NeedsExpression, variables_args),
+    ("algebra.factor", "Factor", "Factor the selected part.",
+        Rewrite, &["F"], HOME_SELECT, NeedsExpression, factor_args),
+    ("algebra.solve", "Solve", "Solve the selected relation for a variable.",
+        Build, &["L"], HOME_SELECT, NeedsExpression, variables_args),
+    ("algebra.substitute", "Substitute", "Substitute a value for a variable in the selected part.",
+        Rewrite, &["U"], HOME_SELECT, NeedsExpression, no_args),
+    ("algebra.approximate", "Approximate", "Evaluate the selected part numerically.",
+        Rewrite, &["X"], HOME_SELECT, NeedsExpression, digits_args),
+    ("algebra.check", "Check", "Check whether the selected relation holds.",
+        Build, &["K"], HOME_SELECT, NeedsRelation, no_args),
+    // The Calculus menu (interaction.md §4).
+    ("calculus.diff", "Differentiate", "Differentiate the selected part.",
+        Build, &["C D"], HOME_SELECT, NeedsExpression, diff_args),
+    ("calculus.integrate", "Integrate", "Integrate the selected part.",
+        Build, &["C I"], HOME_SELECT, NeedsExpression, integrate_args),
+    ("calculus.limit", "Limit", "Take the limit of the selected part.",
+        Build, &["C L"], HOME_SELECT, NeedsExpression, limit_args),
+    ("calculus.taylor", "Taylor", "The Taylor polynomial of the selected part.",
+        Build, &["C T"], HOME_SELECT, NeedsExpression, taylor_args),
+    ("calculus.sum", "Sum", "Sum the selected part over a variable.",
+        Build, &["C S"], HOME_SELECT, NeedsExpression, bounds_args),
+    ("calculus.product", "Product", "Multiply the selected part over a variable.",
+        Build, &["C P"], HOME_SELECT, NeedsExpression, bounds_args),
+    // The Matrix menu (interaction.md §4).
+    ("matrix.det", "Determinant", "The determinant of the selected matrix.",
+        Build, &["M D"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.inverse", "Inverse", "The inverse of the selected matrix.",
+        Build, &["M I"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.transpose", "Transpose", "The transpose of the selected matrix.",
+        Build, &["M T"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.eigen", "Eigenvalues", "The eigenvalues of the selected matrix.",
+        Build, &["M E"], HOME_SELECT, NeedsExpression, no_args),
+    ("matrix.rref", "Row reduce", "The row-reduced form of the selected matrix.",
+        Build, &["M R"], HOME_SELECT, NeedsExpression, no_args),
+    // The remaining App commands: plot, entries, navigation, selection, session, editing, help.
+    ("plot.add", "Add to plot", "Plot the selected expression.",
+        App, &["P"], HOME_SELECT, NeedsExpression, no_args),
+    ("entry.reevaluate", "Reevaluate", "Reevaluate the highlighted entry.",
+        App, &["R"], HOME, NeedsExpression, no_args),
+    ("entry.delete", "Delete entry", "Delete the highlighted entry.",
+        App, &["Delete"], HOME, NeedsEntry, no_args),
+    ("entry.copy_latex", "Copy as LaTeX", "Copy the selected part as LaTeX.",
+        App, &["Ctrl+C"], HOME_SELECT, NeedsExpression, no_args),
+    ("nav.prev", "Previous entry", "Highlight the previous entry.",
+        App, &["Up"], HOME, Always, no_args),
+    ("nav.next", "Next entry", "Highlight the next entry.", App, &["Down"], HOME, Always, no_args),
+    ("nav.first", "First entry", "Highlight the first entry.",
+        App, &["Home"], HOME, Always, no_args),
+    ("nav.last", "Last entry", "Highlight the last entry.", App, &["End"], HOME, Always, no_args),
+    ("select.start", "Select part", "Start selecting inside the highlighted entry.",
+        App, &["Enter", "Right"], HOME, NeedsExpression, no_args),
+    ("select.prev", "Previous part", "Move the selection to the previous part.",
+        App, &["Left"], SELECT, Always, no_args),
+    ("select.next", "Next part", "Move the selection to the next part.",
+        App, &["Right"], SELECT, Always, no_args),
+    ("select.parent", "Parent part", "Move the selection to the parent part.",
+        App, &["Up"], SELECT, Always, no_args),
+    ("select.child", "Child part", "Move the selection to a child part.",
+        App, &["Down"], SELECT, Always, no_args),
+    ("select.first", "First part", "Move the selection to the first part.",
+        App, &["Home"], SELECT, Always, no_args),
+    ("select.last", "Last part", "Move the selection to the last part.",
+        App, &["End"], SELECT, Always, no_args),
+    ("select.whole", "Whole entry", "Select the whole entry.",
+        App, &["Space"], SELECT, Always, no_args),
+    ("select.exit", "Exit selection", "Leave selection mode.",
+        App, &["Esc"], SELECT, Always, no_args),
+    ("session.new", "New session", "Start a new session.",
+        App, &["Ctrl+N"], HOME_SELECT, Always, no_args),
+    ("session.open", "Open session", "Open a saved session.",
+        App, &["Ctrl+O"], HOME_SELECT, Always, no_args),
+    ("session.save", "Save session", "Save the session.",
+        App, &["Ctrl+S"], HOME_SELECT, Always, no_args),
+    ("edit.undo", "Undo", "Undo the last change.", App, &["Ctrl+Z"], HOME_SELECT, Always, no_args),
+    ("edit.redo", "Redo", "Redo the last undone change.",
+        App, &["Ctrl+Y"], HOME_SELECT, Always, no_args),
+    ("palette.open", "Command palette", "Open the command palette.",
+        App, &["Ctrl+P"], HOME_SELECT, Always, no_args),
+    ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
+    ("help.context", "Context help", "Help for the current mode.",
+        App, &["F1"], &[Home, Select, Author], Always, no_args),
+    ("help.keys", "Key bindings", "List the key bindings.",
+        App, &["?"], HOME_SELECT, Always, no_args),
+];
+
+/// One row of the command table as a spec; the menu path is derived from the id's group
+/// (`algebra`, `calculus`, `matrix`) and the kind, and an App command has no menu item.
+fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> CommandSpec {
     let group = match id.split('.').next() {
         Some("algebra") => Some("Algebra"),
         Some("calculus") => Some("Calculus"),
         Some("matrix") => Some("Matrix"),
         _ => None,
     };
-    let menu = if kind == CommandKind::App {
+    let menu = if kind == App {
         None
     } else {
         group.map(|g| format!("{g}/{name}"))
@@ -101,15 +223,21 @@ fn cmd(
         modes: modes.to_vec(),
         default_keys: keys.iter().map(|k| k.to_string()).collect(),
         menu,
-        args: Vec::new(),
+        args: args(),
         applies_to,
     }
 }
 
-/// A command with form fields.
-fn with_args(mut command: CommandSpec, args: Vec<ArgSpec>) -> CommandSpec {
-    command.args = args;
-    command
+/// Every command as a spec, in registry order.
+fn specs() -> Vec<CommandSpec> {
+    COMMANDS.iter().copied().map(spec).collect()
+}
+
+// ---------------------------------------------------------------- form fields
+
+/// No form fields (most commands; Substitute's fields are built by its form, P6.2).
+fn no_args() -> Vec<ArgSpec> {
+    Vec::new()
 }
 
 /// One argument field of a form.
@@ -118,23 +246,6 @@ fn arg(name: &str, label: &str, kind: ArgKind) -> ArgSpec {
         name: name.to_string(),
         label: label.to_string(),
         kind,
-    }
-}
-
-/// A choice field; `default` is one of the options' labels.
-fn choice(options: Vec<ChoiceOption>, default: &str) -> ArgKind {
-    ArgKind::Choice {
-        options,
-        default: default.to_string(),
-    }
-}
-
-/// One choice option.
-fn opt(label: &str, letter: char, needs: Option<Capability>) -> ChoiceOption {
-    ChoiceOption {
-        label: label.to_string(),
-        letter,
-        needs,
     }
 }
 
@@ -158,22 +269,131 @@ fn vars_arg() -> ArgSpec {
     arg("vars", "Variables", ArgKind::Vars)
 }
 
-/// Simplify's Trigonometry options: Auto, Collect, Expand (ADR 0019).
-fn trig_options() -> Vec<ChoiceOption> {
+/// The `point`/`Point` field of Limit and Taylor, defaulting to 0.
+fn point_arg() -> ArgSpec {
+    expr_arg("point", "Point", Some(int(0)))
+}
+
+/// Simplify's fields: Trigonometry, Logarithm, Branch (ADR 0019).
+fn simplify_args() -> Vec<ArgSpec> {
     vec![
-        opt("Auto", 'a', Some(Capability::Trig(TrigMode::Auto))),
-        opt("Collect", 'c', Some(Capability::Trig(TrigMode::Collect))),
-        opt("Expand", 'e', Some(Capability::Trig(TrigMode::Expand))),
+        arg("trig", "Trigonometry", choice(trig_options(), "Auto")),
+        arg("log", "Logarithm", choice(log_options(), "Auto")),
+        arg("branch", "Branch", choice(branch_options(), "Principal")),
     ]
 }
 
-/// Simplify's Logarithm options: Auto, Collect, Expand (ADR 0019).
-fn log_options() -> Vec<ChoiceOption> {
+/// Expand's and Solve's field: Variables.
+fn variables_args() -> Vec<ArgSpec> {
+    vec![vars_arg()]
+}
+
+/// Factor's fields: Amount, Variables (ADR 0019, ADR 0024 §2).
+fn factor_args() -> Vec<ArgSpec> {
     vec![
-        opt("Auto", 'a', Some(Capability::Log(LogMode::Auto))),
-        opt("Collect", 'c', Some(Capability::Log(LogMode::Collect))),
-        opt("Expand", 'e', Some(Capability::Log(LogMode::Expand))),
+        arg(
+            "amount",
+            "Amount",
+            choice(factor_amount_options(), "Rational"),
+        ),
+        vars_arg(),
     ]
+}
+
+/// Approximate's field: Digits (ADR 0021 §7).
+fn digits_args() -> Vec<ArgSpec> {
+    vec![int_arg("digits", "Digits", 6, 1, 100)]
+}
+
+/// Differentiate's fields: Variable, Order (derive-reference §2c check 14).
+fn diff_args() -> Vec<ArgSpec> {
+    vec![var_arg(), int_arg("order", "Order", 1, 1, 100)]
+}
+
+/// Integrate's fields: Variable, blank bounds (an indefinite integral; §2c check 15).
+fn integrate_args() -> Vec<ArgSpec> {
+    vec![
+        var_arg(),
+        expr_arg("lower", "Lower limit", None),
+        expr_arg("upper", "Upper limit", None),
+    ]
+}
+
+/// Limit's fields: Variable, Point 0, Direction Both (§2c check 15).
+fn limit_args() -> Vec<ArgSpec> {
+    vec![
+        var_arg(),
+        point_arg(),
+        arg(
+            "direction",
+            "Direction",
+            choice(direction_options(), "Both"),
+        ),
+    ]
+}
+
+/// Taylor's fields: Variable, Point 0, Degree 5 (§2c check 15).
+fn taylor_args() -> Vec<ArgSpec> {
+    vec![
+        var_arg(),
+        point_arg(),
+        int_arg("degree", "Degree", 5, 0, 100),
+    ]
+}
+
+/// Sum's and Product's fields: Variable, bounds `1..=n` (§2c check 15).
+fn bounds_args() -> Vec<ArgSpec> {
+    vec![
+        var_arg(),
+        expr_arg("lower", "Lower limit", Some(int(1))),
+        expr_arg("upper", "Upper limit", Some(sym("n"))),
+    ]
+}
+
+// ---------------------------------------------------------------- choice options
+
+/// A choice field; `default` is one of the options' labels.
+fn choice(options: Vec<ChoiceOption>, default: &str) -> ArgKind {
+    ArgKind::Choice {
+        options,
+        default: default.to_string(),
+    }
+}
+
+/// One choice option.
+fn opt(label: &str, letter: char, needs: Option<Capability>) -> ChoiceOption {
+    ChoiceOption {
+        label: label.to_string(),
+        letter,
+        needs,
+    }
+}
+
+/// The Auto, Collect, Expand options of a Simplify choice (ADR 0019), one capability per mode.
+fn mode_options(auto: Capability, collect: Capability, expand: Capability) -> Vec<ChoiceOption> {
+    vec![
+        opt("Auto", 'a', Some(auto)),
+        opt("Collect", 'c', Some(collect)),
+        opt("Expand", 'e', Some(expand)),
+    ]
+}
+
+/// Simplify's Trigonometry options (ADR 0019).
+fn trig_options() -> Vec<ChoiceOption> {
+    mode_options(
+        Capability::Trig(TrigMode::Auto),
+        Capability::Trig(TrigMode::Collect),
+        Capability::Trig(TrigMode::Expand),
+    )
+}
+
+/// Simplify's Logarithm options (ADR 0019).
+fn log_options() -> Vec<ChoiceOption> {
+    mode_options(
+        Capability::Log(LogMode::Auto),
+        Capability::Log(LogMode::Collect),
+        Capability::Log(LogMode::Expand),
+    )
 }
 
 /// The Branch options: Principal, Real, Any.
@@ -226,580 +446,5 @@ fn direction_options() -> Vec<ChoiceOption> {
         opt("Both", 'b', None),
         opt("Left", 'l', None),
         opt("Right", 'r', None),
-    ]
-}
-
-// ---------------------------------------------------------------- the command groups
-
-/// The author-mode commands (ADR 0026 §10: Author-mode keys are commands).
-fn author_commands() -> Vec<CommandSpec> {
-    use Applicability::{Always, NeedsExpression};
-    use CommandKind::App;
-    use Mode::{Author, Form, Home};
-
-    vec![
-        cmd(
-            "author.start",
-            "Author",
-            "Start typing a new entry.",
-            App,
-            &["A"],
-            &[Home],
-            Always,
-        ),
-        cmd(
-            "author.accept",
-            "Accept",
-            "Insert the author line as a new entry.",
-            App,
-            &["Enter"],
-            &[Author],
-            Always,
-        ),
-        cmd(
-            "author.cancel",
-            "Cancel",
-            "Leave the author line without inserting.",
-            App,
-            &["Esc"],
-            &[Author],
-            Always,
-        ),
-        cmd(
-            "author.accept_simplify",
-            "Accept and simplify",
-            "Insert the author line as a new, simplified entry.",
-            App,
-            &["Ctrl+Enter"],
-            &[Author],
-            Always,
-        ),
-        cmd(
-            "author.insert_entry",
-            "Insert entry",
-            "Insert the highlighted entry into the author line.",
-            App,
-            &["F3"],
-            &[Author, Form],
-            NeedsExpression,
-        ),
-        cmd(
-            "author.insert_entry_paren",
-            "Insert entry in parentheses",
-            "Insert the highlighted entry, in parentheses, into the author line.",
-            App,
-            &["F4"],
-            &[Author, Form],
-            NeedsExpression,
-        ),
-    ]
-}
-
-/// The Algebra menu's commands (interaction.md §4).
-fn algebra_commands() -> Vec<CommandSpec> {
-    use Applicability::{NeedsExpression, NeedsRelation};
-    use CommandKind::{Build, Rewrite};
-    use Mode::{Home, Select};
-
-    let modes = &[Home, Select];
-    vec![
-        with_args(
-            cmd(
-                "algebra.simplify",
-                "Simplify",
-                "Simplify the selected part.",
-                Rewrite,
-                &["S"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![
-                arg("trig", "Trigonometry", choice(trig_options(), "Auto")),
-                arg("log", "Logarithm", choice(log_options(), "Auto")),
-                arg("branch", "Branch", choice(branch_options(), "Principal")),
-            ],
-        ),
-        with_args(
-            cmd(
-                "algebra.expand",
-                "Expand",
-                "Expand the selected part.",
-                Rewrite,
-                &["E"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![vars_arg()],
-        ),
-        with_args(
-            cmd(
-                "algebra.factor",
-                "Factor",
-                "Factor the selected part.",
-                Rewrite,
-                &["F"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![
-                arg(
-                    "amount",
-                    "Amount",
-                    choice(factor_amount_options(), "Rational"),
-                ),
-                vars_arg(),
-            ],
-        ),
-        with_args(
-            cmd(
-                "algebra.solve",
-                "Solve",
-                "Solve the selected relation for a variable.",
-                Build,
-                &["L"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![vars_arg()],
-        ),
-        cmd(
-            "algebra.substitute",
-            "Substitute",
-            "Substitute a value for a variable in the selected part.",
-            Rewrite,
-            &["U"],
-            modes,
-            NeedsExpression,
-        ),
-        with_args(
-            cmd(
-                "algebra.approximate",
-                "Approximate",
-                "Evaluate the selected part numerically.",
-                Rewrite,
-                &["X"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![int_arg("digits", "Digits", 6, 1, 100)],
-        ),
-        cmd(
-            "algebra.check",
-            "Check",
-            "Check whether the selected relation holds.",
-            Build,
-            &["K"],
-            modes,
-            NeedsRelation,
-        ),
-    ]
-}
-
-/// The Calculus menu's commands (interaction.md §4).
-fn calculus_commands() -> Vec<CommandSpec> {
-    use Applicability::NeedsExpression;
-    use CommandKind::Build;
-    use Mode::{Home, Select};
-
-    let modes = &[Home, Select];
-    let bounds_1_n = || {
-        vec![
-            var_arg(),
-            expr_arg("lower", "Lower limit", Some(int(1))),
-            expr_arg("upper", "Upper limit", Some(sym("n"))),
-        ]
-    };
-    vec![
-        with_args(
-            cmd(
-                "calculus.diff",
-                "Differentiate",
-                "Differentiate the selected part.",
-                Build,
-                &["C D"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![var_arg(), int_arg("order", "Order", 1, 1, 100)],
-        ),
-        with_args(
-            cmd(
-                "calculus.integrate",
-                "Integrate",
-                "Integrate the selected part.",
-                Build,
-                &["C I"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![
-                var_arg(),
-                expr_arg("lower", "Lower limit", None),
-                expr_arg("upper", "Upper limit", None),
-            ],
-        ),
-        with_args(
-            cmd(
-                "calculus.limit",
-                "Limit",
-                "Take the limit of the selected part.",
-                Build,
-                &["C L"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![
-                var_arg(),
-                expr_arg("point", "Point", Some(int(0))),
-                arg(
-                    "direction",
-                    "Direction",
-                    choice(direction_options(), "Both"),
-                ),
-            ],
-        ),
-        with_args(
-            cmd(
-                "calculus.taylor",
-                "Taylor",
-                "The Taylor polynomial of the selected part.",
-                Build,
-                &["C T"],
-                modes,
-                NeedsExpression,
-            ),
-            vec![
-                var_arg(),
-                expr_arg("point", "Point", Some(int(0))),
-                int_arg("degree", "Degree", 5, 0, 100),
-            ],
-        ),
-        with_args(
-            cmd(
-                "calculus.sum",
-                "Sum",
-                "Sum the selected part over a variable.",
-                Build,
-                &["C S"],
-                modes,
-                NeedsExpression,
-            ),
-            bounds_1_n(),
-        ),
-        with_args(
-            cmd(
-                "calculus.product",
-                "Product",
-                "Multiply the selected part over a variable.",
-                Build,
-                &["C P"],
-                modes,
-                NeedsExpression,
-            ),
-            bounds_1_n(),
-        ),
-    ]
-}
-
-/// The Matrix menu's commands (interaction.md §4).
-fn matrix_commands() -> Vec<CommandSpec> {
-    use Applicability::NeedsExpression;
-    use CommandKind::Build;
-    use Mode::{Home, Select};
-
-    let modes = &[Home, Select];
-    vec![
-        cmd(
-            "matrix.det",
-            "Determinant",
-            "The determinant of the selected matrix.",
-            Build,
-            &["M D"],
-            modes,
-            NeedsExpression,
-        ),
-        cmd(
-            "matrix.inverse",
-            "Inverse",
-            "The inverse of the selected matrix.",
-            Build,
-            &["M I"],
-            modes,
-            NeedsExpression,
-        ),
-        cmd(
-            "matrix.transpose",
-            "Transpose",
-            "The transpose of the selected matrix.",
-            Build,
-            &["M T"],
-            modes,
-            NeedsExpression,
-        ),
-        cmd(
-            "matrix.eigen",
-            "Eigenvalues",
-            "The eigenvalues of the selected matrix.",
-            Build,
-            &["M E"],
-            modes,
-            NeedsExpression,
-        ),
-        cmd(
-            "matrix.rref",
-            "Row reduce",
-            "The row-reduced form of the selected matrix.",
-            Build,
-            &["M R"],
-            modes,
-            NeedsExpression,
-        ),
-    ]
-}
-
-/// The remaining App commands: plot, entries, navigation, selection, session, editing, help.
-fn app_commands() -> Vec<CommandSpec> {
-    use Applicability::{Always, NeedsEntry, NeedsExpression};
-    use CommandKind::App;
-    use Mode::{Author, Home, Select};
-
-    let home = &[Home];
-    let home_select = &[Home, Select];
-    let select = &[Select];
-    vec![
-        cmd(
-            "plot.add",
-            "Add to plot",
-            "Plot the selected expression.",
-            App,
-            &["P"],
-            home_select,
-            NeedsExpression,
-        ),
-        cmd(
-            "entry.reevaluate",
-            "Reevaluate",
-            "Reevaluate the highlighted entry.",
-            App,
-            &["R"],
-            home,
-            NeedsExpression,
-        ),
-        cmd(
-            "entry.delete",
-            "Delete entry",
-            "Delete the highlighted entry.",
-            App,
-            &["Delete"],
-            home,
-            NeedsEntry,
-        ),
-        cmd(
-            "entry.copy_latex",
-            "Copy as LaTeX",
-            "Copy the selected part as LaTeX.",
-            App,
-            &["Ctrl+C"],
-            home_select,
-            NeedsExpression,
-        ),
-        cmd(
-            "nav.prev",
-            "Previous entry",
-            "Highlight the previous entry.",
-            App,
-            &["Up"],
-            home,
-            Always,
-        ),
-        cmd(
-            "nav.next",
-            "Next entry",
-            "Highlight the next entry.",
-            App,
-            &["Down"],
-            home,
-            Always,
-        ),
-        cmd(
-            "nav.first",
-            "First entry",
-            "Highlight the first entry.",
-            App,
-            &["Home"],
-            home,
-            Always,
-        ),
-        cmd(
-            "nav.last",
-            "Last entry",
-            "Highlight the last entry.",
-            App,
-            &["End"],
-            home,
-            Always,
-        ),
-        cmd(
-            "select.start",
-            "Select part",
-            "Start selecting inside the highlighted entry.",
-            App,
-            &["Enter", "Right"],
-            home,
-            NeedsExpression,
-        ),
-        cmd(
-            "select.prev",
-            "Previous part",
-            "Move the selection to the previous part.",
-            App,
-            &["Left"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.next",
-            "Next part",
-            "Move the selection to the next part.",
-            App,
-            &["Right"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.parent",
-            "Parent part",
-            "Move the selection to the parent part.",
-            App,
-            &["Up"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.child",
-            "Child part",
-            "Move the selection to a child part.",
-            App,
-            &["Down"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.first",
-            "First part",
-            "Move the selection to the first part.",
-            App,
-            &["Home"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.last",
-            "Last part",
-            "Move the selection to the last part.",
-            App,
-            &["End"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.whole",
-            "Whole entry",
-            "Select the whole entry.",
-            App,
-            &["Space"],
-            select,
-            Always,
-        ),
-        cmd(
-            "select.exit",
-            "Exit selection",
-            "Leave selection mode.",
-            App,
-            &["Esc"],
-            select,
-            Always,
-        ),
-        cmd(
-            "session.new",
-            "New session",
-            "Start a new session.",
-            App,
-            &["Ctrl+N"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "session.open",
-            "Open session",
-            "Open a saved session.",
-            App,
-            &["Ctrl+O"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "session.save",
-            "Save session",
-            "Save the session.",
-            App,
-            &["Ctrl+S"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "edit.undo",
-            "Undo",
-            "Undo the last change.",
-            App,
-            &["Ctrl+Z"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "edit.redo",
-            "Redo",
-            "Redo the last undone change.",
-            App,
-            &["Ctrl+Y"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "palette.open",
-            "Command palette",
-            "Open the command palette.",
-            App,
-            &["Ctrl+P"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "menu.open",
-            "Menu bar",
-            "Open the menu bar.",
-            App,
-            &["F10"],
-            home_select,
-            Always,
-        ),
-        cmd(
-            "help.context",
-            "Context help",
-            "Help for the current mode.",
-            App,
-            &["F1"],
-            &[Home, Select, Author],
-            Always,
-        ),
-        cmd(
-            "help.keys",
-            "Key bindings",
-            "List the key bindings.",
-            App,
-            &["?"],
-            home_select,
-            Always,
-        ),
     ]
 }
