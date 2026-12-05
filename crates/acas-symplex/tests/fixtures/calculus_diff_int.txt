@@ -1,0 +1,35 @@
+# Calculus evaluated by Simplify: Diff and Integrate (implementation-plan P4.17a; D20;
+# derive-reference §7). Line: `input ==> Simplify result`. Variables are real by default (P4.8).
+# A node symplex cannot do stays unevaluated (the honest result). Produced by symplex 0.60.1
+# through our pipeline and checked by hand (2026-12-05).
+
+# Derivatives
+diff(x^3, x)  ==>  3*x^2
+diff(ln(x), x)  ==>  1/x
+diff(x^2*y, y)  ==>  x^2
+diff(sin(x)*x, x, 2)  ==>  2*cos(x) - x*sin(x)
+diff(x^5, x, 0)  ==>  x^5
+
+# Indefinite integrals
+int(x^2, x)  ==>  1/3*x^3
+int(1/x, x)  ==>  ln(abs(x))
+int(x*exp(x), x)  ==>  (x - 1)*e^x
+int(1/(x^2 + 1), x)  ==>  atan(x)
+int(a*x, x)  ==>  1/2*a*x^2
+int(x^x, x)  ==>  int(x^x, x)
+
+# Definite integrals, infinite bounds included
+int(sin(x), x, 0, pi)  ==>  2
+int(sqrt(x), x, 0, 1)  ==>  2/3
+int(x, x, a, 2*a)  ==>  3/2*a^2
+int(1/x^2, x, 1, inf)  ==>  1
+int(exp(-x^2), x, -inf, inf)  ==>  sqrt(pi)
+int(1/x, x, 1, inf)  ==>  int(1/x, x, 1, inf)
+
+# Inside larger expressions, and nested (Simplify's walk is bottom-up)
+diff(x^3, x) + 1  ==>  3*x^2 + 1
+diff(int(x^2, x), x)  ==>  x^2
+int(diff(x^3, x), x)  ==>  x^3
+
+# Side by side on a relation
+diff(x^2, x) = 2*x  ==>  2*x = 2*x
