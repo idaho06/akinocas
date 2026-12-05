@@ -328,15 +328,18 @@ fn coefficients_and_signs_come_along_with_their_terms() {
         add(vec![div(x(), int(2)), half()])
     );
     // A leading negative quotient term reads −x^2/8, as typed (check 11): the minus goes
-    // on the numerator, so the canonical text is `-x^2/8 + 3*x/4`.
+    // on the numerator, so the canonical text is `-x^2/8 + 3*x/4 + 3/8`. (With only two
+    // terms, check 6 would read it `3*x/4 - x^2/8`.)
     assert_eq!(
         p(add(vec![
+            rational(3, 8),
             mul(vec![rational(3, 4), x()]),
             mul(vec![neg(rational(1, 8)), pow(x(), int(2))]),
         ])),
         add(vec![
             div(neg(pow(x(), int(2))), int(8)),
             div(mul(vec![int(3), x()]), int(4)),
+            rational(3, 8),
         ])
     );
 }
