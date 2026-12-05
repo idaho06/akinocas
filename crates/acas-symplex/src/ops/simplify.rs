@@ -4,7 +4,6 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::build::{div, neg};
 use acas_expr::{Decimal, Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -90,7 +89,7 @@ fn simplify_one(
         Expr::Node(Head::Vector, items) => {
             let items = items
                 .iter()
-                .map(|entry| simplify_one(entry, options, settings).map(present_entry))
+                .map(|entry| simplify_one(entry, options, settings))
                 .collect::<Result<Vec<_>, EngineError>>()?;
             return Ok(Expr::Node(Head::Vector, items));
         }
@@ -145,21 +144,6 @@ fn contains_matrix(expr: &Expr) -> bool {
         Expr::Node(_, children) => children.iter().any(contains_matrix),
         _ => false,
     }
-}
-
-/// Presents one entry of a vector or matrix after its pipeline run: a negative rational
-/// literal is a quotient with a negated numerator (`-1/2`), as Derive shows a matrix entry
-/// and the golden rows write it, not the `-(1/2)` a `Neg` of a rational prints as.
-fn present_entry(entry: Expr) -> Expr {
-    if let Expr::Node(Head::Neg, children) = &entry
-        && let [Expr::Rational(q)] = children.as_slice()
-    {
-        return div(
-            neg(Expr::Int(q.numer().clone())),
-            Expr::Int(q.denom().clone()),
-        );
-    }
-    entry
 }
 
 // ---------------------------------------------------------------- Branch::Any denesting (P4.19)

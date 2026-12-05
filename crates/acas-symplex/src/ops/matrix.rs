@@ -3,15 +3,16 @@
 //!
 //! Only a node with a vector or matrix operand is rewritten: `Add` (same-shape matrices sum,
 //! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
-//! factor, the matrix operands multiply left to right in the typed order) and `Pow` (a positive
-//! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power).
-//! Everything else is returned unchanged. A vector is one row by default, but as the right
-//! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
-//! scalar.
+//! factor, the matrix operands multiply left to right in the typed order), `Pow` (a positive
+//! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
+//! and the one-argument matrix functions `det`, `transpose` (the postfix backquote),
+//! `row_reduce` and `eigenvalues` (derive-reference §2b checks 3 and 12). Everything else is
+//! returned unchanged. A vector is one row by default, but as the right operand of a matrix
+//! product it is a column, and `vector * vector` is the dot product, a scalar.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::build::{matrix as matrix_node, vector as vector_node};
-use acas_expr::{Expr, Head};
+use acas_expr::build::{eq, matrix as matrix_node, sym, vector as vector_node};
+use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::errors::SymplexError;
@@ -23,8 +24,9 @@ use crate::from_tree;
 
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
-/// matrix operand, a sum mixing a matrix and a scalar, a non-integer matrix power and a
-/// singular matrix inverse stay unchanged; a shape mismatch is a math error.
+/// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
+/// matrix and a scalar, a non-integer matrix power and a singular matrix inverse stay
+/// unchanged; a shape mismatch is a math error.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     if let Some(child) = negated_matrix(&expr) {
         return eval_neg(child, settings);
@@ -38,6 +40,9 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
             eval_pow(&expr, &children[0], settings)
+        }
+        Expr::Node(Head::Fn(name), children) if children.len() == 1 && is_matrix(&children[0]) => {
+            eval_fn(&expr, name, &children[0], settings)
         }
         _ => Ok(expr),
     }
@@ -199,6 +204,91 @@ fn eval_pow(node: &Expr, base: &Expr, settings: &EvalSettings) -> Result<Expr, E
         inverse.powi(k).map_err(math)?
     };
     from_matrix(&result, is_vector)
+}
+
+// ---------------------------------------------------------------- matrix functions
+
+/// A one-argument `Fn` whose argument is a vector or matrix node: `det`, `transpose` (the
+/// postfix backquote), `row_reduce` and `eigenvalues` are evaluated; any other function of a
+/// vector or matrix, and any of these four with a non-matrix argument (a symbol: `det(A)`),
+/// stays unchanged.
+fn eval_fn(
+    node: &Expr,
+    name: &Name,
+    arg: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    match name.as_str() {
+        "det" => eval_det(arg, settings),
+        "transpose" => eval_transpose(arg, settings),
+        "row_reduce" => eval_row_reduce(arg, settings),
+        "eigenvalues" => eval_eigenvalues(arg, settings),
+        _ => Ok(node.clone()),
+    }
+}
+
+/// `det(M)`: the determinant of a square matrix, a scalar. A vector or a non-square matrix is
+/// a math error.
+fn eval_det(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, arg, settings)?;
+    let m = square_matrix(&ctx, arg, settings, "det")?;
+    let det = m.det().map_err(math)?;
+    Ok(from_tree(&det.to_tree())?)
+}
+
+/// ``M` `` (`transpose(M)`): the transpose of a matrix. A vector transposes to itself, so it
+/// comes back unchanged.
+fn eval_transpose(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    if let Expr::Node(Head::Vector, _) = arg {
+        return Ok(arg.clone());
+    }
+    let ctx = new_context(settings);
+    declare(&ctx, arg, settings)?;
+    let (m, _) = to_matrix(&ctx, arg, settings)?;
+    from_matrix(&m.transpose(), false)
+}
+
+/// `row_reduce(M)`: the reduced row echelon form of the matrix, as a matrix.
+fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, arg, settings)?;
+    let (m, _) = to_matrix(&ctx, arg, settings)?;
+    let (rref, _) = m.rref();
+    from_matrix(&rref, false)
+}
+
+/// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, one per distinct eigenvalue
+/// in symplex's order (derive-reference §2b check 3). A vector or a non-square matrix is a
+/// math error.
+fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, arg, settings)?;
+    let m = square_matrix(&ctx, arg, settings, "eigenvalues")?;
+    let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
+    let w = sym("w");
+    let items = pairs
+        .into_iter()
+        .map(|(value, _multiplicity)| Ok(eq(w.clone(), from_tree(&value.to_tree())?)))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(vector_node(items))
+}
+
+/// The square-matrix operand of `det` / `eigenvalues` in `ctx`: a vector is refused — a one-row
+/// matrix is not a square matrix as typed. A non-square matrix is refused by symplex itself.
+fn square_matrix(
+    ctx: &Context,
+    arg: &Expr,
+    settings: &EvalSettings,
+    op: &str,
+) -> Result<Matrix, EngineError> {
+    let (m, is_vector) = to_matrix(ctx, arg, settings)?;
+    if is_vector {
+        return Err(EngineError::Math(format!(
+            "{op}: requires a square matrix, got a vector"
+        )));
+    }
+    Ok(m)
 }
 
 // ---------------------------------------------------------------- helpers

@@ -9,7 +9,6 @@
 //! coefficient joins the content (so `x^2 - x - 1` is `(x + sqrt(5)/2 - 1/2)*(x - sqrt(5)/2 -
 //! 1/2)`, not symplex's `1/4*(2*x + sqrt(5) - 1)*(…)`).
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings, FactorAmount};
@@ -23,9 +22,7 @@ use symplex::tree::ExprTree;
 use crate::context::to_ex;
 use crate::from_tree;
 
-use super::{
-    is_number, is_one, join, numeric_key, poly_coeffs, power, single_var, to_expr, trim_zeros,
-};
+use super::{is_number, is_one, join, power, single_var, to_expr};
 
 /// Radical/Complex for one non-relation expression. With exactly one variable the rational
 /// factors are split over their roots' radical field; with several variables (or none) this
@@ -47,7 +44,7 @@ pub(super) fn run(
     let mut content = &gcd * &content;
     let mut factors: Vec<Expr> = Vec::new();
     for (part, mult) in &parts {
-        match split_part(ctx, &var_ex, var, part, *mult, amount, settings)? {
+        match split_part(ctx, &var_ex, part, *mult, amount, settings)? {
             Some((lc, mut split)) => {
                 content = &content * &lc;
                 factors.append(&mut split);
@@ -71,7 +68,6 @@ pub(super) fn run(
 fn split_part(
     ctx: &Context,
     var_ex: &Ex,
-    var: &str,
     part: &Ex,
     mult: u32,
     amount: FactorAmount,
@@ -125,9 +121,8 @@ fn split_part(
             (Some(degree), Some(leading)) if degree >= 1 => {
                 let monic = &factor_ex / &leading;
                 lc = &lc * &leading;
-                let mut factor = to_expr(&monic)?;
-                reorder_terms(&mut factor, var, ctx, settings);
-                out.push(power(factor, mult));
+                // The presentation pass orders the terms (rules 6b and 6e): `x + sqrt(5)/2 - 1/2`.
+                out.push(power(to_expr(&monic)?, mult));
             }
             _ => out.push(power(to_expr(&factor_ex)?, mult)),
         }
@@ -170,33 +165,4 @@ fn collect_radicals(e: &Expr, out: &mut Vec<Expr>) {
 /// Whether `e` is a `RootOf` node — a root that is not a radical, so the factor stays unsplit.
 fn is_root_of(e: &Expr) -> bool {
     matches!(e, Expr::Node(Head::Fn(name), _) if name.as_str() == "RootOf")
-}
-
-/// Reorders the top-level terms of a monic factor: descending degree in `var`, and among the
-/// constant terms the larger numeric magnitude first, so the factor reads
-/// `x + sqrt(5)/2 - 1/2` (check 10). Terms that do not evaluate keep their order.
-fn reorder_terms(factor: &mut Expr, var: &str, ctx: &Context, settings: &EvalSettings) {
-    let Expr::Node(Head::Add, terms) = factor else {
-        return;
-    };
-    let mut keyed: Vec<(usize, Option<f64>, Expr)> = terms
-        .drain(..)
-        .map(|term| {
-            let degree = poly_coeffs(&term, var)
-                .map(|cs| trim_zeros(cs).len().saturating_sub(1))
-                .unwrap_or(0);
-            let magnitude = numeric_key(ctx, settings, &term).map(|z| z.re.abs() + z.im.abs());
-            (degree, magnitude, term)
-        })
-        .collect();
-    keyed.sort_by(|(da, ma, _), (db, mb, _)| {
-        db.cmp(da).then_with(|| match (ma, mb) {
-            (Some(a), Some(b)) => b.partial_cmp(a).unwrap_or(Ordering::Equal),
-            _ => Ordering::Equal,
-        })
-    });
-    *factor = Expr::Node(
-        Head::Add,
-        keyed.into_iter().map(|(_, _, term)| term).collect(),
-    );
 }

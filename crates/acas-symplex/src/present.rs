@@ -37,13 +37,22 @@ use num_bigint::{BigInt, Sign};
 /// 9. nested derivatives in the same variable fold: `Diff[Diff[f, x, m], x, n]` → `Diff[f, x, m+n]`.
 ///
 /// Sums with a negated term (`a + (−b)`) are already our subtraction form.
+///
+/// Last, a negative fraction reads as typed (derive-reference §2b check 13): `−(1/2)` becomes
+/// `(−1)/2`, the tree the parser gives `-1/2`, except as the exponent of a power and as a later
+/// term of a sum, where it stays a subtraction (`x − 1/2`).
 pub fn present(expr: Expr) -> Expr {
+    negative_fractions_as_typed(present_inner(expr), true)
+}
+
+/// The rules above, bottom-up.
+fn present_inner(expr: Expr) -> Expr {
     match expr {
         // A product presents its factors itself: rule 4a, not rule 3, handles a factor that is
         // a negative power.
         Expr::Node(Head::Mul, factors) => present_mul(factors),
         Expr::Node(head, children) => {
-            present_node(head, children.into_iter().map(present).collect())
+            present_node(head, children.into_iter().map(present_inner).collect())
         }
         leaf => leaf,
     }
@@ -64,7 +73,7 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
         // 8b quotient terms ordered by their numerator and read back as products when linear.
         Head::Add => {
             let terms = flatten(children, &Head::Add);
-            let terms = two_term_order(sort_terms(terms));
+            let terms = two_term_order(irrational_constants_first(sort_terms(terms)));
             Expr::Node(Head::Add, leading_minus_on_numerator(terms))
         }
         // Rule 9: nested derivatives in the same variable fold.
@@ -75,7 +84,7 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
 
 /// Rule 1: `exp(x)` → `e^x`. The power is presented, so `exp(1/2)` → `sqrt(e)`.
 fn exp_as_power(x: Expr) -> Expr {
-    present(pow(sym("e"), x))
+    present_inner(pow(sym("e"), x))
 }
 
 /// Rules 2 and 3 for a presented `Pow[b, e]` outside a product: a negative literal exponent
@@ -104,7 +113,11 @@ fn one_over(b: Expr, k: Expr) -> Expr {
 
 /// `b` when `k == 1`, else the presented `b^k` (rule 2 applies to it, so `b^(−1/2)` → `1 / sqrt(b)`).
 fn presented_power(b: Expr, k: Expr) -> Expr {
-    if is_one(&k) { b } else { present(pow(b, k)) }
+    if is_one(&k) {
+        b
+    } else {
+        present_inner(pow(b, k))
+    }
 }
 
 /// Rules 4, 7, 8 and 8b: presents a product. A factor that is a negative power `b^(−k)` becomes a
@@ -169,8 +182,8 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
 /// rule 4a (rule 3 applies only outside a product); every other rule applies as usual.
 fn present_factor(factor: Expr) -> Expr {
     match into_pow(factor) {
-        Ok((b, e)) => present_pow_factor(present(b), present(e)),
-        Err(other) => present(other),
+        Ok((b, e)) => present_pow_factor(present_inner(b), present_inner(e)),
+        Err(other) => present_inner(other),
     }
 }
 
@@ -442,6 +455,70 @@ fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
         terms[0] = div(neg(numerator.clone()), denominator.clone());
     }
     terms
+}
+
+/// Rule 6e (derive-reference §2b check 13): among the real constant terms of a sum (no free
+/// variable, no `i`), the irrational ones (`π`, `√2`, `√33/2`) come before plain numbers, each
+/// group keeping its order: `1 + π` → `π + 1`, `5/2 + √33/2` → `√33/2 + 5/2`. The constant
+/// terms keep the positions they had.
+fn irrational_constants_first(mut terms: Vec<Expr>) -> Vec<Expr> {
+    let slots: Vec<usize> = (0..terms.len())
+        .filter(|&i| !has_free_variable(&terms[i]) && !contains_sym(&terms[i], "i"))
+        .collect();
+    let mut constants: Vec<Expr> = slots.iter().map(|&i| terms[i].clone()).collect();
+    // A stable sort: irrational terms (not a number literal) first.
+    constants.sort_by_key(is_number_literal);
+    for (slot, term) in slots.into_iter().zip(constants) {
+        terms[slot] = term;
+    }
+    terms
+}
+
+/// Whether `term` is a number literal, possibly negated (`2`, `5/2`, `−1/2`, `0.5`).
+fn is_number_literal(term: &Expr) -> bool {
+    match term {
+        Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => true,
+        Expr::Node(Head::Neg, inner) => {
+            matches!(inner.as_slice(), [only] if is_number_literal(only))
+        }
+        _ => false,
+    }
+}
+
+/// The final pass of [`present`]: `Neg(p/q)` becomes `Div(Neg(p), q)`, as the parser reads
+/// `-p/q`, everywhere except as a power's exponent and as a sum's later term (`first` is
+/// whether `expr` may be rewritten at this position).
+fn negative_fractions_as_typed(expr: Expr, first: bool) -> Expr {
+    match expr {
+        Expr::Node(Head::Neg, inner) => match <[Expr; 1]>::try_from(inner) {
+            Ok([Expr::Rational(q)]) if first => div(
+                neg(Expr::Int(q.numer().clone())),
+                Expr::Int(q.denom().clone()),
+            ),
+            Ok([only]) => neg(negative_fractions_as_typed(only, true)),
+            Err(inner) => Expr::Node(Head::Neg, inner),
+        },
+        Expr::Node(Head::Pow, args) => match <[Expr; 2]>::try_from(args) {
+            Ok([base, exp]) => pow(negative_fractions_as_typed(base, true), exp),
+            Err(args) => Expr::Node(Head::Pow, args),
+        },
+        Expr::Node(Head::Add, terms) => Expr::Node(
+            Head::Add,
+            terms
+                .into_iter()
+                .enumerate()
+                .map(|(i, term)| negative_fractions_as_typed(term, i == 0))
+                .collect(),
+        ),
+        Expr::Node(head, children) => Expr::Node(
+            head,
+            children
+                .into_iter()
+                .map(|child| negative_fractions_as_typed(child, true))
+                .collect(),
+        ),
+        leaf => leaf,
+    }
 }
 
 // ---------------------------------------------------------------- rule 7: factor order of a product
