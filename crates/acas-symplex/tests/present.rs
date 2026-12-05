@@ -109,7 +109,8 @@ fn minus_one_coefficient_is_a_negation() {
 #[test]
 fn negative_coefficient_is_a_negated_product() {
     assert_eq!(p(mul(vec![neg(int(2)), x()])), neg(mul(vec![int(2), x()])));
-    assert_eq!(p(mul(vec![neg(half()), x()])), neg(mul(vec![half(), x()])));
+    // A rational coefficient becomes a quotient (rule 8b, check 11): −1/2·x → −(x/2).
+    assert_eq!(p(mul(vec![neg(half()), x()])), neg(div(x(), int(2))));
 }
 
 #[test]
@@ -321,10 +322,22 @@ fn coefficients_and_signs_come_along_with_their_terms() {
         ])),
         add(vec![mul(vec![int(3), x(), y()]), neg(pow(y(), int(3)))])
     );
-    // 1/2 + 1/2·x → 1/2·x + 1/2
+    // 1/2 + 1/2·x → x/2 + 1/2 (rule 8b, check 11)
     assert_eq!(
         p(add(vec![half(), mul(vec![half(), x()])])),
-        add(vec![mul(vec![half(), x()]), half()])
+        add(vec![div(x(), int(2)), half()])
+    );
+    // A leading negative quotient term reads −x^2/8, as typed (check 11): the minus goes
+    // on the numerator, so the canonical text is `-x^2/8 + 3*x/4`.
+    assert_eq!(
+        p(add(vec![
+            mul(vec![rational(3, 4), x()]),
+            mul(vec![neg(rational(1, 8)), pow(x(), int(2))]),
+        ])),
+        add(vec![
+            div(neg(pow(x(), int(2))), int(8)),
+            div(mul(vec![int(3), x()]), int(4)),
+        ])
     );
 }
 
