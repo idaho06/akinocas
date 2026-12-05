@@ -1,0 +1,150 @@
+//! The default key map built from the registry (implementation-plan P5.4; ADR 0026 §1).
+
+use acas_commands::{CommandId, Mode, Registry};
+use acas_keys::{KeyChord, KeyMap, KeySeq, Lookup, repeats};
+
+fn map() -> KeyMap {
+    KeyMap::defaults(&Registry::builtin())
+}
+
+fn chords(text: &str) -> Vec<KeyChord> {
+    KeySeq::parse(text).expect("parses").0
+}
+
+fn command(id: &str) -> Lookup {
+    Lookup::Command(CommandId::new(id))
+}
+
+#[test]
+fn every_default_key_of_the_registry_parses() {
+    for c in Registry::builtin().iter() {
+        for keys in &c.default_keys {
+            assert!(KeySeq::parse(keys).is_ok(), "{:?}: {keys}", c.id);
+        }
+    }
+}
+
+#[test]
+fn home_keys_run_their_commands() {
+    let map = map();
+    for (keys, id) in [
+        ("S", "algebra.simplify"),
+        ("L", "algebra.solve"),
+        ("X", "algebra.approximate"),
+        ("K", "algebra.check"),
+        ("C D", "calculus.diff"),
+        ("C S", "calculus.sum"),
+        ("M E", "matrix.eigen"),
+        ("Up", "nav.prev"),
+        ("Ctrl+S", "session.save"),
+        ("?", "help.keys"),
+    ] {
+        assert_eq!(map.lookup(Mode::Home, &chords(keys)), command(id), "{keys}");
+    }
+}
+
+#[test]
+fn a_prefix_is_a_prefix_and_an_unbound_key_is_nothing() {
+    let map = map();
+    assert_eq!(map.lookup(Mode::Home, &chords("C")), Lookup::Prefix);
+    assert_eq!(map.lookup(Mode::Home, &chords("M")), Lookup::Prefix);
+    assert_eq!(map.lookup(Mode::Home, &chords("Q")), Lookup::None);
+    assert_eq!(map.lookup(Mode::Home, &chords("C X")), Lookup::None);
+    assert_eq!(map.lookup(Mode::Home, &[]), Lookup::None);
+}
+
+#[test]
+fn the_same_key_means_different_commands_in_different_modes() {
+    let map = map();
+    assert_eq!(map.lookup(Mode::Home, &chords("Up")), command("nav.prev"));
+    assert_eq!(
+        map.lookup(Mode::Select, &chords("Up")),
+        command("select.parent")
+    );
+    assert_eq!(
+        map.lookup(Mode::Author, &chords("Enter")),
+        command("author.accept")
+    );
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Enter")),
+        command("select.start")
+    );
+    assert_eq!(map.lookup(Mode::Author, &chords("S")), Lookup::None);
+}
+
+#[test]
+fn binds_says_whether_a_mode_has_a_command() {
+    let map = map();
+    assert!(map.binds(Mode::Home, "menu.open"));
+    assert!(!map.binds(Mode::Author, "menu.open"));
+}
+
+#[test]
+fn continuations_are_the_which_key_rows_of_a_prefix() {
+    let rows: Vec<(String, Lookup)> = map()
+        .continuations(Mode::Home, &chords("C"))
+        .into_iter()
+        .map(|(chord, lookup)| (chord.to_string(), lookup))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("D".to_string(), command("calculus.diff")),
+            ("I".to_string(), command("calculus.integrate")),
+            ("L".to_string(), command("calculus.limit")),
+            ("T".to_string(), command("calculus.taylor")),
+            ("S".to_string(), command("calculus.sum")),
+            ("P".to_string(), command("calculus.product")),
+        ]
+    );
+}
+
+#[test]
+fn continuations_of_nothing_list_a_prefix_once() {
+    let rows = map().continuations(Mode::Home, &[]);
+    let c: Vec<_> = rows
+        .iter()
+        .filter(|(chord, _)| chord.to_string() == "C")
+        .collect();
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].1, Lookup::Prefix);
+}
+
+#[test]
+fn bind_adds_a_binding() {
+    let mut map = KeyMap::default();
+    map.bind(
+        Mode::Home,
+        KeySeq::parse("G G").expect("parses"),
+        CommandId::new("nav.first"),
+    );
+    assert_eq!(map.lookup(Mode::Home, &chords("G G")), command("nav.first"));
+    assert_eq!(map.lookup(Mode::Home, &chords("G")), Lookup::Prefix);
+}
+
+#[test]
+fn only_navigation_repeats() {
+    for id in [
+        "nav.prev",
+        "nav.next",
+        "nav.first",
+        "nav.last",
+        "select.prev",
+        "select.next",
+        "select.parent",
+        "select.child",
+        "select.first",
+        "select.last",
+    ] {
+        assert!(repeats(id), "{id}");
+    }
+    for id in [
+        "algebra.simplify",
+        "author.start",
+        "select.start",
+        "select.exit",
+        "edit.undo",
+    ] {
+        assert!(!repeats(id), "{id}");
+    }
+}
