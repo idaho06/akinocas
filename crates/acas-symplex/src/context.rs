@@ -8,6 +8,7 @@ use acas_expr::Expr;
 use acas_expr::Head;
 use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
+use acas_expr::free_variables;
 use acas_expr::names::CONSTANTS;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
@@ -79,7 +80,7 @@ pub(crate) fn declare_except(
     settings: &EvalSettings,
     complex: &[&str],
 ) -> Result<(), EngineError> {
-    let free = free_names(expr);
+    let free = all_names(expr);
     for name in &free {
         let assumptions = if complex.contains(name) {
             vec![Assumption::Complex]
@@ -120,9 +121,9 @@ pub(crate) fn to_ex(
     Ok(ctx.from_tree(&tree))
 }
 
-/// The distinct names of every `Sym` leaf in `expr`, except the constants — the free variables
-/// the declaration pass declares, and the "all variables" of an operation's empty `vars`.
-pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
+/// The distinct names of every `Sym` leaf in `expr`, except the constants — bound variables
+/// included: the names the declaration pass declares.
+pub(crate) fn all_names(expr: &Expr) -> BTreeSet<&str> {
     fn collect<'a>(expr: &'a Expr, names: &mut BTreeSet<&'a str>) {
         match expr {
             Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => {
@@ -139,6 +140,17 @@ pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
     let mut names = BTreeSet::new();
     collect(expr, &mut names);
     names
+}
+
+/// The free variables of `expr` ([`free_variables`]: bound variables and a limit's direction
+/// left out) — the "all variables" of an operation's empty `vars`, and the variables a Check
+/// note names.
+pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
+    let free = free_variables(expr);
+    all_names(expr)
+        .into_iter()
+        .filter(|name| free.iter().any(|f| f.as_str() == *name))
+        .collect()
 }
 
 /// Whether `expr` has a free `Sym` leaf — any symbol but the constants — stopping at the first

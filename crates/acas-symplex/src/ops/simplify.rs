@@ -9,7 +9,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
-use crate::context::{declare, declared_context, free_names, from_ex, math, new_context, to_ex};
+use crate::context::{all_names, declare, declared_context, from_ex, math, new_context, to_ex};
 use crate::to_tree::decimal_value;
 use crate::{present, to_tree};
 
@@ -141,7 +141,7 @@ fn contains_matrix(expr: &Expr) -> bool {
 /// expression.
 fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context();
-    for name in free_names(expr) {
+    for name in all_names(expr) {
         if settings.assumptions.iter().any(|a| a.var.as_str() == name) {
             declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
         }
