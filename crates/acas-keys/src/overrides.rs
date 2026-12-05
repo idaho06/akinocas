@@ -2,6 +2,8 @@
 //! "keys"`, merged over the built-in defaults, with every problem reported (the app shows them
 //! at startup; the file is read with the preferences, P8.2).
 
+use std::collections::BTreeSet;
+
 use acas_commands::{CommandId, Mode, Registry};
 use thiserror::Error;
 
@@ -109,33 +111,24 @@ fn parse_overrides(registry: &Registry, table: &toml::Table) -> (Vec<Override>, 
             issues.push(KeymapIssue::BadValue(id.to_string()));
             continue;
         };
-        let mut seqs = Vec::new();
-        let mut bad = None;
-        for text in texts {
-            if text.is_empty() {
-                continue;
-            }
-            match KeySeq::parse(&text) {
-                Ok(seq) => seqs.push(seq),
-                Err(error) => {
-                    bad = Some((text, error));
-                    break;
-                }
-            }
-        }
-        if let Some((keys, error)) = bad {
-            issues.push(KeymapIssue::BadChord {
+        // An empty text binds nothing; the first text that does not parse drops the command.
+        let seqs = texts
+            .iter()
+            .filter(|text| !text.is_empty())
+            .map(|text| KeySeq::parse(text).map_err(|error| (text.clone(), error)))
+            .collect::<Result<Vec<KeySeq>, _>>();
+        match seqs {
+            Ok(seqs) => overrides.push(Override {
+                id: spec.id.clone(),
+                modes: spec.modes.clone(),
+                seqs,
+            }),
+            Err((keys, error)) => issues.push(KeymapIssue::BadChord {
                 command: id.to_string(),
                 keys,
                 error,
-            });
-            continue;
+            }),
         }
-        overrides.push(Override {
-            id: spec.id.clone(),
-            modes: spec.modes.clone(),
-            seqs,
-        });
     }
     (overrides, issues)
 }
@@ -167,17 +160,12 @@ fn unbind_defaults(map: &mut KeyMap, overrides: &[Override]) {
 /// then sequences in the given order), resolving clashes as they come: an override wins over a
 /// default, and of two overrides the one whose id sorts first wins. Every clash is an issue.
 fn resolve_conflicts(map: &mut KeyMap, overrides: &[Override], issues: &mut Vec<KeymapIssue>) {
-    let mut modes: Vec<Mode> = overrides
+    let modes: BTreeSet<Mode> = overrides
         .iter()
         .flat_map(|o| o.modes.iter().copied())
         .collect();
-    modes.sort_unstable();
-    modes.dedup();
     for mode in modes {
-        for o in overrides {
-            if !o.modes.contains(&mode) {
-                continue;
-            }
+        for o in overrides.iter().filter(|o| o.modes.contains(&mode)) {
             for seq in &o.seqs {
                 bind_one(map, mode, o, seq, overrides, issues);
             }
