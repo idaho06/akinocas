@@ -1407,6 +1407,10 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P5.0a Free variables respect binders (Phase 4 follow-up 2)
+- **Status:** done (2026-12-05): 14 tests (`eeeaa6f`, `49c9439`; written by Claude, smaller
+  than a vibe spec). `acas_expr::free_variables` skips constants, bound variables and a limit's
+  direction. In symplex, `free_names` (variable choice and Check's note) uses it, and
+  `all_names` keeps declaring every symbol, so no golden row changed.
 - **Scope:** `crates/acas-expr/src/` (a new public `free_variables`) and its tests, then
   `crates/acas-symplex/src/context.rs` and its tests. This is two vibe jobs, one per crate.
 - **Spec:**
@@ -1419,6 +1423,9 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   variables`, `fix(symplex): free names skip bound variables`.
 
 ### P5.0b Relation sides inside vectors (Phase 4 follow-up 1)
+- **Status:** done (2026-12-05): 7 tests (`2ae2e4c`, `68b1dce`). `per_side` maps relation sides
+  through vector and matrix nodes for all four operations (Expand, Factor and Approximate now
+  accept a vector of relations too). No golden row changed.
 - **Scope:** `crates/acas-symplex/src/ops/{mod,simplify}.rs` and their tests.
 - **Spec:**
   - Simplify of `[x = 1 + 1, y = 2*1]` gives `[x = 2, y = 2]`, and the same holds for matrix rows.
@@ -1453,6 +1460,9 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 - **Commit:** `docs: derive checks for command defaults and parts`.
 
 ### P5.2 `acas-commands`: the registry (new crate)
+- **Status:** done (2026-12-05): 31 tests (`ec8c5b0`, `3c45864`, refactor `b2614a4`). 50 commands
+  in one table, one row each (`#[rustfmt::skip]`). Limit's direction is Both/Left/Right (P,
+  confirmed); Check is Build; plot-mode commands wait for Phase 7.
 - **Scope:** `crates/acas-commands/{Cargo.toml,src/{lib,spec,registry}.rs}`, `tests/registry.rs`.
   It depends on `acas-session`, `acas-engine` and `acas-expr`.
 - **Spec:**
@@ -1485,6 +1495,9 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   registry`.
 
 ### P5.3a `AppState`, `Action`, `Effect`, `update()`: navigation and author
+- **Status:** done (2026-12-05): 21 tests (`56578d7`, `da1d58f`). Refusals name the command
+  (`Simplify: the entry is a comment`). `Session::origin_text` now takes `impl Fn(&str) ->
+  String`, so the registry's names can be passed in.
 - **Scope:** `crates/acas-commands/src/{state,action,effect,update}.rs`, `tests/update_nav.rs`.
 - **Spec:**
   - `AppState { session, mode, highlight: Option<EntryId>, author: String, message, next_job }`.
@@ -1499,6 +1512,13 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   state and update for navigation and author`.
 
 ### P5.3b `update()`: commands to effects
+- **Status:** done (2026-12-05), split in two:
+  - P5.3b, engine commands: 20 tests (`ac6cdb4`, `59b4177`). Solve uses the preferred variable,
+    a system all its variables. Only the latest job is pending. A trailing `=` is stored as
+    typed;
+  - P5.3c, building commands and re-evaluate: 12 tests (`9acee11`, `828bde8`). With no variable,
+    calculus uses `x` (P). Re-evaluating a typed entry parses its input again;
+  - refactor `c50ee86` shares the result append and the command dispatch.
 - **Scope:** `crates/acas-commands/src/{run,env,settings}.rs`, `tests/update_commands.rs`.
 - **Spec:**
   - `eval_settings` moves here from the app.
@@ -1530,6 +1550,9 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   requests and entries`.
 
 ### P5.4 `acas-keys`: the key machine (new crate)
+- **Status:** done (2026-12-05): 44 tests (`d63fd6b`, `ffac9d4`, refactor `7aa2638`). Events
+  are press, release or text, as egui sends them. A key nothing binds after a prefix cancels it.
+  Shift is not a chord class yet (Phase 7's `Shift+F7` will need it).
 - **Scope:** `crates/acas-keys/{Cargo.toml,src/{chord,event,machine,whichkey}.rs}`,
   `tests/machine.rs`. It depends on `acas-commands` and needs only P5.2.
 - **Spec (ADR 0017, S5 findings):**
@@ -1555,6 +1578,8 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 - **Commits:** `test(keys): specify the key machine`, `feat(keys): key machine`.
 
 ### P5.5 `acas-keys`: TOML key map merge
+- **Status:** done (2026-12-05): 15 tests (`4708294`, `0e20608`, refactor `c57c73f`). A value may
+  be a list of sequences. A key that does not parse keeps the command's defaults.
 - **Scope:** `crates/acas-keys/src/keymap_toml.rs`, `tests/keymap_toml.rs`. It adds `toml`.
 - **Spec (document-model §6, ADR 0026 §1):**
   - `KeyMap::merge(defaults, &str) -> (KeyMap, Vec<KeymapIssue>)`.
@@ -1567,6 +1592,10 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 - **Commits:** `test(keys): specify key map overrides`, `feat(keys): TOML key map merge`.
 
 ### P5.6 `acas-app`: egui adapter and effect runtime
+- **Status:** done (2026-12-05): 16 app tests and 4 command tests (`a286b98`, `ddca80e`,
+  `b360bc3`). `Action::EngineUnavailable` keeps the "engine not available" message. An empty
+  answer reads `<Name>(#n): the engine gave no result`. `keys.rs`, the hard-wired `S` and
+  `status.rs`'s names are gone.
 - **Scope:** `crates/acas-app/src/{app,input,runtime,status}.rs`; delete `keys.rs`. In the tests:
   `simplify_key.rs` becomes `commands.rs`, `author.rs` is adapted, and `keys.rs` is removed (it
   was ported in P5.4).
@@ -1588,6 +1617,8 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   effect runtime`.
 
 ### P5.7 Phase check
+- **Status:** in progress: `just ci` green on Linux (2026-12-05); the Windows VM run and the owner's
+  live key test are pending.
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
   - `just ci` on Linux and on the Windows VM.
