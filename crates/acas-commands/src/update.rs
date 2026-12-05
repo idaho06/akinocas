@@ -1,13 +1,14 @@
 //! `update()`: the app logic (architecture rule 3).
 
 use acas_expr::Expr;
-use acas_expr::parser::parse;
+use acas_expr::parser::{Input, parse_input};
 use acas_session::Provenance;
 
 use crate::action::Action;
 use crate::effect::Effect;
 use crate::registry::Registry;
-use crate::spec::{Applicability, CommandSpec, Mode};
+use crate::run;
+use crate::spec::{Applicability, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 
 /// The engine time limit of every request, in milliseconds (ADR 0024: 30 s; a preference
@@ -57,11 +58,18 @@ pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 ///   `Text` of the names joined by `,` (empty for all);
 /// - any other command not implemented yet sets `<Name>: not available yet` (ADR 0026 §11).
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
-    let Action::Run(id) = action else {
-        // `EngineDone` is P5.3b: for now it changes nothing and returns no effects.
-        return Vec::new();
-    };
-    state.message = None;
+    match action {
+        Action::EngineDone(job, response) => run::engine_done(state, registry, job, response),
+        Action::Run(id) => {
+            state.message = None;
+            run_id(state, registry, &id)
+        }
+    }
+}
+
+/// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
+/// already.
+fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.message = Some(format!("unknown command {}", id.as_str()));
         return Vec::new();
@@ -70,9 +78,16 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         state.message = Some(refusal);
         return Vec::new();
     }
+    if run::is_engine_command(id.as_str()) {
+        let Some(expr) = highlighted_expr(state) else {
+            return Vec::new();
+        };
+        return run::run_command(state, spec, &expr);
+    }
     match id.as_str() {
         "author.start" => start_author(state),
-        "author.accept" => accept_author(state),
+        "author.accept" => return accept_author(state, registry),
+        "author.accept_simplify" => return accept_simplify(state, registry),
         "author.cancel" => cancel_author(state),
         "nav.prev" | "nav.next" | "nav.first" | "nav.last" => navigate(state, id.as_str()),
         "entry.delete" => delete_highlighted(state),
@@ -81,6 +96,14 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         _ => state.message = Some(format!("{}: not available yet", spec.name)),
     }
     Vec::new()
+}
+
+/// The highlighted entry's expression, if it has one.
+fn highlighted_expr(state: &AppState) -> Option<Expr> {
+    state
+        .highlight
+        .and_then(|id| state.session.get(id))
+        .and_then(|entry| entry.expr().cloned())
 }
 
 // ---------------------------------------------------------------- applicability
@@ -117,20 +140,47 @@ fn start_author(state: &mut AppState) {
 
 /// `author.accept`: a blank line returns to Home; a line that parses with the session's parse
 /// context is appended (input kept, provenance Authored), highlighted and cleared, and the mode
-/// returns to Home; a line that does not parse stays, in Author mode.
-fn accept_author(state: &mut AppState) {
+/// returns to Home; a line that does not parse stays, in Author mode. A trailing `=` (R1) clears
+/// the line, returns to Home and starts a Simplify job of the expression before it; its effects
+/// are returned.
+fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if state.author.trim().is_empty() {
         state.mode = Mode::Home;
-        return;
+        return Vec::new();
     }
     let text = state.author.clone();
-    let parsed = parse(&text, &state.session.parse_context());
-    if let Ok(expr) = parsed {
-        let id = state.session.append(expr, Some(text), Provenance::Authored);
-        state.highlight = Some(id);
-        state.author.clear();
-        state.mode = Mode::Home;
+    match parse_input(&text, &state.session.parse_context()) {
+        Ok(Input::Expr(expr)) => {
+            let id = state.session.append(expr, Some(text), Provenance::Authored);
+            state.highlight = Some(id);
+            state.author.clear();
+            state.mode = Mode::Home;
+            Vec::new()
+        }
+        Ok(Input::Guess(expr)) => {
+            state.author.clear();
+            state.mode = Mode::Home;
+            run::start_guess(state, registry, expr, text)
+        }
+        Err(_) => Vec::new(),
     }
+}
+
+/// `author.accept_simplify`: accepts the line, then simplifies the new entry as `S` would;
+/// a trailing `=`'s job is returned as it is.
+fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let before = state.session.entries().len();
+    let effects = accept_author(state, registry);
+    if !effects.is_empty() || state.session.entries().len() == before {
+        return effects;
+    }
+    let Some(expr) = highlighted_expr(state) else {
+        return Vec::new();
+    };
+    let Some(spec) = registry.get("algebra.simplify") else {
+        return Vec::new();
+    };
+    run::run_command(state, spec, &expr)
 }
 
 /// `author.cancel`: clears the line and returns to Home.

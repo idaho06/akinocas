@@ -4,6 +4,7 @@
 use acas_session::{EntryId, Session};
 
 use crate::registry::Registry;
+use crate::run::Pending;
 use crate::spec::Mode;
 
 /// Everything the app shows and changes, apart from the widgets' own state.
@@ -19,6 +20,10 @@ pub struct AppState {
     pub author: String,
     /// A status-line message (an error, a refusal, a note), shown until the next command.
     pub message: Option<String>,
+    /// The next engine job's id; `run.rs` owns the counter (ADR 0026 §3).
+    pub(crate) next_job: u64,
+    /// The pending engine job, if one is running; a newer job replaces it (ADR 0026 §3).
+    pub(crate) pending: Option<Pending>,
 }
 
 impl AppState {
