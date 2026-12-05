@@ -133,6 +133,21 @@ impl Head {
     }
 }
 
+/// The role a child of a binder node plays ([`Head::is_binder`]): child 0 is the body the
+/// bound variable (child 1) is bound in, a `Limit`'s child 3 is the direction, and every other
+/// child (bounds, point, order) is outside the binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinderRole {
+    /// Child 0: the body, in which the bound variable is bound.
+    Body,
+    /// Child 1: the bound variable itself.
+    BoundVariable,
+    /// Child 3 of a `Limit`: the direction (`left`/`right`).
+    Direction,
+    /// Any other child: outside the binding.
+    Outside,
+}
+
 impl Expr {
     /// The variable this node binds, if it is a binder ([`Head::is_binder`]) with a `Sym` in
     /// child 1: in `Diff [f, x, n]` that is `x`, and the body (child 0) treats it as bound.
@@ -142,6 +157,34 @@ impl Expr {
                 Some(Expr::Sym(name)) => Some(name),
                 _ => None,
             },
+            _ => None,
+        }
+    }
+
+    /// The role of child `child` of this node, when it is a binder ([`Head::is_binder`]);
+    /// `None` when it is not a binder. Child 0 is [`BinderRole::Body`], child 1
+    /// [`BinderRole::BoundVariable`], child 3 of a `Limit` [`BinderRole::Direction`], and any
+    /// other child [`BinderRole::Outside`].
+    ///
+    /// ```
+    /// use acas_expr::ast::BinderRole;
+    /// use acas_expr::{Expr, Head, build};
+    ///
+    /// let limit = build::node(Head::Limit, vec![build::sym("x"), build::sym("x"), build::int(0), build::sym("left")]);
+    /// assert_eq!(limit.binder_role(0), Some(BinderRole::Body));
+    /// assert_eq!(limit.binder_role(1), Some(BinderRole::BoundVariable));
+    /// assert_eq!(limit.binder_role(2), Some(BinderRole::Outside));
+    /// assert_eq!(limit.binder_role(3), Some(BinderRole::Direction));
+    /// assert_eq!(Expr::Sym(acas_expr::Name::new("x")).binder_role(0), None);
+    /// ```
+    pub fn binder_role(&self, child: usize) -> Option<BinderRole> {
+        match self {
+            Expr::Node(head, _) if head.is_binder() => Some(match child {
+                0 => BinderRole::Body,
+                1 => BinderRole::BoundVariable,
+                3 if matches!(head, Head::Limit) => BinderRole::Direction,
+                _ => BinderRole::Outside,
+            }),
             _ => None,
         }
     }

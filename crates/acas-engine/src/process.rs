@@ -3,8 +3,9 @@
 
 use crate::{
     CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse,
-    PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest,
+    PROTOCOL_VERSION, Ready, WorkerReply,
 };
+use serde::Serialize;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -137,11 +138,8 @@ impl Engine for ProcessRunner {
         }
         let job = self.next_job;
         self.next_job += 1;
-        let line = serde_json::to_string(&WorkerRequest {
-            job,
-            request: req.clone(),
-        })
-        .map_err(|e| EngineError::Internal(format!("cannot serialize request: {e}")))?;
+        let line = serde_json::to_string(&WorkerRequestRef { job, request: req })
+            .map_err(|e| EngineError::Internal(format!("cannot serialize request: {e}")))?;
         let sent = self
             .worker
             .as_mut()
@@ -163,12 +161,12 @@ impl Drop for ProcessRunner {
     }
 }
 
-/// A running worker process: its child, its stdin (an `Option` so it can be closed) and the
-/// channel of its stdout lines.
+/// A running worker process: its child, its stdin (closed early by `kill`) and the channel of
+/// its stdout lines.
 #[derive(Debug)]
 struct Worker {
     child: Child,
-    stdin: Option<ChildStdin>,
+    stdin: ChildStdin,
     lines: Receiver<String>,
 }
 
@@ -194,10 +192,18 @@ impl Worker {
     /// Closes the worker's stdin, kills it and waits for it, so no zombie remains. Errors are
     /// ignored: the worker is dead either way.
     fn kill(mut self) {
-        drop(self.stdin.take());
+        drop(self.stdin);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// A borrowed form of a [`WorkerRequest`](crate::WorkerRequest) for serializing a request
+/// without cloning it. The field names are the same, so the JSON line is byte-identical.
+#[derive(Serialize)]
+struct WorkerRequestRef<'a> {
+    job: u64,
+    request: &'a EngineRequest,
 }
 
 /// Spawns `cmd`'s worker with a reader thread on its stdout and waits for its `Ready` line,
@@ -211,8 +217,12 @@ fn spawn_worker(cmd: &WorkerCommand) -> Result<(Worker, Capabilities), EngineErr
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| EngineError::Internal(format!("cannot start engine worker: {e}")))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| EngineError::Internal("cannot start engine worker: no stdin pipe".into()))?;
     let worker = Worker {
-        stdin: child.stdin.take(),
+        stdin,
         lines: stdout_lines(child.stdout.take()),
         child,
     };
@@ -248,12 +258,8 @@ fn stdout_lines(stdout: Option<ChildStdout>) -> Receiver<String> {
 
 /// Writes one protocol line (the text plus a newline) to the worker's stdin and flushes.
 fn send(worker: &mut Worker, line: &str) -> io::Result<()> {
-    let stdin = worker
-        .stdin
-        .as_mut()
-        .ok_or_else(|| io::Error::other("engine worker has no stdin"))?;
-    writeln!(stdin, "{line}")?;
-    stdin.flush()
+    writeln!(worker.stdin, "{line}")?;
+    worker.stdin.flush()
 }
 
 /// The response of the reply for job `job` in `line`, if `line` is one.

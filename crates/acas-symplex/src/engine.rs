@@ -74,30 +74,9 @@ impl From<ConvertError> for EngineError {
 
 /// The operation with its expression expanded with `env`'s definitions ([`Env::expand`]).
 fn expand_op(op: &EngineOp, env: &Env) -> Result<EngineOp, EngineError> {
-    Ok(match op {
-        EngineOp::Simplify { expr, options } => EngineOp::Simplify {
-            expr: expand_expr(env, expr)?,
-            options: *options,
-        },
-        EngineOp::Expand { expr, vars } => EngineOp::Expand {
-            expr: expand_expr(env, expr)?,
-            vars: vars.clone(),
-        },
-        EngineOp::Factor { expr, amount, vars } => EngineOp::Factor {
-            expr: expand_expr(env, expr)?,
-            amount: *amount,
-            vars: vars.clone(),
-        },
-        EngineOp::Approximate { expr, digits } => EngineOp::Approximate {
-            expr: expand_expr(env, expr)?,
-            digits: *digits,
-        },
-        EngineOp::Solve { expr, vars } => EngineOp::Solve {
-            expr: expand_expr(env, expr)?,
-            vars: vars.clone(),
-        },
-        EngineOp::Check(expr) => EngineOp::Check(expand_expr(env, expr)?),
-    })
+    let mut op = op.clone();
+    *op.expr_mut() = expand_expr(env, op.expr())?;
+    Ok(op)
 }
 
 /// `expr` expanded with `env`'s definitions; a definition at the top is not a command target.

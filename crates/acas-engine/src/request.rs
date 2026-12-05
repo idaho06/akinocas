@@ -52,6 +52,32 @@ pub enum EngineOp {
     Check(Expr),
 }
 
+impl EngineOp {
+    /// The expression the operation works on (every variant holds exactly one).
+    pub fn expr(&self) -> &Expr {
+        match self {
+            EngineOp::Simplify { expr, .. }
+            | EngineOp::Expand { expr, .. }
+            | EngineOp::Factor { expr, .. }
+            | EngineOp::Approximate { expr, .. }
+            | EngineOp::Solve { expr, .. } => expr,
+            EngineOp::Check(expr) => expr,
+        }
+    }
+
+    /// The expression the operation works on, mutably.
+    pub fn expr_mut(&mut self) -> &mut Expr {
+        match self {
+            EngineOp::Simplify { expr, .. }
+            | EngineOp::Expand { expr, .. }
+            | EngineOp::Factor { expr, .. }
+            | EngineOp::Approximate { expr, .. }
+            | EngineOp::Solve { expr, .. } => expr,
+            EngineOp::Check(expr) => expr,
+        }
+    }
+}
+
 /// A request to the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineRequest {

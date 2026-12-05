@@ -64,10 +64,9 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
     /// changes and the mouse wheel stays free otherwise.
     scrolled_to: Option<usize>,
-    /// Runs engine requests in the UI thread; `None` when the engine could not start.
-    runner: Option<SyncRunner<E>>,
-    /// Why there is no engine, when `runner` is `None`.
-    engine_error: Option<String>,
+    /// Runs engine requests in the UI thread; `Err` is why there is no engine (the engine could
+    /// not start).
+    runner: Result<SyncRunner<E>, String>,
     /// A message for the status line (an engine error), shown until the next key command.
     message: Option<String>,
 }
@@ -107,7 +106,7 @@ impl AkinoApp<ProcessRunner> {
     /// be loaded.
     fn without_engine(reason: String) -> Result<Self, RenderError> {
         let message = format!("engine not available: {reason}");
-        let mut app = Self::build(None, Some(reason))?;
+        let mut app = Self::build(Err(reason))?;
         app.message = Some(message);
         Ok(app)
     }
@@ -117,16 +116,13 @@ impl<E: Engine> AkinoApp<E> {
     /// A new app over `engine`, with the default math font and an empty session. Fails only if a
     /// bundled font cannot be loaded.
     pub fn with_engine(engine: E) -> Result<Self, RenderError> {
-        Self::build(Some(SyncRunner::new(engine)), None)
+        Self::build(Ok(SyncRunner::new(engine)))
     }
 
-    /// Builds the app around `runner` (`None` when the engine could not start, with
-    /// `engine_error` as the reason), with the default math font and an empty session. Fails only
-    /// if a bundled font cannot be loaded.
-    fn build(
-        runner: Option<SyncRunner<E>>,
-        engine_error: Option<String>,
-    ) -> Result<Self, RenderError> {
+    /// Builds the app around `runner` (`Err` when the engine could not start, with the reason),
+    /// with the default math font and an empty session. Fails only if a bundled font cannot be
+    /// loaded.
+    fn build(runner: Result<SyncRunner<E>, String>) -> Result<Self, RenderError> {
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
@@ -136,7 +132,6 @@ impl<E: Engine> AkinoApp<E> {
             author: String::new(),
             scrolled_to: None,
             runner,
-            engine_error,
             message: None,
         })
     }
@@ -277,10 +272,12 @@ impl<E: Engine> AkinoApp<E> {
             settings,
             time_limit_ms: DEFAULT_TIME_LIMIT_MS,
         };
-        let Some(runner) = self.runner.as_mut() else {
-            let reason = self.engine_error.as_deref().unwrap_or("no engine");
-            self.message = Some(format!("Simplify(#{n}): engine not available: {reason}"));
-            return;
+        let runner = match self.runner.as_mut() {
+            Ok(runner) => runner,
+            Err(reason) => {
+                self.message = Some(format!("Simplify(#{n}): engine not available: {reason}"));
+                return;
+            }
         };
         // The engine's answer as the entry to append, or why there is none.
         let result = runner
@@ -340,7 +337,7 @@ impl<E: Engine> AkinoApp<E> {
     /// The engine, for inspection (a `FakeEngine`'s requests in tests); `None` when it could
     /// not start.
     pub fn engine(&self) -> Option<&E> {
-        self.runner.as_ref().map(SyncRunner::engine)
+        self.runner.as_ref().ok().map(SyncRunner::engine)
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the

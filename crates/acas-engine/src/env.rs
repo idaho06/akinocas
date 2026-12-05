@@ -1,6 +1,9 @@
 //! The definitions an engine request carries (derive-reference §6).
 
+use std::collections::HashMap;
+
 use crate::EngineError;
+use acas_expr::ast::BinderRole;
 use acas_expr::{Expr, Head, Name};
 use serde::{Deserialize, Serialize};
 
@@ -40,38 +43,18 @@ impl Env {
     ///   `b := a`), or more than [`Env::MAX_DEPTH`] nested expansions, is
     ///   `EngineError::Math("recursive definition of <name>")`.
     pub fn expand(&self, expr: &Expr) -> Result<Expr, EngineError> {
+        let lookup = Lookup::new(self);
         let mut stack = Vec::new();
-        self.walk(expr, &mut stack, &[])
+        self.walk(expr, &lookup, &mut stack, &[])
     }
 
-    /// The value defined for the variable `name`, if any.
-    fn variable(&self, name: &Name) -> Option<&Expr> {
-        self.defs.iter().find_map(|def| match &def.target {
-            Expr::Sym(n) if n == name => Some(&def.value),
-            _ => None,
-        })
-    }
-
-    /// The parameters and body of the definition of a call to `name` with `arity` arguments,
-    /// when every parameter is a symbol; `None` for any other target or arity.
-    fn function(&self, name: &Name, arity: usize) -> Option<(&[Expr], &Expr)> {
-        self.defs.iter().find_map(|def| match &def.target {
-            Expr::Node(Head::Call(f), params)
-                if f == name
-                    && params.len() == arity
-                    && params.iter().all(|p| matches!(p, Expr::Sym(_))) =>
-            {
-                Some((params.as_slice(), &def.value))
-            }
-            _ => None,
-        })
-    }
-
-    /// The recursive walk behind [`Env::expand`]: `stack` holds the names whose expansion is in
-    /// progress, `shadowed` the bound variables of the enclosing binders.
+    /// The recursive walk behind [`Env::expand`]: `lookup` holds the indexed definitions,
+    /// `stack` the names whose expansion is in progress, `shadowed` the bound variables of the
+    /// enclosing binders.
     fn walk(
         &self,
         expr: &Expr,
+        lookup: &Lookup<'_>,
         stack: &mut Vec<Name>,
         shadowed: &[Name],
     ) -> Result<Expr, EngineError> {
@@ -80,10 +63,10 @@ impl Env {
                 if shadowed.contains(name) {
                     return Ok(expr.clone());
                 }
-                match self.variable(name) {
+                match lookup.variable(name) {
                     Some(value) => {
                         enter(stack, name)?;
-                        let expanded = self.walk(value, stack, &[])?;
+                        let expanded = self.walk(value, lookup, stack, &[])?;
                         stack.pop();
                         Ok(expanded)
                     }
@@ -100,43 +83,94 @@ impl Env {
                     let walked = children
                         .iter()
                         .enumerate()
-                        .map(|(i, child)| match i {
-                            0 => self.walk(child, stack, &inner),
-                            1 => Ok(child.clone()),
-                            3 if matches!(head, Head::Limit) => Ok(child.clone()),
-                            _ => self.walk(child, stack, shadowed),
+                        .map(|(i, child)| match expr.binder_role(i) {
+                            Some(BinderRole::Body) => self.walk(child, lookup, stack, &inner),
+                            Some(BinderRole::BoundVariable | BinderRole::Direction) => {
+                                Ok(child.clone())
+                            }
+                            Some(BinderRole::Outside) | None => {
+                                self.walk(child, lookup, stack, shadowed)
+                            }
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     Ok(Expr::Node(head.clone(), walked))
-                } else if let Head::Call(name) = head {
-                    // A call: the arguments expand first; a matching definition then replaces
-                    // the parameters by the walked arguments simultaneously.
-                    let mut args = Vec::with_capacity(children.len());
-                    for child in children {
-                        args.push(self.walk(child, stack, shadowed)?);
-                    }
-                    match self.function(name, children.len()) {
-                        Some((params, value)) => {
-                            enter(stack, name)?;
-                            let pairs: Vec<(Expr, Expr)> =
-                                params.iter().cloned().zip(args).collect();
-                            let body = acas_expr::substitute(value, &pairs);
-                            let expanded = self.walk(&body, stack, &[])?;
-                            stack.pop();
-                            Ok(expanded)
-                        }
-                        None => Ok(Expr::Node(head.clone(), args)),
-                    }
                 } else {
+                    // Every child expands the same way. A call whose arity matches a
+                    // definition then replaces the parameters by the walked arguments
+                    // simultaneously.
                     let mut walked = Vec::with_capacity(children.len());
                     for child in children {
-                        walked.push(self.walk(child, stack, shadowed)?);
+                        walked.push(self.walk(child, lookup, stack, shadowed)?);
                     }
-                    Ok(Expr::Node(head.clone(), walked))
+                    if let Head::Call(name) = head {
+                        match lookup.function(name, children.len()) {
+                            Some((params, value)) => {
+                                enter(stack, name)?;
+                                let pairs: Vec<(Expr, Expr)> =
+                                    params.iter().cloned().zip(walked).collect();
+                                let body = acas_expr::substitute(value, &pairs);
+                                let expanded = self.walk(&body, lookup, stack, &[])?;
+                                stack.pop();
+                                Ok(expanded)
+                            }
+                            None => Ok(Expr::Node(head.clone(), walked)),
+                        }
+                    } else {
+                        Ok(Expr::Node(head.clone(), walked))
+                    }
                 }
             }
             leaf => Ok(leaf.clone()),
         }
+    }
+}
+
+/// The definitions of an [`Env`] indexed by name, built once per [`Env::expand`] so the walk
+/// does not scan `defs` at every leaf. The first definition of a name wins, exactly as a linear
+/// scan of `defs` finds it.
+struct Lookup<'a> {
+    /// The value defined for each variable name.
+    variables: HashMap<&'a Name, &'a Expr>,
+    /// Each call definition whose parameters are all symbols, by name and arity: its parameters
+    /// and body.
+    functions: HashMap<(&'a Name, usize), (&'a [Expr], &'a Expr)>,
+}
+
+impl<'a> Lookup<'a> {
+    /// Indexes `env`'s definitions.
+    fn new(env: &'a Env) -> Self {
+        let mut variables = HashMap::new();
+        let mut functions = HashMap::new();
+        for def in &env.defs {
+            match &def.target {
+                Expr::Sym(name) => {
+                    variables.entry(name).or_insert(&def.value);
+                }
+                Expr::Node(Head::Call(name), params)
+                    if params.iter().all(|p| matches!(p, Expr::Sym(_))) =>
+                {
+                    functions
+                        .entry((name, params.len()))
+                        .or_insert((params.as_slice(), &def.value));
+                }
+                _ => {}
+            }
+        }
+        Self {
+            variables,
+            functions,
+        }
+    }
+
+    /// The value defined for the variable `name`, if any.
+    fn variable(&self, name: &Name) -> Option<&'a Expr> {
+        self.variables.get(name).copied()
+    }
+
+    /// The parameters and body of the definition of a call to `name` with `arity` arguments,
+    /// when every parameter is a symbol; `None` for any other target or arity.
+    fn function(&self, name: &Name, arity: usize) -> Option<(&'a [Expr], &'a Expr)> {
+        self.functions.get(&(name, arity)).copied()
     }
 }
 

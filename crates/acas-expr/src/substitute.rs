@@ -1,7 +1,7 @@
 //! Tree substitution (implementation-plan P4.6; ADR 0018 item 5). Pure tree code: the result is
 //! not simplified. Phase 5's Substitute command and definition expansion (P4.7) use it.
 
-use crate::ast::{Expr, Head, Name};
+use crate::ast::{BinderRole, Expr, Name};
 
 /// Replaces every subtree of `expr` equal to a pattern with that pattern's value, all pairs at
 /// once.
@@ -40,12 +40,11 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
     let children: Vec<Expr> = children
         .iter()
         .enumerate()
-        .map(|(i, child)| match (bound_var, i) {
+        .map(|(i, child)| match (bound_var, expr.binder_role(i)) {
             // The body: only patterns without the bound variable may match.
-            (Some(var), 0) => subst(child, &without_symbol(pairs, var)),
+            (Some(var), Some(BinderRole::Body)) => subst(child, &without_symbol(pairs, var)),
             // The bound variable itself, and a limit's direction, are kept as is.
-            (Some(_), 1) => child.clone(),
-            (Some(_), 3) if matches!(head, Head::Limit) => child.clone(),
+            (Some(_), Some(BinderRole::BoundVariable | BinderRole::Direction)) => child.clone(),
             // Bounds, point and order are outside the binding.
             _ => subst(child, pairs),
         })
