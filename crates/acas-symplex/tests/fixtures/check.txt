@@ -1,0 +1,64 @@
+# Check golden verdicts (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2).
+# Line: `assumptions | relation ==> result | note`. `assumptions` as typed in Declare, comma-
+# separated, `-` for none; `note` `-` for none. The result is `true`, `false`, or the relation
+# echoed unchanged with a note: "depends on <variables>" (it fails at some value) or "could not
+# decide". Variables are real by default (P4.8). S6 §2's 37 pairs, run again through symplex
+# 0.60.1 with real variables and checked by hand (2026-12-05).
+
+# Numbers
+- | 38*42 = 1596  ==>  true | -
+- | 38*42 = 1600  ==>  false | -
+- | 175 = 615  ==>  false | -
+- | 1/3 + 1/6 = 1/2  ==>  true | -
+- | pi = 22/7  ==>  false | -
+- | sqrt(8) = 2*sqrt(2)  ==>  true | -
+- | sqrt(2) + sqrt(3) = sqrt(5 + 2*sqrt(6))  ==>  true | -
+- | exp(i*pi) = -1  ==>  true | -
+- | (-8)^(1/3) = -2  ==>  false | -
+
+# Polynomials
+- | (x + 1)^2 = x^2 + 2*x + 1  ==>  true | -
+- | (a + b)^3 = a^3 + 3*a^2*b + 3*a*b^2 + b^3  ==>  true | -
+- | (x + 1)^2 = x^2 + 1  ==>  (x + 1)^2 = x^2 + 1 | depends on x
+- | x = x + 1  ==>  false | -
+- | 2*x + 3 = 11  ==>  2*x + 3 = 11 | depends on x
+
+# Rational expressions
+- | (x^2 - 1)/(x - 1) = x + 1  ==>  true | -
+- | (1/x + 1/y)/(x + y) = 1/(x*y)  ==>  (1/x + 1/y)/(x + y) = 1/(x*y) | could not decide
+- | 1/(x - 1) - 1/(x + 1) = 2/(x^2 - 1)  ==>  true | -
+- | 1/x = 1/(x + 1)  ==>  1/x = 1/(x + 1) | depends on x
+
+# Trigonometry
+- | sin(x)^2 + cos(x)^2 = 1  ==>  true | -
+- | sin(2*x) = 2*sin(x)*cos(x)  ==>  true | -
+- | tan(x) = sin(x)/cos(x)  ==>  true | -
+- | cos(2*x) = 1 - 2*sin(x)^2  ==>  true | -
+- | sin(x + y) = sin(x)*cos(y) + cos(x)*sin(y)  ==>  true | -
+- | sin(x) = cos(x)  ==>  sin(x) = cos(x) | depends on x
+- | sin(x)^2 = 1  ==>  sin(x)^2 = 1 | depends on x
+
+# Logarithms and exponentials: assumptions apply
+- | ln(a*b) = ln(a) + ln(b)  ==>  ln(a*b) = ln(a) + ln(b) | could not decide
+a > 0, b > 0 | ln(a*b) = ln(a) + ln(b)  ==>  true | -
+- | exp(a + b) = exp(a)*exp(b)  ==>  true | -
+- | exp(ln(x)) = x  ==>  true | -
+- | ln(exp(x)) = x  ==>  true | -
+
+# Radicals
+- | sqrt(x^2) = x  ==>  sqrt(x^2) = x | depends on x
+x > 0 | sqrt(x^2) = x  ==>  true | -
+- | sqrt(x^2) = abs(x)  ==>  true | -
+- | sqrt(x)*sqrt(y) = sqrt(x*y)  ==>  sqrt(x)*sqrt(y) = sqrt(x*y) | could not decide
+x > 0, y > 0 | sqrt(x)*sqrt(y) = sqrt(x*y)  ==>  true | -
+
+# Not equal: decided from the equality, numbers only
+- | 3 /= 4  ==>  true | -
+- | 2 + 2 /= 4  ==>  false | -
+- | x /= 0  ==>  x /= 0 | could not decide
+
+# Inequalities between numbers are decided (S6 §3); others are echoed
+- | 38*42 < 1600  ==>  true | -
+- | 38*42 > 1600  ==>  false | -
+- | sqrt(8) >= 2  ==>  true | -
+- | x <= x + 1  ==>  x <= x + 1 | could not decide
