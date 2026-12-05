@@ -4,7 +4,9 @@
 pub mod action;
 pub mod defaults;
 pub mod effect;
+pub mod env;
 pub mod registry;
+pub mod settings;
 pub mod spec;
 pub mod state;
 pub mod update;
@@ -12,9 +14,11 @@ pub mod update;
 pub use action::Action;
 pub use defaults::preferred_variable;
 pub use effect::{Effect, JobId};
+pub use env::env_from;
 pub use registry::Registry;
+pub use settings::eval_settings;
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };
 pub use state::AppState;
-pub use update::update;
+pub use update::{DEFAULT_TIME_LIMIT_MS, update};

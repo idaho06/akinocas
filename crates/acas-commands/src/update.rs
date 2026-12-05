@@ -10,6 +10,10 @@ use crate::registry::Registry;
 use crate::spec::{Applicability, CommandSpec, Mode};
 use crate::state::AppState;
 
+/// The engine time limit of every request, in milliseconds (ADR 0024: 30 s; a preference
+/// from P8.2).
+pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
+
 /// Applies `action` to `state` and returns the effects for the runtime.
 ///
 /// `Run(id)` first clears the message. Then:
@@ -30,6 +34,27 @@ use crate::state::AppState;
 /// - `edit.undo`/`edit.redo` undo or redo (the message says `Nothing to undo` /
 ///   `Nothing to redo` when there is nothing); a highlight whose entry no longer exists moves
 ///   to the last entry;
+/// - **engine commands** (P5.3b) on the highlighted entry, with the form defaults (ADR 0026 §2):
+///   `algebra.simplify` (Trigonometry Auto, Logarithm Auto, Branch Principal),
+///   `algebra.expand` (all variables), `algebra.factor` (Rational, all variables),
+///   `algebra.approximate` (6 digits), `algebra.check`, and `algebra.solve` (a vector, a
+///   system, solves for all its variables; anything else for [`crate::preferred_variable`], or
+///   all when it has none). Each gives one [`Effect::RunEngine`] with a new job id, the
+///   session's definitions ([`crate::env_from`]), its settings ([`crate::eval_settings`]) and
+///   [`DEFAULT_TIME_LIMIT_MS`]; the job becomes the pending one (a newer job replaces it). An
+///   assumption that does not parse sets `<Name>(#n): <error>` and runs nothing;
+/// - `author.accept` of `expr =` (a trailing `=`, R1) clears the line, returns to Home and runs
+///   Simplify on `expr`; when it is done, `expr = result` is appended as typed (input kept,
+///   provenance Authored) and highlighted, and an error sets `Simplify: <error>`;
+/// - `author.accept_simplify` accepts the line, then simplifies the new entry as `S` would;
+/// - `EngineDone(job, response)` for any job but the pending one changes nothing. For the
+///   pending job: each result is appended (no input) with provenance `Command { command, inputs:
+///   [the source entry], selection: None, args, settings: the session's }` and the last one is
+///   highlighted (derive-reference §2c check 16); a note goes to the message (Check's reason,
+///   Solve's `No solutions found`); an error sets `<Name>(#n): <error>` with the source's
+///   current position (`#?` when it is gone). Arguments are recorded as ADR 0026 §9 says:
+///   choices as their label (`Text("Rational")`), digits as `Int`, a variable list as
+///   `Text` of the names joined by `,` (empty for all);
 /// - any other command not implemented yet sets `<Name>: not available yet` (ADR 0026 §11).
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
     let Action::Run(id) = action else {
