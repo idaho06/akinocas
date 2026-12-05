@@ -1311,6 +1311,12 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - The forms (Phase 6) offer only listed options (ADR 0019).
   - `ProcessRunner` answers the same table through the worker (P4.3).
 - **Commits:** `test(symplex): specify capability table`, `feat(symplex): capability table`.
+- **Done 2026-12-05.**
+  - The table is `Capabilities::all()`: every operation, every Trigonometry, Logarithm and
+    Branch mode, and all five Factor amounts.
+  - `engine.rs` already builds the union, so no `capabilities.rs` was needed. The step was one
+    pinning commit, `test(symplex): pin the capability table`.
+  - The worker announces the same table (P4.4's test).
 
 ### P4.21 Phase check
 - **Executor:** Claude, with the owner for the Windows VM run if SSH is unavailable.
@@ -1321,6 +1327,51 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
     test run with `just test-slow` (a new recipe, P).
   - Update the README status row and this section's statuses.
 - **Commits:** `chore: add slow test recipe`, `docs: record phase 4 done`.
+- **Done 2026-12-05.**
+  - Linux: `just ci` and `just test-slow` green.
+  - Windows VM: `just ci` and `just test-slow` green at `dd2a25a`.
+  - The first full Windows run found a Phase 3 golden file checked out with CRLF line endings;
+    `.gitattributes` now keeps `*.acas` LF everywhere.
+  - Before closing, a `/simplify` review of all Phase 4 code was applied in four commits with no
+    behaviour change (differential checks against the previous commit, byte-identical). What it
+    left out is listed under "Phase 4 follow-ups".
+  - The slow test is `expand((x+y+z+w+1)^60)` at 2 s; `9^9^9` has been a normal test since P4.5.
+
+### Phase 4 follow-ups (found in the closing review, 2026-12-05)
+The `/simplify` review of all Phase 4 code (four reviewers: reuse, simplification, efficiency,
+altitude) found these. The cleanups it applied changed no behaviour. These items would, so they
+wait. Each starts with a failing test that shows the problem; none is confirmed yet.
+
+**Possible bugs:**
+1. **A relation inside a vector reaches symplex whole.**
+   - Where: Simplify's structural recursion (`crates/acas-symplex/src/ops/simplify.rs`,
+     `simplify_one`) handles vectors entry by entry, but `per_side` (`ops/mod.rs`) splits a
+     relation into its sides only at the top level.
+   - Effect: since ADR 0025 a vector can hold relations (a system, an `eigenvalues` result).
+     Such an entry may collapse to `true`/`false`, which is what `per_side` exists to prevent.
+   - Test first: Simplify of `[x = 1 + 1, y = 2*1]` should keep both equations.
+   - Likely fix: one structural map in `ops/mod.rs` that splits relation sides, vector entries
+     and matrix rows; `per_side` becomes one case of it.
+2. **`free_names` treats bound variables and a limit's direction as free.**
+   - Where: `crates/acas-symplex/src/context.rs`, `free_names`. It collects every `Sym` except
+     the constants, so `declare` also declares the bound variable of `diff`, `int`, `sum`, …
+     and the `left`/`right` direction symbol of a one-sided limit.
+   - Today this seems harmless. But variable choice uses the same function: with no variable
+     chosen, `target_vars`/`single_var` pick from it, so Solve and Expand on an expression that
+     holds a binder could see a bound variable as a candidate.
+   - Fix: use `Expr::binder_role` (`acas-expr`), as `substitute` and `Env::expand` already do.
+
+**Design changes left out of the cleanup** (they change behaviour or the representation):
+3. **Start the worker lazily.**
+   - Today `ProcessRunner` waits for a fresh worker's `Ready` right after a timeout or cancel,
+     on the UI thread, and the app starts its worker while the window opens.
+   - Alternative: leave the slot empty and spawn on the next request (the respawn path already
+     exists). This fits Phase 5's effect runtime (P5.2) and the background job (P6.7).
+4. **A `Head::Transpose`** instead of the function name `transpose`, which is special-cased in
+   about six places (parser, three printers, `level_of`, the matrix pass).
+5. **Presentation rule 7 as a stable partition** (numbers first, then names among the simple
+   factors). This would let Factor drop its own "numbers first with several variables" branch.
+   Do it only if no golden row changes.
 
 ---
 
