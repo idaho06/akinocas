@@ -44,6 +44,8 @@ pub enum TokenKind {
     Caret,
     /// `!`
     Bang,
+    /// `` ` `` — Derive's postfix transpose.
+    Backquote,
     /// `(`
     LParen,
     /// `)`
@@ -396,6 +398,7 @@ impl<'a> Lexer<'a> {
             '\u{2260}' => TokenKind::Ne,
             '^' => TokenKind::Caret,
             '!' => TokenKind::Bang,
+            '`' => TokenKind::Backquote,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
             '[' => TokenKind::LBracket,

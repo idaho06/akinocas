@@ -527,6 +527,13 @@ impl Printer<'_> {
                 self.write_child(0, a, Level::Sum, in_exp);
                 self.out.push_str("<mo>)</mo></mrow></mrow>");
             }
+            // Derive's postfix transpose: the operand with a superscript sans-serif T.
+            ("transpose", [a]) => {
+                self.out.push_str("<mrow><msup>");
+                self.write_base(0, a, in_exp);
+                self.out.push_str("<mi mathvariant=\"sans-serif\">T</mi>");
+                self.out.push_str("</msup></mrow>");
+            }
             ("mod", [a, b]) => {
                 self.out.push_str("<mrow>");
                 self.write_child(0, a, Level::Power, in_exp);

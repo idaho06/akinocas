@@ -19,6 +19,17 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "diff", "int", "lim", "sum", "prod", "taylor",
 ];
 
+/// The matrix function names (F5; derive-reference §2b check 3): Derive's `det`, `row_reduce`,
+/// `eigenvalues` and `transpose`. They are built-in functions like the ones in
+/// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
+/// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split
+/// (N3).
+#[rustfmt::skip]
+pub const MATRIX_FUNCTIONS: &[&str] = &[
+    // matrix
+    "det", "row_reduce", "eigenvalues", "transpose",
+];
+
 /// Reserved constant names (input-syntax.md N5).
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
 
@@ -35,9 +46,10 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
     "omega",
 ];
 
-/// Whether `name` is a built-in function (F5).
+/// Whether `name` is a built-in function (F5): one of [`BUILTIN_FUNCTIONS`] or the matrix
+/// functions [`MATRIX_FUNCTIONS`].
 pub fn is_builtin_function(name: &str) -> bool {
-    BUILTIN_FUNCTIONS.contains(&name)
+    BUILTIN_FUNCTIONS.contains(&name) || MATRIX_FUNCTIONS.contains(&name)
 }
 
 /// Whether the built-in function `name` is a function only when `(` follows it, because it is
@@ -178,10 +190,12 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode (N2): the longest built-in
-/// function, constant, character-mode Greek name, or user-defined name.
+/// function (the matrix functions included), constant, character-mode Greek name, or
+/// user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
+        .chain(MATRIX_FUNCTIONS.iter())
         .chain(CONSTANTS.iter())
         .chain(CHARACTER_MODE_GREEK.iter())
         .map(|name| name.len())

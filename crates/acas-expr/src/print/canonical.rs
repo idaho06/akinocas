@@ -6,7 +6,9 @@
 //! tree the parser produces, and for normal-form trees with same-head groups (C7, ADR 0023),
 //! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
-use super::{Level, factor_level, is_int_one, level_of, neg_operand, write_decimal_point};
+use super::{
+    Level, factor_level, is_int_one, is_transpose, level_of, neg_operand, write_decimal_point,
+};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
 
@@ -86,6 +88,12 @@ fn write_bare(expr: &Expr, out: &mut String) {
                 write_expr(target, Level::Sum, out);
                 out.push_str(" := ");
                 write_expr(rhs, Level::Relation, out);
+            }),
+            // Derive's postfix transpose: the operand at postfix level followed by a
+            // backquote (`A``), parenthesised like the operand of `!`.
+            Head::Fn(_) if is_transpose(expr) => write_unary(children, out, |a, out| {
+                write_expr(a, Level::Postfix, out);
+                out.push('`');
             }),
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),

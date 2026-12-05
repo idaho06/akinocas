@@ -2,7 +2,8 @@
 //! export.
 
 use super::{
-    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
+    Level, factor_level, is_int_one, is_transpose, level_of as base_level_of, neg_operand,
+    write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::GREEK_NAMES;
@@ -234,13 +235,19 @@ fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
 }
 
 /// Appends the base of a power (T7): as [`write_base`], but a name with a subscript is braced,
-/// `{x_{1}}^{2}`, so the power follows the subscript instead of stacking above it.
+/// `{x_{1}}^{2}`, so the power follows the subscript instead of stacking above it. A transpose
+/// prints as a superscript itself, so as a power's base it is parenthesised too:
+/// `(A^{\\mathsf{T}})^{2}`, not the double superscript `A^{\\mathsf{T}}^{2}`.
 fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
     let subscripted = matches!(expr, Expr::Sym(name) if name.as_str().contains('_'));
     if subscripted {
         out.push('{');
     }
-    write_base(expr, in_exp, out);
+    if is_transpose(expr) {
+        write_wrapped(expr, in_exp, out);
+    } else {
+        write_base(expr, in_exp, out);
+    }
     if subscripted {
         out.push('}');
     }
@@ -321,6 +328,12 @@ fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
             write_paren_args(std::slice::from_ref(a), in_exp, out);
+        }
+        // Derive's postfix transpose: a superscript sans-serif T, the operand parenthesised
+        // like a power's base.
+        ("transpose", [a]) => {
+            write_power_base(a, in_exp, out);
+            out.push_str("^{\\mathsf{T}}");
         }
         ("mod", [a, b]) => {
             write_loose(a, Level::Power, in_exp, out);
