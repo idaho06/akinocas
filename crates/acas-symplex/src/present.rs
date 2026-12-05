@@ -16,9 +16,13 @@ use num_bigint::{BigInt, Sign};
 /// 3. a negative leading coefficient becomes a negation: `(−c)·a·b` → `−(c·a·b)`, `(−1)·a` → `−a`;
 /// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
 /// 5. `Add` and `Mul` are flattened: no child with the parent's head;
-/// 6. Derive's term order in a sum (derive-reference §2b, checks 1 and 6): when every term is
-///    a monomial, the terms sort by descending exponent in the alphabetically ordered variable
-///    names, so a constant term comes last; and a two-term sum `−a + b` reads `b − a`;
+/// 6. Derive's term order in a sum (derive-reference §2b, checks 1, 6 and 8): a term is a
+///    monomial per 6a; when every term is one, they sort by descending exponent in the
+///    alphabetically ordered variable names, so a constant term comes last (6b); any other sum
+///    orders stably in three groups — non-monomial terms with a free variable, then monomial
+///    terms with a free variable in 6b's order, then the terms without a free variable, the
+///    real part (no `i`) before the imaginary part (6d); and a two-term sum `−a + b` reads
+///    `b − a` (6c);
 /// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
 ///    `2·a·b`;
 /// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
@@ -283,10 +287,8 @@ fn symbol_factor(factor: &Expr) -> Option<(&str, BigInt)> {
     }
 }
 
-/// Rule 6b: sorts the terms of a sum when every term is a monomial (rule 6a); otherwise the order
-/// is kept. The names are the alphabetically sorted union of the terms' names; two terms compare
-/// by their exponent of the first name, higher first, then the next name, and so on, so a
-/// constant term (no names) comes last. The sort is stable.
+/// Rule 6b/6d: the term order of a sum. When every term is a monomial (rule 6a), rule 6b sorts
+/// them (the sort below); otherwise rule 6d groups the terms — see [`order_mixed_terms`].
 fn sort_terms(terms: Vec<Expr>) -> Vec<Expr> {
     // Rule 6a once per term; the maps own their names, so they can be paired with the terms.
     let Some(maps) = terms
@@ -294,7 +296,8 @@ fn sort_terms(terms: Vec<Expr>) -> Vec<Expr> {
         .map(monomial_exponents)
         .collect::<Option<Vec<_>>>()
     else {
-        return terms;
+        // Rule 6d: not every term is a monomial.
+        return order_mixed_terms(terms);
     };
     // The alphabetically sorted union of the terms' names.
     let names: BTreeSet<String> = maps.iter().flat_map(|m| m.keys().cloned()).collect();
@@ -303,6 +306,57 @@ fn sort_terms(terms: Vec<Expr>) -> Vec<Expr> {
         terms.into_iter().zip(maps).collect();
     decorated.sort_by(|(_, ea), (_, eb)| compare_exponents(ea, eb, &names));
     decorated.into_iter().map(|(term, _)| term).collect()
+}
+
+/// Rule 6d (derive-reference §2b, check 8): the term order of a sum that is not all monomials.
+/// The terms go into three groups, concatenated, each keeping its relative order unless noted:
+/// (a) terms with a free variable that are not monomials; (b) monomial terms with a free
+/// variable, sorted among themselves exactly as rule 6b sorts; (c) terms without a free
+/// variable (the constants), those without the imaginary unit `i` (the real part) before those
+/// with it (the imaginary part).
+fn order_mixed_terms(terms: Vec<Expr>) -> Vec<Expr> {
+    let mut non_monomials: Vec<Expr> = Vec::new();
+    let mut monomials: Vec<Expr> = Vec::new();
+    let mut real: Vec<Expr> = Vec::new();
+    let mut imaginary: Vec<Expr> = Vec::new();
+    for term in terms {
+        if has_free_variable(&term) {
+            if monomial_exponents(&term).is_some() {
+                monomials.push(term);
+            } else {
+                non_monomials.push(term);
+            }
+        } else if contains_sym(&term, "i") {
+            imaginary.push(term);
+        } else {
+            real.push(term);
+        }
+    }
+    let mut ordered = non_monomials;
+    // Group (b) is all monomials, so this is rule 6b's sort, not another 6d pass.
+    ordered.extend(sort_terms(monomials));
+    ordered.extend(real);
+    ordered.extend(imaginary);
+    ordered
+}
+
+/// Rule 6d: whether `term` contains a free variable — a `Sym` leaf that is not a constant (the
+/// leaves [`crate::context::free_names`] collects).
+fn has_free_variable(term: &Expr) -> bool {
+    match term {
+        Expr::Sym(name) => !is_constant(name.as_str()),
+        Expr::Node(_, children) => children.iter().any(has_free_variable),
+        _ => false,
+    }
+}
+
+/// Whether `expr` contains a `Sym` leaf named `name` — rule 6d's imaginary unit `i`.
+fn contains_sym(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Sym(n) => n.as_str() == name,
+        Expr::Node(_, children) => children.iter().any(|c| contains_sym(c, name)),
+        _ => false,
+    }
 }
 
 /// The rule 6b comparison of two monomials by `names`: higher exponent first.
