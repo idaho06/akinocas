@@ -391,22 +391,72 @@ fn the_two_term_rule_applies_to_other_sums_too() {
 }
 
 #[test]
-fn other_sums_keep_their_order() {
-    let cases = vec![
-        add(vec![pow(sym("e"), x()), x()]),
-        add(vec![int(1), func("sin", vec![x()])]),
-        add(vec![int(1), sym("pi")]),
-        add(vec![int(1), mul(vec![int(2), sym("pi"), x()])]),
-        add(vec![int(1), pow(x(), half())]),
-        add(vec![int(1), div(int(1), x())]),
-    ];
-    for e in cases {
-        let once = p(e.clone());
-        // Unchanged apart from the earlier rules (none apply here).
-        assert_eq!(once, present(e), "kept");
-    }
-    // Explicitly: e^x + x and 1 + sin(x) are not reordered.
-    let e = add(vec![int(1), func("sin", vec![x()])]);
+fn in_other_sums_constants_come_last() {
+    // Rule 6d (derive-reference §2b check 8): 1 + sin(x) → sin(x) + 1.
+    let sin = func("sin", vec![x()]);
+    assert_eq!(
+        p(add(vec![int(1), sin.clone()])),
+        add(vec![sin.clone(), int(1)])
+    );
+    // 1 + 1/x → 1/x + 1; 1 + sqrt(x) → sqrt(x) + 1; 1 + 2*pi*x → 2*pi*x + 1
+    assert_eq!(
+        p(add(vec![int(1), div(int(1), x())])),
+        add(vec![div(int(1), x()), int(1)])
+    );
+    assert_eq!(
+        p(add(vec![int(1), pow(x(), half())])),
+        add(vec![func("sqrt", vec![x()]), int(1)])
+    );
+    let two_pi_x = mul(vec![int(2), sym("pi"), x()]);
+    assert_eq!(
+        p(add(vec![int(1), two_pi_x.clone()])),
+        add(vec![two_pi_x, int(1)])
+    );
+}
+
+#[test]
+fn in_other_sums_polynomial_terms_follow_the_other_terms() {
+    // Check 8: Expand of (x + 1)^2/(x - 1) is 4/(x - 1) + x + 3.
+    let frac = div(int(4), add(vec![x(), neg(int(1))]));
+    assert_eq!(
+        p(add(vec![int(3), x(), frac.clone()])),
+        add(vec![frac.clone(), x(), int(3)])
+    );
+    // Check 2: sin(x) + pi*x keeps sin(x) first (pi*x is not a monomial: pi is a constant).
+    let sin = func("sin", vec![x()]);
+    let pi_x = mul(vec![sym("pi"), x()]);
+    assert_eq!(
+        p(add(vec![sin.clone(), pi_x.clone()])),
+        add(vec![sin, pi_x])
+    );
+    // The polynomial terms keep check 1's order among themselves: 1 + x + x^2 + sin(x)
+    // → sin(x) + x^2 + x + 1.
+    let sin = func("sin", vec![x()]);
+    assert_eq!(
+        p(add(vec![int(1), x(), pow(x(), int(2)), sin.clone()])),
+        add(vec![sin, pow(x(), int(2)), x(), int(1)])
+    );
+}
+
+#[test]
+fn a_complex_constant_reads_real_part_then_imaginary_part() {
+    // Check 8: x + 1 + sqrt(3)*i, from symplex's 1 + x + sqrt(3)*i.
+    let im = mul(vec![func("sqrt", vec![int(3)]), sym("i")]);
+    assert_eq!(
+        p(add(vec![int(1), x(), im.clone()])),
+        add(vec![x(), int(1), im.clone()])
+    );
+    // A purely numeric value keeps 1 + sqrt(3)*i (check 4), also from sqrt(3)*i + 1.
+    assert_eq!(p(add(vec![im.clone(), int(1)])), add(vec![int(1), im]));
+}
+
+#[test]
+fn a_sum_of_constants_keeps_its_order() {
+    // 1 + pi stays (both are constants, both real).
+    let e = add(vec![int(1), sym("pi")]);
+    assert_eq!(p(e.clone()), e);
+    // e^x + x stays (e^x is not a polynomial term, x is).
+    let e = add(vec![pow(sym("e"), x()), x()]);
     assert_eq!(p(e.clone()), e);
 }
 

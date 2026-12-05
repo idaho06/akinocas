@@ -33,6 +33,7 @@ branch=principal | - | (-1)^(1/3)  ==>  1/2 + 1/2*sqrt(3)*i
 branch=principal | - | (-8)^(2/3)  ==>  2*sqrt(3)*i - 2
 branch=principal | - | (-4)^(1/2)  ==>  2*i
 branch=principal | - | sqrt(x^2)  ==>  abs(x)
+branch=principal | - | x + (-8)^(1/3)  ==>  x + 1 + sqrt(3)*i
 branch=real | - | (-8)^(1/3)  ==>  -2
 branch=real | - | (-32)^(1/5)  ==>  -2
 branch=real | - | (-8)^(2/3)  ==>  4

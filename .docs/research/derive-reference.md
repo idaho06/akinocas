@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–7 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–8 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -243,6 +243,20 @@ line. Record the results here and remove "pending".
 
    Finding: the number comes first, and **`x + 1` comes before `x − 1`**. symplex gives
    `(x − 1)·(x + 1)`. A quotient is cancelled and then factored.
+
+8. **Constants in other sums** (presentation pass) — **done**, owner, 2026-12-05, default
+   settings:
+
+   | Entry | Command | Result |
+   |---|---|---|
+   | `1 + SIN(x)` | Simplify | `SIN(x) + 1` |
+   | `x + (-8)^(1/3)` | Simplify (Branch Principal) | `x + 1 + √3·î` |
+   | `(x + 1)^2/(x - 1)` | Expand | `4/(x − 1) + x + 3` |
+   | `2*SIN(x)*COS(x) - 2` | Simplify | `2·SIN(x)·COS(x) − 2` |
+
+   Finding (with check 2's `SIN(x) + 3.14159·x`): in a sum that is not a polynomial, the terms
+   with a variable that are not polynomial terms come first, then the polynomial terms in check
+   1's order, then the constants, with the real part before the `î` part.
 
 ## 3. Provenance: annotations (M 3.12)
 
