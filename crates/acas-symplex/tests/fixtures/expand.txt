@@ -1,0 +1,30 @@
+# Expand golden results (implementation-plan P4.11; derive-reference §2a, §2b check 1, §7;
+# research/phase4-probes.md). Line: `vars | input ==> result`; `vars` is `-` (Enter: all) or
+# comma-separated names. Variables are real by default (P4.8). A rational expression in one
+# variable (the chosen one, or the only free one) gives partial fractions, as Derive does.
+# Produced by symplex 0.60.1 through our pipeline and checked by hand (2026-12-05).
+
+# Polynomials (check 1 rows 1 and 3; §2a)
+- | (x + y + 1)^2  ==>  x^2 + 2*x*y + 2*x + y^2 + 2*y + 1
+- | (b + a + 2)^2  ==>  a^2 + 2*a*b + 4*a + b^2 + 4*b + 4
+- | (a + b)^2  ==>  a^2 + 2*a*b + b^2
+- | (a + b)^2 + (c + d)^2  ==>  a^2 + 2*a*b + b^2 + c^2 + 2*c*d + d^2
+- | (x + 1)*(x - 1)  ==>  x^2 - 1
+- | (x + 1)^3  ==>  x^3 + 3*x^2 + 3*x + 1
+- | 2*(x + 3)  ==>  2*x + 6
+- | sin(x)*(x + 1)  ==>  x*sin(x) + sin(x)
+
+# Partial fractions (check 1 row 4)
+- | 1/(x^2 - 1)  ==>  1/(2*(x - 1)) - 1/(2*(x + 1))
+- | 1/(x*(x + 1))  ==>  1/x - 1/(x + 1)
+- | (x + 1)/(x^2 - 1)  ==>  1/(x - 1)
+- | x^3/(x^2 - 1)  ==>  x + 1/(2*(x - 1)) + 1/(2*(x + 1))
+- | (x + 1)^2/(x - 1)  ==>  3 + x + 4/(x - 1)
+- | 1/(x^2 + 1)  ==>  1/(x^2 + 1)
+x | a/(x^2 - 1)  ==>  a/(2*(x - 1)) - a/(2*(x + 1))
+
+# Several variables, none chosen: the numerator is distributed
+- | (x + y)/(x - y)  ==>  x/(x - y) + y/(x - y)
+
+# Side by side on a relation
+- | (x + 1)^2 = 0  ==>  x^2 + 2*x + 1 = 0
