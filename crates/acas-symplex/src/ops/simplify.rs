@@ -9,7 +9,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
-use crate::context::{declare, new_context, to_radians};
+use crate::context::{declare, new_context, to_ex};
 use crate::{from_tree, present, to_tree};
 
 /// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
@@ -67,10 +67,11 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
-/// the free variables are declared and trig arguments are converted from degrees (P4.8), then
-/// the Branch rewrite of numeric roots, convert, `simplify()`, the Trigonometry step, the
-/// Logarithm step, convert back, present. The roots are rewritten first so that their values
-/// are simplified with the rest (`x^2 + 3 + (-8)^(1/3)` → `x^2 + 4 + sqrt(3)*i`). The time limit is enforced by the worker process.
+/// the free variables are declared, then the Branch rewrite of numeric roots, the conversion
+/// with trig arguments in radians (P4.8, see [`to_ex`]), `simplify()`, the Trigonometry step,
+/// the Logarithm step, convert back, present. The roots are rewritten first so that their values
+/// are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is
+/// enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
 /// simplify would collect `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is
@@ -85,9 +86,7 @@ fn simplify_one(
     let ctx = new_context(settings);
     declare(&ctx, expr, settings)?;
     let rewritten = branch_rewrite(expr, options.branch, settings)?;
-    let radians = to_radians(&rewritten, settings);
-    let tree = to_tree(&radians)?;
-    let mut ex = ctx.from_tree(&tree).simplify();
+    let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {
         TrigMode::Auto => ex,
         TrigMode::Expand => ex.expand_trig(),

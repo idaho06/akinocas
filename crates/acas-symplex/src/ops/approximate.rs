@@ -1,11 +1,9 @@
 //! Approximate (implementation-plan P4.14; ADR 0021 §7; derive-reference §2a, §2b check 2).
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Head, parse_canonical};
 
-use crate::context::{declare, new_context, to_radians};
-use crate::to_tree;
+use crate::context::{declare, free_names, new_context, to_ex};
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -59,30 +57,19 @@ fn is_integer(expr: &Expr) -> bool {
 
 /// Whether `expr` holds no free variable, so symplex can evaluate it: no `Sym` leaf other
 /// than the constants `pi`, `e`, `i`, `inf` (a symbol or a function of a free variable is
-/// not numeric and stays).
+/// not numeric and stays) — the free names of [`free_names`], empty.
 fn is_numeric(expr: &Expr) -> bool {
-    !has_free_symbol(expr)
-}
-
-/// Whether `expr` has a `Sym` leaf whose name is not one of the constants.
-fn has_free_symbol(expr: &Expr) -> bool {
-    match expr {
-        Expr::Sym(name) => !CONSTANTS.contains(&name.as_str()),
-        Expr::Node(_, children) => children.iter().any(has_free_symbol),
-        _ => false,
-    }
+    free_names(expr).is_empty()
 }
 
 /// The decimal value of one numeric subterm in a fresh symplex context (see [`new_context`]):
-/// the subterm alone is declared, its trig arguments are converted from degrees (P4.8),
-/// converted with [`to_tree`], and evaluated to `digits` significant digits, correctly
-/// rounded by symplex, with no padding (`1/8` → `0.125`). A symplex error is a math error.
+/// the subterm alone is declared and converted with trig arguments in radians (P4.8, see
+/// [`to_ex`]), then evaluated to `digits` significant digits, correctly rounded by symplex,
+/// with no padding (`1/8` → `0.125`). A symplex error is a math error.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context(settings);
     declare(&ctx, expr, settings)?;
-    let tree = to_tree(&to_radians(expr, settings))?;
-    let text = ctx
-        .from_tree(&tree)
+    let text = to_ex(&ctx, expr, settings)?
         .eval_decimal(digits)
         .map_err(|e| EngineError::Math(e.to_string()))?;
     parse_canonical(&text).map_err(|e| {

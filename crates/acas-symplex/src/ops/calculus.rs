@@ -4,11 +4,10 @@
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
-use symplex::context::Context;
 use symplex::expr::Ex;
 
-use crate::context::{declare, new_context, to_radians};
-use crate::{from_tree, to_tree};
+use crate::context::{declare, new_context, to_ex};
+use crate::from_tree;
 
 /// Evaluates the `Diff` and `Integral` nodes of `expr` in a fresh symplex context (the children
 /// are already evaluated: Simplify's walk is bottom-up). A node symplex cannot evaluate — an
@@ -78,13 +77,6 @@ fn eval_integral(
         }
     };
     finish(node, &result)
-}
-
-/// Converts one subexpression to a symplex expression in `ctx`, trig arguments in radians as in
-/// the Simplify pipeline.
-fn to_ex(ctx: &Context, expr: &Expr, settings: &EvalSettings) -> Result<Ex, EngineError> {
-    let tree = to_tree(&to_radians(expr, settings))?;
-    Ok(ctx.from_tree(&tree))
 }
 
 /// Converts a computed result back to our AST. A result that still contains a `Diff` or

@@ -14,8 +14,8 @@ use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::expr::Ex;
 
-use crate::context::{declare, new_context, to_radians};
-use crate::{from_tree, present, to_tree};
+use crate::context::{declare, free_names, new_context, to_ex};
+use crate::{from_tree, present};
 
 /// What this operation adds to the engine's capabilities: the operation itself and the three
 /// amounts implemented here.
@@ -51,7 +51,8 @@ pub(crate) fn run(
 
 /// Factors one non-relation expression. An integer ≥ 2 goes to [`factor_integer`]; anything
 /// else runs in a fresh symplex context (see [`new_context`]) as in Simplify: the free
-/// variables are declared, trig arguments go to radians, then tree, `from_tree`.
+/// variables are declared and the expression is converted with trig arguments in radians
+/// (see [`to_ex`]).
 fn one(
     expr: &Expr,
     amount: FactorAmount,
@@ -78,49 +79,22 @@ fn one(
 }
 
 /// The variables to factor in: the request's `vars` when it names them, else the expression's
-/// free names (empty `vars` means all).
-fn factor_vars(expr: &Expr, vars: &[Name]) -> BTreeSet<String> {
+/// free names (empty `vars` means all, see [`free_names`]).
+fn factor_vars<'a>(expr: &'a Expr, vars: &'a [Name]) -> BTreeSet<&'a str> {
     if vars.is_empty() {
         free_names(expr)
     } else {
-        vars.iter().map(|v| v.as_str().to_owned()).collect()
+        vars.iter().map(|v| v.as_str()).collect()
     }
-}
-
-/// The distinct names of every `Sym` leaf in `expr`, except the constants — the same free
-/// variables the declaration pass in [`crate::context`] declares.
-fn free_names(expr: &Expr) -> BTreeSet<String> {
-    fn collect<'a>(expr: &'a Expr, names: &mut BTreeSet<&'a str>) {
-        match expr {
-            Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => {
-                names.insert(name.as_str());
-            }
-            Expr::Node(_, children) => {
-                for child in children {
-                    collect(child, names);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut names = BTreeSet::new();
-    collect(expr, &mut names);
-    names.into_iter().map(str::to_owned).collect()
 }
 
 /// The one variable of `vars`, when there is exactly one.
-fn single_var(vars: &BTreeSet<String>) -> Option<&str> {
-    match vars.iter().next() {
-        Some(only) if vars.len() == 1 => Some(only.as_str()),
-        _ => None,
+fn single_var<'a>(vars: &BTreeSet<&'a str>) -> Option<&'a str> {
+    if vars.len() == 1 {
+        vars.iter().next().copied()
+    } else {
+        None
     }
-}
-
-/// Converts an expression to a symplex value in `ctx` (the pipeline of Simplify: radians, then
-/// tree, then `from_tree`).
-fn to_ex(ctx: &Context, expr: &Expr, settings: &EvalSettings) -> Result<Ex, EngineError> {
-    let tree = to_tree(&to_radians(expr, settings))?;
-    Ok(ctx.from_tree(&tree))
 }
 
 /// Converts a symplex value back to our presented AST.
@@ -159,7 +133,7 @@ fn trivial(ex: &Ex, input: &Expr) -> Result<Expr, EngineError> {
 fn squarefree(
     ctx: &Context,
     ex: &Ex,
-    vars: &BTreeSet<String>,
+    vars: &BTreeSet<&str>,
     input: &Expr,
 ) -> Result<Expr, EngineError> {
     let Some(var) = single_var(vars) else {
@@ -196,28 +170,25 @@ fn squarefree(
 fn rational(
     ctx: &Context,
     ex: &Ex,
-    vars: &BTreeSet<String>,
+    vars: &BTreeSet<&str>,
     input: &Expr,
 ) -> Result<Expr, EngineError> {
-    let var = single_var(vars).map(str::to_owned);
+    let var = single_var(vars);
     let (_, denom) = ex.as_numer_denom();
     let quotient = !is_constant(&to_expr(&denom)?);
     let target = if quotient { ex.simplify() } else { ex.clone() };
     let (numer, denom) = target.as_numer_denom();
     if quotient && !is_constant(&to_expr(&denom)?) {
-        let (nc, nf, _) = rational_parts(ctx, &numer, var.as_deref())?;
-        let (dc, df, _) = rational_parts(ctx, &denom, var.as_deref())?;
-        return Ok(present(div(
-            join(nc, nf, var.as_deref()),
-            join(dc, df, var.as_deref()),
-        )));
+        let (nc, nf, _) = rational_parts(ctx, &numer, var)?;
+        let (dc, df, _) = rational_parts(ctx, &denom, var)?;
+        return Ok(present(div(join(nc, nf, var), join(dc, df, var))));
     }
-    let (content, factors, changed) = rational_parts(ctx, &target, var.as_deref())?;
+    let (content, factors, changed) = rational_parts(ctx, &target, var)?;
     if !quotient && content.is_none() && !changed {
         // Nothing to factor: an echo.
         return Ok(input.clone());
     }
-    Ok(join(content, factors, var.as_deref()))
+    Ok(join(content, factors, var))
 }
 
 /// The content (unless one) and the irreducible factors of `ex` over the rationals, and
@@ -312,8 +283,9 @@ fn linear_constant(factor: &Expr, var: &str) -> Option<Expr> {
                     var_factor = Some(f);
                 }
             }
+            // The var factor is a `Sym` only when it is `var` itself (`contains_var` matched).
             match var_factor {
-                Some(Expr::Sym(name)) if name.as_str() == var => Some(int(0)),
+                Some(Expr::Sym(_)) => Some(int(0)),
                 _ => None,
             }
         }

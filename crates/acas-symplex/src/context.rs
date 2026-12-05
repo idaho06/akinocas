@@ -10,6 +10,9 @@ use acas_expr::names::CONSTANTS;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
+use symplex::expr::Ex;
+
+use crate::to_tree;
 
 /// A fresh symplex context for one request.
 ///
@@ -56,8 +59,20 @@ pub(crate) fn to_radians(expr: &Expr, settings: &EvalSettings) -> Expr {
     }
 }
 
-/// The distinct names of every `Sym` leaf in `expr`, except the constants.
-fn free_names(expr: &Expr) -> BTreeSet<&str> {
+/// Converts `expr` to a symplex value in `ctx` (implementation-plan P4.8): the trig arguments go
+/// to radians (see [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
+pub(crate) fn to_ex(
+    ctx: &Context,
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<Ex, EngineError> {
+    let tree = to_tree(&to_radians(expr, settings))?;
+    Ok(ctx.from_tree(&tree))
+}
+
+/// The distinct names of every `Sym` leaf in `expr`, except the constants — the free variables
+/// the declaration pass declares, and the "all variables" of an operation's empty `vars`.
+pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
     fn collect<'a>(expr: &'a Expr, names: &mut BTreeSet<&'a str>) {
         match expr {
             Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => {

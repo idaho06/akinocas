@@ -1,14 +1,11 @@
 //! Expand (implementation-plan P4.11; derive-reference §2a, §2b check 1, §7).
 
-use std::collections::BTreeSet;
-
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::names::CONSTANTS;
 use acas_expr::{Expr, Name};
 use symplex::prelude::Ex;
 
-use crate::context::{declare, new_context, to_radians};
-use crate::{from_tree, present, to_tree};
+use crate::context::{declare, free_names, new_context, to_ex};
+use crate::{from_tree, present};
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -27,13 +24,13 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 }
 
 /// Expands one non-relation expression in a fresh symplex context (see [`new_context`]): the
-/// free variables are declared and trig arguments are converted from degrees (P4.8), then
-/// convert, expand (or decompose into partial fractions), convert back, present.
+/// free variables are declared and the expression is converted with trig arguments in radians
+/// (P4.8, see [`to_ex`]), then expanded (or decomposed into partial fractions), converted back,
+/// presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context(settings);
     declare(&ctx, expr, settings)?;
-    let tree = to_tree(&to_radians(expr, settings))?;
-    let ex = ctx.from_tree(&tree);
+    let ex = to_ex(&ctx, expr, settings)?;
     let out = match partial_fraction_var(expr, vars) {
         Some(name) => {
             let var = ctx.symbol(name);
@@ -71,25 +68,4 @@ fn partial_fraction_var<'a>(expr: &'a Expr, vars: &'a [Name]) -> Option<&'a str>
 fn has_dependent_denominator(ex: &Ex, var: &Ex) -> bool {
     let (_, denominator) = ex.as_numer_denom();
     !denominator.is_constant() && denominator.contains(var)
-}
-
-/// The distinct names of every `Sym` leaf in `expr`, except the constants (the same rule as
-/// the declaration pass in [`crate::context`]).
-fn free_names(expr: &Expr) -> BTreeSet<&str> {
-    fn collect<'a>(expr: &'a Expr, names: &mut BTreeSet<&'a str>) {
-        match expr {
-            Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => {
-                names.insert(name.as_str());
-            }
-            Expr::Node(_, children) => {
-                for child in children {
-                    collect(child, names);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut names = BTreeSet::new();
-    collect(expr, &mut names);
-    names
 }
