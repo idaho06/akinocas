@@ -22,6 +22,10 @@ check:
 test crate="":
     cargo test --all-features {{ if crate == "" { "--workspace" } else { "-p " + crate } }}
 
+# Run only the slow tests (marked #[ignore]): runaway jobs through the worker (P4.21)
+test-slow:
+    cargo test --all-features --workspace -- --ignored
+
 # Run one integration test file of a crate (`just test-file acas-symplex simplify`)
 test-file crate file:
     cargo test --all-features -p {{ crate }} --test {{ file }}
