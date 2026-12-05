@@ -2,9 +2,10 @@
 
 use acas_expr::Expr;
 use acas_expr::parser::{Input, parse_input};
-use acas_session::Provenance;
+use acas_session::{EntryId, Provenance};
 
 use crate::action::Action;
+use crate::build;
 use crate::effect::Effect;
 use crate::registry::Registry;
 use crate::run;
@@ -44,6 +45,23 @@ pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 ///   session's definitions ([`crate::env_from`]), its settings ([`crate::eval_settings`]) and
 ///   [`DEFAULT_TIME_LIMIT_MS`]; the job becomes the pending one (a newer job replaces it). An
 ///   assumption that does not parse sets `<Name>(#n): <error>` and runs nothing;
+/// - **building commands** (the Calculus and Matrix menus; P5.3c, ADR 0026 §8) on the
+///   highlighted expression `f`, with the variable `v` = [`crate::preferred_variable`] of `f`
+///   (`x` when `f` has none) and the form defaults (ADR 0026 §2): `diff(f, v, 1)`,
+///   `int(f, v)`, `lim(f, v, 0)` (both sides), `taylor(f, v, 0, 5)`, `sum(f, v, 1, n)`,
+///   `prod(f, v, 1, n)`, `det(f)`, `f^(-1)`, `transpose(f)`, `eigenvalues(f)`, `row_reduce(f)`.
+///   Each appends the built node at once — no input, provenance `Command { command, inputs:
+///   [the highlighted entry], selection: None, args, settings }`, highlighted — with no engine
+///   job (D20) and no effects; the recorded arguments are ADR 0026 §9's (`var` as `Text`,
+///   `order`/`degree` as `Int`, `point`/`lower`/`upper` as `Expr`, `direction` as
+///   `Text("Both")`; blank bounds are not recorded; the matrix commands record none);
+/// - `entry.reevaluate` appends a new entry and never changes one (ADR 0021 §3): a typed entry
+///   is parsed again from its input with the session's current parse context and appended as
+///   typed with the same input (a trailing `=` starts a guess job as `author.accept` does; a
+///   parse error sets `Reevaluate: <error>`); a command's entry runs the same command again on
+///   its source entry's current expression — an engine command starts a job, a building command
+///   appends at once — and when the source entry is gone the message is
+///   `Reevaluate: the input entry is gone`;
 /// - `author.accept` of `expr =` (a trailing `=`, R1) clears the line, returns to Home and runs
 ///   Simplify on `expr`; when it is done, `expr = result` is appended as typed (input kept,
 ///   provenance Authored) and highlighted, and an error sets `Simplify: <error>`;
@@ -84,6 +102,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         };
         return run::run_command(state, spec, &expr);
     }
+    if build::is_building_command(id.as_str()) {
+        let Some(expr) = highlighted_expr(state) else {
+            return Vec::new();
+        };
+        return build::run_building(state, id.as_str(), &expr);
+    }
     match id.as_str() {
         "author.start" => start_author(state),
         "author.accept" => return accept_author(state, registry),
@@ -91,6 +115,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "author.cancel" => cancel_author(state),
         "nav.prev" | "nav.next" | "nav.first" | "nav.last" => navigate(state, id.as_str()),
         "entry.delete" => delete_highlighted(state),
+        "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo(state),
         "edit.redo" => redo(state),
         _ => state.message = Some(format!("{}: not available yet", spec.name)),
@@ -255,5 +280,92 @@ fn repair_highlight(state: &mut AppState) {
         .is_some_and(|id| state.session.get(id).is_none())
     {
         state.highlight = state.session.entries().last().map(|entry| entry.id);
+    }
+}
+
+// ---------------------------------------------------------------- re-evaluate
+
+/// The message `entry.reevaluate` sets when a command's input entry is gone (ADR 0021 §3).
+const REEVALUATE_GONE: &str = "Reevaluate: the input entry is gone";
+
+/// `entry.reevaluate`: appends a new entry and never changes one (ADR 0021 §3). A typed entry
+/// is parsed again from its input with the session's current parse context; a command's entry
+/// runs the same command again on its source entry's current expression.
+fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let Some(id) = state.highlight else {
+        return Vec::new();
+    };
+    let Some(entry) = state.session.get(id) else {
+        return Vec::new();
+    };
+    let input = entry.input.clone();
+    let provenance = entry.provenance.clone();
+    match provenance {
+        Provenance::Authored => {
+            let Some(input) = input else {
+                return Vec::new();
+            };
+            reevaluate_authored(state, registry, &input)
+        }
+        Provenance::Command {
+            command, inputs, ..
+        } => reevaluate_command(state, registry, &command, &inputs),
+    }
+}
+
+/// `entry.reevaluate` of a typed entry: parses its `input` again with the session's current
+/// parse context (new definitions apply) and appends the result as typed with the same input,
+/// highlighted. A trailing `=` starts a guess job as `author.accept` does; a parse error sets
+/// `Reevaluate: <error>`.
+fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -> Vec<Effect> {
+    match parse_input(input, &state.session.parse_context()) {
+        Ok(Input::Expr(expr)) => {
+            let new = state
+                .session
+                .append(expr, Some(input.to_string()), Provenance::Authored);
+            state.highlight = Some(new);
+            Vec::new()
+        }
+        Ok(Input::Guess(expr)) => run::start_guess(state, registry, expr, input.to_string()),
+        Err(error) => {
+            state.message = Some(format!("Reevaluate: {error}"));
+            Vec::new()
+        }
+    }
+}
+
+/// `entry.reevaluate` of a command's entry: runs the command `command` again on its source
+/// entry's (`inputs[0]`) current expression, exactly as `Run(command)` would with the source
+/// highlighted — an engine command starts a job, a building command appends at once. When the
+/// source entry is gone, sets [`REEVALUATE_GONE`].
+fn reevaluate_command(
+    state: &mut AppState,
+    registry: &Registry,
+    command: &str,
+    inputs: &[EntryId],
+) -> Vec<Effect> {
+    let Some(source) = inputs.first().copied() else {
+        state.message = Some(REEVALUATE_GONE.to_string());
+        return Vec::new();
+    };
+    let Some(expr) = state
+        .session
+        .get(source)
+        .and_then(|entry| entry.expr().cloned())
+    else {
+        state.message = Some(REEVALUATE_GONE.to_string());
+        return Vec::new();
+    };
+    if run::is_engine_command(command) {
+        let Some(spec) = registry.get(command) else {
+            return Vec::new();
+        };
+        state.highlight = Some(source);
+        run::run_command(state, spec, &expr)
+    } else if build::is_building_command(command) {
+        state.highlight = Some(source);
+        build::run_building(state, command, &expr)
+    } else {
+        Vec::new()
     }
 }

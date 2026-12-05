@@ -2,6 +2,7 @@
 //! (ADR 0006, ADR 0026), and the egui-free app state and `update()` (architecture rule 3).
 
 pub mod action;
+mod build;
 pub mod defaults;
 pub mod effect;
 pub mod env;
