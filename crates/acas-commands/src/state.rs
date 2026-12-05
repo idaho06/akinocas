@@ -29,13 +29,20 @@ impl AppState {
 
     /// The highlighted entry's position (`n` of `#n`), if any.
     pub fn highlighted_position(&self) -> Option<usize> {
-        todo!("P5.3a")
+        self.highlight.and_then(|id| self.session.position_of(id))
     }
 
     /// The status line's text: the message if there is one, else the highlighted entry's
     /// origin with the registry's display names (`typed`, `Simplify(#3)`), else empty.
     pub fn status_text(&self, registry: &Registry) -> String {
-        let _ = registry;
-        todo!("P5.3a")
+        if let Some(message) = &self.message {
+            return message.clone();
+        }
+        self.highlight
+            .and_then(|id| {
+                self.session
+                    .origin_text(id, |c| registry.display_name(c).to_string())
+            })
+            .unwrap_or_default()
     }
 }

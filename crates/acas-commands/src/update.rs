@@ -1,8 +1,13 @@
 //! `update()`: the app logic (architecture rule 3).
 
+use acas_expr::Expr;
+use acas_expr::parser::parse;
+use acas_session::Provenance;
+
 use crate::action::Action;
 use crate::effect::Effect;
 use crate::registry::Registry;
+use crate::spec::{Applicability, CommandSpec, Mode};
 use crate::state::AppState;
 
 /// Applies `action` to `state` and returns the effects for the runtime.
@@ -27,6 +32,153 @@ use crate::state::AppState;
 ///   to the last entry;
 /// - any other command not implemented yet sets `<Name>: not available yet` (ADR 0026 §11).
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
-    let _ = (state, registry, action);
-    todo!("P5.3a")
+    let Action::Run(id) = action else {
+        // `EngineDone` is P5.3b: for now it changes nothing and returns no effects.
+        return Vec::new();
+    };
+    state.message = None;
+    let Some(spec) = registry.get(id.as_str()) else {
+        state.message = Some(format!("unknown command {}", id.as_str()));
+        return Vec::new();
+    };
+    if let Some(refusal) = applicability_refusal(state, spec) {
+        state.message = Some(refusal);
+        return Vec::new();
+    }
+    match id.as_str() {
+        "author.start" => start_author(state),
+        "author.accept" => accept_author(state),
+        "author.cancel" => cancel_author(state),
+        "nav.prev" | "nav.next" | "nav.first" | "nav.last" => navigate(state, id.as_str()),
+        "entry.delete" => delete_highlighted(state),
+        "edit.undo" => undo(state),
+        "edit.redo" => redo(state),
+        _ => state.message = Some(format!("{}: not available yet", spec.name)),
+    }
+    Vec::new()
+}
+
+// ---------------------------------------------------------------- applicability
+
+/// The refusal message when `spec` does not apply to the highlighted entry, or `None` when it
+/// does (`Always` commands apply to anything).
+fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String> {
+    if spec.applies_to == Applicability::Always {
+        return None;
+    }
+    let Some(entry) = state.highlight.and_then(|id| state.session.get(id)) else {
+        return Some(format!("{}: no entry highlighted", spec.name));
+    };
+    if spec.applies_to == Applicability::NeedsEntry {
+        return None;
+    }
+    let Some(expr) = entry.expr() else {
+        return Some(format!("{}: the entry is a comment", spec.name));
+    };
+    if spec.applies_to == Applicability::NeedsRelation
+        && !matches!(expr, Expr::Node(head, _) if head.is_relation())
+    {
+        return Some(format!("{}: not a relation", spec.name));
+    }
+    None
+}
+
+// ---------------------------------------------------------------- the author line
+
+/// `author.start`: enters Author mode.
+fn start_author(state: &mut AppState) {
+    state.mode = Mode::Author;
+}
+
+/// `author.accept`: a blank line returns to Home; a line that parses with the session's parse
+/// context is appended (input kept, provenance Authored), highlighted and cleared, and the mode
+/// returns to Home; a line that does not parse stays, in Author mode.
+fn accept_author(state: &mut AppState) {
+    if state.author.trim().is_empty() {
+        state.mode = Mode::Home;
+        return;
+    }
+    let text = state.author.clone();
+    let parsed = parse(&text, &state.session.parse_context());
+    if let Ok(expr) = parsed {
+        let id = state.session.append(expr, Some(text), Provenance::Authored);
+        state.highlight = Some(id);
+        state.author.clear();
+        state.mode = Mode::Home;
+    }
+}
+
+/// `author.cancel`: clears the line and returns to Home.
+fn cancel_author(state: &mut AppState) {
+    state.author.clear();
+    state.mode = Mode::Home;
+}
+
+// ---------------------------------------------------------------- navigation
+
+/// `nav.prev`/`next`/`first`/`last` (`id`): moves the highlight by 1-based position, clamped to
+/// `1..=len`; with no highlight the current position is the last entry; with no entries nothing
+/// is highlighted.
+fn navigate(state: &mut AppState, id: &str) {
+    let len = state.session.entries().len();
+    if len == 0 {
+        state.highlight = None;
+        return;
+    }
+    let current = state.highlighted_position().unwrap_or(len);
+    let target = match id {
+        "nav.prev" => current.saturating_sub(1).max(1),
+        "nav.next" => (current + 1).min(len),
+        "nav.first" => 1,
+        "nav.last" => len,
+        _ => return,
+    };
+    state.highlight = state.session.by_position(target).map(|entry| entry.id);
+}
+
+// ---------------------------------------------------------------- delete, undo, redo
+
+/// `entry.delete`: deletes the highlighted entry; the highlight moves to the entry now at its
+/// position, else the new last entry, else nothing.
+fn delete_highlighted(state: &mut AppState) {
+    let Some(id) = state.highlight else {
+        return;
+    };
+    let Some(position) = state.session.position_of(id) else {
+        return;
+    };
+    if state.session.delete(id).is_err() {
+        return;
+    }
+    let target = position.min(state.session.entries().len());
+    state.highlight = state.session.by_position(target).map(|entry| entry.id);
+}
+
+/// `edit.undo`: undoes the last change, saying so when there is none; a highlight whose entry
+/// no longer exists moves to the last entry.
+fn undo(state: &mut AppState) {
+    if !state.session.undo() {
+        state.message = Some("Nothing to undo".to_string());
+    }
+    repair_highlight(state);
+}
+
+/// `edit.redo`: redoes the last undone change, saying so when there is none; a highlight whose
+/// entry no longer exists moves to the last entry.
+fn redo(state: &mut AppState) {
+    if !state.session.redo() {
+        state.message = Some("Nothing to redo".to_string());
+    }
+    repair_highlight(state);
+}
+
+/// Moves a highlight whose entry no longer exists to the last entry (`None` when there are no
+/// entries).
+fn repair_highlight(state: &mut AppState) {
+    if state
+        .highlight
+        .is_some_and(|id| state.session.get(id).is_none())
+    {
+        state.highlight = state.session.entries().last().map(|entry| entry.id);
+    }
 }

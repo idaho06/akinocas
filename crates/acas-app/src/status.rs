@@ -24,9 +24,10 @@ pub(crate) fn origin_text(session: &Session, entry: &Entry) -> String {
 
 /// The display name of a command id: `algebra.simplify` → `Simplify`; any other id is shown as
 /// itself.
-fn display_name(command: &str) -> &str {
+fn display_name(command: &str) -> String {
     match command {
         SIMPLIFY_COMMAND => "Simplify",
         other => other,
     }
+    .to_string()
 }

@@ -47,11 +47,12 @@ pub fn command(command: &str, inputs: Vec<EntryId>, selection: Option<Path>) -> 
     }
 }
 
-/// The display name the app gives a command id (the registry arrives in Phase 5).
-pub fn name(command: &str) -> &str {
+/// The display name the app gives a command id (the app takes it from the registry).
+pub fn name(command: &str) -> String {
     match command {
         "algebra.simplify" => "Simplify",
         "calculus.diff" => "Differentiate",
         other => other,
     }
+    .to_string()
 }

@@ -279,7 +279,7 @@ impl Session {
     /// by its inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in
     /// the session, and the first input primed when the command ran on a selection (ADR 0021
     /// §1), for example `Simplify(#2')`.
-    pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> &str) -> Option<String> {
+    pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
         let entry = self.get(id)?;
         match &entry.provenance {
             Provenance::Authored => Some("typed".to_string()),
