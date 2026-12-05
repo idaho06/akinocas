@@ -4,6 +4,7 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
+use acas_expr::build::{div, neg};
 use acas_expr::{Decimal, Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -31,6 +32,10 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 
 /// Simplifies one expression with the given options; every combination of the listed modes runs.
 /// A relation is simplified side by side and keeps the head the user typed (S6 §1).
+///
+/// A vector or matrix is simplified entry by entry, keeping its shape (P4.18a), and a node
+/// with a vector or matrix below it keeps its head with simplified children; everything else
+/// runs the pipeline below in a fresh symplex context (see [`new_context`]):
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
@@ -79,6 +84,37 @@ fn simplify_one(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
+    // A vector or matrix is simplified entry by entry, keeping its shape (P4.18a): every
+    // entry goes through this same one-expression pipeline below.
+    match expr {
+        Expr::Node(Head::Vector, items) => {
+            let items = items
+                .iter()
+                .map(|entry| simplify_one(entry, options, settings).map(present_entry))
+                .collect::<Result<Vec<_>, EngineError>>()?;
+            return Ok(Expr::Node(Head::Vector, items));
+        }
+        Expr::Node(Head::Matrix, rows) => {
+            let rows = rows
+                .iter()
+                .map(|row| simplify_one(row, options, settings))
+                .collect::<Result<Vec<_>, EngineError>>()?;
+            return Ok(Expr::Node(Head::Matrix, rows));
+        }
+        _ => {}
+    }
+    // A node that still has a vector or matrix below it (an echoed singular matrix power, a
+    // sum of a matrix and a scalar) has no symplex tree: its children are simplified and the
+    // node itself is kept.
+    if let Expr::Node(head, children) = expr
+        && children.iter().any(contains_matrix)
+    {
+        let children = children
+            .iter()
+            .map(|child| simplify_one(child, options, settings))
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        return Ok(Expr::Node(head.clone(), children));
+    }
     let rewritten = branch_rewrite(expr, options.branch, settings)?;
     let rewritten = match options.branch {
         Branch::Any => force_denest(&rewritten, settings)?,
@@ -99,6 +135,31 @@ fn simplify_one(
     };
     let expr = from_tree(&ex.to_tree())?;
     Ok(present(expr))
+}
+
+/// Whether `expr` is or contains a `Vector` or `Matrix` node (such a subtree has no symplex
+/// tree, so it is simplified structurally, entry by entry).
+fn contains_matrix(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Vector | Head::Matrix, _) => true,
+        Expr::Node(_, children) => children.iter().any(contains_matrix),
+        _ => false,
+    }
+}
+
+/// Presents one entry of a vector or matrix after its pipeline run: a negative rational
+/// literal is a quotient with a negated numerator (`-1/2`), as Derive shows a matrix entry
+/// and the golden rows write it, not the `-(1/2)` a `Neg` of a rational prints as.
+fn present_entry(entry: Expr) -> Expr {
+    if let Expr::Node(Head::Neg, children) = &entry
+        && let [Expr::Rational(q)] = children.as_slice()
+    {
+        return div(
+            neg(Expr::Int(q.numer().clone())),
+            Expr::Int(q.denom().clone()),
+        );
+    }
+    entry
 }
 
 // ---------------------------------------------------------------- Branch::Any denesting (P4.19)

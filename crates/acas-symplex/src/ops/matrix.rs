@@ -1,15 +1,339 @@
-//! The matrix pass of Simplify's walk (`Matrix` and `Vector` nodes).
+//! The matrix pass of Simplify's walk (`Matrix` and `Vector` nodes; implementation-plan P4.18a;
+//! derive-reference §6).
+//!
+//! Only a node with a vector or matrix operand is rewritten: `Add` (same-shape matrices sum,
+//! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
+//! factor, the matrix operands multiply left to right in the typed order) and `Pow` (a positive
+//! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power).
+//! Everything else is returned unchanged. A vector is one row by default, but as the right
+//! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
+//! scalar.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::Expr;
+use acas_expr::build::{matrix as matrix_node, vector as vector_node};
+use acas_expr::{Expr, Head};
+use num_bigint::{BigInt, Sign};
+use symplex::context::Context;
+use symplex::errors::SymplexError;
+use symplex::expr::Ex;
+use symplex::matrix::Matrix;
 
-/// Evaluates the matrix nodes of `expr`. For now it returns `expr` unchanged; a later step
-/// fills it in.
-pub(crate) fn eval(expr: Expr, _settings: &EvalSettings) -> Result<Expr, EngineError> {
-    Ok(expr)
+use crate::context::{declare, new_context, to_ex};
+use crate::from_tree;
+
+/// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
+/// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
+/// matrix operand, a sum mixing a matrix and a scalar, a non-integer matrix power and a
+/// singular matrix inverse stay unchanged; a shape mismatch is a math error.
+pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    if let Some(child) = negated_matrix(&expr) {
+        return eval_neg(child, settings);
+    }
+    match &expr {
+        Expr::Node(Head::Add, children) if has_matrix_operand(children) => {
+            eval_add(&expr, children, settings)
+        }
+        Expr::Node(Head::Mul, children) if has_matrix_operand(children) => {
+            eval_mul(&expr, children, settings)
+        }
+        Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
+            eval_pow(&expr, &children[0], settings)
+        }
+        _ => Ok(expr),
+    }
 }
 
 /// What this pass adds to the engine's capabilities: nothing for now.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
+}
+
+// ---------------------------------------------------------------- Add
+
+/// `Add` of matrix operands: same-shape matrices add entry by entry, a `Neg(M)` operand
+/// subtracts. A sum mixing a matrix and a scalar is left unchanged.
+fn eval_add(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let minus_one = ctx.int(-1);
+    let mut acc: Option<(Matrix, bool)> = None;
+    let mut any_vector = false;
+    for child in children {
+        let (operand, positive) = if let Some(inner) = negated_matrix(child) {
+            (inner, false)
+        } else if is_matrix(child) {
+            (child, true)
+        } else {
+            // A scalar among the matrices: the sum stays as typed.
+            return Ok(node.clone());
+        };
+        let (m, is_vector) = to_matrix(&ctx, operand, settings)?;
+        any_vector |= is_vector;
+        // A `Neg(M)` operand is a subtraction: its matrix enters negated.
+        let m = if positive { m } else { m.scale(&minus_one) };
+        acc = Some(match acc {
+            None => (m, is_vector),
+            Some((a, was_vector)) => (a.add(&m).map_err(math)?, was_vector || is_vector),
+        });
+    }
+    let (m, _) = acc.ok_or_else(|| EngineError::Internal("an Add without operands".to_owned()))?;
+    from_matrix(&m, any_vector)
+}
+
+// ---------------------------------------------------------------- Neg
+
+/// `Neg` of a vector or matrix: every entry negated, the shape kept.
+fn eval_neg(child: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, child, settings)?;
+    let (m, is_vector) = to_matrix(&ctx, child, settings)?;
+    from_matrix(&m.scale(&ctx.int(-1)), is_vector)
+}
+
+// ---------------------------------------------------------------- Mul
+
+/// The running product of a `Mul`: a scalar, or a matrix with whether it came from a vector.
+enum Acc {
+    Scalar(Ex),
+    Mat(Matrix, bool),
+}
+
+/// `Mul` with a vector or matrix operand: the scalars are one scalar factor (a scale), the
+/// matrix operands multiply left to right with `matmul`, in the typed order. A vector operand
+/// is one row by default, a column when it stands to the right of a matrix (`M*v`), and
+/// against another vector the dot product, a scalar (`v*w`).
+fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let mut acc: Option<Acc> = None;
+    for child in children {
+        // A negated matrix operand (the walk has normally negated it at its own node already).
+        let (operand, negated) = if let Some(inner) = negated_matrix(child) {
+            (inner, true)
+        } else {
+            (child, false)
+        };
+        if let Expr::Node(Head::Vector, items) = operand {
+            let sign = if negated { ctx.int(-1) } else { ctx.one() };
+            let row = row_matrix(&ctx, items, settings)?.scale(&sign);
+            acc = Some(match acc {
+                None => Acc::Mat(row, true),
+                Some(Acc::Scalar(s)) => Acc::Mat(row.scale(&s), true),
+                Some(Acc::Mat(a, was_vector)) => {
+                    let column = column_matrix(&ctx, items, settings)?.scale(&sign);
+                    let product = a.matmul(&column).map_err(math)?;
+                    if was_vector && a.nrows() == 1 {
+                        // vector * vector: the dot product, a scalar.
+                        Acc::Scalar(product.get(0, 0).clone())
+                    } else {
+                        // matrix * vector: the vector as a column.
+                        Acc::Mat(product, true)
+                    }
+                }
+            });
+        } else if is_matrix(operand) {
+            let (m, _) = to_matrix(&ctx, operand, settings)?;
+            let sign = if negated { ctx.int(-1) } else { ctx.one() };
+            let m = m.scale(&sign);
+            acc = Some(match acc {
+                None => Acc::Mat(m, false),
+                Some(Acc::Scalar(s)) => Acc::Mat(m.scale(&s), false),
+                Some(Acc::Mat(a, was_vector)) => Acc::Mat(a.matmul(&m).map_err(math)?, was_vector),
+            });
+        } else {
+            let scalar = to_ex(&ctx, operand, settings)?;
+            acc = Some(match acc {
+                None => Acc::Scalar(scalar),
+                Some(Acc::Scalar(s)) => Acc::Scalar(&s * &scalar),
+                Some(Acc::Mat(m, was_vector)) => Acc::Mat(m.scale(&scalar), was_vector),
+            });
+        }
+    }
+    match acc {
+        None => Ok(node.clone()),
+        Some(Acc::Scalar(s)) => Ok(from_tree(&s.to_tree())?),
+        Some(Acc::Mat(m, from_vector)) => from_matrix(&m, from_vector),
+    }
+}
+
+// ---------------------------------------------------------------- Pow
+
+/// `Pow` of a vector or matrix base: a positive integer exponent `n` is `powi(n)`, `-1` the
+/// inverse, a negative integer `n` the inverse raised to `-n`. A singular matrix has no
+/// inverse, so the node is left unchanged; a non-integer or zero exponent stays as typed.
+fn eval_pow(node: &Expr, base: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let Expr::Node(Head::Pow, children) = node else {
+        return Ok(node.clone());
+    };
+    if children.len() != 2 {
+        return Ok(node.clone());
+    }
+    let exp = &children[1];
+    let Some(n) = integer_value(exp) else {
+        return Ok(node.clone());
+    };
+    if n.sign() == Sign::NoSign {
+        return Ok(node.clone());
+    }
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let (m, is_vector) = to_matrix(&ctx, base, settings)?;
+    if n.sign() == Sign::Plus {
+        let Some(k) = u32::try_from(&n).ok() else {
+            return Ok(node.clone());
+        };
+        return from_matrix(&m.powi(k).map_err(math)?, is_vector);
+    }
+    // A negative exponent: the inverse, then the power of the magnitude.
+    let Ok(inverse) = m.inv() else {
+        // A singular matrix (or a non-square one) has no inverse: the input comes back.
+        return Ok(node.clone());
+    };
+    let magnitude = -n;
+    let Some(k) = u32::try_from(&magnitude).ok() else {
+        return Ok(node.clone());
+    };
+    let result = if k == 1 {
+        inverse
+    } else {
+        inverse.powi(k).map_err(math)?
+    };
+    from_matrix(&result, is_vector)
+}
+
+// ---------------------------------------------------------------- helpers
+
+/// Whether `expr` is a `Vector` or `Matrix` node.
+fn is_matrix(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
+}
+
+/// Whether any child is a vector or matrix operand, a `Neg` of one included.
+fn has_matrix_operand(children: &[Expr]) -> bool {
+    children
+        .iter()
+        .any(|child| is_matrix(child) || negated_matrix(child).is_some())
+}
+
+/// The vector or matrix operand of a `Neg` node, if `expr` is one.
+fn negated_matrix(expr: &Expr) -> Option<&Expr> {
+    if let Expr::Node(Head::Neg, children) = expr
+        && let [inner] = children.as_slice()
+        && is_matrix(inner)
+    {
+        Some(inner)
+    } else {
+        None
+    }
+}
+
+/// A symplex error as a math error: a shape mismatch is a mathematical error.
+fn math(error: SymplexError) -> EngineError {
+    EngineError::Math(error.to_string())
+}
+
+/// A `Vector` or `Matrix` node as a symplex matrix in `ctx`, with whether it was a vector.
+fn to_matrix(
+    ctx: &Context,
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<(Matrix, bool), EngineError> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Ok((row_matrix(ctx, items, settings)?, true)),
+        Expr::Node(Head::Matrix, rows) => {
+            let mut converted = Vec::with_capacity(rows.len());
+            for row in rows {
+                let Expr::Node(Head::Vector, items) = row else {
+                    return Err(EngineError::Internal(
+                        "a matrix row is not a vector".to_owned(),
+                    ));
+                };
+                converted.push(entry_exprs(ctx, items, settings)?);
+            }
+            Ok((Matrix::new(converted).map_err(math)?, false))
+        }
+        _ => Err(EngineError::Internal(
+            "not a vector or matrix node".to_owned(),
+        )),
+    }
+}
+
+/// A vector's entries as one row of a symplex matrix.
+fn row_matrix(
+    ctx: &Context,
+    items: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Matrix, EngineError> {
+    Matrix::new(vec![entry_exprs(ctx, items, settings)?]).map_err(math)
+}
+
+/// A vector's entries as one column of a symplex matrix.
+fn column_matrix(
+    ctx: &Context,
+    items: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Matrix, EngineError> {
+    let column = entry_exprs(ctx, items, settings)?
+        .into_iter()
+        .map(|entry| vec![entry])
+        .collect();
+    Matrix::new(column).map_err(math)
+}
+
+/// The entries of a vector as symplex values.
+fn entry_exprs(
+    ctx: &Context,
+    items: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Vec<Ex>, EngineError> {
+    items
+        .iter()
+        .map(|item| to_ex(ctx, item, settings))
+        .collect()
+}
+
+/// A symplex matrix result back to our AST: a single row or column that came from vectors is
+/// a `Vector` node, anything else a `Matrix` node. The entries are converted with
+/// [`from_tree`]; Simplify's entry-by-entry pass presents them.
+fn from_matrix(m: &Matrix, from_vector: bool) -> Result<Expr, EngineError> {
+    let (nrows, ncols) = m.shape();
+    if from_vector && (nrows == 1 || ncols == 1) {
+        let items = if nrows == 1 {
+            (0..ncols)
+                .map(|j| entry(m, 0, j))
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            (0..nrows)
+                .map(|i| entry(m, i, 0))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        Ok(vector_node(items))
+    } else {
+        let mut rows = Vec::with_capacity(nrows);
+        for i in 0..nrows {
+            let items = (0..ncols)
+                .map(|j| entry(m, i, j))
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.push(items);
+        }
+        Ok(matrix_node(rows))
+    }
+}
+
+/// One entry of `m` as our AST.
+fn entry(m: &Matrix, i: usize, j: usize) -> Result<Expr, EngineError> {
+    Ok(from_tree(&m.get(i, j).to_tree())?)
+}
+
+/// The integer value of a matrix exponent: an `Int`, an integer `Rational`, or a `Neg` of one.
+fn integer_value(expr: &Expr) -> Option<BigInt> {
+    match expr {
+        Expr::Int(n) => Some(n.clone()),
+        Expr::Rational(q) if q.is_integer() => Some(q.numer().clone()),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [inner] => integer_value(inner).map(|n| -n),
+            _ => None,
+        },
+        _ => None,
+    }
 }
