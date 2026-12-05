@@ -1,6 +1,6 @@
 # Simplify options golden results (implementation-plan P4.10; ADR 0019, 0024; S6 §4;
 # derive-reference §2b check 4, §5). Line: `options | assumptions | input ==> result`.
-# options: `trig=auto|expand|collect`, `log=…`, `branch=principal|real`, comma-separated; `-`
+# options: `trig=auto|expand|collect`, `log=…`, `branch=principal|real|any`, comma-separated; `-`
 # means all defaults. assumptions: as typed in Declare (`a > 0`), comma-separated; `-` for none.
 # Variables are real by default (P4.8). Produced by symplex 0.60.1 through our pipeline and
 # checked by hand (2026-12-05).
@@ -39,3 +39,13 @@ branch=real | - | (-32)^(1/5)  ==>  -2
 branch=real | - | (-8)^(2/3)  ==>  4
 branch=real | - | (-4)^(1/2)  ==>  2*i
 branch=real | - | sqrt(x^2)  ==>  abs(x)
+
+# Branch Any (P4.19; check 4; research/phase4-probes.md): the real root, and powers denested
+# without regard to sign
+branch=any | - | (-8)^(1/3)  ==>  -2
+branch=any | - | sqrt(x^2)  ==>  x
+branch=any | - | (x^3)^(1/3)  ==>  x
+branch=any | - | sqrt(x^2*y^2)  ==>  x*y
+branch=any | - | sqrt(4*x^2)  ==>  2*x
+branch=any | - | sqrt(x^2) + 1  ==>  x + 1
+branch=any | - | ln(exp(x))  ==>  x

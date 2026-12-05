@@ -3,8 +3,8 @@
 //! compared as canonical text.
 
 use acas_engine::{
-    Assumption, Branch, CancelToken, Capability, Domain, Engine, EngineError, EngineOp,
-    EngineOutput, EngineRequest, EngineResponse, EvalSettings, LogMode, SimplifyOptions, TrigMode,
+    Assumption, Branch, CancelToken, Capability, Domain, Engine, EngineOp, EngineOutput,
+    EngineRequest, EngineResponse, EvalSettings, LogMode, SimplifyOptions, TrigMode,
 };
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, print_canonical};
@@ -49,6 +49,7 @@ fn options(text: &str) -> SimplifyOptions {
             ("log", "collect") => options.log = LogMode::Collect,
             ("branch", "principal") => options.branch = Branch::Principal,
             ("branch", "real") => options.branch = Branch::Real,
+            ("branch", "any") => options.branch = Branch::Any,
             _ => panic!("unknown option {item}"),
         }
     }
@@ -117,6 +118,7 @@ fn the_golden_file_covers_every_mode() {
         "log=collect",
         "branch=principal",
         "branch=real",
+        "branch=any",
     ] {
         assert!(rows.iter().any(|(o, ..)| o.contains(mode)), "{mode}");
     }
@@ -192,21 +194,18 @@ fn the_capabilities_list_the_modes_that_pass() {
         Capability::Log(LogMode::Collect),
         Capability::Branch(Branch::Principal),
         Capability::Branch(Branch::Real),
+        Capability::Branch(Branch::Any),
     ] {
         assert!(caps.supports(&cap), "{cap:?}");
     }
-    // Any is P4.19.
-    assert!(!caps.supports(&Capability::Branch(Branch::Any)));
 }
 
 #[test]
-fn branch_any_is_unsupported_for_now() {
+fn branch_any_respects_assumptions() {
+    // With x < 0 declared, Any must not turn sqrt(x^2) into x (it is -x).
     let any = SimplifyOptions {
         branch: Branch::Any,
         ..SimplifyOptions::default()
     };
-    assert!(matches!(
-        run(any, EvalSettings::default(), "x + x"),
-        Err(EngineError::Unsupported(_))
-    ));
+    assert_eq!(simplify(any, settings("x < 0"), "sqrt(x^2)"), "-x");
 }
