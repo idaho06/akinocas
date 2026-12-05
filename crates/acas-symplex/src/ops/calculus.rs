@@ -1,6 +1,6 @@
-//! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit` and `Taylor` nodes
-//! (implementation-plan P4.17a/P4.17b; derive-reference §7). Every other node passes through
-//! unchanged; `Sum` and `Product` are later steps.
+//! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
+//! `Product` nodes (implementation-plan P4.17a–c; derive-reference §7). Every other node passes
+//! through unchanged.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
@@ -10,7 +10,7 @@ use symplex::expr::Ex;
 use crate::context::{declare, new_context, to_ex};
 use crate::from_tree;
 
-/// Evaluates the `Diff`, `Integral`, `Limit` and `Taylor` nodes of `expr` in a fresh symplex
+/// Evaluates the calculus nodes of `expr` in a fresh symplex
 /// context (the children are already evaluated: Simplify's walk is bottom-up). A node symplex
 /// cannot evaluate — an integral with no closed form, a divergent limit, a series it cannot
 /// compute — stays as it was.
@@ -20,6 +20,10 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
+        Expr::Node(Head::Sum, children) => eval_sum_or_product(&expr, children, true, settings),
+        Expr::Node(Head::Product, children) => {
+            eval_sum_or_product(&expr, children, false, settings)
+        }
         _ => Ok(expr),
     }
 }
@@ -159,8 +163,35 @@ fn eval_taylor(
     finish(node, &result)
 }
 
+/// `Sum [f, k, a, b]` (`is_sum`) or `Product [f, k, a, b]`: symplex's `summation` or
+/// `product_over` of `f` for `k` from `a` to `b`, either bound possibly infinite. An index that
+/// is not a symbol stays unchanged; what symplex cannot compute comes back unevaluated and the
+/// node is kept.
+fn eval_sum_or_product(
+    node: &Expr,
+    children: &[Expr],
+    is_sum: bool,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let [body, Expr::Sym(name), lower, upper] = children else {
+        return Ok(node.clone());
+    };
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let body = to_ex(&ctx, body, settings)?;
+    let lower = to_ex(&ctx, lower, settings)?;
+    let upper = to_ex(&ctx, upper, settings)?;
+    let var = ctx.symbol(name.as_str());
+    let result = if is_sum {
+        body.summation(&var, &lower, &upper)
+    } else {
+        body.product_over(&var, &lower, &upper)
+    };
+    finish(node, &result)
+}
+
 /// Converts a computed result back to our AST. A result that still contains a calculus node
-/// (`Diff`, `Integral`, `Limit` or `Taylor` — for a limit an unevaluated `Limit` form, for a
+/// (`Diff`, `Integral`, `Limit`, `Taylor`, `Sum` or `Product` — for a limit an unevaluated `Limit` form, for a
 /// series the remaining order term) is an unevaluated result, so the original node is kept
 /// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
@@ -172,10 +203,13 @@ fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     }
 }
 
-/// Whether `expr` contains a calculus node (`Diff`, `Integral`, `Limit` or `Taylor`) anywhere.
+/// Whether `expr` contains a calculus node anywhere.
 fn has_calculus_node(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Diff | Head::Integral | Head::Limit | Head::Taylor, _) => true,
+        Expr::Node(
+            Head::Diff | Head::Integral | Head::Limit | Head::Taylor | Head::Sum | Head::Product,
+            _,
+        ) => true,
         Expr::Node(_, children) => children.iter().any(has_calculus_node),
         _ => false,
     }
