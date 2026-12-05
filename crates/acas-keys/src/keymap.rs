@@ -48,8 +48,24 @@ impl KeyMap {
     }
 
     /// The bindings of `mode`, empty when the mode has none.
-    fn of_mode(&self, mode: Mode) -> &[(KeySeq, CommandId)] {
+    pub(crate) fn of_mode(&self, mode: Mode) -> &[(KeySeq, CommandId)] {
         self.bindings.get(&mode).map_or(&[], Vec::as_slice)
+    }
+
+    /// Removes every binding of `id` in `mode`.
+    pub(crate) fn unbind(&mut self, mode: Mode, id: &CommandId) {
+        if let Some(bindings) = self.bindings.get_mut(&mode) {
+            bindings.retain(|(_, cmd)| cmd != id);
+        }
+    }
+
+    /// Removes the binding of `seq` to `id` in `mode`, if there is one.
+    pub(crate) fn remove(&mut self, mode: Mode, seq: &KeySeq, id: &CommandId) {
+        if let Some(bindings) = self.bindings.get_mut(&mode)
+            && let Some(pos) = bindings.iter().position(|(s, cmd)| s == seq && cmd == id)
+        {
+            bindings.remove(pos);
+        }
     }
 
     /// What `chords` mean in `mode`.
