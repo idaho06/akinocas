@@ -1,39 +1,48 @@
-//! Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
+//! Simplify (implementation-plan P2.5, P4.1b, P4.10; S1 §3, S6 §1, S6 §4; ADR 0019, 0024).
 
-use crate::context::{declare, new_context, to_radians};
-use crate::{from_tree, present, to_tree};
 use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::Expr;
+use acas_expr::{Decimal, Expr, Head};
+use num_bigint::{BigInt, Sign};
+use num_rational::BigRational;
+use symplex::tree::ExprTree;
 
-/// What Simplify can do for now: the operation itself, with the default options only
-/// (Auto, Auto, Principal).
+use crate::context::{declare, new_context, to_radians};
+use crate::{from_tree, present, to_tree};
+
+/// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
+/// both implemented Branch choices (Any is P4.19).
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![
         Capability::Op(OpKind::Simplify),
         Capability::Trig(TrigMode::Auto),
+        Capability::Trig(TrigMode::Expand),
+        Capability::Trig(TrigMode::Collect),
         Capability::Log(LogMode::Auto),
+        Capability::Log(LogMode::Expand),
+        Capability::Log(LogMode::Collect),
         Capability::Branch(Branch::Principal),
+        Capability::Branch(Branch::Real),
     ]
 }
 
-/// Simplifies one expression. Options other than the default are refused (the engine's
-/// capabilities list only them). A relation is simplified side by side and keeps the head the
-/// user typed (S6 §1).
+/// Simplifies one expression with the given options. `Branch::Any` is refused (P4.19); every
+/// other combination runs. A relation is simplified side by side and keeps the head the user
+/// typed (S6 §1).
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if options != &SimplifyOptions::default() {
+    if options.branch == Branch::Any {
         return Err(EngineError::Unsupported(format!(
-            "simplify options {options:?}"
+            "simplify branch Any is not implemented yet (P4.19): {options:?}"
         )));
     }
     let walked = walk(expr, settings)?;
-    let result = super::per_side(&walked, |e| simplify_one(e, settings))?;
+    let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     Ok(EngineOutput {
         results: vec![result],
         note: None,
@@ -59,13 +68,208 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 
 /// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
 /// the free variables are declared and trig arguments are converted from degrees (P4.8), then
-/// convert, simplify, convert back, present. The time limit is enforced by the worker process.
-fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// the Branch rewrite of numeric roots, convert, `simplify()`, the Trigonometry step, the
+/// Logarithm step, convert back, present. The roots are rewritten first so that their values
+/// are simplified with the rest (`x^2 + 3 + (-8)^(1/3)` → `x^2 + 4 + sqrt(3)*i`). The time limit is enforced by the worker process.
+///
+/// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
+/// simplify would collect `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is
+/// `trig_combine().simplify()`. Logarithm: Auto adds nothing; Expand is `expand_log()`, valid
+/// only for the declared domains (`ln(a*b)` splits when `a, b > 0` are declared, else it
+/// stays); Collect is `log_combine().simplify()`.
+fn simplify_one(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
     let ctx = new_context(settings);
     declare(&ctx, expr, settings)?;
-    let radians = to_radians(expr, settings);
+    let rewritten = branch_rewrite(expr, options.branch, settings)?;
+    let radians = to_radians(&rewritten, settings);
     let tree = to_tree(&radians)?;
-    let simplified = ctx.from_tree(&tree).simplify().to_tree();
-    let expr = from_tree(&simplified)?;
+    let mut ex = ctx.from_tree(&tree).simplify();
+    ex = match options.trig {
+        TrigMode::Auto => ex,
+        TrigMode::Expand => ex.expand_trig(),
+        TrigMode::Collect => ex.trig_combine().simplify(),
+    };
+    ex = match options.log {
+        LogMode::Auto => ex,
+        LogMode::Expand => ex.expand_log(),
+        LogMode::Collect => ex.log_combine().simplify(),
+    };
+    let expr = from_tree(&ex.to_tree())?;
     Ok(present(expr))
+}
+
+// ---------------------------------------------------------------- Branch rewrite (check 4)
+
+/// Rewrites every numeric root of a negative number in `expr` to its value under `branch`
+/// (derive-reference §2b check 4, §5): Principal's explicit principal value, Real's real value
+/// where one exists. Bottom-up, so a root inside a root's base is rewritten first.
+fn branch_rewrite(
+    expr: &Expr,
+    branch: Branch,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    match expr {
+        Expr::Node(head, children) => {
+            let children = children
+                .iter()
+                .map(|child| branch_rewrite(child, branch, settings))
+                .collect::<Result<Vec<_>, EngineError>>()?;
+            let node = Expr::Node(head.clone(), children);
+            match numeric_root(&node) {
+                Some((_, exp)) => root_value(&node, &exp, branch, settings),
+                None => Ok(node),
+            }
+        }
+        leaf => Ok(leaf.clone()),
+    }
+}
+
+/// The value of a numeric root of a negative number under `branch`: Principal's explicit
+/// principal value; Real's `(base.real_root(q))^p` when the root index `q` is odd (an even `q`
+/// has no real root, so the principal value stays, `(-4)^(1/2)` → `2*i`).
+fn root_value(
+    node: &Expr,
+    exp: &BigRational,
+    branch: Branch,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    match branch {
+        Branch::Principal => principal_value(node, settings),
+        Branch::Real if exp.denom().bit(0) => {
+            let p = exp.numer().clone();
+            let q = exp.denom().clone();
+            real_value(node, &p, &q, settings)
+        }
+        Branch::Real => principal_value(node, settings),
+        Branch::Any => Err(EngineError::Unsupported(
+            "simplify branch Any is not implemented yet (P4.19)".to_owned(),
+        )),
+    }
+}
+
+/// Principal's value of a numeric root: the subtree alone in its own context, simplified and
+/// expanded into explicit complex form (`(-8)^(1/3)` → `1 + sqrt(3)*i`). `expand_complex` is
+/// never called on a whole expression — in the complex domain it would split a variable `x`
+/// into `Re(x) + Im(x)*i`.
+fn principal_value(node: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    let tree = to_tree(node)?;
+    let ex = ctx.from_tree(&tree).simplify().expand_complex();
+    Ok(from_tree(&ex.to_tree())?)
+}
+
+/// Real's value of a numeric root with an odd root index `q`: `(base.real_root(q))^p`, which the
+/// engine evaluates exactly on a numeric base (`(-8)^(1/3)` → `-2`, `(-8)^(2/3)` → `4`).
+fn real_value(
+    node: &Expr,
+    p: &BigInt,
+    q: &BigInt,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let (base, _) = pow_parts(node).ok_or_else(|| {
+        EngineError::Internal("a numeric root of a negative number is a Pow node".to_owned())
+    })?;
+    let ctx = new_context(settings);
+    let base_ex = ctx.from_tree(&to_tree(base)?);
+    let index = u32::try_from(q)
+        .map_err(|_| EngineError::Math(format!("root index {q} is out of range")))?;
+    let root = base_ex
+        .real_root(index)
+        .map_err(|e| EngineError::Math(e.to_string()))?;
+    // `(real_root)^p` as a tree, so a large numerator `p` needs no i64.
+    let power = ExprTree::Pow {
+        base: Box::new(root.to_tree()),
+        exp: Box::new(ExprTree::Num {
+            numer: p.to_string(),
+            denom: "1".to_owned(),
+        }),
+    };
+    let ex = ctx.from_tree(&power).simplify();
+    Ok(from_tree(&ex.to_tree())?)
+}
+
+// ---------------------------------------------------------------- numeric predicates
+
+/// The `(base, exp)` of a well-formed `Pow` node.
+fn pow_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
+    if let Expr::Node(Head::Pow, args) = expr
+        && let [base, exp] = args.as_slice()
+    {
+        return Some((base, exp));
+    }
+    None
+}
+
+/// A "numeric root of a negative number": a `Pow` node with no symbol leaf, a negative numeric
+/// base and a non-integer rational exponent `p/q`. Returns the base and exponent values. The
+/// exponent is `Div(p, q)` as typed, or `Rational(p/q)` after a conversion round trip.
+fn numeric_root(expr: &Expr) -> Option<(BigRational, BigRational)> {
+    let (base, exp) = pow_parts(expr)?;
+    if has_symbol(expr) {
+        return None;
+    }
+    let base = numeric_value(base)?;
+    if base.numer().sign() != Sign::Minus {
+        return None;
+    }
+    let exp = numeric_value(exp)?;
+    if exp.is_integer() {
+        return None;
+    }
+    Some((base, exp))
+}
+
+/// Whether `expr` has a `Sym` leaf (the constants `pi`, `e`, `i`, `inf` included).
+fn has_symbol(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(_) => true,
+        Expr::Node(_, children) => children.iter().any(has_symbol),
+        _ => false,
+    }
+}
+
+/// The exact value of a literal number: an `Int`, `Rational` or `Decimal`, or a `Neg`, `Mul` or
+/// `Div` of those (`-8`, `-1/8`, `1/3` as typed).
+fn numeric_value(expr: &Expr) -> Option<BigRational> {
+    match expr {
+        Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
+        Expr::Rational(q) => Some(q.clone()),
+        Expr::Decimal(d) => Some(decimal_value(d)),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [inner] => numeric_value(inner).map(|v| -v),
+            _ => None,
+        },
+        Expr::Node(Head::Mul, factors) => factors
+            .iter()
+            .map(numeric_value)
+            .try_fold(BigRational::from_integer(BigInt::from(1)), |acc, v| {
+                Some(acc * v?)
+            }),
+        Expr::Node(Head::Div, children) => match children.as_slice() {
+            [a, b] => {
+                let (x, y) = (numeric_value(a)?, numeric_value(b)?);
+                if y.numer().sign() == Sign::NoSign {
+                    None
+                } else {
+                    Some(x / y)
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The exact value of a decimal `mantissa · 10^exp10` as a rational in lowest terms.
+fn decimal_value(d: &Decimal) -> BigRational {
+    let ten = BigInt::from(10);
+    if d.exp10 >= 0 {
+        BigRational::from_integer(d.mantissa.clone() * ten.pow(d.exp10.unsigned_abs()))
+    } else {
+        BigRational::new(d.mantissa.clone(), ten.pow(d.exp10.unsigned_abs()))
+    }
 }
