@@ -34,6 +34,11 @@ prompt, and every further prompt needs its own `enter`.
 | approXimate entry n | `x n enter` |
 | Expand entry n | not run with the tool yet: start from `e n enter enter` and check with `-s` |
 | soLve entry n (an equation or a system; no variable prompt for these) | `l n enter` |
+| Calculus Differentiate, every default | `c d enter enter enter` |
+| Calculus Integrate/Limit/Sum/Product/Taylor, every default | `c i` / `c l` / `c s` / `c p` / `c t`, then `enter` five times |
+| soLve an entry with several variables | `l enter enter` (expression, variable) |
+| Manage Substitute on the whole entry | `m s enter`, then one `enter` (or a value) per variable |
+| A command on the entry's first operand (a part) | `right` first, e.g. `right c i enter enter enter enter enter`; Substitute on a part: `right m s enter VALUE enter` |
 | Factor entry n, amount A | `f n enter A enter enter`, with A = `t` Trivial, `s` Squarefree, `r` Rational, `d` raDical, `c` Complex |
 
 ## Pitfalls

@@ -341,6 +341,66 @@ line. Record the results here and remove "pending".
     Derive's solver's (`[w = 2, w = 3]` for `[[2,0],[0,3]]`, the larger first for
     `[[1,2],[3,4]]`), so AkinoCAS keeps symplex's order there.
 
+## 2c. Checks for Phase 5 (Claude, 2026-12-05, with `just derive`; Unverified until a test pins each)
+
+Command defaults and commands on a part, for the registry's defaults (implementation-plan P5.1,
+P5.2, P5.3b). Every run presses Enter at every prompt unless a value is shown; `right` highlights
+the first operand of the entry (the part).
+
+14. **The default variable** (Calculus Differentiate, the same prompt for every calculus command
+    and soLve). Differentiate with Enter at every prompt:
+
+    | Entry | Default | | Entry | Default |
+    |---|---|---|---|---|
+    | `y^2*x^3` | `x` | | `b*y` | `y` |
+    | `a*x`, `w*x`, `x*z`, `y*x` | `x` | | `b*z`, `n*z`, `z*b^2` | `z` |
+    | `y*z`, `w*y` | `y` | | `a*b`, `a*t` | `a` |
+    | `b*c` | `b` | | `t*u`, `k*n`, `p*q*r` | first alphabetically |
+
+    Finding: **`x`, then `y`, then `z`, then the first in alphabetical order.** This refines §2a
+    finding 3 ("the first alphabetically"), whose example had only `a` and `b`. The order of
+    Differentiate defaults to 1 (`DIF(y^2*x^3, x)`, annotation `Dif(#1,x)`).
+15. **Calculus defaults on a whole entry** (Enter at every prompt):
+
+    | Command | Entry | Result | Annotation |
+    |---|---|---|---|
+    | Integrate | `z*b^2` | `INT(z*b^2, z)`: blank bounds, indefinite | `Int(#1,z)` |
+    | Limit | `sin(t)/t` | `LIM(sin(t)/t, t, 0, 0)`: point 0, from both sides | `Lim(#1,t)` |
+    | Sum | `z*k^2` | `SUM(z*k^2, z, 1, n)`: from 1 to `n` | `Sum(#1,z)` |
+    | Product | `z*k^2` | `PRODUCT(z*k^2, z, 1, n)` | `Product(#1,z)` |
+    | Taylor | `exp(q*w)` | `TAYLOR(exp(q*w), q, 0, 5)`: point 0, degree 5 | `Taylor(#1,q)` |
+
+    The default variable follows check 14 (Sum of `z*k^2` sums over `z`, not `k`). Keys that
+    complete with every default: Differentiate `c d enter enter enter` (expression, variable,
+    order); Integrate, Limit, Sum, Product and Taylor `c <letter>` and five `enter`s (four, or
+    six, leave Derive at a prompt). The prompts were not read one by one.
+16. **soLve with several variables** asks for the variable, pre-filled by check 14's rule:
+    `a*x + b = 0` → `x = -b/a`, `b*t + c = 0` → `b = -c/t`, annotation `Solve(#1)` (no variable).
+    After a soLve with several roots (`x^2 = 4` → `#2: x = 2`, `#3: x = -2`), **the last new
+    entry is highlighted**.
+17. **Commands on a part** (the pre-Phase-6 checklist; entry `(a+b)^2 + (c+d)^2`, part
+    `(a+b)^2`):
+
+    | Command | Result | Annotation | Kind |
+    |---|---|---|---|
+    | Integrate | `INT((a+b)^2, a)` | `Int(#1',a)` | Build |
+    | Limit | `LIM((a+b)^2, a, 0, 0)` | `Lim(#1',a)` | Build |
+    | Taylor | `TAYLOR((a+b)^2, a, 0, 5)` | `Taylor(#1',a)` | Build |
+    | Sum | `SUM((a+b)^2, a, 1, n)` | `Sum(#1',a)` | Build |
+    | Product | `PRODUCT((a+b)^2, a, 1, n)` | `Product(#1',a)` | Build |
+    | Manage Substitute, value `2` | `2 + (c+d)^2` | `Sub(#1)` | Rewrite |
+
+    Findings:
+    - the calculus commands build from the part alone, like Differentiate (ADR 0021 §1 holds);
+    - **Substitute on a part asks one value, the replacement for the part itself** (not one per
+      variable), and rewrites the whole entry. Every copy equal to the part is replaced:
+      `(a+b)^2 + c*(a+b)^2` → `2 + c*2`. This matches ADR 0018's "replaces every structurally
+      equal subtree". Its annotation is `Sub(#1)`, **without** the prime the other commands on a
+      part show;
+    - on a whole entry, Substitute asks one value per variable, each pre-filled with its name
+      ("Enter replacement for b"), and Enter at every prompt returns the entry unchanged,
+      `Sub(#1)`.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

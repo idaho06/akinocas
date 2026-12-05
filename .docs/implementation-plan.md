@@ -1429,6 +1429,15 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   inside vectors simplify per side`.
 
 ### P5.1 Derive checks for command defaults and parts
+- **Status:** done (2026-12-05), derive-reference §2c checks 14–17:
+  - the default variable is `x`, then `y`, then `z`, then the first alphabetically;
+  - Differentiate's default order is 1, and Integrate defaults to indefinite;
+  - Limit defaults to point 0 from both sides, Sum and Product to the bounds 1 to `n`, and
+    Taylor to point 0 and degree 5;
+  - soLve asks for a variable when there are several, and the last new entry is highlighted;
+  - on a part, the calculus commands are Build;
+  - Substitute on a part is Rewrite: it asks one value, for the part itself, replaces every
+    equal copy, and its annotation has no prime.
 - **Executor:** Claude, with `just derive`, before any test depends on the results. The results
   go into derive-reference §2b as new checks, each Unverified until a test pins it.
 - **Spec:**
