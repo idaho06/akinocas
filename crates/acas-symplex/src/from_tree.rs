@@ -219,14 +219,32 @@ fn root_of(
     Ok(func("RootOf", all(&trees)?))
 }
 
-/// `Apply`: `factorial` is a factorial node, a built-in name a function, anything else a call.
+/// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
+/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a built-in
+/// name a function, anything else a call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
+    } else if let Some(dir) = one_sided_limit(name)
+        && args.len() == 3
+    {
+        let mut children = kids(args)?;
+        children.push(sym(dir));
+        Ok(node(Head::Limit, children))
     } else if is_builtin_function(name) {
         Ok(func(name, kids(args)?))
     } else {
         Ok(node(Head::Call(Name::new(name)), kids(args)?))
+    }
+}
+
+/// The direction symbol of the one-sided limit call `name` (`limit_left` / `limit_right`), if it
+/// is one.
+fn one_sided_limit(name: &str) -> Option<&'static str> {
+    match name {
+        "limit_left" => Some("left"),
+        "limit_right" => Some("right"),
+        _ => None,
     }
 }
 

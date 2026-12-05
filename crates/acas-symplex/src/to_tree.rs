@@ -9,7 +9,7 @@ use symplex::tree::ExprTree;
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConvertError {
     /// The expression is valid but symplex's tree cannot hold it (definitions, vectors and
-    /// matrices, one-sided limits, opaque nodes, symbolic derivative orders).
+    /// matrices, opaque nodes, symbolic derivative orders).
     #[error("unsupported by the engine: {0}")]
     Unsupported(String),
     /// The tree breaks the AST's normal form (for example a wrong number of children).
@@ -296,7 +296,11 @@ fn integral(children: &[Expr]) -> Result<ExprTree, ConvertError> {
     }
 }
 
-/// `Limit [f, x, p]`; a one-sided limit has no symplex tree.
+/// `Limit [f, x, p]` is the two-sided limit. A one-sided limit `Limit [f, x, p, Sym(dir)]` with
+/// `dir` the symbol `left` or `right` has no symplex tree variant, so it becomes a call of
+/// `limit_left` / `limit_right` — names symplex accepts (they are neither built in nor reserved),
+/// so an unevaluated one-sided limit survives the engine round trip and comes back unchanged.
+/// Any other fourth child is malformed.
 fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
     match children.len() {
         3 => {
@@ -307,9 +311,20 @@ fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
                 point: bx(point),
             })
         }
-        4 => Err(ConvertError::Unsupported(
-            "one-sided limits have no symplex tree".to_owned(),
-        )),
+        4 => {
+            let [body, var, point, dir] = args::<4>(&Head::Limit, children)?;
+            let name = match dir {
+                ExprTree::Symbol { name } if name == "left" => "limit_left",
+                ExprTree::Symbol { name } if name == "right" => "limit_right",
+                _ => {
+                    return Err(malformed(&Head::Limit, 4, "4 with a left|right direction"));
+                }
+            };
+            Ok(ExprTree::Apply {
+                name: name.to_owned(),
+                args: vec![body, var, point],
+            })
+        }
         n => Err(malformed(&Head::Limit, n, "3 or 4")),
     }
 }

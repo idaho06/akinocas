@@ -1,21 +1,25 @@
-//! The calculus pass of Simplify's walk: `Diff` and `Integral` nodes (implementation-plan
-//! P4.17a; derive-reference §7). Every other node passes through unchanged; `Limit`, `Sum`,
-//! `Product` and `Taylor` are later steps.
+//! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit` and `Taylor` nodes
+//! (implementation-plan P4.17a/P4.17b; derive-reference §7). Every other node passes through
+//! unchanged; `Sum` and `Product` are later steps.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
+use num_bigint::{BigInt, Sign};
 use symplex::expr::Ex;
 
 use crate::context::{declare, new_context, to_ex};
 use crate::from_tree;
 
-/// Evaluates the `Diff` and `Integral` nodes of `expr` in a fresh symplex context (the children
-/// are already evaluated: Simplify's walk is bottom-up). A node symplex cannot evaluate — an
-/// integral with no closed form, a divergent definite integral — stays as it was.
+/// Evaluates the `Diff`, `Integral`, `Limit` and `Taylor` nodes of `expr` in a fresh symplex
+/// context (the children are already evaluated: Simplify's walk is bottom-up). A node symplex
+/// cannot evaluate — an integral with no closed form, a divergent limit, a series it cannot
+/// compute — stays as it was.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     match &expr {
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
         Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings),
+        Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
+        Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
         _ => Ok(expr),
     }
 }
@@ -79,8 +83,86 @@ fn eval_integral(
     finish(node, &result)
 }
 
-/// Converts a computed result back to our AST. A result that still contains a `Diff` or
-/// `Integral` node is an unevaluated form, so the original node is kept instead.
+/// Which side of the point a `Limit` node approaches from.
+enum LimitSide {
+    /// The two-sided limit: both sides must agree.
+    Both,
+    /// `x → p⁻`.
+    Left,
+    /// `x → p⁺`.
+    Right,
+}
+
+/// `Limit [f, x, p]`: the two-sided limit of `f` as `x` approaches `p` (`p` may be infinite).
+/// `Limit [f, x, p, dir]` with `dir` the symbol `left` or `right`: the one-sided limit from that
+/// side. A variable that is not a symbol, or any other direction, stays unchanged. A limit
+/// symplex cannot compute (the two sides differ, the limit oscillates) comes back unevaluated
+/// and the node is kept.
+fn eval_limit(
+    node: &Expr,
+    children: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let (body, var, point, side) = match children {
+        [body, var, point] => (body, var, point, LimitSide::Both),
+        [body, var, point, Expr::Sym(dir)] => match dir.as_str() {
+            "left" => (body, var, point, LimitSide::Left),
+            "right" => (body, var, point, LimitSide::Right),
+            _ => return Ok(node.clone()),
+        },
+        _ => return Ok(node.clone()),
+    };
+    let Expr::Sym(name) = var else {
+        return Ok(node.clone());
+    };
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let body = to_ex(&ctx, body, settings)?;
+    let point = to_ex(&ctx, point, settings)?;
+    let var = ctx.symbol(name.as_str());
+    let result = match side {
+        LimitSide::Both => body.limit(&var, &point),
+        LimitSide::Left => body.limit_left(&var, &point),
+        LimitSide::Right => body.limit_right(&var, &point),
+    };
+    finish(node, &result)
+}
+
+/// `Taylor [f, x, p, n]` with a non-negative integer degree `n`: the Taylor polynomial of `f`
+/// about `p` up to degree `n`, which symplex computes as the series of exclusive order `n + 1`
+/// (simplified, so the order term is gone). A variable that is not a symbol, or a degree that is
+/// not a non-negative integer fitting the engine's `u32` order, stays unchanged. A series
+/// symplex cannot compute comes back with its order term and the node is kept.
+fn eval_taylor(
+    node: &Expr,
+    children: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let [body, var, point, degree] = children else {
+        return Ok(node.clone());
+    };
+    let (Expr::Sym(name), Expr::Int(n)) = (var, degree) else {
+        return Ok(node.clone());
+    };
+    if n.sign() == Sign::Minus {
+        return Ok(node.clone());
+    }
+    let Some(order) = u32::try_from(n + BigInt::from(1)).ok() else {
+        return Ok(node.clone());
+    };
+    let ctx = new_context(settings);
+    declare(&ctx, node, settings)?;
+    let body = to_ex(&ctx, body, settings)?;
+    let point = to_ex(&ctx, point, settings)?;
+    let var = ctx.symbol(name.as_str());
+    let result = body.series(&var, &point, order).simplify();
+    finish(node, &result)
+}
+
+/// Converts a computed result back to our AST. A result that still contains a calculus node
+/// (`Diff`, `Integral`, `Limit` or `Taylor` — for a limit an unevaluated `Limit` form, for a
+/// series the remaining order term) is an unevaluated result, so the original node is kept
+/// instead.
 fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     let expr = from_tree(&result.to_tree())?;
     if has_calculus_node(&expr) {
@@ -90,10 +172,10 @@ fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
     }
 }
 
-/// Whether `expr` contains a `Diff` or `Integral` node anywhere.
+/// Whether `expr` contains a calculus node (`Diff`, `Integral`, `Limit` or `Taylor`) anywhere.
 fn has_calculus_node(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Diff | Head::Integral, _) => true,
+        Expr::Node(Head::Diff | Head::Integral | Head::Limit | Head::Taylor, _) => true,
         Expr::Node(_, children) => children.iter().any(has_calculus_node),
         _ => false,
     }
