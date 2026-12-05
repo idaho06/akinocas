@@ -1,0 +1,37 @@
+# Approximate golden results (implementation-plan P4.14; ADR 0021 §7; derive-reference §2a,
+# §2b check 2). Line: `digits | input ==> result`. Every numeric subterm that is not an integer
+# becomes a decimal with `digits` significant digits, correctly rounded; integers and symbols
+# stay. Produced by symplex 0.60.1 (`eval_decimal`) and checked by hand (2026-12-05).
+
+# Numbers (§2a: Derive shows 6 digits)
+6 | sqrt(2)  ==>  1.41421
+6 | pi  ==>  3.14159
+6 | sin(1)  ==>  0.841471
+6 | sin(30)  ==>  -0.988032
+6 | 1/3  ==>  0.333333
+6 | 2/3  ==>  0.666667
+6 | 1/8  ==>  0.125
+6 | exp(1)  ==>  2.71828
+6 | 2^(1/2) + 2^(1/3)  ==>  2.67414
+10 | sqrt(2)  ==>  1.414213562
+
+# Very large and very small values (the exponent form of eval_decimal)
+6 | sqrt(2)*10^40  ==>  141421e35
+6 | 1/7*10^(-10)  ==>  0.0000000000142857
+
+# Complex values (the `a + b*i` form)
+6 | (-8)^(1/3)  ==>  1 + 1.73205*i
+6 | sqrt(-2)  ==>  1.41421*i
+
+# Integers stay exact
+6 | 2  ==>  2
+6 | 123456789  ==>  123456789
+
+# Free variables (check 2): numeric subterms only, the sum's order kept
+6 | x + sqrt(2)  ==>  x + 1.41421
+6 | sin(x) + pi*x  ==>  sin(x) + 3.14159*x
+6 | 2*x + 1/3  ==>  2*x + 0.333333
+6 | x  ==>  x
+
+# Side by side on a relation
+6 | x = sqrt(2)  ==>  x = 1.41421
