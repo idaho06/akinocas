@@ -34,9 +34,12 @@ pub enum CommandKind {
 
 /// An interaction mode (interaction.md §2). The app state owns the current one (ADR 0026 §5);
 /// a command lists the modes its keys work in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub enum Mode {
     /// The base mode: one-shot commands on the highlighted entry.
+    #[default]
     Home,
     /// Typing on the author line.
     Author,

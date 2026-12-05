@@ -40,6 +40,7 @@ version = "0.0.0"
 dependencies = [
  "acas-engine",
  "acas-expr",
+ "acas-session",
  "serde",
  "serde_json",
 ]

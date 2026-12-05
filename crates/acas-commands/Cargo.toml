@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 acas-engine = { path = "../acas-engine" }
 acas-expr = { path = "../acas-expr", features = ["serde"] }
+acas-session = { path = "../acas-session" }
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
