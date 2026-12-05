@@ -156,22 +156,24 @@ fn principal_does_not_split_variables_in_the_complex_domain() {
 
 #[test]
 fn options_combine() {
+    // Each option acts on its own part; the default Simplify would collect `2*sin(a)*cos(a)`
+    // back into `sin(2*a)`, so the parts are checked one by one.
     let both = SimplifyOptions {
         trig: TrigMode::Expand,
         log: LogMode::Expand,
         branch: Branch::Real,
     };
-    assert_eq!(
-        simplify(
-            both,
-            settings("a > 0, b > 0"),
-            "sin(2*a) + ln(a*b) + (-8)^(1/3)"
-        ),
-        simplify(
-            SimplifyOptions::default(),
-            settings("a > 0, b > 0"),
-            "2*sin(a)*cos(a) + ln(a) + ln(b) - 2"
-        )
+    let got = simplify(
+        both,
+        settings("a > 0, b > 0"),
+        "sin(2*a) + ln(a*b) + (-8)^(1/3)",
+    );
+    for part in ["sin(a)*cos(a)", "ln(a)", "ln(b)", "- 2"] {
+        assert!(got.contains(part), "{part} in {got}");
+    }
+    assert!(
+        !got.contains("sin(2*a)") && !got.contains("ln(a*b)"),
+        "{got}"
     );
 }
 
