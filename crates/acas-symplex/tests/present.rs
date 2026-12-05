@@ -455,6 +455,24 @@ fn in_other_sums_polynomial_terms_follow_the_other_terms() {
 }
 
 #[test]
+fn a_numeric_factor_is_a_coefficient_for_the_term_order() {
+    // Check 10: x^2 + sqrt(2)*x + 1 keeps check 1's order; sqrt(2) is a coefficient.
+    let s2x = mul(vec![func("sqrt", vec![int(2)]), x()]);
+    assert_eq!(
+        p(add(vec![s2x.clone(), pow(x(), int(2)), int(1)])),
+        add(vec![pow(x(), int(2)), s2x, int(1)])
+    );
+    // 2^(1/3)*x likewise: x^2 + 2^(1/3)*x + 2^(2/3).
+    let c = pow(int(2), rational(1, 3));
+    let cx = mul(vec![c.clone(), x()]);
+    let c2 = pow(int(2), rational(2, 3));
+    assert_eq!(
+        p(add(vec![cx.clone(), pow(x(), int(2)), c2.clone()])),
+        add(vec![pow(x(), int(2)), cx, c2])
+    );
+}
+
+#[test]
 fn a_complex_constant_reads_real_part_then_imaginary_part() {
     // Check 8: x + 1 + sqrt(3)*i, from symplex's 1 + x + sqrt(3)*i.
     let im = mul(vec![func("sqrt", vec![int(3)]), sym("i")]);

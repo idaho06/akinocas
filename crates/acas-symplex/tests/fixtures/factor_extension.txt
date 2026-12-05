@@ -1,0 +1,28 @@
+# Factor with the amounts raDical and Complex (implementation-plan P4.13; ADR 0024;
+# derive-reference §2b check 10; research/phase4-probes.md). Line: `amount | input ==> result`.
+# The extension comes from the roots of each factor; every factor is monic. Factor order is
+# Derive's: the number, powers of the variable, linear factors (real constants descending, then
+# complex constants by real part, then imaginary part, descending), then factors of higher
+# degree. The rows are Derive 3.14's results (check 10) in our canonical text.
+
+radical | x^2 - 2  ==>  (x + sqrt(2))*(x - sqrt(2))
+radical | x^4 - 4  ==>  (x + sqrt(2))*(x - sqrt(2))*(x^2 + 2)
+radical | x^2 - x - 1  ==>  (x + sqrt(5)/2 - 1/2)*(x - sqrt(5)/2 - 1/2)
+radical | x^4 + 1  ==>  (x^2 + sqrt(2)*x + 1)*(x^2 - sqrt(2)*x + 1)
+radical | x^3 - 2  ==>  (x - 2^(1/3))*(x^2 + 2^(1/3)*x + 2^(2/3))
+radical | 2*x^2 - 4  ==>  2*(x + sqrt(2))*(x - sqrt(2))
+complex | x^2 + 2  ==>  (x + sqrt(2)*i)*(x - sqrt(2)*i)
+complex | x^2 + 1  ==>  (x + i)*(x - i)
+complex | x^4 - 4  ==>  (x + sqrt(2))*(x - sqrt(2))*(x + sqrt(2)*i)*(x - sqrt(2)*i)
+complex | x^4 + 1  ==>  (x + sqrt(2)/2 + sqrt(2)*i/2)*(x + sqrt(2)/2 - sqrt(2)*i/2)*(x - sqrt(2)/2 + sqrt(2)*i/2)*(x - sqrt(2)/2 - sqrt(2)*i/2)
+
+# Rational factors stay as they are
+radical | x^2 - 1  ==>  (x + 1)*(x - 1)
+radical | x^3 + x^2  ==>  x^2*(x + 1)
+
+# Roots that are not radicals: the input comes back (an echo, as Derive)
+radical | x^5 - x - 1  ==>  x^5 - x - 1
+complex | x^5 - x - 1  ==>  x^5 - x - 1
+
+# Side by side on a relation
+radical | x^2 - 2 = 0  ==>  (x + sqrt(2))*(x - sqrt(2)) = 0
