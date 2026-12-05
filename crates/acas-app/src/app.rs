@@ -330,8 +330,11 @@ impl<E: Engine> AkinoApp<E> {
     }
 
     /// Which part of the window owns the keyboard.
-    pub fn mode(&self) -> Mode {
-        self.keys.mode()
+    pub fn mode(&self) -> acas_commands::Mode {
+        match self.keys.mode() {
+            Mode::Home => acas_commands::Mode::Home,
+            Mode::Author => acas_commands::Mode::Author,
+        }
     }
 
     /// The engine, for inspection (a `FakeEngine`'s requests in tests); `None` when it could

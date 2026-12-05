@@ -6,7 +6,7 @@ mod common;
 use common::*;
 
 use acas_app::app::AUTHOR_ID;
-use acas_app::keys::Mode;
+use acas_commands::Mode;
 use acas_expr::build::*;
 use acas_expr::parser::parse;
 use acas_session::Provenance;

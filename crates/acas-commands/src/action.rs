@@ -12,4 +12,7 @@ pub enum Action {
     Run(CommandId),
     /// An engine job finished (ADR 0026 §3).
     EngineDone(JobId, EngineResponse),
+    /// An engine job could not run because there is no engine (the worker could not start);
+    /// the text says why.
+    EngineUnavailable(JobId, String),
 }

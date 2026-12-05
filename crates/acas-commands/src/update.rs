@@ -73,11 +73,18 @@ pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 ///   Solve's `No solutions found`); an error sets `<Name>(#n): <error>` with the source's
 ///   current position (`#?` when it is gone). Arguments are recorded as ADR 0026 §9 says:
 ///   choices as their label (`Text("Rational")`), digits as `Int`, a variable list as
-///   `Text` of the names joined by `,` (empty for all);
+///   `Text` of the names joined by `,` (empty for all). A response with neither results nor a
+///   note sets `<Name>(#n): the engine gave no result`;
+/// - `EngineUnavailable(job, reason)` for the pending job sets `<Name>(#n): engine not
+///   available: <reason>` (`Simplify: …` for a trailing `=`) and appends nothing;
 /// - any other command not implemented yet sets `<Name>: not available yet` (ADR 0026 §11).
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
     match action {
         Action::EngineDone(job, response) => run::engine_done(state, registry, job, response),
+        Action::EngineUnavailable(job, reason) => {
+            let _ = (job, reason);
+            todo!("P5.6")
+        }
         Action::Run(id) => {
             state.message = None;
             run_id(state, registry, &id)

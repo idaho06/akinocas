@@ -47,6 +47,20 @@ pub fn press_with<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: O
     h.run_steps(3);
 }
 
+/// One key press with modifiers and no text (`Ctrl+Z`), then a few frames.
+pub fn press_mods<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, modifiers: Modifiers) {
+    for pressed in [true, false] {
+        h.event(Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers,
+        });
+    }
+    h.run_steps(3);
+}
+
 /// One key press without text.
 pub fn press<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key) {
     press_with(h, key, None);

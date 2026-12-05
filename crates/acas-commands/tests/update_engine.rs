@@ -415,3 +415,57 @@ fn a_trailing_equals_that_fails_says_so() {
     assert!(state.session.entries().is_empty());
     assert_eq!(status(&state), "Simplify: time limit exceeded");
 }
+
+// ---------------------------------------------------------------- no answer, no engine (P5.6)
+
+#[test]
+fn an_answer_with_neither_results_nor_a_note_says_so() {
+    let mut state = with_entries(&["x"]);
+    let (id, _) = start(&mut state, "algebra.simplify");
+    done(&mut state, id, results(&[]));
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(status(&state), "Simplify(#1): the engine gave no result");
+}
+
+#[test]
+fn without_an_engine_the_command_says_why() {
+    let mut state = with_entries(&["x"]);
+    let (id, _) = start(&mut state, "algebra.simplify");
+    let effects = update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineUnavailable(id, "cannot start engine worker".into()),
+    );
+    assert!(effects.is_empty());
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(
+        status(&state),
+        "Simplify(#1): engine not available: cannot start engine worker"
+    );
+}
+
+#[test]
+fn without_an_engine_a_trailing_equals_says_why() {
+    let mut state = AppState::new();
+    state.mode = acas_commands::Mode::Author;
+    state.author = "38*42 =".into();
+    let (id, _) = start(&mut state, "author.accept");
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineUnavailable(id, "gone".into()),
+    );
+    assert_eq!(status(&state), "Simplify: engine not available: gone");
+}
+
+#[test]
+fn engine_unavailable_for_another_job_is_ignored() {
+    let mut state = with_entries(&["x"]);
+    let (id, _) = start(&mut state, "algebra.simplify");
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineUnavailable(JobId(id.0 + 1000), "gone".into()),
+    );
+    assert_eq!(status(&state), "typed");
+}

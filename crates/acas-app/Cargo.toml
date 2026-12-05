@@ -11,7 +11,9 @@ include = ["src/**", "assets/fonts/**", "Cargo.toml", "build.rs"]
 workspace = true
 
 [dependencies]
+acas-commands = { path = "../acas-commands" }
 acas-engine = { path = "../acas-engine" }
+acas-keys = { path = "../acas-keys" }
 acas-expr = { path = "../acas-expr" }
 acas-render = { path = "../acas-render" }
 acas-session = { path = "../acas-session" }

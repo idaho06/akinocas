@@ -22,8 +22,10 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 name = "acas-app"
 version = "0.0.0"
 dependencies = [
+ "acas-commands",
  "acas-engine",
  "acas-expr",
+ "acas-keys",
  "acas-render",
  "acas-session",
  "acas-symplex",
