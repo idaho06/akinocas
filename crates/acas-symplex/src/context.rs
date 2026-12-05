@@ -40,10 +40,34 @@ pub(crate) fn declare(
     expr: &Expr,
     settings: &EvalSettings,
 ) -> Result<(), EngineError> {
-    for name in free_names(expr) {
-        let assumptions = assumptions_for(name, settings);
+    declare_except(ctx, expr, settings, &[])
+}
+
+/// Like [`declare`], but every name in `complex` is declared complex, in either domain, instead
+/// of with the request's assumptions for it (Solve's unknown, derive-reference §2b check 4:
+/// `x^3 = -8` gives its three roots in the real domain too). A forced name that is not free in
+/// `expr` is still declared.
+pub(crate) fn declare_except(
+    ctx: &Context,
+    expr: &Expr,
+    settings: &EvalSettings,
+    complex: &[&str],
+) -> Result<(), EngineError> {
+    let free = free_names(expr);
+    for name in &free {
+        let assumptions = if complex.contains(name) {
+            vec![Assumption::Complex]
+        } else {
+            assumptions_for(name, settings)
+        };
         ctx.symbol_with(name, &assumptions)
             .map_err(|e| EngineError::Math(e.to_string()))?;
+    }
+    for name in complex {
+        if !free.contains(name) {
+            ctx.symbol_with(name, &[Assumption::Complex])
+                .map_err(|e| EngineError::Math(e.to_string()))?;
+        }
     }
     Ok(())
 }
