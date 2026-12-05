@@ -82,8 +82,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
     match action {
         Action::EngineDone(job, response) => run::engine_done(state, registry, job, response),
         Action::EngineUnavailable(job, reason) => {
-            let _ = (job, reason);
-            todo!("P5.6")
+            run::engine_unavailable(state, registry, job, &reason)
         }
         Action::Run(id) => {
             state.message = None;

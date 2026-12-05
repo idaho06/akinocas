@@ -128,21 +128,53 @@ pub(crate) fn engine_done(
     job: JobId,
     response: EngineResponse,
 ) -> Vec<Effect> {
-    let Some(pending) = state.pending.take() else {
+    let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
-    if pending.job != job {
-        state.pending = Some(pending);
-        return Vec::new();
-    }
     match response {
-        Ok(output) => finish_ok(state, pending, output),
-        Err(error) => {
-            let name = registry.display_name(&pending.command);
-            state.message = Some(error_message(state, name, pending.source, &error));
+        Ok(output) if output.results.is_empty() && output.note.is_none() => {
+            fail(state, registry, &pending, "the engine gave no result");
         }
+        Ok(output) => finish_ok(state, pending, output),
+        Err(error) => fail(state, registry, &pending, &error),
     }
     Vec::new()
+}
+
+/// `EngineUnavailable(job, reason)`: the pending job `job` could not run because there is no
+/// engine; sets `<Name>(#n): engine not available: <reason>`. Any other job changes nothing.
+pub(crate) fn engine_unavailable(
+    state: &mut AppState,
+    registry: &Registry,
+    job: JobId,
+    reason: &str,
+) -> Vec<Effect> {
+    if let Some(pending) = take_pending(state, job) {
+        let error = format!("engine not available: {reason}");
+        fail(state, registry, &pending, &error);
+    }
+    Vec::new()
+}
+
+/// Takes the pending job out of `state` if it is `job`; otherwise leaves it and gives `None`.
+fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
+    if state.pending.as_ref()?.job == job {
+        state.pending.take()
+    } else {
+        None
+    }
+}
+
+/// Sets the message for the pending job's failure: `<Name>(#n): <error>` (see
+/// [`error_message`]).
+fn fail(
+    state: &mut AppState,
+    registry: &Registry,
+    pending: &Pending,
+    error: &(impl Display + ?Sized),
+) {
+    let name = registry.display_name(&pending.command);
+    state.message = Some(error_message(state, name, pending.source, error));
 }
 
 // ---------------------------------------------------------------- requests
@@ -309,7 +341,7 @@ fn error_message(
     state: &AppState,
     name: &str,
     source: Option<EntryId>,
-    error: &impl Display,
+    error: &(impl Display + ?Sized),
 ) -> String {
     let Some(source) = source else {
         return format!("{name}: {error}");
