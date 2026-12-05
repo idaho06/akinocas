@@ -385,10 +385,21 @@ fn two_sided_limit() {
 }
 
 #[test]
-fn one_sided_limit_is_unsupported() {
-    unsupported(&calc(
+fn one_sided_limits_round_trip() {
+    // P4.17b: a one-sided limit symplex cannot evaluate stays unevaluated, so Simplify must be
+    // able to convert it and get it back unchanged.
+    for dir in ["left", "right"] {
+        let e = calc(Head::Limit, vec![sym("f"), sym("x"), int(0), sym(dir)]);
+        let tree = to_tree(&e).unwrap_or_else(|err| panic!("{dir}: {err:?}"));
+        assert_eq!(acas_symplex::from_tree(&tree), Ok(e), "{dir}");
+    }
+}
+
+#[test]
+fn a_limit_direction_is_left_or_right() {
+    malformed(&calc(
         Head::Limit,
-        vec![sym("f"), sym("x"), int(0), sym("left")],
+        vec![sym("f"), sym("x"), int(0), sym("up")],
     ));
 }
 

@@ -1,0 +1,38 @@
+# Calculus evaluated by Simplify: Limit and Taylor (implementation-plan P4.17b; D20;
+# derive-reference §7). Line: `input ==> Simplify result`. Variables are real by default (P4.8).
+# A limit that does not exist stays unevaluated. Taylor's order term is dropped (S1 §3).
+# Produced by symplex 0.60.1 through our pipeline and checked by hand (2026-12-05).
+
+# Two-sided limits
+lim(sin(x)/x, x, 0)  ==>  1
+lim((x^2 - 1)/(x - 1), x, 1)  ==>  2
+lim((exp(x) - 1)/x, x, 0)  ==>  1
+lim(x*ln(x), x, 0)  ==>  0
+lim(1/x^2, x, 0)  ==>  inf
+lim((1 + 1/x)^x, x, inf)  ==>  e
+lim((3*x^2 + 1)/(x^2 - 2), x, inf)  ==>  3
+lim(exp(-x), x, inf)  ==>  0
+lim(x^2, x, a)  ==>  a^2
+
+# Limits that do not exist stay unevaluated
+lim(1/x, x, 0)  ==>  lim(1/x, x, 0)
+lim(abs(x)/x, x, 0)  ==>  lim(abs(x)/x, x, 0)
+lim(sin(1/x), x, 0)  ==>  lim(sin(1/x), x, 0)
+
+# One-sided limits
+lim(1/x, x, 0, left)  ==>  -inf
+lim(1/x, x, 0, right)  ==>  inf
+lim(abs(x)/x, x, 0, left)  ==>  -1
+lim(abs(x)/x, x, 0, right)  ==>  1
+lim(sin(1/x), x, 0, right)  ==>  lim(sin(1/x), x, 0, right)
+
+# Taylor polynomials of degree n
+taylor(sin(x), x, 0, 5)  ==>  1/120*x^5 - 1/6*x^3 + x
+taylor(exp(x), x, 0, 3)  ==>  1/6*x^3 + 1/2*x^2 + x + 1
+taylor(cos(x), x, 0, 4)  ==>  1/24*x^4 - 1/2*x^2 + 1
+taylor(1/(1 - x), x, 0, 3)  ==>  x^3 + x^2 + x + 1
+taylor(sqrt(x), x, 1, 2)  ==>  -(1/8*x^2) + 3/4*x + 3/8
+taylor(x^2, x, 0, 5)  ==>  x^2
+
+# Inside larger expressions
+lim(sin(x)/x, x, 0) + 1  ==>  2
