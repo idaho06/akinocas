@@ -1,29 +1,24 @@
 //! Solve (implementation-plan P4.15; ADR 0024: one entry per solution; derive-reference §2a,
 //! §2b check 4, §7). Results are compared as canonical text.
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    CancelToken, Capability, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, EvalSettings, OpKind,
+    Capability, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings,
+    OpKind,
 };
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Name, print_canonical};
+use acas_expr::{Name, print_canonical};
 use acas_symplex::SymplexEngine;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
-
 fn run_in(settings: EvalSettings, text: &str, vars: &[&str]) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Solve {
+    common::run(
+        EngineOp::Solve {
             expr: typed(text),
             vars: vars.iter().map(|v| Name::new(*v)).collect(),
         },
-        env: Default::default(),
         settings,
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    )
 }
 
 /// The solutions joined by ` ; `, or `(none)` with the note "No solutions found".
@@ -51,11 +46,9 @@ fn solve(text: &str, vars: &[&str]) -> String {
 
 /// `(vars, input, expected)` from tests/fixtures/solve.txt.
 fn golden() -> Vec<(Vec<String>, String, String)> {
-    include_str!("fixtures/solve.txt")
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (left, expected) = l.split_once("==>").expect("`… ==> expected`");
+    golden_lines(include_str!("fixtures/solve.txt"))
+        .into_iter()
+        .map(|(left, expected)| {
             let (vars, input) = left.split_once('|').expect("`vars | input`");
             let vars = vars
                 .split(',')
@@ -63,7 +56,7 @@ fn golden() -> Vec<(Vec<String>, String, String)> {
                 .filter(|v| *v != "-")
                 .map(String::from)
                 .collect();
-            (vars, input.trim().to_string(), expected.trim().to_string())
+            (vars, input.trim().to_string(), expected)
         })
         .collect()
 }

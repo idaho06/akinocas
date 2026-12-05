@@ -1,30 +1,12 @@
 //! The scripted fake engine (implementation-plan P2.2, P4.1b).
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, EnvDef,
-    FakeEngine, SimplifyOptions,
+    CancelToken, Capabilities, Engine, EngineError, EngineOutput, EngineRequest, EnvDef, FakeEngine,
 };
-use acas_expr::Expr;
 use acas_expr::build::*;
-
-fn simplify(expr: Expr) -> EngineRequest {
-    EngineRequest {
-        op: EngineOp::Simplify {
-            expr,
-            options: SimplifyOptions::default(),
-        },
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 1000,
-    }
-}
-
-fn out(results: Vec<Expr>) -> EngineOutput {
-    EngineOutput {
-        results,
-        note: None,
-    }
-}
 
 fn run(fake: &mut FakeEngine, req: &EngineRequest) -> Result<EngineOutput, EngineError> {
     fake.run(req, &CancelToken::new())

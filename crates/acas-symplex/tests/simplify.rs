@@ -1,25 +1,20 @@
 //! The symplex engine: Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
 
+mod common;
+use common::*;
+
 use acas_engine::{
     Branch, CancelToken, Capability, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
     LogMode, OpKind, SimplifyOptions, SyncRunner, TrigMode,
 };
 use acas_expr::build::*;
-use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Head, print_canonical};
 use acas_symplex::SymplexEngine;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
-
 fn request_for(op: EngineOp) -> EngineRequest {
-    EngineRequest {
-        op,
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 10_000,
-    }
+    let mut req = common::request(op, Default::default());
+    req.time_limit_ms = 10_000;
+    req
 }
 
 fn request(expr: Expr) -> EngineRequest {
@@ -54,14 +49,7 @@ fn simplify_one(expr: Expr) -> Expr {
 
 /// `(input, expected canonical text)` from tests/fixtures/simplify.txt.
 fn golden() -> Vec<(String, String)> {
-    let text = include_str!("fixtures/simplify.txt");
-    text.lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (input, expected) = l.split_once("==>").expect("`input ==> expected`");
-            (input.trim().to_string(), expected.trim().to_string())
-        })
-        .collect()
+    golden_lines(include_str!("fixtures/simplify.txt"))
 }
 
 #[test]

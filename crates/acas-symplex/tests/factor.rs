@@ -1,41 +1,24 @@
 //! Factor with the amounts Trivial, Squarefree and Rational (implementation-plan P4.12;
 //! ADR 0019; S6 §4; derive-reference §7). Results are compared as canonical text.
 
-use acas_engine::{
-    CancelToken, Capability, Engine, EngineOp, EngineOutput, EngineRequest, EngineResponse,
-    FactorAmount, OpKind,
-};
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Name, print_canonical};
+mod common;
+use common::*;
+
+use acas_engine::{Capability, Engine, EngineOp, EngineResponse, FactorAmount, OpKind};
+use acas_expr::Name;
 use acas_symplex::SymplexEngine;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
-
 fn run(amount: FactorAmount, text: &str, vars: &[&str]) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Factor {
-            expr: typed(text),
-            amount,
-            vars: vars.iter().map(|v| Name::new(*v)).collect(),
-        },
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    run_default(EngineOp::Factor {
+        expr: typed(text),
+        amount,
+        vars: vars.iter().map(|v| Name::new(*v)).collect(),
+    })
 }
 
 /// The canonical text of the one result, or the response's debug text.
 fn factor(amount: FactorAmount, text: &str, vars: &[&str]) -> String {
-    match run(amount, text, vars) {
-        Ok(EngineOutput {
-            results,
-            note: None,
-        }) if results.len() == 1 => print_canonical(&results[0]),
-        other => format!("{other:?}"),
-    }
+    canonical_one(run(amount, text, vars))
 }
 
 fn amount(text: &str) -> FactorAmount {
@@ -49,14 +32,12 @@ fn amount(text: &str) -> FactorAmount {
 
 /// `(amount, vars, input, expected canonical text)` from tests/fixtures/factor.txt.
 fn golden() -> Vec<(FactorAmount, Vec<String>, String, String)> {
-    include_str!("fixtures/factor.txt")
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (left, expected) = l.split_once("==>").expect("`… ==> expected`");
+    golden_lines(include_str!("fixtures/factor.txt"))
+        .into_iter()
+        .map(|(left, expected)| {
             let parts: Vec<&str> = left.split('|').map(str::trim).collect();
             let [amt, vars, input] = parts.as_slice() else {
-                panic!("`amount | vars | input`: {l}")
+                panic!("`amount | vars | input`: {left}")
             };
             let vars = vars
                 .split(',')
@@ -64,12 +45,7 @@ fn golden() -> Vec<(FactorAmount, Vec<String>, String, String)> {
                 .filter(|v| *v != "-")
                 .map(String::from)
                 .collect();
-            (
-                amount(amt),
-                vars,
-                input.to_string(),
-                expected.trim().to_string(),
-            )
+            (amount(amt), vars, input.to_string(), expected)
         })
         .collect()
 }

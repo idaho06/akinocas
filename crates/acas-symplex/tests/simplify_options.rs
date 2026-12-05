@@ -2,29 +2,24 @@
 //! 0024; S6 §4; derive-reference §2b check 4, §5; research/phase4-probes.md). Results are
 //! compared as canonical text.
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    Assumption, Branch, CancelToken, Capability, Domain, Engine, EngineOp, EngineOutput,
-    EngineRequest, EngineResponse, EvalSettings, LogMode, SimplifyOptions, TrigMode,
+    Assumption, Branch, Capability, Domain, Engine, EngineOp, EngineOutput, EngineResponse,
+    EvalSettings, LogMode, SimplifyOptions, TrigMode,
 };
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, print_canonical};
+use acas_expr::print_canonical;
 use acas_symplex::SymplexEngine;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
-
 fn run(options: SimplifyOptions, settings: EvalSettings, text: &str) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Simplify {
+    common::run(
+        EngineOp::Simplify {
             expr: typed(text),
             options,
         },
-        env: Default::default(),
         settings,
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    )
 }
 
 /// The canonical text of the one result.
@@ -72,20 +67,18 @@ fn settings(text: &str) -> EvalSettings {
 /// `(options, assumptions, input, expected canonical text)` from
 /// tests/fixtures/simplify_options.txt.
 fn golden() -> Vec<(String, String, String, String)> {
-    include_str!("fixtures/simplify_options.txt")
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (left, expected) = l.split_once("==>").expect("`… ==> expected`");
+    golden_lines(include_str!("fixtures/simplify_options.txt"))
+        .into_iter()
+        .map(|(left, expected)| {
             let parts: Vec<&str> = left.split('|').map(str::trim).collect();
             let [opts, assumptions, input] = parts.as_slice() else {
-                panic!("`options | assumptions | input`: {l}")
+                panic!("`options | assumptions | input`: {left}")
             };
             (
                 opts.to_string(),
                 assumptions.to_string(),
                 input.to_string(),
-                expected.trim().to_string(),
+                expected,
             )
         })
         .collect()

@@ -1,9 +1,12 @@
 //! The worker protocol and serve loop, over in-memory pipes (implementation-plan P4.2).
 
+mod common;
+use common::*;
+
 use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, FakeEngine, PROTOCOL_VERSION, Ready, ServeConfig, SimplifyOptions, WorkerReply,
-    WorkerRequest, serve, serve_with,
+    EngineResponse, FakeEngine, PROTOCOL_VERSION, Ready, ServeConfig, WorkerReply, WorkerRequest,
+    serve, serve_with,
 };
 use acas_expr::build::*;
 use acas_expr::parser::MAX_DEPTH;
@@ -15,15 +18,7 @@ use std::io::Cursor;
 fn simplify(job: u64, expr: Expr) -> WorkerRequest {
     WorkerRequest {
         job,
-        request: EngineRequest {
-            op: EngineOp::Simplify {
-                expr,
-                options: SimplifyOptions::default(),
-            },
-            env: Default::default(),
-            settings: Default::default(),
-            time_limit_ms: 1000,
-        },
+        request: common::simplify(expr),
     }
 }
 
@@ -55,13 +50,6 @@ fn replies(lines: &[String]) -> Vec<WorkerReply> {
         .iter()
         .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{l}: {e}")))
         .collect()
-}
-
-fn out(results: Vec<Expr>) -> EngineOutput {
-    EngineOutput {
-        results,
-        note: None,
-    }
 }
 
 /// The expression of a Simplify request.

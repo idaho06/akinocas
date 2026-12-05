@@ -3,18 +3,16 @@
 //! the session's parse context knows that `f` is a defined function (P3.4); the default context
 //! reads `f(3)` as `f·3`.
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, Env,
-    EnvDef, SimplifyOptions,
+    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, Env, EnvDef,
+    SimplifyOptions,
 };
 use acas_expr::Expr;
 use acas_expr::build::*;
-use acas_expr::parser::{ParseContext, parse};
 use acas_symplex::SymplexEngine;
-
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
 
 fn env(defs: &[(Expr, Expr)]) -> Env {
     Env {
@@ -29,16 +27,15 @@ fn env(defs: &[(Expr, Expr)]) -> Env {
 }
 
 fn simplify(defs: &[(Expr, Expr)], expr: Expr) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Simplify {
+    let mut req = request(
+        EngineOp::Simplify {
             expr,
             options: SimplifyOptions::default(),
         },
-        env: env(defs),
-        settings: Default::default(),
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+        Default::default(),
+    );
+    req.env = env(defs);
+    SymplexEngine::new().run(&req, &CancelToken::new())
 }
 
 fn one(expr: Expr) -> EngineResponse {

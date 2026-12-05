@@ -1,51 +1,26 @@
 //! Calculus evaluated by Simplify: Matrix functions (implementation-plan P4.18b-2;
 //! derive-reference §2b checks 3 and 12). Results are compared as canonical text.
 
-use acas_engine::{
-    CancelToken, Engine, EngineOp, EngineOutput, EngineRequest, EngineResponse, SimplifyOptions,
-};
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, print_canonical};
-use acas_symplex::SymplexEngine;
+mod common;
+use common::*;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
+use acas_engine::{EngineOp, EngineResponse, SimplifyOptions};
 
 fn run(text: &str) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Simplify {
-            expr: typed(text),
-            options: SimplifyOptions::default(),
-        },
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    run_default(EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    })
 }
 
 /// The canonical text of the one result, or the response's debug text.
 fn simplify(text: &str) -> String {
-    match run(text) {
-        Ok(EngineOutput {
-            results,
-            note: None,
-        }) if results.len() == 1 => print_canonical(&results[0]),
-        other => format!("{other:?}"),
-    }
+    canonical_one(run(text))
 }
 
 /// `(input, expected canonical text)` from tests/fixtures/matrix_functions.txt.
 fn golden() -> Vec<(String, String)> {
-    include_str!("fixtures/matrix_functions.txt")
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (input, expected) = l.split_once("==>").expect("`input ==> expected`");
-            (input.trim().to_string(), expected.trim().to_string())
-        })
-        .collect()
+    golden_lines(include_str!("fixtures/matrix_functions.txt"))
 }
 
 #[test]

@@ -3,27 +3,15 @@
 //! The forms (Phase 6) offer only listed options; the worker announces the same table
 //! (crates/acas-app/tests/worker.rs).
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    Branch, CancelToken, Capabilities, Capability, Engine, EngineOp, EngineRequest, EngineResponse,
-    FactorAmount, LogMode, OpKind, SimplifyOptions, TrigMode,
+    Branch, Capabilities, Capability, Engine, EngineOp, FactorAmount, LogMode, OpKind,
+    SimplifyOptions, TrigMode,
 };
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Name};
+use acas_expr::Name;
 use acas_symplex::SymplexEngine;
-
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
-
-fn run(op: EngineOp) -> EngineResponse {
-    let request = EngineRequest {
-        op,
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
-}
 
 fn simplify_with(text: &str, options: SimplifyOptions) -> EngineOp {
     EngineOp::Simplify {
@@ -95,7 +83,7 @@ fn every_listed_capability_runs() {
     let caps = SymplexEngine::new().capabilities();
     for cap in &caps.0 {
         let op = request_for(cap);
-        let response = run(op.clone());
+        let response = run_default(op.clone());
         assert!(response.is_ok(), "{cap:?}: {op:?} → {response:?}");
     }
 }

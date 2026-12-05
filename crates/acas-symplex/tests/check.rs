@@ -1,17 +1,15 @@
 //! Check (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2). Results are
 //! compared as canonical text.
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    Assumption, CancelToken, Capability, Engine, EngineError, EngineOp, EngineOutput,
-    EngineRequest, EngineResponse, EvalSettings, OpKind,
+    Assumption, Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse,
+    EvalSettings, OpKind,
 };
-use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name, print_canonical};
 use acas_symplex::SymplexEngine;
-
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
 
 fn settings(text: &str) -> EvalSettings {
     EvalSettings {
@@ -26,13 +24,7 @@ fn settings(text: &str) -> EvalSettings {
 }
 
 fn run(settings: EvalSettings, expr: Expr) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Check(expr),
-        env: Default::default(),
-        settings,
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    common::run(EngineOp::Check(expr), settings)
 }
 
 /// `result | note` as in the fixture, or the response's debug text.
@@ -49,16 +41,14 @@ fn check(assumptions: &str, text: &str) -> String {
 
 /// `(assumptions, relation, expected "result | note")` from tests/fixtures/check.txt.
 fn golden() -> Vec<(String, String, String)> {
-    include_str!("fixtures/check.txt")
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (left, expected) = l.split_once("==>").expect("`… ==> expected`");
+    golden_lines(include_str!("fixtures/check.txt"))
+        .into_iter()
+        .map(|(left, expected)| {
             let (assumptions, input) = left.split_once('|').expect("`assumptions | relation`");
             (
                 assumptions.trim().to_string(),
                 input.trim().to_string(),
-                expected.trim().to_string(),
+                expected,
             )
         })
         .collect()

@@ -2,24 +2,18 @@
 //! simplified `1000!` to its full exact value (derive-reference §2a item 6); symplex's default
 //! caps (`max_pow_exponent` 1000, `max_result_digits` 5000) would leave `2^1001` unevaluated.
 
-use acas_engine::{CancelToken, Engine, EngineOp, EngineOutput, EngineRequest, SimplifyOptions};
+mod common;
+use common::*;
+
+use acas_engine::{EngineOp, EngineOutput, SimplifyOptions};
 use acas_expr::Expr;
-use acas_expr::parser::{ParseContext, parse};
-use acas_symplex::SymplexEngine;
 use num_bigint::BigInt;
 
 fn simplify(text: &str) -> Expr {
-    let expr = parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"));
-    let request = EngineRequest {
-        op: EngineOp::Simplify {
-            expr,
-            options: SimplifyOptions::default(),
-        },
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms: 30_000,
-    };
-    match SymplexEngine::new().run(&request, &CancelToken::new()) {
+    match run_default(EngineOp::Simplify {
+        expr: typed(text),
+        options: SimplifyOptions::default(),
+    }) {
         Ok(EngineOutput { mut results, .. }) if results.len() == 1 => results.remove(0),
         other => panic!("{text}: {other:?}"),
     }

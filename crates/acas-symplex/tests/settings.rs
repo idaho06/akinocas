@@ -1,29 +1,23 @@
 //! Domain, assumptions and angle unit in the adapter (implementation-plan P4.8; S6 §2;
 //! research/phase4-probes.md, P4.8). Results are compared as canonical text.
 
-use acas_engine::{
-    AngleUnit, Assumption, CancelToken, Domain, Engine, EngineError, EngineOp, EngineOutput,
-    EngineRequest, EngineResponse, EvalSettings, SimplifyOptions,
-};
-use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, print_canonical};
-use acas_symplex::SymplexEngine;
+mod common;
+use common::*;
 
-fn typed(text: &str) -> Expr {
-    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
+use acas_engine::{
+    AngleUnit, Assumption, Domain, EngineError, EngineOp, EngineOutput, EngineResponse,
+    EvalSettings, SimplifyOptions,
+};
+use acas_expr::print_canonical;
 
 fn run(settings: EvalSettings, text: &str) -> EngineResponse {
-    let request = EngineRequest {
-        op: EngineOp::Simplify {
+    common::run(
+        EngineOp::Simplify {
             expr: typed(text),
             options: SimplifyOptions::default(),
         },
-        env: Default::default(),
         settings,
-        time_limit_ms: 30_000,
-    };
-    SymplexEngine::new().run(&request, &CancelToken::new())
+    )
 }
 
 /// The canonical text of the one result.

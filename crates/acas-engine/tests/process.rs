@@ -3,9 +3,12 @@
 
 #![cfg(feature = "test-worker")]
 
+mod common;
+use common::*;
+
 use acas_engine::{
-    CancelToken, Capabilities, Capability, Engine, EngineError, EngineOp, EngineOutput,
-    EngineRequest, EngineResponse, OpKind, ProcessRunner, SimplifyOptions, TrigMode, WorkerCommand,
+    CancelToken, Capabilities, Capability, Engine, EngineError, EngineResponse, OpKind,
+    ProcessRunner, TrigMode, WorkerCommand,
 };
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -22,27 +25,12 @@ fn runner() -> ProcessRunner {
     ProcessRunner::new(worker()).expect("the test worker starts")
 }
 
-fn simplify(expr: Expr, time_limit_ms: u64) -> EngineRequest {
-    EngineRequest {
-        op: EngineOp::Simplify {
-            expr,
-            options: SimplifyOptions::default(),
-        },
-        env: Default::default(),
-        settings: Default::default(),
-        time_limit_ms,
-    }
-}
-
 fn run(r: &mut ProcessRunner, expr: Expr, time_limit_ms: u64) -> EngineResponse {
-    r.run(&simplify(expr, time_limit_ms), &CancelToken::new())
+    r.run(&simplify_with(expr, time_limit_ms), &CancelToken::new())
 }
 
 fn echoed(expr: Expr) -> EngineResponse {
-    Ok(EngineOutput {
-        results: vec![expr],
-        note: None,
-    })
+    Ok(out(vec![expr]))
 }
 
 /// Whether process `pid` still exists (Linux only; elsewhere this check is skipped).
@@ -192,7 +180,7 @@ fn cancel_stops_a_job_and_the_worker_is_replaced() {
         std::thread::sleep(Duration::from_millis(300));
         setter.cancel();
     });
-    let got = r.run(&simplify(sym("spin"), 10_000), &cancel);
+    let got = r.run(&simplify_with(sym("spin"), 10_000), &cancel);
     let elapsed = start.elapsed();
     timer.join().expect("timer");
     assert_eq!(got, Err(EngineError::Cancelled));
@@ -204,7 +192,7 @@ fn cancel_stops_a_job_and_the_worker_is_replaced() {
     );
     assert_ne!(r.worker_id(), Some(old));
     assert_eq!(
-        r.run(&simplify(sym("x"), 5000), &CancelToken::new()),
+        r.run(&simplify_with(sym("x"), 5000), &CancelToken::new()),
         echoed(sym("x"))
     );
 }
@@ -216,7 +204,7 @@ fn an_already_cancelled_token_cancels_at_once() {
     cancel.cancel();
     let start = Instant::now();
     assert_eq!(
-        r.run(&simplify(sym("spin"), 10_000), &cancel),
+        r.run(&simplify_with(sym("spin"), 10_000), &cancel),
         Err(EngineError::Cancelled)
     );
     assert!(start.elapsed() < SLACK, "{:?}", start.elapsed());
