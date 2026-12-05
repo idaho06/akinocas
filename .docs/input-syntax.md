@@ -223,6 +223,10 @@ From lowest to highest:
   combined; `=` with `=` and `<` with `<` (for `+` only) can.
 - **R4 (D)** A relation anywhere else (inside a sum without `#n` or parentheses, or as an argument
   of a function with several arguments) is an error, as today.
+- **R5 (D)** A vector may hold relations, typed and in results: `[x + y = 3, x - y = 1]` (a
+  system for Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Matrix rows
+  and every other place in R4 are unchanged. Decided by the owner on 2026-12-05
+  ([ADR 0025](adr/0025-relations-inside-vectors.md)).
 
 ## 8. Canonical form (storage format)
 
@@ -278,7 +282,7 @@ From lowest to highest:
   mode) is underlined as a whole:
   - `UnknownSign`: the factor or divisor whose sign is unknown or zero (the first one): `k #5` →
     `k`, `#5 / k` → `k`, `#5 * 0` → `0`;
-  - `RelationOperand`: the relation that cannot be used there: `[#4, 1]` → `#4`,
+  - `RelationOperand`: the relation that cannot be used there: `max(#4, 1)` → `#4`,
     `(a < b) = c` → `(a < b)`, `#5^2` → `#5`, `(x = 1)!` → `(x = 1)`, `#3 * #3` → the second
     `#3`;
   - `MixedRelations`: the first relation term that cannot be combined with the first relation:

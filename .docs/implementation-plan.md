@@ -1188,6 +1188,25 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     settled before Phase 6.
 - **Commits:** `test(symplex): specify solve`, `feat(symplex): solve with one result per solution`.
 
+### P4.15b Relations inside vectors; systems (ADR 0025)
+- **Why:** Solve's systems and `EIGENVALUES` (P4.18b) need a vector of equations, which
+  input-syntax R4 refused. The owner amended it on 2026-12-05 (new rule R5).
+- **P4.15b-1 `acas-expr`:**
+  - `parse` and `parse_canonical` read a relation as a vector element: `[x + y = 3, x - y = 1]`,
+    `[x = 1, 2]`, `[#4, 1]`;
+  - matrix rows and every other R4 place stay errors;
+  - the canonical printer writes it, and canonical text round-trips;
+  - the R4 test drops `[#4, 1]`.
+  - Scope: `crates/acas-expr/src/{parser,relation}.rs` and the printers if needed,
+    `tests/parse_relations_arith.rs`, a new `tests/vector_relations.rs`.
+- **P4.15b-2 Solve systems:**
+  - a `Vector` of equations is solved with `polysys::solve_system_ex` for its free variables
+    (or the chosen ones);
+  - each solution is one result `[x = a, y = b]`;
+  - no solution gives "No solutions found".
+  - Scope: `crates/acas-symplex/src/ops/solve.rs`, `tests/solve.rs`, `tests/fixtures/solve.txt`.
+- **Commits:** test and feat for each sub-step.
+
 ### P4.16 Check (ADR 0018 amendment 2026-12-03)
 - **Scope:** `crates/acas-symplex/src/ops/check.rs`, `tests/check.rs`, `tests/fixtures/check.txt`
   (S6 §2's 37 pairs).
@@ -1236,8 +1255,9 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - A shape mismatch gives `Math(…)`.
   - Scope: `crates/acas-symplex/src/{ops/matrix,to_tree,from_tree}.rs`, `tests/matrix.rs`.
 - **P4.18b Matrix functions.**
-  - Simplify evaluates `det`, `row_reduce`, `eigenvalues`, `eigenvectors` (P, not checked in
-    Derive) and the transpose. The names are Derive's (derive-reference §2b, check 3). The
+  - Simplify evaluates `det`, `row_reduce`, `eigenvalues` and the transpose. `eigenvectors` is
+    dropped: Derive 3.14 has no `EIGENVECTORS` (`just derive`, 2026-12-05). `eigenvalues` needs
+    P4.15b (ADR 0025). The names are Derive's (derive-reference §2b, check 3). The
     symplex calls are `Matrix::rref`, `Matrix::eigenvals` and `Matrix::eigenvects`
     (`domains::matrix`).
   - `eigenvalues(A)` gives **one** result, a vector of equations in `w`, as Derive:

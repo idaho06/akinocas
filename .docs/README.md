@@ -51,6 +51,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0022](adr/0022-ui-fonts.md) | UI fonts: bundled Noto Sans + Mono (OFL), not egui's default fonts (Ubuntu Font Licence) | Decided |
 | [0023](adr/0023-nested-groups-in-canonical-text.md) | Nested groups in canonical text: parentheses keep a same-head group on load; round trip modulo C6 | Decided |
 | [0024](adr/0024-phase-4-engine-decisions.md) | Phase 4 mini-gate: one entry per solution, Factor extensions from roots, `--engine-worker`, no memory cap, 30 s limit, Derive's option layout | Decided (step details Proposed) |
+| [0025](adr/0025-relations-inside-vectors.md) | Relations inside vectors: systems for Solve, `EIGENVALUES` results (input-syntax R5) | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
