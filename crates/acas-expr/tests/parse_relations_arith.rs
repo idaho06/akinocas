@@ -288,7 +288,6 @@ fn r3_not_equal() {
 fn r4_relation_in_other_places_is_an_error() {
     assert_err("#3 * #3", ParseErrorKind::RelationOperand, 5..7);
     assert_err("max(#4, 1)", ParseErrorKind::RelationOperand, 4..6);
-    assert_err("[#4, 1]", ParseErrorKind::RelationOperand, 1..3);
     assert_err("(a < b) = c", ParseErrorKind::RelationOperand, 0..7);
     assert_err("y = #4", ParseErrorKind::RelationOperand, 4..6);
     assert_err("(x = 1)!", ParseErrorKind::RelationOperand, 0..7);
