@@ -27,37 +27,30 @@ pub fn app() -> App {
     harness(AkinoApp::new().expect("app"))
 }
 
-fn key_event(key: Key, pressed: bool) -> Event {
+fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
     Event::Key {
         key,
         physical_key: Some(key),
         pressed,
         repeat: false,
-        modifiers: Modifiers::NONE,
+        modifiers,
     }
 }
 
 /// One key press with optional text (key down, `Text`, key up), then a few frames.
 pub fn press_with<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: Option<&str>) {
-    h.event(key_event(key, true));
+    h.event(key_event(key, true, Modifiers::NONE));
     if let Some(t) = text {
         h.event(Event::Text(t.into()));
     }
-    h.event(key_event(key, false));
+    h.event(key_event(key, false, Modifiers::NONE));
     h.run_steps(3);
 }
 
 /// One key press with modifiers and no text (`Ctrl+Z`), then a few frames.
 pub fn press_mods<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, modifiers: Modifiers) {
-    for pressed in [true, false] {
-        h.event(Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed,
-            repeat: false,
-            modifiers,
-        });
-    }
+    h.event(key_event(key, true, modifiers));
+    h.event(key_event(key, false, modifiers));
     h.run_steps(3);
 }
 

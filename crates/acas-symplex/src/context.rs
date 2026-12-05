@@ -8,7 +8,7 @@ use acas_expr::Expr;
 use acas_expr::Head;
 use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
-use acas_expr::free_variables;
+use acas_expr::free_variable_names;
 use acas_expr::names::CONSTANTS;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
@@ -146,15 +146,14 @@ pub(crate) fn all_names(expr: &Expr) -> BTreeSet<&str> {
 /// left out) — the "all variables" of an operation's empty `vars`, and the variables a Check
 /// note names.
 pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
-    let free = free_variables(expr);
-    all_names(expr)
+    free_variable_names(expr)
         .into_iter()
-        .filter(|name| free.iter().any(|f| f.as_str() == *name))
+        .map(Name::as_str)
         .collect()
 }
 
-/// Whether `expr` has a free `Sym` leaf — any symbol but the constants — stopping at the first
-/// one, without allocating the set of [`free_names`].
+/// Whether `expr` has a `Sym` leaf other than the constants — bound variables included, as in
+/// [`all_names`] — stopping at the first one, without allocating the set.
 pub(crate) fn has_free_variable(expr: &Expr) -> bool {
     fn has(expr: &Expr) -> bool {
         match expr {
