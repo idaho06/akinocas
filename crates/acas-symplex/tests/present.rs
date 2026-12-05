@@ -519,8 +519,48 @@ fn a_rational_coefficient_of_a_quotient_splits() {
 }
 
 #[test]
-fn a_rational_coefficient_without_a_quotient_stays() {
-    assert_eq!(p(mul(vec![half(), x()])), mul(vec![half(), x()]));
+fn a_rational_coefficient_becomes_a_quotient() {
+    // Rule 8b (derive-reference §2b check 11): Derive writes x^3/3, n*(n + 1)/2, sqrt(3)*i/2.
+    assert_eq!(p(mul(vec![half(), x()])), div(x(), int(2)));
+    assert_eq!(
+        p(mul(vec![rational(3, 4), x()])),
+        div(mul(vec![int(3), x()]), int(4))
+    );
+    assert_eq!(
+        p(mul(vec![rational(1, 3), pow(x(), int(3))])),
+        div(pow(x(), int(3)), int(3))
+    );
+    let sqrt3_i = mul(vec![func("sqrt", vec![int(3)]), sym("i")]);
+    assert_eq!(
+        p(mul(vec![half(), func("sqrt", vec![int(3)]), sym("i")])),
+        div(sqrt3_i, int(2))
+    );
+    // A negative coefficient: -1/6*x^3 → -(x^3/6).
+    assert_eq!(
+        p(mul(vec![rational(-1, 6), pow(x(), int(3))])),
+        neg(div(pow(x(), int(3)), int(6)))
+    );
+    // A number alone stays a number.
+    assert_eq!(p(half()), half());
+}
+
+#[test]
+fn quotient_terms_keep_the_polynomial_order() {
+    // Check 11: TAYLOR(SIN(x), x, 0, 5) is x^5/120 - x^3/6 + x; x^3/6 still counts as a
+    // monomial for rule 6.
+    let sum = add(vec![
+        x(),
+        mul(vec![rational(-1, 6), pow(x(), int(3))]),
+        mul(vec![rational(1, 120), pow(x(), int(5))]),
+    ]);
+    assert_eq!(
+        p(sum),
+        add(vec![
+            div(pow(x(), int(5)), int(120)),
+            neg(div(pow(x(), int(3)), int(6))),
+            x(),
+        ])
+    );
 }
 
 // ---------------------------------------------------------------- rule 9: derivatives

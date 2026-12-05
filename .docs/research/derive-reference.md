@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–9 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–11 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -270,6 +270,42 @@ line. Record the results here and remove "pending".
 
    Finding: vector times vector is the dot product, and matrix times vector takes the vector
    as a column.
+
+10. **Factor raDical and Complex; factor order** (P4.13, P4.12) — **done**, Claude, 2026-12-05,
+    with `just derive` (keys `f 1 enter <amount> enter enter`):
+
+    | Entry | Amount | Result |
+    |---|---|---|
+    | `x^2-2` | raDical | `(x+√2)·(x−√2)` |
+    | `x^2+2` | Complex | `(x+√2·î)·(x−√2·î)` |
+    | `x^4-4` | raDical | `(x+√2)·(x−√2)·(x^2+2)` |
+    | `x^4-4` | Complex | `(x+√2)·(x−√2)·(x+√2·î)·(x−√2·î)` |
+    | `x^2-x-1` | raDical | `(x+√5/2−1/2)·(x−√5/2−1/2)` |
+    | `x^4+1` | raDical | `(x^2+√2·x+1)·(x^2−√2·x+1)` |
+    | `x^4+1` | Complex | `(x+√2/2+√2·î/2)·(x+√2/2−√2·î/2)·(x−√2/2+√2·î/2)·(x−√2/2−√2·î/2)` |
+    | `x^3-2` | raDical | `(x−2^(1/3))·(x^2+2^(1/3)·x+2^(2/3))` |
+    | `x^5-x-1` | raDical | unchanged |
+    | `x^3+x^2` | Rational | `x^2·(x+1)` |
+    | `x^2/2-1/2` | Rational | `(x+1)·(x−1)/2` |
+
+    Findings: the factors are monic; after the number come powers of the variable itself, then
+    linear factors (real constants descending, then complex ones by real part, then imaginary
+    part, both descending), then factors of higher degree. In a polynomial with an irrational
+    coefficient the terms keep check 1's order (`x^2 + √2·x + 1`).
+11. **Rational coefficients** (presentation pass) — **done**, Claude, 2026-12-05, with
+    `just derive`, Simplify:
+
+    | Entry | Result |
+    |---|---|
+    | `INT(x^2,x)` | `x^3/3` |
+    | `SUM(k,k,1,n)` | `n·(n+1)/2` |
+    | `TAYLOR(SIN(x),x,0,5)` | `x^5/120 − x^3/6 + x` |
+    | `(-1)^(1/3)` | `1/2 + √3·î/2` |
+    | `-x^2/8+3*x/4+3/8` | `−x^2/8 + 3·x/4 + 3/8` |
+    | `TAYLOR(SQRT(x),x,1,2)` | `−(x^2 − 6·x − 3)/8` (symplex gives the expanded form) |
+
+    Finding: a rational coefficient `p/q` of a product is written as a quotient,
+    `p·rest/q`; a number alone stays `1/2`.
 
 ## 3. Provenance: annotations (M 3.12)
 

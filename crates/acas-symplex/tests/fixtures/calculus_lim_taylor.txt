@@ -27,11 +27,11 @@ lim(abs(x)/x, x, 0, right)  ==>  1
 lim(sin(1/x), x, 0, right)  ==>  lim(sin(1/x), x, 0, right)
 
 # Taylor polynomials of degree n
-taylor(sin(x), x, 0, 5)  ==>  1/120*x^5 - 1/6*x^3 + x
-taylor(exp(x), x, 0, 3)  ==>  1/6*x^3 + 1/2*x^2 + x + 1
-taylor(cos(x), x, 0, 4)  ==>  1/24*x^4 - 1/2*x^2 + 1
+taylor(sin(x), x, 0, 5)  ==>  x^5/120 - x^3/6 + x
+taylor(exp(x), x, 0, 3)  ==>  x^3/6 + x^2/2 + x + 1
+taylor(cos(x), x, 0, 4)  ==>  x^4/24 - x^2/2 + 1
 taylor(1/(1 - x), x, 0, 3)  ==>  x^3 + x^2 + x + 1
-taylor(sqrt(x), x, 1, 2)  ==>  -(1/8*x^2) + 3/4*x + 3/8
+taylor(sqrt(x), x, 1, 2)  ==>  -x^2/8 + 3*x/4 + 3/8
 taylor(x^2, x, 0, 5)  ==>  x^2
 
 # Inside larger expressions

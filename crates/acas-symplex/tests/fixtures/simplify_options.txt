@@ -29,7 +29,7 @@ log=collect | - | ln(a) + ln(b)  ==>  ln(a) + ln(b)
 
 # Branch (check 4): Principal gives the principal complex root, Real the real one
 branch=principal | - | (-8)^(1/3)  ==>  1 + sqrt(3)*i
-branch=principal | - | (-1)^(1/3)  ==>  1/2 + 1/2*sqrt(3)*i
+branch=principal | - | (-1)^(1/3)  ==>  1/2 + sqrt(3)*i/2
 branch=principal | - | (-8)^(2/3)  ==>  2*sqrt(3)*i - 2
 branch=principal | - | (-4)^(1/2)  ==>  2*i
 branch=principal | - | sqrt(x^2)  ==>  abs(x)
