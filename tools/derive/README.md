@@ -33,6 +33,7 @@ prompt, and every further prompt needs its own `enter`.
 | Simplify entry n | `s n enter` |
 | approXimate entry n | `x n enter` |
 | Expand entry n | not run with the tool yet: start from `e n enter enter` and check with `-s` |
+| soLve entry n (an equation or a system; no variable prompt for these) | `l n enter` |
 | Factor entry n, amount A | `f n enter A enter enter`, with A = `t` Trivial, `s` Squarefree, `r` Rational, `d` raDical, `c` Complex |
 
 ## Pitfalls

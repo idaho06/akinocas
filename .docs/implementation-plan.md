@@ -1147,6 +1147,8 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     gap. If it fails entirely, the two amounts stay out of the capabilities (ADR 0020 item 4).
 - **Commits:** `docs: record factor extension probe`, `test(symplex): specify radical and complex
   factoring`, `feat(symplex): factor over radical and complex extensions`.
+- **Done 2026-12-05.** Derive check 10 set the goldens: factors are monic, and the factor order
+  (number, powers of the variable, linear factors, higher degrees) applies to every amount.
 
 ### P4.14 Approximate
 - **Derive check:** derive-reference §2b, check 2, done 2026-12-04.
@@ -1187,6 +1189,7 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
     `Unsupported("solving inequalities is not available yet")`. ADR 0024 records the gap, to be
     settled before Phase 6.
 - **Commits:** `test(symplex): specify solve`, `feat(symplex): solve with one result per solution`.
+- **Done 2026-12-05.** Systems moved to P4.15b.
 
 ### P4.15b Relations inside vectors; systems (ADR 0025)
 - **Why:** Solve's systems and `EIGENVALUES` (P4.18b) need a vector of equations, which
@@ -1206,6 +1209,8 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
   - no solution gives "No solutions found".
   - Scope: `crates/acas-symplex/src/ops/solve.rs`, `tests/solve.rs`, `tests/fixtures/solve.txt`.
 - **Commits:** test and feat for each sub-step.
+- **Done 2026-12-05.** Derive 3.14 answers "No solutions found" for a nonlinear system; AkinoCAS
+  solves it (owner).
 
 ### P4.16 Check (ADR 0018 amendment 2026-12-03)
 - **Scope:** `crates/acas-symplex/src/ops/check.rs`, `tests/check.rs`, `tests/fixtures/check.txt`
@@ -1221,6 +1226,7 @@ Derive checks 1–4 are done (derive-reference §2b). Check 5 (degrees) is optio
   - A non-relation gives `Unsupported("Check needs a relation")`.
   - Assumptions apply: `ln(a·b) = ln a + ln b` is true with `a, b > 0`.
 - **Commits:** `test(symplex): specify check`, `feat(symplex): check verdicts`.
+- **Done 2026-12-05.** `≠` and inequalities are decided only between numbers.
 
 ### P4.17 Calculus evaluated by Simplify (D20)
 Simplify walks the AST bottom-up. A calculus node whose body is already simplified is computed
@@ -1245,6 +1251,8 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
 - **Commits:** a test and a feat commit for each sub-step (`test(symplex): specify … evaluation`,
   `feat(symplex): evaluate …`).
 - **P4.17a done 2026-12-05.**
+- **P4.17b–c done 2026-12-05.** One-sided limits cross the adapter as `limit_left` /
+  `limit_right` calls. symplex already evaluated sums and products with numeric bounds.
 
 ### P4.18 Matrices (P2.3 decision: they arrive here)
 - **P4.18a Conversion and arithmetic.**
@@ -1270,6 +1278,11 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - The names are added to `acas-expr`'s function table (F5).
   - Scope: `crates/acas-expr/src/names.rs` (and its tests),
     `crates/acas-symplex/src/ops/matrix.rs`, `tests/matrix_functions.rs`.
+- **P4.18a–b done 2026-12-05.**
+  - Derive check 9: vector times vector is the dot product, and matrix times vector takes the
+    vector as a column.
+  - Check 12: `eigenvalues` is one vector of `w = λ`, in symplex's order. Derive's order is its
+    solver's, so it is not followed.
 - **Commits:** test and feat for each sub-step.
 
 ### P4.19 Branch Any
@@ -1286,6 +1299,8 @@ The walk lives in `ops/calculus.rs` (`eval`, hooked into Simplify by P4.1b). Onl
   - Otherwise Any stays out of the capabilities and is recorded as **Unverified** later work
     (ADR 0019, 0020 item 4).
 - **Commits:** `docs: record branch any check`, then a test and a feat commit if implemented.
+- **Done 2026-12-05.** Any force-denests powers of variables that have no assumption, before
+  the declared Simplify.
 
 ### P4.20 Capability table
 - **Scope:** `crates/acas-symplex/src/{engine,capabilities}.rs`, `tests/capabilities.rs`.
