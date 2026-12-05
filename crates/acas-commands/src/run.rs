@@ -19,7 +19,7 @@ use crate::env::env_from;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
 use crate::spec::CommandSpec;
-use crate::state::AppState;
+use crate::state::{AppState, args_map};
 use crate::update::DEFAULT_TIME_LIMIT_MS;
 
 /// An engine job that was started but whose result has not arrived yet. Starting a job replaces
@@ -128,16 +128,13 @@ pub(crate) fn engine_done(
     job: JobId,
     response: EngineResponse,
 ) -> Vec<Effect> {
-    if state
-        .pending
-        .as_ref()
-        .is_none_or(|pending| pending.job != job)
-    {
-        return Vec::new();
-    }
     let Some(pending) = state.pending.take() else {
         return Vec::new();
     };
+    if pending.job != job {
+        state.pending = Some(pending);
+        return Vec::new();
+    }
     match response {
         Ok(output) => finish_ok(state, pending, output),
         Err(error) => {
@@ -245,26 +242,24 @@ fn start_job(
 
 /// Simplify's recorded arguments: the choices as their labels (ADR 0026 §9).
 fn simplify_args() -> BTreeMap<String, ArgValue> {
-    BTreeMap::from([
-        ("trig".to_string(), ArgValue::Text("Auto".to_string())),
-        ("log".to_string(), ArgValue::Text("Auto".to_string())),
-        (
-            "branch".to_string(),
-            ArgValue::Text("Principal".to_string()),
-        ),
+    args_map(&[
+        ("trig", ArgValue::Text("Auto".to_string())),
+        ("log", ArgValue::Text("Auto".to_string())),
+        ("branch", ArgValue::Text("Principal".to_string())),
     ])
 }
 
 /// Factor's recorded arguments: the amount as its label, all variables.
 fn factor_args() -> BTreeMap<String, ArgValue> {
-    let mut args = vars_arg(&[]);
-    args.insert("amount".to_string(), ArgValue::Text("Rational".to_string()));
-    args
+    args_map(&[
+        ("vars", ArgValue::Text(String::new())),
+        ("amount", ArgValue::Text("Rational".to_string())),
+    ])
 }
 
 /// Approximate's recorded argument: the digits as an `Int` (ADR 0026 §9).
 fn digits_args() -> BTreeMap<String, ArgValue> {
-    BTreeMap::from([("digits".to_string(), ArgValue::Int(6))])
+    args_map(&[("digits", ArgValue::Int(6))])
 }
 
 /// A `vars` argument: the names joined by `,` (empty for all, ADR 0026 §9).
@@ -274,7 +269,7 @@ fn vars_arg(vars: &[Name]) -> BTreeMap<String, ArgValue> {
         .map(|name| name.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    BTreeMap::from([("vars".to_string(), ArgValue::Text(names))])
+    args_map(&[("vars", ArgValue::Text(names))])
 }
 
 // ---------------------------------------------------------------- results
@@ -284,23 +279,13 @@ fn vars_arg(vars: &[Name]) -> BTreeMap<String, ArgValue> {
 fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
     match pending.kind {
         PendingKind::Command => {
-            let mut last = None;
             for result in output.results {
-                let id = state.session.append(
+                state.append_command(
                     result,
-                    None,
-                    Provenance::Command {
-                        command: pending.command.clone(),
-                        inputs: pending.source.iter().copied().collect(),
-                        selection: None,
-                        args: pending.args.clone(),
-                        settings: state.session.settings().clone(),
-                    },
+                    &pending.command,
+                    pending.source.iter().copied().collect(),
+                    pending.args.clone(),
                 );
-                last = Some(id);
-            }
-            if let Some(id) = last {
-                state.highlight = Some(id);
             }
         }
         PendingKind::Guess { expr, input } => {

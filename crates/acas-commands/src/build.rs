@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 
 use acas_expr::build::{func, int, neg, node, pow, sym};
 use acas_expr::{Expr, Head, Name};
-use acas_session::{ArgValue, Provenance};
+use acas_session::ArgValue;
 
 use crate::defaults::preferred_variable;
 use crate::effect::Effect;
-use crate::state::AppState;
+use crate::state::{AppState, args_map};
 
 /// Whether `id` is one of the building commands (the Calculus and Matrix menus).
 pub(crate) fn is_building_command(id: &str) -> bool {
@@ -31,9 +31,9 @@ pub(crate) fn is_building_command(id: &str) -> bool {
 }
 
 /// Runs the building command `id` on the highlighted expression `expr`: appends the built node
-/// at once as a new entry — no input, provenance `Command { command: id, inputs: [the
-/// highlighted entry], selection: None, args, settings }` — highlights it and returns no
-/// effects. `None` from [`build_expr`] (a non-building `id`) changes nothing.
+/// at once as a new entry ([`AppState::append_command`]: no input, provenance `Command {
+/// command: id, inputs: [the highlighted entry], selection: None, args, settings }`) and
+/// returns no effects. `None` from [`build_expr`] (a non-building `id`) changes nothing.
 pub(crate) fn run_building(state: &mut AppState, id: &str, expr: &Expr) -> Vec<Effect> {
     let Some(source) = state.highlight else {
         return Vec::new();
@@ -41,18 +41,7 @@ pub(crate) fn run_building(state: &mut AppState, id: &str, expr: &Expr) -> Vec<E
     let Some((built, args)) = build_expr(id, expr) else {
         return Vec::new();
     };
-    let new = state.session.append(
-        built,
-        None,
-        Provenance::Command {
-            command: id.to_string(),
-            inputs: vec![source],
-            selection: None,
-            args,
-            settings: state.session.settings().clone(),
-        },
-    );
-    state.highlight = Some(new);
+    state.append_command(built, id, vec![source], args);
     Vec::new()
 }
 
@@ -141,13 +130,4 @@ fn variable(f: &Expr) -> Name {
 /// The `var` argument: the variable's name as text (ADR 0026 §9).
 fn var_arg(v: &Name) -> ArgValue {
     ArgValue::Text(v.as_str().to_string())
-}
-
-/// A recorded-arguments map from `pairs`.
-fn args_map(pairs: &[(&str, ArgValue)]) -> BTreeMap<String, ArgValue> {
-    pairs
-        .iter()
-        .cloned()
-        .map(|(name, value)| (name.to_string(), value))
-        .collect()
 }

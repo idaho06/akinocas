@@ -96,17 +96,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.message = Some(refusal);
         return Vec::new();
     }
-    if run::is_engine_command(id.as_str()) {
+    if run::is_engine_command(id.as_str()) || build::is_building_command(id.as_str()) {
         let Some(expr) = highlighted_expr(state) else {
             return Vec::new();
         };
-        return run::run_command(state, spec, &expr);
-    }
-    if build::is_building_command(id.as_str()) {
-        let Some(expr) = highlighted_expr(state) else {
-            return Vec::new();
-        };
-        return build::run_building(state, id.as_str(), &expr);
+        return apply_command(state, registry, id.as_str(), &expr);
     }
     match id.as_str() {
         "author.start" => start_author(state),
@@ -129,6 +123,22 @@ fn highlighted_expr(state: &AppState) -> Option<Expr> {
         .highlight
         .and_then(|id| state.session.get(id))
         .and_then(|entry| entry.expr().cloned())
+}
+
+/// Applies the command `id` to `expr`, with the source entry already highlighted, exactly as
+/// `Run(id)` would: an engine command starts a job, a building command appends at once;
+/// anything else does nothing.
+fn apply_command(state: &mut AppState, registry: &Registry, id: &str, expr: &Expr) -> Vec<Effect> {
+    if run::is_engine_command(id) {
+        let Some(spec) = registry.get(id) else {
+            return Vec::new();
+        };
+        run::run_command(state, spec, expr)
+    } else if build::is_building_command(id) {
+        build::run_building(state, id, expr)
+    } else {
+        Vec::new()
+    }
 }
 
 // ---------------------------------------------------------------- applicability
@@ -202,10 +212,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(expr) = highlighted_expr(state) else {
         return Vec::new();
     };
-    let Some(spec) = registry.get("algebra.simplify") else {
-        return Vec::new();
-    };
-    run::run_command(state, spec, &expr)
+    apply_command(state, registry, "algebra.simplify", &expr)
 }
 
 /// `author.cancel`: clears the line and returns to Home.
@@ -356,16 +363,6 @@ fn reevaluate_command(
         state.message = Some(REEVALUATE_GONE.to_string());
         return Vec::new();
     };
-    if run::is_engine_command(command) {
-        let Some(spec) = registry.get(command) else {
-            return Vec::new();
-        };
-        state.highlight = Some(source);
-        run::run_command(state, spec, &expr)
-    } else if build::is_building_command(command) {
-        state.highlight = Some(source);
-        build::run_building(state, command, &expr)
-    } else {
-        Vec::new()
-    }
+    state.highlight = Some(source);
+    apply_command(state, registry, command, &expr)
 }

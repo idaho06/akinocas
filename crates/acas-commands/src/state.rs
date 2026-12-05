@@ -1,7 +1,11 @@
 //! The app state `update()` changes (architecture rule 3; ADR 0026 §5): egui-free, so the whole
-//! app logic is unit-tested.
+//! app logic is unit-tested. Also the shared helpers for a command's result: appending it with
+//! its recorded arguments, and building those arguments.
 
-use acas_session::{EntryId, Session};
+use std::collections::BTreeMap;
+
+use acas_expr::Expr;
+use acas_session::{ArgValue, EntryId, Provenance, Session};
 
 use crate::registry::Registry;
 use crate::run::Pending;
@@ -50,4 +54,38 @@ impl AppState {
             })
             .unwrap_or_default()
     }
+
+    /// Appends `expr` as the result of the command `command` run on `inputs` and highlights the
+    /// new entry: no input, provenance `Command { command, inputs, selection: None, args,
+    /// settings: the session's current }` (ADR 0026 §9). Returns the new entry's id.
+    pub(crate) fn append_command(
+        &mut self,
+        expr: Expr,
+        command: &str,
+        inputs: Vec<EntryId>,
+        args: BTreeMap<String, ArgValue>,
+    ) -> EntryId {
+        let id = self.session.append(
+            expr,
+            None,
+            Provenance::Command {
+                command: command.to_string(),
+                inputs,
+                selection: None,
+                args,
+                settings: self.session.settings().clone(),
+            },
+        );
+        self.highlight = Some(id);
+        id
+    }
+}
+
+/// A recorded-arguments map from `pairs` (ADR 0026 §9).
+pub(crate) fn args_map(pairs: &[(&str, ArgValue)]) -> BTreeMap<String, ArgValue> {
+    pairs
+        .iter()
+        .cloned()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect()
 }
