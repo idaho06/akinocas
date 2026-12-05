@@ -17,7 +17,8 @@ use num_bigint::{BigInt, Sign};
 /// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
 /// 5. `Add` and `Mul` are flattened: no child with the parent's head;
 /// 6. Derive's term order in a sum (derive-reference §2b, checks 1, 6 and 8): a term is a
-///    monomial per 6a; when every term is one, they sort by descending exponent in the
+///    monomial per 6a — a quotient `m/k` of a monomial by a positive integer counts as `m`
+///    (8b) —; when every term is one, they sort by descending exponent in the
 ///    alphabetically ordered variable names, so a constant term comes last (6b); any other sum
 ///    orders stably in three groups — non-monomial terms with a free variable, then monomial
 ///    terms with a free variable in 6b's order, then the terms without a free variable, the
@@ -26,6 +27,11 @@ use num_bigint::{BigInt, Sign};
 /// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
 ///    `2·a·b`;
 /// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
+///    Rule 8b (derive-reference §2b, check 11): a non-integer rational coefficient of a
+///    product without quotient factors becomes a quotient with an integer denominator:
+///    `(1/2)·x` → `x/2`, `(3/4)·x` → `(3·x)/4`, `−(1/6)·x^3` → `−(x^3/6)`; a rational number
+///    alone stays. A sum whose first term is such a negated quotient puts the minus on the
+///    numerator, `−x^2/8 + …`;
 /// 9. nested derivatives in the same variable fold: `Diff[Diff[f, x, m], x, n]` → `Diff[f, x, m+n]`.
 ///
 /// Sums with a negated term (`a + (−b)`) are already our subtraction form.
@@ -52,10 +58,12 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
             Ok([b, e]) => present_pow(b, e),
             Err(children) => Expr::Node(Head::Pow, children),
         },
-        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order.
+        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order, with the
+        // 8b quotient terms ordered by their numerator and read back as products when linear.
         Head::Add => {
             let terms = flatten(children, &Head::Add);
-            Expr::Node(Head::Add, two_term_order(sort_terms(terms)))
+            let terms = two_term_order(sort_terms(terms));
+            Expr::Node(Head::Add, leading_minus_on_numerator(terms))
         }
         // Rule 9: nested derivatives in the same variable fold.
         Head::Diff => fold_diff(children),
@@ -97,10 +105,12 @@ fn presented_power(b: Expr, k: Expr) -> Expr {
     if is_one(&k) { b } else { present(pow(b, k)) }
 }
 
-/// Rules 4, 7 and 8: presents a product. A factor that is a negative power `b^(−k)` becomes a
+/// Rules 4, 7, 8 and 8b: presents a product. A factor that is a negative power `b^(−k)` becomes a
 /// denominator factor (4a); the factor lists get Derive's order, numbers first then by name
-/// (rule 7); a leading `Neg(c)` factor with `c` a literal negates the result (4b, 4d); a leading
-/// rational coefficient of a quotient splits into `p / (q·…)` (rule 8).
+/// (rule 7); a leading non-integer rational coefficient of a product without quotient factors
+/// becomes a quotient with an integer denominator (rule 8b); a leading `Neg(c)` factor with `c`
+/// a literal negates the result (4b, 4d); a leading rational coefficient of a quotient splits
+/// into `p / (q·…)` (rule 8).
 fn present_mul(factors: Vec<Expr>) -> Expr {
     // Present the factors; a top-level negative power keeps its exponent for rule 4a.
     let presented: Vec<Expr> = factors.into_iter().map(present_factor).collect();
@@ -119,6 +129,14 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
     // factor (a `Neg(number)` sorts as a number, so it stays in front).
     sort_factors(&mut numerator);
     sort_factors(&mut denominator);
+    // Rule 8b: a non-integer rational coefficient of a product without quotient factors becomes
+    // a quotient with an integer denominator. It runs before rule 4b, whose reinserted positive
+    // literal must not split again.
+    if denominator.is_empty()
+        && let Some(value) = rational_coefficient_quotient(&mut numerator)
+    {
+        return value;
+    }
     // Rule 4b: a leading negative literal coefficient negates the product; `−1` drops out.
     let mut negative = false;
     if !numerator.is_empty() {
@@ -236,8 +254,9 @@ fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
 /// Rule 6a: the exponent map (name → total exponent) of a monomial term, or `None` when the term
 /// is not a monomial. The names are owned, so the map can be paired with its term for the sort.
 /// A monomial is, after removing one optional `Neg` wrapper, a number literal, a `Sym` that is
-/// not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, or a `Mul` whose factors are all
-/// of those kinds (numbers anywhere).
+/// not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, a `Mul` whose factors are all
+/// of those kinds (numbers anywhere), or — rule 8b's quotient term — a `Div` of such a monomial
+/// by a positive integer.
 fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
     let body = match term {
         Expr::Node(Head::Neg, children) => match children.as_slice() {
@@ -250,6 +269,12 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
     match body {
         // A number literal: the constant term, with no names.
         Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_) => {}
+        // Rule 8b's quotient term: `m/k` with `k` a positive integer is the monomial `m`, so
+        // `x^5/120` orders as `x^5`.
+        Expr::Node(Head::Div, args) => match args.as_slice() {
+            [numerator, Expr::Int(k)] if is_positive(k) => return monomial_exponents(numerator),
+            _ => return None,
+        },
         Expr::Node(Head::Mul, factors) => {
             for factor in factors {
                 match factor {
@@ -392,6 +417,19 @@ fn is_neg(e: &Expr) -> bool {
     matches!(e, Expr::Node(Head::Neg, _))
 }
 
+/// Rule 8b in a sum: a first term that is a negated quotient `−(n/q)` becomes `(−n)/q`, the
+/// shape the parser gives a typed `-x^2/8 + …`, so the canonical text reads `-x^2/8 + 3*x/4`
+/// (derive-reference §2b check 11). Later terms stay `− n/q` (a subtraction).
+fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
+    if let Some(Expr::Node(Head::Neg, inner)) = terms.first()
+        && let [Expr::Node(Head::Div, args)] = inner.as_slice()
+        && let [numerator, denominator] = args.as_slice()
+    {
+        terms[0] = div(neg(numerator.clone()), denominator.clone());
+    }
+    terms
+}
+
 // ---------------------------------------------------------------- rule 7: factor order of a product
 
 /// Rule 7: stable-sorts a factor list when every factor is simple — a number literal (a
@@ -455,6 +493,44 @@ fn leading_rational(factors: &[Expr]) -> Option<(BigInt, BigInt)> {
         Some(Expr::Rational(q)) => Some((q.numer().clone(), q.denom().clone())),
         _ => None,
     }
+}
+
+// ---------------------------------------------------------------- rule 8b: rational coefficient of a product
+
+/// The `(p, q)` of a leading `Neg(p/q)` factor, as `(−p, q)`: symplex gives `−1/6·x^3` as
+/// `Mul[Neg(1/6), x^3]`.
+fn leading_negated_rational(factors: &[Expr]) -> Option<(BigInt, BigInt)> {
+    match factors.first() {
+        Some(Expr::Node(Head::Neg, inner)) => match inner.as_slice() {
+            [Expr::Rational(q)] => Some((-q.numer().clone(), q.denom().clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Rule 8b (derive-reference §2b, check 11): when the product has no quotient factors and, after
+/// rule 7, its leading numerator factor is the non-integer rational `p/q` with other factors
+/// present, that coefficient becomes a quotient with the integer denominator `q`:
+/// `(1/2)·x` → `x/2`, `(3/4)·x` → `(3·x)/4`, `(1/2)·n·(n + 1)` → `n*(n + 1)/2`. `Int p` replaces the
+/// rational (it drops out when `|p| == 1`, the other factors keep their order), and a negative
+/// coefficient `−p/q` negates the quotient: `−(1/6)·x^3` → `−(x^3/6)`. A rational number alone
+/// (`numerator.len() < 2`) is not a coefficient and stays. Returns `None` when the product is not
+/// such a coefficient times other factors.
+fn rational_coefficient_quotient(numerator: &mut Vec<Expr>) -> Option<Expr> {
+    let (p, q) = leading_rational(numerator).or_else(|| leading_negated_rational(numerator))?;
+    if q == BigInt::ONE || numerator.len() < 2 {
+        return None;
+    }
+    let negative = p.sign() == Sign::Minus;
+    let p = if negative { -p } else { p };
+    if as_u64(&p) == Some(1) {
+        numerator.remove(0);
+    } else {
+        numerator[0] = Expr::Int(p);
+    }
+    let value = div(product(std::mem::take(numerator)), Expr::Int(q));
+    Some(if negative { neg(value) } else { value })
 }
 
 // ---------------------------------------------------------------- rule 9: nested derivatives fold
