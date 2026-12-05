@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, check 6 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–7 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -231,6 +231,18 @@ line. Record the results here and remove "pending".
    is negative and second positive is written `positive − negative`**. With three or more
    terms, or two negative terms, a leading minus stays. Check 1's partial fractions
    `1/(2·(x − 1)) − 1/(2·(x + 1))` fit the same rule.
+
+7. **Factor order** (P4.12) — **done**, owner, 2026-12-05, default settings, each entry
+   factored with Enter at every prompt (`Fctr(#n)`):
+
+   | Entry | Factor |
+   |---|---|
+   | `4*x + 6*y` | `2·(2·x + 3·y)` |
+   | `2*x^2 - 2` | `2·(x + 1)·(x − 1)` |
+   | `(x^2 - 1)/(x^2 + 2*x + 1)` | `(x − 1)/(x + 1)` |
+
+   Finding: the number comes first, and **`x + 1` comes before `x − 1`**. symplex gives
+   `(x − 1)·(x + 1)`. A quotient is cancelled and then factored.
 
 ## 3. Provenance: annotations (M 3.12)
 

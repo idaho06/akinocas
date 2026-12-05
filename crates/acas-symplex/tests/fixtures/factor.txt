@@ -1,0 +1,46 @@
+# Factor golden results, amounts Trivial, Squarefree, Rational (implementation-plan P4.12;
+# ADR 0019; S6 §4; derive-reference §7). Line: `amount | vars | input ==> result`; `vars` is `-`
+# (Enter: all) or comma-separated names. Variables are real by default (P4.8). Produced by
+# symplex 0.60.1 through our pipeline and checked by hand (2026-12-05). Factor order is Derive's
+# (derive-reference §2b check 7): the number first, and linear factors in the same variable by
+# descending constant term, `(x + 1)*(x - 1)`; other factors keep symplex's order.
+
+# Trivial: the common factor of the terms, numeric and symbolic
+trivial | - | 4*x + 6*y  ==>  2*(2*x + 3*y)
+trivial | - | 2*x^2 - 2  ==>  2*(x^2 - 1)
+trivial | - | x^3 + x^2  ==>  x^2*(x + 1)
+trivial | - | 6*x^2*y + 9*x*y^2  ==>  3*x*y*(2*x + 3*y)
+
+# Squarefree: a product of powers of squarefree factors
+squarefree | - | x^5 - x^4 - x + 1  ==>  (x - 1)^2*(x^3 + x^2 + x + 1)
+squarefree | - | x^3 - 2*x^2 + x  ==>  x*(x - 1)^2
+squarefree | - | 2*x^2 - 4*x + 2  ==>  2*(x - 1)^2
+
+# Rational: irreducible over the rationals
+rational | - | x^2 - 1  ==>  (x + 1)*(x - 1)
+rational | - | x^2 + 2*x + 1  ==>  (x + 1)^2
+# check 7 rows
+rational | - | 4*x + 6*y  ==>  2*(2*x + 3*y)
+rational | - | 2*x^2 - 2  ==>  2*(x + 1)*(x - 1)
+rational | - | x^3 - 1  ==>  (x - 1)*(x^2 + x + 1)
+rational | - | x^4 - 4  ==>  (x^2 - 2)*(x^2 + 2)
+rational | - | 6*x^2 + 5*x + 1  ==>  (2*x + 1)*(3*x + 1)
+rational | - | x^2/2 - 1/2  ==>  1/2*(x + 1)*(x - 1)
+rational | x | x^2 - 1  ==>  (x + 1)*(x - 1)
+rational | - | x^2 - y^2  ==>  (x + y)*(x - y)
+rational | - | x^2*y + x*y^2  ==>  x*y*(x + y)
+rational | - | (x^2 - 1)/(x^2 + 2*x + 1)  ==>  (x - 1)/(x + 1)
+
+# Integers factor into primes (derive-reference §7)
+rational | - | 360  ==>  2^3*3^2*5
+rational | - | 97  ==>  97
+
+# Nothing to factor: the input comes back (an echo)
+rational | - | x^2 - 2  ==>  x^2 - 2
+rational | - | x^2 + 1  ==>  x^2 + 1
+rational | - | x^5 - x - 1  ==>  x^5 - x - 1
+trivial | - | x + 1  ==>  x + 1
+squarefree | - | x^2 - 1  ==>  x^2 - 1
+
+# Side by side on a relation
+rational | - | x^2 - 1 = 0  ==>  (x + 1)*(x - 1) = 0
