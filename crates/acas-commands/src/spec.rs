@@ -1,0 +1,143 @@
+//! A command described as data (ADR 0006): owned and serializable, so scripts can register
+//! commands later (ADR 0026 §6).
+
+use acas_engine::Capability;
+use acas_expr::Expr;
+use serde::{Deserialize, Serialize};
+
+/// A command's stable id, such as `calculus.diff`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct CommandId(pub String);
+
+impl CommandId {
+    /// The id from its text.
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// The id as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// What a command makes (ADR 0021 §1, ADR 0026 §7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CommandKind {
+    /// A copy of the whole entry with only the selected part replaced (Simplify, Expand, …).
+    Rewrite,
+    /// A new entry from the selected part alone (Solve, the calculus and matrix commands).
+    Build,
+    /// No entry: navigation, editing, files, menus.
+    App,
+}
+
+/// An interaction mode (interaction.md §2). The app state owns the current one (ADR 0026 §5);
+/// a command lists the modes its keys work in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Mode {
+    /// The base mode: one-shot commands on the highlighted entry.
+    Home,
+    /// Typing on the author line.
+    Author,
+    /// Moving a selection inside an entry.
+    Select,
+    /// The plot pane.
+    Plot,
+    /// A command's form.
+    Form,
+    /// The menu bar.
+    Menu,
+}
+
+/// What a command applies to; the app refuses it with a status message otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Applicability {
+    /// Always.
+    Always,
+    /// A highlighted entry of any kind, a comment included.
+    NeedsEntry,
+    /// A highlighted entry that holds an expression (not a comment).
+    NeedsExpression,
+    /// A highlighted expression that is a relation (`=`, `<`, …).
+    NeedsRelation,
+}
+
+/// One value of a choice field: its label, the letter that picks it in the form (Derive's
+/// capital, derive-reference §1) and the engine capability it needs, if any (ADR 0019: an
+/// unsupported option is not offered).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChoiceOption {
+    /// The label, also the value recorded in provenance (ADR 0026 §9): `Rational`.
+    pub label: String,
+    /// The letter that picks it: `r`.
+    pub letter: char,
+    /// The capability the engine must list for this option to be offered.
+    pub needs: Option<Capability>,
+}
+
+/// The kind of an argument field, with its default.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ArgKind {
+    /// One of several options; `default` is one of their labels.
+    Choice {
+        /// The options, in the form's order.
+        options: Vec<ChoiceOption>,
+        /// The default option's label.
+        default: String,
+    },
+    /// An integer in `min..=max`.
+    Int {
+        /// The default value.
+        default: i64,
+        /// The smallest value.
+        min: i64,
+        /// The largest value.
+        max: i64,
+    },
+    /// One variable; the default is [`crate::preferred_variable`] of the target.
+    Var,
+    /// A list of variables; the default (empty) means all (Expand, Factor) or the only one
+    /// (Solve).
+    Vars,
+    /// An expression; `None` means blank (an indefinite integral's bounds).
+    Expr {
+        /// The default value, or blank.
+        default: Option<Expr>,
+    },
+}
+
+/// One argument of a command: a field of its form.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArgSpec {
+    /// The name used in provenance: `amount`.
+    pub name: String,
+    /// The form's label: `Amount`.
+    pub label: String,
+    /// The kind of field and its default.
+    pub kind: ArgKind,
+}
+
+/// A command (ADR 0006): every view of the registry (keys, menus, palette, which-key, help)
+/// reads this.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CommandSpec {
+    /// The stable id.
+    pub id: CommandId,
+    /// The display name, also the status line's provenance name: `Simplify`.
+    pub name: String,
+    /// One line for the palette and help.
+    pub description: String,
+    /// Rewrite, Build or App.
+    pub kind: CommandKind,
+    /// The modes the command's keys work in.
+    pub modes: Vec<Mode>,
+    /// The default key sequences, each chords separated by spaces: `"C D"`, `"Ctrl+S"`.
+    pub default_keys: Vec<String>,
+    /// The menu path, `Algebra/Simplify`, if the command has a menu item.
+    pub menu: Option<String>,
+    /// The form's fields, in order.
+    pub args: Vec<ArgSpec>,
+    /// What the command applies to.
+    pub applies_to: Applicability,
+}

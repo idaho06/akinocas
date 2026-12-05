@@ -35,6 +35,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "acas-commands"
+version = "0.0.0"
+dependencies = [
+ "acas-engine",
+ "acas-expr",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "acas-engine"
 version = "0.0.0"
 dependencies = [

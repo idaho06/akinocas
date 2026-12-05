@@ -1,0 +1,18 @@
+[package]
+name = "acas-commands"
+description = "AkinoCAS command registry, app state, actions, effects and update (egui-free)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+acas-engine = { path = "../acas-engine" }
+acas-expr = { path = "../acas-expr", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"
