@@ -4,16 +4,16 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
-use acas_expr::{Decimal, Expr, Head};
+use acas_expr::{Decimal, Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
-use crate::context::{declare, new_context, to_ex};
+use crate::context::{declare, free_names, new_context, to_ex};
 use crate::{from_tree, present, to_tree};
 
 /// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
-/// both implemented Branch choices (Any is P4.19).
+/// all three Branch choices (Any is P4.19).
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![
         Capability::Op(OpKind::Simplify),
@@ -25,22 +25,17 @@ pub(crate) fn capabilities() -> Vec<Capability> {
         Capability::Log(LogMode::Collect),
         Capability::Branch(Branch::Principal),
         Capability::Branch(Branch::Real),
+        Capability::Branch(Branch::Any),
     ]
 }
 
-/// Simplifies one expression with the given options. `Branch::Any` is refused (P4.19); every
-/// other combination runs. A relation is simplified side by side and keeps the head the user
-/// typed (S6 §1).
+/// Simplifies one expression with the given options; every combination of the listed modes runs.
+/// A relation is simplified side by side and keeps the head the user typed (S6 §1).
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if options.branch == Branch::Any {
-        return Err(EngineError::Unsupported(format!(
-            "simplify branch Any is not implemented yet (P4.19): {options:?}"
-        )));
-    }
     let walked = walk(expr, settings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     Ok(EngineOutput {
@@ -67,11 +62,12 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context (see [`new_context`]):
-/// the free variables are declared, then the Branch rewrite of numeric roots, the conversion
-/// with trig arguments in radians (P4.8, see [`to_ex`]), `simplify()`, the Trigonometry step,
-/// the Logarithm step, convert back, present. The roots are rewritten first so that their values
-/// are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is
-/// enforced by the worker process.
+/// the Branch rewrite of numeric roots, then for `Branch::Any` the force-denesting of powers
+/// (see [`force_denest`]), then — in the main context, where all free variables are declared —
+/// the conversion with trig arguments in radians (P4.8, see [`to_ex`]), `simplify()`, the
+/// Trigonometry step, the Logarithm step, convert back, present. The roots are rewritten first so
+/// that their values are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time
+/// limit is enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
 /// simplify would collect `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is
@@ -83,9 +79,13 @@ fn simplify_one(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    let ctx = new_context(settings);
-    declare(&ctx, expr, settings)?;
     let rewritten = branch_rewrite(expr, options.branch, settings)?;
+    let rewritten = match options.branch {
+        Branch::Any => force_denest(&rewritten, settings)?,
+        _ => rewritten,
+    };
+    let ctx = new_context(settings);
+    declare(&ctx, &rewritten, settings)?;
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {
         TrigMode::Auto => ex,
@@ -99,6 +99,28 @@ fn simplify_one(
     };
     let expr = from_tree(&ex.to_tree())?;
     Ok(present(expr))
+}
+
+// ---------------------------------------------------------------- Branch::Any denesting (P4.19)
+
+/// Branch::Any's force-denesting of powers: the branch-rewritten `expr` converted in a separate
+/// fresh context where only the free variables with an assumption in `settings` are declared
+/// (exactly as [`declare`] declares them); every other variable stays undeclared, that is
+/// complex, and `powdenest(true)` treats such a symbol as positive, so `sqrt(x^2)` → `x`,
+/// `(x^3)^(1/3)` → `x`, `sqrt(x^2*y^2)` → `x*y`, `sqrt(4*x^2)` → `2*x`. A variable that keeps its
+/// assumption is not forced: with `x < 0` declared, `sqrt(x^2)` is already `abs(x)` at the
+/// conversion, and the normal simplify in the main context gives `-x`. The trig arguments are
+/// not put in radians here — the main pass below does that once. Returns the denested
+/// expression.
+fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let ctx = new_context(settings);
+    for name in free_names(expr) {
+        if settings.assumptions.iter().any(|a| a.var.as_str() == name) {
+            declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
+        }
+    }
+    let ex = ctx.from_tree(&to_tree(expr)?).powdenest(true);
+    Ok(from_tree(&ex.to_tree())?)
 }
 
 // ---------------------------------------------------------------- Branch rewrite (check 4)
@@ -128,8 +150,8 @@ fn branch_rewrite(
 }
 
 /// The value of a numeric root of a negative number under `branch`: Principal's explicit
-/// principal value; Real's `(base.real_root(q))^p` when the root index `q` is odd (an even `q`
-/// has no real root, so the principal value stays, `(-4)^(1/2)` → `2*i`).
+/// principal value; Real's and Any's `(base.real_root(q))^p` when the root index `q` is odd (an
+/// even `q` has no real root, so the principal value stays, `(-4)^(1/2)` → `2*i`).
 fn root_value(
     node: &Expr,
     exp: &BigRational,
@@ -138,15 +160,12 @@ fn root_value(
 ) -> Result<Expr, EngineError> {
     match branch {
         Branch::Principal => principal_value(node, settings),
-        Branch::Real if exp.denom().bit(0) => {
+        Branch::Real | Branch::Any if exp.denom().bit(0) => {
             let p = exp.numer().clone();
             let q = exp.denom().clone();
             real_value(node, &p, &q, settings)
         }
-        Branch::Real => principal_value(node, settings),
-        Branch::Any => Err(EngineError::Unsupported(
-            "simplify branch Any is not implemented yet (P4.19)".to_owned(),
-        )),
+        Branch::Real | Branch::Any => principal_value(node, settings),
     }
 }
 
