@@ -90,8 +90,14 @@ fn write_bare(expr: &Expr, out: &mut String) {
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {
+                // A vector may hold relations (R5), so its items print at relation level.
                 out.push('[');
-                write_items(children, out);
+                for (i, item) in children.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    write_expr(item, Level::Relation, out);
+                }
                 out.push(']');
             }
             Head::Matrix => {

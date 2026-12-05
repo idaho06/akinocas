@@ -168,6 +168,19 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         },
         // A relation on the right side of a definition is fine; the target is never a relation.
         Head::Define => Ok(Expr::Node(Head::Define, children)),
+        // A vector may hold relations: a system, an `EIGENVALUES` result (R5, ADR 0025).
+        Head::Vector => Ok(Expr::Node(Head::Vector, children)),
+        // A matrix row may not (R5): the first row holding a relation is at fault.
+        Head::Matrix => match children.iter().position(|row| match row {
+            Expr::Node(Head::Vector, items) => items.iter().any(is_relation),
+            _ => false,
+        }) {
+            Some(i) => Err(RelationError {
+                kind: ParseErrorKind::RelationOperand,
+                child: i,
+            }),
+            None => Ok(Expr::Node(Head::Matrix, children)),
+        },
         _ => no_relation_child(head, children),
     }
 }
