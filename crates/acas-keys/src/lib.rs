@@ -6,8 +6,10 @@ pub mod chord;
 pub mod event;
 pub mod keymap;
 pub mod machine;
+pub mod overrides;
 
 pub use chord::{ChordClass, ChordError, KeyChord, KeySeq, Trigger};
 pub use event::{Key, KeyEvent, Mods};
 pub use keymap::{KeyMap, Lookup, repeats};
 pub use machine::{KeyMachine, KeyOutcome};
+pub use overrides::KeymapIssue;

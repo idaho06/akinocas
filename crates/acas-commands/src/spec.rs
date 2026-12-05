@@ -21,6 +21,13 @@ impl CommandId {
     }
 }
 
+impl std::fmt::Display for CommandId {
+    /// The id as text: `calculus.diff`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// What a command makes (ADR 0021 §1, ADR 0026 §7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommandKind {
