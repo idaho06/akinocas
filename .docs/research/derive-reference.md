@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–8 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–9 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -257,6 +257,19 @@ line. Record the results here and remove "pending".
    Finding (with check 2's `SIN(x) + 3.14159·x`): in a sum that is not a polynomial, the terms
    with a variable that are not polynomial terms come first, then the polynomial terms in check
    1's order, then the constants, with the real part before the `î` part.
+
+9. **Vector and matrix products** (P4.18a) — **done**, Claude, 2026-12-05, with `just derive`
+   (Derive 3.14 headless, default settings, each entry simplified):
+
+   | Entry | Result |
+   |---|---|
+   | `[1,2]*[3,4]` | `11` |
+   | `[[1,2],[3,4]]*[1,1]` | `[3,7]` |
+   | `[[1,2],[3,4]]^(-1)` | `[[-2,1],[3/2,-1/2]]` |
+   | `[[1,2],[2,4]]^(-1)` | `[[1,2],[2,4]]^(-1)` (singular: echoed) |
+
+   Finding: vector times vector is the dot product, and matrix times vector takes the vector
+   as a column.
 
 ## 3. Provenance: annotations (M 3.12)
 

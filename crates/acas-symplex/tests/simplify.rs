@@ -118,11 +118,12 @@ fn a_relation_keeps_its_typed_head() {
 // ---------------------------------------------------------------- errors
 
 #[test]
-fn vectors_are_unsupported() {
-    assert!(matches!(
-        simplify(vector(vec![int(1), int(2)])),
-        Err(EngineError::Unsupported(_))
-    ));
+fn a_vector_is_simplified_entry_by_entry() {
+    // P4.18a: vectors and matrices are no longer refused.
+    assert_eq!(
+        simplify_one(vector(vec![add(vec![int(1), int(1)]), int(2)])),
+        vector(vec![int(2), int(2)])
+    );
 }
 
 #[test]
