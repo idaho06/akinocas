@@ -1,0 +1,26 @@
+# Calculus evaluated by Simplify: Sum and Product (implementation-plan P4.17c; D20;
+# derive-reference §7). Line: `input ==> Simplify result`. Infinite bounds are allowed; what
+# symplex cannot do stays unevaluated. Produced by symplex 0.60.1 through our pipeline and
+# checked by hand (2026-12-05).
+
+# Finite and symbolic sums
+sum(k, k, 1, 100)  ==>  5050
+sum(k, k, 1, n)  ==>  1/2*n*(n + 1)
+sum(k^2, k, 1, n)  ==>  1/6*n*(2*n^2 + 3*n + 1)
+sum(k^k, k, 1, n)  ==>  sum(k^k, k, 1, n)
+
+# Infinite sums
+sum(1/k^2, k, 1, inf)  ==>  1/6*pi^2
+sum(1/2^k, k, 0, inf)  ==>  2
+sum(x^k/k!, k, 0, inf)  ==>  e^x
+sum(1/k, k, 1, inf)  ==>  inf
+
+# Products
+prod(k, k, 1, 5)  ==>  120
+prod(k, k, 1, n)  ==>  n!
+prod(2, k, 1, n)  ==>  2^n
+prod(1 + 1/k, k, 1, n)  ==>  n + 1
+prod(1 - 1/k^2, k, 2, inf)  ==>  1/2
+
+# Inside larger expressions
+sum(k, k, 1, 100) + prod(k, k, 1, 5)  ==>  5170
