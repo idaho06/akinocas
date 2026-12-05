@@ -518,9 +518,16 @@ fn a_complex_constant_reads_real_part_then_imaginary_part() {
 
 #[test]
 fn a_sum_of_constants_keeps_its_order() {
-    // 1 + pi stays (both are constants, both real).
-    let e = add(vec![int(1), sym("pi")]);
-    assert_eq!(p(e.clone()), e);
+    // 1 + pi → pi + 1: an irrational constant before a number (check 13).
+    assert_eq!(
+        p(add(vec![int(1), sym("pi")])),
+        add(vec![sym("pi"), int(1)])
+    );
+    // 1 + sqrt(2) → sqrt(2) + 1 (check 13).
+    assert_eq!(
+        p(add(vec![int(1), func("sqrt", vec![int(2)])])),
+        add(vec![func("sqrt", vec![int(2)]), int(1)])
+    );
     // e^x + x stays (e^x is not a polynomial term, x is).
     let e = add(vec![pow(sym("e"), x()), x()]);
     assert_eq!(p(e.clone()), e);

@@ -128,7 +128,7 @@ Findings:
    `sin(1)` exact, `sin(π)` simplifies to `0`, and approX of `sin(1)` gives `0.841470` (6 significant
    digits, trailing zero shown).
 
-## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–12 done 2026-12-05, check 5 optional)
+## 2b. Checks for Phase 4 (asked 2026-12-04; checks 1–4 done 2026-12-04, checks 6–13 done 2026-12-05, check 5 optional)
 
 The owner agreed to run these in Derive 3.14 under DOSBox (ADR 0024 §3, §8). For each check,
 press Enter at every prompt and send a screenshot that shows the new entries and the annotation
@@ -326,6 +326,20 @@ line. Record the results here and remove "pending".
     "No solutions found" on the status line; Derive 3.14 misses the solutions of a nonlinear
     system (AkinoCAS finds them: a deliberate departure from ADR 0020, confirmed by the owner on 2026-12-05); Derive
     3.14 has no eigenvectors function.
+13. **Constant terms** (presentation pass) — **done**, Claude, 2026-12-05, with `just derive`,
+    Simplify:
+
+    | Entry | Result |
+    |---|---|
+    | `1+pi` | `pi + 1` |
+    | `1+SQRT(2)` | `SQRT(2) + 1` |
+    | `5/2+SQRT(33)/2` | `SQRT(33)/2 + 5/2` |
+    | `-1/2` | `-1/2` |
+
+    Findings: among the real constant terms of a sum, irrational ones (radicals, `π`) come before
+    plain numbers; a negative fraction reads `−1/2`. The order of `EIGENVALUES` results is
+    Derive's solver's (`[w = 2, w = 3]` for `[[2,0],[0,3]]`, the larger first for
+    `[[1,2],[3,4]]`), so AkinoCAS keeps symplex's order there.
 
 ## 3. Provenance: annotations (M 3.12)
 
