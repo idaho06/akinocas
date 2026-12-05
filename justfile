@@ -81,6 +81,12 @@ spike-check-win name:
 spike-clean name:
     cargo clean --manifest-path spikes/{{ name }}/Cargo.toml
 
+# Run Derive 3.14 headless on an .MTH file and print its algebra window (`just derive -k "s enter" -s shot.png in.mth`)
+[linux]
+[positional-arguments]
+derive *args:
+    tools/derive/derive.sh "$@"
+
 # Remove build output
 clean:
     cargo clean
