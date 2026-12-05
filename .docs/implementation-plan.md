@@ -1,6 +1,6 @@
 # AkinoCAS — Implementation plan
 
-> Phases 0–4 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
+> Phases 0–5 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
 > 0021): Phases 2–3 were detailed to step level, and Phases 4–9 named, each detailed at a
 > mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
 > its mini-gate on 2026-12-04 (ADR 0024), and Phase 5 at its mini-gate on 2026-12-05 (ADR 0026).
@@ -1617,8 +1617,12 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
   effect runtime`.
 
 ### P5.7 Phase check
-- **Status:** in progress: `just ci` green on Linux (2026-12-05); the Windows VM run and the owner's
-  live key test are pending.
+- **Status:** done (2026-12-06):
+  - `just ci` green on Linux and on the Windows VM (at `9403ebf`);
+  - the owner's live key test passed: every key in the checklist works;
+  - simplify pass on the adapter: `2c39a91`.
+
+  **Phase 5 done.**
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
   - `just ci` on Linux and on the Windows VM.
