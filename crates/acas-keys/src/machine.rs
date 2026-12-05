@@ -120,31 +120,12 @@ impl KeyMachine {
         } else {
             map.lookup(mode, &self.pending_with(&chord))
         };
-        match lookup {
-            Lookup::Command(id) => {
-                self.pending.clear();
-                if repeat && !repeats(id.as_str()) {
-                    // A held key runs a non-navigation command only once (rule 3, S5 #9).
-                    KeyOutcome::Consumed
-                } else {
-                    self.swallow_text = true;
-                    KeyOutcome::Command(id)
-                }
-            }
-            Lookup::Prefix => {
-                self.pending.push(chord);
-                self.swallow_text = true;
-                KeyOutcome::Pending
-            }
-            Lookup::None => {
-                if self.has_pending() {
-                    self.pending.clear();
-                    KeyOutcome::Consumed
-                } else {
-                    unbound_outcome(mode, class, key == Key::Tab)
-                }
-            }
-        }
+        self.apply_lookup(
+            chord,
+            lookup,
+            repeat,
+            unbound_outcome(mode, class, key == Key::Tab),
+        )
     }
 
     /// A release: never looked up and never changes the pending prefix; the release of an
@@ -171,11 +152,37 @@ impl KeyMachine {
             class: ChordClass::Plain,
             trigger: Trigger::Text(text.to_string()),
         };
-        match map.lookup(mode, &self.pending_with(&chord)) {
+        let lookup = map.lookup(mode, &self.pending_with(&chord));
+        self.apply_lookup(
+            chord,
+            lookup,
+            false,
+            unbound_outcome(mode, ChordClass::Plain, false),
+        )
+    }
+
+    /// Applies the lookup of the pending prefix plus `chord` (rules 3–4): a command clears the
+    /// pending prefix and, unless `repeat` holds a key whose command does not [`repeats`] (a
+    /// held key runs a non-navigation command only once, rule 3, S5 #9), swallows the next
+    /// text; a prefix extends the pending prefix and swallows the next text; nothing with a
+    /// prefix pending cancels the prefix. `unbound` is the rule 4 outcome when the lookup
+    /// found nothing and nothing is pending.
+    fn apply_lookup(
+        &mut self,
+        chord: KeyChord,
+        lookup: Lookup,
+        repeat: bool,
+        unbound: KeyOutcome,
+    ) -> KeyOutcome {
+        match lookup {
             Lookup::Command(id) => {
                 self.pending.clear();
-                self.swallow_text = true;
-                KeyOutcome::Command(id)
+                if repeat && !repeats(id.as_str()) {
+                    KeyOutcome::Consumed
+                } else {
+                    self.swallow_text = true;
+                    KeyOutcome::Command(id)
+                }
             }
             Lookup::Prefix => {
                 self.pending.push(chord);
@@ -187,7 +194,7 @@ impl KeyMachine {
                     self.pending.clear();
                     KeyOutcome::Consumed
                 } else {
-                    unbound_outcome(mode, ChordClass::Plain, false)
+                    unbound
                 }
             }
         }
@@ -195,7 +202,8 @@ impl KeyMachine {
 
     /// The pending prefix plus one more chord.
     fn pending_with(&self, chord: &KeyChord) -> Vec<KeyChord> {
-        let mut chords = self.pending.clone();
+        let mut chords = Vec::with_capacity(self.pending.len() + 1);
+        chords.extend_from_slice(&self.pending);
         chords.push(chord.clone());
         chords
     }

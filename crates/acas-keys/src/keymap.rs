@@ -47,16 +47,18 @@ impl KeyMap {
         self.bindings.entry(mode).or_default().push((seq, id));
     }
 
+    /// The bindings of `mode`, empty when the mode has none.
+    fn of_mode(&self, mode: Mode) -> &[(KeySeq, CommandId)] {
+        self.bindings.get(&mode).map_or(&[], Vec::as_slice)
+    }
+
     /// What `chords` mean in `mode`.
     pub fn lookup(&self, mode: Mode, chords: &[KeyChord]) -> Lookup {
-        let Some(bindings) = self.bindings.get(&mode) else {
-            return Lookup::None;
-        };
         if chords.is_empty() {
             return Lookup::None;
         }
         let mut prefix = false;
-        for (seq, id) in bindings {
+        for (seq, id) in self.of_mode(mode) {
             if seq.0.as_slice() == chords {
                 return Lookup::Command(id.clone());
             }
@@ -69,9 +71,7 @@ impl KeyMap {
 
     /// Whether `id` has a binding in `mode`.
     pub fn binds(&self, mode: Mode, id: &str) -> bool {
-        self.bindings
-            .get(&mode)
-            .is_some_and(|bindings| bindings.iter().any(|(_, cmd)| cmd.as_str() == id))
+        self.of_mode(mode).iter().any(|(_, cmd)| cmd.as_str() == id)
     }
 
     /// The bindings that continue `prefix` in `mode` by one more chord, as (that chord, the
@@ -79,10 +79,7 @@ impl KeyMap {
     /// listed only through its next chord once.
     pub fn continuations(&self, mode: Mode, prefix: &[KeyChord]) -> Vec<(KeyChord, Lookup)> {
         let mut rows = Vec::new();
-        let Some(bindings) = self.bindings.get(&mode) else {
-            return rows;
-        };
-        for (seq, id) in bindings {
+        for (seq, id) in self.of_mode(mode) {
             if seq.0.len() <= prefix.len() || !seq.0.starts_with(prefix) {
                 continue;
             }

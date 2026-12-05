@@ -78,22 +78,17 @@ impl KeyChord {
     pub fn parse(text: &str) -> Result<Self, ChordError> {
         let parts: Vec<&str> = text.split('+').collect();
         let last = parts.len() - 1;
-        let mut ctrl = false;
-        let mut alt = false;
+        let mut mods = Mods::default();
         for part in &parts[..last] {
             match *part {
-                "Ctrl" => ctrl = true,
-                "Alt" => alt = true,
+                "Ctrl" => mods.ctrl = true,
+                "Alt" => mods.alt = true,
                 "Shift" => {}
                 other => return Err(ChordError::UnknownModifier(other.to_string())),
             }
         }
-        let class = match (ctrl, alt) {
-            (true, true) => ChordClass::CtrlAlt,
-            (true, false) => ChordClass::Ctrl,
-            (false, true) => ChordClass::Alt,
-            (false, false) => ChordClass::Plain,
-        };
+        // Shift stays unset: `ChordClass::of` ignores it, so Shift is plain.
+        let class = ChordClass::of(mods);
         let trigger = parse_trigger(parts[last])?;
         Ok(KeyChord { class, trigger })
     }
