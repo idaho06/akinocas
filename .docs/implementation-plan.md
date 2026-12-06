@@ -1721,7 +1721,11 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
   - Tests: the rows of derive-reference §2a as update tests (`Simplify(#1')`, `Dif(#1',a)`, Solve
     on a part with one entry per root).
   - Commits: `test(commands): specify select mode`, `feat(commands): select mode`.
-- **P6.1c `acas-app`** (after P6.9):
+- **P6.1c `acas-app`** (after P6.9). **Status:** done (2026-12-06): 5 tests (`188c8b8`,
+  `3bc4443`, refactor `5585879`). In Select mode the row is not filled; only the part carries the
+  selection colour, as in Derive. The list scrolls both ways and the selected part is scrolled
+  into view. Owner's live check passed (part highlight, Expand on a part kept nested as
+  `Expand(#1')`, long entries scroll sideways).
   - Scope: `src/{entries,app}.rs`, `tests/select.rs`.
   - The highlighted entry is rendered with the selection (`render(expr, Some(path), …)`).
   - The entry list also scrolls horizontally (`ScrollArea::both`), and the selected part is
@@ -1732,6 +1736,10 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
   - Owner live check: moving through `(a+b)^2 + (c+d)^2`.
 
 ### P6.7 Background engine and Esc cancel
+- **Status:** P6.7a done (2026-12-06): 11 tests (`5a1d721`, `f5f5247`, `377bce0`, refactor
+  `b3aedeb`). `job.cancel` is `Esc` in Home; in Select, `select.exit` cancels a running job first.
+  A cancelled job reads `<Name>(#n): aborted`. Two Phase 5 engine tests were rewritten to answer
+  each job before the next (a vibe workaround that let some second jobs through was rejected).
 Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - **P6.7a `acas-commands`:**
   - Scope: `src/{state,run,update,action,effect}.rs`, `tests/update_engine.rs`.
