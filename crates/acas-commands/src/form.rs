@@ -147,23 +147,21 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     }
     let field = &mut form.fields[index];
     field.error = None;
-    let choice = match &field.kind {
-        FieldKind::Arg(ArgKind::Choice { options, .. }) => Some(options.clone()),
-        FieldKind::Arg(_) | FieldKind::Target => None,
-    };
-    let advance = match choice {
-        Some(options) => match single_char(&text).and_then(|letter| {
-            options
-                .iter()
-                .find(|o| o.letter.eq_ignore_ascii_case(&letter))
-        }) {
-            Some(option) => {
-                field.text = option.label.clone();
-                index + 1 < len
+    let advance = match &field.kind {
+        FieldKind::Arg(ArgKind::Choice { options, .. }) => {
+            match single_char(&text).and_then(|letter| {
+                options
+                    .iter()
+                    .find(|o| o.letter.eq_ignore_ascii_case(&letter))
+            }) {
+                Some(option) => {
+                    field.text = option.label.clone();
+                    index + 1 < len
+                }
+                None => false,
             }
-            None => false,
-        },
-        None => {
+        }
+        FieldKind::Arg(_) | FieldKind::Target => {
             field.text = text;
             false
         }
@@ -184,17 +182,21 @@ fn single_char(text: &str) -> Option<char> {
 /// the form was opened from (`return_mode`, ADR 0027 §9); the selection is kept. A no-op
 /// without an open form.
 pub(crate) fn cancel(state: &mut AppState) {
-    if state.form.take().is_some() {
-        state.mode = state.return_mode;
+    if state.form.is_some() {
+        close(state);
     }
 }
 
+/// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`,
+/// ADR 0027 §9).
+pub(crate) fn close(state: &mut AppState) {
+    state.form = None;
+    state.mode = state.return_mode;
+}
+
 /// Converts the form's argument fields (all but the expression) into the command's arguments,
-/// keyed by field name (ADR 0026 §9), setting a field's `error` and returning `None` when a
-/// field is invalid: a choice as its text, an integer as the trimmed text parsed within
-/// `min..=max`, a variable as a name, a variable list as comma-separated names (empty parts
-/// skipped, empty text an empty list), an expression parsed with `ctx` (a blank text left
-/// out, a parse error's text as the error).
+/// keyed by field name (ADR 0026 §9), each through [`convert_field`]: setting a field's
+/// `error` and returning `None` when a field is invalid.
 pub(crate) fn collect_args(
     form: &mut FormState,
     ctx: &ParseContext,
@@ -202,56 +204,55 @@ pub(crate) fn collect_args(
     let mut args = BTreeMap::new();
     let mut valid = true;
     for field in form.fields.iter_mut().skip(1) {
-        let kind = field.kind.clone();
-        let value = match &kind {
-            FieldKind::Target => None,
-            FieldKind::Arg(ArgKind::Choice { .. }) => Some(ArgValue::Text(field.text.clone())),
-            FieldKind::Arg(ArgKind::Int { min, max, .. }) => {
-                match field.text.trim().parse::<i64>() {
-                    Ok(value) if (*min..=*max).contains(&value) => Some(ArgValue::Int(value)),
-                    _ => {
-                        field.error = Some(format!("a whole number from {min} to {max}"));
-                        valid = false;
-                        None
-                    }
-                }
+        match convert_field(&field.kind, &field.text, ctx) {
+            Ok(Some(value)) => {
+                args.insert(field.name.clone(), value);
             }
-            FieldKind::Arg(ArgKind::Var) => match parse_sym(&field.text, ctx) {
-                Some(name) => Some(ArgValue::Text(name)),
-                None => {
-                    field.error = Some("a variable name".to_string());
-                    valid = false;
-                    None
-                }
-            },
-            FieldKind::Arg(ArgKind::Vars) => match parse_syms(&field.text, ctx) {
-                Some(names) => Some(ArgValue::Text(names.join(","))),
-                None => {
-                    field.error = Some("variable names separated by commas".to_string());
-                    valid = false;
-                    None
-                }
-            },
-            FieldKind::Arg(ArgKind::Expr { .. }) => {
-                if field.text.trim().is_empty() {
-                    None
-                } else {
-                    match parse(field.text.trim(), ctx) {
-                        Ok(expr) => Some(ArgValue::Expr(expr)),
-                        Err(error) => {
-                            field.error = Some(error.to_string());
-                            valid = false;
-                            None
-                        }
-                    }
-                }
+            Ok(None) => {}
+            Err(message) => {
+                field.error = Some(message);
+                valid = false;
             }
-        };
-        if let Some(value) = value {
-            args.insert(field.name.clone(), value);
         }
     }
     valid.then_some(args)
+}
+
+/// Converts one field of `kind` with the text `text` into its argument value: `Ok(Some(value))`
+/// for a value, `Ok(None)` when the field carries none (the expression field, a blank
+/// expression — left out), `Err(message)` when the text is invalid, with the error to set on
+/// the field: a choice as its text, an integer as the trimmed text parsed within `min..=max`,
+/// a variable as a name, a variable list as comma-separated names (empty parts skipped, empty
+/// text an empty list), an expression parsed with `ctx` (a parse error's text as the error).
+fn convert_field(
+    kind: &FieldKind,
+    text: &str,
+    ctx: &ParseContext,
+) -> Result<Option<ArgValue>, String> {
+    match kind {
+        FieldKind::Target => Ok(None),
+        FieldKind::Arg(ArgKind::Choice { .. }) => Ok(Some(ArgValue::Text(text.to_string()))),
+        FieldKind::Arg(ArgKind::Int { min, max, .. }) => match text.trim().parse::<i64>() {
+            Ok(value) if (*min..=*max).contains(&value) => Ok(Some(ArgValue::Int(value))),
+            _ => Err(format!("a whole number from {min} to {max}")),
+        },
+        FieldKind::Arg(ArgKind::Var) => parse_sym(text, ctx)
+            .map(|name| Some(ArgValue::Text(name)))
+            .ok_or_else(|| "a variable name".to_string()),
+        FieldKind::Arg(ArgKind::Vars) => parse_syms(text, ctx)
+            .map(|names| Some(ArgValue::Text(names.join(","))))
+            .ok_or_else(|| "variable names separated by commas".to_string()),
+        FieldKind::Arg(ArgKind::Expr { .. }) => {
+            let text = text.trim();
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                parse(text, ctx)
+                    .map(|expr| Some(ArgValue::Expr(expr)))
+                    .map_err(|error| error.to_string())
+            }
+        }
+    }
 }
 
 /// The trimmed `text` parsed as one variable name: `Some(name)` when it parses to

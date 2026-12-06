@@ -215,7 +215,7 @@ fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let Some(spec) = registry.get(form.command.as_str()) else {
         state.error(format!("unknown command {}", form.command.as_str()));
-        state.mode = state.return_mode;
+        form::close(state);
         return Vec::new();
     };
     let args = {
@@ -224,19 +224,17 @@ fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     };
     let Some(args) = args else {
         state.error(format!("{}: check the form", spec.name));
-        state.form = Some(form);
-        return Vec::new();
+        return keep_form_open(state, form);
     };
     if run::is_engine_command(spec.id.as_str()) && refuse_if_busy(state) {
-        state.form = Some(form);
-        return Vec::new();
+        return keep_form_open(state, form);
     }
     if let Some(refusal) = applicability_refusal(state, spec) {
         state.error(refusal);
-        state.mode = state.return_mode;
+        form::close(state);
         return Vec::new();
     }
-    state.mode = state.return_mode;
+    form::close(state);
     let Some(expr) = highlighted_expr(state) else {
         return Vec::new();
     };
@@ -248,6 +246,13 @@ fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             Vec::new()
         }
     }
+}
+
+/// Puts `form` back as the open form and returns no effects: a submit that keeps the form open
+/// (an invalid field, an engine command refused while a job runs).
+fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
+    state.form = Some(form);
+    Vec::new()
 }
 
 // ---------------------------------------------------------------- applicability
