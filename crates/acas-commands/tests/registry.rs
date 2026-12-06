@@ -392,12 +392,19 @@ fn approximate_asks_digits_default_6() {
 }
 
 #[test]
-fn check_substitute_and_matrix_commands_have_no_fixed_arguments() {
-    // Substitute's fields depend on the target (one per variable, or one for a part:
-    // derive-reference §2c check 17); they are built by its form (P6.2).
+fn substitute_asks_bindings() {
+    // Its fields depend on the target (one per variable, or one for a part: derive-reference
+    // §2c check 17); its form builds them from this one argument (ADR 0027 §10).
+    assert_eq!(
+        args("algebra.substitute"),
+        vec![arg("bindings", "Values", ArgKind::Bindings)]
+    );
+}
+
+#[test]
+fn check_and_matrix_commands_have_no_fixed_arguments() {
     for id in [
         "algebra.check",
-        "algebra.substitute",
         "matrix.det",
         "matrix.inverse",
         "matrix.transpose",

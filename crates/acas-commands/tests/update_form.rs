@@ -836,3 +836,186 @@ fn reevaluate_replays_run_and_simplify() {
     assert_eq!(state.session.entries().len(), 3);
     assert_eq!(status(&state), "Simplify(Integrate(#1))");
 }
+
+// ---------------------------------------------------------------- F3 and F4 (loop 4)
+
+/// The canonical text of `text` as typed.
+fn canonical(text: &str) -> String {
+    acas_expr::print_canonical(&typed_expr(text))
+}
+
+#[test]
+fn f3_in_the_author_line_inserts_the_highlighted_entry() {
+    let mut state = with_entries(&["a+b", "x"]);
+    run(&mut state, "nav.first");
+    run(&mut state, "author.start");
+    let effects = run(&mut state, "author.insert_entry");
+    assert_eq!(effects, [Effect::InsertText(canonical("a+b"))]);
+    assert_eq!(state.mode, Mode::Author);
+}
+
+#[test]
+fn f4_inserts_it_in_parentheses() {
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "author.start");
+    let effects = run(&mut state, "author.insert_entry_paren");
+    assert_eq!(
+        effects,
+        [Effect::InsertText(format!("({})", canonical("a+b")))]
+    );
+}
+
+#[test]
+fn f3_in_a_form_opened_from_select_inserts_the_selected_part() {
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "select.start");
+    run(&mut state, "calculus.diff");
+    let effects = run(&mut state, "author.insert_entry");
+    assert_eq!(effects, [Effect::InsertText(canonical("(a+b)^2"))]);
+    assert_eq!(state.mode, Mode::Form, "the form stays open");
+}
+
+#[test]
+fn f3_with_nothing_highlighted_inserts_nothing() {
+    let mut state = AppState::new();
+    run(&mut state, "author.start");
+    assert!(run(&mut state, "author.insert_entry").is_empty());
+    assert_eq!(status(&state), "Insert entry: no entry highlighted");
+    assert_eq!(state.mode, Mode::Author);
+}
+
+// ---------------------------------------------------------------- Substitute (loop 4)
+
+/// `expr` with each `(variable, value)` of `pairs` substituted, unsimplified.
+fn substituted(expr: &str, pairs: &[(&str, &str)]) -> Expr {
+    let pairs: Vec<(Expr, Expr)> = pairs
+        .iter()
+        .map(|(var, value)| (typed_expr(var), typed_expr(value)))
+        .collect();
+    acas_expr::substitute(&typed_expr(expr), &pairs)
+}
+
+#[test]
+fn substitute_on_a_whole_entry_asks_one_value_per_variable() {
+    // derive-reference §2c check 17 and §2d check 23: each pre-filled with its name.
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "algebra.substitute");
+    assert_eq!(names(&state), ["expression", "sub:a", "sub:b", "sub:c"]);
+    let labels: Vec<&str> = form(&state)
+        .fields
+        .iter()
+        .map(|f| f.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Expression", "a", "b", "c"]);
+    assert_eq!(texts(&state), ["#1", "a", "b", "c"]);
+    assert_eq!(form(&state).focus, 1);
+}
+
+#[test]
+fn substitute_replaces_the_variables_without_simplifying() {
+    // derive-reference check 23: `(2 + 4)^2 + 8`, `Sub(#3)`.
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "algebra.substitute");
+    edit(&mut state, 1, "2");
+    edit(&mut state, 2, "4");
+    edit(&mut state, 3, "8");
+    assert!(run(&mut state, "form.submit").is_empty(), "no engine job");
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(
+        last.expr(),
+        Some(&substituted(
+            "(a+b)^2 + c",
+            &[("a", "2"), ("b", "4"), ("c", "8")]
+        ))
+    );
+    assert_eq!(status(&state), "Substitute(#1)");
+    let args = last_args(&state);
+    assert_eq!(args.get("sub:a"), Some(&ArgValue::Expr(int(2))));
+    assert_eq!(args.get("sub:c"), Some(&ArgValue::Expr(int(8))));
+}
+
+#[test]
+fn substitute_with_enter_alone_copies_the_entry() {
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "algebra.substitute");
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 2);
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(last.expr(), Some(&typed_expr("(a+b)^2 + c")));
+}
+
+#[test]
+fn substitute_on_an_entry_without_variables_has_only_the_expression_field() {
+    let mut state = with_entries(&["2+3"]);
+    run(&mut state, "algebra.substitute");
+    assert_eq!(names(&state), ["expression"]);
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 2);
+}
+
+#[test]
+fn substitute_on_a_part_asks_one_value_for_the_part() {
+    let mut state = with_entries(&["(a+b)^2 + c*(a+b)^2"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.substitute");
+    assert_eq!(names(&state), ["expression", "value"]);
+    assert_eq!(form(&state).fields[1].label, "Value");
+    assert_eq!(
+        texts(&state)[1],
+        canonical("(a+b)^2"),
+        "pre-filled with the part (P)"
+    );
+}
+
+#[test]
+fn substitute_on_a_part_replaces_every_copy_and_is_recorded_unprimed() {
+    // derive-reference check 17: `(a+b)^2 + c*(a+b)^2` → `2 + c*2`, `Sub(#1)`.
+    let mut state = with_entries(&["(a+b)^2 + c*(a+b)^2"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.substitute");
+    edit(&mut state, 1, "2");
+    assert!(run(&mut state, "form.submit").is_empty());
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(
+        last.expr(),
+        Some(&substituted("(a+b)^2 + c*(a+b)^2", &[("(a+b)^2", "2")]))
+    );
+    assert_eq!(status(&state), "Substitute(#1)");
+    assert_eq!(state.mode, Mode::Home);
+    let args = last_args(&state);
+    assert_eq!(
+        args.get("part"),
+        Some(&ArgValue::Expr(typed_expr("(a+b)^2")))
+    );
+    assert_eq!(args.get("value"), Some(&ArgValue::Expr(int(2))));
+}
+
+#[test]
+fn ctrl_enter_on_substitute_simplifies_the_result() {
+    // ADR 0027 §18: Ctrl+Enter runs and simplifies in the Substitute form too.
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "algebra.substitute");
+    edit(&mut state, 1, "2");
+    edit(&mut state, 2, "4");
+    edit(&mut state, 3, "8");
+    let (id, expr) = simplify_job(run(&mut state, "form.submit_simplify"));
+    assert_eq!(
+        expr,
+        substituted("(a+b)^2 + c", &[("a", "2"), ("b", "4"), ("c", "8")])
+    );
+    done(&mut state, id, results(&["44"]));
+    assert_eq!(status(&state), "Simplify(Substitute(#1))");
+}
+
+#[test]
+fn reevaluate_replays_a_substitution_on_a_part() {
+    let mut state = with_entries(&["(a+b)^2 + c*(a+b)^2"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.substitute");
+    edit(&mut state, 1, "2");
+    run(&mut state, "form.submit");
+    run(&mut state, "entry.reevaluate");
+    let entries = state.session.entries();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[2].expr(), entries[1].expr());
+}
