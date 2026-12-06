@@ -452,16 +452,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The focus of the author line (S5 #7): in Author mode the line holds the keyboard focus —
-    /// a request can be lost, so it is repeated every frame until it holds; in any other mode
-    /// the line's focus is surrendered.
+    /// The focus of the author line (S5 #7): in Author mode the line holds the keyboard
+    /// focus; in any other mode its focus is surrendered.
     fn focus_author(&self, ctx: &egui::Context) {
-        let author = author_id();
-        if self.state.mode == Mode::Author {
-            crate::form::request_focus_until_held(ctx, author);
-        } else if ctx.memory(|m| m.focused()) == Some(author) {
-            ctx.memory_mut(|m| m.surrender_focus(author));
-        }
+        crate::form::hold_focus(ctx, author_id(), self.state.mode == Mode::Author);
     }
 
     /// How many times a formula was laid out (MathML, parse and layout) since the app started:

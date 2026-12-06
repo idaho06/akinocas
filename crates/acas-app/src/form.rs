@@ -152,6 +152,17 @@ pub(crate) fn request_focus_until_held(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
+/// Holds the egui keyboard focus for the widget `id` while `hold` is true — requested every
+/// frame until it holds, as [`request_focus_until_held`] — and surrenders it otherwise. The
+/// author line's, a form field's and the palette query's focus all work this way (S5 #7).
+pub(crate) fn hold_focus(ctx: &egui::Context, id: egui::Id, hold: bool) {
+    if hold {
+        request_focus_until_held(ctx, id);
+    } else if ctx.memory(|m| m.focused()) == Some(id) {
+        ctx.memory_mut(|m| m.surrender_focus(id));
+    }
+}
+
 /// Sets the caret of the text widget `id` to `range`, stored back so the next frame draws it.
 pub(crate) fn set_caret(ctx: &egui::Context, id: egui::Id, range: CCursorRange) {
     let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
