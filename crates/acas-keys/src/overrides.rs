@@ -184,53 +184,48 @@ fn bind_one(
     issues: &mut Vec<KeymapIssue>,
 ) {
     let keys = seq.to_string();
-    if let Some(other) = map
-        .of_mode(mode)
-        .iter()
-        .find(|(s, id)| s == seq && id != &o.id)
-        .map(|(_, id)| id.clone())
-    {
-        if is_override(overrides, &other) {
-            issues.push(KeymapIssue::Conflict {
-                mode,
-                keys,
-                kept: other,
-                dropped: o.id.clone(),
-            });
-            return;
-        }
-        map.remove(mode, seq, &other);
-        issues.push(KeymapIssue::Conflict {
-            mode,
-            keys: keys.clone(),
-            kept: o.id.clone(),
-            dropped: other,
-        });
-    }
+    // One pass over the bindings that clash with `seq` (an exact match or a prefix clash), this
+    // command's own bindings excluded; the exact clash comes first, then the prefix clashes in
+    // binding order.
     let clashes: Vec<(KeySeq, CommandId)> = map
         .of_mode(mode)
         .iter()
-        .filter(|(s, id)| id != &o.id && prefix_clash(seq, s))
+        .filter(|(s, id)| id != &o.id && (s == seq || prefix_clash(seq, s)))
         .cloned()
         .collect();
+    let (exact, prefixes): (Vec<_>, Vec<_>) = clashes.into_iter().partition(|(s, _)| s == seq);
     let mut dropped = false;
-    for (other_seq, other) in clashes {
-        if is_override(overrides, &other) {
-            issues.push(KeymapIssue::PrefixConflict {
-                mode,
-                keys: keys.clone(),
-                kept: other,
-                dropped: o.id.clone(),
-            });
-            dropped = true;
+    for (other_seq, other) in exact.into_iter().take(1).chain(prefixes) {
+        let other_is_override = is_override(overrides, &other);
+        let (kept, lost) = if other_is_override {
+            (other.clone(), o.id.clone())
         } else {
             map.remove(mode, &other_seq, &other);
-            issues.push(KeymapIssue::PrefixConflict {
+            (o.id.clone(), other.clone())
+        };
+        let issue = if other_seq == *seq {
+            KeymapIssue::Conflict {
                 mode,
                 keys: keys.clone(),
-                kept: o.id.clone(),
-                dropped: other,
-            });
+                kept,
+                dropped: lost,
+            }
+        } else {
+            KeymapIssue::PrefixConflict {
+                mode,
+                keys: keys.clone(),
+                kept,
+                dropped: lost,
+            }
+        };
+        issues.push(issue);
+        if other_is_override {
+            // An exact clash with another override drops this sequence, prefix clashes or
+            // not; a prefix clash with one only keeps this sequence from being bound.
+            if other_seq == *seq {
+                return;
+            }
+            dropped = true;
         }
     }
     if !dropped {

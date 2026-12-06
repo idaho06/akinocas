@@ -118,10 +118,9 @@ impl KeyMachine {
             // AltGr is never a shortcut (rule 2, S5 #4).
             Lookup::None
         } else {
-            map.lookup(mode, &self.pending_with(&chord))
+            self.lookup_with(map, mode, &chord)
         };
         self.apply_lookup(
-            chord,
             lookup,
             repeat,
             unbound_outcome(mode, class, key == Key::Tab),
@@ -152,28 +151,21 @@ impl KeyMachine {
             class: ChordClass::Plain,
             trigger: Trigger::Text(text.to_string()),
         };
-        let lookup = map.lookup(mode, &self.pending_with(&chord));
+        let lookup = self.lookup_with(map, mode, &chord);
         self.apply_lookup(
-            chord,
             lookup,
             false,
             unbound_outcome(mode, ChordClass::Plain, false),
         )
     }
 
-    /// Applies the lookup of the pending prefix plus `chord` (rules 3–4): a command clears the
-    /// pending prefix and, unless `repeat` holds a key whose command does not [`repeats`] (a
-    /// held key runs a non-navigation command only once, rule 3, S5 #9), swallows the next
-    /// text; a prefix extends the pending prefix and swallows the next text; nothing with a
-    /// prefix pending cancels the prefix. `unbound` is the rule 4 outcome when the lookup
-    /// found nothing and nothing is pending.
-    fn apply_lookup(
-        &mut self,
-        chord: KeyChord,
-        lookup: Lookup,
-        repeat: bool,
-        unbound: KeyOutcome,
-    ) -> KeyOutcome {
+    /// Applies the lookup of the pending prefix plus one more chord (rules 3–4): a command
+    /// clears the pending prefix and, unless `repeat` holds a key whose command does not
+    /// [`repeats`] (a held key runs a non-navigation command only once, rule 3, S5 #9),
+    /// swallows the next text; a prefix keeps the chord on the pending prefix and swallows
+    /// the next text; nothing with a prefix pending cancels the prefix. `unbound` is the rule 4
+    /// outcome when the lookup found nothing and nothing is pending.
+    fn apply_lookup(&mut self, lookup: Lookup, repeat: bool, unbound: KeyOutcome) -> KeyOutcome {
         match lookup {
             Lookup::Command(id) => {
                 self.pending.clear();
@@ -185,7 +177,6 @@ impl KeyMachine {
                 }
             }
             Lookup::Prefix => {
-                self.pending.push(chord);
                 self.swallow_text = true;
                 KeyOutcome::Pending
             }
@@ -200,12 +191,16 @@ impl KeyMachine {
         }
     }
 
-    /// The pending prefix plus one more chord.
-    fn pending_with(&self, chord: &KeyChord) -> Vec<KeyChord> {
-        let mut chords = Vec::with_capacity(self.pending.len() + 1);
-        chords.extend_from_slice(&self.pending);
-        chords.push(chord.clone());
-        chords
+    /// Looks up the pending prefix plus `chord` in `mode`: the chord is pushed onto the pending
+    /// prefix for the lookup and popped again unless the lookup is [`Lookup::Prefix`], in which
+    /// case it stays as the new pending prefix.
+    fn lookup_with(&mut self, map: &KeyMap, mode: Mode, chord: &KeyChord) -> Lookup {
+        self.pending.push(chord.clone());
+        let lookup = map.lookup(mode, &self.pending);
+        if lookup != Lookup::Prefix {
+            self.pending.pop();
+        }
+        lookup
     }
 }
 

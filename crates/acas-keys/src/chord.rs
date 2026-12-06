@@ -94,6 +94,34 @@ impl KeyChord {
     }
 }
 
+/// The named keys and the text that names them, shared by [`parse_trigger`] and [`write_key`]:
+/// `Enter`, `Esc` (which is how [`Key::Escape`] is written), `Tab`, `Space`, `Backspace`,
+/// `Delete`, `Insert`, the arrows, `Home`, `End`, `PageUp`, `PageDown`.
+const NAMED_KEYS: &[(&str, Key)] = &[
+    ("Enter", Key::Enter),
+    ("Esc", Key::Escape),
+    ("Tab", Key::Tab),
+    ("Space", Key::Space),
+    ("Backspace", Key::Backspace),
+    ("Delete", Key::Delete),
+    ("Insert", Key::Insert),
+    ("Up", Key::Up),
+    ("Down", Key::Down),
+    ("Left", Key::Left),
+    ("Right", Key::Right),
+    ("Home", Key::Home),
+    ("End", Key::End),
+    ("PageUp", Key::PageUp),
+    ("PageDown", Key::PageDown),
+];
+
+/// The number of an `F`-key by its name: `"F1"`..`"F24"` give `Some(1)`..`Some(24)`; anything
+/// else (`"F0"`, `"F25"`, `"F"`, `"Enter"`) gives `None`.
+pub fn f_key(name: &str) -> Option<u8> {
+    let n = name.strip_prefix('F')?.parse::<u8>().ok()?;
+    (1..=24).contains(&n).then_some(n)
+}
+
 /// Parses the key part of a chord: the text after the last `+`.
 fn parse_trigger(text: &str) -> Result<Trigger, ChordError> {
     if text.is_empty() {
@@ -111,31 +139,13 @@ fn parse_trigger(text: &str) -> Result<Trigger, ChordError> {
             return Ok(Trigger::Text(c.to_string()));
         }
     }
-    if let Some(rest) = text.strip_prefix('F')
-        && let Ok(n) = rest.parse::<u8>()
-        && (1..=24).contains(&n)
-    {
+    if let Some(n) = f_key(text) {
         return Ok(Trigger::Key(Key::F(n)));
     }
-    let key = match text {
-        "Enter" => Key::Enter,
-        "Esc" => Key::Escape,
-        "Tab" => Key::Tab,
-        "Space" => Key::Space,
-        "Backspace" => Key::Backspace,
-        "Delete" => Key::Delete,
-        "Insert" => Key::Insert,
-        "Up" => Key::Up,
-        "Down" => Key::Down,
-        "Left" => Key::Left,
-        "Right" => Key::Right,
-        "Home" => Key::Home,
-        "End" => Key::End,
-        "PageUp" => Key::PageUp,
-        "PageDown" => Key::PageDown,
-        _ => return Err(ChordError::UnknownKey(text.to_string())),
-    };
-    Ok(Trigger::Key(key))
+    if let Some(&(_, key)) = NAMED_KEYS.iter().find(|(name, _)| *name == text) {
+        return Ok(Trigger::Key(key));
+    }
+    Err(ChordError::UnknownKey(text.to_string()))
 }
 
 impl KeySeq {
@@ -158,24 +168,16 @@ fn write_key(f: &mut fmt::Formatter<'_>, key: Key) -> fmt::Result {
         Key::Letter(c) => write!(f, "{c}"),
         Key::Digit(d) => write!(f, "{d}"),
         Key::F(n) => write!(f, "F{n}"),
-        Key::Up => f.write_str("Up"),
-        Key::Down => f.write_str("Down"),
-        Key::Left => f.write_str("Left"),
-        Key::Right => f.write_str("Right"),
-        Key::Home => f.write_str("Home"),
-        Key::End => f.write_str("End"),
-        Key::PageUp => f.write_str("PageUp"),
-        Key::PageDown => f.write_str("PageDown"),
-        Key::Enter => f.write_str("Enter"),
-        Key::Escape => f.write_str("Esc"),
-        Key::Tab => f.write_str("Tab"),
-        Key::Space => f.write_str("Space"),
-        Key::Backspace => f.write_str("Backspace"),
-        Key::Delete => f.write_str("Delete"),
-        Key::Insert => f.write_str("Insert"),
         Key::AltLeft => f.write_str("Alt"),
         Key::Modifier => f.write_str("Modifier"),
         Key::Other => f.write_str("Other"),
+        // The named keys, by their text in `NAMED_KEYS` (`Esc` for `Key::Escape`).
+        _ => f.write_str(
+            NAMED_KEYS
+                .iter()
+                .find(|&&(_, k)| k == key)
+                .map_or("Other", |&(name, _)| name),
+        ),
     }
 }
 

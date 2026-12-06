@@ -2,7 +2,7 @@
 //! [`KeyEvent`]s for the [`KeyMachine`](acas_keys::KeyMachine). Every other event is not a key
 //! event (`None`) and goes on to the widgets untouched.
 
-use acas_keys::{Key, KeyEvent, Mods};
+use acas_keys::{Key, KeyEvent, Mods, f_key};
 use eframe::egui;
 
 /// `event` as a [`KeyEvent`]: a key press or release, or the text a key produced. `None` for
@@ -44,9 +44,10 @@ fn mods(modifiers: &egui::Modifiers) -> Mods {
 }
 
 /// egui's `key` as the machine's [`Key`]: letters and digits by their `name()` (the letter keys
-/// name themselves `"A"`..`"Z"`, the digit keys `"0"`..`"9"`), F1–F24 by their `name()` as well,
-/// the navigation and editing keys by their own variant, the modifier keys other than left Alt
-/// as [`Key::Modifier`], everything else as [`Key::Other`].
+/// name themselves `"A"`..`"Z"`, the digit keys `"0"`..`"9"`), F1–F24 by [`f_key`] on their
+/// `name()` (the function keys name themselves `"F1"`..`"F35"`), the navigation and editing keys
+/// by their own variant, the modifier keys other than left Alt as [`Key::Modifier`], everything
+/// else as [`Key::Other`].
 fn to_key(key: egui::Key) -> Key {
     let name = key.name();
     if name.len() == 1 {
@@ -56,7 +57,7 @@ fn to_key(key: egui::Key) -> Key {
             _ => {}
         }
     }
-    if let Some(n) = f_key_number(name) {
+    if let Some(n) = f_key(name) {
         return Key::F(n);
     }
     match key {
@@ -85,11 +86,4 @@ fn to_key(key: egui::Key) -> Key {
         | egui::Key::SuperRight => Key::Modifier,
         _ => Key::Other,
     }
-}
-
-/// The number of an `"F1"`..`"F24"` `name`, if `name` is one (the function keys name themselves
-/// `"F1"`..`"F35"`).
-fn f_key_number(name: &str) -> Option<u8> {
-    let n: u8 = name.strip_prefix('F')?.parse().ok()?;
-    (1..=24).contains(&n).then_some(n)
 }
