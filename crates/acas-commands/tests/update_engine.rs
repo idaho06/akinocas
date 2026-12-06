@@ -128,17 +128,18 @@ fn simplify_sends_the_highlighted_entry_with_its_default_options() {
 
 #[test]
 fn expand_factor_approximate_and_check_use_their_defaults() {
-    let mut state = with_entries(&["(x + 1)^2"]);
+    // One state per command: a second job is refused while one runs (ADR 0027 §2).
+    let fresh = || with_entries(&["(x + 1)^2"]);
     let expr = typed("(x + 1)^2");
     assert_eq!(
-        start(&mut state, "algebra.expand").1.op,
+        start(&mut fresh(), "algebra.expand").1.op,
         EngineOp::Expand {
             expr: expr.clone(),
             vars: vec![]
         }
     );
     assert_eq!(
-        start(&mut state, "algebra.factor").1.op,
+        start(&mut fresh(), "algebra.factor").1.op,
         EngineOp::Factor {
             expr: expr.clone(),
             amount: FactorAmount::Rational,
@@ -146,7 +147,7 @@ fn expand_factor_approximate_and_check_use_their_defaults() {
         }
     );
     assert_eq!(
-        start(&mut state, "algebra.approximate").1.op,
+        start(&mut fresh(), "algebra.approximate").1.op,
         EngineOp::Approximate { expr, digits: 6 }
     );
     let mut state = with_entries(&["x = 1"]);
@@ -238,6 +239,7 @@ fn an_assumption_that_does_not_parse_runs_nothing() {
 fn every_job_has_its_own_id() {
     let mut state = with_entries(&["x"]);
     let (a, _) = start(&mut state, "algebra.simplify");
+    done(&mut state, a, results(&["x"]));
     let (b, _) = start(&mut state, "algebra.simplify");
     assert_ne!(a, b);
 }
