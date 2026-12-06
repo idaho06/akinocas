@@ -1697,7 +1697,8 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
 
 ### P6.1 Select mode
 - **Needs:** P6.0.
-- **P6.1a `acas-expr`** (Claude directly; smaller than a vibe spec):
+- **P6.1a `acas-expr`** (Claude directly; smaller than a vibe spec). **Status:** done (2026-12-06):
+  9 tests (`5d1c31a`, `dd1345d`). `Home`/`End` at an end stay put; the root has no siblings.
   - Scope: `crates/acas-expr/src/path.rs`, `tests/path.rs`.
   - `Path::last_child`, `first_sibling` and `last_sibling`, like the existing helpers.
   - Commits: `test(expr): specify path ends`, `feat(expr): path ends`.
@@ -1860,6 +1861,13 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   `test(app): specify the palette`, `feat(app): command palette`.
 
 ### P6.9 Per-frame cost
+- **Status:** done (2026-12-06): 7 tests (`25176b3`, `74546b0`, refactor `765e61c`). A
+  `LayoutCache` keyed by `(EntryId, Option<Path>)` with a layout counter (`AkinoApp::layouts`);
+  the author preview is cached by text and entry count; `show_viewport` paints only visible rows
+  (every entry is laid out once, for the row heights); one dirty rect per atlas page. "Parse the
+  glyph font once" was dropped: each glyph is rasterised once (atlas cache) and `FontRef::new`
+  only reads the table directory. A comment row is sized as one line. Owner's live check of the
+  scrolling list pending.
 Found by the Phase 2 simplify review, 2026-12-04. Today every repaint (a mouse move, a caret blink)
 does work that grows with the session.
 - **Scope:** `crates/acas-app`: `src/{entries,app,author,atlas,fonts}.rs`, `tests/entry_rows.rs`.
