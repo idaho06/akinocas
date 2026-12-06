@@ -148,3 +148,35 @@ fn only_navigation_repeats() {
         assert!(!repeats(id), "{id}");
     }
 }
+
+#[test]
+fn keys_of_a_command_are_its_first_binding_in_the_mode() {
+    // The key a menu item shows next to its label (interaction.md §4; P6.4).
+    let map = map();
+    let keys = |id: &str| map.keys(Mode::Home, id).map(|seq| seq.to_string());
+    assert_eq!(keys("algebra.simplify").as_deref(), Some("S"));
+    assert_eq!(keys("calculus.diff").as_deref(), Some("C D"));
+    assert_eq!(keys("app.quit").as_deref(), Some("Ctrl+Q"));
+    assert_eq!(
+        keys("session.open_recent"),
+        None,
+        "a menu-only command has no key"
+    );
+    assert_eq!(keys("form.submit"), None, "not bound in Home");
+}
+
+#[test]
+fn keys_follow_a_rebinding() {
+    // The menus show the active key, not the registry's default (ADR 0006).
+    let mut map = KeyMap::default();
+    map.bind(
+        Mode::Home,
+        KeySeq::parse("Ctrl+K").expect("parses"),
+        CommandId::new("algebra.simplify"),
+    );
+    assert_eq!(
+        map.keys(Mode::Home, "algebra.simplify")
+            .map(|s| s.to_string()),
+        Some("Ctrl+K".to_string())
+    );
+}

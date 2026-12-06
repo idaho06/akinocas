@@ -287,3 +287,30 @@ fn esc_in_a_submenu_goes_back_one_level() {
     assert_eq!(open_menu(&h), None);
     assert_eq!(h.state().mode(), Mode::Home);
 }
+
+// ---------------------------------------------------------------- the keys next to the items
+
+/// Every text drawn in the last frame.
+fn texts(h: &App) -> Vec<String> {
+    shapes(h)
+        .into_iter()
+        .filter_map(|s| match s {
+            eframe::egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_item_shows_its_key() {
+    // interaction.md §4: "its key binding is shown next to it".
+    let mut h = app();
+    alt_letter(&mut h, 'c');
+    let shown = texts(&h);
+    for keys in ["C D", "C I", "C P"] {
+        assert!(shown.iter().any(|t| t == keys), "{keys} in {shown:?}");
+    }
+    alt_letter(&mut h, 'f');
+    let shown = texts(&h);
+    assert!(shown.iter().any(|t| t == "Ctrl+Q"), "{shown:?}");
+}
