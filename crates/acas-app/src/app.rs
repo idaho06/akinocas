@@ -40,6 +40,12 @@ pub(crate) fn author_id() -> egui::Id {
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
 
+/// The em size the math is typeset at for the zoom step `zoom` (P6.4 loop c3; each step
+/// 10 % (Proposed)): [`FORMULA_SIZE`] scaled by 1.1 per step.
+fn math_size(zoom: i32) -> f32 {
+    FORMULA_SIZE * 1.1_f32.powi(zoom)
+}
+
 /// How soon the next frame is asked for while an engine job runs (P6.7b), so the answer shows
 /// without any input.
 const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(16);
@@ -197,7 +203,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
-        let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
+        let mut painter = FormulaPainter::new(
+            &self.font,
+            &mut self.glyphs,
+            &mut self.cache,
+            math_size(self.state.zoom),
+        );
         // Declared before the author panel so the status line is the lowest panel.
         let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
@@ -487,30 +498,40 @@ impl<E: Engine + 'static> AkinoApp<E> {
 }
 
 /// The typesetting kit the views paint formulas with: the loaded font, the glyph atlas with
-/// its textures, and the layout cache the formulas are laid out into once.
+/// its textures, the layout cache the formulas are laid out into once, and the em size they
+/// are typeset at (the zoom step's, [`math_size`]).
 pub(crate) struct FormulaPainter<'a> {
     font: &'a LoadedFont,
     glyphs: &'a mut AtlasTextures,
     cache: &'a mut LayoutCache,
+    /// The em size the formulas are typeset at.
+    size: f32,
 }
 
 impl<'a> FormulaPainter<'a> {
-    /// A painter over the app's `font`, `glyphs` and layout `cache`.
+    /// A painter over the app's `font`, `glyphs` and layout `cache`, typesetting at em `size`.
     fn new(
         font: &'a LoadedFont,
         glyphs: &'a mut AtlasTextures,
         cache: &'a mut LayoutCache,
+        size: f32,
     ) -> Self {
         Self {
             font,
             glyphs,
             cache,
+            size,
         }
     }
 
+    /// The em size this painter typesets formulas at (the zoom step's, [`math_size`]).
+    pub(crate) fn size(&self) -> f32 {
+        self.size
+    }
+
     /// The cached laid-out form of `entry`'s formula at `selection` (`None` = no selection, a
-    /// root path = the whole entry): laid out at [`FORMULA_SIZE`] and counted on the first use
-    /// of the key, cached after; `None` for a comment or a failed layout — the failure is
+    /// root path = the whole entry): laid out at this painter's size and counted on the first
+    /// use of the key, cached after; `None` for a comment or a failed layout — the failure is
     /// cached too, so it is not retried on every frame (P6.9).
     pub(crate) fn entry_list(
         &mut self,
@@ -518,13 +539,13 @@ impl<'a> FormulaPainter<'a> {
         selection: Option<&Path>,
     ) -> Option<Arc<DisplayList>> {
         self.cache
-            .entry_list(entry, selection, self.font, FORMULA_SIZE)
+            .entry_list(entry, selection, self.font, self.size)
     }
 
-    /// Lays out `expr` at [`FORMULA_SIZE`] now — the author preview — counting it in the cache;
-    /// `None` when the layout fails.
+    /// Lays out `expr` at this painter's size now — the author preview — counting it in the
+    /// cache; `None` when the layout fails.
     pub(crate) fn layout_preview(&mut self, expr: &Expr) -> Option<Arc<DisplayList>> {
-        self.cache.layout(expr, None, self.font, FORMULA_SIZE)
+        self.cache.layout(expr, None, self.font, self.size)
     }
 
     /// Paints `list` inline at the cursor in `colors`, sized and placed by its effective box

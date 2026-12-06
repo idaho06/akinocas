@@ -24,8 +24,8 @@ use crate::paint::{FormulaBox, PaintColors, selection_rect};
 
 /// The entry list's cached view state (P6.9): the `#n:` label metrics by position, the
 /// plain-text contents' widths by entry, and each formula's effective box by (entry,
-/// selection, pixels per point), so a row's height, width and placement are computed without
-/// laying its contents out — or measuring its ink — again.
+/// selection, pixels per point, em size), so a row's height, width and placement are computed
+/// without laying its contents out — or measuring its ink — again.
 pub(crate) struct EntryRows {
     /// The label metrics by position, laid out on first use.
     labels: HashMap<usize, LabelMetrics>,
@@ -39,7 +39,8 @@ pub(crate) struct EntryRows {
 }
 
 /// The cache key of a row's formula box: the entry, the selection its formula is laid out
-/// with, and the pixels per point it was measured at (another zoom measures another box).
+/// with, and the pixels per point and em size it was measured at (another zoom measures
+/// another box).
 #[derive(PartialEq, Eq, Hash)]
 struct BoxKey {
     /// The entry whose formula is measured.
@@ -48,6 +49,8 @@ struct BoxKey {
     selection: Option<Path>,
     /// `pixels_per_point` the box was measured at, as bits (f32 is not `Eq`).
     ppp: u32,
+    /// The em size the formula was laid out at, as bits (another zoom measures another box).
+    size: u32,
 }
 
 /// The metrics of a `#n:` label galley: the baseline's distance from the galley's top, the
@@ -149,8 +152,8 @@ impl EntryRows {
     }
 
     /// The entry's laid-out formula at `selection` and its effective box, measured once per
-    /// (entry, selection, pixels per point) through `painter` and cached; `None` for a comment
-    /// or a failed layout (the layout cache already keeps the failure).
+    /// (entry, selection, pixels per point, em size) through `painter` and cached; `None` for a
+    /// comment or a failed layout (the layout cache already keeps the failure).
     fn formula(
         &mut self,
         ui: &egui::Ui,
@@ -164,6 +167,7 @@ impl EntryRows {
             entry: entry.id,
             selection: selection.cloned(),
             ppp: ppp.to_bits(),
+            size: painter.size().to_bits(),
         };
         let fm = match self.boxes.get(&key) {
             Some(fm) => *fm,
@@ -419,9 +423,9 @@ fn formula_contents(
 /// The height and width of `entry`'s row, laid out at the row's selection: the label and the
 /// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
 /// the deeper of the two descents, and as wide as the label, the gap and the formula; a
-/// comment or a failed layout is a plain text row. The formula's ascent and descent are its
-/// real ink extent (the glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so
-/// a tall formula's row contains every glyph it draws.
+/// comment or a failed layout is a plain text row. The formula's ascent and descent are its real ink extent (the
+/// glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so a tall formula's row
+/// contains every glyph it draws.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,

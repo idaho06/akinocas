@@ -2,7 +2,7 @@
 //! current text below it — typeset when it parses, the parse error with its hint when it does
 //! not. Error display (P6.8): a failed accept underlines the error span in the error colour
 //! (see [`ErrorMark`]). Per-frame cost (P6.9): the preview is parsed and laid out once per edit,
-//! keyed by the author text and the session's entry count.
+//! keyed by the author text, the session's entry count and the math size.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -25,8 +25,8 @@ const UNDERLINE_WIDTH: f32 = 1.5;
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// [`author_id`] in Author mode), the error underline under it when `mark` is
 /// set (P6.8), and below it the preview of the current text when it is not blank — from
-/// `preview`'s cache while the text and the session's entry count are unchanged, re-parsed and
-/// re-laid out (through `painter`, so counted) when either changes.
+/// `preview`'s cache while the text, the session's entry count and the math size are
+/// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
 pub(crate) fn show(
     author: &mut String,
     session: &Session,
@@ -50,11 +50,17 @@ pub(crate) fn show(
         return;
     }
     let entries = session.entries().len();
-    if preview
-        .as_ref()
-        .is_none_or(|cached| cached.text != *author || cached.entries != entries)
-    {
-        *preview = Some(Preview::build(author.as_str(), entries, session, painter));
+    let size = painter.size();
+    if preview.as_ref().is_none_or(|cached| {
+        cached.text != *author || cached.entries != entries || cached.size != size.to_bits()
+    }) {
+        *preview = Some(Preview::build(
+            author.as_str(),
+            entries,
+            size,
+            session,
+            painter,
+        ));
     }
     let Some(cached) = preview.as_ref() else {
         return;
@@ -135,14 +141,17 @@ fn underline_span(
     );
 }
 
-/// The author preview's cached state (P6.9): the last preview, keyed by the author text and the
-/// session's entry count (the `#n` references resolve against it), so an unchanged text is
-/// neither re-parsed nor re-laid out.
+/// The author preview's cached state (P6.9): the last preview, keyed by the author text, the
+/// session's entry count (the `#n` references resolve against it) and the math size, so an
+/// unchanged text at the same size is neither re-parsed nor re-laid out.
 pub(crate) struct Preview {
     /// The author text this preview was computed from.
     text: String,
     /// The session's entry count when this preview was computed.
     entries: usize,
+    /// The math size this preview was laid out at, as bits (f32 is not `Eq`) — another zoom
+    /// step re-lays the preview out.
+    size: u32,
     /// The parse of `text`: the expression, or the error to show — kept, so an unchanged invalid
     /// text is not re-parsed.
     parsed: Result<Expr, ParseError>,
@@ -152,11 +161,12 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    /// Parses `author` in `session`'s context and lays the result out through `painter` (counted
-    /// in [`crate::app::AkinoApp::layouts`]).
+    /// Parses `author` in `session`'s context and lays the result out at em `size` through
+    /// `painter` (counted in [`crate::app::AkinoApp::layouts`]).
     fn build(
         author: &str,
         entries: usize,
+        size: f32,
         session: &Session,
         painter: &mut FormulaPainter<'_>,
     ) -> Self {
@@ -168,6 +178,7 @@ impl Preview {
         Self {
             text: author.to_string(),
             entries,
+            size: size.to_bits(),
             parsed,
             list,
         }

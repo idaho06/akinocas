@@ -1,14 +1,15 @@
 //! The layout cache (implementation-plan P6.9): the [`DisplayList`]s formulas are laid out
-//! into, keyed by `(EntryId, Option<Path>)`, plus a counter of the actual layouts.
+//! into, keyed by `(EntryId, Option<Path>, em size)`, plus a counter of the actual layouts.
 //!
 //! Entries never change after they are appended (C4), so an entry's formula is laid out at most
 //! once per selection — and the selection is part of the key, so a future Select highlight gets
 //! its own entry and never shows a stale list. Layout failures are cached too, so a failing
 //! formula is not retried on every frame.
 //!
-//! The cache assumes the font and the em size it is filled with never change; they are
-//! constants today (the app's bundled font and `FORMULA_SIZE` in `app.rs`). If they ever do
-//! change, the cache must be cleared by starting a new `LayoutCache`.
+//! The em size is part of the key too (as bits, `f32` is not `Eq`), so a zoom step re-lays every
+//! formula out at the new size instead of showing a stale list. The font is still assumed never
+//! to change (the app's bundled font); if it ever does, the cache must be cleared by starting a
+//! new `LayoutCache`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,13 +18,16 @@ use acas_expr::{Expr, Path};
 use acas_render::{DisplayList, LoadedFont, render};
 use acas_session::{Entry, EntryId};
 
-/// The cache key: an entry's formula at a selection (`None` = no selection).
+/// The cache key: an entry's formula at a selection (`None` = no selection) and an em size.
 #[derive(PartialEq, Eq, Hash)]
 struct ListKey {
     /// The entry whose formula is laid out.
     entry: EntryId,
     /// The highlighted subexpression, if any.
     selection: Option<Path>,
+    /// The em size the list was laid out at, as bits (f32 is not `Eq`) — another zoom step
+    /// gets its own entry and never shows a stale list.
+    size: u32,
 }
 
 /// The laid-out formulas by (entry, selection), and how many times a formula was laid out.
@@ -49,9 +53,9 @@ impl LayoutCache {
         self.layouts
     }
 
-    /// The laid-out form of `entry`'s formula at `selection`, laid out (and counted) on the first
-    /// use of the key and cached after; `None` for a comment or a failed layout — the failure is
-    /// cached too, so a failing formula is not retried on every frame.
+    /// The laid-out form of `entry`'s formula at `selection`, laid out at em `size` (and
+    /// counted) on the first use of the key and cached after; `None` for a comment or a failed
+    /// layout — the failure is cached too, so a failing formula is not retried on every frame.
     pub(crate) fn entry_list(
         &mut self,
         entry: &Entry,
@@ -63,6 +67,7 @@ impl LayoutCache {
         let key = ListKey {
             entry: entry.id,
             selection: selection.cloned(),
+            size: size.to_bits(),
         };
         if let Some(hit) = self.lists.get(&key) {
             return hit.clone();
