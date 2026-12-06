@@ -1,7 +1,6 @@
-//! The status line (implementation-plan P6.3; interaction.md §1): what it shows — the mode, the
-//! session's parse-relevant settings, and the message or the highlighted entry's origin — and
-//! whether that text is an error. The status message itself (`Message`) lives here as well: every
-//! place that sets one states its kind.
+//! The status line (implementation-plan P6.3; interaction.md §1): the mode, the session's
+//! parse-relevant settings, and the message or the highlighted entry's origin — plus whether
+//! that text is an error. The status message ([`Message`]) lives here too.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
@@ -10,8 +9,7 @@ use crate::registry::Registry;
 use crate::spec::Mode;
 use crate::state::AppState;
 
-/// A status-line message: its text and its kind. Set through [`AppState::error`] and
-/// [`AppState::info`], which state the kind.
+/// A status-line message, set through [`AppState::error`] and [`AppState::info`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     /// The message's text.
@@ -20,7 +18,7 @@ pub struct Message {
     pub kind: MessageKind,
 }
 
-/// The kind of a status-line [`Message`]: whether the status line shows it as an error.
+/// The kind of a status-line [`Message`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MessageKind {
     /// Not an error: an engine note (`No solutions found`, Check's reason), `Nothing to undo` /
@@ -33,12 +31,11 @@ pub enum MessageKind {
 }
 
 impl AppState {
-    /// The status line's contents (P6.3): the mode upper case, the session's parse-relevant
-    /// settings, and [`AppState::status_text`] with whether it is an error — an error only when
-    /// the message's kind is [`MessageKind::Error`]; an origin (no message) is no error.
+    /// The status line's contents (P6.3): the mode upper case, the parse-relevant settings, and
+    /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`].
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
-            mode: mode_name(self.mode),
+            mode: mode_name(self.mode).into(),
             settings: settings_text(self.session.settings()),
             text: self.status_text(registry),
             error: self
@@ -49,9 +46,8 @@ impl AppState {
     }
 }
 
-/// The mode's upper-case name for the status line: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`,
-/// `MENU`.
-fn mode_name(mode: Mode) -> String {
+/// The mode's upper-case name for the status line (see [`StatusLine::mode`]).
+fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Home => "HOME",
         Mode::Author => "AUTHOR",
@@ -60,11 +56,10 @@ fn mode_name(mode: Mode) -> String {
         Mode::Form => "FORM",
         Mode::Menu => "MENU",
     }
-    .to_string()
 }
 
-/// The settings part of the status line: the parse-relevant session settings as
-/// `<char|word> · <normal|tight> · <real|complex> · <rad|deg>`, joined with ` · `.
+/// The status line's settings part: the session's parse-relevant settings (see
+/// [`StatusLine::settings`]).
 fn settings_text(settings: &SessionSettings) -> String {
     let input_mode = match settings.input_mode {
         InputMode::Character => "char",

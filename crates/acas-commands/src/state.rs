@@ -10,7 +10,7 @@ use acas_session::{ArgValue, EntryId, Provenance, Session};
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
-use crate::status::Message;
+use crate::status::{Message, MessageKind};
 
 /// Everything the app shows and changes, apart from the widgets' own state.
 #[derive(Debug, Default)]
@@ -27,7 +27,7 @@ pub struct AppState {
     /// The author line's text; its text field edits it directly.
     pub author: String,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
-    /// through [`Self::error`] and [`Self::info`], which state the kind.
+    /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,
     /// The next engine job's id; `run.rs` owns the counter (ADR 0026 §3).
     pub(crate) next_job: u64,
@@ -48,21 +48,22 @@ impl AppState {
         self.pending.is_some()
     }
 
-    /// Sets the status message to the error `text` (a refusal, an engine failure, a cancelled
-    /// job): the status line shows it as an error (P6.3).
+    /// Sets the status message to the error `text` — a refusal, an engine failure, a cancelled
+    /// job (P6.3).
     pub fn error(&mut self, text: impl Into<String>) {
-        self.message = Some(Message {
-            text: text.into(),
-            kind: crate::status::MessageKind::Error,
-        });
+        self.set_message(MessageKind::Error, text);
     }
 
-    /// Sets the status message to the info `text` (an engine note, `Nothing to undo`): the status
-    /// line shows it as no error (P6.3).
+    /// Sets the status message to the info `text` — an engine note, `Nothing to undo` (P6.3).
     pub fn info(&mut self, text: impl Into<String>) {
+        self.set_message(MessageKind::Info, text);
+    }
+
+    /// Sets the status message to `text` with the kind `kind`.
+    fn set_message(&mut self, kind: MessageKind, text: impl Into<String>) {
         self.message = Some(Message {
             text: text.into(),
-            kind: crate::status::MessageKind::Info,
+            kind,
         });
     }
 
