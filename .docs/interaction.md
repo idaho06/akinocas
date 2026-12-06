@@ -1,7 +1,8 @@
 # AkinoCAS — Interaction design
 
 > Principles are **Decided** (ADR 0005). The key map (§3), the plot keys and the defaults (§7) were
-> **Decided** at gate G0 (ADR 0021); the menu structure (§4) stays **Proposed**. Derive facts are checked in
+> **Decided** at gate G0 (ADR 0021); the menu structure (§4) and the form rules (§5) at the Phase 6
+> mini-gate (ADR 0027). Derive facts are checked in
 > [research/derive-reference.md](research/derive-reference.md).
 
 ## 1. Screen layout (Proposed, v1)
@@ -32,15 +33,17 @@
 |---|---|---|---|---|
 | **Home** | base state | `Esc` from anywhere | — | one-shot commands, entry navigation |
 | **Author** | persistent | `A` (or start typing, P) | `Enter` (accept), `Esc` (cancel) | edit the one-line input, live preview |
-| **Select** | persistent | `Enter` / `→` on an entry | `Esc` | navigate subexpressions; commands apply to the selection |
+| **Select** | persistent | `Enter` / `→` on an entry | `Esc`, or any command (back to Home, ADR 0027 §8) | navigate subexpressions; commands apply to the selection |
 | **Plot** | persistent | `P` (plot selection), or focus the plot pane | `Esc` | crosshair, zoom, trace |
 | **Prefix pending** | transient | a prefix key (e.g. `C`) | the next key, or `Esc` | which-key popup shows the continuations |
-| **Form** | transient | a command that needs arguments | `Enter` (run), `Esc` (cancel) | keyboard-first argument dialog |
+| **Form** | transient | every math command (ADR 0027 §5) | `Enter` (run), `Esc` (cancel) | keyboard-first argument dialog |
 | **Menu / Palette** | transient | `Alt`/`F10` / `Ctrl+P` | `Esc` | menus, fuzzy command search |
 
 ## 3. Key map (Home and Select modes)
 
-One-shot commands (return to Home, or stay in Select with the result selected — P):
+One-shot commands. Every math command opens its form first (§5), so `S Enter` simplifies. After a
+command the app is in Home with the whole new entry highlighted, also when it ran on a selection
+(ADR 0021 §1, ADR 0027 §8):
 
 | Key | Command id | Meaning |
 |---|---|---|
@@ -87,8 +90,17 @@ fresh namespace, which is what fixes the original `A`-for-Author vs `A`-for-Alge
 | `↓` | narrow: select the first child |
 | `Home` / `End` | first / last sibling |
 | `Space` (P) | select the whole entry |
-| any command key | apply the command to the selection |
+| any command key | apply the command to the selection (then back to Home) |
 | `Esc` | back to Home |
+
+A form, the menu or the palette opened from Select returns to Select on `Esc`, with the selection
+kept (ADR 0027 §9).
+
+### `Esc` (ADR 0027 §12)
+
+The first that applies wins: cancel a pending prefix; close the palette or the menu (one level);
+cancel a form; cancel the author line; cancel a running engine job (from Home or Select); leave
+Select.
 
 Selection is a `Path` into **our** AST; it is drawn by a `mathbackground` on the selected node's
 own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ary sums is not in v1.
@@ -110,7 +122,7 @@ own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ar
 
 The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot.
 
-## 4. Menus (Proposed structure)
+## 4. Menus (Decided, ADR 0027 §4)
 
 | Menu | Items |
 |---|---|
@@ -124,17 +136,29 @@ The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plo
 | Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Declare variable… (no Digits: ADR 0019) |
 | Help | Key reference, Input syntax, About |
 
-Every menu item is a command (ADR 0006); its key binding is shown next to it. Menus must be fully
+Items whose command belongs to a later phase (export, preferences, plot, themes, help pages, Declare
+variable) are shown greyed and say "not available yet". The Session submenus pick a setting's value,
+with undo; their commands cycle the value from the keys or the palette. Every menu item is a command (ADR 0006); its key binding is shown next to it. New App
+commands for the items: `session.save_as`, `app.quit`, `entry.copy_text`, `view.plot_pane`,
+`view.zoom_in`, `view.zoom_out`, `view.theme`, `session.input_mode`, `session.multiplication`,
+`session.domain`, `session.angles`, `session.declare`, `help.about`. Menus must be fully
 operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
 the bar (`F10`, `Alt`), `Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
 are our own layer (spike S5, ADR 0017).
 
 ## 5. Forms (command arguments)
 
+- **Every math command opens a form (ADR 0027 §5)**, as Derive's prompts did, so the recipes read
+  `S Enter`, `F R Enter`. A preference to run at once may come after v1.
+- **The first field is the expression**, pre-filled with `#n`, the highlighted entry. Left as it is,
+  it keeps the selected part; `#k` or a typed expression targets that instead (ADR 0027 §6).
+- **`Enter` runs the form from any field.** Focus starts on the first option field, or on the
+  expression field when there is none (ADR 0027 §7).
 - Open with sensible defaults; `Enter` runs immediately when defaults are fine.
-- Default variable = the only free variable of the target; if several, the first in alphabetical
-  order (P) and the field is focused.
-- `Tab`/`Shift+Tab` move between fields; fields accept expressions with the same parser (live preview
+- Default variable = the only free variable of the target; if several, `x`, then `y`, then `z`,
+  then the first in alphabetical order (derive-reference §2c check 14).
+- `Tab`/`Shift+Tab` move between fields (registry commands `form.next`, `form.prev`, `form.submit`,
+  `form.submit_simplify`, `form.cancel`, ADR 0027 §11); fields accept expressions with the same parser (live preview
   for expression fields).
 - **Every form can be completed with `Enter` alone (P)**, because every field has a default. The
   "one letter + Enter" rhythm of Derive's keystroke recipes depends on this.

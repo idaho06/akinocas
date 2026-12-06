@@ -69,6 +69,9 @@ Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-ses
 - Keys go through `acas-keys`: `KeyChord` sequence → `KeyOutcome::{Command(id), Pending(prefix),
   Unbound, Swallowed}` → `Action::Run(command_id)`. `AppState` owns the mode; `acas-keys` reads it
   before each event and keeps only the pending prefix, the text swallow and Alt-alone (ADR 0026).
+- Phase 6 (ADR 0027): `AppState` gains `selection: Option<Path>`, `form: Option<FormState>`,
+  `return_mode` and a busy state derived from the pending job. The runtime runs engine jobs on a
+  thread and drains the replies each frame; `Esc` cancels through `Effect::CancelEngine`.
 
 ## 4. Core types (Proposed sketches)
 
@@ -201,7 +204,9 @@ Job runner: `ProcessRunner` (ADR 0011, ADR 0024):
 ### 4.4 `acas-commands`
 
 ADR 0026 amends this sketch: `CommandSpec` is owned, serializable data with `kind: Rewrite | Build |
-App` and `modes`; implementation-plan P5.2 has the current shape.
+App` and `modes`; implementation-plan P5.2 has the current shape. ADR 0027 adds
+`Action::FormEdit(field, text)`, `Effect::CancelEngine(job)` and `Effect::InsertText(text)`, and
+`ArgKind::Bindings` (Substitute's one field per variable).
 
 ```rust
 pub struct CommandSpec {

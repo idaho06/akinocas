@@ -22,7 +22,8 @@ supports this was Unverified. Spike S5 probed egui 0.38 on Linux (GNOME on Wayla
    - `acas-keys` (egui-free, unit-tested) holds the mode machine (Home, Author, Prefix, Form, Menu,
      Plot) and the key map.
 3. **Chord matching is exact:** plain (no modifier or Shift only), Ctrl, Alt; Ctrl+Alt chords are
-   never shortcuts. egui's `consume_key` is not used for bindings, because it ignores extra Alt.
+   never shortcuts. *Amended by [ADR 0027](0027-phase-6-app-ux.md) §11: Shift is its own class for
+   named keys (`Shift+Tab`, `Shift+F7`); a letter with Shift still matches as plain.* egui's `consume_key` is not used for bindings, because it ignores extra Alt.
 4. **What a binding matches:** letters, digits, F-keys and navigation keys by **logical key**;
    punctuation (`?`, …) by the **text** it produces, so it works on every layout.
 5. **A key that ran a command swallows its own text** (the next `Text` event, unless another key

@@ -3,7 +3,8 @@
 > Phases 0–5 are done (M1 on 2026-12-04). Re-planned at gate G0 (2026-12-03; decisions in ADR
 > 0021): Phases 2–3 were detailed to step level, and Phases 4–9 named, each detailed at a
 > mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
-> its mini-gate on 2026-12-04 (ADR 0024), and Phase 5 at its mini-gate on 2026-12-05 (ADR 0026).
+> its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
+> Phase 6 at its mini-gate on 2026-12-06 (ADR 0027).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -1362,14 +1363,14 @@ wait. Each starts with a failing test that shows the problem; none is confirmed 
    - Fix: use `Expr::binder_role` (`acas-expr`), as `substitute` and `Env::expand` already do.
 
 **Design changes left out of the cleanup** (they change behaviour or the representation):
-3. **Start the worker lazily.**
+3. **Scheduled as P6.7b (ADR 0027 §3).** **Start the worker lazily.**
    - Today `ProcessRunner` waits for a fresh worker's `Ready` right after a timeout or cancel,
      on the UI thread, and the app starts its worker while the window opens.
    - Alternative: leave the slot empty and spawn on the next request (the respawn path already
      exists). This fits Phase 5's effect runtime (P5.2) and the background job (P6.7).
-4. **A `Head::Transpose`** instead of the function name `transpose`, which is special-cased in
+4. **Moved to P9.6 (ADR 0027 §3).** **A `Head::Transpose`** instead of the function name `transpose`, which is special-cased in
    about six places (parser, three printers, `level_of`, the matrix pass).
-5. **Presentation rule 7 as a stable partition** (numbers first, then names among the simple
+5. **Moved to P9.6 (ADR 0027 §3).** **Presentation rule 7 as a stable partition** (numbers first, then names among the simple
    factors). This would let Factor drop its own "numbers first with several variables" branch.
    Do it only if no golden row changes.
 
@@ -1636,42 +1637,262 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 
 ---
 
-## Phases 6–9: named steps
+## Phases 6–9
 
-Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–4 level, the owner
-approves, then `docs: detail phase N`.
+Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–5 level, the owner
+approves, then `docs: detail phase N`. Phase 6 is detailed; Phases 7–9 are named steps.
 
 ## Phase 6: app UX
-- **Scope:** `crates/acas-app`, `crates/acas-commands`.
-- **Acceptance:** `just test acas-app`, `just test acas-commands`, `just lint`; scenario tests from
-  *Exploring Derive* (README Q22); owner screenshots.
-- **P6.1** Select mode:
-  - `Path` highlight;
-  - a rewriting command replaces the subtree at the selection and keeps it nested;
-  - a building command uses the part;
-  - primed provenance (ADR 0021 §1).
-- **P6.2** Forms:
-  - every form completes with Enter alone; `Ctrl+Enter` runs and simplifies;
-  - F3/F4 insert into fields;
-  - option fields chosen by first letter;
-  - variable defaults taken from the selection's variables (derive-reference §2a).
-- **P6.3** Status line and provenance.
-- **P6.4** Menus, using our keyboard layer (S5 #8).
-- **P6.5** Command palette.
-- **P6.6** Which-key popup.
-- **P6.7** Computing indicator and `Esc` cancel.
-- **P6.8** Error display.
-- **P6.9** Per-frame cost (found by the Phase 2 simplify review, 2026-12-04). Today every
-  repaint (a mouse move, a caret blink) does work that grows with the session:
-  - every entry is laid out again (`render`: MathML, `formulary` parse and layout), even when
-    scrolled out of view. Entries never change after they are appended (C4), so keep a
-    `DisplayList` per `EntryId`, dropped only when the font or size changes, and draw only the
-    visible rows (`ScrollArea::show_rows` / `show_viewport`);
-  - the author preview parses again on every frame. Parse once per edit (the copying of every
-    entry's `Expr` is gone with P3.4's borrowing `ParseContext`);
-  - smaller: one `set_partial` per atlas page per frame instead of one per new glyph, and parse
-    the glyph font once (let `LoadedFont` serve the painter and the rasteriser, one font id).
-  - Acceptance: a test that a frame with many entries lays out none of them again.
+
+Detailed at the Phase 6 mini-gate on 2026-12-06. The owner's decisions are in
+[ADR 0027](adr/0027-phase-6-app-ux.md):
+
+- inequalities and the `or`/`and` heads come after v1;
+- a second engine command is refused while a job runs (a queue after v1);
+- Phase 4 follow-ups 4 and 5 move to P9.6, follow-up 3 joins P6.7;
+- the menus are interaction §4, with greyed items for later phases;
+- every math command opens a form, as in Derive (`S Enter`);
+- a form starts with the expression field `#n`;
+- Enter runs the form from any field, focus starts on the first option field.
+
+Phase 6 brings Derive's way of working to the Phase 5 command layer. The *Exploring Derive*
+activities that v1 can do become acceptance scenarios (ADR 0021 §10).
+
+- **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
+  step says otherwise. Each vibe job stays in one crate.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …` (or `fix(…)`), then
+  optionally `refactor(<crate>): …`. A step with parts in two crates has these per part.
+- **Acceptance:** `just test <crate>` for each crate the step touches, plus `just lint`. GUI steps
+  end with the owner's live check, with screenshots in `.screenshots/p6.N-*.png`
+  (development-workflow §7).
+- **Waves** (parts joined by ∥ touch different crates or files):
+  1. P6.0 ∥ P6.1a ∥ P6.9;
+  2. P6.1b (needs P6.0);
+  3. P6.7a ∥ P6.1c;
+  4. P6.7b ∥ P6.2a;
+  5. P6.2b ∥ P6.6;
+  6. P6.2c;
+  7. P6.3, then P6.8;
+  8. P6.4;
+  9. P6.5;
+  10. P6.10;
+  11. P6.11.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P6.0 Derive checks for Select, forms and Esc
+- **Executor:** Claude, with `just derive`, before any test depends on the results. They go into
+  derive-reference as §2d, checks 18 and up, each Unverified until a test pins it.
+- **Spec:**
+  - where Enter or `→` starts the selection in an entry;
+  - the arrows at the edges: the last operand, an atom, function arguments, powers, fractions,
+    matrices;
+  - Ctrl+Enter in a calculus prompt and in a Substitute prompt: one entry or two, and the
+    annotation;
+  - what `Esc` does at each level, and during a computation;
+  - the expression prompt given `#k` or a typed expression, and the annotation.
+- **Commit:** `docs: derive checks for select and forms`.
+
+### P6.1 Select mode
+- **Needs:** P6.0.
+- **P6.1a `acas-expr`** (Claude directly; smaller than a vibe spec):
+  - Scope: `crates/acas-expr/src/path.rs`, `tests/path.rs`.
+  - `Path::last_child`, `first_sibling` and `last_sibling`, like the existing helpers.
+  - Commits: `test(expr): specify path ends`, `feat(expr): path ends`.
+- **P6.1b `acas-commands`:**
+  - Scope: `src/{state,update,run,build}.rs`, new `src/select.rs`, `tests/update_select.rs`.
+  - `AppState.selection: Option<Path>`.
+  - `select.start`, `select.exit`, `prev`, `next`, `up`, `down`, `first`, `last` and `all`, per
+    interaction §3 and P6.0.
+  - Rewrite on a selection runs the engine on the part, puts the result back with
+    `Expr::replace_at` (it stays nested, ADR 0021 §2) and records `selection: Some(path)`.
+  - Build on a selection uses the part alone and records the selection.
+  - Afterwards the mode is Home and the whole new entry is highlighted (ADR 0027 §8).
+  - `entry.reevaluate` replays the path on its input; a path that no longer exists gives
+    `<Name>(#n'): the part is gone` (P).
+  - `append_command` takes the selection.
+  - Tests: the rows of derive-reference §2a as update tests (`Simplify(#1')`, `Dif(#1',a)`, Solve
+    on a part with one entry per root).
+  - Commits: `test(commands): specify select mode`, `feat(commands): select mode`.
+- **P6.1c `acas-app`** (after P6.9):
+  - Scope: `src/{entries,app}.rs`, `tests/select.rs`.
+  - The highlighted entry is rendered with the selection (`render(expr, Some(path), …)`).
+  - Test: Enter, the arrows, then `S` on `2+3+(x^2-1)/(x-1)` appends `2+3+(x+1)`.
+  - Commits: `test(app): specify the selection highlight`, `feat(app): selection highlight`.
+  - Owner live check: moving through `(a+b)^2 + (c+d)^2`.
+
+### P6.7 Background engine and Esc cancel
+Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
+- **P6.7a `acas-commands`:**
+  - Scope: `src/{state,run,update,action,effect}.rs`, `tests/update_engine.rs`.
+  - `AppState::busy()` comes from the pending job.
+  - A second engine command is refused with `computing… (Esc cancels)` (ADR 0027 §2).
+  - `job.cancel` (`Esc` in Home or Select while busy; in Author, `Esc` still cancels the line)
+    gives `Effect::CancelEngine(job)`.
+  - A `Cancelled` reply sets `<Name>(#n): cancelled` and appends nothing.
+  - Commits: `test(commands): specify busy and cancel`, `feat(commands): busy and cancel`.
+- **P6.7b `acas-app`:**
+  - Scope: `src/{runtime,app,worker}.rs`, `tests/common`, new `tests/background.rs`.
+  - The engine runs on its own thread, joined by `mpsc` channels: `RunEngine` sends the job, each
+    frame drains the replies and asks for a repaint while busy.
+  - `CancelEngine` sets the job's `CancelToken` (`ProcessRunner` polls it every 10 ms).
+  - The worker starts lazily (Phase 4 follow-up 3): on the first request, and after a cancel or a
+    timeout the slot stays empty until the next one.
+  - `Registry::restricted_to(&SymplexEngine::capabilities())` at start (ADR 0027 §15).
+  - A test helper `run_until_idle` steps frames until no job is pending.
+  - Tests: the UI answers keys during a slow fake job; `Esc` cancels it; a second `S` is refused;
+    `tests/worker.rs` stays green with the real `ProcessRunner`.
+  - Commits: `test(app): specify the background engine`, `feat(app): background engine and
+    cancel`.
+  - Owner live check: `9^9^9`, then `Esc`, on Linux and Windows.
+
+### P6.2 Forms
+- **Needs:** P6.1b and P6.7a.
+- **P6.2a `acas-keys`:**
+  - Scope: `src/{chord,keymap}.rs`, `tests/{chord,machine}.rs`.
+  - Shift is a chord class for named keys (Tab, F-keys, arrows); a letter with Shift still matches
+    as plain (ADR 0027 §11). `Shift+Tab` must parse as a key sequence.
+  - The Form-mode bindings themselves come from the registry rows (`KeyMap::defaults` reads
+    `default_keys`), so they arrive with P6.2b.
+  - Commits: `test(keys): specify shift chords`, `feat(keys): shift chords`.
+- **P6.2b `acas-commands`:**
+  - Scope: new `src/form.rs`, `src/{spec,registry,update,args}.rs`, new `tests/update_form.rs`;
+    `tests/update_engine.rs`, `tests/update_build.rs` and `tests/update_select.rs` are rewritten
+    for forms.
+  - `FormState { command, target_text, fields, focus }`, built from the `ArgSpec`s and
+    `default_args`. Variable defaults come from the selection's free variables (derive-reference
+    §2a).
+  - `Action::FormEdit(field, text)` and the `form.*` commands, registered with their Form-mode
+    keys (`Tab`, `Shift+Tab`, `Enter`, `Ctrl+Enter`, `Esc`). Enter runs from any field; focus
+    starts on the first option field, or on the expression field when there is none; a choice
+    letter picks and moves on (ADR 0027 §7).
+  - The expression field takes `#k` or an expression. Applicability is checked at submit on the
+    resolved target (ADR 0027 §13).
+  - Each field is parsed with the session's parse context; a bad field keeps the form open with
+    the error on it.
+  - `form.submit_simplify` runs the command, then simplifies its result (D20).
+  - `author.insert_entry` and `author.insert_entry_paren` (`F3`, `F4`) give
+    `Effect::InsertText(text)`: the highlighted entry or the selection, in canonical text.
+  - `ArgKind::Bindings` and Substitute (ADR 0027 §10), `matrix.eigen` (variable `w`) and
+    `matrix.rref` leave "not available yet".
+  - Every math command opens its form (ADR 0027 §5). `entry.reevaluate`, `author.accept_simplify`
+    and the trailing `=` still run without one (§14).
+  - Commits: `test(commands): specify forms`, `feat(commands): forms`.
+- **P6.2c `acas-app`:**
+  - Scope: new `src/form.rs`, `src/{app,runtime}.rs`, `tests/{commands,worker,select,background}.rs`
+    (adapted), new `tests/form.rs`.
+  - A form panel above the author line: one `TextEdit` per text field, a choice field as a row
+    with the current option marked.
+  - `InsertText` goes in at the caret of the focused field or of the author line.
+  - Tests: every form completes with Enter alone; Ctrl+Enter; F3 and F4 in the author line and in
+    a field; `F R Enter`; Substitute on a part and on a whole entry.
+  - Commits: `test(app): specify forms`, `feat(app): forms`.
+  - Owner live check: the keystroke recipes of P6.10, and the Spanish layout in a field.
+
+### P6.6 Which-key popup
+- **Scope:** `crates/acas-app`: new `src/whichkey.rs`, `src/app.rs`, `tests/whichkey.rs`.
+- **Spec:** after a prefix has been pending for 300 ms (P), a small popup lists its continuations
+  from `KeyMap::continuations` (`D Differentiate`, `I Integrate`, …). It closes on the next key or
+  `Esc`.
+- **Commits:** `test(app): specify the which-key popup`, `feat(app): which-key popup`.
+
+### P6.3 Status line
+- **Scope:** `crates/acas-commands`: `src/state.rs`, new `src/status.rs`, and every file that sets
+  the message (`src/{update,run,select,form}.rs`), `tests/status.rs`; then
+  `crates/acas-app/src/status.rs`.
+- **Spec:**
+  - `StatusLine { mode, settings, origin, message: Option<Message>, busy, compute_time }`, with
+    `Message { kind: Info | Error, text }`.
+  - The app draws three parts: the mode and settings (`HOME · char · normal · real · rad`); the
+    message, or else the highlighted entry's origin (`Simplify(#3')`); `computing… 1.2 s` while
+    busy, or `Compute time: 0.3 s` as in Derive.
+- **Commits:** `test(commands): specify the status line`, `feat(commands): status line`,
+  `feat(app): three-part status line`.
+
+### P6.8 Error display
+- **Needs:** P6.3 (the `Message` type).
+- **Scope:** `crates/acas-app`: `src/{author,form,status}.rs`, new `tests/errors.rs`.
+- **Spec:**
+  - a parse error on the author line puts the caret at the error and underlines the span, with the
+    hint below (as Derive put the cursor where the error was);
+  - a form field's error shows under the field;
+  - engine errors and refusals use the error style;
+  - a message clears on the next command, as today.
+- **Commits:** `test(app): specify error display`, `feat(app): error display`.
+
+### P6.4 Menus
+- **Scope:** `crates/acas-commands`: `src/registry.rs` (menu paths, new App ids, the session
+  toggles), `src/update.rs`, `tests/registry.rs`; then `crates/acas-app`: new `src/menu.rs`,
+  `src/app.rs`, `tests/menu.rs`.
+- **Spec (interaction §4, S5 #8, ADR 0017 §6):**
+  - the bar is built from `CommandSpec.menu`, in §4's order, with each item's active key;
+  - `Alt` alone or `F10` opens it; `Alt+letter`, `←`/`→` between menus, mnemonics, and `Esc` one
+    level back are our layer;
+  - items of later phases are greyed and show "not available yet". Today that text is a fallback
+    arm in `update.rs`, so the registry gains a queryable `available` flag (or
+    `Registry::is_available(id)`) that `update`, the menus and the palette (P6.5) all read;
+  - the item → command table is interaction §4; new App ids: `session.save_as`, `app.quit`,
+    `entry.copy_text`, `view.plot_pane`, `view.zoom_in`, `view.zoom_out`, `view.theme`,
+    `session.input_mode`, `session.multiplication`, `session.domain`, `session.angles`,
+    `session.declare`, `help.about`;
+  - the Session submenus (▸) list each setting's values and picking one sets it, with undo; the
+    four `session.*` commands, from the keys or the palette, cycle the value; zoom changes the
+    math size.
+- **Commits:** `test(commands): specify menu commands`, `feat(commands): menu commands`,
+  `test(app): specify the menu bar`, `feat(app): menu bar`.
+- Owner live check: every menu by keyboard on Linux and Windows.
+
+### P6.5 Command palette
+- **Scope:** `crates/acas-commands`: new `src/palette.rs`, `tests/palette.rs`; then
+  `crates/acas-app`: new `src/palette.rs`, `tests/palette.rs`.
+- **Spec:**
+  - `Ctrl+P` opens it; our own matcher ranks a prefix first, then a word start, then a subsequence
+    (ADR 0027 §16);
+  - each row shows the name, the keys and the menu path;
+  - Enter runs the command or opens its form; greyed commands cannot run.
+- **Commits:** `test(commands): specify palette matching`, `feat(commands): palette matching`,
+  `test(app): specify the palette`, `feat(app): command palette`.
+
+### P6.9 Per-frame cost
+Found by the Phase 2 simplify review, 2026-12-04. Today every repaint (a mouse move, a caret blink)
+does work that grows with the session.
+- **Scope:** `crates/acas-app`: `src/{entries,app,author,atlas,fonts}.rs`, `tests/entry_rows.rs`.
+- **Spec:**
+  - entries never change after they are appended (C4), so keep a `DisplayList` per
+    `(EntryId, Option<Path>, font size)`; the selection is part of the key, so the Select
+    highlight never shows a stale list;
+  - draw only the visible rows (`ScrollArea::show_viewport` with cached row heights, P;
+    `show_rows` needs equal heights);
+  - parse the author preview once per edit;
+  - one `set_partial` per atlas page per frame instead of one per new glyph, and parse the glyph
+    font once (let `LoadedFont` serve the painter and the rasteriser, one font id).
+- **Acceptance:** also a test that a repaint with many entries lays out none of them again.
+- **Commits:** `test(app): specify the layout cache`, `feat(app): layout cache and visible rows`.
+
+### P6.10 *Exploring Derive* scenarios
+- **Executor:** Claude (the tests are the step).
+- **Scope:** `crates/acas-app/tests/scenarios.rs`, kittest with the real symplex engine.
+- **Spec** (derive-reference §9, what v1 can do):
+  - guess and check: `38*42 = 1596`, then `K Enter`;
+  - `38*42 =` stores the value;
+  - simplify only a part: `2+3+(x^2-1)/(x-1)` → `2+3+(x+1)`, `Simplify(#1')`;
+  - Factor on a part: select the first sum of `(a^2+2a b+b^2) + (c+d)^2`, then `F Enter`, gives
+    `(a+b)^2 + (c+d)^2`, `Factor(#1')` (derive-reference §2a);
+  - a non-default option letter: `7x+21z-35y`, then `F T Enter` (Factor Trivial);
+  - `x^2-5x+6=0` by `L Enter` (two entries) and by Factor;
+  - Integrate with Ctrl+Enter;
+  - substitute without simplifying, then simplify ("slow motion");
+  - F3, edit one number, Enter ("edit, don't retype").
+  - No `VECTOR`, no Build and no plots: they are not in v1.
+- **Commit:** `test(app): exploring derive scenarios`.
+
+### P6.11 Phase check
+- **Executor:** Claude, with the owner for the live test.
+- **Spec:**
+  - `just ci` on Linux and on the Windows VM;
+  - the owner tests every Phase 6 key live on Linux and Windows: Select, forms, menus, palette,
+    which-key, `Esc` cancel on `9^9^9`, and the Spanish layout in forms;
+  - update the README status row and this section's statuses.
+- **Commit:** `docs: record phase 6 done`.
 
 ## Phase 7: plotting
 - **Scope:** `crates/acas-plot` (new), `crates/acas-app` (pane, keys), `crates/acas-session` (plots in
@@ -1704,6 +1925,8 @@ approves, then `docs: detail phase N`.
 - **P9.3** Windows packaging (tool to be decided at the mini-gate).
 - **P9.4** README and screenshots.
 - **P9.5** Tag `v0.1.0`.
+- **P9.6** Phase 4 follow-ups 4 (`Head::Transpose`) and 5 (presentation rule 7 as a stable
+  partition), moved here at the Phase 6 mini-gate (ADR 0027 §3). Before P9.5.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.

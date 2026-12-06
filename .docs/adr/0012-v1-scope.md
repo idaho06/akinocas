@@ -30,3 +30,6 @@
   points, data points, 1-2-5 zoom, copying cross coordinates) — see
   [research/derive-reference.md](../research/derive-reference.md) §10.
 - Docking window layout (until `egui_dock`/`egui_tiles` support the egui version in use).
+- **Added 2026-12-06 ([ADR 0027](0027-phase-6-app-ux.md)):** inequalities and the logic heads
+  `or`/`and` they need; a queue of engine jobs (v1 refuses a second command while one runs); a
+  preference to run commands at once without their form.
