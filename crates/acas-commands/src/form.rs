@@ -1,17 +1,18 @@
-//! A command's argument form (implementation-plan P6.2b loop 1; ADR 0027 §5–§9, §11, §13;
+//! A command's argument form (implementation-plan P6.2b loop 1; ADR 0027 §5–§9, §11, §13, §21;
 //! interaction.md §5): every math command opens one instead of running at once — the first
-//! field is the expression (`#n`), then one field per argument with its default. `Tab`/
-//! `Shift+Tab` move the focus (wrapping around), a choice field's option letter picks it and
-//! moves on, `Esc` closes the form back to the mode it was opened from, and `Enter` submits it
-//! (see [`submit`](crate::update)). This module holds the form's state and its pure rules;
-//! the opening and submitting live with the other commands in [`crate::update`].
+//! field is the expression (`#n`, another `#k`, or a typed expression), then one field per
+//! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
+//! field's option letter picks it and moves on, `Esc` closes the form back to the mode it was
+//! opened from, and `Enter` submits it (see [`submit`](crate::update)). This module holds the
+//! form's state and its pure rules; the opening and submitting live with the other commands in
+//! [`crate::update`].
 
 use std::collections::BTreeMap;
 
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, print_canonical};
-use acas_session::ArgValue;
+use acas_expr::{Expr, Path, print_canonical};
+use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
 use crate::select;
@@ -52,10 +53,69 @@ pub struct FormField {
 /// the argument's [`ArgKind`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldKind {
-    /// The first field: the expression the command runs on, pre-filled with `#n`.
+    /// The first field: the expression the command runs on — `#n` of the highlighted entry,
+    /// another `#k`, or a typed expression (ADR 0027 §6, §21).
     Target,
     /// An argument field.
     Arg(ArgKind),
+}
+
+/// What a submitted form's expression field (field 0) resolves to (ADR 0027 §6, §13, §21;
+/// derive-reference check 25): the command's target, with what the results record.
+#[derive(Clone, Debug)]
+pub(crate) enum FormTarget {
+    /// Left as it is — blank, or `#n` of the highlighted entry: the highlighted entry `source`,
+    /// running on its selected part `selection` in Select mode, else on the whole `expr`
+    /// (`None` for a comment, or nothing highlighted).
+    Highlighted {
+        /// The highlighted entry, if any.
+        source: Option<EntryId>,
+        /// The expression the command runs on, when the entry has one.
+        expr: Option<Expr>,
+        /// The selected part of the entry the command runs on, recorded with the results.
+        selection: Option<Path>,
+    },
+    /// `#k`: the whole entry at position `k` — never primed; `expr` is `None` for a comment.
+    Entry {
+        /// The entry at position `k`.
+        source: EntryId,
+        /// The entry's expression, when it has one.
+        expr: Option<Expr>,
+    },
+    /// A typed expression: no entry of its own, recorded as the argument `target` so
+    /// `entry.reevaluate` can replay it (ADR 0027 §21).
+    Typed(Expr),
+}
+
+impl FormTarget {
+    /// The expression the command runs on — the selected part in Select mode — when the target
+    /// has one (a comment, or nothing highlighted, has none).
+    pub(crate) fn expr(&self) -> Option<&Expr> {
+        match self {
+            FormTarget::Highlighted { expr, .. } | FormTarget::Entry { expr, .. } => expr.as_ref(),
+            FormTarget::Typed(expr) => Some(expr),
+        }
+    }
+
+    /// The source entry the results record as their input: the highlighted entry or the `#k`
+    /// entry, and `None` for a typed expression (ADR 0027 §21).
+    pub(crate) fn source(&self) -> Option<EntryId> {
+        match self {
+            FormTarget::Highlighted { source, .. } => *source,
+            FormTarget::Entry { source, .. } => Some(*source),
+            FormTarget::Typed(_) => None,
+        }
+    }
+
+    /// The selected part of the source the command ran on, to record with the results
+    /// (`Some(path)`); `None` for the whole entry — a `#k` target is never primed — and for a
+    /// typed expression.
+    pub(crate) fn selection(&self) -> Option<&Path> {
+        match self {
+            FormTarget::Highlighted { selection, .. } => selection.as_ref(),
+            FormTarget::Entry { .. } | FormTarget::Typed(_) => None,
+        }
+    }
 }
 
 /// Opens `spec`'s form (ADR 0027 §5): the mode becomes Form and, unless a form is already open
@@ -195,13 +255,14 @@ pub(crate) fn close(state: &mut AppState) {
 }
 
 /// Converts the form's argument fields (all but the expression) into the command's arguments,
-/// keyed by field name (ADR 0026 §9), each through [`convert_field`]: setting a field's
-/// `error` and returning `None` when a field is invalid.
+/// inserted into `args` keyed by field name (ADR 0026 §9), each through [`convert_field`]:
+/// setting a field's `error` and returning `false` when a field is invalid (the arguments
+/// collected so far stay in `args`).
 pub(crate) fn collect_args(
     form: &mut FormState,
     ctx: &ParseContext,
-) -> Option<BTreeMap<String, ArgValue>> {
-    let mut args = BTreeMap::new();
+    args: &mut BTreeMap<String, ArgValue>,
+) -> bool {
     let mut valid = true;
     for field in form.fields.iter_mut().skip(1) {
         match convert_field(&field.kind, &field.text, ctx) {
@@ -215,7 +276,81 @@ pub(crate) fn collect_args(
             }
         }
     }
-    valid.then_some(args)
+    valid
+}
+
+/// Resolves a submitted form's expression field (field 0, trimmed) against `state` (ADR 0027
+/// §6, §13, §21; derive-reference check 25) and returns the command's target — or `None`, with
+/// field 0's `error` set, when the text is invalid. Blank, or exactly `#n` of the highlighted
+/// entry, keeps the highlighted entry as it is — with its selected part as the target in Select
+/// mode. `#k` is the whole entry at position `k`, never primed: `no entry #k` when there is
+/// none. Anything else is parsed with `ctx` as an expression and inserted into `args` as the
+/// argument `target`, so `entry.reevaluate` can replay it; a parse error's text is field 0's
+/// error.
+pub(crate) fn resolve_target(
+    state: &AppState,
+    form: &mut FormState,
+    ctx: &ParseContext,
+    args: &mut BTreeMap<String, ArgValue>,
+) -> Option<FormTarget> {
+    let text = form.fields.first()?.text.trim().to_string();
+    let highlighted = state.highlighted_position();
+    // Left as it is when blank, or when `#n` is the highlighted entry's own position.
+    let left_as_is = match hash_position(&text) {
+        Some(n) => Some(n) == highlighted,
+        None => text.is_empty(),
+    };
+    if left_as_is {
+        let source = state.highlight;
+        let expr = source
+            .and_then(|id| state.session.get(id))
+            .and_then(|entry| entry.expr());
+        let (expr, selection) = match expr {
+            Some(expr) => {
+                let (target, selection) =
+                    select::command_target(expr.clone(), state.selection.as_ref());
+                (Some(target), selection)
+            }
+            None => (None, None),
+        };
+        Some(FormTarget::Highlighted {
+            source,
+            expr,
+            selection,
+        })
+    } else if let Some(position) = hash_position(&text) {
+        match state.session.by_position(position) {
+            Some(entry) => Some(FormTarget::Entry {
+                source: entry.id,
+                expr: entry.expr().cloned(),
+            }),
+            None => {
+                form.fields[0].error = Some(format!("no entry {text}"));
+                None
+            }
+        }
+    } else {
+        match parse(&text, ctx) {
+            Ok(expr) => {
+                args.insert("target".to_string(), ArgValue::Expr(expr.clone()));
+                Some(FormTarget::Typed(expr))
+            }
+            Err(error) => {
+                form.fields[0].error = Some(error.to_string());
+                None
+            }
+        }
+    }
+}
+
+/// The position `text` refers to when it is exactly `#` followed by decimal digits: `#n` is the
+/// entry at position `n`. A number too big for `usize` saturates (no entry is ever at it).
+fn hash_position(text: &str) -> Option<usize> {
+    let digits = text.strip_prefix('#')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(digits.parse().unwrap_or(usize::MAX))
 }
 
 /// Converts one field of `kind` with the text `text` into its argument value: `Ok(Some(value))`

@@ -154,24 +154,27 @@ pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
     highlighted_expr_ref(state).cloned()
 }
 
-/// Applies the math command `spec` to `target` — the highlighted entry's expression, or its
-/// selected part in Select mode — recording `selection` in the results' provenance (ADR 0026
-/// §9), with the arguments `args` (a submitted form's values, or the command's defaults for
-/// the runs without a form): decodes them — an engine command (`run::command_op`) starts a
-/// job recording them, a building command (`build::build_expr`) appends the built node at once
-/// recording them. A command run from Select mode leaves it: mode Home, selection `None`, the
-/// new entry highlighted as usual. Returns `None` when `spec` is neither, so the caller can
-/// say `<Name>: not available yet`.
+/// Applies the math command `spec` to `target` — the resolved expression field of a submitted
+/// form ([`form::resolve_target`]), or the expression a run without a form passes — with the
+/// source entry `source` (the entry the command ran on; `None` for a typed expression in a
+/// form's expression field, ADR 0027 §21, or a trailing `=` on the author line) and the
+/// selection `selection` recorded in the results' provenance (ADR 0026 §9), with the arguments
+/// `args` (a submitted form's values, or the command's defaults for the runs without a form):
+/// decodes them — an engine command (`run::command_op`) starts a job recording them, a building
+/// command (`build::build_expr`) appends the built node at once recording them, with `source` as
+/// its input (an empty input list for a typed expression). A command run from Select mode
+/// leaves it: mode Home, selection `None`, the new entry highlighted as usual. Returns `None`
+/// when `spec` is neither, so the caller can say `<Name>: not available yet`.
 fn apply_command(
     state: &mut AppState,
     spec: &CommandSpec,
     target: Expr,
+    source: Option<EntryId>,
     selection: Option<Path>,
     args: BTreeMap<String, ArgValue>,
 ) -> Option<Vec<Effect>> {
     let mut op_target = Some(target);
     let effects = if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
-        let source = state.highlight;
         Some(run::run_op(
             state,
             spec,
@@ -183,9 +186,13 @@ fn apply_command(
             },
         ))
     } else if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
-        if let Some(source) = state.highlight {
-            state.append_command(built, &spec.id, vec![source], args, selection);
-        }
+        state.append_command(
+            built,
+            &spec.id,
+            source.into_iter().collect(),
+            args,
+            selection,
+        );
         Some(Vec::new())
     } else {
         None
@@ -199,16 +206,19 @@ fn apply_command(
 // ---------------------------------------------------------------- the form's submit
 
 /// `form.submit` (Enter, from any field; ADR 0027 §7, §13): runs the open form's command with
-/// the form's values — a no-op without an open form. The argument fields are converted first
-/// ([`form::collect_args`]): a bad field keeps the form open with the error on it and says
-/// `<Name>: check the form`. Then an engine command ([`run::is_engine_command`]) is refused
-/// while a job runs (ADR 0027 §2) — the busy message is set and the form stays open — and the
-/// applicability is checked ([`applicability_refusal`]): a refusal sets its message, closes
-/// the form and returns to the mode the form was opened from, since there is nothing to run
-/// the command on. Otherwise the form closes, the app returns to that mode, and the command
-/// runs on the highlighted entry's expression, or its selected part (see
-/// [`select::command_target`]), through [`apply_command`] with the form's arguments; a command
-/// with no implementation yet says `<Name>: not available yet`.
+/// the form's values — a no-op without an open form. The fields are resolved first — the
+/// argument fields through [`form::collect_args`] and the expression field (field 0) through
+/// [`form::resolve_target`] (ADR 0027 §6, §21): blank or `#n` of the highlighted entry keeps the
+/// highlighted entry (and its selected part in Select mode), `#k` targets the whole entry at
+/// position `k`, and anything else is a typed expression recorded as the argument `target`. A
+/// bad field keeps the form open with the error on it and says `<Name>: check the form`. Then an
+/// engine command ([`run::is_engine_command`]) is refused while a job runs (ADR 0027 §2) — the
+/// busy message is set and the form stays open — and the applicability is checked on the
+/// resolved target ([`target_refusal`]; ADR 0027 §13): a refusal sets its message, closes the
+/// form and returns to the mode the form was opened from, since there is nothing to run the
+/// command on. Otherwise the form closes, the app returns to that mode, and the command runs
+/// on the resolved target through [`apply_command`] with the form's arguments; a command with
+/// no implementation yet says `<Name>: not available yet`.
 fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
         return Vec::new();
@@ -218,28 +228,37 @@ fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         form::close(state);
         return Vec::new();
     };
-    let args = {
-        let ctx = state.session.parse_context();
-        form::collect_args(&mut form, &ctx)
-    };
-    let Some(args) = args else {
-        state.error(format!("{}: check the form", spec.name));
-        return keep_form_open(state, form);
+    let ctx = state.session.parse_context();
+    let mut args = BTreeMap::new();
+    let fields_valid = form::collect_args(&mut form, &ctx, &mut args);
+    let resolved = form::resolve_target(state, &mut form, &ctx, &mut args);
+    let target = match (fields_valid, resolved) {
+        (true, Some(target)) => target,
+        _ => {
+            state.error(format!("{}: check the form", spec.name));
+            return keep_form_open(state, form);
+        }
     };
     if run::is_engine_command(spec.id.as_str()) && refuse_if_busy(state) {
         return keep_form_open(state, form);
     }
-    if let Some(refusal) = applicability_refusal(state, spec) {
+    if let Some(refusal) = target_refusal(state, spec, &target) {
         state.error(refusal);
         form::close(state);
         return Vec::new();
     }
     form::close(state);
-    let Some(expr) = highlighted_expr(state) else {
+    let Some(expr) = target.expr().cloned() else {
         return Vec::new();
     };
-    let (target, selection) = select::command_target(expr, state.selection.as_ref());
-    match apply_command(state, spec, target, selection, args) {
+    match apply_command(
+        state,
+        spec,
+        expr,
+        target.source(),
+        target.selection().cloned(),
+        args,
+    ) {
         Some(effects) => effects,
         None => {
             state.error(format!("{}: not available yet", spec.name));
@@ -279,6 +298,42 @@ fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String>
     let target = select::target_expr(state, expr);
     if spec.applies_to == Applicability::NeedsRelation
         && !matches!(target, Expr::Node(head, _) if head.is_relation())
+    {
+        return Some(format!("{}: not a relation", spec.name));
+    }
+    None
+}
+
+/// The refusal message when `spec` does not apply to a submitted form's resolved `target`
+/// ([`form::FormTarget`]; ADR 0027 §13), or `None` when it does — the same messages as
+/// [`applicability_refusal`], but on the resolved target: `<Name>: no entry highlighted` when
+/// the target has neither an entry nor an expression (nothing highlighted), `<Name>: the entry
+/// is a comment` when the resolved entry is a comment, and `<Name>: not a relation` when a
+/// relation is needed but the target expression — the selected part in Select mode, else the
+/// whole entry, or the typed expression (ADR 0027 §21) — is not an `Expr::Node(head, _)` with
+/// `head.is_relation()`.
+fn target_refusal(
+    state: &AppState,
+    spec: &CommandSpec,
+    target: &form::FormTarget,
+) -> Option<String> {
+    if spec.applies_to == Applicability::Always {
+        return None;
+    }
+    let has_entry = target
+        .source()
+        .is_some_and(|id| state.session.get(id).is_some());
+    if !has_entry && target.expr().is_none() {
+        return Some(format!("{}: no entry highlighted", spec.name));
+    }
+    if spec.applies_to == Applicability::NeedsEntry && has_entry {
+        return None;
+    }
+    let Some(expr) = target.expr() else {
+        return Some(format!("{}: the entry is a comment", spec.name));
+    };
+    if spec.applies_to == Applicability::NeedsRelation
+        && !matches!(expr, Expr::Node(head, _) if head.is_relation())
     {
         return Some(format!("{}: not a relation", spec.name));
     }
@@ -424,7 +479,7 @@ fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec
         return Vec::new();
     };
     let args = default_args(spec, &expr);
-    apply_command(state, spec, expr, None, args).unwrap_or_default()
+    apply_command(state, spec, expr, Some(id), None, args).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- navigation
@@ -524,9 +579,9 @@ const REEVALUATE_GONE: &str = "Reevaluate: the input entry is gone";
 
 /// `entry.reevaluate`: appends a new entry and never changes one (ADR 0021 §3). A typed entry
 /// is accepted again from its input with the session's current parse context (see
-/// [`reevaluate_authored`]); a command's entry runs the same command again on its source
-/// entry's current expression, on the same selected part when the provenance records one (see
-/// [`reevaluate_command`]).
+/// [`reevaluate_authored`]); a command's entry runs the same command again, replaying its
+/// recorded arguments, on its source entry's current expression, on the same selected part when
+/// the provenance records one (see [`reevaluate_command`]).
 fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(id) = state.highlight else {
         return Vec::new();
@@ -543,12 +598,14 @@ fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             command,
             inputs,
             selection,
+            args,
             ..
         } => {
             let command = command.clone();
-            let source = inputs.first().copied();
+            let inputs = inputs.clone();
             let selection = selection.clone();
-            reevaluate_command(state, registry, &command, source, selection)
+            let args = args.clone();
+            reevaluate_command(state, registry, &command, &inputs, &selection, &args)
         }
     }
 }
@@ -567,25 +624,46 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
     }
 }
 
-/// `entry.reevaluate` of a command's entry: runs the command `command` again on its source
-/// entry's (`source`) current expression, without a form and with the default arguments (ADR
-/// 0027 §14) exactly as a submitted form with its defaults would — an engine command starts a
-/// job, a building command appends at once. A command
-/// whose provenance records a selection replays on the same part `path` of the source's current
-/// expression, and the result is recorded with the same selection (a Rewrite puts it back at
-/// `path`); when the part is no longer in the source expression, sets `<Name>(#n'): the part is
-/// gone` and appends nothing. When the source entry is gone or has no expression, sets
-/// [`REEVALUATE_GONE`].
+/// `entry.reevaluate` of a command's entry: runs the command `command` again without a form,
+/// replaying the arguments recorded in its provenance (`args`, ADR 0027 §14) exactly as the form
+/// recorded them — an engine command starts a job, a building command appends at once. With a
+/// source entry (`inputs` non-empty), the command runs on the source's current expression, on
+/// the same selected part when the provenance records one, and the result is recorded with the
+/// same selection (a Rewrite puts it back at `path`); when the part is no longer in the source
+/// expression, sets `<Name>(#n'): the part is gone` and appends nothing. When the source entry
+/// is gone or has no expression, sets [`REEVALUATE_GONE`]. With no input entries, the command
+/// ran on a typed expression in a form's expression field (ADR 0027 §21; derive-reference check
+/// 25): when the recorded `args` hold it as `target`, the command runs on that expression again
+/// with no source, so the new entry reads `Name(typed)` as well; otherwise the input is gone
+/// ([`REEVALUATE_GONE`]).
 fn reevaluate_command(
     state: &mut AppState,
     registry: &Registry,
     command: &str,
-    source: Option<EntryId>,
-    selection: Option<Path>,
+    inputs: &[EntryId],
+    selection: &Option<Path>,
+    args: &BTreeMap<String, ArgValue>,
 ) -> Vec<Effect> {
-    let Some((source, expr)) =
-        source.and_then(|source| entry_expr(state, source).map(|expr| (source, expr)))
-    else {
+    if inputs.is_empty() {
+        let Some(spec) = registry.get(command) else {
+            return Vec::new();
+        };
+        return match args.get("target") {
+            Some(ArgValue::Expr(expr)) => {
+                let expr = expr.clone();
+                apply_command(state, spec, expr, None, None, args.clone()).unwrap_or_default()
+            }
+            _ => {
+                state.error(REEVALUATE_GONE);
+                Vec::new()
+            }
+        };
+    }
+    let Some(source) = inputs.first().copied() else {
+        state.error(REEVALUATE_GONE);
+        return Vec::new();
+    };
+    let Some(expr) = entry_expr(state, source) else {
         state.error(REEVALUATE_GONE);
         return Vec::new();
     };
@@ -593,7 +671,7 @@ fn reevaluate_command(
     let Some(spec) = registry.get(command) else {
         return Vec::new();
     };
-    if let Some(path) = &selection
+    if let Some(path) = selection
         && expr.get(path).is_none()
     {
         let name = registry.display_name(command);
@@ -607,6 +685,5 @@ fn reevaluate_command(
         return Vec::new();
     }
     let (target, selection) = select::command_target(expr, selection.as_ref());
-    let args = default_args(spec, &target);
-    apply_command(state, spec, target, selection, args).unwrap_or_default()
+    apply_command(state, spec, target, Some(source), selection, args.clone()).unwrap_or_default()
 }

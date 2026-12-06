@@ -63,7 +63,8 @@ pub(crate) struct Pending {
     job: JobId,
     /// The command that started the job (`algebra.simplify` for a trailing `=` as well).
     command: CommandId,
-    /// The entry the command ran on; `None` for a trailing `=` on the author line.
+    /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
+    /// expression in a form's expression field (ADR 0027 §21).
     source: Option<EntryId>,
     /// The selected part of the source the command ran on (`Some(path)`; `None` for the whole
     /// entry, also for a root selection) — the results are recorded with it, a Rewrite result is
@@ -80,7 +81,8 @@ pub(crate) struct Pending {
 /// kind. Travels through [`run_op`], [`start`] and [`start_job`] together.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
-    /// The entry the command ran on; `None` for a trailing `=` on the author line.
+    /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
+    /// expression in a form's expression field (ADR 0027 §21).
     pub(crate) source: Option<EntryId>,
     /// The selected part of the source the command ran on (`Some(path)`; `None` for the whole
     /// entry, also for a root selection).
@@ -435,7 +437,8 @@ fn put_back(state: &AppState, pending: &Pending, rewrite: bool, result: Expr) ->
 /// The message when the command `name` run on `source` fails: `<Name>(#n): <error>` with the
 /// source's current position — primed `<Name>(#n'): <error>` when it ran on a selected part
 /// (`selection`) — `<Name>(#?): <error>` when the source is gone, and `<Name>: <error>` when
-/// the job had no source (a trailing `=`).
+/// the job had no source (a trailing `=` on the author line, or a typed expression in a form's
+/// expression field, ADR 0027 §21).
 pub(crate) fn error_message(
     state: &AppState,
     name: &str,
