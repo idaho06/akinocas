@@ -92,8 +92,9 @@ cancel, error display, and a cheaper frame. Several questions were open at the m
     re-plan): Factor + Ctrl+Enter runs Factor, then Simplify on each result, one entry per
     result, recorded `Simplify(Factor(#1))`. Simplify + Ctrl+Enter is plain Simplify. A building
     command (Integrate, Substitute, …) runs one Simplify job on the built node. The outer
-    Simplify is recorded as the argument `then` = `Simplify` (Proposed), so the file format does
-    not change.
+    Simplify is recorded as the argument `then` = `algebra.simplify` (its command id, so the
+    status line takes the name from the registry), so the file format does not change. On a
+    part, each result is simplified before it is put back. `Esc` stops the chain.
 21. **A typed expression in a form's expression field follows Derive** (owner, 2026-12-06;
     derive-reference check 25): only the result is appended, with no entry for the typed
     expression. Its provenance has no input entry and records the typed expression as the

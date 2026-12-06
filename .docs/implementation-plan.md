@@ -1809,6 +1809,12 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   - Ctrl+Enter on an engine command chains a Simplify job (ADR 0027 §20); a typed expression in
     the expression field appends only the result, recorded with no input and the `target`
     argument (§21, derive-reference check 25).
+  - **Status:** loops 1–3 done (2026-12-06): `3af97b1`, `4e5d471`, refactor `0047100`;
+    `0355ee2`, `d62d06a`, `99741be`, refactor `a0a6198`; `a55d4de`, `31d6f12`, `3f1df73`. Loop 1
+    also submits with the form's values (else every math command would stop working); loop 2
+    took `#k`, the typed expression and re-evaluate with the recorded arguments. A refusal of
+    applicability closes the form (as Derive opens no prompt then); a bad field or the busy
+    refusal keeps it open. `Tab` wraps; a command while a form is open replaces it.
   - Done in four loops (re-plan, 2026-12-06), each with its test and feat commits:
     1. **lifecycle:** `FormState`, opening, `form.next`/`prev`/`cancel`, `FormEdit`, choice
        letters, `return_mode`, the `form.*` rows;
