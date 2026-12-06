@@ -1,11 +1,12 @@
 //! Engine jobs (implementation-plan P5.3b; ADR 0026 §2, §3, §9, as amended by ADR 0027 §2,
-//! §12, §13, §14): the requests the engine commands send — decoded from the submitted form's
-//! argument values, or from the command's argument defaults (which come from the registry's
+//! §12, §13, §14, §18, §20): the requests the engine commands send — decoded from the submitted
+//! form's argument values, or from the command's argument defaults (which come from the registry's
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
-//! runs without a form — the pending job that remembers what a result belongs to, and the
+//! runs without a form — the pending job that remembers what a result belongs to, the
+//! "run and simplify" chain of Ctrl+Enter (ADR 0027 §20; derive-reference check 22), and the
 //! handling of [`crate::Action::EngineDone`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Display;
 
 use acas_engine::{
@@ -28,6 +29,14 @@ use crate::update::{DEFAULT_TIME_LIMIT_MS, entry_expr_ref};
 /// The id of the Simplify command (`algebra.simplify`): the one command referenced outside its
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
 pub(crate) const SIMPLIFY_ID: &str = "algebra.simplify";
+
+/// Whether the arguments `args` ask for "run and simplify" (Ctrl+Enter, ADR 0027 §18, §20): the
+/// argument `then` holds the Simplify command's id as text — the same value
+/// [`acas_session::Session::origin_text`] wraps the origin in — so a re-evaluate that replays
+/// the recorded arguments gets it for free. Any other `then` value is ignored.
+pub(crate) fn wants_simplify(args: &BTreeMap<String, ArgValue>) -> bool {
+    matches!(args.get("then"), Some(ArgValue::Text(id)) if id == SIMPLIFY_ID)
+}
 
 /// Whether `id` is an engine command — one [`command_op`] decodes into an operation, which
 /// therefore starts a job when run; while a job runs such a command's form still opens, and
@@ -99,6 +108,9 @@ enum PendingKind {
     Command {
         /// Whether the command is a Rewrite command.
         rewrite: bool,
+        /// What "run and simplify" (Ctrl+Enter, ADR 0027 §18, §20) does with the results: the
+        /// chain of Simplify jobs, if any.
+        then: Then,
     },
     /// `expr =` on the author line (R1): when done, `expr = result` is appended as typed.
     Guess {
@@ -107,6 +119,33 @@ enum PendingKind {
         /// The whole author line, kept as the entry's input.
         input: String,
     },
+}
+
+/// The "run and simplify" chain of a Ctrl+Enter run (ADR 0027 §18, §20; derive-reference check
+/// 22), carried on a pending command job: the command's own job runs first, then a Simplify job
+/// (default options) on each raw result, one at a time, all within the same busy period.
+#[derive(Debug)]
+enum Then {
+    /// A plain run: the job's results are appended as it answers.
+    None,
+    /// Ctrl+Enter on an engine command: the pending job is the command's own job; when it
+    /// answers successfully, its raw results (the parts only, before any put back) are
+    /// simplified one at a time — a Simplify job starts on the first, and so on (see
+    /// [`Then::Simplifying`]).
+    Own,
+    /// A Simplify job of the chain is pending: it runs on one raw result of the command's own
+    /// job; when it answers, its first result is put back (a Rewrite on a part, as [`put_back`]
+    /// does) and appended, then the next raw result is simplified, or the chain ends.
+    Simplifying {
+        /// The raw results still to simplify after the one the pending job runs on.
+        rest: VecDeque<Expr>,
+        /// The first job's note, shown as an info message when the chain ends.
+        note: Option<String>,
+    },
+    /// Ctrl+Enter on a building command (derive-reference check 22: `Simp(Int(#1,x))`): the
+    /// pending job is the one Simplify job (default options) on the built node; when it
+    /// answers, each result is appended as the building command's own result — not put back.
+    Built,
 }
 
 /// Decodes the engine command `id` into its operation on the target expression — taken out of
@@ -163,6 +202,56 @@ pub(crate) fn run_op(
         op,
         PendingKind::Command {
             rewrite: spec.kind == CommandKind::Rewrite,
+            then: Then::None,
+        },
+    )
+}
+
+/// Runs the engine command `spec` with "run and simplify" (Ctrl+Enter, ADR 0027 §20): the job
+/// for `op` starts as [`run_op`] does, but marked [`Then::Own`] — when it answers successfully,
+/// its results are not appended yet; a Simplify job (default options) starts on each raw
+/// result in turn (see [`simplify_next`]).
+pub(crate) fn run_op_then(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    op: EngineOp,
+    target: JobTarget,
+) -> Vec<Effect> {
+    start(
+        state,
+        spec,
+        target,
+        op,
+        PendingKind::Command {
+            rewrite: spec.kind == CommandKind::Rewrite,
+            then: Then::Own,
+        },
+    )
+}
+
+/// Runs the building command `spec` with "run and simplify" (Ctrl+Enter, ADR 0027 §20;
+/// derive-reference check 22): the built node is not appended; one Simplify job (default
+/// options, as [`command_op`] builds them for empty arguments) starts on it, recording the
+/// building command's id, source, selection and arguments — when it answers, each result is
+/// appended as the building command's result ([`Then::Built`]).
+pub(crate) fn run_built_then(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    built: Expr,
+    target: JobTarget,
+) -> Vec<Effect> {
+    let mut op_target = Some(built);
+    let Some(op) = command_op(SIMPLIFY_ID, &mut op_target, &BTreeMap::new()) else {
+        return Vec::new();
+    };
+    start(
+        state,
+        spec,
+        target,
+        op,
+        PendingKind::Command {
+            rewrite: false,
+            then: Then::Built,
         },
     )
 }
@@ -201,7 +290,9 @@ pub(crate) fn start_guess(
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` (derive-reference check 24; ADR 0027
-/// §2). Always returns no effects.
+/// §2) — with the original command's name when a "run and simplify" chain is cancelled. Returns
+/// no effects, except when a chain continues (ADR 0027 §20): then the next Simplify job's one
+/// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
     state: &mut AppState,
     registry: &Registry,
@@ -216,12 +307,18 @@ pub(crate) fn engine_done(
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
+            Vec::new()
         }
-        Ok(output) => finish_ok(state, pending, output),
-        Err(EngineError::Cancelled) => fail(state, registry, &pending, "aborted"),
-        Err(error) => fail(state, registry, &pending, &error),
+        Ok(output) => finish_ok(state, registry, pending, output),
+        Err(EngineError::Cancelled) => {
+            fail(state, registry, &pending, "aborted");
+            Vec::new()
+        }
+        Err(error) => {
+            fail(state, registry, &pending, &error);
+            Vec::new()
+        }
     }
-    Vec::new()
 }
 
 /// `EngineUnavailable(job, reason)`: the pending job `job` could not run because there is no
@@ -307,7 +404,9 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
 
 /// Starts a job: takes the next job id, increments it, records the pending job and returns the
 /// one [`Effect::RunEngine`]. A second job is never started while one is pending (ADR 0027
-/// §2): the callers refuse an engine command while the app is busy.
+/// §2): the callers refuse an engine command while the app is busy — except the "run and
+/// simplify" chain (ADR 0027 §20), which starts its next Simplify job only after the previous
+/// job's answer took the pending entry out (see [`simplify_next`]).
 fn start_job(
     state: &mut AppState,
     command: &CommandId,
@@ -386,23 +485,28 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 
 // ---------------------------------------------------------------- results
 
-/// The pending job succeeded: appends its results and highlights the last one — or, for a
-/// trailing `=`, appends `expr = result` as typed — and sends a note to the message. A Rewrite
-/// command that ran on a selected part puts each result back into the source entry at the
-/// selection (see [`put_back`]); every result is recorded with the job's selection.
-fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
-    match pending.kind {
-        PendingKind::Command { rewrite } => {
-            for result in output.results {
-                let expr = put_back(state, &pending, rewrite, result);
-                state.append_command(
-                    expr,
-                    &pending.command,
-                    pending.source.iter().copied().collect(),
-                    pending.args.clone(),
-                    pending.selection.clone(),
-                );
-            }
+/// The pending job succeeded: what its results become — for a plain run, each result is
+/// appended and highlighted (a Rewrite command that ran on a selected part puts it back
+/// first, see [`put_back`]); for a trailing `=`, `expr = result` is appended as typed — and a
+/// note goes to the message. A "run and simplify" chain (ADR 0027 §20) instead continues: the
+/// next Simplify job's one [`Effect::RunEngine`], or no effects when the chain ends (its first
+/// job's note is then shown, see [`end_chain`]).
+fn finish_ok(
+    state: &mut AppState,
+    registry: &Registry,
+    pending: Pending,
+    output: EngineOutput,
+) -> Vec<Effect> {
+    let kind = pending.kind;
+    let command = pending.command;
+    let target = JobTarget {
+        source: pending.source,
+        selection: pending.selection,
+        args: pending.args,
+    };
+    match kind {
+        PendingKind::Command { rewrite, then } => {
+            finish_command(state, registry, &command, target, rewrite, then, output)
         }
         PendingKind::Guess { expr, input } => {
             if let Some(result) = output.results.into_iter().next() {
@@ -411,22 +515,153 @@ fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
                     .append(eq(expr, result), Some(input), Provenance::Authored);
                 state.highlight = Some(id);
             }
+            if let Some(note) = output.note {
+                state.info(note);
+            }
+            Vec::new()
         }
-    }
-    if let Some(note) = output.note {
-        state.info(note);
     }
 }
 
-/// Puts the result `result` of the pending job back into the source entry's current expression
-/// at the job's selection: a Rewrite command replaces only the selected part of a copy of the
-/// whole entry, kept nested (ADR 0021 §1). A Build command's result — or a result whose source
-/// entry or part is gone — is the result itself.
-fn put_back(state: &AppState, pending: &Pending, rewrite: bool, result: Expr) -> Expr {
-    if let Some(path) = &pending.selection
+/// The pending command job succeeded: appends its results per `then` (ADR 0027 §20) and
+/// returns the effects — none for a plain run and when the chain ends here, the next Simplify
+/// job's one [`Effect::RunEngine`] when the chain continues.
+fn finish_command(
+    state: &mut AppState,
+    registry: &Registry,
+    command: &CommandId,
+    target: JobTarget,
+    rewrite: bool,
+    then: Then,
+    output: EngineOutput,
+) -> Vec<Effect> {
+    match then {
+        Then::None => {
+            for result in output.results {
+                let expr = put_back(
+                    state,
+                    target.source,
+                    target.selection.as_ref(),
+                    rewrite,
+                    result,
+                );
+                append_result(state, command, &target, expr);
+            }
+            if let Some(note) = output.note {
+                state.info(note);
+            }
+            Vec::new()
+        }
+        Then::Own => {
+            // The command's own job answered: its raw results (the parts only, before any put
+            // back) are simplified one at a time; the first Simplify job starts now.
+            let raw: VecDeque<Expr> = output.results.into();
+            simplify_next(state, registry, command, target, rewrite, raw, output.note)
+        }
+        Then::Simplifying { rest, note } => {
+            // A Simplify job of the chain answered: its first result is put back (a Rewrite on
+            // a part) and appended with the original command and arguments; then the next raw
+            // result is simplified, or the chain ends.
+            if let Some(result) = output.results.into_iter().next() {
+                let expr = put_back(
+                    state,
+                    target.source,
+                    target.selection.as_ref(),
+                    rewrite,
+                    result,
+                );
+                append_result(state, command, &target, expr);
+            }
+            simplify_next(state, registry, command, target, rewrite, rest, note)
+        }
+        Then::Built => {
+            // The Simplify job on a building command's built node answered: each result is
+            // appended as the building command's own result — not put back.
+            for result in output.results {
+                append_result(state, command, &target, result);
+            }
+            if let Some(note) = output.note {
+                state.info(note);
+            }
+            Vec::new()
+        }
+    }
+}
+
+/// Appends `expr` as the result of the command `command` run on `target` — recorded with the
+/// source, selection and arguments in its provenance (ADR 0026 §9) — and highlights it.
+fn append_result(state: &mut AppState, command: &CommandId, target: &JobTarget, expr: Expr) {
+    state.append_command(
+        expr,
+        command,
+        target.source.iter().copied().collect(),
+        target.args.clone(),
+        target.selection.clone(),
+    );
+}
+
+/// Continues a "run and simplify" chain (ADR 0027 §20) with the raw results `raw` still to
+/// simplify: when there is none left, the chain ends ([`end_chain`], showing the first job's
+/// `note`). Otherwise the next one is taken out and a Simplify job with the default options (as
+/// [`command_op`] builds them for empty arguments) starts on it — same command, source,
+/// selection and arguments, a new job id — the kind [`Then::Simplifying`] holding the rest and
+/// the `note`; the app stays busy. Returns that job's one [`Effect::RunEngine`].
+fn simplify_next(
+    state: &mut AppState,
+    registry: &Registry,
+    command: &CommandId,
+    target: JobTarget,
+    rewrite: bool,
+    mut raw: VecDeque<Expr>,
+    note: Option<String>,
+) -> Vec<Effect> {
+    let Some(expr) = raw.pop_front() else {
+        return end_chain(state, note);
+    };
+    let Some(spec) = registry.get(command.as_str()) else {
+        return Vec::new();
+    };
+    let mut op_target = Some(expr);
+    let Some(op) = command_op(SIMPLIFY_ID, &mut op_target, &BTreeMap::new()) else {
+        return Vec::new();
+    };
+    start(
+        state,
+        spec,
+        target,
+        op,
+        PendingKind::Command {
+            rewrite,
+            then: Then::Simplifying { rest: raw, note },
+        },
+    )
+}
+
+/// The chain ends: the pending entry is already taken out, so the app is not busy any more;
+/// the first job's `note`, if any, is shown as an info message. Returns no effects.
+fn end_chain(state: &mut AppState, note: Option<String>) -> Vec<Effect> {
+    if let Some(note) = note {
+        state.info(note);
+    }
+    Vec::new()
+}
+
+/// Puts the result `result` of a command run on the source entry `source` back into the
+/// source's current expression at the selection `selection`: a Rewrite command (`rewrite`)
+/// replaces only the selected part of a copy of the whole entry, kept nested (ADR 0021 §1). A
+/// Build command's result — or a result whose source entry or part is gone — is the result
+/// itself.
+fn put_back(
+    state: &AppState,
+    source: Option<EntryId>,
+    selection: Option<&Path>,
+    rewrite: bool,
+    result: Expr,
+) -> Expr {
+    if let Some(path) = selection
         && rewrite
-        && let Some(source) = pending.source.and_then(|id| entry_expr_ref(state, id))
-        && let Ok(whole) = source.replace_at(path, result.clone())
+        && let Some(expr) = source.and_then(|id| entry_expr_ref(state, id))
+        && let Ok(whole) = expr.replace_at(path, result.clone())
     {
         whole
     } else {

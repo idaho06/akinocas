@@ -120,6 +120,9 @@ const COMMANDS: &[Row] = &[
         App, &["Shift+Tab"], FORM, Always, no_args),
     ("form.submit", "Run", "Run the command with the form's values.",
         App, &["Enter"], FORM, Always, no_args),
+    ("form.submit_simplify", "Run and simplify",
+        "Run the command with the form's values, then simplify the result.",
+        App, &["Ctrl+Enter"], FORM, Always, no_args),
     ("form.cancel", "Cancel form", "Close the form without running the command.",
         App, &["Esc"], FORM, Always, no_args),
     // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).

@@ -113,7 +113,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "job.cancel" => return run::cancel(state),
         "form.next" => form::move_focus(state, true),
         "form.prev" => form::move_focus(state, false),
-        "form.submit" => return submit(state, registry),
+        "form.submit" => return submit(state, registry, false),
+        "form.submit_simplify" => return submit(state, registry, true),
         "form.cancel" => form::cancel(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
@@ -162,9 +163,13 @@ pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
 /// `args` (a submitted form's values, or the command's defaults for the runs without a form):
 /// decodes them — an engine command (`run::command_op`) starts a job recording them, a building
 /// command (`build::build_expr`) appends the built node at once recording them, with `source` as
-/// its input (an empty input list for a typed expression). A command run from Select mode
-/// leaves it: mode Home, selection `None`, the new entry highlighted as usual. Returns `None`
-/// when `spec` is neither, so the caller can say `<Name>: not available yet`.
+/// its input (an empty input list for a typed expression). When the recorded arguments ask for
+/// "run and simplify" — `then` holds [`run::SIMPLIFY_ID`] (Ctrl+Enter, ADR 0027 §18, §20) — the
+/// run is chained instead: a building command's built node is not appended but simplified by one
+/// job (`run::run_built_then`), an engine command's results are each simplified in turn
+/// (`run::run_op_then`); a re-evaluate replays the recorded `then` for free. A command run from
+/// Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
+/// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 fn apply_command(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -174,26 +179,40 @@ fn apply_command(
     args: BTreeMap<String, ArgValue>,
 ) -> Option<Vec<Effect>> {
     let mut op_target = Some(target);
+    let then = run::wants_simplify(&args);
     let effects = if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
-        Some(run::run_op(
-            state,
-            spec,
-            op,
-            run::JobTarget {
-                source,
-                selection,
-                args,
-            },
-        ))
-    } else if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
-        state.append_command(
-            built,
-            &spec.id,
-            source.into_iter().collect(),
-            args,
+        let job_target = run::JobTarget {
+            source,
             selection,
-        );
-        Some(Vec::new())
+            args,
+        };
+        if then {
+            Some(run::run_op_then(state, spec, op, job_target))
+        } else {
+            Some(run::run_op(state, spec, op, job_target))
+        }
+    } else if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
+        if then {
+            Some(run::run_built_then(
+                state,
+                spec,
+                built,
+                run::JobTarget {
+                    source,
+                    selection,
+                    args,
+                },
+            ))
+        } else {
+            state.append_command(
+                built,
+                &spec.id,
+                source.into_iter().collect(),
+                args,
+                selection,
+            );
+            Some(Vec::new())
+        }
     } else {
         None
     };
@@ -205,21 +224,27 @@ fn apply_command(
 
 // ---------------------------------------------------------------- the form's submit
 
-/// `form.submit` (Enter, from any field; ADR 0027 §7, §13): runs the open form's command with
-/// the form's values — a no-op without an open form. The fields are resolved first — the
-/// argument fields through [`form::collect_args`] and the expression field (field 0) through
+/// `form.submit` (Enter) and `form.submit_simplify` (Ctrl+Enter, ADR 0027 §11, §18) — `Enter`
+/// runs the open form's command with the form's values, Ctrl+Enter runs it and then simplifies
+/// the result (`then_simplify`); a no-op without an open form. The fields are resolved first —
+/// the argument fields through [`form::collect_args`] and the expression field (field 0) through
 /// [`form::resolve_target`] (ADR 0027 §6, §21): blank or `#n` of the highlighted entry keeps the
 /// highlighted entry (and its selected part in Select mode), `#k` targets the whole entry at
 /// position `k`, and anything else is a typed expression recorded as the argument `target`. A
-/// bad field keeps the form open with the error on it and says `<Name>: check the form`. Then an
-/// engine command ([`run::is_engine_command`]) is refused while a job runs (ADR 0027 §2) — the
-/// busy message is set and the form stays open — and the applicability is checked on the
-/// resolved target ([`target_refusal`]; ADR 0027 §13): a refusal sets its message, closes the
-/// form and returns to the mode the form was opened from, since there is nothing to run the
-/// command on. Otherwise the form closes, the app returns to that mode, and the command runs
-/// on the resolved target through [`apply_command`] with the form's arguments; a command with
-/// no implementation yet says `<Name>: not available yet`.
-fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+/// bad field keeps the form open with the error on it and says `<Name>: check the form`. Then a
+/// run that needs the engine is refused while a job runs (ADR 0027 §2, §13) — an engine command
+/// ([`run::is_engine_command`]), and Ctrl+Enter on any command but Simplify, which needs the
+/// engine even for a building command — the busy message is set and the form stays open. The
+/// applicability is checked on the resolved target ([`target_refusal`]; ADR 0027 §13): a refusal
+/// sets its message, closes the form and returns to the mode the form was opened from, since
+/// there is nothing to run the command on. Otherwise the form closes, the app returns to that
+/// mode, and the command runs on the resolved target through [`apply_command`] with the form's
+/// arguments; a Ctrl+Enter on a command other than Simplify itself — for Simplify, Ctrl+Enter
+/// is exactly plain Simplify and records nothing extra — additionally records the argument
+/// `then` = `algebra.simplify` in the arguments (ADR 0027 §20), so the results read
+/// `Simplify(Name(#n))` and a re-evaluate replays it. A command with no implementation yet says
+/// `<Name>: not available yet`.
+fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
         return Vec::new();
     };
@@ -239,13 +264,24 @@ fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             return keep_form_open(state, form);
         }
     };
-    if run::is_engine_command(spec.id.as_str()) && refuse_if_busy(state) {
+    // Ctrl+Enter (ADR 0027 §18, §20): unless the command is Simplify itself, the submit records
+    // `then` = Simplify's id in the arguments, and the run needs the engine (the chained
+    // Simplify job), so it is refused while a job runs even for a building command (ADR 0027
+    // §13).
+    let then_simplify = then_simplify && spec.id.as_str() != run::SIMPLIFY_ID;
+    if (run::is_engine_command(spec.id.as_str()) || then_simplify) && refuse_if_busy(state) {
         return keep_form_open(state, form);
     }
     if let Some(refusal) = target_refusal(state, spec, &target) {
         state.error(refusal);
         form::close(state);
         return Vec::new();
+    }
+    if then_simplify {
+        args.insert(
+            "then".to_string(),
+            ArgValue::Text(run::SIMPLIFY_ID.to_string()),
+        );
     }
     form::close(state);
     let Some(expr) = target.expr().cloned() else {

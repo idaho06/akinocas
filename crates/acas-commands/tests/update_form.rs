@@ -771,7 +771,8 @@ fn ctrl_enter_on_simplify_is_plain_simplify() {
 
 #[test]
 fn ctrl_enter_on_a_part_simplifies_the_result_then_puts_it_back() {
-    let mut state = with_entries(&["(x^2-1) + c"]);
+    // `(x^2-1)*c`: the first operand is the sum (a sum's terms would be flattened).
+    let mut state = with_entries(&["(x^2-1)*c"]);
     run(&mut state, "select.start");
     run(&mut state, "algebra.factor");
     let (first, _) = job(run(&mut state, "form.submit_simplify"));
@@ -783,10 +784,11 @@ fn ctrl_enter_on_a_part_simplifies_the_result_then_puts_it_back() {
     );
     done(&mut state, second, results(&["(x+1)*(x-1)"]));
     let last = state.session.entries().last().expect("an entry");
-    assert_eq!(
-        last.expr(),
-        Some(&parse_canonical("(x+1)*(x-1) + c").expect("parses"))
-    );
+    let factored = parse_canonical("(x+1)*(x-1)").expect("parses");
+    let whole = typed_expr("(x^2-1)*c")
+        .replace_at(&Path::root().child(0), factored)
+        .expect("the part exists");
+    assert_eq!(last.expr(), Some(&whole));
     assert_eq!(status(&state), "Simplify(Factor(#1'))");
 }
 
