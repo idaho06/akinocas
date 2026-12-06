@@ -278,7 +278,9 @@ impl Session {
     /// entry (a typed expression or a comment) reads `typed`; a command reads its name followed
     /// by its inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in
     /// the session, and the first input primed when the command ran on a selection (ADR 0021
-    /// §1), for example `Simplify(#2')`.
+    /// §1), for example `Simplify(#2')`. A command with no input entries ran on an expression
+    /// typed into its form (ADR 0027 §21) and reads `Name(typed)`, for example
+    /// `Simplify(typed)`, as Derive's `Simp(User)`.
     pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
         let entry = self.get(id)?;
         match &entry.provenance {
@@ -289,6 +291,10 @@ impl Session {
                 selection,
                 ..
             } => {
+                let command_name = name(command);
+                if inputs.is_empty() {
+                    return Some(format!("{command_name}(typed)"));
+                }
                 let primed = selection.is_some();
                 let inputs = inputs
                     .iter()
@@ -296,7 +302,7 @@ impl Session {
                     .map(|(i, input)| self.input_text(*input, primed && i == 0))
                     .collect::<Vec<_>>()
                     .join(", ");
-                Some(format!("{}({})", name(command), inputs))
+                Some(format!("{command_name}({inputs})"))
             }
         }
     }
