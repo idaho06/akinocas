@@ -73,3 +73,32 @@ fn only_the_visible_rows_are_drawn() {
     assert!(drawn < 40, "{drawn} glyph meshes drawn for 60 entries");
     assert!(drawn > 0, "the visible rows are drawn");
 }
+
+#[test]
+fn the_highlighted_last_row_is_drawn_after_scrolling() {
+    // Owner's live check (2026-12-06): with the list scrolled, the visible range was taken from
+    // the screen clip rect instead of the content viewport, so the last rows were not painted.
+    let mut h = app_with_entries(40);
+    h.run_steps(2);
+    let visuals = h.ctx.global_style().visuals.clone();
+    let highlight_ink = visuals.selection.stroke.color;
+    let inked = glyph_meshes(&h)
+        .iter()
+        .any(|m| m.vertices.iter().any(|v| v.color == highlight_ink));
+    assert_eq!(h.state().highlighted(), Some(40));
+    assert!(inked, "the highlighted row #40 is not drawn");
+}
+
+#[test]
+fn going_to_the_first_entry_draws_it() {
+    let mut h = app_with_entries(40);
+    press(&mut h, eframe::egui::Key::Home);
+    h.run_steps(2);
+    let visuals = h.ctx.global_style().visuals.clone();
+    let highlight_ink = visuals.selection.stroke.color;
+    let inked = glyph_meshes(&h)
+        .iter()
+        .any(|m| m.vertices.iter().any(|v| v.color == highlight_ink));
+    assert_eq!(h.state().highlighted(), Some(1));
+    assert!(inked, "the highlighted row #1 is not drawn");
+}
