@@ -15,7 +15,8 @@ use crate::spec::{ArgKind, CommandKind, CommandSpec};
 /// `Var` as [`preferred_variable`] of `expr` (`x` when it has none), a `Vars` as the empty list
 /// (all variables) — or, for a Build command (Solve), the preferred variable's name, or empty
 /// when `expr` has none or is a top-level vector (a system) — and an `Expr` as its default,
-/// left out when it is blank (an indefinite integral's bounds).
+/// left out when it is blank (an indefinite integral's bounds). A `Bindings` argument has no
+/// default value: its fields are built when the form opens (ADR 0027 §10).
 pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, ArgValue> {
     let mut args = BTreeMap::new();
     for arg in &spec.args {
@@ -28,6 +29,9 @@ pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, 
                 default: Some(default),
             } => ArgValue::Expr(default.clone()),
             ArgKind::Expr { default: None } => continue,
+            // Expanded by the form into one field per target variable (or part); no single
+            // default value (ADR 0027 §10).
+            ArgKind::Bindings => continue,
         };
         args.insert(arg.name.clone(), value);
     }

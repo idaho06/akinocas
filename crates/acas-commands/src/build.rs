@@ -1,17 +1,21 @@
-//! The building commands (the Calculus and Matrix menus; ADR 0026 §8): they build the
-//! unevaluated node from the highlighted expression — decoded from the submitted form's
-//! argument values, or from the command's argument defaults (which come from the registry's
-//! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
-//! runs without a form — and append it at once; no engine job, the
+//! The building commands (the Calculus and Matrix menus, and Substitute; ADR 0026 §8): they
+//! build the unevaluated node from the highlighted expression — decoded from the submitted
+//! form's argument values, or from the command's argument defaults (which come from the
+//! registry's [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args))
+//! for the runs without a form — and append it at once; no engine job, the
 //! engine evaluates it later when a Simplify runs on it (D20).
 
 use std::collections::BTreeMap;
 
 use acas_expr::build::{func, int, neg, node, pow, sym};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, substitute};
 use acas_session::ArgValue;
 
 use crate::args::{expr as arg_expr, int as arg_int, text as arg_text, var};
+
+/// The id of the Substitute command (`algebra.substitute`): the one building command
+/// referenced outside its dispatch — the submit's run on a part.
+pub(crate) const SUBSTITUTE_ID: &str = "algebra.substitute";
 
 /// Builds the expression of the building command `id` from the target expression — taken out
 /// of `f` by value — decoded from the arguments `args` (a submitted form's values, or the
@@ -41,9 +45,34 @@ pub(crate) fn build_expr(
         "matrix.transpose" => func("transpose", vec![f.take()?]),
         "matrix.eigen" => func("eigenvalues", vec![f.take()?]),
         "matrix.rref" => func("row_reduce", vec![f.take()?]),
+        SUBSTITUTE_ID => substitute_pairs(f, args)?,
         _ => return None,
     };
     Some(built)
+}
+
+/// `substitute(f, pairs)`: with a `part` and a `value` argument (Substitute run on a selected
+/// part; ADR 0027 §10, derive-reference check 17), the one pair `(part, value)` — every subtree
+/// equal to the part is replaced; otherwise one pair `(sym(v), value)` per `sub:<v>` argument
+/// holding an `Expr` (Substitute on a whole entry, a `#k` or a typed expression). No pair
+/// leaves `f` unchanged. The result is not simplified (derive-reference check 23; Ctrl+Enter
+/// simplifies it through the `then` path, ADR 0027 §18).
+fn substitute_pairs(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
+    let f = f.take()?;
+    let pairs = match (arg_expr(args, "part"), arg_expr(args, "value")) {
+        (Some(part), Some(value)) => vec![(part.clone(), value.clone())],
+        _ => args
+            .iter()
+            .filter_map(|(name, value)| {
+                let var = name.strip_prefix("sub:")?;
+                let ArgValue::Expr(value) = value else {
+                    return None;
+                };
+                Some((sym(var), value.clone()))
+            })
+            .collect::<Vec<_>>(),
+    };
+    Some(substitute(&f, &pairs))
 }
 
 /// `int(f, v)` — `int(f, v, a, b)` when both bounds are present: the (in)definite integral of

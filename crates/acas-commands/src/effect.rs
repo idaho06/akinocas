@@ -14,4 +14,7 @@ pub enum Effect {
     /// Cancel the running engine job (ADR 0027 §12); the runtime sets its cancel token, and the
     /// engine answers with [`crate::Action::EngineDone`] and `EngineError::Cancelled`.
     CancelEngine(JobId),
+    /// Insert this text at the caret of the author line or the focused form field — the app's
+    /// text widget owns the caret (ADR 0027 consequences; F3/F4).
+    InsertText(String),
 }

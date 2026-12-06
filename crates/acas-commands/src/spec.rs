@@ -115,6 +115,9 @@ pub enum ArgKind {
         /// The default value, or blank.
         default: Option<Expr>,
     },
+    /// The values to substitute: one field per free variable of the target, or one for a
+    /// selected part — built when the form opens (ADR 0027 §10).
+    Bindings,
 }
 
 /// One argument of a command: a field of its form.

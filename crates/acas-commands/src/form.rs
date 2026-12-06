@@ -3,15 +3,17 @@
 //! field is the expression (`#n`, another `#k`, or a typed expression), then one field per
 //! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
 //! field's option letter picks it and moves on, `Esc` closes the form back to the mode it was
-//! opened from, and `Enter` submits it (see [`submit`](crate::update)). This module holds the
-//! form's state and its pure rules; the opening and submitting live with the other commands in
+//! opened from, and `Enter` submits it (see [`submit`](crate::update)). A `Bindings` argument
+//! (Substitute) is expanded when the form opens into one field per free variable of the target,
+//! or one `value` field for a selected part (ADR 0027 §10). This module holds the form's state
+//! and its pure rules; the opening and submitting live with the other commands in
 //! [`crate::update`].
 
 use std::collections::BTreeMap;
 
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Path, print_canonical};
+use acas_expr::{Expr, Path, free_variables, print_canonical};
 use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
@@ -123,13 +125,15 @@ impl FormTarget {
 /// selection is kept. The first field is the expression, pre-filled with `#n` of the
 /// highlighted entry (empty when nothing is highlighted); each argument field holds its
 /// default on the command's target — the highlighted entry's expression, or its selected
-/// part (see [`select::command_target`]), or `x` when nothing is highlighted. The focus
-/// starts on the first argument field, or on the expression field when there is none. No
-/// busy or applicability check happens here: both happen at submit (ADR 0027 §13).
+/// part (see [`select::command_target`]), or `x` when nothing is highlighted. An
+/// [`ArgKind::Bindings`] argument is expanded instead (see [`binding_fields`], ADR 0027 §10).
+/// The focus starts on the first argument field, or on the expression field when there is
+/// none. No busy or applicability check happens here: both happen at submit (ADR 0027 §13).
 pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
-    let target = highlighted_expr(state)
-        .map(|expr| select::command_target(expr, state.selection.as_ref()).0)
-        .unwrap_or_else(|| sym("x"));
+    let (target, selection) = match highlighted_expr(state) {
+        Some(expr) => select::command_target(expr, state.selection.as_ref()),
+        None => (sym("x"), None),
+    };
     let defaults = default_args(spec, &target);
     let mut fields = Vec::with_capacity(spec.args.len() + 1);
     fields.push(FormField {
@@ -142,13 +146,17 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         error: None,
     });
     for arg in &spec.args {
-        fields.push(FormField {
-            name: arg.name.clone(),
-            label: arg.label.clone(),
-            kind: FieldKind::Arg(arg.kind.clone()),
-            text: default_text(&arg.name, &defaults),
-            error: None,
-        });
+        if let ArgKind::Bindings = arg.kind {
+            fields.extend(binding_fields(&target, selection.as_ref()));
+        } else {
+            fields.push(FormField {
+                name: arg.name.clone(),
+                label: arg.label.clone(),
+                kind: FieldKind::Arg(arg.kind.clone()),
+                text: default_text(&arg.name, &defaults),
+                error: None,
+            });
+        }
     }
     let focus = usize::from(fields.len() > 1);
     if state.form.is_none() {
@@ -160,6 +168,40 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         focus,
     });
     state.mode = Mode::Form;
+}
+
+/// The fields an [`ArgKind::Bindings`] argument expands into when the form opens (ADR 0027
+/// §10; derive-reference §2c check 17): when the selection `selection` is a non-root path
+/// inside the highlighted entry, `target` is the selected part and there is ONE `value` field
+/// pre-filled with the part's canonical text; otherwise one field per free variable of
+/// `target`, alphabetical, named `sub:<name>` and pre-filled with the name. No free variable
+/// means no field.
+fn binding_fields(target: &Expr, selection: Option<&Path>) -> Vec<FormField> {
+    let field = |name: String, label: String, text: String| FormField {
+        name,
+        label,
+        kind: FieldKind::Arg(ArgKind::Expr { default: None }),
+        text,
+        error: None,
+    };
+    if selection.is_some() {
+        vec![field(
+            "value".to_string(),
+            "Value".to_string(),
+            print_canonical(target),
+        )]
+    } else {
+        free_variables(target)
+            .into_iter()
+            .map(|v| {
+                field(
+                    format!("sub:{}", v.as_str()),
+                    v.as_str().to_string(),
+                    v.as_str().to_string(),
+                )
+            })
+            .collect()
+    }
 }
 
 /// The default text of the argument field `name`, from the command's default arguments
@@ -382,6 +424,9 @@ fn convert_field(
                     .map_err(|error| error.to_string())
             }
         }
+        // Never reached: a Bindings argument is expanded into its fields when the form opens
+        // (ADR 0027 §10), so no field carries this kind.
+        FieldKind::Arg(ArgKind::Bindings) => Ok(None),
     }
 }
 

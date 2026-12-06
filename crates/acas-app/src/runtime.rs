@@ -35,6 +35,9 @@ pub(crate) fn dispatch(
                 }
             }
             Effect::CancelEngine(job) => host.cancel(job),
+            // The form panel (P6.2c) and the author line's text widget own the caret, so
+            // inserting text at it is theirs, not this loop's.
+            Effect::InsertText(_) => {}
         }
     }
 }

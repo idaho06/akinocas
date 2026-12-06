@@ -138,7 +138,7 @@ const COMMANDS: &[Row] = &[
     ("algebra.solve", "Solve", "Solve the selected relation for a variable.",
         Build, &["L"], HOME_SELECT, NeedsExpression, variables_args),
     ("algebra.substitute", "Substitute", "Substitute a value for a variable in the selected part.",
-        Rewrite, &["U"], HOME_SELECT, NeedsExpression, no_args),
+        Rewrite, &["U"], HOME_SELECT, NeedsExpression, subst_args),
     ("algebra.approximate", "Approximate", "Evaluate the selected part numerically.",
         Rewrite, &["X"], HOME_SELECT, NeedsExpression, digits_args),
     ("algebra.check", "Check", "Check whether the selected relation holds.",
@@ -252,7 +252,7 @@ fn specs() -> Vec<CommandSpec> {
 
 // ---------------------------------------------------------------- form fields
 
-/// No form fields (most commands; Substitute's fields are built by its form, P6.2).
+/// No form fields (most commands).
 fn no_args() -> Vec<ArgSpec> {
     Vec::new()
 }
@@ -320,6 +320,13 @@ fn factor_args() -> Vec<ArgSpec> {
 /// Approximate's field: Digits (ADR 0021 §7).
 fn digits_args() -> Vec<ArgSpec> {
     vec![int_arg("digits", "Digits", 6, 1, 100)]
+}
+
+/// Substitute's field: Values — one `ArgKind::Bindings` argument, which the form expands into
+/// one field per free variable of the target, or one `value` field for a selected part
+/// (ADR 0027 §10; derive-reference §2c check 17).
+fn subst_args() -> Vec<ArgSpec> {
+    vec![arg("bindings", "Values", ArgKind::Bindings)]
 }
 
 /// Differentiate's fields: Variable, Order (derive-reference §2c check 14).

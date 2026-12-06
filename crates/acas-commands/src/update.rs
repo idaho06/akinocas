@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
-use acas_expr::{Expr, ParseError, Path};
+use acas_expr::{Expr, ParseError, Path, print_canonical};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
@@ -74,8 +74,8 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// command) opens its form through [`form::open`] and returns no effects — no busy or
 /// applicability check happens here, both happen at [`submit`]. An App command goes through
 /// the applicability check ([`applicability_refusal`]) and then the match below (the author
-/// line, navigation, Select, delete, undo/redo, re-evaluate, the form keys), or sets
-/// `<Name>: not available yet`.
+/// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
+/// keys), or sets `<Name>: not available yet`.
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -97,6 +97,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "author.accept" => return accept_author(state, registry),
         "author.accept_simplify" => return accept_simplify(state, registry),
         "author.cancel" => cancel_author(state),
+        "author.insert_entry" => return insert_entry(state, false),
+        "author.insert_entry_paren" => return insert_entry(state, true),
         "nav.prev" => navigate(state, Nav::Prev),
         "nav.next" => navigate(state, Nav::Next),
         "nav.first" => navigate(state, Nav::First),
@@ -240,8 +242,10 @@ fn apply_command(
 /// arguments; a Ctrl+Enter on a command other than Simplify itself — for Simplify, Ctrl+Enter
 /// is exactly plain Simplify and records nothing extra — additionally records the argument
 /// `then` = `algebra.simplify` in the arguments (ADR 0027 §20), so the results read
-/// `Simplify(Name(#n))` and a re-evaluate replays it. A command with no implementation yet says
-/// `<Name>: not available yet`.
+/// `Simplify(Name(#n))` and a re-evaluate replays it. Substitute on a selected part instead
+/// runs on the whole highlighted entry, recorded unprimed (`selection` `None`) with the part
+/// as the `Expr` argument `part` (ADR 0027 §10; derive-reference check 17). A command with no
+/// implementation yet says `<Name>: not available yet`.
 fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
         return Vec::new();
@@ -285,14 +289,21 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     let Some(expr) = target.expr().cloned() else {
         return Vec::new();
     };
-    match apply_command(
-        state,
-        spec,
-        expr,
-        target.source(),
-        target.selection().cloned(),
-        args,
-    ) {
+    // Substitute on a selected part runs on the WHOLE highlighted entry, recorded unprimed —
+    // `selection` `None`, so the status reads `Sub(#1)` — with the part itself as the `Expr`
+    // argument `part` (ADR 0027 §10; derive-reference check 17); the `value` field is already
+    // in `args`.
+    let (expr, selection) = if spec.id.as_str() == build::SUBSTITUTE_ID
+        && let Some(path) = target.selection()
+        && let Some(whole) = highlighted_expr(state)
+        && let Some(part) = whole.get(path)
+    {
+        args.insert("part".to_string(), ArgValue::Expr(part.clone()));
+        (whole, None)
+    } else {
+        (expr, target.selection().cloned())
+    };
+    match apply_command(state, spec, expr, target.source(), selection, args) {
         Some(effects) => effects,
         None => {
             state.error(format!("{}: not available yet", spec.name));
@@ -495,6 +506,22 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// `author.cancel`: clears the line and returns to Home (see [`leave_author`]).
 fn cancel_author(state: &mut AppState) {
     leave_author(state);
+}
+
+/// `author.insert_entry` (F3) and `author.insert_entry_paren` (F4): the highlighted entry's
+/// expression — or its selected part when the selection is a non-root path inside it (Select
+/// mode, or a form opened from Select; see [`select::target_expr`]) — as canonical text, as
+/// one [`Effect::InsertText`] at the caret of the author line or the focused form field (the
+/// app's text widget owns the caret, ADR 0027 consequences); F4 wraps the text in parentheses.
+/// The mode does not change. The applicability check above already refused it with
+/// `Insert entry: no entry highlighted` when nothing is highlighted.
+fn insert_entry(state: &AppState, paren: bool) -> Vec<Effect> {
+    let Some(expr) = highlighted_expr_ref(state) else {
+        return Vec::new();
+    };
+    let text = print_canonical(select::target_expr(state, expr));
+    let text = if paren { format!("({text})") } else { text };
+    vec![Effect::InsertText(text)]
 }
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
