@@ -9,6 +9,7 @@ pub mod effect;
 pub mod env;
 pub mod form;
 pub mod menu;
+pub mod palette;
 pub mod registry;
 mod run;
 mod select;
