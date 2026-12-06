@@ -481,6 +481,13 @@ is highlighted. Every run starts with the last entry highlighted.
     - `1001!` starts computing, and `Esc` aborts it: the message line says **`Aborted`**,
       **nothing is appended**, and the source entry stays highlighted (its annotation `User`
       on the status line).
+25. **A typed expression in the expression prompt** (Claude, 2026-12-06, `just derive`). Entry
+    `a+b`, keys `s left 2 x enter` (`left` puts the cursor on `#`, so the typed text overwrites
+    `#1`):
+    - **one entry is appended, the result** `#2: 2·x`, highlighted, with the annotation
+      **`Simp(User)`**: the typed expression is not kept as an entry of its own;
+    - the same with Calculus Integrate did not run headless (the keys after `c i` were lost);
+      Unverified, assumed to follow the same rule (`Int(User,x)`).
 
 ## 3. Provenance: annotations (M 3.12)
 

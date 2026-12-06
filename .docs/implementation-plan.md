@@ -1806,7 +1806,17 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
     `matrix.rref` leave "not available yet".
   - Every math command opens its form (ADR 0027 §5). `entry.reevaluate`, `author.accept_simplify`
     and the trailing `=` still run without one (§14).
-  - Commits: `test(commands): specify forms`, `feat(commands): forms`.
+  - Ctrl+Enter on an engine command chains a Simplify job (ADR 0027 §20); a typed expression in
+    the expression field appends only the result, recorded with no input and the `target`
+    argument (§21, derive-reference check 25).
+  - Done in four loops (re-plan, 2026-12-06), each with its test and feat commits:
+    1. **lifecycle:** `FormState`, opening, `form.next`/`prev`/`cancel`, `FormEdit`, choice
+       letters, `return_mode`, the `form.*` rows;
+    2. **submit:** the expression field, field parsing and errors, applicability, the busy
+       refusal, `apply_command` with the form's args; the Phase 5 tests become `X Enter`;
+    3. **Ctrl+Enter:** `then` and the chained Simplify; an `acas-session` part prints
+       `Simplify(Integrate(#1))` and `Simplify(typed)` in `origin_text`;
+    4. **F3/F4, Substitute and the matrix leftovers.**
 - **P6.2c `acas-app`:**
   - Scope: new `src/form.rs`, `src/{app,runtime}.rs`, `tests/{commands,worker,select,background}.rs`
     (adapted), new `tests/form.rs`.

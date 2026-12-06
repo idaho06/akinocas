@@ -88,6 +88,17 @@ cancel, error display, and a cheaper frame. Several questions were open at the m
     highlighted part can be watched and picked with `F3`/`F4`); it takes the keyboard through
     Form mode and disappears when the form ends. The which-key popup (P6.6) is a small floating
     area just above the status line that never takes the focus (Proposed).
+20. **Ctrl+Enter on an engine command chains a Simplify job** (owner, 2026-12-06, at the Phase 6
+    re-plan): Factor + Ctrl+Enter runs Factor, then Simplify on each result, one entry per
+    result, recorded `Simplify(Factor(#1))`. Simplify + Ctrl+Enter is plain Simplify. A building
+    command (Integrate, Substitute, …) runs one Simplify job on the built node. The outer
+    Simplify is recorded as the argument `then` = `Simplify` (Proposed), so the file format does
+    not change.
+21. **A typed expression in a form's expression field follows Derive** (owner, 2026-12-06;
+    derive-reference check 25): only the result is appended, with no entry for the typed
+    expression. Its provenance has no input entry and records the typed expression as the
+    `Expr` argument `target` (Proposed), so `entry.reevaluate` can replay it; the status line
+    reads `Simplify(typed)`, as Derive's `Simp(User)`.
 
 ## Consequences
 
