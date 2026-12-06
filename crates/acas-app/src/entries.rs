@@ -167,7 +167,7 @@ impl EntryRows {
             entry: entry.id,
             selection: selection.cloned(),
             ppp: ppp.to_bits(),
-            size: painter.size().to_bits(),
+            size: painter.size_bits(),
         };
         let fm = match self.boxes.get(&key) {
             Some(fm) => *fm,
@@ -423,9 +423,9 @@ fn formula_contents(
 /// The height and width of `entry`'s row, laid out at the row's selection: the label and the
 /// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
 /// the deeper of the two descents, and as wide as the label, the gap and the formula; a
-/// comment or a failed layout is a plain text row. The formula's ascent and descent are its real ink extent (the
-/// glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so a tall formula's row
-/// contains every glyph it draws.
+/// comment or a failed layout is a plain text row. The formula's ascent and descent are its
+/// real ink extent (the glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so
+/// a tall formula's row contains every glyph it draws.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,

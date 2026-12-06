@@ -50,17 +50,10 @@ pub(crate) fn show(
         return;
     }
     let entries = session.entries().len();
-    let size = painter.size();
     if preview.as_ref().is_none_or(|cached| {
-        cached.text != *author || cached.entries != entries || cached.size != size.to_bits()
+        cached.text != *author || cached.entries != entries || cached.size != painter.size_bits()
     }) {
-        *preview = Some(Preview::build(
-            author.as_str(),
-            entries,
-            size,
-            session,
-            painter,
-        ));
+        *preview = Some(Preview::build(author.as_str(), entries, session, painter));
     }
     let Some(cached) = preview.as_ref() else {
         return;
@@ -161,12 +154,11 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    /// Parses `author` in `session`'s context and lays the result out at em `size` through
-    /// `painter` (counted in [`crate::app::AkinoApp::layouts`]).
+    /// Parses `author` in `session`'s context and lays the result out through `painter` at its
+    /// em size (counted in [`crate::app::AkinoApp::layouts`]).
     fn build(
         author: &str,
         entries: usize,
-        size: f32,
         session: &Session,
         painter: &mut FormulaPainter<'_>,
     ) -> Self {
@@ -178,7 +170,7 @@ impl Preview {
         Self {
             text: author.to_string(),
             entries,
-            size: size.to_bits(),
+            size: painter.size_bits(),
             parsed,
             list,
         }

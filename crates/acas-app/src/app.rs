@@ -70,8 +70,8 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The layout cache (P6.9): every entry's formula laid out at most once per selection, plus
     /// the counter [`Self::layouts`] reports.
     cache: LayoutCache,
-    /// The author preview's cached state (P6.9): the last preview, keyed by the author text and
-    /// the session's entry count.
+    /// The author preview's cached state (P6.9): the last preview, keyed by the author text,
+    /// the session's entry count and the math size.
     preview: Option<Preview>,
     /// The author line's error mark (P6.8): the failed accept's text and error span, underlined
     /// while the author text is unchanged; `None` while typing or when the line parses.
@@ -524,9 +524,10 @@ impl<'a> FormulaPainter<'a> {
         }
     }
 
-    /// The em size this painter typesets formulas at (the zoom step's, [`math_size`]).
-    pub(crate) fn size(&self) -> f32 {
-        self.size
+    /// The em size this painter typesets formulas at, as bits (f32 is not `Eq`) — the size part
+    /// of the cache keys (the zoom step's, [`math_size`]).
+    pub(crate) fn size_bits(&self) -> u32 {
+        self.size.to_bits()
     }
 
     /// The cached laid-out form of `entry`'s formula at `selection` (`None` = no selection, a

@@ -30,7 +30,8 @@ struct ListKey {
     size: u32,
 }
 
-/// The laid-out formulas by (entry, selection), and how many times a formula was laid out.
+/// The laid-out formulas by (entry, selection, em size), and how many times a formula was laid
+/// out.
 pub(crate) struct LayoutCache {
     /// The cached layouts; `None` = the layout failed (kept, so it is not retried).
     lists: HashMap<ListKey, Option<Arc<DisplayList>>>,
