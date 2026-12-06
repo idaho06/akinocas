@@ -18,6 +18,10 @@ use crate::state::AppState;
 /// from P8.2).
 pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
+/// The status message while an engine job runs (ADR 0027 §2): a second engine command is
+/// refused with it, and Esc cancels the job.
+pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
+
 /// Applies `action` to `state` and returns the effects for the runtime.
 ///
 /// Dispatch:
@@ -43,7 +47,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
-/// already. An unknown id sets `unknown command <id>`. A math command (anything but an App
+/// already. An unknown id sets `unknown command <id>`. While a job runs, anything that would
+/// start another one is refused first — before the applicability check and before anything
+/// else happens (ADR 0027 §2; see [`starts_engine_job`]). A math command (anything but an App
 /// command) goes through [`apply_command`] first — on the highlighted entry's expression, or
 /// its selected part in Select mode (see [`select::command_target`]) — when that returns `None`
 /// — the command is not an engine or building command — the App match below runs (or sets
@@ -53,6 +59,10 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.message = Some(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
+    if state.busy() && starts_engine_job(id.as_str()) {
+        state.message = Some(BUSY_MESSAGE.to_string());
+        return Vec::new();
+    }
     if let Some(refusal) = applicability_refusal(state, spec) {
         state.message = Some(refusal);
         return Vec::new();
@@ -82,7 +92,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "select.first" => select::first(state),
         "select.last" => select::last(state),
         "select.whole" => select::whole(state),
-        "select.exit" => select::leave(state),
+        "select.exit" => return select::exit(state),
+        "job.cancel" => return run::cancel(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
@@ -90,6 +101,14 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         _ => state.message = Some(format!("{}: not available yet", spec.name)),
     }
     Vec::new()
+}
+
+/// Whether running the command `id` would start an engine job: the engine commands (see
+/// [`run::is_engine_command`]) and `entry.reevaluate`, which runs the highlighted entry again
+/// — all refused while a job runs (ADR 0027 §2). The author line's trailing `=` is refused in
+/// [`append_typed`]; navigation, Select moves, building commands, delete and undo keep working.
+fn starts_engine_job(id: &str) -> bool {
+    run::is_engine_command(id) || id == "entry.reevaluate"
 }
 
 /// The entry `id`'s expression, if the entry exists and has one (a comment has none).
@@ -217,13 +236,16 @@ enum Typed {
     Appended(EntryId),
     /// A trailing `=` (R1): a Simplify guess job was started; the job's effects.
     Guess(Vec<Effect>),
+    /// A trailing `=` refused while a job runs (ADR 0027 §2): the line and the Author mode
+    /// are kept.
+    Busy,
 }
 
 impl Typed {
-    /// The outcome's effects: the guess job's, none for an appended entry.
+    /// The outcome's effects: the guess job's, none for an appended entry or a refusal.
     fn into_effects(self) -> Vec<Effect> {
         match self {
-            Typed::Appended(_) => Vec::new(),
+            Typed::Appended(_) | Typed::Busy => Vec::new(),
             Typed::Guess(effects) => effects,
         }
     }
@@ -231,8 +253,9 @@ impl Typed {
 
 /// Parses `text` with the session's parse context and accepts it as a typed entry: an
 /// expression is appended (input kept, provenance Authored) and highlighted; a trailing `=`
-/// (R1) starts a Simplify guess job (see [`run::start_guess`]). The error is `text`'s parse
-/// error when it does not parse.
+/// (R1) starts a Simplify guess job (see [`run::start_guess`]) — refused while a job already
+/// runs (ADR 0027 §2), with the busy message and [`Typed::Busy`], so the caller keeps the line
+/// and the Author mode. The error is `text`'s parse error when it does not parse.
 fn append_typed(
     state: &mut AppState,
     registry: &Registry,
@@ -247,11 +270,16 @@ fn append_typed(
             Ok(Typed::Appended(id))
         }
         Ok(Input::Guess(expr)) => {
-            let effects = match registry.get(run::SIMPLIFY_ID) {
-                Some(spec) => run::start_guess(state, spec, expr, text.to_string()),
-                None => Vec::new(),
-            };
-            Ok(Typed::Guess(effects))
+            if state.busy() {
+                state.message = Some(BUSY_MESSAGE.to_string());
+                Ok(Typed::Busy)
+            } else {
+                let effects = match registry.get(run::SIMPLIFY_ID) {
+                    Some(spec) => run::start_guess(state, spec, expr, text.to_string()),
+                    None => Vec::new(),
+                };
+                Ok(Typed::Guess(effects))
+            }
         }
         Err(error) => Err(error),
     }
@@ -259,14 +287,17 @@ fn append_typed(
 
 /// `author.accept`: accepts the line (see [`author_line`] and [`append_typed`]) — a parsed line
 /// is appended or guessed, then cleared and Home; a line that does not parse stays, in Author
-/// mode (the author line shows the error).
+/// mode (the author line shows the error); a trailing `=` refused while a job runs keeps the
+/// line and the Author mode (ADR 0027 §2).
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
         return Vec::new();
     };
     match append_typed(state, registry, &text) {
         Ok(typed) => {
-            leave_author(state);
+            if !matches!(typed, Typed::Busy) {
+                leave_author(state);
+            }
             typed.into_effects()
         }
         Err(_) => Vec::new(),
@@ -274,11 +305,17 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 }
 
 /// `author.accept_simplify`: accepts the line as [`accept_author`] does, then simplifies the
-/// appended entry as `S` would; a trailing `=`'s guess job is returned as it is.
+/// appended entry as `S` would; a trailing `=`'s guess job is returned as it is. While a job
+/// runs the whole accept is refused first — before the typed entry is appended — keeping the
+/// line and the Author mode (ADR 0027 §2).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
         return Vec::new();
     };
+    if state.busy() {
+        state.message = Some(BUSY_MESSAGE.to_string());
+        return Vec::new();
+    }
     match append_typed(state, registry, &text) {
         Err(_) => Vec::new(),
         Ok(Typed::Appended(id)) => {
@@ -289,6 +326,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             leave_author(state);
             effects
         }
+        Ok(Typed::Busy) => Vec::new(),
     }
 }
 

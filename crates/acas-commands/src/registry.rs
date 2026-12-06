@@ -111,6 +111,9 @@ const COMMANDS: &[Row] = &[
     ("author.insert_entry_paren", "Insert entry in parentheses",
         "Insert the highlighted entry, in parentheses, into the author line.",
         App, &["F4"], AUTHOR_FORM, NeedsExpression, no_args),
+    // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).
+    ("job.cancel", "Cancel computation", "Stop the running computation.",
+        App, &["Esc"], HOME, Always, no_args),
     // The Algebra menu (interaction.md §4).
     ("algebra.simplify", "Simplify", "Simplify the selected part.",
         Rewrite, &["S"], HOME_SELECT, NeedsExpression, simplify_args),

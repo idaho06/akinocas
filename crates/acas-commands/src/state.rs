@@ -29,7 +29,8 @@ pub struct AppState {
     pub message: Option<String>,
     /// The next engine job's id; `run.rs` owns the counter (ADR 0026 §3).
     pub(crate) next_job: u64,
-    /// The pending engine job, if one is running; a newer job replaces it (ADR 0026 §3).
+    /// The pending engine job, if one is running; while one is pending the app is busy and a
+    /// second engine command is refused (ADR 0027 §2, amending ADR 0026 §3).
     pub(crate) pending: Option<Pending>,
 }
 
@@ -39,9 +40,10 @@ impl AppState {
         Self::default()
     }
 
-    /// Whether an engine job is running: from its start until its answer (P6.7a).
+    /// Whether an engine job is running: from its start until its answer (P6.7a; ADR 0027
+    /// §2) — exactly while a job is pending.
     pub fn busy(&self) -> bool {
-        todo!("P6.7a")
+        self.pending.is_some()
     }
 
     /// The highlighted entry's position (`n` of `#n`), if any.

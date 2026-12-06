@@ -4,6 +4,8 @@
 
 use acas_expr::{Expr, Path};
 
+use crate::effect::Effect;
+use crate::run;
 use crate::spec::Mode;
 use crate::state::AppState;
 use crate::update::highlighted_expr_ref;
@@ -87,6 +89,18 @@ fn move_to(state: &mut AppState, step: impl Fn(&Expr, &Path) -> Option<Path>) {
 pub(crate) fn leave(state: &mut AppState) {
     state.mode = Mode::Home;
     state.selection = None;
+}
+
+/// `select.exit` (Esc in Select; ADR 0027 §12): while a job runs, it is cancelled first — the
+/// one [`Effect::CancelEngine`] for the pending job — and Select is kept (the next Esc
+/// leaves); with nothing running, leaves Select mode as [`leave`] does.
+pub(crate) fn exit(state: &mut AppState) -> Vec<Effect> {
+    if let Some(job) = run::pending_job_id(state) {
+        vec![Effect::CancelEngine(job)]
+    } else {
+        leave(state);
+        Vec::new()
+    }
 }
 
 /// Leaves Select mode when the app is in it (a command ran, undo/redo); a no-op in any other

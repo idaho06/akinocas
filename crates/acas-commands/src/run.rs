@@ -1,8 +1,8 @@
-//! Engine jobs (implementation-plan P5.3b; ADR 0026 §2, §3, §9): the requests the engine
-//! commands send — decoded from the command's argument defaults, which come from the registry's
-//! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args) — the
-//! pending job that remembers what a result belongs to, and the handling of
-//! [`crate::Action::EngineDone`].
+//! Engine jobs (implementation-plan P5.3b; ADR 0026 §2, §3, §9, as amended by ADR 0027 §2,
+//! §12): the requests the engine commands send — decoded from the command's argument
+//! defaults, which come from the registry's [`ArgSpec`](crate::spec::ArgSpec)s via
+//! [`default_args`](crate::args::default_args) — the pending job that remembers what a result
+//! belongs to, and the handling of [`crate::Action::EngineDone`].
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -28,9 +28,39 @@ use crate::update::{DEFAULT_TIME_LIMIT_MS, entry_expr_ref};
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
 pub(crate) const SIMPLIFY_ID: &str = "algebra.simplify";
 
-/// An engine job that was started but whose result has not arrived yet. Starting a job replaces
-/// the pending one, and only the pending job's own [`crate::Action::EngineDone`] is handled
-/// (ADR 0026 §3).
+/// The ids of the engine commands — the ones [`command_op`] decodes into an operation, which
+/// therefore start a job when run (ADR 0027 §2: refused while a job runs).
+const ENGINE_COMMANDS: &[&str] = &[
+    SIMPLIFY_ID,
+    "algebra.expand",
+    "algebra.factor",
+    "algebra.approximate",
+    "algebra.solve",
+    "algebra.check",
+];
+
+/// Whether `id` is an engine command (see [`ENGINE_COMMANDS`]) — one that starts a job when
+/// run, and is therefore refused while a job runs (ADR 0027 §2).
+pub(crate) fn is_engine_command(id: &str) -> bool {
+    ENGINE_COMMANDS.contains(&id)
+}
+
+/// The pending job's id, if a job is running (ADR 0027 §2): the job `job.cancel` and
+/// `select.exit` cancel.
+pub(crate) fn pending_job_id(state: &AppState) -> Option<JobId> {
+    state.pending.as_ref().map(|pending| pending.job)
+}
+
+/// `job.cancel` (Esc in Home; ADR 0027 §12): cancels the running job — the one
+/// [`Effect::CancelEngine`] with the pending job's id. The job stays pending (the app stays
+/// busy) until the engine answers. With nothing running: no effects, no message.
+pub(crate) fn cancel(state: &AppState) -> Vec<Effect> {
+    pending_job_id(state).map_or_else(Vec::new, |job| vec![Effect::CancelEngine(job)])
+}
+
+/// An engine job that was started but whose result has not arrived yet. While one is pending
+/// the app is busy and a second engine command is refused (ADR 0027 §2, amending ADR 0026 §3),
+/// and only the pending job's own [`crate::Action::EngineDone`] is handled.
 #[derive(Debug)]
 pub(crate) struct Pending {
     /// The job's id.
@@ -171,8 +201,9 @@ pub(crate) fn start_guess(
 }
 
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
-/// changes nothing, and a job is handled only once (its pending entry is taken out). Always
-/// returns no effects.
+/// changes nothing, and a job is handled only once (its pending entry is taken out). A
+/// `Err(EngineError::Cancelled)` answer says `aborted` (derive-reference check 24; ADR 0027
+/// §2). Always returns no effects.
 pub(crate) fn engine_done(
     state: &mut AppState,
     registry: &Registry,
@@ -182,12 +213,20 @@ pub(crate) fn engine_done(
     let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
+    // The answer replaces whatever the status line said while the job ran (the busy refusal).
+    state.message = None;
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
         }
         Ok(output) => finish_ok(state, pending, output),
-        Err(error) => fail(state, registry, &pending, &error),
+        Err(error) => {
+            if matches!(error, EngineError::Cancelled) {
+                fail(state, registry, &pending, "aborted");
+            } else {
+                fail(state, registry, &pending, &error);
+            }
+        }
     }
     Vec::new()
 }
@@ -273,8 +312,9 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
     })
 }
 
-/// Starts a job: takes the next job id, increments it, replaces the pending job and returns the
-/// one [`Effect::RunEngine`] (ADR 0026 §3).
+/// Starts a job: takes the next job id, increments it, records the pending job and returns the
+/// one [`Effect::RunEngine`]. A second job is never started while one is pending (ADR 0027
+/// §2): the callers refuse an engine command while the app is busy.
 fn start_job(
     state: &mut AppState,
     command: &CommandId,
