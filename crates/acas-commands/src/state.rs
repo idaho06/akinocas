@@ -10,6 +10,7 @@ use acas_session::{ArgValue, EntryId, Provenance, Session};
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
+use crate::status::Message;
 
 /// Everything the app shows and changes, apart from the widgets' own state.
 #[derive(Debug, Default)]
@@ -25,8 +26,9 @@ pub struct AppState {
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
-    /// A status-line message (an error, a refusal, a note), shown until the next command.
-    pub message: Option<String>,
+    /// A status-line message (an error, a refusal, a note), shown until the next command; set
+    /// through [`Self::error`] and [`Self::info`], which state the kind.
+    pub message: Option<Message>,
     /// The next engine job's id; `run.rs` owns the counter (ADR 0026 §3).
     pub(crate) next_job: u64,
     /// The pending engine job, if one is running; while one is pending the app is busy and a
@@ -46,10 +48,22 @@ impl AppState {
         self.pending.is_some()
     }
 
-    /// The status line's contents (P6.3): the mode, the session's parse-relevant settings, and
-    /// [`Self::status_text`] with whether it is an error.
-    pub fn status_line(&self, _registry: &Registry) -> StatusLine {
-        todo!("P6.3")
+    /// Sets the status message to the error `text` (a refusal, an engine failure, a cancelled
+    /// job): the status line shows it as an error (P6.3).
+    pub fn error(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            kind: crate::status::MessageKind::Error,
+        });
+    }
+
+    /// Sets the status message to the info `text` (an engine note, `Nothing to undo`): the status
+    /// line shows it as no error (P6.3).
+    pub fn info(&mut self, text: impl Into<String>) {
+        self.message = Some(Message {
+            text: text.into(),
+            kind: crate::status::MessageKind::Info,
+        });
     }
 
     /// The highlighted entry's position (`n` of `#n`), if any.
@@ -61,7 +75,7 @@ impl AppState {
     /// origin with the registry's display names (`typed`, `Simplify(#3)`), else empty.
     pub fn status_text(&self, registry: &Registry) -> String {
         if let Some(message) = &self.message {
-            return message.clone();
+            return message.text.clone();
         }
         self.highlight
             .and_then(|id| {
@@ -96,17 +110,4 @@ impl AppState {
         );
         self.highlight = Some(id);
     }
-}
-
-/// What the status line shows (P6.3; interaction.md §1), apart from the app's own time part.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StatusLine {
-    /// The mode, upper case: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`.
-    pub mode: String,
-    /// The parse-relevant settings: `char · normal · real · rad`.
-    pub settings: String,
-    /// The message, or else the highlighted entry's origin (see [`AppState::status_text`]).
-    pub text: String,
-    /// Whether `text` is an error (a refusal, an engine error, a cancelled job).
-    pub error: bool,
 }

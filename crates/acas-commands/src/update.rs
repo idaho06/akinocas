@@ -26,7 +26,7 @@ const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 /// message and returns `true`; otherwise changes nothing and returns `false`.
 fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
-        state.message = Some(BUSY_MESSAGE.to_string());
+        state.error(BUSY_MESSAGE);
         true
     } else {
         false
@@ -67,14 +67,14 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// `<Name>: not available yet`).
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
-        state.message = Some(format!("unknown command {}", id.as_str()));
+        state.error(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
     if starts_engine_job(id.as_str()) && refuse_if_busy(state) {
         return Vec::new();
     }
     if let Some(refusal) = applicability_refusal(state, spec) {
-        state.message = Some(refusal);
+        state.error(refusal);
         return Vec::new();
     }
     if spec.kind != CommandKind::App
@@ -108,7 +108,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
-        _ => state.message = Some(format!("{}: not available yet", spec.name)),
+        _ => state.error(format!("{}: not available yet", spec.name)),
     }
     Vec::new()
 }
@@ -423,14 +423,11 @@ fn undo_redo(state: &mut AppState, undo: bool) {
         state.session.redo()
     };
     if !changed {
-        state.message = Some(
-            if undo {
-                "Nothing to undo"
-            } else {
-                "Nothing to redo"
-            }
-            .to_string(),
-        );
+        state.info(if undo {
+            "Nothing to undo"
+        } else {
+            "Nothing to redo"
+        });
     }
     repair_highlight(state);
     select::leave_if_select(state);
@@ -491,7 +488,7 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
     match append_typed(state, registry, input) {
         Ok(typed) => typed.into_effects(),
         Err(error) => {
-            state.message = Some(format!("Reevaluate: {error}"));
+            state.error(format!("Reevaluate: {error}"));
             Vec::new()
         }
     }
@@ -515,7 +512,7 @@ fn reevaluate_command(
     let Some((source, expr)) =
         source.and_then(|source| entry_expr(state, source).map(|expr| (source, expr)))
     else {
-        state.message = Some(REEVALUATE_GONE.to_string());
+        state.error(REEVALUATE_GONE);
         return Vec::new();
     };
     state.highlight = Some(source);
@@ -526,7 +523,7 @@ fn reevaluate_command(
         && expr.get(path).is_none()
     {
         let name = registry.display_name(command);
-        state.message = Some(run::error_message(
+        state.error(run::error_message(
             state,
             name,
             Some(source),

@@ -13,6 +13,7 @@ mod select;
 pub mod settings;
 pub mod spec;
 pub mod state;
+mod status;
 pub mod update;
 
 pub use action::Action;
@@ -24,5 +25,6 @@ pub use settings::eval_settings;
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };
-pub use state::{AppState, StatusLine};
+pub use state::AppState;
+pub use status::{Message, MessageKind, StatusLine};
 pub use update::{DEFAULT_TIME_LIMIT_MS, update};

@@ -253,7 +253,7 @@ fn fail(
     error: &(impl Display + ?Sized),
 ) {
     let name = registry.display_name(pending.command.as_str());
-    state.message = Some(error_message(
+    state.error(error_message(
         state,
         name,
         pending.source,
@@ -278,7 +278,7 @@ fn start(
     match request(state, op) {
         Ok(request) => start_job(state, &spec.id, target, kind, request),
         Err(error) => {
-            state.message = Some(error_message(
+            state.error(error_message(
                 state,
                 &spec.name,
                 target.source,
@@ -410,7 +410,7 @@ fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
         }
     }
     if let Some(note) = output.note {
-        state.message = Some(note);
+        state.info(note);
     }
 }
 
