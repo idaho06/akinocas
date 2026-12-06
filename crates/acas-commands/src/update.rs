@@ -20,7 +20,18 @@ pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
 /// The status message while an engine job runs (ADR 0027 §2): a second engine command is
 /// refused with it, and Esc cancels the job.
-pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
+const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
+
+/// While an engine job runs, refuses what would start a second one (ADR 0027 §2): sets the busy
+/// message and returns `true`; otherwise changes nothing and returns `false`.
+fn refuse_if_busy(state: &mut AppState) -> bool {
+    if state.busy() {
+        state.message = Some(BUSY_MESSAGE.to_string());
+        true
+    } else {
+        false
+    }
+}
 
 /// Applies `action` to `state` and returns the effects for the runtime.
 ///
@@ -59,8 +70,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.message = Some(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
-    if state.busy() && starts_engine_job(id.as_str()) {
-        state.message = Some(BUSY_MESSAGE.to_string());
+    if starts_engine_job(id.as_str()) && refuse_if_busy(state) {
         return Vec::new();
     }
     if let Some(refusal) = applicability_refusal(state, spec) {
@@ -242,7 +252,7 @@ enum Typed {
 }
 
 impl Typed {
-    /// The outcome's effects: the guess job's, none for an appended entry or a refusal.
+    /// The outcome's effects.
     fn into_effects(self) -> Vec<Effect> {
         match self {
             Typed::Appended(_) | Typed::Busy => Vec::new(),
@@ -270,8 +280,7 @@ fn append_typed(
             Ok(Typed::Appended(id))
         }
         Ok(Input::Guess(expr)) => {
-            if state.busy() {
-                state.message = Some(BUSY_MESSAGE.to_string());
+            if refuse_if_busy(state) {
                 Ok(Typed::Busy)
             } else {
                 let effects = match registry.get(run::SIMPLIFY_ID) {
@@ -294,10 +303,9 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         return Vec::new();
     };
     match append_typed(state, registry, &text) {
+        Ok(Typed::Busy) => Vec::new(),
         Ok(typed) => {
-            if !matches!(typed, Typed::Busy) {
-                leave_author(state);
-            }
+            leave_author(state);
             typed.into_effects()
         }
         Err(_) => Vec::new(),
@@ -312,8 +320,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
         return Vec::new();
     };
-    if state.busy() {
-        state.message = Some(BUSY_MESSAGE.to_string());
+    if refuse_if_busy(state) {
         return Vec::new();
     }
     match append_typed(state, registry, &text) {

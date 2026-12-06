@@ -91,16 +91,15 @@ pub(crate) fn leave(state: &mut AppState) {
     state.selection = None;
 }
 
-/// `select.exit` (Esc in Select; ADR 0027 §12): while a job runs, it is cancelled first — the
-/// one [`Effect::CancelEngine`] for the pending job — and Select is kept (the next Esc
-/// leaves); with nothing running, leaves Select mode as [`leave`] does.
+/// `select.exit` (Esc in Select; ADR 0027 §12): while a job runs, cancels it first — as
+/// `job.cancel` does, the one [`Effect::CancelEngine`] for the pending job — and Select is kept
+/// (the next Esc leaves); with nothing running, leaves Select mode as [`leave`] does.
 pub(crate) fn exit(state: &mut AppState) -> Vec<Effect> {
-    if let Some(job) = run::pending_job_id(state) {
-        vec![Effect::CancelEngine(job)]
-    } else {
+    let effects = run::cancel(state);
+    if effects.is_empty() {
         leave(state);
-        Vec::new()
     }
+    effects
 }
 
 /// Leaves Select mode when the app is in it (a command ran, undo/redo); a no-op in any other

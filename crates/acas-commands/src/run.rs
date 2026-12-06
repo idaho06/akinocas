@@ -28,34 +28,28 @@ use crate::update::{DEFAULT_TIME_LIMIT_MS, entry_expr_ref};
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
 pub(crate) const SIMPLIFY_ID: &str = "algebra.simplify";
 
-/// The ids of the engine commands — the ones [`command_op`] decodes into an operation, which
-/// therefore start a job when run (ADR 0027 §2: refused while a job runs).
-const ENGINE_COMMANDS: &[&str] = &[
-    SIMPLIFY_ID,
-    "algebra.expand",
-    "algebra.factor",
-    "algebra.approximate",
-    "algebra.solve",
-    "algebra.check",
-];
-
-/// Whether `id` is an engine command (see [`ENGINE_COMMANDS`]) — one that starts a job when
-/// run, and is therefore refused while a job runs (ADR 0027 §2).
+/// Whether `id` is an engine command — one [`command_op`] decodes into an operation, which
+/// therefore starts a job when run, and is refused while a job runs (ADR 0027 §2).
 pub(crate) fn is_engine_command(id: &str) -> bool {
-    ENGINE_COMMANDS.contains(&id)
+    matches!(
+        id,
+        SIMPLIFY_ID
+            | "algebra.expand"
+            | "algebra.factor"
+            | "algebra.approximate"
+            | "algebra.solve"
+            | "algebra.check"
+    )
 }
 
-/// The pending job's id, if a job is running (ADR 0027 §2): the job `job.cancel` and
-/// `select.exit` cancel.
-pub(crate) fn pending_job_id(state: &AppState) -> Option<JobId> {
-    state.pending.as_ref().map(|pending| pending.job)
-}
-
-/// `job.cancel` (Esc in Home; ADR 0027 §12): cancels the running job — the one
-/// [`Effect::CancelEngine`] with the pending job's id. The job stays pending (the app stays
-/// busy) until the engine answers. With nothing running: no effects, no message.
+/// `job.cancel` (Esc in Home) and `select.exit` while busy (ADR 0027 §12): cancels the running
+/// job — the one [`Effect::CancelEngine`] with the pending job's id. The job stays pending (the
+/// app stays busy) until the engine answers. With nothing running: no effects, no message.
 pub(crate) fn cancel(state: &AppState) -> Vec<Effect> {
-    pending_job_id(state).map_or_else(Vec::new, |job| vec![Effect::CancelEngine(job)])
+    state
+        .pending
+        .as_ref()
+        .map_or_else(Vec::new, |pending| vec![Effect::CancelEngine(pending.job)])
 }
 
 /// An engine job that was started but whose result has not arrived yet. While one is pending
@@ -220,13 +214,8 @@ pub(crate) fn engine_done(
             fail(state, registry, &pending, "the engine gave no result");
         }
         Ok(output) => finish_ok(state, pending, output),
-        Err(error) => {
-            if matches!(error, EngineError::Cancelled) {
-                fail(state, registry, &pending, "aborted");
-            } else {
-                fail(state, registry, &pending, &error);
-            }
-        }
+        Err(EngineError::Cancelled) => fail(state, registry, &pending, "aborted"),
+        Err(error) => fail(state, registry, &pending, &error),
     }
     Vec::new()
 }
