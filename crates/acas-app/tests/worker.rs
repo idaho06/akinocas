@@ -14,6 +14,7 @@ use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_symplex::SymplexEngine;
+use eframe::egui::Key;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -208,6 +209,7 @@ fn the_app_simplifies_through_the_worker() {
     let mut h = harness(AkinoApp::with_worker_command(worker_command()).expect("app"));
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("x")])));
@@ -226,6 +228,7 @@ fn the_worker_starts_with_the_first_engine_command() {
     assert_eq!(h.state().status_text(), "");
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     let status = h.state().status_text();
     assert!(status.contains("cannot start engine worker"), "{status}");
 }
@@ -239,6 +242,7 @@ fn s_without_an_engine_shows_why_and_appends_nothing() {
     let mut h = harness(AkinoApp::with_worker_command(cmd).expect("app"));
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(h.state().session().entries().len(), 1);
     let status = h.state().status_text();
     assert!(

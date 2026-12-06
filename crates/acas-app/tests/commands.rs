@@ -50,6 +50,7 @@ fn s_simplifies_the_highlighted_entry_into_a_new_one() {
     let mut h = app(vec![Ok(vec![typed("2x")])]);
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(
         ops(&h),
         [EngineOp::Simplify {
@@ -87,6 +88,7 @@ fn requests_carry_the_time_limit_and_the_session_s_definitions() {
     author(&mut h, "a := 2");
     author(&mut h, "a*x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     let requests = h.state().requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].time_limit_ms, DEFAULT_TIME_LIMIT_MS);
@@ -106,6 +108,7 @@ fn s_works_on_the_highlighted_entry_not_the_last() {
     author(&mut h, "y");
     press(&mut h, Key::ArrowUp);
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(ops(&h)[0].expr(), &typed("x+x"));
     assert_eq!(entries(&h), 3);
     assert_eq!(h.state().highlighted(), Some(3));
@@ -120,6 +123,7 @@ fn the_status_line_shows_the_highlighted_entry_s_origin() {
     author(&mut h, "x+x");
     assert_eq!(h.state().status_text(), "typed");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(h.state().status_text(), "Simplify(#1)");
     assert!(
         h.query_by_label("Simplify(#1)").is_some(),
@@ -134,6 +138,7 @@ fn an_engine_error_appends_nothing_and_shows_in_the_status_line() {
     let mut h = app(vec![Err(EngineError::Unsupported("no rule".into()))]);
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(entries(&h), 1);
     assert_eq!(h.state().highlighted(), Some(1));
     assert_eq!(
@@ -150,6 +155,7 @@ fn an_empty_answer_says_so() {
     let mut h = app(vec![Ok(vec![])]);
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert_eq!(entries(&h), 1);
     assert_eq!(
         h.state().status_text(),
@@ -161,6 +167,7 @@ fn an_empty_answer_says_so() {
 fn s_with_no_entries_asks_the_engine_nothing() {
     let mut h = app(vec![]);
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert!(ops(&h).is_empty());
     assert_eq!(entries(&h), 0);
     assert_eq!(h.state().status_text(), "Simplify: no entry highlighted");
@@ -226,6 +233,7 @@ fn c_then_d_differentiates_without_the_engine() {
     letter(&mut h, 'c');
     assert_eq!(entries(&h), 1, "C alone waits for the next key");
     letter(&mut h, 'd');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert!(ops(&h).is_empty());
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
@@ -243,6 +251,7 @@ fn escape_cancels_a_prefix() {
     letter(&mut h, 'c');
     press(&mut h, Key::Escape);
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     assert!(matches!(ops(&h).as_slice(), [EngineOp::Simplify { .. }]));
 }
 
@@ -293,6 +302,7 @@ fn the_symplex_engine_simplifies_for_real() {
     let mut h = harness(AkinoApp::new().expect("app"));
     author(&mut h, "x+x");
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("x")])));

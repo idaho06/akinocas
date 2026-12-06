@@ -37,6 +37,7 @@ fn the_mode_and_the_settings_show() {
 fn a_running_job_shows_its_time() {
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     let time = label_with(&h, "computing…").expect("the running time");
     assert!(
         time.starts_with("computing… ") && time.ends_with(" seconds"),
@@ -49,6 +50,7 @@ fn a_finished_job_shows_its_compute_time() {
     let (mut h, open) = slow_app();
     open.store(true, Ordering::SeqCst);
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     frames_until_idle(&mut h);
     h.run_steps(2);
     assert!(label_with(&h, "computing…").is_none());
@@ -65,6 +67,7 @@ fn an_aborted_job_shows_no_compute_time() {
     // derive-reference check 24: Derive's message line says only `Aborted`.
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     tap(&mut h, Key::Escape, None);
     frames_until_idle(&mut h);
     h.run_steps(2);

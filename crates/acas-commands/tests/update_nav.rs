@@ -6,8 +6,17 @@ use acas_commands::{Action, AppState, CommandId, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::Provenance;
 
+/// Runs the command `id`, which must have no effects. A math command opens its form (ADR 0027
+/// §5), which is submitted at once with its defaults, as `X Enter` would.
 fn run(state: &mut AppState, id: &str) {
-    let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
+    let mut effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
+    if state.mode == Mode::Form && !id.starts_with("form.") {
+        effects = update(
+            state,
+            &Registry::builtin(),
+            Action::Run(CommandId::new("form.submit")),
+        );
+    }
     assert!(effects.is_empty(), "{id}: {effects:?}");
 }
 

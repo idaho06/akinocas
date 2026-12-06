@@ -24,8 +24,18 @@ fn with_entries(texts: &[&str]) -> AppState {
     state
 }
 
+/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
-    update(state, &Registry::builtin(), Action::Run(CommandId::new(id)))
+    let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
+    if state.mode == Mode::Form && !id.starts_with("form.") {
+        return update(
+            state,
+            &Registry::builtin(),
+            Action::Run(CommandId::new("form.submit")),
+        );
+    }
+    effects
 }
 
 fn done(state: &mut AppState, job: JobId, response: EngineResponse) {

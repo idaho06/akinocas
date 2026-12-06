@@ -17,6 +17,7 @@ fn s_returns_at_once_and_the_app_is_busy() {
     let (mut h, _open) = slow_app();
     let start = Instant::now();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     assert!(
         start.elapsed() < Duration::from_secs(2),
         "the key did not block"
@@ -29,6 +30,7 @@ fn s_returns_at_once_and_the_app_is_busy() {
 fn the_window_answers_keys_while_a_job_runs() {
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     tap(&mut h, Key::A, Some("a"));
     for c in "y".chars() {
         h.event(eframe::egui::Event::Text(c.to_string()));
@@ -43,7 +45,9 @@ fn the_window_answers_keys_while_a_job_runs() {
 fn a_second_s_is_refused_while_computing() {
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     assert_eq!(h.state().status_text(), "computing… (Esc cancels)");
 }
 
@@ -51,6 +55,7 @@ fn a_second_s_is_refused_while_computing() {
 fn the_answer_arrives_without_a_key() {
     let (mut h, open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     open.store(true, Ordering::SeqCst);
     frames_until_idle(&mut h);
     let entries = h.state().session().entries();
@@ -64,6 +69,7 @@ fn esc_cancels_the_job() {
     // derive-reference check 24: `Aborted`, nothing appended, the source still highlighted.
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     tap(&mut h, Key::Escape, None);
     frames_until_idle(&mut h);
     assert_eq!(h.state().session().entries().len(), 1);
@@ -76,6 +82,7 @@ fn the_app_records_the_requests_it_sent() {
     let (mut h, open) = slow_app();
     open.store(true, Ordering::SeqCst);
     tap(&mut h, Key::S, Some("s"));
+    tap(&mut h, Key::Enter, None); // the form's defaults (ADR 0027 §5)
     frames_until_idle(&mut h);
     let requests = h.state().requests();
     assert_eq!(requests.len(), 1);

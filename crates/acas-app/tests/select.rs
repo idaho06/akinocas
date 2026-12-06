@@ -71,6 +71,7 @@ fn s_on_a_part_appends_the_rewritten_entry() {
     press(&mut h, Key::ArrowRight);
     press(&mut h, Key::End);
     letter(&mut h, 's');
+    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
     assert_eq!(

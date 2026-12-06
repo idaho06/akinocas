@@ -43,6 +43,11 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("author.accept_simplify", App, &["Ctrl+Enter"], &[Author]),
     ("author.insert_entry", App, &["F3"], &[Author, Form]),
     ("author.insert_entry_paren", App, &["F4"], &[Author, Form]),
+    // ADR 0027 §11: the form keys are commands (Ctrl+Enter arrives with P6.2b loop 3).
+    ("form.next", App, &["Tab"], &[Form]),
+    ("form.prev", App, &["Shift+Tab"], &[Form]),
+    ("form.submit", App, &["Enter"], &[Form]),
+    ("form.cancel", App, &["Esc"], &[Form]),
     ("algebra.simplify", Rewrite, &["S"], &[Home, Select]),
     ("algebra.expand", Rewrite, &["E"], &[Home, Select]),
     ("algebra.factor", Rewrite, &["F"], &[Home, Select]),
