@@ -301,13 +301,20 @@ impl Session {
         }
     }
 
-    /// One input's text in [`Session::origin_text`]: its current position `#n`, or `#?` if it is
-    /// no longer in the session, primed with `'` when the command ran on a selection.
-    fn input_text(&self, id: EntryId, primed: bool) -> String {
-        let mut text = match self.position_of(id) {
+    /// One entry's position label in the status line: `#n` for the entry at position `n`, or
+    /// `#?` when the id is no longer in the session (unprimed; [`Session::origin_text`] adds
+    /// the `'` of a selection).
+    pub fn position_label(&self, id: EntryId) -> String {
+        match self.position_of(id) {
             Some(n) => format!("#{n}"),
             None => "#?".to_string(),
-        };
+        }
+    }
+
+    /// One input's text in [`Session::origin_text`]: its current position (see
+    /// [`Session::position_label`]), primed with `'` when the command ran on a selection.
+    fn input_text(&self, id: EntryId, primed: bool) -> String {
+        let mut text = self.position_label(id);
         if primed {
             text.push('\'');
         }

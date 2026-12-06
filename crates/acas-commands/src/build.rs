@@ -1,133 +1,106 @@
 //! The building commands (the Calculus and Matrix menus; ADR 0026 §8): they build the
-//! unevaluated node from the highlighted expression and append it at once — no engine job,
-//! the engine evaluates it later when a Simplify runs on it (D20).
+//! unevaluated node from the highlighted expression — decoded from the command's argument
+//! defaults, which come from the registry's [`ArgSpec`](crate::spec::ArgSpec)s via
+//! [`default_args`](crate::args::default_args) — and append it at once; no engine job, the
+//! engine evaluates it later when a Simplify runs on it (D20).
 
 use std::collections::BTreeMap;
 
 use acas_expr::build::{func, int, neg, node, pow, sym};
-use acas_expr::{Expr, Head, Name};
+use acas_expr::{Expr, Head};
 use acas_session::ArgValue;
 
-use crate::defaults::preferred_variable;
-use crate::effect::Effect;
-use crate::state::{AppState, args_map};
+use crate::args::{expr as arg_expr, int as arg_int, text as arg_text, var};
 
-/// Whether `id` is one of the building commands (the Calculus and Matrix menus).
-pub(crate) fn is_building_command(id: &str) -> bool {
-    matches!(
-        id,
-        "calculus.diff"
-            | "calculus.integrate"
-            | "calculus.limit"
-            | "calculus.taylor"
-            | "calculus.sum"
-            | "calculus.product"
-            | "matrix.det"
-            | "matrix.inverse"
-            | "matrix.transpose"
-            | "matrix.eigen"
-            | "matrix.rref"
-    )
-}
-
-/// Runs the building command `id` on the highlighted expression `expr`: appends the built node
-/// at once as a new entry ([`AppState::append_command`]: no input, provenance `Command {
-/// command: id, inputs: [the highlighted entry], selection: None, args, settings }`) and
-/// returns no effects. `None` from [`build_expr`] (a non-building `id`) changes nothing.
-pub(crate) fn run_building(state: &mut AppState, id: &str, expr: &Expr) -> Vec<Effect> {
-    let Some(source) = state.highlight else {
-        return Vec::new();
-    };
-    let Some((built, args)) = build_expr(id, expr) else {
-        return Vec::new();
-    };
-    state.append_command(built, id, vec![source], args);
-    Vec::new()
-}
-
-/// The expression the building command `id` builds from `f`, with the arguments it records
-/// (ADR 0026 §9); `None` when `id` is not a building command.
-fn build_expr(id: &str, f: &Expr) -> Option<(Expr, BTreeMap<String, ArgValue>)> {
+/// Builds the expression of the building command `id` from the target expression — taken out
+/// of `f` by value — decoded from the arguments `args` (the command's defaults, from
+/// [`default_args`](crate::args::default_args)); `None` when `id` is not a building command, in
+/// which case `f` is left in place.
+pub(crate) fn build_expr(
+    id: &str,
+    f: &mut Option<Expr>,
+    args: &BTreeMap<String, ArgValue>,
+) -> Option<Expr> {
     let built = match id {
-        "calculus.diff" => diff(f),
-        "calculus.integrate" => integrate(f),
-        "calculus.limit" => limit(f),
-        "calculus.taylor" => taylor(f),
-        "calculus.sum" => bounds(Head::Sum, f),
-        "calculus.product" => bounds(Head::Product, f),
-        "matrix.det" => (func("det", vec![f.clone()]), BTreeMap::new()),
-        "matrix.inverse" => (pow(f.clone(), neg(int(1))), BTreeMap::new()),
-        "matrix.transpose" => (func("transpose", vec![f.clone()]), BTreeMap::new()),
-        "matrix.eigen" => (func("eigenvalues", vec![f.clone()]), BTreeMap::new()),
-        "matrix.rref" => (func("row_reduce", vec![f.clone()]), BTreeMap::new()),
+        "calculus.diff" => node(
+            Head::Diff,
+            vec![
+                f.take()?,
+                sym(var(args).as_str()),
+                int(count(args, "order")?),
+            ],
+        ),
+        "calculus.integrate" => integrate(f, args)?,
+        "calculus.limit" => limit(f, args)?,
+        "calculus.taylor" => taylor(f, args)?,
+        "calculus.sum" => bounds(Head::Sum, f, args)?,
+        "calculus.product" => bounds(Head::Product, f, args)?,
+        "matrix.det" => func("det", vec![f.take()?]),
+        "matrix.inverse" => pow(f.take()?, neg(int(1))),
+        "matrix.transpose" => func("transpose", vec![f.take()?]),
+        "matrix.eigen" => func("eigenvalues", vec![f.take()?]),
+        "matrix.rref" => func("row_reduce", vec![f.take()?]),
         _ => return None,
     };
     Some(built)
 }
 
-/// `diff(f, v, 1)`: the derivative of `f` in its preferred variable, of order 1.
-fn diff(f: &Expr) -> (Expr, BTreeMap<String, ArgValue>) {
-    let v = variable(f);
-    let built = node(Head::Diff, vec![f.clone(), sym(v.as_str()), int(1)]);
-    let args = args_map(&[("var", var_arg(&v)), ("order", ArgValue::Int(1))]);
-    (built, args)
+/// `int(f, v)` — `int(f, v, a, b)` when both bounds are present: the (in)definite integral of
+/// `f` in its variable.
+fn integrate(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
+    let f = f.take()?;
+    let v = sym(var(args).as_str());
+    let children = match (arg_expr(args, "lower"), arg_expr(args, "upper")) {
+        (Some(lower), Some(upper)) => vec![f, v, lower.clone(), upper.clone()],
+        _ => vec![f, v],
+    };
+    Some(node(Head::Integral, children))
 }
 
-/// `int(f, v)`: the indefinite integral of `f` in its preferred variable; the blank bounds are
-/// not recorded.
-fn integrate(f: &Expr) -> (Expr, BTreeMap<String, ArgValue>) {
-    let v = variable(f);
-    let built = node(Head::Integral, vec![f.clone(), sym(v.as_str())]);
-    let args = args_map(&[("var", var_arg(&v))]);
-    (built, args)
+/// `lim(f, v, p)` — one-sided when the direction is Left or Right: the limit of `f` in its
+/// variable at the point.
+fn limit(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
+    let f = f.take()?;
+    let mut children = vec![f, sym(var(args).as_str()), arg_expr(args, "point")?.clone()];
+    match arg_text(args, "direction") {
+        Some("Left") => children.push(sym("left")),
+        Some("Right") => children.push(sym("right")),
+        _ => {}
+    }
+    Some(node(Head::Limit, children))
 }
 
-/// `lim(f, v, 0)`: the two-sided limit of `f` in its preferred variable at 0.
-fn limit(f: &Expr) -> (Expr, BTreeMap<String, ArgValue>) {
-    let v = variable(f);
-    let built = node(Head::Limit, vec![f.clone(), sym(v.as_str()), int(0)]);
-    let args = args_map(&[
-        ("var", var_arg(&v)),
-        ("point", ArgValue::Expr(int(0))),
-        ("direction", ArgValue::Text("Both".to_string())),
-    ]);
-    (built, args)
-}
-
-/// `taylor(f, v, 0, 5)`: the Taylor polynomial of `f` in its preferred variable at 0, degree 5.
-fn taylor(f: &Expr) -> (Expr, BTreeMap<String, ArgValue>) {
-    let v = variable(f);
-    let built = node(
+/// `taylor(f, v, p, n)`: the Taylor polynomial of `f` in its variable at the point, to the
+/// degree.
+fn taylor(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
+    let f = f.take()?;
+    Some(node(
         Head::Taylor,
-        vec![f.clone(), sym(v.as_str()), int(0), int(5)],
-    );
-    let args = args_map(&[
-        ("var", var_arg(&v)),
-        ("point", ArgValue::Expr(int(0))),
-        ("degree", ArgValue::Int(5)),
-    ]);
-    (built, args)
+        vec![
+            f,
+            sym(var(args).as_str()),
+            arg_expr(args, "point")?.clone(),
+            int(count(args, "degree")?),
+        ],
+    ))
 }
 
-/// `head(f, v, 1, n)`: the sum or product of `f` in its preferred variable from 1 to `n`.
-fn bounds(head: Head, f: &Expr) -> (Expr, BTreeMap<String, ArgValue>) {
-    let v = variable(f);
-    let built = node(head, vec![f.clone(), sym(v.as_str()), int(1), sym("n")]);
-    let args = args_map(&[
-        ("var", var_arg(&v)),
-        ("lower", ArgValue::Expr(int(1))),
-        ("upper", ArgValue::Expr(sym("n"))),
-    ]);
-    (built, args)
+/// `head(f, v, a, b)`: the sum or product of `f` in its variable from the lower to the upper
+/// bound.
+fn bounds(head: Head, f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
+    let f = f.take()?;
+    Some(node(
+        head,
+        vec![
+            f,
+            sym(var(args).as_str()),
+            arg_expr(args, "lower")?.clone(),
+            arg_expr(args, "upper")?.clone(),
+        ],
+    ))
 }
 
-/// The variable a calculus command works in: the preferred variable of `f` (derive-reference
-/// §2c check 14), or `x` when `f` has none.
-fn variable(f: &Expr) -> Name {
-    preferred_variable(f).unwrap_or_else(|| Name::new("x"))
-}
-
-/// The `var` argument: the variable's name as text (ADR 0026 §9).
-fn var_arg(v: &Name) -> ArgValue {
-    ArgValue::Text(v.as_str().to_string())
+/// The `Int` argument `name` as a `u64` for [`int`]; `None` when it is missing or negative.
+fn count(args: &BTreeMap<String, ArgValue>, name: &str) -> Option<u64> {
+    u64::try_from(arg_int(args, name)?).ok()
 }

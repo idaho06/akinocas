@@ -9,7 +9,7 @@ use acas_session::{ArgValue, EntryId, Provenance, Session};
 
 use crate::registry::Registry;
 use crate::run::Pending;
-use crate::spec::Mode;
+use crate::spec::{CommandId, Mode};
 
 /// Everything the app shows and changes, apart from the widgets' own state.
 #[derive(Debug, Default)]
@@ -57,14 +57,14 @@ impl AppState {
 
     /// Appends `expr` as the result of the command `command` run on `inputs` and highlights the
     /// new entry: no input, provenance `Command { command, inputs, selection: None, args,
-    /// settings: the session's current }` (ADR 0026 §9). Returns the new entry's id.
+    /// settings: the session's current }` (ADR 0026 §9).
     pub(crate) fn append_command(
         &mut self,
         expr: Expr,
-        command: &str,
+        command: &CommandId,
         inputs: Vec<EntryId>,
         args: BTreeMap<String, ArgValue>,
-    ) -> EntryId {
+    ) {
         let id = self.session.append(
             expr,
             None,
@@ -77,15 +77,5 @@ impl AppState {
             },
         );
         self.highlight = Some(id);
-        id
     }
-}
-
-/// A recorded-arguments map from `pairs` (ADR 0026 §9).
-pub(crate) fn args_map(pairs: &[(&str, ArgValue)]) -> BTreeMap<String, ArgValue> {
-    pairs
-        .iter()
-        .cloned()
-        .map(|(name, value)| (name.to_string(), value))
-        .collect()
 }

@@ -5,11 +5,12 @@ use acas_expr::parser::{Input, parse_input};
 use acas_session::{EntryId, Provenance};
 
 use crate::action::Action;
+use crate::args::default_args;
 use crate::build;
 use crate::effect::Effect;
 use crate::registry::Registry;
 use crate::run;
-use crate::spec::{Applicability, CommandId, CommandSpec, Mode};
+use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::AppState;
 
 /// The engine time limit of every request, in milliseconds (ADR 0024: 30 s; a preference
@@ -92,7 +93,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
-/// already.
+/// already. A math command (anything but an App command) goes through [`apply_command`] first;
+/// when that returns `None` — the command is not an engine or building command — the App match
+/// below runs (or sets `<Name>: not available yet`).
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.message = Some(format!("unknown command {}", id.as_str()));
@@ -102,11 +105,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.message = Some(refusal);
         return Vec::new();
     }
-    if run::is_engine_command(id.as_str()) || build::is_building_command(id.as_str()) {
-        let Some(expr) = highlighted_expr(state) else {
-            return Vec::new();
-        };
-        return apply_command(state, registry, id.as_str(), &expr);
+    if spec.kind != CommandKind::App
+        && let Some(expr) = highlighted_expr(state)
+        && let Some(effects) = apply_command(state, spec, expr)
+    {
+        return effects;
     }
     match id.as_str() {
         "author.start" => start_author(state),
@@ -131,20 +134,25 @@ fn highlighted_expr(state: &AppState) -> Option<Expr> {
         .and_then(|entry| entry.expr().cloned())
 }
 
-/// Applies the command `id` to `expr`, with the source entry already highlighted, exactly as
-/// `Run(id)` would: an engine command starts a job, a building command appends at once;
-/// anything else does nothing.
-fn apply_command(state: &mut AppState, registry: &Registry, id: &str, expr: &Expr) -> Vec<Effect> {
-    if run::is_engine_command(id) {
-        let Some(spec) = registry.get(id) else {
-            return Vec::new();
-        };
-        run::run_command(state, spec, expr)
-    } else if build::is_building_command(id) {
-        build::run_building(state, id, expr)
-    } else {
-        Vec::new()
+/// Applies the math command `spec` to `expr` (the highlighted entry's expression), exactly as
+/// `Run(id)` would, with the spec the caller already has: computes the command's default
+/// arguments from its [`ArgSpec`](crate::spec::ArgSpec)s, then decodes them — an engine command
+/// (`run::command_op`) starts a job recording them, a building command (`build::build_expr`)
+/// appends the built node at once recording them. Returns `None` when `spec` is neither, so
+/// `run_id` falls through to the App commands.
+fn apply_command(state: &mut AppState, spec: &CommandSpec, expr: Expr) -> Option<Vec<Effect>> {
+    let args = default_args(spec, &expr);
+    let mut target = Some(expr);
+    if let Some(op) = run::command_op(spec.id.as_str(), &mut target, &args) {
+        return Some(run::run_op(state, spec, op, args));
     }
+    if let Some(built) = build::build_expr(spec.id.as_str(), &mut target, &args) {
+        if let Some(source) = state.highlight {
+            state.append_command(built, &spec.id, vec![source], args);
+        }
+        return Some(Vec::new());
+    }
+    None
 }
 
 // ---------------------------------------------------------------- applicability
@@ -201,7 +209,10 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         Ok(Input::Guess(expr)) => {
             state.author.clear();
             state.mode = Mode::Home;
-            run::start_guess(state, registry, expr, text)
+            let Some(spec) = registry.get(run::SIMPLIFY_ID) else {
+                return Vec::new();
+            };
+            run::start_guess(state, spec, expr, text)
         }
         Err(_) => Vec::new(),
     }
@@ -218,7 +229,10 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(expr) = highlighted_expr(state) else {
         return Vec::new();
     };
-    apply_command(state, registry, "algebra.simplify", &expr)
+    let Some(spec) = registry.get(run::SIMPLIFY_ID) else {
+        return Vec::new();
+    };
+    apply_command(state, spec, expr).unwrap_or_default()
 }
 
 /// `author.cancel`: clears the line and returns to Home.
@@ -339,7 +353,12 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
             state.highlight = Some(new);
             Vec::new()
         }
-        Ok(Input::Guess(expr)) => run::start_guess(state, registry, expr, input.to_string()),
+        Ok(Input::Guess(expr)) => {
+            let Some(spec) = registry.get(run::SIMPLIFY_ID) else {
+                return Vec::new();
+            };
+            run::start_guess(state, spec, expr, input.to_string())
+        }
         Err(error) => {
             state.message = Some(format!("Reevaluate: {error}"));
             Vec::new()
@@ -370,5 +389,8 @@ fn reevaluate_command(
         return Vec::new();
     };
     state.highlight = Some(source);
-    apply_command(state, registry, command, &expr)
+    let Some(spec) = registry.get(command) else {
+        return Vec::new();
+    };
+    apply_command(state, spec, expr).unwrap_or_default()
 }
