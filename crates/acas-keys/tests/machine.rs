@@ -136,7 +136,8 @@ fn ctrl_s_saves_and_an_unbound_ctrl_chord_passes() {
         k.feed(Home, press_with(letter('S'), CTRL)),
         command("session.save")
     );
-    assert_eq!(k.feed(Home, press_with(letter('Q'), CTRL)), Pass);
+    // Ctrl+Q is Quit since P6.4; Ctrl+J is unbound.
+    assert_eq!(k.feed(Home, press_with(letter('J'), CTRL)), Pass);
 }
 
 #[test]

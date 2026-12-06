@@ -4,12 +4,13 @@ use acas_engine::{Branch, Capabilities, Capability, FactorAmount, LogMode, TrigM
 use acas_expr::Expr;
 use acas_expr::build::{int, sym};
 
+use crate::menu::menu_path;
 use crate::spec::{
     Applicability::{self, Always, NeedsEntry, NeedsExpression, NeedsRelation},
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Home, Select},
+    Mode::{self, Author, Form, Home, Menu, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -38,6 +39,12 @@ impl Registry {
     /// registry does not know it.
     pub fn display_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.get(id).map_or(id, |c| c.name.as_str())
+    }
+
+    /// Whether the command `id` can run now (implementation-plan P6.4; ADR 0027 §4): `false`
+    /// for a command of a later phase ([`LATER_PHASES`]) and for an unknown id.
+    pub fn is_available(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|c| c.available)
     }
 
     /// The registry with every choice option the engine does not support left out (ADR 0019).
@@ -81,6 +88,34 @@ const AUTHOR: &[Mode] = &[Author];
 const AUTHOR_FORM: &[Mode] = &[Author, Form];
 /// Keys that work in a command's form.
 const FORM: &[Mode] = &[Form];
+/// Keys that work in the menu bar.
+const MENU: &[Mode] = &[Menu];
+
+/// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
+/// persistence and preferences (Phase 8), plots (Phase 7), the theme and the help pages
+/// (Phase 9), Declare variable (P8.2, ADR 0027 §17), and the palette until P6.5.
+/// [`Registry::restricted_to`] keeps the flag.
+#[rustfmt::skip]
+const LATER_PHASES: &[&str] = &[
+    "session.new",
+    "session.open",
+    "session.open_recent",
+    "session.save",
+    "session.save_as",
+    "export.latex",
+    "export.plot",
+    "app.preferences",
+    "view.plot_pane",
+    "view.theme",
+    "plot.add",
+    "plot.options",
+    "plot.clear",
+    "session.declare",
+    "help.keys",
+    "help.syntax",
+    "help.context",
+    "palette.open",
+];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
 /// form fields)`.
@@ -216,22 +251,57 @@ const COMMANDS: &[Row] = &[
         App, &["F1"], &[Home, Select, Author], Always, no_args),
     ("help.keys", "Key bindings", "List the key bindings.",
         App, &["?"], HOME_SELECT, Always, no_args),
+    // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
+    // no default key.
+    ("session.open_recent", "Open recent", "Open a recently used session.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.save_as", "Save as", "Save the session under a new name.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("export.latex", "Export LaTeX", "Export the highlighted entry as LaTeX.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("export.plot", "Export plot", "Export the plot as an SVG or PNG image.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("app.preferences", "Preferences", "Open the preferences.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("app.quit", "Quit", "Quit the application.", App, &["Ctrl+Q"], HOME_SELECT, Always, no_args),
+    ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",
+        App, &[], HOME_SELECT, NeedsExpression, no_args),
+    ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("view.zoom_in", "Zoom in", "Make the math larger.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("view.zoom_out", "Zoom out", "Make the math smaller.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("view.theme", "Theme", "Switch the colour theme.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("plot.options", "Plot options", "Set the options of the plot.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("plot.clear", "Clear plot", "Remove every curve from the plot.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.input_mode", "Input mode", "Switch between character and word input.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.multiplication", "Implicit multiplication", "Set the precedence of implicit multiplication.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.domain", "Domain", "Switch between real and complex variables.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.angles", "Angles", "Switch between radians and degrees.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.declare", "Declare variable", "Declare the properties of a variable.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("help.syntax", "Input syntax", "Show the input syntax reference.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("help.about", "About", "Show information about the application.",
+        App, &[], HOME_SELECT, Always, no_args),
+    // Esc in the menu bar closes it (ADR 0027 §9, §12).
+    ("menu.close", "Close menu", "Close the menu bar.",
+        App, &["Esc"], MENU, Always, no_args),
 ];
 
-/// One row of the command table as a spec; the menu path is derived from the id's group
-/// (`algebra`, `calculus`, `matrix`) and the kind, and an App command has no menu item.
+/// One row of the command table as a spec: the menu path comes from the menu table
+/// ([`menu_path`], interaction.md §4; ADR 0027 §4), so a command with a menu item reads
+/// `<menu title>/<item label>` and one without has none; the availability comes from
+/// [`LATER_PHASES`] (ADR 0027 §4).
 fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> CommandSpec {
-    let group = match id.split('.').next() {
-        Some("algebra") => Some("Algebra"),
-        Some("calculus") => Some("Calculus"),
-        Some("matrix") => Some("Matrix"),
-        _ => None,
-    };
-    let menu = if kind == App {
-        None
-    } else {
-        group.map(|g| format!("{g}/{name}"))
-    };
     CommandSpec {
         id: CommandId::new(id),
         name: name.to_string(),
@@ -239,7 +309,8 @@ fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> Co
         kind,
         modes: modes.to_vec(),
         default_keys: keys.iter().map(|k| k.to_string()).collect(),
-        menu,
+        menu: menu_path(id),
+        available: !LATER_PHASES.contains(&id),
         args: args(),
         applies_to,
     }

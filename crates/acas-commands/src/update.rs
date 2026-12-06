@@ -67,20 +67,27 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
-/// already. An unknown id sets `unknown command <id>`. While a job runs, only what runs at
-/// once without a form and would start a second engine job is refused first — `entry.reevaluate`
+/// already. An unknown id sets `unknown command <id>`. A command of a later phase
+/// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) sets
+/// `<Name>: not available yet` and does nothing else — before any other check, the one place
+/// that message comes from for later-phase commands. While a job runs, only what runs at once
+/// without a form and would start a second engine job is refused next — `entry.reevaluate`
 /// (ADR 0027 §2, §13; see [`refused_while_busy_at_open`]); the engine commands are refused at
 /// submit instead, so a form opens even while a job runs. A math command (anything but an App
 /// command) opens its form through [`form::open`] and returns no effects — no busy or
 /// applicability check happens here, both happen at [`submit`]. An App command goes through
 /// the applicability check ([`applicability_refusal`]) and then the match below (the author
 /// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
-/// keys), or sets `<Name>: not available yet`.
+/// keys, the menu bar), or sets `<Name>: not available yet`.
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
+    if !spec.available {
+        state.error(format!("{}: not available yet", spec.name));
+        return Vec::new();
+    }
     if refused_while_busy_at_open(id.as_str()) && refuse_if_busy(state) {
         return Vec::new();
     }
@@ -122,6 +129,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
+        "menu.open" => open_menu(state),
+        "menu.close" => close_menu(state),
         _ => state.error(format!("{}: not available yet", spec.name)),
     }
     Vec::new()
@@ -572,6 +581,24 @@ fn navigate(state: &mut AppState, nav: Nav) {
     let current = state.highlighted_position().unwrap_or(len);
     let target = nav.target(current, len);
     state.highlight = state.session.by_position(target).map(|entry| entry.id);
+}
+
+// ---------------------------------------------------------------- the menu bar
+
+/// `menu.open` (F10): enters Menu mode, remembering the current mode as the one to return to
+/// (`return_mode`, ADR 0027 §9) unless already in Menu; the selection is kept (P6.4;
+/// interaction.md §4).
+fn open_menu(state: &mut AppState) {
+    if state.mode != Mode::Menu {
+        state.return_mode = state.mode;
+    }
+    state.mode = Mode::Menu;
+}
+
+/// `menu.close` (Esc): leaves Menu mode, back to the mode the menu bar was opened from
+/// (`return_mode`, ADR 0027 §9); the selection is kept.
+fn close_menu(state: &mut AppState) {
+    state.mode = state.return_mode;
 }
 
 // ---------------------------------------------------------------- delete, undo, redo

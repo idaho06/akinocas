@@ -8,6 +8,7 @@ pub mod defaults;
 pub mod effect;
 pub mod env;
 pub mod form;
+pub mod menu;
 pub mod registry;
 mod run;
 mod select;
@@ -22,6 +23,7 @@ pub use defaults::preferred_variable;
 pub use effect::{Effect, JobId};
 pub use env::env_from;
 pub use form::{FieldKind, FormField, FormState};
+pub use menu::{Menu, MenuItem, Setting};
 pub use registry::Registry;
 pub use settings::eval_settings;
 pub use spec::{

@@ -147,10 +147,20 @@ pub struct CommandSpec {
     pub modes: Vec<Mode>,
     /// The default key sequences, each chords separated by spaces: `"C D"`, `"Ctrl+S"`.
     pub default_keys: Vec<String>,
-    /// The menu path, `Algebra/Simplify`, if the command has a menu item.
+    /// The menu path, `Algebra/Simplify`, if the command has a menu item (interaction.md §4).
     pub menu: Option<String>,
+    /// Whether the command can run now: a command of a later phase is greyed in the menus and
+    /// says "not available yet" when run (implementation-plan P6.4; ADR 0027 §4). Defaults to
+    /// `true`, so data written before the flag existed reads as it was.
+    #[serde(default = "default_available")]
+    pub available: bool,
     /// The form's fields, in order.
     pub args: Vec<ArgSpec>,
     /// What the command applies to.
     pub applies_to: Applicability,
+}
+
+/// The serde default of [`CommandSpec::available`]: available.
+fn default_available() -> bool {
+    true
 }

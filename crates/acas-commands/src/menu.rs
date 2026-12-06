@@ -1,0 +1,206 @@
+//! The menu bar's data (implementation-plan P6.4 loop a; ADR 0027 §4, §9, §12; interaction.md
+//! §4): one table, [`MENUS`], holds every menu in §4's order with each item's command, so the
+//! registry's menu paths ([`menu_path`]) and the bar itself ([`Registry::menus`]) read the same
+//! source. Items whose command belongs to a later phase are greyed through the command's
+//! `available` flag (ADR 0027 §4). The Session submenus list each setting's values; `menu.open`
+//! and `menu.close` enter and leave Menu mode, back to where the bar was opened from (ADR 0027
+//! §9).
+
+use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_session::{AngleUnit, Domain};
+
+use crate::registry::Registry;
+use crate::spec::CommandId;
+
+/// One value a Session submenu offers (interaction.md §4; ADR 0027 §4): its label and the
+/// setting picking it sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// The parser's input mode: Character / Word.
+    InputMode(InputMode),
+    /// Implicit multiplication's precedence: Normal / Tight.
+    Multiplication(ImplicitMul),
+    /// The session's domain: Real / Complex.
+    Domain(Domain),
+    /// The angle unit: Radians / Degrees.
+    Angles(AngleUnit),
+}
+
+/// One menu of the menu bar (interaction.md §4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    /// The menu's title, shown in the bar: `File`.
+    pub title: String,
+    /// The items, in §4's order.
+    pub items: Vec<MenuItem>,
+}
+
+/// One item of a [`Menu`]: its command, with the label the menu shows (its `…` when it opens a
+/// form or a submenu) and, for a Session setting's submenu, the values it lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItem {
+    /// The label shown in the menu: `Save as…`.
+    pub label: String,
+    /// The item's command.
+    pub command: CommandId,
+    /// The values a Session submenu lists, in order; empty for every other item.
+    pub values: Vec<(String, Setting)>,
+}
+
+/// One row of [`MENUS`]: `(label, command id, values)`.
+type ItemRow = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, Setting)],
+);
+
+/// The Input mode submenu's values (interaction.md §4): Character / Word.
+const INPUT_MODE_VALUES: &[(&str, Setting)] = &[
+    ("Character", Setting::InputMode(InputMode::Character)),
+    ("Word", Setting::InputMode(InputMode::Word)),
+];
+
+/// The Implicit multiplication submenu's values: Normal / Tight.
+const MULTIPLICATION_VALUES: &[(&str, Setting)] = &[
+    ("Normal", Setting::Multiplication(ImplicitMul::Normal)),
+    ("Tight", Setting::Multiplication(ImplicitMul::Tight)),
+];
+
+/// The Domain submenu's values: Real / Complex.
+const DOMAIN_VALUES: &[(&str, Setting)] = &[
+    ("Real", Setting::Domain(Domain::Real)),
+    ("Complex", Setting::Domain(Domain::Complex)),
+];
+
+/// The Angles submenu's values: Radians / Degrees.
+const ANGLES_VALUES: &[(&str, Setting)] = &[
+    ("Radians", Setting::Angles(AngleUnit::Radian)),
+    ("Degrees", Setting::Angles(AngleUnit::Degree)),
+];
+
+/// The menu bar, in interaction.md §4's order (ADR 0027 §4; implementation-plan P6.4 loop a):
+/// each menu with its items. Algebra gains Check and the Matrix item reads `Eigenvalues` (P:
+/// §4 left Check out, and `Eigen` would name a form field the command does not have). An item
+/// whose command belongs to a later phase is greyed through the command's `available` flag
+/// (ADR 0027 §4).
+#[rustfmt::skip]
+const MENUS: &[(&str, &[ItemRow])] = &[
+    // File (interaction.md §4): persistence, exports, preferences and Quit — Phase 8, with
+    // P6.4's new App ids.
+    ("File", &[
+        ("New", "session.new", &[]),
+        ("Open…", "session.open", &[]),
+        ("Open recent", "session.open_recent", &[]),
+        ("Save", "session.save", &[]),
+        ("Save as…", "session.save_as", &[]),
+        ("Export LaTeX…", "export.latex", &[]),
+        ("Export plot as SVG/PNG…", "export.plot", &[]),
+        ("Preferences…", "app.preferences", &[]),
+        ("Quit", "app.quit", &[]),
+    ]),
+    // Edit (interaction.md §4).
+    ("Edit", &[
+        ("Undo", "edit.undo", &[]),
+        ("Redo", "edit.redo", &[]),
+        ("Copy as LaTeX", "entry.copy_latex", &[]),
+        ("Copy as text", "entry.copy_text", &[]),
+        ("Delete entry", "entry.delete", &[]),
+        ("Insert entry into author line", "author.insert_entry", &[]),
+    ]),
+    // View (interaction.md §4): the plot pane is Phase 7, the theme Phase 9.
+    ("View", &[
+        ("Show/hide plot pane", "view.plot_pane", &[]),
+        ("Zoom math in", "view.zoom_in", &[]),
+        ("Zoom math out", "view.zoom_out", &[]),
+        ("Theme", "view.theme", &[]),
+    ]),
+    // Algebra (interaction.md §4, plus Check).
+    ("Algebra", &[
+        ("Simplify", "algebra.simplify", &[]),
+        ("Expand", "algebra.expand", &[]),
+        ("Factor", "algebra.factor", &[]),
+        ("Solve…", "algebra.solve", &[]),
+        ("Substitute…", "algebra.substitute", &[]),
+        ("Approximate…", "algebra.approximate", &[]),
+        ("Check", "algebra.check", &[]),
+    ]),
+    // Calculus (interaction.md §4).
+    ("Calculus", &[
+        ("Differentiate…", "calculus.diff", &[]),
+        ("Integrate…", "calculus.integrate", &[]),
+        ("Limit…", "calculus.limit", &[]),
+        ("Taylor…", "calculus.taylor", &[]),
+        ("Sum…", "calculus.sum", &[]),
+        ("Product…", "calculus.product", &[]),
+    ]),
+    // Matrix (interaction.md §4; the Eigen item reads `Eigenvalues`).
+    ("Matrix", &[
+        ("Determinant", "matrix.det", &[]),
+        ("Inverse", "matrix.inverse", &[]),
+        ("Transpose", "matrix.transpose", &[]),
+        ("Eigenvalues", "matrix.eigen", &[]),
+        ("Row reduce", "matrix.rref", &[]),
+    ]),
+    // Plot (interaction.md §4): Phase 7.
+    ("Plot", &[
+        ("Plot selection", "plot.add", &[]),
+        ("Plot options…", "plot.options", &[]),
+        ("Clear plot", "plot.clear", &[]),
+    ]),
+    // Session (interaction.md §4; ADR 0027 §4): the four settings' submenus list their values;
+    // Declare variable stays greyed until P8.2 (ADR 0027 §17).
+    ("Session", &[
+        ("Input mode", "session.input_mode", INPUT_MODE_VALUES),
+        ("Implicit multiplication", "session.multiplication", MULTIPLICATION_VALUES),
+        ("Domain", "session.domain", DOMAIN_VALUES),
+        ("Angles", "session.angles", ANGLES_VALUES),
+        ("Declare variable…", "session.declare", &[]),
+    ]),
+    // Help (interaction.md §4): the help pages are Phase 9.
+    ("Help", &[
+        ("Key reference", "help.keys", &[]),
+        ("Input syntax", "help.syntax", &[]),
+        ("About", "help.about", &[]),
+    ]),
+];
+
+impl Registry {
+    /// The menu bar's data: every menu in interaction.md §4's order, each item with its
+    /// command and, for the Session submenus, the values it offers (ADR 0027 §4;
+    /// implementation-plan P6.4 loop a). The caller greys the items whose command is not
+    /// available yet ([`Registry::is_available`]).
+    pub fn menus(&self) -> Vec<Menu> {
+        MENUS
+            .iter()
+            .map(|(title, items)| Menu {
+                title: (*title).to_string(),
+                items: items
+                    .iter()
+                    .map(|(label, command, values)| MenuItem {
+                        label: (*label).to_string(),
+                        command: CommandId::new(*command),
+                        values: values
+                            .iter()
+                            .map(|(label, setting)| ((*label).to_string(), *setting))
+                            .collect(),
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+}
+
+/// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify` —
+/// when it has an item in [`MENUS`] (interaction.md §4; ADR 0027 §4), `None` otherwise (the
+/// navigation, selection, form and author commands, `menu.open`, `palette.open`).
+pub(crate) fn menu_path(id: &str) -> Option<String> {
+    MENUS
+        .iter()
+        .flat_map(|(title, items)| {
+            items
+                .iter()
+                .map(move |(label, command, _)| (*title, *label, *command))
+        })
+        .find(|&(_, _, command)| command == id)
+        .map(|(title, label, _)| format!("{title}/{label}"))
+}
