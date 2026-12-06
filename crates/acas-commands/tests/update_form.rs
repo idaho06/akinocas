@@ -675,3 +675,162 @@ fn reevaluate_replays_a_typed_target() {
     assert_eq!(state.session.entries().len(), 3);
     assert_eq!(status(&state), "Simplify(typed)");
 }
+
+// ---------------------------------------------------------------- Ctrl+Enter (loop 3)
+
+/// The outer command recorded by Ctrl+Enter (ADR 0027 §20).
+fn then_simplify() -> Option<ArgValue> {
+    Some(ArgValue::Text("algebra.simplify".into()))
+}
+
+/// The Simplify job in `effects`: its id and the expression it simplifies.
+fn simplify_job(effects: Vec<Effect>) -> (JobId, Expr) {
+    let (id, request) = job(effects);
+    match request.op {
+        EngineOp::Simplify { expr, .. } => (id, expr),
+        other => panic!("not a Simplify: {other:?}"),
+    }
+}
+
+#[test]
+fn ctrl_enter_on_a_building_command_simplifies_the_built_node() {
+    // derive-reference check 22: Integrate + Ctrl+Enter appends one entry, `Simp(Int(#1,x))`.
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "calculus.integrate");
+    let (id, expr) = simplify_job(run(&mut state, "form.submit_simplify"));
+    assert_eq!(expr, typed_expr("int(x^2, x)"));
+    assert_eq!(state.session.entries().len(), 1, "the integral is not kept");
+    assert_eq!(state.mode, Mode::Home);
+    done(&mut state, id, results(&["x^3/3"]));
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(last_inputs(&state), [1]);
+    assert_eq!(last_args(&state).get("then"), then_simplify().as_ref());
+    assert_eq!(
+        last_args(&state).get("var"),
+        Some(&ArgValue::Text("x".into()))
+    );
+    assert_eq!(status(&state), "Simplify(Integrate(#1))");
+}
+
+#[test]
+fn ctrl_enter_on_an_engine_command_simplifies_each_result_in_turn() {
+    // ADR 0027 §20: Factor, then Simplify on each result; one entry per result.
+    let mut state = with_entries(&["x^2-1 = 0"]);
+    run(&mut state, "algebra.solve");
+    let (first, _) = job(run(&mut state, "form.submit_simplify"));
+    assert!(done(&mut state, first, results(&["x = 1", "x = -1"])).len() == 1);
+    // The answer above started the Simplify of the first result; it is still pending.
+    assert!(state.busy());
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "nothing appended until simplified"
+    );
+}
+
+#[test]
+fn the_simplify_chain_appends_each_simplified_result() {
+    let mut state = with_entries(&["x^2-1 = 0"]);
+    run(&mut state, "algebra.solve");
+    let (first, _) = job(run(&mut state, "form.submit_simplify"));
+    let (second, expr) = simplify_job(done(&mut state, first, results(&["x = 1", "x = -1"])));
+    assert_eq!(expr, parse_canonical("x = 1").expect("parses"));
+    let (third, expr) = simplify_job(done(&mut state, second, results(&["x = 1"])));
+    assert_eq!(expr, parse_canonical("x = -1").expect("parses"));
+    assert!(done(&mut state, third, results(&["x = -1"])).is_empty());
+    assert!(!state.busy());
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(status(&state), "Simplify(Solve(#1))");
+    assert_eq!(last_args(&state).get("then"), then_simplify().as_ref());
+}
+
+#[test]
+fn esc_cancels_the_simplify_chain() {
+    let mut state = with_entries(&["x^2-1"]);
+    run(&mut state, "algebra.factor");
+    let (first, _) = job(run(&mut state, "form.submit_simplify"));
+    let (second, _) = simplify_job(done(&mut state, first, results(&["(x+1)*(x-1)"])));
+    let cancel = run(&mut state, "job.cancel");
+    assert_eq!(cancel, [Effect::CancelEngine(second)]);
+    done(&mut state, second, Err(acas_engine::EngineError::Cancelled));
+    assert!(!state.busy());
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(status(&state), "Factor(#1): aborted");
+}
+
+#[test]
+fn ctrl_enter_on_simplify_is_plain_simplify() {
+    let mut state = with_entries(&["x+x"]);
+    run(&mut state, "algebra.simplify");
+    let (id, _) = job(run(&mut state, "form.submit_simplify"));
+    assert!(done(&mut state, id, results(&["2*x"])).is_empty());
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(last_args(&state).get("then"), None);
+    assert_eq!(status(&state), "Simplify(#1)");
+}
+
+#[test]
+fn ctrl_enter_on_a_part_simplifies_the_result_then_puts_it_back() {
+    let mut state = with_entries(&["(x^2-1) + c"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.factor");
+    let (first, _) = job(run(&mut state, "form.submit_simplify"));
+    let (second, expr) = simplify_job(done(&mut state, first, results(&["(x+1)*(x-1)"])));
+    assert_eq!(
+        expr,
+        parse_canonical("(x+1)*(x-1)").expect("parses"),
+        "only the part"
+    );
+    done(&mut state, second, results(&["(x+1)*(x-1)"]));
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(
+        last.expr(),
+        Some(&parse_canonical("(x+1)*(x-1) + c").expect("parses"))
+    );
+    assert_eq!(status(&state), "Simplify(Factor(#1'))");
+}
+
+#[test]
+fn ctrl_enter_on_a_typed_expression_reads_typed() {
+    let mut state = with_entries(&["a"]);
+    run(&mut state, "calculus.diff");
+    edit(&mut state, 0, "x^3");
+    let (id, _) = simplify_job(run(&mut state, "form.submit_simplify"));
+    done(&mut state, id, results(&["3*x^2"]));
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(status(&state), "Simplify(Differentiate(typed))");
+}
+
+#[test]
+fn ctrl_enter_on_a_building_command_is_refused_while_busy() {
+    // ADR 0027 §13: Ctrl+Enter on a Build command needs the engine.
+    let mut state = with_entries(&["9^9^9", "x^2"]);
+    run(&mut state, "algebra.simplify");
+    job(run(&mut state, "form.submit"));
+    run(&mut state, "calculus.integrate");
+    assert!(run(&mut state, "form.submit_simplify").is_empty());
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(status(&state), "computing… (Esc cancels)");
+}
+
+#[test]
+fn ctrl_enter_keeps_a_bad_field_s_form_open() {
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "calculus.diff");
+    edit(&mut state, 2, "0");
+    assert!(run(&mut state, "form.submit_simplify").is_empty());
+    assert_eq!(state.mode, Mode::Form);
+}
+
+#[test]
+fn reevaluate_replays_run_and_simplify() {
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "calculus.integrate");
+    let (id, _) = simplify_job(run(&mut state, "form.submit_simplify"));
+    done(&mut state, id, results(&["x^3/3"]));
+    let (id, expr) = simplify_job(run(&mut state, "entry.reevaluate"));
+    assert_eq!(expr, typed_expr("int(x^2, x)"));
+    done(&mut state, id, results(&["x^3/3"]));
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(status(&state), "Simplify(Integrate(#1))");
+}

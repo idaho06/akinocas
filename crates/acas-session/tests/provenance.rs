@@ -127,3 +127,41 @@ fn a_command_on_a_typed_expression_reads_typed() {
     let id = s.append(sym("c"), None, command("algebra.simplify", vec![], None));
     assert_eq!(s.origin_text(id, name).as_deref(), Some("Simplify(typed)"));
 }
+
+/// A command's provenance whose results were simplified after it ran (Ctrl+Enter, ADR 0027
+/// §20): the argument `then` names the outer command.
+fn then_simplify(command_id: &str, inputs: Vec<EntryId>, selection: Option<Path>) -> Provenance {
+    let mut prov = command(command_id, inputs, selection);
+    if let Provenance::Command { args, .. } = &mut prov {
+        args.insert(
+            "then".to_string(),
+            ArgValue::Text("algebra.simplify".into()),
+        );
+    }
+    prov
+}
+
+#[test]
+fn run_and_simplify_wraps_the_command_in_simplify() {
+    // derive-reference check 22: Derive's `Simp(Int(#1,x))`.
+    let (mut s, a, b) = two();
+    let id = s.append(sym("c"), None, then_simplify("calculus.diff", vec![a], None));
+    assert_eq!(
+        s.origin_text(id, name).as_deref(),
+        Some("Simplify(Differentiate(#1))")
+    );
+    let id = s.append(
+        sym("d"),
+        None,
+        then_simplify("calculus.diff", vec![b], Some(Path(vec![0]))),
+    );
+    assert_eq!(
+        s.origin_text(id, name).as_deref(),
+        Some("Simplify(Differentiate(#2'))")
+    );
+    let id = s.append(sym("e"), None, then_simplify("calculus.diff", vec![], None));
+    assert_eq!(
+        s.origin_text(id, name).as_deref(),
+        Some("Simplify(Differentiate(typed))")
+    );
+}
