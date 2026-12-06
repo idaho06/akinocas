@@ -167,8 +167,8 @@ pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
 /// "run and simplify" — `then` holds [`run::SIMPLIFY_ID`] (Ctrl+Enter, ADR 0027 §18, §20) — the
 /// run is chained instead: a building command's built node is not appended but simplified by one
 /// job (`run::run_built_then`), an engine command's results are each simplified in turn
-/// (`run::run_op_then`); a re-evaluate replays the recorded `then` for free. A command run from
-/// Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
+/// (`run::run_op` with `then`); a re-evaluate replays the recorded `then` for free. A command run
+/// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
 fn apply_command(
     state: &mut AppState,
@@ -180,30 +180,28 @@ fn apply_command(
 ) -> Option<Vec<Effect>> {
     let mut op_target = Some(target);
     let then = run::wants_simplify(&args);
-    let effects = if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
-        let job_target = run::JobTarget {
-            source,
-            selection,
-            args,
-        };
+    let op = run::command_op(spec.id.as_str(), &mut op_target, &args);
+    let built = if op.is_some() {
+        None
+    } else {
+        build::build_expr(spec.id.as_str(), &mut op_target, &args)
+    };
+    let job_target = run::JobTarget {
+        source,
+        selection,
+        args,
+    };
+    let effects = if let Some(op) = op {
+        Some(run::run_op(state, spec, op, job_target, then))
+    } else if let Some(built) = built {
         if then {
-            Some(run::run_op_then(state, spec, op, job_target))
+            Some(run::run_built_then(state, spec, built, job_target))
         } else {
-            Some(run::run_op(state, spec, op, job_target))
-        }
-    } else if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
-        if then {
-            Some(run::run_built_then(
-                state,
-                spec,
-                built,
-                run::JobTarget {
-                    source,
-                    selection,
-                    args,
-                },
-            ))
-        } else {
+            let run::JobTarget {
+                source,
+                selection,
+                args,
+            } = job_target;
             state.append_command(
                 built,
                 &spec.id,

@@ -185,15 +185,28 @@ pub(crate) fn command_op(
     Some(op)
 }
 
+/// The Simplify operation on `expr` with the default options (Auto, Auto, Principal) — the
+/// same operation [`command_op`] builds for [`SIMPLIFY_ID`] with empty arguments.
+fn simplify_op(expr: Expr) -> EngineOp {
+    EngineOp::Simplify {
+        expr,
+        options: SimplifyOptions::default(),
+    }
+}
+
 /// Runs the engine command `spec`: starts the job for `op` on what `target` says — the
 /// highlighted entry and the selected part the command ran on, recording its arguments (ADR
-/// 0026 §9) — and returns the one [`Effect::RunEngine`]. When the session's settings do not
+/// 0026 §9) — and returns the one [`Effect::RunEngine`]. With `then` ("run and simplify",
+/// Ctrl+Enter, ADR 0027 §20), the job is marked [`Then::Own`]: when it answers successfully,
+/// its results are not appended yet; a Simplify job (default options, [`simplify_op`]) starts
+/// on each raw result in turn (see [`simplify_next`]). When the session's settings do not
 /// evaluate, sets `<Name>(#n): <error>` and returns no effects.
 pub(crate) fn run_op(
     state: &mut AppState,
     spec: &CommandSpec,
     op: EngineOp,
     target: JobTarget,
+    then: bool,
 ) -> Vec<Effect> {
     start(
         state,
@@ -202,53 +215,27 @@ pub(crate) fn run_op(
         op,
         PendingKind::Command {
             rewrite: spec.kind == CommandKind::Rewrite,
-            then: Then::None,
-        },
-    )
-}
-
-/// Runs the engine command `spec` with "run and simplify" (Ctrl+Enter, ADR 0027 §20): the job
-/// for `op` starts as [`run_op`] does, but marked [`Then::Own`] — when it answers successfully,
-/// its results are not appended yet; a Simplify job (default options) starts on each raw
-/// result in turn (see [`simplify_next`]).
-pub(crate) fn run_op_then(
-    state: &mut AppState,
-    spec: &CommandSpec,
-    op: EngineOp,
-    target: JobTarget,
-) -> Vec<Effect> {
-    start(
-        state,
-        spec,
-        target,
-        op,
-        PendingKind::Command {
-            rewrite: spec.kind == CommandKind::Rewrite,
-            then: Then::Own,
+            then: if then { Then::Own } else { Then::None },
         },
     )
 }
 
 /// Runs the building command `spec` with "run and simplify" (Ctrl+Enter, ADR 0027 §20;
 /// derive-reference check 22): the built node is not appended; one Simplify job (default
-/// options, as [`command_op`] builds them for empty arguments) starts on it, recording the
-/// building command's id, source, selection and arguments — when it answers, each result is
-/// appended as the building command's result ([`Then::Built`]).
+/// options, [`simplify_op`]) starts on it, recording the building command's id, source,
+/// selection and arguments — when it answers, each result is appended as the building
+/// command's result ([`Then::Built`]).
 pub(crate) fn run_built_then(
     state: &mut AppState,
     spec: &CommandSpec,
     built: Expr,
     target: JobTarget,
 ) -> Vec<Effect> {
-    let mut op_target = Some(built);
-    let Some(op) = command_op(SIMPLIFY_ID, &mut op_target, &BTreeMap::new()) else {
-        return Vec::new();
-    };
     start(
         state,
         spec,
         target,
-        op,
+        simplify_op(built),
         PendingKind::Command {
             rewrite: false,
             then: Then::Built,
@@ -536,7 +523,10 @@ fn finish_command(
     output: EngineOutput,
 ) -> Vec<Effect> {
     match then {
-        Then::None => {
+        // A plain run — and a building command's chained Simplify job, whose kind carries
+        // rewrite: false (see run_built_then), so put_back leaves its results alone: each
+        // result is put back (a Rewrite on a part) and appended, then the note is shown.
+        Then::None | Then::Built => {
             for result in output.results {
                 let expr = put_back(
                     state,
@@ -574,17 +564,6 @@ fn finish_command(
             }
             simplify_next(state, registry, command, target, rewrite, rest, note)
         }
-        Then::Built => {
-            // The Simplify job on a building command's built node answered: each result is
-            // appended as the building command's own result — not put back.
-            for result in output.results {
-                append_result(state, command, &target, result);
-            }
-            if let Some(note) = output.note {
-                state.info(note);
-            }
-            Vec::new()
-        }
     }
 }
 
@@ -602,10 +581,10 @@ fn append_result(state: &mut AppState, command: &CommandId, target: &JobTarget, 
 
 /// Continues a "run and simplify" chain (ADR 0027 §20) with the raw results `raw` still to
 /// simplify: when there is none left, the chain ends ([`end_chain`], showing the first job's
-/// `note`). Otherwise the next one is taken out and a Simplify job with the default options (as
-/// [`command_op`] builds them for empty arguments) starts on it — same command, source,
-/// selection and arguments, a new job id — the kind [`Then::Simplifying`] holding the rest and
-/// the `note`; the app stays busy. Returns that job's one [`Effect::RunEngine`].
+/// `note`). Otherwise the next one is taken out and a Simplify job with the default options
+/// ([`simplify_op`]) starts on it — same command, source, selection and arguments, a new job
+/// id — the kind [`Then::Simplifying`] holding the rest and the `note`; the app stays busy.
+/// Returns that job's one [`Effect::RunEngine`].
 fn simplify_next(
     state: &mut AppState,
     registry: &Registry,
@@ -621,15 +600,11 @@ fn simplify_next(
     let Some(spec) = registry.get(command.as_str()) else {
         return Vec::new();
     };
-    let mut op_target = Some(expr);
-    let Some(op) = command_op(SIMPLIFY_ID, &mut op_target, &BTreeMap::new()) else {
-        return Vec::new();
-    };
     start(
         state,
         spec,
         target,
-        op,
+        simplify_op(expr),
         PendingKind::Command {
             rewrite,
             then: Then::Simplifying { rest: raw, note },
