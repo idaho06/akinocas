@@ -14,22 +14,27 @@ use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
 use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
-use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, RenderError};
+use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
 use acas_session::{Entry, Session};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
 
-use crate::author::{ErrorMark, Preview, char_index, is_accept_command};
+use crate::author::{ErrorMark, Preview, is_accept_command};
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
 use crate::layout_cache::LayoutCache;
-use crate::paint::{AtlasTextures, PaintColors, paint_list};
+use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
 use crate::whichkey::WhichKey;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
 pub const AUTHOR_ID: &str = "author";
+
+/// The egui id of the author line's text field.
+pub(crate) fn author_id() -> egui::Id {
+    egui::Id::unique(AUTHOR_ID)
+}
 
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
@@ -323,23 +328,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if self.state.mode != Mode::Author || self.state.author.trim().is_empty() {
             return;
         }
-        let text = self.state.author.clone();
-        let Err(error) = parse_input(&text, &self.state.session.parse_context()) else {
+        // The line is parsed borrowed; its text is cloned only for the mark, i.e. when it fails.
+        let Err(error) = parse_input(&self.state.author, &self.state.session.parse_context())
+        else {
             return;
         };
-        let id = egui::Id::unique(AUTHOR_ID);
-        let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
-        state
-            .cursor
-            .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(
-                &text,
-                error.span.start,
-            )))));
-        state.store(ctx, id);
-        self.error_mark = Some(ErrorMark {
-            text,
-            span: error.span,
-        });
+        let mark = ErrorMark::new(self.state.author.clone(), error.span);
+        crate::form::set_caret(
+            ctx,
+            author_id(),
+            CCursorRange::one(CCursor::new(mark.span.start)),
+        );
+        self.error_mark = Some(mark);
     }
 
     /// Inserts `text` at the caret of the text widget that owns the keyboard in this mode — the
@@ -359,11 +359,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 }
                 _ => return,
             },
-            Mode::Author => (
-                egui::Id::unique(AUTHOR_ID),
-                self.state.author.as_str(),
-                None,
-            ),
+            Mode::Author => (author_id(), self.state.author.as_str(), None),
             _ => return,
         };
         let new_text = crate::form::insert_at_caret(ctx, id, current, text);
@@ -390,7 +386,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// a request can be lost, so it is repeated every frame until it holds; in any other mode
     /// the line's focus is surrendered.
     fn focus_author(&self, ctx: &egui::Context) {
-        let author = egui::Id::unique(AUTHOR_ID);
+        let author = author_id();
         if self.state.mode == Mode::Author {
             crate::form::request_focus_until_held(ctx, author);
         } else if ctx.memory(|m| m.focused()) == Some(author) {
@@ -494,18 +490,18 @@ impl<'a> FormulaPainter<'a> {
         self.cache.layout(expr, None, self.font, FORMULA_SIZE)
     }
 
-    /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)`
-    /// hover-sensing painter, its baseline-left corner at the allocated rect's left top plus
-    /// the ascent — the box is the formula's real ink extent (see [`Self::formula_box`]), so a
-    /// tall formula is allocated (and placed) by the glyphs it actually draws. Returns that
+    /// Paints `list` inline at the cursor in `colors`, sized and placed by its effective box
+    /// `fm` (see [`Self::formula_box`]): a `(fm.width, fm.ascent + fm.descent)` hover-sensing
+    /// painter, its baseline-left corner at the allocated rect's left top plus the ascent — so
+    /// a tall formula is allocated (and placed) by the glyphs it actually draws. Returns that
     /// origin (the baseline-left corner in screen coordinates).
     pub(crate) fn paint_list_inline(
         &mut self,
         ui: &mut egui::Ui,
         list: &DisplayList,
+        fm: FormulaBox,
         colors: PaintColors,
     ) -> egui::Pos2 {
-        let fm = self.formula_box(list, ui.ctx().pixels_per_point());
         let (response, painter) = ui.allocate_painter(
             egui::vec2(fm.width, fm.ascent + fm.descent),
             egui::Sense::hover(),
@@ -522,52 +518,11 @@ impl<'a> FormulaPainter<'a> {
         origin
     }
 
-    /// The laid-out formula's effective box (Phase 6 follow-up, the owner's P6.9 live check):
-    /// its reported `width`/`ascent`/`descent` widened to the actual ink of its glyphs — the
-    /// union of the glyph atlas slots' mask boxes at `ppp` physical pixels per point, which is
-    /// exactly what is drawn, plus half a physical pixel for the origin's snapping to the pixel
-    /// grid — so a row sized from the box contains every glyph mesh of the formula, however
-    /// deep a stacked fraction goes. The slots come from the atlas cache, so a repaint that
-    /// changes nothing rasterises nothing (P6.9).
+    /// The laid-out formula's effective box at `ppp` (see [`crate::paint::formula_box`]),
+    /// measured through this painter's font and glyph atlas.
     pub(crate) fn formula_box(&mut self, list: &DisplayList, ppp: f32) -> FormulaBox {
-        let mut fm = FormulaBox {
-            width: list.width,
-            ascent: list.ascent,
-            descent: list.descent,
-        };
-        let half = 0.5 / ppp;
-        for item in &list.items {
-            let DisplayItem::Glyph { id, x, y, size } = *item else {
-                continue;
-            };
-            let Some(slot) = self
-                .glyphs
-                .atlas_mut()
-                .glyph(self.font.font(), id, size * ppp)
-            else {
-                continue;
-            };
-            let bbox = &slot.bbox;
-            let right = (bbox.left + bbox.width as i32) as f32;
-            let bottom = (bbox.top + bbox.height as i32) as f32;
-            fm.ascent = fm.ascent.max(-(y + (bbox.top as f32 - half) / ppp));
-            fm.descent = fm.descent.max(y + bottom / ppp + half);
-            fm.width = fm.width.max(x + right / ppp + half);
-        }
-        fm
+        crate::paint::formula_box(self.glyphs, self.font.font(), list, ppp)
     }
-}
-
-/// A formula's effective box in its own coordinates (y down, the baseline at y = 0): how far
-/// its ink really reaches left of the origin is not needed (the rows start at the label), so
-/// only the width, the height above the baseline and the depth below it.
-pub(crate) struct FormulaBox {
-    /// Advance width, widened to the ink.
-    pub(crate) width: f32,
-    /// Height above the baseline (positive).
-    pub(crate) ascent: f32,
-    /// Depth below the baseline (positive).
-    pub(crate) descent: f32,
 }
 
 impl<E: Engine + 'static> eframe::App for AkinoApp<E> {

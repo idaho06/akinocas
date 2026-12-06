@@ -13,16 +13,17 @@ use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
 use acas_session::Session;
 use eframe::egui;
-use egui::text::CCursor;
+use egui::text::{ByteIndex, CCursor, CharIndex};
+use egui::text_selection::text_cursor_state::char_index_from_byte_index;
 
-use crate::app::{AUTHOR_ID, FormulaPainter};
+use crate::app::{FormulaPainter, author_id};
 use crate::paint::PaintColors;
 
 /// The stroke width of the error underline, in points (P6.8).
 const UNDERLINE_WIDTH: f32 = 1.5;
 
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
-/// `egui::Id::unique(AUTHOR_ID)` in Author mode), the error underline under it when `mark` is
+/// [`author_id`] in Author mode), the error underline under it when `mark` is
 /// set (P6.8), and below it the preview of the current text when it is not blank — from
 /// `preview`'s cache while the text and the session's entry count are unchanged, re-parsed and
 /// re-laid out (through `painter`, so counted) when either changes.
@@ -35,17 +36,15 @@ pub(crate) fn show(
     ui: &mut egui::Ui,
 ) {
     let output = egui::TextEdit::singleline(author)
-        .id(egui::Id::unique(AUTHOR_ID))
+        .id(author_id())
         .desired_width(f32::INFINITY)
         .hint_text("Enter: append · Esc: cancel")
         .show(ui);
     // P6.8: the underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
-    if mark.as_ref().is_some_and(|m| m.text != *author) {
-        *mark = None;
-    }
+    *mark = mark.take().filter(|m| m.text == *author);
     if let Some(mark) = mark.as_ref() {
-        underline_span(ui, &output, author, &mark.span);
+        underline_span(ui, &output, &mark.span);
     }
     if author.trim().is_empty() {
         return;
@@ -62,7 +61,8 @@ pub(crate) fn show(
     };
     match (&cached.parsed, &cached.list) {
         (Ok(_), Some(list)) => {
-            painter.paint_list_inline(ui, list, PaintColors::from_visuals(ui.visuals()));
+            let fm = painter.formula_box(list, ui.ctx().pixels_per_point());
+            painter.paint_list_inline(ui, list, fm, PaintColors::from_visuals(ui.visuals()));
         }
         (Ok(expr), None) => {
             ui.label(print_canonical(expr));
@@ -83,20 +83,24 @@ pub(crate) fn show(
 pub(crate) struct ErrorMark {
     /// The author text at the failed accept.
     pub(crate) text: String,
-    /// The parse error's byte span in `text`.
-    pub(crate) span: Range<usize>,
+    /// The parse error's byte span in `text`, as char indices (what the galley's cursors take).
+    pub(crate) span: Range<CharIndex>,
+}
+
+impl ErrorMark {
+    /// The mark of a failed accept of `text` with the parse error's byte `span` (a token span
+    /// always starts on a char boundary).
+    pub(crate) fn new(text: String, span: Range<usize>) -> Self {
+        let span = char_index_from_byte_index(&text, ByteIndex(span.start))
+            ..char_index_from_byte_index(&text, ByteIndex(span.end));
+        Self { text, span }
+    }
 }
 
 /// Whether `id` is a command that accepts the author line (Enter / Ctrl+Enter in Author mode):
 /// `author.accept` or `author.accept_simplify`.
 pub(crate) fn is_accept_command(id: &CommandId) -> bool {
     matches!(id.as_str(), "author.accept" | "author.accept_simplify")
-}
-
-/// The char index of the byte offset `byte` in `text`, counted over the text's
-/// `char_indices` (a token span always starts on a char boundary).
-pub(crate) fn char_index(text: &str, byte: usize) -> usize {
-    text.char_indices().take_while(|&(b, _)| b < byte).count()
 }
 
 /// Draws the error underline (P6.8): one horizontal line segment in the error colour under the
@@ -106,14 +110,11 @@ pub(crate) fn char_index(text: &str, byte: usize) -> usize {
 fn underline_span(
     ui: &mut egui::Ui,
     output: &egui::text_edit::TextEditOutput,
-    text: &str,
-    span: &Range<usize>,
+    span: &Range<CharIndex>,
 ) {
-    let start = char_index(text, span.start);
-    let end = char_index(text, span.end);
     let galley = &output.galley;
-    let from = galley.pos_from_cursor(CCursor::new(start));
-    let to = galley.pos_from_cursor(CCursor::new(end));
+    let from = galley.pos_from_cursor(CCursor::new(span.start));
+    let to = galley.pos_from_cursor(CCursor::new(span.end));
     let pos = output.galley_pos;
     let left = pos.x + from.min.x;
     let mut right = pos.x + to.max.x;

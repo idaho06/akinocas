@@ -30,13 +30,6 @@ impl AtlasTextures {
         &self.atlas
     }
 
-    /// The atlas, mutably — for looking up (and so rasterising, once) a glyph's slot, e.g. to
-    /// measure a formula's real ink extent (Phase 6 follow-up; see
-    /// [`crate::app::FormulaPainter::formula_box`]).
-    pub fn atlas_mut(&mut self) -> &mut GlyphAtlas {
-        &mut self.atlas
-    }
-
     /// How many page textures have been uploaded.
     pub fn texture_count(&self) -> usize {
         self.textures.len()
@@ -125,6 +118,59 @@ fn rasterize_glyphs(
             _ => None,
         })
         .collect()
+}
+
+/// A formula's effective box in its own coordinates (y down, the baseline at y = 0): how far
+/// its ink really reaches left of the origin is not needed (the rows start at the label), so
+/// only the width, the height above the baseline and the depth below it.
+#[derive(Clone, Copy)]
+pub(crate) struct FormulaBox {
+    /// Advance width, widened to the ink.
+    pub(crate) width: f32,
+    /// Height above the baseline (positive).
+    pub(crate) ascent: f32,
+    /// Depth below the baseline (positive).
+    pub(crate) descent: f32,
+}
+
+/// The laid-out formula's effective box (Phase 6 follow-up, the owner's P6.9 live check):
+/// its reported `width`/`ascent`/`descent` widened to the actual ink of its glyphs — the
+/// union of the glyph atlas slots' mask boxes at `ppp` physical pixels per point, which is
+/// exactly what is drawn, plus half a physical pixel for the origin's snapping to the pixel
+/// grid — so a row sized from the box contains every glyph mesh of the formula, however
+/// deep a stacked fraction goes. The slots come from the atlas cache (via
+/// [`rasterize_glyphs`]), so a repaint that changes nothing rasterises nothing (P6.9).
+pub(crate) fn formula_box(
+    glyphs: &mut AtlasTextures,
+    font: &MathFont,
+    list: &DisplayList,
+    ppp: f32,
+) -> FormulaBox {
+    let mut fm = FormulaBox {
+        width: list.width,
+        ascent: list.ascent,
+        descent: list.descent,
+    };
+    let half = 0.5 / ppp;
+    for (item, slot) in list
+        .items
+        .iter()
+        .zip(rasterize_glyphs(glyphs, list, font, ppp))
+    {
+        let DisplayItem::Glyph { x, y, .. } = *item else {
+            continue;
+        };
+        let Some(slot) = slot else {
+            continue;
+        };
+        let bbox = &slot.bbox;
+        let right = (bbox.left + bbox.width as i32) as f32;
+        let bottom = (bbox.top + bbox.height as i32) as f32;
+        fm.ascent = fm.ascent.max(-(y + (bbox.top as f32 - half) / ppp));
+        fm.descent = fm.descent.max(y + bottom / ppp + half);
+        fm.width = fm.width.max(x + right / ppp + half);
+    }
+    fm
 }
 
 /// Uploads every atlas page that has no texture yet (whole page) and patches each dirty page

@@ -152,15 +152,29 @@ pub(crate) fn request_focus_until_held(ctx: &egui::Context, id: egui::Id) {
     }
 }
 
+/// Sets the caret of the text widget `id` to `range`, stored back so the next frame draws it.
+pub(crate) fn set_caret(ctx: &egui::Context, id: egui::Id, range: CCursorRange) {
+    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, id);
+}
+
+/// The caret of the text widget `id`, when its stored state has one.
+fn caret_range(ctx: &egui::Context, id: egui::Id) -> Option<CCursorRange> {
+    egui::text_edit::TextEditState::load(ctx, id)?
+        .cursor
+        .char_range()
+}
+
 /// Selects the whole text of the text widget `id` (whose current text is `text`): a field that
 /// just became focused is overwritten by typing, as Derive's prompts are (P; ADR 0027 §7).
 fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
-    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
     let len = text.chars().count();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(len))));
-    state.store(ctx, id);
+    set_caret(
+        ctx,
+        id,
+        CCursorRange::two(CCursor::new(0), CCursor::new(len)),
+    );
 }
 
 /// Inserts `insert` at the caret of the text widget `id`, whose current text is `text`: the
@@ -174,9 +188,8 @@ pub(crate) fn insert_at_caret(
     text: &str,
     insert: &str,
 ) -> String {
-    let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
     let end = text.chars().count();
-    let (start, stop) = match state.cursor.char_range() {
+    let (start, stop) = match caret_range(ctx, id) {
         Some(range) => {
             let sorted = range.as_sorted_char_range();
             (sorted.start.0, sorted.end.0)
@@ -185,10 +198,7 @@ pub(crate) fn insert_at_caret(
     };
     let new_text = replace_chars(text, start, stop, insert);
     let caret = start + insert.chars().count();
-    state
-        .cursor
-        .set_char_range(Some(CCursorRange::one(CCursor::new(caret))));
-    state.store(ctx, id);
+    set_caret(ctx, id, CCursorRange::one(CCursor::new(caret)));
     new_text
 }
 

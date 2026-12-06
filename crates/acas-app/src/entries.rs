@@ -5,24 +5,27 @@
 //! scrolls sideways, so the selected part is scrolled into view however far right it is.
 //!
 //! Per-frame cost (P6.9): each entry's formula is laid out at most once per selection (the
-//! painter's layout cache), the row heights and widths come from those cached layouts, and only
-//! the rows intersecting the viewport are painted (`ScrollArea::show_viewport`), so a repaint's
-//! work does not grow with the session beyond the row bookkeeping.
+//! painter's layout cache), its ink box measured at most once per zoom (`EntryRows`), the row
+//! heights and widths come from those cached values, and only the rows intersecting the
+//! viewport are painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with
+//! the session beyond the row bookkeeping.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use acas_commands::{AppState, Mode};
 use acas_expr::{Expr, Path, print_canonical};
+use acas_render::DisplayList;
 use acas_session::{Body, Entry, EntryId};
 use eframe::egui;
 
 use crate::app::FormulaPainter;
-use crate::paint::{PaintColors, selection_rect};
+use crate::paint::{FormulaBox, PaintColors, selection_rect};
 
-/// The entry list's cached view state (P6.9): the `#n:` label metrics by position and the
-/// plain-text contents' widths by entry, so a row's height and width are computed without
-/// laying its contents out again.
+/// The entry list's cached view state (P6.9): the `#n:` label metrics by position, the
+/// plain-text contents' widths by entry, and each formula's effective box by (entry,
+/// selection, pixels per point), so a row's height, width and placement are computed without
+/// laying its contents out — or measuring its ink — again.
 pub(crate) struct EntryRows {
     /// The label metrics by position, laid out on first use.
     labels: HashMap<usize, LabelMetrics>,
@@ -30,6 +33,21 @@ pub(crate) struct EntryRows {
     /// failed), laid out on first use; ids are stable, so insertions and deletions shifting
     /// the positions do not stale a width.
     texts: HashMap<EntryId, f32>,
+    /// The formula boxes by key, measured on first use (through the painter's atlas, so a
+    /// repaint rasterises nothing).
+    boxes: HashMap<BoxKey, FormulaBox>,
+}
+
+/// The cache key of a row's formula box: the entry, the selection its formula is laid out
+/// with, and the pixels per point it was measured at (another zoom measures another box).
+#[derive(PartialEq, Eq, Hash)]
+struct BoxKey {
+    /// The entry whose formula is measured.
+    entry: EntryId,
+    /// The highlighted subexpression, if any.
+    selection: Option<Path>,
+    /// `pixels_per_point` the box was measured at, as bits (f32 is not `Eq`).
+    ppp: u32,
 }
 
 /// The metrics of a `#n:` label galley: the baseline's distance from the galley's top, the
@@ -126,7 +144,36 @@ impl EntryRows {
         Self {
             labels: HashMap::new(),
             texts: HashMap::new(),
+            boxes: HashMap::new(),
         }
+    }
+
+    /// The entry's laid-out formula at `selection` and its effective box, measured once per
+    /// (entry, selection, pixels per point) through `painter` and cached; `None` for a comment
+    /// or a failed layout (the layout cache already keeps the failure).
+    fn formula(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &mut FormulaPainter<'_>,
+        entry: &Entry,
+        selection: Option<&Path>,
+    ) -> Option<(Arc<DisplayList>, FormulaBox)> {
+        let list = painter.entry_list(entry, selection)?;
+        let ppp = ui.ctx().pixels_per_point();
+        let key = BoxKey {
+            entry: entry.id,
+            selection: selection.cloned(),
+            ppp: ppp.to_bits(),
+        };
+        let fm = match self.boxes.get(&key) {
+            Some(fm) => *fm,
+            None => {
+                let fm = painter.formula_box(&list, ppp);
+                self.boxes.insert(key, fm);
+                fm
+            }
+        };
+        Some((list, fm))
     }
 
     /// The metrics of the `#n:` label, laid out once per position.
@@ -218,7 +265,7 @@ pub(crate) fn show(
                 let style = RowStyle::new(ui.visuals(), highlight, select_mode, selection, i + 1);
                 let rect = row_rect(x_range, content_top, geoms[i]);
                 let painted = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                    entry_row(ui, painter, &entries[i], &style)
+                    entry_row(ui, rows, painter, &entries[i], &style)
                 });
                 if style.highlighted {
                     part_rect = painted.inner;
@@ -292,6 +339,7 @@ fn scroll_target(
 /// formula was painted with a selection background.
 fn entry_row(
     ui: &mut egui::Ui,
+    rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
     style: &RowStyle<'_>,
@@ -302,7 +350,7 @@ fn entry_row(
     }
     frame
         .show(ui, |ui| {
-            ui.horizontal_top(|ui| row_contents(ui, painter, entry, style))
+            ui.horizontal_top(|ui| row_contents(ui, rows, painter, entry, style))
                 .inner
         })
         .inner
@@ -313,6 +361,7 @@ fn entry_row(
 /// text as a plain label. Returns the selected part's screen rect, if there is one.
 fn row_contents(
     ui: &mut egui::Ui,
+    rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
     style: &RowStyle<'_>,
@@ -322,7 +371,7 @@ fn row_contents(
         .painter()
         .layout_no_wrap(format!("#{}:", style.n), font, style.colors.ink);
     match &entry.body {
-        Body::Expr(expr) => formula_contents(ui, painter, entry, expr, style, label),
+        Body::Expr(expr) => formula_contents(ui, rows, painter, entry, expr, style, label),
         // the row's ink, so the text stays readable on the highlight
         Body::Comment(text) => {
             plain_contents(ui, label, egui::RichText::new(text).color(style.colors.ink));
@@ -342,27 +391,27 @@ fn plain_contents(ui: &mut egui::Ui, label: Arc<egui::Galley>, text: impl Into<e
 /// selection background, when the row's selection was laid out into it.
 fn formula_contents(
     ui: &mut egui::Ui,
+    rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
     expr: &Expr,
     style: &RowStyle<'_>,
     label: Arc<egui::Galley>,
 ) -> Option<egui::Rect> {
-    let Some(list) = painter.entry_list(entry, style.selection) else {
+    // Phase 6 follow-up (the owner's P6.9 live check): the row is sized and the formula placed
+    // from its real ink extent (the glyph boxes, cached in `rows`), not just the reported
+    // ascent/descent, so a tall formula fits inside its row's fill.
+    let Some((list, fm)) = rows.formula(ui, painter, entry, style.selection) else {
         plain_contents(ui, label, print_canonical(expr));
         return None;
     };
-    // Phase 6 follow-up (the owner's P6.9 live check): the row is sized and the formula placed
-    // from its real ink extent (the glyph boxes), not just the reported ascent/descent, so a
-    // tall formula fits inside its row's fill.
-    let fm = painter.formula_box(&list, ui.ctx().pixels_per_point());
     let label_ascent = baseline_offset(&label);
     let top = fm.ascent.max(label_ascent);
     at_baseline(ui, label_ascent, top, |ui| {
         ui.label(label);
     });
     let origin = at_baseline(ui, fm.ascent, top, |ui| {
-        painter.paint_list_inline(ui, &list, style.colors)
+        painter.paint_list_inline(ui, &list, fm, style.colors)
     });
     selection_rect(&list, origin)
 }
@@ -371,8 +420,8 @@ fn formula_contents(
 /// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
 /// the deeper of the two descents, and as wide as the label, the gap and the formula; a
 /// comment or a failed layout is a plain text row. The formula's ascent and descent are its
-/// real ink extent (the glyph boxes, see [`FormulaPainter::formula_box`]), so a tall formula's
-/// row contains every glyph it draws.
+/// real ink extent (the glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so
+/// a tall formula's row contains every glyph it draws.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,
@@ -382,20 +431,15 @@ fn row_size(
 ) -> (f32, f32) {
     let label = rows.label_metrics(ui, style.n);
     let gap = ui.spacing().item_spacing.x;
-    match painter.entry_list(entry, style.selection) {
-        Some(list) => {
-            let fm = painter.formula_box(&list, ui.ctx().pixels_per_point());
-            let height = fm.ascent.max(label.ascent) + fm.descent.max(label.height - label.ascent);
-            (height, label.width + gap + fm.width)
-        }
-        None => {
-            let height = label
-                .height
-                .max(ui.text_style_height(&egui::TextStyle::Body));
-            let width = label.width + gap + rows.text_width(ui, entry);
-            (height, width)
-        }
-    }
+    let Some((_, fm)) = rows.formula(ui, painter, entry, style.selection) else {
+        let height = label
+            .height
+            .max(ui.text_style_height(&egui::TextStyle::Body));
+        let width = label.width + gap + rows.text_width(ui, entry);
+        return (height, width);
+    };
+    let height = fm.ascent.max(label.ascent) + fm.descent.max(label.height - label.ascent);
+    (height, label.width + gap + fm.width)
 }
 
 /// Runs `child` with its baseline (at `ascent` from its top) `top` points below the row's top.

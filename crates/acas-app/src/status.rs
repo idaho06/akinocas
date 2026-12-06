@@ -8,6 +8,11 @@ use std::time::{Duration, Instant};
 use acas_commands::StatusLine;
 use eframe::egui;
 
+/// The gap between the status line's left part (the mode and settings) and its middle part
+/// (Phase 6 follow-up, the owner's P6.3 live check, folded into P6.8): set apart, so
+/// `… · real · rad typed` does not read as one more setting.
+const MIDDLE_GAP: f32 = 24.0;
+
 /// The status line's time part, measured in the app with [`Instant`]: the engine host calls
 /// [`Self::job_sent`] when it submits a job and [`Self::job_answered`] when it collects the
 /// job's reply.
@@ -65,10 +70,7 @@ impl JobClock {
 pub(crate) fn show(line: &StatusLine, time: Option<&str>, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         part(ui, &format!("{} · {}", line.mode, line.settings), None);
-        // Phase 6 follow-up (the owner's P6.3 live check), folded into P6.8: the middle part is
-        // set apart from the settings, so `… · real · rad typed` does not read as one more
-        // setting.
-        ui.add_space(24.0);
+        ui.add_space(MIDDLE_GAP);
         let color = line.error.then(|| ui.visuals().error_fg_color);
         part(ui, &line.text, color);
         if let Some(time) = time {
