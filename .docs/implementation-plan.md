@@ -1829,7 +1829,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - **Status:** done (2026-12-06): 10 + 5 tests (`8e8259d`, `1ee6059`, `f7fb948`, `793890d`,
   `e33acf8`, refactors `403bef2`, `e95474f`). Messages have a kind (`Info` / `Error`). The time
   part uses Derive's wording: `computing… 1.2 seconds`, `Compute time: 0.3 seconds`; none after
-  a cancelled job. The engine host owns the job clock.
+  a cancelled job. The engine host owns the job clock. Owner's live check passed (the running
+  time, `aborted` in the error colour, `Compute time: 0.0 seconds`).
 - **Scope:** `crates/acas-commands`: `src/state.rs`, new `src/status.rs`, and every file that sets
   the message (`src/{update,run,select,form}.rs`), `tests/status.rs`; then
   `crates/acas-app/src/status.rs`.
@@ -1917,6 +1918,11 @@ does work that grows with the session.
   fill. The formula's ascent (from `formulary`'s layout) may be short for nested fractions, or
   the row height may drop part of it. Check later with a test on the row rect against the glyph
   meshes' bounds.
+- **The status line's middle text runs into the settings** (owner's P6.3 live check,
+  2026-12-06): `… · real · rad typed`, `… · rad Simplify(#2)`. In the normal colour the origin
+  reads as one more setting. Set it apart gently: a wider gap or a thin separator between the
+  left and middle parts of `crates/acas-app/src/status.rs` (`show`). Fold it into P6.8, which
+  touches the same file.
 
 ### P6.10 *Exploring Derive* scenarios
 - **Executor:** Claude (the tests are the step).
