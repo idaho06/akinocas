@@ -51,6 +51,9 @@ fn walk_node(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Walked
         return Ok(Walked::Integer(expr.clone()));
     }
     match expr {
+        // A binder with no free variable (`int(t, t, 0, 1)`, `sum(1/k, k, 1, 3)`) is a number
+        // as a whole: its bound variable is not free, so it is not walked leaf by leaf.
+        Expr::Node(head, _) if head.is_binder() && !has_free_variable(expr) => Ok(Walked::Numeric),
         Expr::Node(head, children) => {
             let mut walked = Vec::with_capacity(children.len());
             let mut numeric = true;

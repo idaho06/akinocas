@@ -152,17 +152,10 @@ pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
         .collect()
 }
 
-/// Whether `expr` has a `Sym` leaf other than the constants — bound variables included, as in
-/// [`all_names`] — stopping at the first one, without allocating the set.
+/// Whether `expr` has a free variable ([`free_names`]: bound variables and a limit's direction
+/// do not count), so `sum(k, k, 1, 3)` is a number.
 pub(crate) fn has_free_variable(expr: &Expr) -> bool {
-    fn has(expr: &Expr) -> bool {
-        match expr {
-            Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => true,
-            Expr::Node(_, children) => children.iter().any(has),
-            _ => false,
-        }
-    }
-    has(expr)
+    !free_variable_names(expr).is_empty()
 }
 
 /// The variables an operation targets: the given `vars` when there are any, else the free names
