@@ -129,9 +129,9 @@ The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plo
 | File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Quit |
 | Edit | Undo, Redo, Copy as LaTeX, Copy as text, Delete entry, Insert entry into author line |
 | View | Show/hide plot pane, Zoom math in/out, Theme |
-| Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate… |
+| Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate…, Check |
 | Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
-| Matrix | Determinant, Inverse, Transpose, Eigen…, Row reduce |
+| Matrix | Determinant, Inverse, Transpose, Eigenvalues, Row reduce |
 | Plot | Plot selection, Plot options…, Clear plot |
 | Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Declare variable… (no Digits: ADR 0019) |
 | Help | Key reference, Input syntax, About |
@@ -145,6 +145,18 @@ commands for the items: `session.save_as`, `app.quit`, `entry.copy_text`, `view.
 operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
 the bar (`F10`, `Alt`), `Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
 are our own layer (spike S5, ADR 0017).
+
+Implemented in P6.4 (Proposed where marked P):
+- Algebra gains Check, which the table first left out, and the Matrix item reads `Eigenvalues`
+  (its form has no field) (P).
+- Mnemonics (P): a menu's letter is its title's first; an item's is its command's own key
+  letter when the label has it (Derive's capitals: `soLve`, `sUbstitute`, `approXimate`), else
+  the label's first letter not yet taken in that menu. The letter is underlined.
+- Each item shows its active key on the right (`C D`, `Ctrl+Q`); menu-only commands show none.
+- `app.quit` is `Ctrl+Q` (P). Zoom has no default keys; a step scales the math by 10 %, from
+  −4 to +8 steps (P).
+- `Esc` in a Session submenu closes only the submenu; a second `Esc` closes the menu. A click
+  on a title opens its menu in Menu mode; a click outside closes it.
 
 ## 5. Forms (command arguments)
 

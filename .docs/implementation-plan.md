@@ -1888,6 +1888,15 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - **Commits:** `test(app): specify error display`, `feat(app): error display`.
 
 ### P6.4 Menus
+- **Status:** done (2026-12-06): menus, availability
+  and the menu commands in `acas-commands` (`5a06ed7`, `de9c5cf`, refactor `1fe8a62`); the menu
+  bar in `acas-app` (`2c7a5b8`, refactor `f8f9822`), math zoom (`2a9fbf2`, refactor `ec5c5cc`)
+  and the keys next to the items (`KeyMap::keys`, `a49db69`). Decisions (P): Algebra gains Check, the
+  Matrix item reads `Eigenvalues`; `app.quit` is `Ctrl+Q`; an item's mnemonic is its command's
+  own key letter when the label has it (`soLve`), else the label's first free letter; a zoom
+  step scales the math by 10 %, from −4 to +8 steps, with no default keys; Esc in a submenu goes
+  back one level. Owner's live check passed on Linux (F10, Alt, Alt+letter, submenus, zoom,
+  the keys) and on Windows; screenshots `.screenshots/p6.4-*.png`.
 - **Scope:** `crates/acas-commands`: `src/registry.rs` (menu paths, new App ids, the session
   toggles), `src/update.rs`, `tests/registry.rs`; then `crates/acas-app`: new `src/menu.rs`,
   `src/app.rs`, `tests/menu.rs`.
@@ -1957,6 +1966,23 @@ does work that grows with the session.
   reads as one more setting. Set it apart gently: a wider gap or a thin separator between the
   left and middle parts of `crates/acas-app/src/status.rs` (`show`). Fold it into P6.8, which
   touches the same file.
+
+### Phase 6 follow-ups (owner's P6.4 live check, 2026-12-06)
+- **Status:** open; none blocks Phase 6. Place each in a later phase when it is planned.
+- **A click on an entry highlights it**, as the arrows do.
+- **A visible multiplication between word variables:** in Word input mode `mass*acceleration`
+  prints as `massacceleration`, which reads as one name. Print a multiplication sign (or a
+  space) between two multi-letter names.
+- **`Ctrl` + mouse wheel zooms the math** in the entry list (`view.zoom_in` / `view.zoom_out`).
+- **Edit ▸ Author expression** (`A`), so the menu also offers the way into the author line.
+- **The author line's hint shows only in Author mode:** `Enter: append · Esc: cancel` shown in
+  Home or Menu mode reads as if `Enter` authored.
+- **A click on the author line enters Author mode** (the owner tried it by instinct, several
+  times).
+- **The highlight leaves the part after a command on it** (Windows check): Expand on `#1'`
+  appends the result and highlights the whole new entry, so the next command on the same part
+  must select it again. Check in Derive (`just derive`) where its cursor goes, and follow it
+  (ADR 0020).
 
 ### P6.10 *Exploring Derive* scenarios
 - **Executor:** Claude (the tests are the step).
