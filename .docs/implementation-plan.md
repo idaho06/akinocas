@@ -1919,6 +1919,15 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - Owner live check: every menu by keyboard on Linux and Windows.
 
 ### P6.5 Command palette
+- **Status:** done (2026-12-07): the matcher (`3d43032`, `37022eb`), the palette's state and
+  mode (`5af9226`, `76f601f`, `0bad4de`, refactor `12c04a8`) and the panel (`093bb3e`,
+  `3e87483`, refactor `e148f85`). Decisions (P): the candidates are every command with a menu
+  item plus the other Home/Select commands, except `nav.*`, `select.*`, `menu.*`, `palette.*`
+  and `job.*`; greyed commands are listed and refused, the palette staying open; matching is on
+  the display name, ignoring case, registry order within a rank; a new `Mode::Palette` with its
+  own key commands (`palette.next`/`prev`/`run`/`close`); ↑/↓ stop at the ends; a row shows the
+  path as `Calculus ▸ Integrate…`; at most 15 rows. A Ctrl chord no longer swallows the next
+  typed letter. Owner's live check on Linux passed; screenshots `.screenshots/p6.5-*.png`.
 - **Scope:** `crates/acas-commands`: new `src/palette.rs`, `tests/palette.rs`; then
   `crates/acas-app`: new `src/palette.rs`, `tests/palette.rs`.
 - **Spec:**
@@ -1983,6 +1992,13 @@ does work that grows with the session.
   appends the result and highlights the whole new entry, so the next command on the same part
   must select it again. Check in Derive (`just derive`) where its cursor goes, and follow it
   (ADR 0020).
+- **CPU use rises while the mouse moves over the window** (owner, 2026-12-07). egui repaints
+  on every pointer move, so some is expected; measure the frame time and check that nothing
+  asks for a repaint every frame when idle.
+- **The palette shows at most 15 rows**, so with a broad query `↓` can choose a row below the
+  last one shown (P6.5). Scroll the list to keep the chosen row visible.
+- **A greyed palette row looks available when chosen**: the selection fill hides the greyed
+  text (P6.5 live check). Draw the chosen greyed row greyed too.
 
 ### P6.10 *Exploring Derive* scenarios
 - **Executor:** Claude (the tests are the step).
