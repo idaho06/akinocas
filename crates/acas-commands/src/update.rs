@@ -152,11 +152,6 @@ pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
     state.highlight.and_then(|id| entry_expr_ref(state, id))
 }
 
-/// The highlighted entry's expression, if it has one — a clone of [`highlighted_expr_ref`].
-pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
-    highlighted_expr_ref(state).cloned()
-}
-
 /// Applies the math command `spec` to `target` — the resolved expression field of a submitted
 /// form ([`form::resolve_target`]), or the expression a run without a form passes — with the
 /// source entry `source` (the entry the command ran on; `None` for a typed expression in a
@@ -290,16 +285,14 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         return Vec::new();
     };
     // Substitute on a selected part runs on the WHOLE highlighted entry, recorded unprimed —
-    // `selection` `None`, so the status reads `Sub(#1)` — with the part itself as the `Expr`
-    // argument `part` (ADR 0027 §10; derive-reference check 17); the `value` field is already
-    // in `args`.
+    // `selection` `None`, so the status reads `Sub(#1)` — with the part itself (`expr`) as the
+    // `Expr` argument `part` (ADR 0027 §10; derive-reference check 17); the `value` field is
+    // already in `args`.
     let (expr, selection) = if spec.id.as_str() == build::SUBSTITUTE_ID
-        && let Some(path) = target.selection()
-        && let Some(whole) = highlighted_expr(state)
-        && let Some(part) = whole.get(path)
+        && let Some(whole) = target.whole_on_part()
     {
-        args.insert("part".to_string(), ArgValue::Expr(part.clone()));
-        (whole, None)
+        args.insert("part".to_string(), ArgValue::Expr(expr));
+        (whole.clone(), None)
     } else {
         (expr, target.selection().cloned())
     };
@@ -520,8 +513,11 @@ fn insert_entry(state: &AppState, paren: bool) -> Vec<Effect> {
         return Vec::new();
     };
     let text = print_canonical(select::target_expr(state, expr));
-    let text = if paren { format!("({text})") } else { text };
-    vec![Effect::InsertText(text)]
+    vec![Effect::InsertText(if paren {
+        format!("({text})")
+    } else {
+        text
+    })]
 }
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
@@ -736,6 +732,6 @@ fn reevaluate_command(
         ));
         return Vec::new();
     }
-    let (target, selection) = select::command_target(expr, selection.as_ref());
+    let (target, selection) = select::command_target(&expr, selection.as_ref());
     apply_command(state, spec, target, Some(source), selection, args).unwrap_or_default()
 }

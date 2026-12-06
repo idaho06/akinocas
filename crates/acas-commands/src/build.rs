@@ -70,7 +70,7 @@ fn substitute_pairs(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> 
                 };
                 Some((sym(var), value.clone()))
             })
-            .collect::<Vec<_>>(),
+            .collect(),
     };
     Some(substitute(&f, &pairs))
 }

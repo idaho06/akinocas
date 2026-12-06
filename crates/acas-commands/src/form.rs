@@ -20,7 +20,7 @@ use crate::args::default_args;
 use crate::select;
 use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
-use crate::update::highlighted_expr;
+use crate::update::highlighted_expr_ref;
 
 /// The open form (ADR 0027 §5, §9): the command it runs and its fields; `focus` is an index
 /// into `fields`.
@@ -66,13 +66,14 @@ pub enum FieldKind {
 /// derive-reference check 25): the command's target, with what the results record.
 #[derive(Clone, Debug)]
 pub(crate) enum FormTarget {
-    /// Left as it is — blank, or `#n` of the highlighted entry: the highlighted entry `source`,
-    /// running on its selected part `selection` in Select mode, else on the whole `expr`
-    /// (`None` for a comment, or nothing highlighted).
+    /// Left as it is — blank, or `#n` of the highlighted entry: the highlighted entry `source`
+    /// with its whole expression `expr` (`None` for a comment, or nothing highlighted) and the
+    /// selected part `selection` of it the command runs on in Select mode, recorded with the
+    /// results; `None` for the whole entry.
     Highlighted {
         /// The highlighted entry, if any.
         source: Option<EntryId>,
-        /// The expression the command runs on, when the entry has one.
+        /// The highlighted entry's whole expression, when it has one.
         expr: Option<Expr>,
         /// The selected part of the entry the command runs on, recorded with the results.
         selection: Option<Path>,
@@ -94,8 +95,32 @@ impl FormTarget {
     /// has one (a comment, or nothing highlighted, has none).
     pub(crate) fn expr(&self) -> Option<&Expr> {
         match self {
-            FormTarget::Highlighted { expr, .. } | FormTarget::Entry { expr, .. } => expr.as_ref(),
+            FormTarget::Highlighted {
+                expr, selection, ..
+            } => {
+                let whole = expr.as_ref()?;
+                Some(
+                    select::selected_part(whole, selection.as_ref())
+                        .map_or(whole, |(part, _)| part),
+                )
+            }
+            FormTarget::Entry { expr, .. } => expr.as_ref(),
             FormTarget::Typed(expr) => Some(expr),
+        }
+    }
+
+    /// The whole expression of a run on a selected part (ADR 0027 §10; derive-reference check
+    /// 17): when the target is the highlighted entry running on a selected part, its whole
+    /// expression — [`Self::expr`] is that part; `None` when the command runs on a whole
+    /// expression already.
+    pub(crate) fn whole_on_part(&self) -> Option<&Expr> {
+        match self {
+            FormTarget::Highlighted {
+                expr: Some(whole),
+                selection: Some(_),
+                ..
+            } => Some(whole),
+            _ => None,
         }
     }
 
@@ -130,7 +155,7 @@ impl FormTarget {
 /// The focus starts on the first argument field, or on the expression field when there is
 /// none. No busy or applicability check happens here: both happen at submit (ADR 0027 §13).
 pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
-    let (target, selection) = match highlighted_expr(state) {
+    let (target, selection) = match highlighted_expr_ref(state) {
         Some(expr) => select::command_target(expr, state.selection.as_ref()),
         None => (sym("x"), None),
     };
@@ -177,29 +202,19 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
 /// `target`, alphabetical, named `sub:<name>` and pre-filled with the name. No free variable
 /// means no field.
 fn binding_fields(target: &Expr, selection: Option<&Path>) -> Vec<FormField> {
-    let field = |name: String, label: String, text: String| FormField {
-        name,
-        label,
+    let field = |name: &str, label: &str, text: &str| FormField {
+        name: name.to_string(),
+        label: label.to_string(),
         kind: FieldKind::Arg(ArgKind::Expr { default: None }),
-        text,
+        text: text.to_string(),
         error: None,
     };
     if selection.is_some() {
-        vec![field(
-            "value".to_string(),
-            "Value".to_string(),
-            print_canonical(target),
-        )]
+        vec![field("value", "Value", &print_canonical(target))]
     } else {
         free_variables(target)
             .into_iter()
-            .map(|v| {
-                field(
-                    format!("sub:{}", v.as_str()),
-                    v.as_str().to_string(),
-                    v.as_str().to_string(),
-                )
-            })
+            .map(|v| field(&format!("sub:{}", v.as_str()), v.as_str(), v.as_str()))
             .collect()
     }
 }
@@ -343,11 +358,11 @@ pub(crate) fn resolve_target(
         None => text.is_empty(),
     };
     if left_as_is {
-        let (expr, selection) = match highlighted_expr(state) {
-            Some(expr) => {
-                let (target, selection) = select::command_target(expr, state.selection.as_ref());
-                (Some(target), selection)
-            }
+        let (expr, selection) = match highlighted_expr_ref(state) {
+            Some(expr) => (
+                Some(expr.clone()),
+                select::recorded_selection(expr, state.selection.as_ref()),
+            ),
             None => (None, None),
         };
         Some(FormTarget::Highlighted {

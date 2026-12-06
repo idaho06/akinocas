@@ -28,10 +28,10 @@ pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, 
             ArgKind::Expr {
                 default: Some(default),
             } => ArgValue::Expr(default.clone()),
-            ArgKind::Expr { default: None } => continue,
-            // Expanded by the form into one field per target variable (or part); no single
-            // default value (ADR 0027 §10).
-            ArgKind::Bindings => continue,
+            // Left out when blank: an `Expr` with no default (an indefinite integral's bounds),
+            // and a `Bindings` argument — expanded by the form into one field per target
+            // variable (or part), with no single default value (ADR 0027 §10).
+            ArgKind::Expr { default: None } | ArgKind::Bindings => continue,
         };
         args.insert(arg.name.clone(), value);
     }
