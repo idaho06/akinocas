@@ -10,7 +10,7 @@ use crate::effect::Effect;
 use crate::registry::Registry;
 use crate::spec::{CommandSpec, Mode};
 use crate::state::AppState;
-use crate::update::update;
+use crate::update::{enter_mode, leave_mode, not_available, update};
 
 /// The open palette's state (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16): the
 /// query its text field holds and the chosen row.
@@ -22,23 +22,19 @@ pub struct PaletteState {
     pub selected: usize,
 }
 
-/// `palette.open` (Ctrl+P): enters Palette mode, remembering the current mode as the one to
-/// return to (`return_mode`, ADR 0027 §9) unless already in Palette — the selection is kept —
-/// and opens the palette with an empty query and the first row chosen (implementation-plan
-/// P6.5 loop b; ADR 0027 §12, §16).
+/// `palette.open` (Ctrl+P): enters Palette mode (see [`enter_mode`], ADR 0027 §9: the mode it
+/// was opened from is remembered and the selection kept) and opens the palette with an empty
+/// query and the first row chosen (implementation-plan P6.5 loop b; ADR 0027 §12, §16).
 pub(crate) fn open(state: &mut AppState) {
-    if state.mode != Mode::Palette {
-        state.return_mode = state.mode;
-    }
-    state.mode = Mode::Palette;
+    enter_mode(state, Mode::Palette);
     state.palette = Some(PaletteState::default());
 }
 
-/// `palette.close` (Esc): leaves Palette mode, back to the mode the palette was opened from
-/// (`return_mode`, ADR 0027 §9), and forgets the query.
+/// `palette.close` (Esc): leaves Palette mode (see [`leave_mode`], ADR 0027 §9) and forgets
+/// the query.
 pub(crate) fn close(state: &mut AppState) {
-    state.mode = state.return_mode;
     state.palette = None;
+    leave_mode(state);
 }
 
 /// `Action::PaletteEdit(text)`: the palette's text field was edited — the query becomes
@@ -69,28 +65,27 @@ pub(crate) fn move_selection(state: &mut AppState, registry: &Registry, down: bo
 
 /// `palette.run` (Enter): runs the chosen row's command — the spec
 /// `registry.palette_matches(&query)[selected]`, nothing when it is out of range or there
-/// are no matches. A greyed command is refused with `<Name>: not available yet` and the
-/// palette stays open (implementation-plan P6.5 loop b; ADR 0027 §16). Otherwise the palette
-/// closes first, as [`close`] does (ADR 0027 §9), and the command runs exactly as
+/// are no matches. A greyed command is refused with [`not_available`] and the palette stays
+/// open (implementation-plan P6.5 loop b; ADR 0027 §16). Otherwise the palette closes first,
+/// as [`close`] does (ADR 0027 §9), and the command runs exactly as
 /// `update(state, registry, Action::Run(id))` from the return mode — a math command opens its
 /// form with the right return mode, an App command runs at once — and its effects are
 /// returned.
 pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    let Some(chosen) = state.palette.as_ref().and_then(|palette| {
-        registry
-            .palette_matches(&palette.query)
-            .get(palette.selected)
-            .map(|spec| spec.id.clone())
-    }) else {
+    let Some(palette) = state.palette.as_ref() else {
         return Vec::new();
     };
-    if !registry.is_available(chosen.as_str()) {
-        let name = registry.display_name(chosen.as_str());
-        state.error(format!("{name}: not available yet"));
+    let matches = registry.palette_matches(&palette.query);
+    let Some(spec) = matches.get(palette.selected) else {
+        return Vec::new();
+    };
+    if !spec.available {
+        not_available(state, &spec.name);
         return Vec::new();
     }
+    let id = spec.id.clone();
     close(state);
-    update(state, registry, Action::Run(chosen))
+    update(state, registry, Action::Run(id))
 }
 
 /// The id prefixes of the moves and the plumbing, which the palette leaves out (P).

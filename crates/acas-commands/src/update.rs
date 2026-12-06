@@ -38,6 +38,12 @@ fn refuse_if_busy(state: &mut AppState) -> bool {
     }
 }
 
+/// Sets the message `<name>: not available yet` — the refusal for a command of a later phase
+/// ([`Registry::is_available`]; ADR 0027 §4) or one with no implementation yet.
+pub(crate) fn not_available(state: &mut AppState, name: &str) {
+    state.error(format!("{name}: not available yet"));
+}
+
 /// Applies `action` to `state` and returns the effects for the runtime.
 ///
 /// Dispatch:
@@ -84,10 +90,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
 /// already. An unknown id sets `unknown command <id>`. A command of a later phase
-/// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) sets
-/// `<Name>: not available yet` and does nothing else — before any other check, the one place
-/// that message comes from for later-phase commands. While a job runs, only what runs at once
-/// without a form and would start a second engine job is refused next — `entry.reevaluate`
+/// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) is refused with
+/// [`not_available`] and nothing else happens — before any other check. While a job runs,
+/// only what runs at once without a form and would start a second engine job is refused next — `entry.reevaluate`
 /// (ADR 0027 §2, §13; see [`refused_while_busy_at_open`]); the engine commands are refused at
 /// submit instead, so a form opens even while a job runs. A math command (anything but an App
 /// command) opens its form through [`form::open`] and returns no effects — no busy or
@@ -95,15 +100,15 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// the applicability check ([`applicability_refusal`]) and then the match below (the author
 /// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
 /// keys, the menu bar, the palette, and the menu items' commands of P6.4 — the Session
-/// settings and their cycling, zoom, Quit, About, the copies, Insert entry from Home), or
-/// sets `<Name>: not available yet`.
+/// settings and their cycling, zoom, Quit, About, the copies, Insert entry from Home), or is
+/// refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
     if !spec.available {
-        state.error(format!("{}: not available yet", spec.name));
+        not_available(state, &spec.name);
         return Vec::new();
     }
     if refused_while_busy_at_open(id.as_str()) && refuse_if_busy(state) {
@@ -166,7 +171,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
-        _ => state.error(format!("{}: not available yet", spec.name)),
+        _ => not_available(state, &spec.name),
     }
     Vec::new()
 }
@@ -284,7 +289,7 @@ fn apply_command(
 /// `Simplify(Name(#n))` and a re-evaluate replays it. Substitute on a selected part instead
 /// runs on the whole highlighted entry, recorded unprimed (`selection` `None`) with the part
 /// as the `Expr` argument `part` (ADR 0027 §10; derive-reference check 17). A command with no
-/// implementation yet says `<Name>: not available yet`.
+/// implementation yet is refused with [`not_available`].
 fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
         return Vec::new();
@@ -343,7 +348,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     match apply_command(state, spec, expr, target.source(), selection, args) {
         Some(effects) => effects,
         None => {
-            state.error(format!("{}: not available yet", spec.name));
+            not_available(state, &spec.name);
             Vec::new()
         }
     }
@@ -626,22 +631,34 @@ fn navigate(state: &mut AppState, nav: Nav) {
     state.highlight = state.session.by_position(target).map(|entry| entry.id);
 }
 
-// ---------------------------------------------------------------- the menu bar
+// ---------------------------------------------------------------- the overlay modes
 
-/// `menu.open` (F10): enters Menu mode, remembering the current mode as the one to return to
-/// (`return_mode`, ADR 0027 §9) unless already in Menu; the selection is kept (P6.4;
-/// interaction.md §4).
-fn open_menu(state: &mut AppState) {
-    if state.mode != Mode::Menu {
+/// Enters the overlay `mode` (the menu bar, the palette), remembering the current mode as the
+/// one to return to (`return_mode`, ADR 0027 §9) unless already in it; the selection is kept.
+pub(crate) fn enter_mode(state: &mut AppState, mode: Mode) {
+    if state.mode != mode {
         state.return_mode = state.mode;
     }
-    state.mode = Mode::Menu;
+    state.mode = mode;
 }
 
-/// `menu.close` (Esc): leaves Menu mode, back to the mode the menu bar was opened from
-/// (`return_mode`, ADR 0027 §9); the selection is kept.
-fn close_menu(state: &mut AppState) {
+/// Leaves the current overlay mode, back to the mode it was opened from (`return_mode`,
+/// ADR 0027 §9).
+pub(crate) fn leave_mode(state: &mut AppState) {
     state.mode = state.return_mode;
+}
+
+// ---------------------------------------------------------------- the menu bar
+
+/// `menu.open` (F10): enters Menu mode (see [`enter_mode`]) — the selection is kept (P6.4;
+/// interaction.md §4).
+fn open_menu(state: &mut AppState) {
+    enter_mode(state, Mode::Menu);
+}
+
+/// `menu.close` (Esc): leaves Menu mode (see [`leave_mode`]); the selection is kept.
+fn close_menu(state: &mut AppState) {
+    leave_mode(state);
 }
 
 // ---------------------------------------------------------------- the menu items' App commands
