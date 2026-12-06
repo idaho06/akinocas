@@ -71,14 +71,15 @@ fn zooming_out_shrinks_them() {
 
 #[test]
 fn the_rows_grow_with_the_math() {
-    // Two one-letter entries: the distance from the first glyph's top to the last's is the
-    // first row's height (plus any gap), so it grows when the rows do.
+    // Two fractions, taller than the `#n:` label at every zoom (a lone letter is not, and its
+    // row is the label's): the distance from the first glyph's top to the last's spans the
+    // first row's height, so it grows when the rows do.
     let mut h = app();
-    author(&mut h, "x");
-    author(&mut h, "y");
+    author(&mut h, "a/b");
+    author(&mut h, "c/d");
     let step = |h: &App| {
         let meshes = glyph_meshes(h);
-        bounds(meshes.last().expect("y")).top() - bounds(&meshes[0]).top()
+        bounds(meshes.last().expect("d")).top() - bounds(&meshes[0]).top()
     };
     let before = step(&h);
     zoom_in(&mut h, 4);
