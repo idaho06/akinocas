@@ -1702,7 +1702,11 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
   - Scope: `crates/acas-expr/src/path.rs`, `tests/path.rs`.
   - `Path::last_child`, `first_sibling` and `last_sibling`, like the existing helpers.
   - Commits: `test(expr): specify path ends`, `feat(expr): path ends`.
-- **P6.1b `acas-commands`:**
+- **P6.1b `acas-commands`:** **Status:** done (2026-12-06): 22 tests (`11d7b9b`, `9ea7ae9`,
+  refactor `957b4cd`). `←` starts Select too (check 18). An atom entry selects the whole entry;
+  `↑` at the whole entry leaves Select on the same entry (P). A whole-entry selection is recorded
+  unprimed. Not covered: a Rewrite on a part whose source entry is deleted before the job ends
+  appends the bare result.
   - Scope: `src/{state,update,run,build}.rs`, new `src/select.rs`, `tests/update_select.rs`.
   - `AppState.selection: Option<Path>`.
   - `select.start`, `select.exit`, `prev`, `next`, `up`, `down`, `first`, `last` and `all`, per
