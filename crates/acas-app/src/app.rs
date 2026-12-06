@@ -4,15 +4,18 @@
 //! events go through the key machine, the commands it recognises through `update()`, and the
 //! engine jobs the effects ask for through the runner, synchronously (ADR 0026 §3).
 
+use std::sync::Arc;
+
 use acas_commands::{Action, AppState, Mode, Registry};
 use acas_engine::{Engine, ProcessRunner, SyncRunner, WorkerCommand};
-use acas_expr::{Expr, print_canonical};
+use acas_expr::{Expr, Path};
 use acas_keys::{KeyMachine, KeyMap, KeyOutcome};
-use acas_render::{DisplayList, LoadedFont, MathFont, RenderError, render};
-use acas_session::Session;
+use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
+use acas_session::{Entry, Session};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
 
+use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
@@ -38,6 +41,14 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
     /// changes and the mouse wheel stays free otherwise.
     scrolled_to: Option<usize>,
+    /// The layout cache (P6.9): every entry's formula laid out at most once per selection, plus
+    /// the counter [`Self::layouts`] reports.
+    cache: LayoutCache,
+    /// The author preview's cached state (P6.9): the last preview, keyed by the author text and
+    /// the session's entry count.
+    preview: Option<crate::author::Preview>,
+    /// The entry list's cached label metrics (P6.9), for the row heights.
+    rows: crate::entries::EntryRows,
     /// Runs engine requests in the UI thread; `Err` is why there is no engine (the engine could
     /// not start).
     runner: Result<SyncRunner<E>, String>,
@@ -105,6 +116,9 @@ impl<E: Engine> AkinoApp<E> {
             keymap,
             machine: KeyMachine::new(),
             scrolled_to: None,
+            cache: LayoutCache::new(),
+            preview: None,
+            rows: crate::entries::EntryRows::new(),
             runner,
         })
     }
@@ -116,13 +130,14 @@ impl<E: Engine> AkinoApp<E> {
         self.keyboard(&ctx);
         self.focus_author(&ctx);
         let status = self.status_text();
-        let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs);
+        let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
         // Declared before the author panel so the status line is the lowest panel.
         egui::Panel::bottom("status").show(ui, |ui| crate::status::show(&status, ui));
         egui::Panel::bottom("author").show(ui, |ui| {
             crate::author::show(
                 &mut self.state.author,
                 &self.state.session,
+                &mut self.preview,
                 &mut painter,
                 ui,
             )
@@ -132,6 +147,7 @@ impl<E: Engine> AkinoApp<E> {
                 self.state.session.entries(),
                 self.state.highlighted_position(),
                 &mut self.scrolled_to,
+                &mut self.rows,
                 &mut painter,
                 ui,
             )
@@ -190,7 +206,7 @@ impl<E: Engine> AkinoApp<E> {
     /// How many times a formula was laid out (MathML, parse and layout) since the app started:
     /// the entries and the author preview. A repaint that changes nothing adds none (P6.9).
     pub fn layouts(&self) -> u64 {
-        todo!("P6.9")
+        self.cache.layouts()
     }
 
     /// The glyph atlas and its textures.
@@ -231,32 +247,45 @@ impl<E: Engine> AkinoApp<E> {
     }
 }
 
-/// The typesetting kit the views paint formulas with: the loaded font and the glyph atlas with
-/// its textures.
+/// The typesetting kit the views paint formulas with: the loaded font, the glyph atlas with
+/// its textures, and the layout cache the formulas are laid out into once.
 pub(crate) struct FormulaPainter<'a> {
     font: &'a LoadedFont,
     glyphs: &'a mut AtlasTextures,
+    cache: &'a mut LayoutCache,
 }
 
 impl<'a> FormulaPainter<'a> {
-    /// A painter over the app's `font` and `glyphs`.
-    fn new(font: &'a LoadedFont, glyphs: &'a mut AtlasTextures) -> Self {
-        Self { font, glyphs }
+    /// A painter over the app's `font`, `glyphs` and layout `cache`.
+    fn new(
+        font: &'a LoadedFont,
+        glyphs: &'a mut AtlasTextures,
+        cache: &'a mut LayoutCache,
+    ) -> Self {
+        Self {
+            font,
+            glyphs,
+            cache,
+        }
     }
 
-    /// The typeset form of `expr` at the cursor: laid out at [`FORMULA_SIZE`] and painted, or its
-    /// canonical text label if the layout fails.
-    pub(crate) fn paint_expr(&mut self, ui: &mut egui::Ui, expr: &Expr) {
-        let Ok(list) = self.layout(expr) else {
-            ui.label(print_canonical(expr));
-            return;
-        };
-        self.paint_list_inline(ui, &list, PaintColors::from_visuals(ui.visuals()));
+    /// The cached laid-out form of `entry`'s formula at `selection` (`None` today): laid out at
+    /// [`FORMULA_SIZE`] and counted on the first use of the key, cached after. `None` when the
+    /// layout fails — the failure is cached too, so it is not retried on every frame (P6.9).
+    pub(crate) fn entry_list(
+        &mut self,
+        entry: &Entry,
+        selection: Option<&Path>,
+    ) -> Option<Arc<DisplayList>> {
+        let expr = entry.expr()?;
+        self.cache
+            .entry_list(entry.id, selection, expr, self.font, FORMULA_SIZE)
     }
 
-    /// `expr` laid out at [`FORMULA_SIZE`].
-    pub(crate) fn layout(&self, expr: &Expr) -> Result<DisplayList, RenderError> {
-        render(expr, None, self.font, FORMULA_SIZE)
+    /// Lays out `expr` at [`FORMULA_SIZE`] now — the author preview — counting it in the cache;
+    /// `None` when the layout fails.
+    pub(crate) fn layout_preview(&mut self, expr: &Expr) -> Option<Arc<DisplayList>> {
+        self.cache.layout_now(expr, None, self.font, FORMULA_SIZE)
     }
 
     /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)` hover-sensing

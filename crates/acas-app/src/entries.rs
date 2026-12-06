@@ -1,7 +1,13 @@
 //! The entry list (P2.8): every session entry as one row of the central panel — `#n:` followed by
 //! its typeset formula, or by the comment text for a comment — in a vertical scroll area, the
 //! highlighted row marked with the selection background and scrolled into view.
+//!
+//! Per-frame cost (P6.9): each entry's formula is laid out at most once (the painter's layout
+//! cache), the row heights come from those cached layouts, and only the rows intersecting the
+//! viewport are painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with
+//! the session beyond the row bookkeeping.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use acas_expr::{Expr, print_canonical};
@@ -11,40 +17,125 @@ use eframe::egui;
 use crate::app::FormulaPainter;
 use crate::paint::PaintColors;
 
-/// Draws the entry list into `ui`.
+/// The entry list's cached view state (P6.9): the `#n:` label metrics by position `n`, so a
+/// row's height is computed without laying its label out again.
+pub(crate) struct EntryRows {
+    /// The label metrics by position, laid out on first use.
+    labels: HashMap<usize, LabelMetrics>,
+}
+
+/// The metrics of a `#n:` label galley: the baseline's distance from the galley's top and the
+/// galley's height.
+#[derive(Clone, Copy)]
+struct LabelMetrics {
+    /// The baseline's distance from the galley's top.
+    ascent: f32,
+    /// The galley's height.
+    height: f32,
+}
+
+impl EntryRows {
+    /// An empty label cache.
+    pub(crate) fn new() -> Self {
+        Self {
+            labels: HashMap::new(),
+        }
+    }
+
+    /// The metrics of the `#n:` label, laid out once per position.
+    fn label_metrics(&mut self, ui: &egui::Ui, n: usize) -> LabelMetrics {
+        if let Some(metrics) = self.labels.get(&n) {
+            return *metrics;
+        }
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let galley =
+            ui.painter()
+                .layout_no_wrap(format!("#{n}:"), font, egui::Color32::PLACEHOLDER);
+        let metrics = LabelMetrics {
+            ascent: baseline_offset(&galley),
+            height: galley.size().y,
+        };
+        self.labels.insert(n, metrics);
+        metrics
+    }
+}
+
+impl Default for EntryRows {
+    /// [`EntryRows::new`].
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Draws the entry list into `ui`, painting only the rows the viewport shows.
 pub(crate) fn show(
     entries: &[Arc<Entry>],
     highlight: Option<usize>,
     scrolled_to: &mut Option<usize>,
+    rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
 ) {
+    // The rows' cumulative tops and bottoms, from the cached layouts (every entry is laid out at
+    // most once, through the painter) and the cached label metrics.
+    let spacing = ui.spacing().item_spacing.y;
+    let mut tops = Vec::with_capacity(entries.len());
+    let mut bottoms = Vec::with_capacity(entries.len());
+    let mut heights = Vec::with_capacity(entries.len());
+    let mut y = 0.0;
+    for (i, entry) in entries.iter().enumerate() {
+        tops.push(y);
+        let height = row_height(ui, rows, painter, entry, i + 1);
+        heights.push(height);
+        y += height;
+        bottoms.push(y);
+        y += spacing;
+    }
+    let total = (y - spacing).max(0.0);
     egui::ScrollArea::vertical()
         .auto_shrink(false)
-        .show(ui, |ui| {
-            for (i, entry) in entries.iter().enumerate() {
-                entry_row(
-                    ui,
-                    painter,
-                    entry,
-                    i + 1,
-                    highlight == Some(i + 1),
-                    scrolled_to,
-                );
+        .show_viewport(ui, |ui, _viewport| {
+            // Allocate the whole list, so the scrollbar is right, then paint the visible rows.
+            ui.set_height(total);
+            let content_top = ui.max_rect().top();
+            let x_range = ui.max_rect().x_range();
+            let clip = ui.clip_rect();
+            let first = bottoms.partition_point(|&bottom| bottom <= clip.min.y);
+            let last = tops.partition_point(|&top| top < clip.max.y);
+            ui.skip_ahead_auto_ids(first);
+            for i in first..last {
+                let rect = row_rect(x_range, content_top, tops[i], heights[i]);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                    entry_row(ui, painter, &entries[i], i + 1, highlight == Some(i + 1));
+                });
+            }
+            if let Some(n) = highlight
+                && *scrolled_to != Some(n)
+                && n >= 1
+                && n <= entries.len()
+            {
+                let rect = row_rect(x_range, content_top, tops[n - 1], heights[n - 1]);
+                ui.scroll_to_rect(rect, None);
+                *scrolled_to = Some(n);
             }
         });
 }
 
+/// The screen rect of the row at content offset `top` with `height`, across `x_range`, at
+/// `content_top` (the content's top on screen).
+fn row_rect(x_range: egui::Rangef, content_top: f32, top: f32, height: f32) -> egui::Rect {
+    egui::Rect::from_x_y_ranges(x_range, content_top + top..=content_top + top + height)
+}
+
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
-/// baseline. A highlighted row has the selection background, is inked in the selection's text
-/// colour (readable on that background) and is scrolled into view when it becomes highlighted.
+/// baseline. A highlighted row has the selection background and is inked in the selection's
+/// text colour (readable on that background).
 fn entry_row(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
     n: usize,
     highlighted: bool,
-    scrolled_to: &mut Option<usize>,
 ) {
     let visuals = ui.visuals();
     let mut frame = egui::Frame::NONE;
@@ -53,13 +144,9 @@ fn entry_row(
         colors.ink = visuals.selection.stroke.color;
         frame = frame.fill(colors.highlight);
     }
-    let inner = frame.show(ui, |ui| {
+    frame.show(ui, |ui| {
         ui.horizontal_top(|ui| row_contents(ui, painter, entry, n, colors));
     });
-    if highlighted && *scrolled_to != Some(n) {
-        inner.response.scroll_to_me(None);
-        *scrolled_to = Some(n);
-    }
 }
 
 /// The label and the contents of a row: the typeset formula of an expression, or the comment
@@ -76,7 +163,7 @@ fn row_contents(
         .painter()
         .layout_no_wrap(format!("#{n}:"), font, colors.ink);
     match &entry.body {
-        Body::Expr(expr) => formula_contents(ui, painter, expr, label, colors),
+        Body::Expr(expr) => formula_contents(ui, painter, entry, expr, label, colors),
         // the row's ink, so the text stays readable on the highlight
         Body::Comment(text) => {
             plain_contents(ui, label, egui::RichText::new(text).color(colors.ink))
@@ -91,15 +178,16 @@ fn plain_contents(ui: &mut egui::Ui, label: Arc<egui::Galley>, text: impl Into<e
 }
 
 /// The label and the formula of a row, both pushed down so their baselines meet; if the layout
-/// fails, the label and the canonical text.
+/// failed (cached), the label and the canonical text.
 fn formula_contents(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
+    entry: &Entry,
     expr: &Expr,
     label: Arc<egui::Galley>,
     colors: PaintColors,
 ) {
-    let Ok(list) = painter.layout(expr) else {
+    let Some(list) = painter.entry_list(entry, None) else {
         plain_contents(ui, label, print_canonical(expr));
         return;
     };
@@ -111,6 +199,28 @@ fn formula_contents(
     at_baseline(ui, list.ascent, top, |ui| {
         painter.paint_list_inline(ui, &list, colors)
     });
+}
+
+/// The height of `entry`'s row (`n` = its 1-based position): the label and the formula share a
+/// baseline pushed down to the taller ascent, so the row is that `top` plus the deeper of the
+/// two descents; a comment or a failed layout is a plain text row.
+fn row_height(
+    ui: &egui::Ui,
+    rows: &mut EntryRows,
+    painter: &mut FormulaPainter<'_>,
+    entry: &Entry,
+    n: usize,
+) -> f32 {
+    let label = rows.label_metrics(ui, n);
+    match painter.entry_list(entry, None) {
+        Some(list) => {
+            let top = list.ascent.max(label.ascent);
+            top + list.descent.max(label.height - label.ascent)
+        }
+        None => label
+            .height
+            .max(ui.text_style_height(&egui::TextStyle::Body)),
+    }
 }
 
 /// Runs `child` in a vertical strip pushed down by `top - ascent`, so the child's baseline

@@ -120,8 +120,9 @@ fn rasterize_glyphs(
         .collect()
 }
 
-/// Uploads every atlas page that has no texture yet (whole page) and patches the dirty regions
-/// of the pages uploaded before.
+/// Uploads every atlas page that has no texture yet (whole page) and patches each dirty page
+/// once — one `set_partial` per page per frame (P6.9; [`GlyphAtlas::take_dirty`] reports at most
+/// one rect per page).
 fn sync_textures(painter: &egui::Painter, glyphs: &mut AtlasTextures) {
     let dirty = glyphs.atlas.take_dirty();
     let uploaded = glyphs.textures.len();

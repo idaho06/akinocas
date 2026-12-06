@@ -79,6 +79,20 @@ pub struct AtlasPage {
     pub alpha: Vec<u8>,
 }
 
+/// The bounding union of two rects.
+fn union(a: PixelRect, b: PixelRect) -> PixelRect {
+    let x = a.x.min(b.x);
+    let y = a.y.min(b.y);
+    let right = (a.x + a.w).max(b.x + b.w);
+    let bottom = (a.y + a.h).max(b.y + b.h);
+    PixelRect {
+        x,
+        y,
+        w: right - x,
+        h: bottom - y,
+    }
+}
+
 /// Glyph masks packed into pages.
 #[derive(Debug)]
 pub struct GlyphAtlas {
@@ -92,6 +106,9 @@ pub struct GlyphAtlas {
     shelf_y: u32,
     /// Height of the tallest glyph in the current shelf.
     shelf_h: u32,
+    /// The regions changed since the last [`Self::take_dirty`], at most one rect per page — the
+    /// bounding union of that page's regions, pages in ascending order (pages are packed in
+    /// ascending order, so merging with the last entry suffices).
     dirty: Vec<(usize, PixelRect)>,
 }
 
@@ -134,7 +151,8 @@ impl GlyphAtlas {
         &self.pages
     }
 
-    /// The regions changed since the last call, as `(page, rect)`, for uploading; clears them.
+    /// The regions changed since the last call, at most one rect per page — the bounding union
+    /// of that page's regions, pages in ascending order (P6.9) — for uploading; clears them.
     pub fn take_dirty(&mut self) -> Vec<(usize, PixelRect)> {
         std::mem::take(&mut self.dirty)
     }
@@ -154,8 +172,20 @@ impl GlyphAtlas {
             }
         }
         let slot = AtlasSlot { page, x, y, bbox };
-        self.dirty.push((slot.page, slot.rect()));
+        self.mark_dirty(page, slot.rect());
         Some(slot)
+    }
+
+    /// Records `rect` of `page` as changed, merged with the page's earlier region in this batch
+    /// (pages are packed in ascending order, so the last entry is the same page's, if any).
+    fn mark_dirty(&mut self, page: usize, rect: PixelRect) {
+        if let Some((last_page, last_rect)) = self.dirty.last_mut()
+            && *last_page == page
+        {
+            *last_rect = union(*last_rect, rect);
+            return;
+        }
+        self.dirty.push((page, rect));
     }
 
     /// Where a `w`×`h` mask goes: the current shelf of the last page, a fresh shelf below it, or
