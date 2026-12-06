@@ -67,6 +67,8 @@ sleep 1
 import -window root "$WORK/shot.png" 2>/dev/null || true
 kill $pid 2>/dev/null || true
 wait $pid 2>/dev/null || true
+# Killing `flatpak run` can leave DOSBox-X running inside its sandbox: stop the app too.
+flatpak kill com.dosbox_x.DOSBox-X 2>/dev/null || true
 '
 WORK=$work OUT=$out TIMEOUT=$timeout env -u WAYLAND_DISPLAY \
   xvfb-run -a -s "-screen 0 1024x768x24" bash -c "$driver" > "$work/dosbox.log" 2>&1 || true
