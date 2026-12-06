@@ -294,31 +294,26 @@ pub(crate) fn resolve_target(
     args: &mut BTreeMap<String, ArgValue>,
 ) -> Option<FormTarget> {
     let text = form.fields.first()?.text.trim().to_string();
-    let highlighted = state.highlighted_position();
+    let position = hash_position(&text);
     // Left as it is when blank, or when `#n` is the highlighted entry's own position.
-    let left_as_is = match hash_position(&text) {
-        Some(n) => Some(n) == highlighted,
+    let left_as_is = match position {
+        Some(n) => Some(n) == state.highlighted_position(),
         None => text.is_empty(),
     };
     if left_as_is {
-        let source = state.highlight;
-        let expr = source
-            .and_then(|id| state.session.get(id))
-            .and_then(|entry| entry.expr());
-        let (expr, selection) = match expr {
+        let (expr, selection) = match highlighted_expr(state) {
             Some(expr) => {
-                let (target, selection) =
-                    select::command_target(expr.clone(), state.selection.as_ref());
+                let (target, selection) = select::command_target(expr, state.selection.as_ref());
                 (Some(target), selection)
             }
             None => (None, None),
         };
         Some(FormTarget::Highlighted {
-            source,
+            source: state.highlight,
             expr,
             selection,
         })
-    } else if let Some(position) = hash_position(&text) {
+    } else if let Some(position) = position {
         match state.session.by_position(position) {
             Some(entry) => Some(FormTarget::Entry {
                 source: entry.id,

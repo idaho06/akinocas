@@ -276,66 +276,61 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 
 // ---------------------------------------------------------------- applicability
 
-/// The refusal message when `spec` does not apply to what a command would run on, or `None`
-/// when it does (`Always` commands apply to anything): `<Name>: no entry highlighted` when
-/// nothing is highlighted, `<Name>: the entry is a comment` when an expression is needed but the
-/// entry is a comment, `<Name>: not a relation` when a relation is needed — checked on the
-/// target the command sees: the selected part in Select mode, else the whole entry (see
-/// [`select::target_expr`]).
+/// The refusal message when `spec` does not apply to the highlighted entry, or `None` when it
+/// does — the messages of [`refusal_message`], checked on the expression the command sees: the
+/// selected part in Select mode, else the whole entry (see [`select::target_expr`]).
 fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String> {
-    if spec.applies_to == Applicability::Always {
-        return None;
-    }
-    let Some(entry) = state.highlight.and_then(|id| state.session.get(id)) else {
-        return Some(format!("{}: no entry highlighted", spec.name));
-    };
-    if spec.applies_to == Applicability::NeedsEntry {
-        return None;
-    }
-    let Some(expr) = entry.expr() else {
-        return Some(format!("{}: the entry is a comment", spec.name));
-    };
-    let target = select::target_expr(state, expr);
-    if spec.applies_to == Applicability::NeedsRelation
-        && !matches!(target, Expr::Node(head, _) if head.is_relation())
-    {
-        return Some(format!("{}: not a relation", spec.name));
-    }
-    None
+    let entry = state.highlight.and_then(|id| state.session.get(id));
+    let expr = entry
+        .and_then(|entry| entry.expr())
+        .map(|expr| select::target_expr(state, expr));
+    refusal_message(&spec.name, spec.applies_to, entry.is_some(), expr)
 }
 
 /// The refusal message when `spec` does not apply to a submitted form's resolved `target`
-/// ([`form::FormTarget`]; ADR 0027 §13), or `None` when it does — the same messages as
-/// [`applicability_refusal`], but on the resolved target: `<Name>: no entry highlighted` when
-/// the target has neither an entry nor an expression (nothing highlighted), `<Name>: the entry
-/// is a comment` when the resolved entry is a comment, and `<Name>: not a relation` when a
-/// relation is needed but the target expression — the selected part in Select mode, else the
-/// whole entry, or the typed expression (ADR 0027 §21) — is not an `Expr::Node(head, _)` with
-/// `head.is_relation()`.
+/// ([`form::FormTarget`]; ADR 0027 §13), or `None` when it does — the messages of
+/// [`refusal_message`], checked on the resolved target: its entry and the expression the
+/// command would run on — the selected part in Select mode, else the whole entry, or the typed
+/// expression (ADR 0027 §21).
 fn target_refusal(
     state: &AppState,
     spec: &CommandSpec,
     target: &form::FormTarget,
 ) -> Option<String> {
-    if spec.applies_to == Applicability::Always {
-        return None;
-    }
     let has_entry = target
         .source()
         .is_some_and(|id| state.session.get(id).is_some());
-    if !has_entry && target.expr().is_none() {
-        return Some(format!("{}: no entry highlighted", spec.name));
-    }
-    if spec.applies_to == Applicability::NeedsEntry && has_entry {
+    refusal_message(&spec.name, spec.applies_to, has_entry, target.expr())
+}
+
+/// The refusal message when a command `name` with the applicability `applies_to` does not apply
+/// to a run with the source entry `has_entry` (the entry exists) and the expression `expr` the
+/// command would run on, or `None` when it does (`Always` commands apply to anything):
+/// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
+/// entry is a comment` when there is an entry but no expression, and `<Name>: not a relation`
+/// when a relation is needed but `expr` is not an `Expr::Node(head, _)` with `head.is_relation()`.
+fn refusal_message(
+    name: &str,
+    applies_to: Applicability,
+    has_entry: bool,
+    expr: Option<&Expr>,
+) -> Option<String> {
+    if applies_to == Applicability::Always {
         return None;
     }
-    let Some(expr) = target.expr() else {
-        return Some(format!("{}: the entry is a comment", spec.name));
+    if !has_entry && expr.is_none() {
+        return Some(format!("{name}: no entry highlighted"));
+    }
+    if applies_to == Applicability::NeedsEntry && has_entry {
+        return None;
+    }
+    let Some(expr) = expr else {
+        return Some(format!("{name}: the entry is a comment"));
     };
-    if spec.applies_to == Applicability::NeedsRelation
+    if applies_to == Applicability::NeedsRelation
         && !matches!(expr, Expr::Node(head, _) if head.is_relation())
     {
-        return Some(format!("{}: not a relation", spec.name));
+        return Some(format!("{name}: not a relation"));
     }
     None
 }
@@ -602,10 +597,10 @@ fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             ..
         } => {
             let command = command.clone();
-            let inputs = inputs.clone();
+            let source = inputs.first().copied();
             let selection = selection.clone();
             let args = args.clone();
-            reevaluate_command(state, registry, &command, &inputs, &selection, &args)
+            reevaluate_command(state, registry, &command, source, selection, args)
         }
     }
 }
@@ -627,41 +622,37 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 /// `entry.reevaluate` of a command's entry: runs the command `command` again without a form,
 /// replaying the arguments recorded in its provenance (`args`, ADR 0027 §14) exactly as the form
 /// recorded them — an engine command starts a job, a building command appends at once. With a
-/// source entry (`inputs` non-empty), the command runs on the source's current expression, on
-/// the same selected part when the provenance records one, and the result is recorded with the
-/// same selection (a Rewrite puts it back at `path`); when the part is no longer in the source
-/// expression, sets `<Name>(#n'): the part is gone` and appends nothing. When the source entry
-/// is gone or has no expression, sets [`REEVALUATE_GONE`]. With no input entries, the command
-/// ran on a typed expression in a form's expression field (ADR 0027 §21; derive-reference check
-/// 25): when the recorded `args` hold it as `target`, the command runs on that expression again
-/// with no source, so the new entry reads `Name(typed)` as well; otherwise the input is gone
-/// ([`REEVALUATE_GONE`]).
+/// source entry (`source`), the command runs on the source's current expression, on the same
+/// selected part when the provenance records one (`selection`), and the result is recorded with
+/// the same selection (a Rewrite puts it back at `path`); when the part is no longer in the
+/// source expression, sets `<Name>(#n'): the part is gone` and appends nothing. When the source
+/// entry is gone or has no expression, sets [`REEVALUATE_GONE`]. With no source entry, the
+/// command ran on a typed expression in a form's expression field (ADR 0027 §21; derive-reference
+/// check 25): when the recorded `args` hold it as `target`, the command runs on that expression
+/// again with no source, so the new entry reads `Name(typed)` as well; otherwise the input is
+/// gone ([`REEVALUATE_GONE`]).
 fn reevaluate_command(
     state: &mut AppState,
     registry: &Registry,
     command: &str,
-    inputs: &[EntryId],
-    selection: &Option<Path>,
-    args: &BTreeMap<String, ArgValue>,
+    source: Option<EntryId>,
+    selection: Option<Path>,
+    args: BTreeMap<String, ArgValue>,
 ) -> Vec<Effect> {
-    if inputs.is_empty() {
+    let Some(source) = source else {
         let Some(spec) = registry.get(command) else {
             return Vec::new();
         };
         return match args.get("target") {
             Some(ArgValue::Expr(expr)) => {
                 let expr = expr.clone();
-                apply_command(state, spec, expr, None, None, args.clone()).unwrap_or_default()
+                apply_command(state, spec, expr, None, None, args).unwrap_or_default()
             }
             _ => {
                 state.error(REEVALUATE_GONE);
                 Vec::new()
             }
         };
-    }
-    let Some(source) = inputs.first().copied() else {
-        state.error(REEVALUATE_GONE);
-        return Vec::new();
     };
     let Some(expr) = entry_expr(state, source) else {
         state.error(REEVALUATE_GONE);
@@ -671,7 +662,7 @@ fn reevaluate_command(
     let Some(spec) = registry.get(command) else {
         return Vec::new();
     };
-    if let Some(path) = selection
+    if let Some(path) = &selection
         && expr.get(path).is_none()
     {
         let name = registry.display_name(command);
@@ -685,5 +676,5 @@ fn reevaluate_command(
         return Vec::new();
     }
     let (target, selection) = select::command_target(expr, selection.as_ref());
-    apply_command(state, spec, target, Some(source), selection, args.clone()).unwrap_or_default()
+    apply_command(state, spec, target, Some(source), selection, args).unwrap_or_default()
 }
