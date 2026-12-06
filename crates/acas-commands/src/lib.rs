@@ -24,5 +24,5 @@ pub use settings::eval_settings;
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };
-pub use state::AppState;
+pub use state::{AppState, StatusLine};
 pub use update::{DEFAULT_TIME_LIMIT_MS, update};

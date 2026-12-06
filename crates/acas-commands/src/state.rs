@@ -46,6 +46,12 @@ impl AppState {
         self.pending.is_some()
     }
 
+    /// The status line's contents (P6.3): the mode, the session's parse-relevant settings, and
+    /// [`Self::status_text`] with whether it is an error.
+    pub fn status_line(&self, _registry: &Registry) -> StatusLine {
+        todo!("P6.3")
+    }
+
     /// The highlighted entry's position (`n` of `#n`), if any.
     pub fn highlighted_position(&self) -> Option<usize> {
         self.highlight.and_then(|id| self.session.position_of(id))
@@ -90,4 +96,17 @@ impl AppState {
         );
         self.highlight = Some(id);
     }
+}
+
+/// What the status line shows (P6.3; interaction.md §1), apart from the app's own time part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusLine {
+    /// The mode, upper case: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`.
+    pub mode: String,
+    /// The parse-relevant settings: `char · normal · real · rad`.
+    pub settings: String,
+    /// The message, or else the highlighted entry's origin (see [`AppState::status_text`]).
+    pub text: String,
+    /// Whether `text` is an error (a refusal, an engine error, a cancelled job).
+    pub error: bool,
 }
