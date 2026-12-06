@@ -60,7 +60,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     if spec.kind != CommandKind::App
         && let Some(expr) = highlighted_expr(state)
     {
-        let (target, selection) = select::command_target(&expr, state.selection.as_ref());
+        let (target, selection) = select::command_target(expr, state.selection.as_ref());
         if let Some(effects) = apply_command(state, spec, target, selection) {
             return effects;
         }
@@ -82,7 +82,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "select.first" => select::first(state),
         "select.last" => select::last(state),
         "select.whole" => select::whole(state),
-        "select.exit" => select::exit(state),
+        "select.exit" => select::leave(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
@@ -93,16 +93,23 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
 }
 
 /// The entry `id`'s expression, if the entry exists and has one (a comment has none).
+pub(crate) fn entry_expr_ref(state: &AppState, id: EntryId) -> Option<&Expr> {
+    state.session.get(id).and_then(|entry| entry.expr())
+}
+
+/// The entry `id`'s expression, if it has one — a clone of [`entry_expr_ref`].
 fn entry_expr(state: &AppState, id: EntryId) -> Option<Expr> {
-    state
-        .session
-        .get(id)
-        .and_then(|entry| entry.expr().cloned())
+    entry_expr_ref(state, id).cloned()
 }
 
 /// The highlighted entry's expression, if it has one.
-pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
-    state.highlight.and_then(|id| entry_expr(state, id))
+pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
+    state.highlight.and_then(|id| entry_expr_ref(state, id))
+}
+
+/// The highlighted entry's expression, if it has one — a clone of [`highlighted_expr_ref`].
+fn highlighted_expr(state: &AppState) -> Option<Expr> {
+    highlighted_expr_ref(state).cloned()
 }
 
 /// Applies the math command `spec` to `target` — the highlighted entry's expression, or its
@@ -122,19 +129,30 @@ fn apply_command(
 ) -> Option<Vec<Effect>> {
     let args = default_args(spec, &target);
     let mut op_target = Some(target);
-    if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
-        let effects = run::run_op(state, spec, op, args, selection);
-        select::leave_if_select(state);
-        return Some(effects);
-    }
-    if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
+    let effects = if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
+        let source = state.highlight;
+        Some(run::run_op(
+            state,
+            spec,
+            op,
+            run::JobTarget {
+                source,
+                selection,
+                args,
+            },
+        ))
+    } else if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
         if let Some(source) = state.highlight {
             state.append_command(built, &spec.id, vec![source], args, selection);
         }
+        Some(Vec::new())
+    } else {
+        None
+    };
+    if effects.is_some() {
         select::leave_if_select(state);
-        return Some(Vec::new());
     }
-    None
+    effects
 }
 
 // ---------------------------------------------------------------- applicability
@@ -463,10 +481,15 @@ fn reevaluate_command(
         && expr.get(path).is_none()
     {
         let name = registry.display_name(command);
-        let label = state.session.position_label(source);
-        state.message = Some(format!("{name}({label}'): the part is gone"));
+        state.message = Some(run::error_message(
+            state,
+            name,
+            Some(source),
+            selection.as_ref(),
+            "the part is gone",
+        ));
         return Vec::new();
     }
-    let (target, selection) = select::command_target(&expr, selection.as_ref());
+    let (target, selection) = select::command_target(expr, selection.as_ref());
     apply_command(state, spec, target, selection).unwrap_or_default()
 }

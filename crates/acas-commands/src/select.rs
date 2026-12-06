@@ -6,17 +6,18 @@ use acas_expr::{Expr, Path};
 
 use crate::spec::Mode;
 use crate::state::AppState;
-use crate::update::highlighted_expr;
+use crate::update::highlighted_expr_ref;
 
 /// `select.start`: enters Select mode; the selection is the root's first child, or the root
 /// itself (`Path::root()`) when the entry is an atom (derive-reference check 18). The
 /// applicability check already refused an entry without an expression.
 pub(crate) fn start(state: &mut AppState) {
-    let Some(expr) = highlighted_expr(state) else {
+    let Some(expr) = highlighted_expr_ref(state) else {
         return;
     };
+    let selection = Path::root().first_child(expr).unwrap_or_else(Path::root);
     state.mode = Mode::Select;
-    state.selection = Some(Path::root().first_child(&expr).unwrap_or_else(Path::root));
+    state.selection = Some(selection);
 }
 
 /// `select.next`: moves the selection to the next sibling; at the last sibling — or at the root
@@ -52,7 +53,7 @@ pub(crate) fn last(state: &mut AppState) {
 /// root, still in Select; at the root it leaves Select mode instead (mode Home, selection
 /// `None`, the same entry stays highlighted; ADR 0027 §8).
 pub(crate) fn parent(state: &mut AppState) {
-    let Some(path) = state.selection.clone() else {
+    let Some(path) = &state.selection else {
         return;
     };
     if path.is_root() {
@@ -67,22 +68,17 @@ pub(crate) fn whole(state: &mut AppState) {
     state.selection = Some(Path::root());
 }
 
-/// `select.exit`: leaves Select mode (mode Home, selection `None`); the highlight is unchanged.
-pub(crate) fn exit(state: &mut AppState) {
-    leave(state);
-}
-
-/// Moves the selection with `step` — a path operation on the current selection in the
-/// highlighted entry's expression; when it gives no path (an end, an atom or the root) or there
-/// is no selection, the selection stays put.
+/// Moves the selection with `step`, a path operation on the current selection in the
+/// highlighted entry's expression; the selection stays put when there is none or `step` gives
+/// no path (an end, an atom or the root).
 fn move_to(state: &mut AppState, step: impl Fn(&Expr, &Path) -> Option<Path>) {
-    let Some(expr) = highlighted_expr(state) else {
+    let Some(expr) = highlighted_expr_ref(state) else {
         return;
     };
     let Some(path) = &state.selection else {
         return;
     };
-    if let Some(next) = step(&expr, path) {
+    if let Some(next) = step(expr, path) {
         state.selection = Some(next);
     }
 }
@@ -101,25 +97,32 @@ pub(crate) fn leave_if_select(state: &mut AppState) {
     }
 }
 
-/// The expression a command sees on the highlighted entry `expr` now: the selected part when
-/// the selection is a non-root path inside `expr`, else `expr` itself (the whole entry).
+/// The selected part of `expr` for the selection `selection` — the part at `path`, with `path` —
+/// when `selection` is a non-root path inside `expr`; `None` for no selection, the root, or a
+/// path no longer in `expr`.
+fn selected_part<'a, 'p>(
+    expr: &'a Expr,
+    selection: Option<&'p Path>,
+) -> Option<(&'a Expr, &'p Path)> {
+    let path = selection.filter(|path| !path.is_root())?;
+    expr.get(path).map(|part| (part, path))
+}
+
+/// The expression a command sees on the highlighted entry's expression `expr` with the app's
+/// selection: the selected part when the selection is a non-root path inside `expr`, else
+/// `expr` itself (the whole entry).
 pub(crate) fn target_expr<'a>(state: &AppState, expr: &'a Expr) -> &'a Expr {
-    match &state.selection {
-        Some(path) if !path.is_root() => expr.get(path).unwrap_or(expr),
-        _ => expr,
-    }
+    selected_part(expr, state.selection.as_ref()).map_or(expr, |(part, _)| part)
 }
 
 /// The target of a command run on `expr` with the selection `selection`, and the selection to
 /// record in the result's provenance (ADR 0026 §9): the part at `path` — recorded as
-/// `Some(path)` — when it is a non-root path inside `expr`; the whole `expr` — recorded as
-/// `None`, no prime — for the root, no selection, or a path no longer in `expr`.
-pub(crate) fn command_target(expr: &Expr, selection: Option<&Path>) -> (Expr, Option<Path>) {
-    match selection {
-        Some(path) if !path.is_root() => match expr.get(path) {
-            Some(part) => (part.clone(), Some(path.clone())),
-            None => (expr.clone(), None),
-        },
-        _ => (expr.clone(), None),
+/// `Some(path)` — when `selection` is a non-root path inside `expr`; the whole `expr` —
+/// recorded as `None`, no prime — for the root, no selection, or a path no longer in `expr`.
+pub(crate) fn command_target(expr: Expr, selection: Option<&Path>) -> (Expr, Option<Path>) {
+    if let Some((part, path)) = selected_part(&expr, selection) {
+        (part.clone(), Some(path.clone()))
+    } else {
+        (expr, None)
     }
 }
