@@ -8,6 +8,7 @@ mod common;
 use common::*;
 
 use acas_commands::Mode;
+use acas_session::{AngleUnit, Domain};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable;
 
@@ -15,6 +16,9 @@ use egui_kittest::kittest::Queryable;
 const FILE: usize = 0;
 const ALGEBRA: usize = 3;
 const CALCULUS: usize = 4;
+const VIEW: usize = 2;
+const SESSION: usize = 7;
+const HELP: usize = 8;
 
 fn open_menu(h: &App) -> Option<usize> {
     h.state().open_menu(&h.ctx)
@@ -219,5 +223,78 @@ fn a_click_on_a_title_opens_its_menu_in_menu_mode() {
     assert_eq!(open_menu(&h), Some(ALGEBRA));
     assert_eq!(h.state().mode(), Mode::Menu);
     press(&mut h, Key::Escape);
+    assert_eq!(h.state().mode(), Mode::Home);
+}
+
+// ---------------------------------------------------------------- between menus (P6.4 loop c2)
+
+#[test]
+fn arrows_move_between_menus_and_wrap() {
+    let mut h = app();
+    press(&mut h, Key::F10);
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(open_menu(&h), Some(VIEW));
+    for _ in 0..3 {
+        press(&mut h, Key::ArrowLeft);
+    }
+    assert_eq!(open_menu(&h), Some(HELP), "← from File wraps to Help");
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(open_menu(&h), Some(FILE), "→ from Help wraps to File");
+    assert_eq!(h.state().mode(), Mode::Menu);
+}
+
+#[test]
+fn alt_letter_in_an_open_menu_switches_menus() {
+    let mut h = app();
+    press(&mut h, Key::F10);
+    alt_letter(&mut h, 'c');
+    assert_eq!(open_menu(&h), Some(CALCULUS));
+    assert_eq!(h.state().mode(), Mode::Menu);
+}
+
+// ---------------------------------------------------------------- Session submenus (c2)
+
+#[test]
+fn a_session_value_by_mnemonics() {
+    // Alt+S, A focuses Angles, → opens its submenu, D picks Degrees.
+    let mut h = app();
+    alt_letter(&mut h, 's');
+    assert_eq!(open_menu(&h), Some(SESSION));
+    letter(&mut h, 'a');
+    press(&mut h, Key::ArrowRight);
+    letter(&mut h, 'd');
+    assert_eq!(h.state().session().settings().angle_unit, AngleUnit::Degree);
+    assert_eq!(open_menu(&h), None);
+    assert_eq!(h.state().mode(), Mode::Home);
+}
+
+#[test]
+fn a_session_value_by_arrows_and_enter() {
+    // Alt+S, D focuses Domain, → opens its submenu, ↓ to Complex, Enter.
+    let mut h = app();
+    alt_letter(&mut h, 's');
+    letter(&mut h, 'd');
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().session().settings().domain, Domain::Complex);
+    assert_eq!(open_menu(&h), None);
+    assert_eq!(h.state().mode(), Mode::Home);
+}
+
+#[test]
+fn esc_in_a_submenu_goes_back_one_level() {
+    // Derive: Esc closes the submenu only; a second Esc closes the menu.
+    let mut h = app();
+    alt_letter(&mut h, 's');
+    letter(&mut h, 'a');
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::Escape);
+    assert_eq!(open_menu(&h), Some(SESSION));
+    assert_eq!(h.state().mode(), Mode::Menu);
+    assert_eq!(h.state().session().settings().angle_unit, AngleUnit::Radian);
+    press(&mut h, Key::Escape);
+    assert_eq!(open_menu(&h), None);
     assert_eq!(h.state().mode(), Mode::Home);
 }
