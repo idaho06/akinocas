@@ -137,6 +137,71 @@ fn first_child_outside_the_tree_is_none() {
     assert_eq!(p(&[9]).first_child(&tree()), None);
 }
 
+// ---- last child, first and last sibling (P6.1a; derive-reference §2d checks 19) ----
+
+#[test]
+fn last_child_goes_down_to_the_last_operand() {
+    let e = tree();
+    assert_eq!(Path::root().last_child(&e), Some(p(&[2])));
+    assert_eq!(p(&[0]).last_child(&e), Some(p(&[0, 1])));
+    assert_eq!(p(&[1]).last_child(&e), Some(p(&[1, 0])));
+}
+
+#[test]
+fn last_child_of_an_atom_or_an_empty_node_is_none() {
+    assert_eq!(p(&[0, 1]).last_child(&tree()), None);
+    assert_eq!(Path::root().last_child(&call("f", vec![])), None);
+}
+
+#[test]
+fn last_child_outside_the_tree_is_none() {
+    assert_eq!(p(&[9]).last_child(&tree()), None);
+}
+
+#[test]
+fn first_sibling_goes_to_the_first_operand() {
+    let e = tree();
+    assert_eq!(p(&[2]).first_sibling(&e), Some(p(&[0])));
+    assert_eq!(p(&[1, 0, 1]).first_sibling(&e), Some(p(&[1, 0, 0])));
+}
+
+#[test]
+fn last_sibling_goes_to_the_last_operand() {
+    let e = tree();
+    assert_eq!(p(&[0]).last_sibling(&e), Some(p(&[2])));
+    assert_eq!(p(&[0, 0]).last_sibling(&e), Some(p(&[0, 1])));
+}
+
+#[test]
+fn first_and_last_sibling_stay_put_at_the_ends() {
+    // Derive's Home/End at the first/last operand keeps the highlight where it is.
+    let e = tree();
+    assert_eq!(p(&[0]).first_sibling(&e), Some(p(&[0])));
+    assert_eq!(p(&[2]).last_sibling(&e), Some(p(&[2])));
+}
+
+#[test]
+fn an_only_child_is_its_own_first_and_last_sibling() {
+    let e = tree();
+    assert_eq!(p(&[1, 0]).first_sibling(&e), Some(p(&[1, 0])));
+    assert_eq!(p(&[1, 0]).last_sibling(&e), Some(p(&[1, 0])));
+}
+
+#[test]
+fn root_has_no_first_or_last_sibling() {
+    let e = tree();
+    assert_eq!(Path::root().first_sibling(&e), None);
+    assert_eq!(Path::root().last_sibling(&e), None);
+}
+
+#[test]
+fn first_and_last_sibling_outside_the_tree_are_none() {
+    let e = tree();
+    assert_eq!(p(&[9]).first_sibling(&e), None);
+    assert_eq!(p(&[9]).last_sibling(&e), None);
+    assert_eq!(p(&[0, 1, 0]).first_sibling(&e), None);
+}
+
 // ---- replace_at ----
 
 #[test]
