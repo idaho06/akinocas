@@ -100,14 +100,15 @@ pub(crate) fn show(
     let total = (y - spacing).max(0.0);
     egui::ScrollArea::vertical()
         .auto_shrink(false)
-        .show_viewport(ui, |ui, _viewport| {
+        .show_viewport(ui, |ui, viewport| {
             // Allocate the whole list, so the scrollbar is right, then paint the visible rows.
             ui.set_height(total);
             let content_top = ui.max_rect().top();
             let x_range = ui.max_rect().x_range();
-            let clip = ui.clip_rect();
-            let first = geoms.partition_point(|row| row.bottom() <= clip.min.y);
-            let last = geoms.partition_point(|row| row.top < clip.max.y);
+            // `viewport` is in content coordinates (from the list's top), like the row geometry;
+            // the screen clip rect is not, once the list is scrolled.
+            let first = geoms.partition_point(|row| row.bottom() <= viewport.min.y);
+            let last = geoms.partition_point(|row| row.top < viewport.max.y);
             ui.skip_ahead_auto_ids(first);
             for i in first..last {
                 let rect = row_rect(x_range, content_top, geoms[i]);
