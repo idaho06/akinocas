@@ -150,17 +150,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "help.about" => about(state),
         "view.zoom_in" => zoom(state, 1),
         "view.zoom_out" => zoom(state, -1),
-        "session.input_mode" => cycle_setting(
-            state,
-            Setting::InputMode(state.session.settings().input_mode),
-        ),
-        "session.multiplication" => cycle_setting(
-            state,
-            Setting::Multiplication(state.session.settings().implicit_mul),
-        ),
-        "session.domain" => cycle_setting(state, Setting::Domain(state.session.settings().domain)),
-        "session.angles" => {
-            cycle_setting(state, Setting::Angles(state.session.settings().angle_unit))
+        "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
+            cycle_setting(state, id.as_str())
         }
         _ => state.error(format!("{}: not available yet", spec.name)),
     }
@@ -645,27 +636,25 @@ fn close_menu(state: &mut AppState) {
 /// `Action::SetSetting(setting)` — a value picked in a Session submenu (implementation-plan
 /// P6.4 loop b; ADR 0027 §4; interaction.md §4): sets that setting in the session's settings
 /// through [`acas_session::Session::set_settings`], which is one undo step — unless the value
-/// is already the current one, in which case nothing changes and no undo step is recorded.
+/// is already the current one ([`Setting::current`]), in which case nothing changes and no
+/// undo step is recorded.
 fn set_setting(state: &mut AppState, setting: Setting) {
-    let mut settings = state.session.settings().clone();
-    let changed = match setting {
-        Setting::InputMode(value) => std::mem::replace(&mut settings.input_mode, value) != value,
-        Setting::Multiplication(value) => {
-            std::mem::replace(&mut settings.implicit_mul, value) != value
-        }
-        Setting::Domain(value) => std::mem::replace(&mut settings.domain, value) != value,
-        Setting::Angles(value) => std::mem::replace(&mut settings.angle_unit, value) != value,
-    };
-    if changed {
-        state.session.set_settings(settings);
+    if setting.current(state.session.settings()) == setting {
+        return;
     }
+    let mut settings = state.session.settings().clone();
+    setting.apply(&mut settings);
+    state.session.set_settings(settings);
 }
 
 /// The `session.input_mode` / `session.multiplication` / `session.domain` / `session.angles`
 /// commands (Session menu, keys or palette; implementation-plan P6.4 loop b; ADR 0027 §4;
 /// interaction.md §4): cycle their setting to its other value through [`set_setting`] — one
-/// undo step. `current` is the setting's current value.
-fn cycle_setting(state: &mut AppState, current: Setting) {
+/// undo step.
+fn cycle_setting(state: &mut AppState, id: &str) {
+    let Some(current) = Setting::of_command(id, state.session.settings()) else {
+        return;
+    };
     set_setting(state, current.other());
 }
 

@@ -7,7 +7,7 @@
 //! §9).
 
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_session::{AngleUnit, Domain};
+use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::registry::Registry;
 use crate::spec::CommandId;
@@ -46,6 +46,38 @@ impl Setting {
             Setting::Angles(AngleUnit::Degree) => Setting::Angles(AngleUnit::Radian),
         }
     }
+
+    /// The setting the command `id` acts on, at its current value in `settings`, when the
+    /// command has a Session submenu in [`MENUS`] (`session.input_mode`, …): the variant comes
+    /// from the submenu's first value, the value from `settings`. `None` for any other command.
+    pub(crate) fn of_command(id: &str, settings: &SessionSettings) -> Option<Setting> {
+        items()
+            .find(|&(_, _, command, _)| command == id)
+            .and_then(|(_, _, _, values)| values.first())
+            .map(|(_, setting)| setting.current(settings))
+    }
+
+    /// The same setting at its current value in `settings` — the same variant carrying the
+    /// settings field's value.
+    pub(crate) fn current(self, settings: &SessionSettings) -> Setting {
+        match self {
+            Setting::InputMode(_) => Setting::InputMode(settings.input_mode),
+            Setting::Multiplication(_) => Setting::Multiplication(settings.implicit_mul),
+            Setting::Domain(_) => Setting::Domain(settings.domain),
+            Setting::Angles(_) => Setting::Angles(settings.angle_unit),
+        }
+    }
+
+    /// Applies this value to `settings`; the caller replaces the session's settings only when
+    /// the value differs from [`Setting::current`].
+    pub(crate) fn apply(self, settings: &mut SessionSettings) {
+        match self {
+            Setting::InputMode(value) => settings.input_mode = value,
+            Setting::Multiplication(value) => settings.implicit_mul = value,
+            Setting::Domain(value) => settings.domain = value,
+            Setting::Angles(value) => settings.angle_unit = value,
+        }
+    }
 }
 
 /// One menu of the menu bar (interaction.md §4).
@@ -76,29 +108,22 @@ type ItemRow = (
     &'static [(&'static str, Setting)],
 );
 
-/// The Input mode submenu's values (interaction.md §4): Character / Word.
-const INPUT_MODE_VALUES: &[(&str, Setting)] = &[
-    ("Character", Setting::InputMode(InputMode::Character)),
-    ("Word", Setting::InputMode(InputMode::Word)),
-];
+/// One item of [`MENUS`] with its menu's title: `(title, label, command id, values)`.
+type FlatItem = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(&'static str, Setting)],
+);
 
-/// The Implicit multiplication submenu's values: Normal / Tight.
-const MULTIPLICATION_VALUES: &[(&str, Setting)] = &[
-    ("Normal", Setting::Multiplication(ImplicitMul::Normal)),
-    ("Tight", Setting::Multiplication(ImplicitMul::Tight)),
-];
-
-/// The Domain submenu's values: Real / Complex.
-const DOMAIN_VALUES: &[(&str, Setting)] = &[
-    ("Real", Setting::Domain(Domain::Real)),
-    ("Complex", Setting::Domain(Domain::Complex)),
-];
-
-/// The Angles submenu's values: Radians / Degrees.
-const ANGLES_VALUES: &[(&str, Setting)] = &[
-    ("Radians", Setting::Angles(AngleUnit::Radian)),
-    ("Degrees", Setting::Angles(AngleUnit::Degree)),
-];
+/// Every item of [`MENUS`] as a [`FlatItem`], in table order.
+fn items() -> impl Iterator<Item = FlatItem> {
+    MENUS.iter().flat_map(|(title, items)| {
+        items
+            .iter()
+            .map(move |(label, command, values)| (*title, *label, *command, *values))
+    })
+}
 
 /// The menu bar, in interaction.md §4's order (ADR 0027 §4; implementation-plan P6.4 loop a):
 /// each menu with its items. Algebra gains Check and the Matrix item reads `Eigenvalues` (P:
@@ -169,13 +194,26 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Plot options…", "plot.options", &[]),
         ("Clear plot", "plot.clear", &[]),
     ]),
-    // Session (interaction.md §4; ADR 0027 §4): the four settings' submenus list their values;
-    // Declare variable stays greyed until P8.2 (ADR 0027 §17).
+    // Session (interaction.md §4; ADR 0027 §4): the four settings' submenus list their values
+    // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees); Declare variable stays
+    // greyed until P8.2 (ADR 0027 §17).
     ("Session", &[
-        ("Input mode", "session.input_mode", INPUT_MODE_VALUES),
-        ("Implicit multiplication", "session.multiplication", MULTIPLICATION_VALUES),
-        ("Domain", "session.domain", DOMAIN_VALUES),
-        ("Angles", "session.angles", ANGLES_VALUES),
+        ("Input mode", "session.input_mode", &[
+            ("Character", Setting::InputMode(InputMode::Character)),
+            ("Word", Setting::InputMode(InputMode::Word)),
+        ]),
+        ("Implicit multiplication", "session.multiplication", &[
+            ("Normal", Setting::Multiplication(ImplicitMul::Normal)),
+            ("Tight", Setting::Multiplication(ImplicitMul::Tight)),
+        ]),
+        ("Domain", "session.domain", &[
+            ("Real", Setting::Domain(Domain::Real)),
+            ("Complex", Setting::Domain(Domain::Complex)),
+        ]),
+        ("Angles", "session.angles", &[
+            ("Radians", Setting::Angles(AngleUnit::Radian)),
+            ("Degrees", Setting::Angles(AngleUnit::Degree)),
+        ]),
         ("Declare variable…", "session.declare", &[]),
     ]),
     // Help (interaction.md §4): the help pages are Phase 9.
@@ -216,13 +254,7 @@ impl Registry {
 /// when it has an item in [`MENUS`] (interaction.md §4; ADR 0027 §4), `None` otherwise (the
 /// navigation, selection, form and author commands, `menu.open`, `palette.open`).
 pub(crate) fn menu_path(id: &str) -> Option<String> {
-    MENUS
-        .iter()
-        .flat_map(|(title, items)| {
-            items
-                .iter()
-                .map(move |(label, command, _)| (*title, *label, *command))
-        })
-        .find(|&(_, _, command)| command == id)
-        .map(|(title, label, _)| format!("{title}/{label}"))
+    items()
+        .find(|&(_, _, command, _)| command == id)
+        .map(|(title, label, _, _)| format!("{title}/{label}"))
 }
