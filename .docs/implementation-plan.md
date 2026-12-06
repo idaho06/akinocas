@@ -1809,12 +1809,16 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   - Ctrl+Enter on an engine command chains a Simplify job (ADR 0027 §20); a typed expression in
     the expression field appends only the result, recorded with no input and the `target`
     argument (§21, derive-reference check 25).
-  - **Status:** loops 1–3 done (2026-12-06): `3af97b1`, `4e5d471`, refactor `0047100`;
+  - **Status:** done (2026-12-06). Loop 4: `1b156c3`, `f5264de`, refactor `2f6d478`; loops
+    1–3: `3af97b1`, `4e5d471`, refactor `0047100`;
     `0355ee2`, `d62d06a`, `99741be`, refactor `a0a6198`; `a55d4de`, `31d6f12`, `3f1df73`. Loop 1
     also submits with the form's values (else every math command would stop working); loop 2
     took `#k`, the typed expression and re-evaluate with the recorded arguments. A refusal of
     applicability closes the form (as Derive opens no prompt then); a bad field or the busy
     refusal keeps it open. `Tab` wraps; a command while a form is open replaces it.
+    `matrix.eigen` and `matrix.rref` needed nothing: they already built and Simplify evaluates
+    them (P4.18b). Substitute on a part pre-fills its value with the part (P); variables are
+    asked in alphabetical order (P).
   - Done in four loops (re-plan, 2026-12-06), each with its test and feat commits:
     1. **lifecycle:** `FormState`, opening, `form.next`/`prev`/`cancel`, `FormEdit`, choice
        letters, `return_mode`, the `form.*` rows;
@@ -1823,7 +1827,12 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
     3. **Ctrl+Enter:** `then` and the chained Simplify; an `acas-session` part prints
        `Simplify(Integrate(#1))` and `Simplify(typed)` in `origin_text`;
     4. **F3/F4, Substitute and the matrix leftovers.**
-- **P6.2c `acas-app`:**
+- **P6.2c `acas-app`:** **Status:** done (2026-12-06): 13 tests (`f7de671`, `84ab429`). A
+  focused field's default is selected, so typing replaces it (P, owner confirmed); the focused
+  field's label is highlighted (found in the live check: a choice row has no caret). After a
+  command key that types nothing, the key machine's text swallow is reset. Owner's live check
+  passed (defaults, `F R`/`F T`, Tab, Ctrl+Enter, F3 in a field, Substitute on an entry and a
+  part, the Spanish layout).
   - Scope: new `src/form.rs`, `src/{app,runtime}.rs`, `tests/{commands,worker,select,background}.rs`
     (adapted), new `tests/form.rs`.
   - A form panel above the author line (a bottom panel, not a popup or a modal: ADR 0027 §19):
@@ -1835,6 +1844,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   - Owner live check: the keystroke recipes of P6.10, and the Spanish layout in a field.
 
 ### P6.6 Which-key popup
+- **Status:** done (2026-12-06): 8 tests (`924c3b7`, `637ff3f`). The labels never wrap (owner's
+  live check: `D Differentiate` wrapped onto two lines). Owner's live check passed.
 - **Scope:** `crates/acas-app`: new `src/whichkey.rs`, `src/app.rs`, `tests/whichkey.rs`.
 - **Spec:** after a prefix has been pending for 300 ms (P), a small floating area just above the
   status line, which never takes the focus (ADR 0027 §19, P), lists its continuations
