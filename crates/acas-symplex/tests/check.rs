@@ -113,3 +113,11 @@ fn a_note_leaves_out_bound_variables() {
         "y = x + int(t, t, 0, a) | depends on a, x, y"
     );
 }
+
+#[test]
+fn a_bound_variable_does_not_stop_a_decision() {
+    // `k` and `t` are bound by the sum and the integral: these relations hold only numbers.
+    assert_eq!(check("-", "sum(k, k, 1, 3) < 7"), "true | -");
+    assert_eq!(check("-", "sum(k, k, 1, 3) /= 6"), "false | -");
+    assert_eq!(check("-", "int(t, t, 0, 1) < 1"), "true | -");
+}
