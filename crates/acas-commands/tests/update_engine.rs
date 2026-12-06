@@ -49,7 +49,7 @@ fn done(state: &mut AppState, job: JobId, response: EngineResponse) -> Vec<Effec
 fn job(effects: Vec<Effect>) -> (JobId, EngineRequest) {
     match <[Effect; 1]>::try_from(effects) {
         Ok([Effect::RunEngine(job, request)]) => (job, request),
-        Err(effects) => panic!("expected one engine job: {effects:?}"),
+        other => panic!("expected one engine job: {other:?}"),
     }
 }
 
@@ -359,14 +359,18 @@ fn a_job_that_is_not_pending_is_ignored() {
 }
 
 #[test]
-fn a_newer_job_replaces_the_pending_one() {
+fn a_second_engine_command_is_refused_while_a_job_runs() {
+    // ADR 0027 §2 replaces "a newer job replaces the pending one" (ADR 0026 §3).
     let mut state = with_entries(&["x + x"]);
     let (first, _) = start(&mut state, "algebra.simplify");
-    let (second, _) = start(&mut state, "algebra.expand");
+    assert!(
+        run(&mut state, "algebra.expand").is_empty(),
+        "no second job"
+    );
+    assert_eq!(status(&state), "computing… (Esc cancels)");
     done(&mut state, first, results(&["2*x"]));
-    assert_eq!(state.session.entries().len(), 1);
-    done(&mut state, second, results(&["2*x"]));
-    assert_eq!(status(&state), "Expand(#1)");
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(status(&state), "Simplify(#1)");
 }
 
 // ---------------------------------------------------------------- the author line

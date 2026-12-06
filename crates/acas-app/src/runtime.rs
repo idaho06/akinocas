@@ -20,6 +20,9 @@ pub(crate) fn dispatch<E: Engine>(
     let mut queue = VecDeque::from(update(state, registry, action));
     while let Some(effect) = queue.pop_front() {
         let answer = match effect {
+            // The synchronous runner cannot be interrupted; the background runtime (P6.7b)
+            // sets the job's cancel token.
+            Effect::CancelEngine(_) => continue,
             Effect::RunEngine(job, request) => match runner.as_mut() {
                 Ok(runner) => Action::EngineDone(job, runner.run(&request, &CancelToken::new())),
                 Err(reason) => Action::EngineUnavailable(job, reason.clone()),

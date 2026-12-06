@@ -39,6 +39,11 @@ impl AppState {
         Self::default()
     }
 
+    /// Whether an engine job is running: from its start until its answer (P6.7a).
+    pub fn busy(&self) -> bool {
+        todo!("P6.7a")
+    }
+
     /// The highlighted entry's position (`n` of `#n`), if any.
     pub fn highlighted_position(&self) -> Option<usize> {
         self.highlight.and_then(|id| self.session.position_of(id))

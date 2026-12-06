@@ -51,7 +51,7 @@ fn done(state: &mut AppState, job: JobId, response: EngineResponse) -> Vec<Effec
 fn job(effects: Vec<Effect>) -> (JobId, EngineRequest) {
     match <[Effect; 1]>::try_from(effects) {
         Ok([Effect::RunEngine(job, request)]) => (job, request),
-        Err(effects) => panic!("expected one engine job: {effects:?}"),
+        other => panic!("expected one engine job: {other:?}"),
     }
 }
 

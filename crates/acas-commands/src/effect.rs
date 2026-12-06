@@ -11,4 +11,7 @@ pub struct JobId(pub u64);
 pub enum Effect {
     /// Run an engine request; the runtime answers with [`crate::Action::EngineDone`].
     RunEngine(JobId, EngineRequest),
+    /// Cancel the running engine job (ADR 0027 §12); the runtime sets its cancel token, and the
+    /// engine answers with [`crate::Action::EngineDone`] and `EngineError::Cancelled`.
+    CancelEngine(JobId),
 }
