@@ -1680,6 +1680,9 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P6.0 Derive checks for Select, forms and Esc
+- **Status:** done (2026-12-06): checks 18–24 in derive-reference §2d; checks 22–24 from the
+  owner's screenshots, as AUTOTYPE cannot hold Ctrl. The owner kept ADR 0018 for Ctrl+Enter in
+  Substitute (ADR 0027 §18).
 - **Executor:** Claude, with `just derive`, before any test depends on the results. They go into
   derive-reference as §2d, checks 18 and up, each Unverified until a test pins it.
 - **Spec:**
@@ -1728,7 +1731,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   - A second engine command is refused with `computing… (Esc cancels)` (ADR 0027 §2).
   - `job.cancel` (`Esc` in Home or Select while busy; in Author, `Esc` still cancels the line)
     gives `Effect::CancelEngine(job)`.
-  - A `Cancelled` reply sets `<Name>(#n): cancelled` and appends nothing.
+  - A `Cancelled` reply sets `<Name>(#n): aborted` (Derive's message is `Aborted`, check 24),
+    appends nothing and keeps the source highlighted.
   - Commits: `test(commands): specify busy and cancel`, `feat(commands): busy and cancel`.
 - **P6.7b `acas-app`:**
   - Scope: `src/{runtime,app,worker}.rs`, `tests/common`, new `tests/background.rs`.
@@ -1769,7 +1773,10 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
     resolved target (ADR 0027 §13).
   - Each field is parsed with the session's parse context; a bad field keeps the form open with
     the error on it.
-  - `form.submit_simplify` runs the command, then simplifies its result (D20).
+  - `form.submit_simplify` runs the command, then simplifies its result (D20). It appends **one**
+    entry, and the origin reads `Simplify(Integrate(#1))` as Derive's `Simp(Int(#1,x))`
+    (derive-reference check 22). How provenance records the outer Simplify without a file-format
+    change is settled in the test commit (P: a `then` argument).
   - `author.insert_entry` and `author.insert_entry_paren` (`F3`, `F4`) give
     `Effect::InsertText(text)`: the highlighted entry or the selection, in canonical text.
   - `ArgKind::Bindings` and Substitute (ADR 0027 §10), `matrix.eigen` (variable `w`) and

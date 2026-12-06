@@ -401,6 +401,87 @@ the first operand of the entry (the part).
       ("Enter replacement for b"), and Enter at every prompt returns the entry unchanged,
       `Sub(#1)`.
 
+## 2d. Checks for Phase 6 (Claude, 2026-12-06, with `just derive` and screenshots; Unverified until a test pins each)
+
+Select mode, prompts and `Esc` (implementation-plan P6.0). Derive has no separate select mode:
+the arrows move the highlight between entries and inside them, and a command applies to whatever
+is highlighted. Every run starts with the last entry highlighted.
+
+18. **Where the selection starts.** From a highlighted entry, `→` **and** `←` both highlight its
+    first operand: `(a+b)^2 + c·sin x` → `(a+b)^2`; `x/(y+1)` → `x` (the numerator); `x^3` → `x`
+    (the base); a matrix `[[1,2],[3,4]]` → the first row.
+19. **The arrows inside an entry** (`(a+b)^2 + c·sin x` unless shown):
+
+    | Keys from the entry | Highlighted |
+    |---|---|
+    | `→ →` | `c·sin x` (the next operand) |
+    | `→ → →` | still `c·sin x`: at the last operand `→` does nothing (no wrap) |
+    | `a+b+c`, `→` four times | `c`: no wrap |
+    | `→ ←` | `(a+b)^2` |
+    | `→ ↓` | `a + b` (the base of the power) |
+    | `→ ↓ ↓` | `a` (the first term of the sum) |
+    | `→ → ↓ →` | `sin x` (the second factor of `c·sin x`) |
+    | `→ → ↓ → ↓` | `x` (the function's argument) |
+    | `→ End` | `c·sin x` (the last operand) |
+    | `a+b+c+d`, `→ End Home` | `a` (the first operand) |
+    | `x/(y+1)`, `→ →` | `y + 1` (the denominator) |
+    | `x^3`, `→ →` | `3` (the exponent) |
+    | matrix, `→ →` | the second row |
+    | matrix, `→ ↓` | `1`, the row's first element (M ch3) |
+    | `→ ↑` | the whole entry |
+    | `→ ↓ ↑ ↑` | the whole entry: `↑` from the top operand selects the entry |
+    | two entries, `→ ↑ ↑` on `#2` | `#1`: at the whole entry `↑` moves to the previous entry |
+
+    So the selection is the entry's own navigation: there is no state between "the whole entry"
+    and "a part". For AkinoCAS, `↑` at the whole entry leaves Select (P, ADR 0027 §8 keeps Select
+    a mode of its own).
+20. **The expression prompt** (`SIMPLIFY expression: #2`): the cursor sits on the number, in
+    overwrite mode.
+    - Typing a digit picks that entry: `s 1 enter` with `#2` highlighted gives `Simp(#1)`.
+    - Typing a letter overwrites only the number (`#x`), and Enter gives "Syntax error detected at
+      cursor": an expression has to replace the `#` too.
+    - With a part of `#1` highlighted, `s 1 enter` keeps the part: `(x^2-1)/(x-1) + 2 + 3` →
+      `(x + 1) + 2 + 3`, `Simp(#1')`. Afterwards the whole new entry is highlighted.
+21. **`Esc`** (the run then types `t`, so the screen shows where `Esc` left Derive):
+    - in a submenu (`c esc`, `m esc`): back to the main menu;
+    - in any prompt of a Calculus command (expression, variable, order): the whole command is
+      dropped and Derive is back in the **Calculus submenu**, not at the previous prompt;
+    - in Factor's expression or Amount prompt: back to the main menu;
+    - in the main menu: nothing; a highlighted part stays highlighted.
+
+    So `Esc` closes one menu level, and a dialog counts as one level, whatever field has focus.
+    This matches ADR 0027 §12 (a form is cancelled whole).
+22. **Ctrl+Enter in a prompt** (owner, 2026-12-06, screenshots; AUTOTYPE cannot hold Ctrl).
+    Integrate on `x^2`:
+    - the prompts are `CALCULUS INTEGRATE expression: #1`, then `variable: x`, then **one line with
+      two fields**, `Lower limit: _` and `Upper limit:` ("Enter expression or press Enter");
+    - Ctrl+Enter in the limits line appends **one entry**, already simplified: `#2: x^3/3`, with
+      the **nested annotation `Simp(Int(#1,x))`**, and the message line shows `Compute time: 0.1
+      seconds`. The unevaluated integral is not kept as an entry of its own.
+
+    So "run and simplify" makes one entry whose provenance wraps the command in Simplify, as in
+    `Simp(Sub(#1))` (§3).
+23. **Ctrl+Enter in Manage Substitute** (owner, 2026-12-06, screenshots). Entry `(a+b)^2 + c`,
+    values `2`, `4`, `8`, Ctrl+Enter at each prompt:
+    - the prompts are `MANAGE SUBSTITUTE expression: #3`, then one `value:` prompt per variable
+      in turn ("Enter replacement for a", then `b`, then `c`), each pre-filled with the variable's
+      name;
+    - Ctrl+Enter in a value prompt acts like Enter: it moves to the next variable;
+    - the result is **not simplified**: `#4: (2 + 4)^2 + 8`, annotation `Sub(#3)`. The
+      substituted sum stays in parentheses.
+
+    This differs from the manual's "Ctrl-Enter in Substitute" (§1) and from ADR 0018's
+    "`Ctrl+Enter` simplifies", unless Ctrl+Enter acts only on the expression prompt (Unverified).
+    **Decided (owner, 2026-12-06): AkinoCAS keeps ADR 0018** — Ctrl+Enter in the Substitute form
+    runs and simplifies, as in every other form (ADR 0027 §18).
+24. **`Esc` during a computation** (owner, 2026-12-06, screenshots):
+    - Simplify leaves very large factorials unevaluated at once: `1000000!` and `10001!` come
+      back as themselves, `Simp(#5)`, `Compute time: 0.0 seconds`. (AkinoCAS computes them or
+      stops them with the time limit instead, ADR 0021 §5.)
+    - `1001!` starts computing, and `Esc` aborts it: the message line says **`Aborted`**,
+      **nothing is appended**, and the source entry stays highlighted (its annotation `User`
+      on the status line).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
