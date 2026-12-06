@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use acas_expr::{Expr, print_canonical};
+use acas_render::DisplayList;
 use acas_session::{Body, Entry};
 use eframe::egui;
 
@@ -32,6 +33,22 @@ struct LabelMetrics {
     ascent: f32,
     /// The galley's height.
     height: f32,
+}
+
+/// One row's vertical extent in the list's content coordinates.
+#[derive(Clone, Copy)]
+struct RowGeom {
+    /// The row's top, from the content's top.
+    top: f32,
+    /// The row's height.
+    height: f32,
+}
+
+impl RowGeom {
+    /// The row's bottom, from the content's top.
+    fn bottom(&self) -> f32 {
+        self.top + self.height
+    }
 }
 
 impl EntryRows {
@@ -60,13 +77,6 @@ impl EntryRows {
     }
 }
 
-impl Default for EntryRows {
-    /// [`EntryRows::new`].
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Draws the entry list into `ui`, painting only the rows the viewport shows.
 pub(crate) fn show(
     entries: &[Arc<Entry>],
@@ -76,19 +86,15 @@ pub(crate) fn show(
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
 ) {
-    // The rows' cumulative tops and bottoms, from the cached layouts (every entry is laid out at
-    // most once, through the painter) and the cached label metrics.
+    // The rows' geometry, from the cached layouts (every entry is laid out at most once, through
+    // the painter) and the cached label metrics.
     let spacing = ui.spacing().item_spacing.y;
-    let mut tops = Vec::with_capacity(entries.len());
-    let mut bottoms = Vec::with_capacity(entries.len());
-    let mut heights = Vec::with_capacity(entries.len());
+    let mut geoms = Vec::with_capacity(entries.len());
     let mut y = 0.0;
     for (i, entry) in entries.iter().enumerate() {
-        tops.push(y);
         let height = row_height(ui, rows, painter, entry, i + 1);
-        heights.push(height);
+        geoms.push(RowGeom { top: y, height });
         y += height;
-        bottoms.push(y);
         y += spacing;
     }
     let total = (y - spacing).max(0.0);
@@ -100,11 +106,11 @@ pub(crate) fn show(
             let content_top = ui.max_rect().top();
             let x_range = ui.max_rect().x_range();
             let clip = ui.clip_rect();
-            let first = bottoms.partition_point(|&bottom| bottom <= clip.min.y);
-            let last = tops.partition_point(|&top| top < clip.max.y);
+            let first = geoms.partition_point(|row| row.bottom() <= clip.min.y);
+            let last = geoms.partition_point(|row| row.top < clip.max.y);
             ui.skip_ahead_auto_ids(first);
             for i in first..last {
-                let rect = row_rect(x_range, content_top, tops[i], heights[i]);
+                let rect = row_rect(x_range, content_top, geoms[i]);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                     entry_row(ui, painter, &entries[i], i + 1, highlight == Some(i + 1));
                 });
@@ -114,17 +120,16 @@ pub(crate) fn show(
                 && n >= 1
                 && n <= entries.len()
             {
-                let rect = row_rect(x_range, content_top, tops[n - 1], heights[n - 1]);
+                let rect = row_rect(x_range, content_top, geoms[n - 1]);
                 ui.scroll_to_rect(rect, None);
                 *scrolled_to = Some(n);
             }
         });
 }
 
-/// The screen rect of the row at content offset `top` with `height`, across `x_range`, at
-/// `content_top` (the content's top on screen).
-fn row_rect(x_range: egui::Rangef, content_top: f32, top: f32, height: f32) -> egui::Rect {
-    egui::Rect::from_x_y_ranges(x_range, content_top + top..=content_top + top + height)
+/// The screen rect of `row` across `x_range`, with the content's top at `content_top`.
+fn row_rect(x_range: egui::Rangef, content_top: f32, row: RowGeom) -> egui::Rect {
+    egui::Rect::from_x_y_ranges(x_range, content_top + row.top..=content_top + row.bottom())
 }
 
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
@@ -192,7 +197,7 @@ fn formula_contents(
         return;
     };
     let label_ascent = baseline_offset(&label);
-    let top = list.ascent.max(label_ascent);
+    let top = baseline_top(&list, label_ascent);
     at_baseline(ui, label_ascent, top, |ui| {
         ui.label(label);
     });
@@ -214,13 +219,18 @@ fn row_height(
     let label = rows.label_metrics(ui, n);
     match painter.entry_list(entry, None) {
         Some(list) => {
-            let top = list.ascent.max(label.ascent);
-            top + list.descent.max(label.height - label.ascent)
+            baseline_top(&list, label.ascent) + list.descent.max(label.height - label.ascent)
         }
         None => label
             .height
             .max(ui.text_style_height(&egui::TextStyle::Body)),
     }
+}
+
+/// The shared baseline's distance from the row's top: the taller of the formula's and the
+/// label's ascents.
+fn baseline_top(list: &DisplayList, label_ascent: f32) -> f32 {
+    list.ascent.max(label_ascent)
 }
 
 /// Runs `child` in a vertical strip pushed down by `top - ascent`, so the child's baseline

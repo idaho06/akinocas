@@ -151,8 +151,7 @@ impl GlyphAtlas {
         &self.pages
     }
 
-    /// The regions changed since the last call, at most one rect per page — the bounding union
-    /// of that page's regions, pages in ascending order (P6.9) — for uploading; clears them.
+    /// The regions changed since the last call, for uploading; clears them.
     pub fn take_dirty(&mut self) -> Vec<(usize, PixelRect)> {
         std::mem::take(&mut self.dirty)
     }

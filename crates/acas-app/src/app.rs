@@ -15,6 +15,8 @@ use acas_session::{Entry, Session};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
 
+use crate::author::Preview;
+use crate::entries::EntryRows;
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
 
@@ -46,9 +48,9 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     cache: LayoutCache,
     /// The author preview's cached state (P6.9): the last preview, keyed by the author text and
     /// the session's entry count.
-    preview: Option<crate::author::Preview>,
+    preview: Option<Preview>,
     /// The entry list's cached label metrics (P6.9), for the row heights.
-    rows: crate::entries::EntryRows,
+    rows: EntryRows,
     /// Runs engine requests in the UI thread; `Err` is why there is no engine (the engine could
     /// not start).
     runner: Result<SyncRunner<E>, String>,
@@ -118,7 +120,7 @@ impl<E: Engine> AkinoApp<E> {
             scrolled_to: None,
             cache: LayoutCache::new(),
             preview: None,
-            rows: crate::entries::EntryRows::new(),
+            rows: EntryRows::new(),
             runner,
         })
     }
@@ -270,22 +272,22 @@ impl<'a> FormulaPainter<'a> {
     }
 
     /// The cached laid-out form of `entry`'s formula at `selection` (`None` today): laid out at
-    /// [`FORMULA_SIZE`] and counted on the first use of the key, cached after. `None` when the
-    /// layout fails — the failure is cached too, so it is not retried on every frame (P6.9).
+    /// [`FORMULA_SIZE`] and counted on the first use of the key, cached after; `None` for a
+    /// comment or a failed layout — the failure is cached too, so it is not retried on every
+    /// frame (P6.9).
     pub(crate) fn entry_list(
         &mut self,
         entry: &Entry,
         selection: Option<&Path>,
     ) -> Option<Arc<DisplayList>> {
-        let expr = entry.expr()?;
         self.cache
-            .entry_list(entry.id, selection, expr, self.font, FORMULA_SIZE)
+            .entry_list(entry, selection, self.font, FORMULA_SIZE)
     }
 
     /// Lays out `expr` at [`FORMULA_SIZE`] now — the author preview — counting it in the cache;
     /// `None` when the layout fails.
     pub(crate) fn layout_preview(&mut self, expr: &Expr) -> Option<Arc<DisplayList>> {
-        self.cache.layout_now(expr, None, self.font, FORMULA_SIZE)
+        self.cache.layout(expr, None, self.font, FORMULA_SIZE)
     }
 
     /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)` hover-sensing

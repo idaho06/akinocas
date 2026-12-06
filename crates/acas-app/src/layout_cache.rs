@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 use acas_expr::{Expr, Path};
 use acas_render::{DisplayList, LoadedFont, render};
-use acas_session::EntryId;
+use acas_session::{Entry, EntryId};
 
 /// The cache key: an entry's formula at a selection (`None` = no selection).
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 struct ListKey {
     /// The entry whose formula is laid out.
     entry: EntryId,
@@ -49,43 +49,32 @@ impl LayoutCache {
         self.layouts
     }
 
-    /// The laid-out form of `entry`'s `expr` at `selection`, laid out (and counted) on the first
-    /// use of the key and cached after. `None` when the layout fails — the failure is cached
-    /// too, so a failing formula is not retried on every frame.
+    /// The laid-out form of `entry`'s formula at `selection`, laid out (and counted) on the first
+    /// use of the key and cached after; `None` for a comment or a failed layout — the failure is
+    /// cached too, so a failing formula is not retried on every frame.
     pub(crate) fn entry_list(
         &mut self,
-        entry: EntryId,
+        entry: &Entry,
         selection: Option<&Path>,
-        expr: &Expr,
         font: &LoadedFont,
         size: f32,
     ) -> Option<Arc<DisplayList>> {
+        let expr = entry.expr()?;
         let key = ListKey {
-            entry,
+            entry: entry.id,
             selection: selection.cloned(),
         };
         if let Some(hit) = self.lists.get(&key) {
             return hit.clone();
         }
-        let list = self.render(expr, selection, font, size);
+        let list = self.layout(expr, selection, font, size);
         self.lists.insert(key, list.clone());
         list
     }
 
-    /// Lays out `expr` at `selection` now — the author preview — counting it; the caller keeps
-    /// the result under its own key. `None` when the layout fails.
-    pub(crate) fn layout_now(
-        &mut self,
-        expr: &Expr,
-        selection: Option<&Path>,
-        font: &LoadedFont,
-        size: f32,
-    ) -> Option<Arc<DisplayList>> {
-        self.render(expr, selection, font, size)
-    }
-
-    /// One counted `render` call; `None` on failure.
-    fn render(
+    /// Lays out `expr` at `selection` now — the author preview, whose caller keeps the result
+    /// under its own key — counting it; `None` when the layout fails.
+    pub(crate) fn layout(
         &mut self,
         expr: &Expr,
         selection: Option<&Path>,
@@ -94,12 +83,5 @@ impl LayoutCache {
     ) -> Option<Arc<DisplayList>> {
         self.layouts += 1;
         render(expr, selection, font, size).ok().map(Arc::new)
-    }
-}
-
-impl Default for LayoutCache {
-    /// [`LayoutCache::new`].
-    fn default() -> Self {
-        Self::new()
     }
 }

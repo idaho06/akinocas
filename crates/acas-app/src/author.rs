@@ -35,11 +35,10 @@ pub(crate) fn show(
         return;
     }
     let entries = session.entries().len();
-    let stale = match preview.as_ref() {
-        Some(cached) => cached.text != *author || cached.entries != entries,
-        None => true,
-    };
-    if stale {
+    if preview
+        .as_ref()
+        .is_none_or(|cached| cached.text != *author || cached.entries != entries)
+    {
         *preview = Some(Preview::build(author.as_str(), entries, session, painter));
     }
     let Some(cached) = preview.as_ref() else {
