@@ -1872,6 +1872,11 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   `feat(app): three-part status line`.
 
 ### P6.8 Error display
+- **Status:** done (2026-12-06): 8 tests (`7dc5741`, `6decc63`), with both Phase 6 follow-ups
+  below. The caret moves to the error only on a failed `Enter` (P); the underline goes with the
+  next edit. Rows are sized from the formula's real ink (the glyph boxes), as the reported
+  ascent/descent of a deep stacked fraction was short. Owner's live check passed (caret and
+  underline on `2+*3`, the status gap, `a/(b/(c/(d/e)))/33` inside its row).
 - **Needs:** P6.3 (the `Message` type).
 - **Scope:** `crates/acas-app`: `src/{author,form,status}.rs`, new `tests/errors.rs`.
 - **Spec:**
@@ -1941,6 +1946,7 @@ does work that grows with the session.
 - **Commits:** `test(app): specify the layout cache`, `feat(app): layout cache and visible rows`.
 
 ### Phase 6 follow-ups (found during the phase)
+- **Status:** both done in P6.8 (`6decc63`).
 - **The top of a very tall formula is cut** (owner's P6.9 live check, 2026-12-06): in a deep
   stacked fraction such as `a/(b/(c/(d/…)))/33`, the top glyph pokes out of the highlighted row's
   fill. The formula's ascent (from `formulary`'s layout) may be short for nested fractions, or
