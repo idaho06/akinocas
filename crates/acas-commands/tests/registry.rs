@@ -13,7 +13,7 @@ use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 
 use CommandKind::{App, Build, Rewrite};
-use Mode::{Author, Form, Home, Select};
+use Mode::{Author, Form, Home, Menu, Select};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -94,6 +94,30 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("menu.open", App, &["F10"], &[Home, Select]),
     ("help.context", App, &["F1"], &[Home, Select, Author]),
     ("help.keys", App, &["?"], &[Home, Select]),
+    // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
+    // no default key (P).
+    ("session.open_recent", App, &[], &[Home, Select]),
+    ("session.save_as", App, &[], &[Home, Select]),
+    ("export.latex", App, &[], &[Home, Select]),
+    ("export.plot", App, &[], &[Home, Select]),
+    ("app.preferences", App, &[], &[Home, Select]),
+    ("app.quit", App, &["Ctrl+Q"], &[Home, Select]),
+    ("entry.copy_text", App, &[], &[Home, Select]),
+    ("view.plot_pane", App, &[], &[Home, Select]),
+    ("view.zoom_in", App, &[], &[Home, Select]),
+    ("view.zoom_out", App, &[], &[Home, Select]),
+    ("view.theme", App, &[], &[Home, Select]),
+    ("plot.options", App, &[], &[Home, Select]),
+    ("plot.clear", App, &[], &[Home, Select]),
+    ("session.input_mode", App, &[], &[Home, Select]),
+    ("session.multiplication", App, &[], &[Home, Select]),
+    ("session.domain", App, &[], &[Home, Select]),
+    ("session.angles", App, &[], &[Home, Select]),
+    ("session.declare", App, &[], &[Home, Select]),
+    ("help.syntax", App, &[], &[Home, Select]),
+    ("help.about", App, &[], &[Home, Select]),
+    // Esc in the menu bar closes it (ADR 0027 §9, §12).
+    ("menu.close", App, &["Esc"], &[Menu]),
 ];
 
 #[test]
@@ -219,7 +243,7 @@ fn get_finds_nothing_for_an_unknown_id() {
 
 #[test]
 fn every_math_command_has_a_menu_item_under_its_group() {
-    // interaction.md §4: Algebra, Calculus and Matrix menus.
+    // interaction.md §4: Algebra, Calculus and Matrix menus; the item's label is §4's (P6.4).
     for c in registry().iter().filter(|c| c.kind != App) {
         let id = c.id.as_str();
         let group = match id.split('.').next() {
@@ -229,7 +253,7 @@ fn every_math_command_has_a_menu_item_under_its_group() {
             other => panic!("{id}: unexpected group {other:?}"),
         };
         let menu = c.menu.as_deref().unwrap_or_else(|| panic!("{id}: no menu"));
-        assert_eq!(menu, format!("{group}{}", c.name), "{id}");
+        assert!(menu.starts_with(group), "{id}: {menu}");
     }
 }
 

@@ -1,0 +1,354 @@
+//! The menu bar's data (implementation-plan P6.4 loop a; ADR 0027 §4, §9, §12; interaction.md
+//! §4): the registry gives the menus in §4's order, each item with its command; commands of later
+//! phases are greyed (not available yet) — one flag that `update()`, the menus and the palette
+//! all read; the Session submenus list each setting's values; `menu.open` and `menu.close`
+//! enter and leave Menu mode, back to where it was opened from.
+
+use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, Setting, update};
+use acas_expr::Path;
+use acas_expr::parser::{ImplicitMul, InputMode, parse};
+use acas_session::{AngleUnit, Domain, Provenance};
+
+fn registry() -> Registry {
+    Registry::builtin()
+}
+
+fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
+    update(state, &registry(), Action::Run(CommandId::new(id)))
+}
+
+fn with_entry(text: &str) -> AppState {
+    let mut state = AppState::new();
+    let expr = parse(text, &state.session.parse_context()).expect("parses");
+    let id = state
+        .session
+        .append(expr, Some(text.to_string()), Provenance::Authored);
+    state.highlight = Some(id);
+    state
+}
+
+// ---------------------------------------------------------------- the menus
+
+/// interaction.md §4, item by item: (menu, [(label, command)]). Algebra gains Check (P), which
+/// §4 left out; the Matrix item reads `Eigenvalues` (P: its form has no field).
+const MENUS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "File",
+        &[
+            ("New", "session.new"),
+            ("Open…", "session.open"),
+            ("Open recent", "session.open_recent"),
+            ("Save", "session.save"),
+            ("Save as…", "session.save_as"),
+            ("Export LaTeX…", "export.latex"),
+            ("Export plot as SVG/PNG…", "export.plot"),
+            ("Preferences…", "app.preferences"),
+            ("Quit", "app.quit"),
+        ],
+    ),
+    (
+        "Edit",
+        &[
+            ("Undo", "edit.undo"),
+            ("Redo", "edit.redo"),
+            ("Copy as LaTeX", "entry.copy_latex"),
+            ("Copy as text", "entry.copy_text"),
+            ("Delete entry", "entry.delete"),
+            ("Insert entry into author line", "author.insert_entry"),
+        ],
+    ),
+    (
+        "View",
+        &[
+            ("Show/hide plot pane", "view.plot_pane"),
+            ("Zoom math in", "view.zoom_in"),
+            ("Zoom math out", "view.zoom_out"),
+            ("Theme", "view.theme"),
+        ],
+    ),
+    (
+        "Algebra",
+        &[
+            ("Simplify", "algebra.simplify"),
+            ("Expand", "algebra.expand"),
+            ("Factor", "algebra.factor"),
+            ("Solve…", "algebra.solve"),
+            ("Substitute…", "algebra.substitute"),
+            ("Approximate…", "algebra.approximate"),
+            ("Check", "algebra.check"),
+        ],
+    ),
+    (
+        "Calculus",
+        &[
+            ("Differentiate…", "calculus.diff"),
+            ("Integrate…", "calculus.integrate"),
+            ("Limit…", "calculus.limit"),
+            ("Taylor…", "calculus.taylor"),
+            ("Sum…", "calculus.sum"),
+            ("Product…", "calculus.product"),
+        ],
+    ),
+    (
+        "Matrix",
+        &[
+            ("Determinant", "matrix.det"),
+            ("Inverse", "matrix.inverse"),
+            ("Transpose", "matrix.transpose"),
+            ("Eigenvalues", "matrix.eigen"),
+            ("Row reduce", "matrix.rref"),
+        ],
+    ),
+    (
+        "Plot",
+        &[
+            ("Plot selection", "plot.add"),
+            ("Plot options…", "plot.options"),
+            ("Clear plot", "plot.clear"),
+        ],
+    ),
+    (
+        "Session",
+        &[
+            ("Input mode", "session.input_mode"),
+            ("Implicit multiplication", "session.multiplication"),
+            ("Domain", "session.domain"),
+            ("Angles", "session.angles"),
+            ("Declare variable…", "session.declare"),
+        ],
+    ),
+    (
+        "Help",
+        &[
+            ("Key reference", "help.keys"),
+            ("Input syntax", "help.syntax"),
+            ("About", "help.about"),
+        ],
+    ),
+];
+
+#[test]
+fn the_menus_are_interaction_section_4_in_order() {
+    let menus = registry().menus();
+    let titles: Vec<&str> = menus.iter().map(|m| m.title.as_str()).collect();
+    let expected: Vec<&str> = MENUS.iter().map(|(title, _)| *title).collect();
+    assert_eq!(titles, expected);
+    for (menu, (title, items)) in menus.iter().zip(MENUS) {
+        let got: Vec<(&str, &str)> = menu
+            .items
+            .iter()
+            .map(|i| (i.label.as_str(), i.command.as_str()))
+            .collect();
+        assert_eq!(got, *items, "{title}");
+    }
+}
+
+#[test]
+fn every_menu_item_s_command_is_registered() {
+    let registry = registry();
+    for menu in registry.menus() {
+        for item in &menu.items {
+            assert!(
+                registry.get(item.command.as_str()).is_some(),
+                "{}",
+                item.command
+            );
+        }
+    }
+}
+
+#[test]
+fn a_command_s_menu_path_is_its_menu_and_label() {
+    let registry = registry();
+    for menu in registry.menus() {
+        for item in &menu.items {
+            let spec = registry.get(item.command.as_str()).expect("registered");
+            assert_eq!(
+                spec.menu.as_deref(),
+                Some(format!("{}/{}", menu.title, item.label).as_str()),
+                "{}",
+                item.command
+            );
+        }
+    }
+}
+
+#[test]
+fn the_session_submenus_list_each_setting_s_values() {
+    let menus = registry().menus();
+    let session = menus
+        .iter()
+        .find(|m| m.title == "Session")
+        .expect("Session");
+    let values = |command: &str| -> Vec<(String, Setting)> {
+        session
+            .items
+            .iter()
+            .find(|i| i.command.as_str() == command)
+            .expect("an item")
+            .values
+            .clone()
+    };
+    assert_eq!(
+        values("session.input_mode"),
+        [
+            (
+                "Character".to_string(),
+                Setting::InputMode(InputMode::Character)
+            ),
+            ("Word".to_string(), Setting::InputMode(InputMode::Word)),
+        ]
+    );
+    assert_eq!(
+        values("session.multiplication"),
+        [
+            (
+                "Normal".to_string(),
+                Setting::Multiplication(ImplicitMul::Normal)
+            ),
+            (
+                "Tight".to_string(),
+                Setting::Multiplication(ImplicitMul::Tight)
+            ),
+        ]
+    );
+    assert_eq!(
+        values("session.domain"),
+        [
+            ("Real".to_string(), Setting::Domain(Domain::Real)),
+            ("Complex".to_string(), Setting::Domain(Domain::Complex)),
+        ]
+    );
+    assert_eq!(
+        values("session.angles"),
+        [
+            ("Radians".to_string(), Setting::Angles(AngleUnit::Radian)),
+            ("Degrees".to_string(), Setting::Angles(AngleUnit::Degree)),
+        ]
+    );
+    assert!(values("session.declare").is_empty());
+}
+
+#[test]
+fn only_the_session_settings_have_values() {
+    for menu in registry().menus() {
+        for item in &menu.items {
+            let setting = matches!(
+                item.command.as_str(),
+                "session.input_mode"
+                    | "session.multiplication"
+                    | "session.domain"
+                    | "session.angles"
+            );
+            assert_eq!(!item.values.is_empty(), setting, "{}", item.command);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- availability
+
+/// The commands of later phases (ADR 0027 §4): persistence and preferences (Phase 8), plots
+/// (Phase 7), themes and help pages (Phase 9), Declare variable (P8.2, ADR 0027 §17), and the
+/// palette until P6.5.
+const LATER: &[&str] = &[
+    "session.new",
+    "session.open",
+    "session.open_recent",
+    "session.save",
+    "session.save_as",
+    "export.latex",
+    "export.plot",
+    "app.preferences",
+    "view.plot_pane",
+    "view.theme",
+    "plot.add",
+    "plot.options",
+    "plot.clear",
+    "session.declare",
+    "help.keys",
+    "help.syntax",
+    "help.context",
+    "palette.open",
+];
+
+#[test]
+fn commands_of_later_phases_are_not_available() {
+    let registry = registry();
+    for spec in registry.iter() {
+        let id = spec.id.as_str();
+        let later = LATER.contains(&id);
+        assert_eq!(spec.available, !later, "{id}");
+        assert_eq!(registry.is_available(id), !later, "{id}");
+    }
+}
+
+#[test]
+fn an_unknown_command_is_not_available() {
+    assert!(!registry().is_available("no.such"));
+}
+
+#[test]
+fn running_a_command_of_a_later_phase_says_so() {
+    for id in LATER {
+        let mut state = with_entry("x");
+        let name = registry().display_name(id).to_string();
+        assert!(run(&mut state, id).is_empty(), "{id}");
+        assert_eq!(
+            state.status_text(&registry()),
+            format!("{name}: not available yet"),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn restricting_the_registry_keeps_availability() {
+    let caps = acas_engine::Capabilities::default();
+    let restricted = registry().restricted_to(&caps);
+    assert!(!restricted.is_available("plot.add"));
+    assert!(restricted.is_available("algebra.simplify"));
+}
+
+// ---------------------------------------------------------------- Menu mode
+
+#[test]
+fn menu_open_enters_menu_mode() {
+    let mut state = with_entry("x");
+    assert!(run(&mut state, "menu.open").is_empty());
+    assert_eq!(state.mode, Mode::Menu);
+    assert_eq!(state.return_mode, Mode::Home);
+}
+
+#[test]
+fn menu_close_goes_back_home() {
+    let mut state = with_entry("x");
+    run(&mut state, "menu.open");
+    run(&mut state, "menu.close");
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn a_menu_opened_from_select_returns_to_select_with_the_selection() {
+    // ADR 0027 §9.
+    let mut state = with_entry("a+b");
+    run(&mut state, "select.start");
+    run(&mut state, "menu.open");
+    assert_eq!(state.mode, Mode::Menu);
+    run(&mut state, "menu.close");
+    assert_eq!(state.mode, Mode::Select);
+    assert_eq!(state.selection, Some(Path::root().child(0)));
+}
+
+#[test]
+fn a_math_command_from_the_menu_opens_its_form_and_esc_goes_back_where_the_menu_was_opened() {
+    // The app closes the menu, then runs the item's command: the form's return mode is the
+    // mode the menu was opened from.
+    let mut state = with_entry("a+b");
+    run(&mut state, "select.start");
+    run(&mut state, "menu.open");
+    run(&mut state, "menu.close");
+    run(&mut state, "algebra.factor");
+    assert_eq!(state.mode, Mode::Form);
+    run(&mut state, "form.cancel");
+    assert_eq!(state.mode, Mode::Select);
+}
