@@ -187,6 +187,24 @@ struct Frame<'a> {
     colors: PaintColors,
 }
 
+/// The screen rect of the selection background in `list` — the union of its
+/// [`DisplayItem::Background`] items, each at `(x, y)` relative to the formula's origin — when
+/// painted with its baseline-left corner at `origin`; `None` when the list has no background
+/// (no selection was laid out).
+pub(crate) fn selection_rect(list: &DisplayList, origin: egui::Pos2) -> Option<egui::Rect> {
+    let mut rect: Option<egui::Rect> = None;
+    for item in &list.items {
+        if let DisplayItem::Background { x, y, w, h } = *item {
+            let background = egui::Rect::from_min_size(origin + egui::vec2(x, y), egui::vec2(w, h));
+            rect = Some(match rect {
+                Some(rect) => rect.union(background),
+                None => background,
+            });
+        }
+    }
+    rect
+}
+
 /// A rule or background at `(x, y)` relative to the formula's origin, snapped to physical
 /// pixels and filled with `fill`.
 fn paint_rect(frame: &Frame, x: f32, y: f32, w: f32, h: f32, fill: egui::Color32) {

@@ -16,7 +16,7 @@ use acas_symplex::SymplexEngine;
 use eframe::egui;
 
 use crate::author::Preview;
-use crate::entries::EntryRows;
+use crate::entries::{EntryRows, ScrolledTo};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
 
@@ -40,9 +40,9 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     keymap: KeyMap,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
-    /// The highlight the entry list last scrolled to, so it scrolls only when the highlight
-    /// changes and the mouse wheel stays free otherwise.
-    scrolled_to: Option<usize>,
+    /// The entry list's scroll memory: the highlight and the selected part it last scrolled
+    /// to, so they scroll only when they change and the mouse wheel stays free otherwise.
+    scrolled_to: ScrolledTo,
     /// The layout cache (P6.9): every entry's formula laid out at most once per selection, plus
     /// the counter [`Self::layouts`] reports.
     cache: LayoutCache,
@@ -117,7 +117,7 @@ impl<E: Engine> AkinoApp<E> {
             registry,
             keymap,
             machine: KeyMachine::new(),
-            scrolled_to: None,
+            scrolled_to: ScrolledTo::new(),
             cache: LayoutCache::new(),
             preview: None,
             rows: EntryRows::new(),
@@ -146,8 +146,7 @@ impl<E: Engine> AkinoApp<E> {
         });
         egui::CentralPanel::default().show(ui, |ui| {
             crate::entries::show(
-                self.state.session.entries(),
-                self.state.highlighted_position(),
+                &self.state,
                 &mut self.scrolled_to,
                 &mut self.rows,
                 &mut painter,
@@ -271,10 +270,10 @@ impl<'a> FormulaPainter<'a> {
         }
     }
 
-    /// The cached laid-out form of `entry`'s formula at `selection` (`None` today): laid out at
-    /// [`FORMULA_SIZE`] and counted on the first use of the key, cached after; `None` for a
-    /// comment or a failed layout — the failure is cached too, so it is not retried on every
-    /// frame (P6.9).
+    /// The cached laid-out form of `entry`'s formula at `selection` (`None` = no selection, a
+    /// root path = the whole entry): laid out at [`FORMULA_SIZE`] and counted on the first use
+    /// of the key, cached after; `None` for a comment or a failed layout — the failure is
+    /// cached too, so it is not retried on every frame (P6.9).
     pub(crate) fn entry_list(
         &mut self,
         entry: &Entry,
@@ -290,14 +289,15 @@ impl<'a> FormulaPainter<'a> {
         self.cache.layout(expr, None, self.font, FORMULA_SIZE)
     }
 
-    /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)` hover-sensing
-    /// painter, its baseline-left corner at the allocated rect's left top plus the ascent.
+    /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)`
+    /// hover-sensing painter, its baseline-left corner at the allocated rect's left top plus
+    /// the ascent. Returns that origin (the baseline-left corner in screen coordinates).
     pub(crate) fn paint_list_inline(
         &mut self,
         ui: &mut egui::Ui,
         list: &DisplayList,
         colors: PaintColors,
-    ) {
+    ) -> egui::Pos2 {
         let (response, painter) = ui.allocate_painter(
             egui::vec2(list.width, list.ascent + list.descent),
             egui::Sense::hover(),
@@ -311,6 +311,7 @@ impl<'a> FormulaPainter<'a> {
             origin,
             colors,
         );
+        origin
     }
 }
 
