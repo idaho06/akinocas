@@ -118,3 +118,12 @@ fn an_unknown_id_has_no_origin() {
     let (s, ..) = two();
     assert_eq!(s.origin_text(EntryId(42), name), None);
 }
+
+#[test]
+fn a_command_on_a_typed_expression_reads_typed() {
+    // ADR 0027 §21, derive-reference check 25: Derive's `Simp(User)`. A command run on an
+    // expression typed into its form records no input entry.
+    let (mut s, ..) = two();
+    let id = s.append(sym("c"), None, command("algebra.simplify", vec![], None));
+    assert_eq!(s.origin_text(id, name).as_deref(), Some("Simplify(typed)"));
+}

@@ -480,3 +480,198 @@ fn a_building_command_s_submit_works_while_busy() {
     assert_eq!(state.session.entries().len(), 3);
     assert!(state.busy(), "the first job still runs");
 }
+
+// ---------------------------------------------------------------- the expression field (loop 2)
+
+/// The last entry's recorded input entries, as positions (`#n`).
+fn last_inputs(state: &AppState) -> Vec<usize> {
+    match &state.session.entries().last().expect("an entry").provenance {
+        Provenance::Command { inputs, .. } => inputs
+            .iter()
+            .map(|id| state.session.position_of(*id).expect("a live input"))
+            .collect(),
+        other => panic!("not a command entry: {other:?}"),
+    }
+}
+
+fn status(state: &AppState) -> String {
+    state.status_text(&Registry::builtin())
+}
+
+#[test]
+fn hash_k_in_the_expression_field_targets_entry_k() {
+    let mut state = with_entries(&["a+b", "x^2-1"]);
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "#1");
+    let (id, request) = job(run(&mut state, "form.submit"));
+    assert_eq!(*request.op.expr(), typed_expr("a+b"));
+    done(&mut state, id, results(&["a+b"]));
+    assert_eq!(last_inputs(&state), [1]);
+    assert_eq!(status(&state), "Simplify(#1)");
+}
+
+#[test]
+fn hash_k_from_select_targets_the_whole_entry_k_unprimed() {
+    let mut state = with_entries(&["a+b", "(x^2-1) + c"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, " #1 ");
+    let (id, request) = job(run(&mut state, "form.submit"));
+    assert_eq!(*request.op.expr(), typed_expr("a+b"));
+    assert_eq!(state.mode, Mode::Home);
+    done(&mut state, id, results(&["a+b"]));
+    assert_eq!(status(&state), "Simplify(#1)");
+}
+
+#[test]
+fn a_building_command_on_hash_k_records_entry_k() {
+    let mut state = with_entries(&["x^3", "y"]);
+    run(&mut state, "calculus.diff");
+    edit(&mut state, 0, "#1");
+    edit(&mut state, 1, "x");
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(last_inputs(&state), [1]);
+}
+
+#[test]
+fn hash_k_of_a_missing_entry_is_an_error_on_the_field() {
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "#9");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(form(&state).fields[0].error.as_deref(), Some("no entry #9"));
+}
+
+#[test]
+fn a_typed_expression_appends_only_the_result() {
+    // ADR 0027 §21, derive-reference check 25: Derive's `Simp(User)`.
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "2x+x");
+    let (id, request) = job(run(&mut state, "form.submit"));
+    assert_eq!(*request.op.expr(), typed_expr("2x+x"));
+    done(&mut state, id, results(&["3*x"]));
+    assert_eq!(
+        state.session.entries().len(),
+        2,
+        "no entry for the typed expression"
+    );
+    assert_eq!(last_inputs(&state), Vec::<usize>::new());
+    assert_eq!(
+        last_args(&state).get("target"),
+        Some(&ArgValue::Expr(typed_expr("2x+x")))
+    );
+    assert_eq!(status(&state), "Simplify(typed)");
+    assert_eq!(state.highlighted_position(), Some(2));
+}
+
+#[test]
+fn a_building_command_on_a_typed_expression_appends_the_built_node() {
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "calculus.diff");
+    edit(&mut state, 0, "x^3");
+    edit(&mut state, 1, "x");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(last_inputs(&state), Vec::<usize>::new());
+    assert_eq!(
+        last_args(&state).get("target"),
+        Some(&ArgValue::Expr(typed_expr("x^3")))
+    );
+    assert_eq!(status(&state), "Differentiate(typed)");
+}
+
+#[test]
+fn a_typed_expression_from_select_is_not_put_back_into_the_entry() {
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "select.start");
+    run(&mut state, "algebra.expand");
+    edit(&mut state, 0, "(x+1)^2");
+    let (id, _) = job(run(&mut state, "form.submit"));
+    done(&mut state, id, results(&["x^2+2*x+1"]));
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(
+        last.expr(),
+        Some(&parse_canonical("x^2+2*x+1").expect("parses"))
+    );
+}
+
+#[test]
+fn a_typed_expression_that_does_not_parse_is_an_error_on_the_field() {
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "1+");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(state.mode, Mode::Form);
+    assert!(form(&state).fields[0].error.is_some());
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn applicability_is_checked_on_the_resolved_target() {
+    // ADR 0027 §13: Check needs a relation; the highlighted `x+1` is not one, #1 is.
+    let mut state = with_entries(&["1 = 1", "x+1"]);
+    run(&mut state, "algebra.check");
+    edit(&mut state, 0, "#1");
+    job(run(&mut state, "form.submit"));
+
+    let mut state = with_entries(&["1 = 1"]);
+    run(&mut state, "algebra.check");
+    edit(&mut state, 0, "a+b");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(status(&state), "Check: not a relation");
+}
+
+#[test]
+fn a_comment_as_hash_k_is_refused() {
+    let mut state = with_entries(&["x"]);
+    state.session.append_comment("a note".into());
+    run(&mut state, "nav.first");
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "#2");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(status(&state), "Simplify: the entry is a comment");
+}
+
+#[test]
+fn a_typed_expression_works_with_nothing_highlighted() {
+    let mut state = AppState::new();
+    run(&mut state, "algebra.simplify");
+    assert_eq!(texts(&state)[0], "");
+    edit(&mut state, 0, "x+x");
+    let (id, _) = job(run(&mut state, "form.submit"));
+    done(&mut state, id, results(&["2*x"]));
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+// ---------------------------------------------------------------- re-evaluate replays the form
+
+#[test]
+fn reevaluate_replays_the_recorded_arguments() {
+    let mut state = with_entries(&["7x+21z-35y"]);
+    run(&mut state, "algebra.factor");
+    edit(&mut state, 1, "t");
+    let (id, _) = job(run(&mut state, "form.submit"));
+    done(&mut state, id, results(&["7*(x+3*z-5*y)"]));
+    let (_, request) = job(run(&mut state, "entry.reevaluate"));
+    match request.op {
+        EngineOp::Factor { amount, .. } => assert_eq!(amount, FactorAmount::Trivial),
+        other => panic!("not a Factor: {other:?}"),
+    }
+}
+
+#[test]
+fn reevaluate_replays_a_typed_target() {
+    let mut state = with_entries(&["a+b"]);
+    run(&mut state, "algebra.simplify");
+    edit(&mut state, 0, "2x+x");
+    let (id, _) = job(run(&mut state, "form.submit"));
+    done(&mut state, id, results(&["3*x"]));
+    let (id, request) = job(run(&mut state, "entry.reevaluate"));
+    assert_eq!(*request.op.expr(), typed_expr("2x+x"));
+    done(&mut state, id, results(&["3*x"]));
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(status(&state), "Simplify(typed)");
+}
