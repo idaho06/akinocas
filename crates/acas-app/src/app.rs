@@ -11,14 +11,16 @@ use std::time::Duration;
 
 use acas_commands::{Action, AppState, FormField, Mode, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
+use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
 use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
-use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
+use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, RenderError};
 use acas_session::{Entry, Session};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
+use egui::text::{CCursor, CCursorRange};
 
-use crate::author::Preview;
+use crate::author::{ErrorMark, Preview, char_index, is_accept_command};
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
@@ -59,6 +61,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The author preview's cached state (P6.9): the last preview, keyed by the author text and
     /// the session's entry count.
     preview: Option<Preview>,
+    /// The author line's error mark (P6.8): the failed accept's text and error span, underlined
+    /// while the author text is unchanged; `None` while typing or when the line parses.
+    error_mark: Option<ErrorMark>,
     /// The entry list's cached label metrics (P6.9), for the row heights.
     rows: EntryRows,
     /// The engine host (P6.7b): runs engine jobs on their own thread, started lazily with the
@@ -141,6 +146,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             scrolled_to: ScrolledTo::new(),
             cache: LayoutCache::new(),
             preview: None,
+            error_mark: None,
             rows: EntryRows::new(),
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
@@ -177,6 +183,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 &mut self.state.author,
                 &self.state.session,
                 &mut self.preview,
+                &mut self.error_mark,
                 &mut painter,
                 ui,
             )
@@ -290,13 +297,49 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
     /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3) — and inserts every
     /// [`acas_commands::Effect::InsertText`] it produced at the caret (F3/F4; see
-    /// [`Self::insert_text`]).
+    /// [`Self::insert_text`]). An accept of the author line that fails to parse is marked, so
+    /// the line shows the error (P6.8; see [`Self::mark_parse_error`]).
     fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
+        // P6.8: whether this is an accept of the author line, noted before the action is moved.
+        let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
         let inserts =
             crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
+        if accept {
+            self.mark_parse_error(ctx);
+        }
         for text in inserts {
             self.insert_text(ctx, &text);
         }
+    }
+
+    /// P6.8 error display: when an accept of the author line (`author.accept` /
+    /// `author.accept_simplify`) leaves the app in Author mode with the line unchanged because
+    /// it does not parse, put the caret at the error's span start — as Derive put the cursor
+    /// where the error was — through the text edit's stored state, and remember the failed text
+    /// and its error span, so [`crate::author::show`] underlines the span while the text is
+    /// unchanged. A line that parses (accepted, or a trailing-`=` guess refused while a job
+    /// runs, ADR 0027 §2) and a blank line mark nothing.
+    fn mark_parse_error(&mut self, ctx: &egui::Context) {
+        if self.state.mode != Mode::Author || self.state.author.trim().is_empty() {
+            return;
+        }
+        let text = self.state.author.clone();
+        let Err(error) = parse_input(&text, &self.state.session.parse_context()) else {
+            return;
+        };
+        let id = egui::Id::unique(AUTHOR_ID);
+        let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(char_index(
+                &text,
+                error.span.start,
+            )))));
+        state.store(ctx, id);
+        self.error_mark = Some(ErrorMark {
+            text,
+            span: error.span,
+        });
     }
 
     /// Inserts `text` at the caret of the text widget that owns the keyboard in this mode — the
@@ -453,18 +496,21 @@ impl<'a> FormulaPainter<'a> {
 
     /// Paints `list` inline at the cursor in `colors`: a `(width, ascent + descent)`
     /// hover-sensing painter, its baseline-left corner at the allocated rect's left top plus
-    /// the ascent. Returns that origin (the baseline-left corner in screen coordinates).
+    /// the ascent — the box is the formula's real ink extent (see [`Self::formula_box`]), so a
+    /// tall formula is allocated (and placed) by the glyphs it actually draws. Returns that
+    /// origin (the baseline-left corner in screen coordinates).
     pub(crate) fn paint_list_inline(
         &mut self,
         ui: &mut egui::Ui,
         list: &DisplayList,
         colors: PaintColors,
     ) -> egui::Pos2 {
+        let fm = self.formula_box(list, ui.ctx().pixels_per_point());
         let (response, painter) = ui.allocate_painter(
-            egui::vec2(list.width, list.ascent + list.descent),
+            egui::vec2(fm.width, fm.ascent + fm.descent),
             egui::Sense::hover(),
         );
-        let origin = response.rect.left_top() + egui::vec2(0.0, list.ascent);
+        let origin = response.rect.left_top() + egui::vec2(0.0, fm.ascent);
         paint_list(
             &painter,
             self.glyphs,
@@ -475,6 +521,53 @@ impl<'a> FormulaPainter<'a> {
         );
         origin
     }
+
+    /// The laid-out formula's effective box (Phase 6 follow-up, the owner's P6.9 live check):
+    /// its reported `width`/`ascent`/`descent` widened to the actual ink of its glyphs — the
+    /// union of the glyph atlas slots' mask boxes at `ppp` physical pixels per point, which is
+    /// exactly what is drawn, plus half a physical pixel for the origin's snapping to the pixel
+    /// grid — so a row sized from the box contains every glyph mesh of the formula, however
+    /// deep a stacked fraction goes. The slots come from the atlas cache, so a repaint that
+    /// changes nothing rasterises nothing (P6.9).
+    pub(crate) fn formula_box(&mut self, list: &DisplayList, ppp: f32) -> FormulaBox {
+        let mut fm = FormulaBox {
+            width: list.width,
+            ascent: list.ascent,
+            descent: list.descent,
+        };
+        let half = 0.5 / ppp;
+        for item in &list.items {
+            let DisplayItem::Glyph { id, x, y, size } = *item else {
+                continue;
+            };
+            let Some(slot) = self
+                .glyphs
+                .atlas_mut()
+                .glyph(self.font.font(), id, size * ppp)
+            else {
+                continue;
+            };
+            let bbox = &slot.bbox;
+            let right = (bbox.left + bbox.width as i32) as f32;
+            let bottom = (bbox.top + bbox.height as i32) as f32;
+            fm.ascent = fm.ascent.max(-(y + (bbox.top as f32 - half) / ppp));
+            fm.descent = fm.descent.max(y + bottom / ppp + half);
+            fm.width = fm.width.max(x + right / ppp + half);
+        }
+        fm
+    }
+}
+
+/// A formula's effective box in its own coordinates (y down, the baseline at y = 0): how far
+/// its ink really reaches left of the origin is not needed (the rows start at the label), so
+/// only the width, the height above the baseline and the depth below it.
+pub(crate) struct FormulaBox {
+    /// Advance width, widened to the ink.
+    pub(crate) width: f32,
+    /// Height above the baseline (positive).
+    pub(crate) ascent: f32,
+    /// Depth below the baseline (positive).
+    pub(crate) descent: f32,
 }
 
 impl<E: Engine + 'static> eframe::App for AkinoApp<E> {

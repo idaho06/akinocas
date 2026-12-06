@@ -65,6 +65,10 @@ impl JobClock {
 pub(crate) fn show(line: &StatusLine, time: Option<&str>, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         part(ui, &format!("{} · {}", line.mode, line.settings), None);
+        // Phase 6 follow-up (the owner's P6.3 live check), folded into P6.8: the middle part is
+        // set apart from the settings, so `… · real · rad typed` does not read as one more
+        // setting.
+        ui.add_space(24.0);
         let color = line.error.then(|| ui.visuals().error_fg_color);
         part(ui, &line.text, color);
         if let Some(time) = time {

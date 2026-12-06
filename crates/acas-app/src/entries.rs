@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use acas_commands::{AppState, Mode};
 use acas_expr::{Expr, Path, print_canonical};
-use acas_render::DisplayList;
 use acas_session::{Body, Entry, EntryId};
 use eframe::egui;
 
@@ -353,12 +352,16 @@ fn formula_contents(
         plain_contents(ui, label, print_canonical(expr));
         return None;
     };
+    // Phase 6 follow-up (the owner's P6.9 live check): the row is sized and the formula placed
+    // from its real ink extent (the glyph boxes), not just the reported ascent/descent, so a
+    // tall formula fits inside its row's fill.
+    let fm = painter.formula_box(&list, ui.ctx().pixels_per_point());
     let label_ascent = baseline_offset(&label);
-    let top = baseline_top(&list, label_ascent);
+    let top = fm.ascent.max(label_ascent);
     at_baseline(ui, label_ascent, top, |ui| {
         ui.label(label);
     });
-    let origin = at_baseline(ui, list.ascent, top, |ui| {
+    let origin = at_baseline(ui, fm.ascent, top, |ui| {
         painter.paint_list_inline(ui, &list, style.colors)
     });
     selection_rect(&list, origin)
@@ -367,7 +370,9 @@ fn formula_contents(
 /// The height and width of `entry`'s row, laid out at the row's selection: the label and the
 /// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
 /// the deeper of the two descents, and as wide as the label, the gap and the formula; a
-/// comment or a failed layout is a plain text row.
+/// comment or a failed layout is a plain text row. The formula's ascent and descent are its
+/// real ink extent (the glyph boxes, see [`FormulaPainter::formula_box`]), so a tall formula's
+/// row contains every glyph it draws.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,
@@ -379,9 +384,9 @@ fn row_size(
     let gap = ui.spacing().item_spacing.x;
     match painter.entry_list(entry, style.selection) {
         Some(list) => {
-            let height =
-                baseline_top(&list, label.ascent) + list.descent.max(label.height - label.ascent);
-            (height, label.width + gap + list.width)
+            let fm = painter.formula_box(&list, ui.ctx().pixels_per_point());
+            let height = fm.ascent.max(label.ascent) + fm.descent.max(label.height - label.ascent);
+            (height, label.width + gap + fm.width)
         }
         None => {
             let height = label
@@ -391,11 +396,6 @@ fn row_size(
             (height, width)
         }
     }
-}
-
-/// The shared baseline's distance from the row's top.
-fn baseline_top(list: &DisplayList, label_ascent: f32) -> f32 {
-    list.ascent.max(label_ascent)
 }
 
 /// Runs `child` with its baseline (at `ascent` from its top) `top` points below the row's top.

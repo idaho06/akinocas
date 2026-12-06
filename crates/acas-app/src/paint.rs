@@ -30,6 +30,13 @@ impl AtlasTextures {
         &self.atlas
     }
 
+    /// The atlas, mutably — for looking up (and so rasterising, once) a glyph's slot, e.g. to
+    /// measure a formula's real ink extent (Phase 6 follow-up; see
+    /// [`crate::app::FormulaPainter::formula_box`]).
+    pub fn atlas_mut(&mut self) -> &mut GlyphAtlas {
+        &mut self.atlas
+    }
+
     /// How many page textures have been uploaded.
     pub fn texture_count(&self) -> usize {
         self.textures.len()
