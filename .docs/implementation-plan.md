@@ -1888,6 +1888,13 @@ does work that grows with the session.
 - **Acceptance:** also a test that a repaint with many entries lays out none of them again.
 - **Commits:** `test(app): specify the layout cache`, `feat(app): layout cache and visible rows`.
 
+### Phase 6 follow-ups (found during the phase)
+- **The top of a very tall formula is cut** (owner's P6.9 live check, 2026-12-06): in a deep
+  stacked fraction such as `a/(b/(c/(d/…)))/33`, the top glyph pokes out of the highlighted row's
+  fill. The formula's ascent (from `formulary`'s layout) may be short for nested fractions, or
+  the row height may drop part of it. Check later with a test on the row rect against the glyph
+  meshes' bounds.
+
 ### P6.10 *Exploring Derive* scenarios
 - **Executor:** Claude (the tests are the step).
 - **Scope:** `crates/acas-app/tests/scenarios.rs`, kittest with the real symplex engine.
