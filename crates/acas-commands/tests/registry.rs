@@ -13,7 +13,7 @@ use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 
 use CommandKind::{App, Build, Rewrite};
-use Mode::{Author, Form, Home, Menu, Select};
+use Mode::{Author, Form, Home, Menu, Palette, Select};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -118,6 +118,10 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("help.about", App, &[], &[Home, Select]),
     // Esc in the menu bar closes it (ADR 0027 §9, §12).
     ("menu.close", App, &["Esc"], &[Menu]),
+    ("palette.next", App, &["Down"], &[Palette]),
+    ("palette.prev", App, &["Up"], &[Palette]),
+    ("palette.run", App, &["Enter"], &[Palette]),
+    ("palette.close", App, &["Esc"], &[Palette]),
 ];
 
 #[test]
