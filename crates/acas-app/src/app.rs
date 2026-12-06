@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acas_commands::{Action, AppState, Mode, Registry};
+use acas_commands::{Action, AppState, FormField, Mode, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::{Expr, Path};
 use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
@@ -216,48 +216,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The key adapter, before any widget: each of this frame's events goes to the key machine
-    /// with the mode current at that point (a command may change it mid-frame) — a command runs
-    /// through [`Self::dispatch`], a pending prefix or a consumed event is dropped, and a passed
-    /// event goes back to egui. In Form mode, a passed text on a choice field (which has no text
-    /// widget to take it) is dispatched as `Action::FormEdit` of the focused field instead — a
-    /// choice letter picks the option and moves on (ADR 0027 §7; interaction.md §5). Afterwards,
-    /// outside Author mode (Form included), the focus move egui derived from Tab/arrows in its
-    /// begin pass is cancelled, so no key moves the focus.
+    /// through [`Self::feed_key`], and the events it passes go back to egui. Afterwards, outside
+    /// Author mode (Form included), the focus move egui derived from Tab/arrows in its begin
+    /// pass is cancelled, so no key moves the focus.
     fn keyboard(&mut self, ctx: &egui::Context) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
         let mut kept = Vec::with_capacity(events.len());
         for event in events {
             match crate::input::key_event(&event) {
-                Some(key_event) => {
-                    let mode = self.state.mode;
-                    match self.machine.feed(mode, &self.keymap, &key_event) {
-                        KeyOutcome::Command(id) => {
-                            // A command key that cannot produce text (an F-key, Enter, Tab,
-                            // Esc, an arrow, …) has no text of its own to swallow, so the
-                            // swallow it armed is ended here — else it would eat the next
-                            // typed character, which arrives without its key press (ADR 0017
-                            // §5; tests type bare `Text` events).
-                            if let KeyEvent::Press { key, .. } = &key_event
-                                && !crate::input::produces_text(*key)
-                            {
-                                self.machine.reset();
-                            }
-                            self.dispatch(ctx, Action::Run(id));
-                        }
-                        KeyOutcome::Pending | KeyOutcome::Consumed => {}
-                        KeyOutcome::Pass => {
-                            if mode == Mode::Form
-                                && let egui::Event::Text(text) = &event
-                                && self.focused_field_is_choice()
-                            {
-                                let focus = self.state.form.as_ref().map_or(0, |f| f.focus);
-                                self.dispatch(ctx, Action::FormEdit(focus, text.clone()));
-                            } else {
-                                kept.push(event);
-                            }
-                        }
-                    }
-                }
+                Some(key_event) => self.feed_key(ctx, event, key_event, &mut kept),
                 None => kept.push(event),
             }
         }
@@ -270,14 +237,54 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// Whether the open form's focused field is a choice field — a row of options with no text
-    /// widget, so typed letters are dispatched as `FormEdit` instead of going to egui.
-    fn focused_field_is_choice(&self) -> bool {
-        self.state.form.as_ref().is_some_and(|form| {
-            form.fields
-                .get(form.focus)
-                .is_some_and(|field| is_choice(&field.kind))
-        })
+    /// Feeds one of the frame's events to the key machine with the mode current at that point
+    /// (a command may change it mid-frame) — a command runs through [`Self::dispatch`], a pending
+    /// prefix or a consumed event is dropped, and a passed event goes back to egui (`kept`). In
+    /// Form mode, a passed text on a choice field (which has no text widget to take it) is
+    /// dispatched as `Action::FormEdit` of the focused field instead — a choice letter picks the
+    /// option and moves on (ADR 0027 §7; interaction.md §5).
+    fn feed_key(
+        &mut self,
+        ctx: &egui::Context,
+        event: egui::Event,
+        key_event: KeyEvent,
+        kept: &mut Vec<egui::Event>,
+    ) {
+        let mode = self.state.mode;
+        match self.machine.feed(mode, &self.keymap, &key_event) {
+            KeyOutcome::Command(id) => {
+                // A command key that cannot produce text (an F-key, Enter, Tab,
+                // Esc, an arrow, …) has no text of its own to swallow, so the
+                // swallow it armed is ended here — else it would eat the next
+                // typed character, which arrives without its key press (ADR 0017
+                // §5; tests type bare `Text` events).
+                if let KeyEvent::Press { key, .. } = &key_event
+                    && !crate::input::produces_text(*key)
+                {
+                    self.machine.reset();
+                }
+                self.dispatch(ctx, Action::Run(id));
+            }
+            KeyOutcome::Pending | KeyOutcome::Consumed => {}
+            KeyOutcome::Pass => {
+                if mode == Mode::Form
+                    && let egui::Event::Text(text) = &event
+                    && let Some((focus, field)) = self.focused_field()
+                    && is_choice(&field.kind)
+                {
+                    self.dispatch(ctx, Action::FormEdit(focus, text.clone()));
+                } else {
+                    kept.push(event);
+                }
+            }
+        }
+    }
+
+    /// The open form's focused field and its index, when a form is open and the index is in
+    /// range.
+    fn focused_field(&self) -> Option<(usize, &FormField)> {
+        let form = self.state.form.as_ref()?;
+        Some((form.focus, form.fields.get(form.focus)?))
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
@@ -292,32 +299,34 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// Inserts `text` at the caret of the focused form field (Form mode) or of the author line
-    /// (Author mode) — F3/F4 (`Effect::InsertText`; interaction.md §5): the text widget owns the
-    /// caret, so the text goes in through its state ([`crate::form::insert_at_caret`]) and the
-    /// edit is dispatched as a `FormEdit` of the focused field, or written to `state.author`.
+    /// Inserts `text` at the caret of the text widget that owns the keyboard in this mode — the
+    /// focused form field's edit (Form mode) or the author line (Author mode); F3/F4
+    /// (`Effect::InsertText`; interaction.md §5): the widget owns the caret, so the text goes in
+    /// through its state ([`crate::form::insert_at_caret`]) and the result is dispatched as a
+    /// `FormEdit` of the focused field, or written to `state.author`. Does nothing in the other
+    /// modes, when no form is open, or when the focused field is a choice (it has no text
+    /// widget).
     fn insert_text(&mut self, ctx: &egui::Context, text: &str) {
-        match self.state.mode {
-            Mode::Form => {
-                let Some(form) = &self.state.form else {
-                    return;
-                };
-                let Some(field) = form.fields.get(form.focus) else {
-                    return;
-                };
-                if is_choice(&field.kind) {
-                    return;
+        // The widget that takes the text: its id, its current text, and — for a form field —
+        // the field's index (`None` for the author line).
+        let (id, current, field) = match self.state.mode {
+            Mode::Form => match self.focused_field() {
+                Some((focus, field)) if !is_choice(&field.kind) => {
+                    (field_id(focus), field.text.as_str(), Some(focus))
                 }
-                let id = field_id(form.focus);
-                let new_text = crate::form::insert_at_caret(ctx, id, &field.text, text);
-                self.dispatch(ctx, Action::FormEdit(form.focus, new_text));
-            }
-            Mode::Author => {
-                let id = egui::Id::unique(AUTHOR_ID);
-                let author = self.state.author.clone();
-                self.state.author = crate::form::insert_at_caret(ctx, id, &author, text);
-            }
-            _ => {}
+                _ => return,
+            },
+            Mode::Author => (
+                egui::Id::unique(AUTHOR_ID),
+                self.state.author.as_str(),
+                None,
+            ),
+            _ => return,
+        };
+        let new_text = crate::form::insert_at_caret(ctx, id, current, text);
+        match field {
+            Some(focus) => self.dispatch(ctx, Action::FormEdit(focus, new_text)),
+            None => self.state.author = new_text,
         }
     }
 
@@ -339,13 +348,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the line's focus is surrendered.
     fn focus_author(&self, ctx: &egui::Context) {
         let author = egui::Id::unique(AUTHOR_ID);
-        let focused = ctx.memory(|m| m.focused());
         if self.state.mode == Mode::Author {
-            if focused != Some(author) {
-                ctx.memory_mut(|m| m.request_focus(author));
-                ctx.request_repaint();
-            }
-        } else if focused == Some(author) {
+            crate::form::request_focus_until_held(ctx, author);
+        } else if ctx.memory(|m| m.focused()) == Some(author) {
             ctx.memory_mut(|m| m.surrender_focus(author));
         }
     }

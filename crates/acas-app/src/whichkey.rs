@@ -34,14 +34,12 @@ impl WhichKey {
     /// pending prefix clears it; a new or changed prefix starts it now; an unchanged prefix
     /// keeps its start time (P6.6).
     pub(crate) fn update(&mut self, pending: &[KeyChord], now: f64) {
-        if pending.is_empty() {
-            self.since = None;
-        } else if self
+        let unchanged = self
             .since
             .as_ref()
-            .is_none_or(|(prefix, _)| prefix.as_slice() != pending)
-        {
-            self.since = Some((pending.to_vec(), now));
+            .is_some_and(|(prefix, _)| prefix.as_slice() == pending);
+        if !unchanged {
+            self.since = (!pending.is_empty()).then(|| (pending.to_vec(), now));
         }
     }
 

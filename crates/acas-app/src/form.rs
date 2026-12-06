@@ -122,7 +122,7 @@ impl Form {
         };
         let previous = self.last.take();
         let current = (form.command.clone(), form.focus);
-        let changed = previous != Some(current.clone());
+        let changed = previous.as_ref() != Some(&current);
         self.last = Some(current);
         if is_choice(&field.kind) {
             // A choice field has no text widget, so no widget holds the focus: surrender the
@@ -137,11 +137,18 @@ impl Form {
             if changed {
                 select_all(ctx, id, &field.text);
             }
-            if ctx.memory(|m| m.focused()) != Some(id) {
-                ctx.memory_mut(|m| m.request_focus(id));
-                ctx.request_repaint();
-            }
+            request_focus_until_held(ctx, id);
         }
+    }
+}
+
+/// Requests the egui keyboard focus for the widget `id` until it holds: a request can be lost,
+/// so it is repeated every frame, with a repaint to get that frame (S5 #7) — the author line's
+/// focus and a form field's both work this way.
+pub(crate) fn request_focus_until_held(ctx: &egui::Context, id: egui::Id) {
+    if ctx.memory(|m| m.focused()) != Some(id) {
+        ctx.memory_mut(|m| m.request_focus(id));
+        ctx.request_repaint();
     }
 }
 
