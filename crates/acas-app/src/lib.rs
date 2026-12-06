@@ -10,6 +10,7 @@ pub mod snap;
 pub mod worker;
 
 mod author;
+mod engine_host;
 mod entries;
 mod input;
 mod layout_cache;

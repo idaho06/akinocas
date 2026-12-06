@@ -2,12 +2,14 @@
 //! entry list, the author line (P2.8) and the status line (P2.9). The egui-free logic lives in
 //! `acas-commands` (`AppState` + `update()`) and `acas-keys` (`KeyMachine`): this frame's egui
 //! events go through the key machine, the commands it recognises through `update()`, and the
-//! engine jobs the effects ask for through the runner, synchronously (ADR 0026 §3).
+//! engine jobs the effects ask for to the engine host, which runs them on their own thread
+//! (P6.7b; ADR 0026 §3, ADR 0027 §2).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use acas_commands::{Action, AppState, Mode, Registry};
-use acas_engine::{Engine, ProcessRunner, SyncRunner, WorkerCommand};
+use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::{Expr, Path};
 use acas_keys::{KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
@@ -16,6 +18,7 @@ use acas_symplex::SymplexEngine;
 use eframe::egui;
 
 use crate::author::Preview;
+use crate::engine_host::EngineHost;
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
@@ -26,9 +29,13 @@ pub const AUTHOR_ID: &str = "author";
 /// The em size formulas are typeset at in the UI (the preview and the entry list).
 const FORMULA_SIZE: f32 = 22.0;
 
+/// How soon the next frame is asked for while an engine job runs (P6.7b), so the answer shows
+/// without any input.
+const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(16);
+
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
-/// `acas_engine::FakeEngine`).
-pub struct AkinoApp<E: Engine = SymplexEngine> {
+/// `acas_engine::FakeEngine`). The engine itself lives on the host's background thread.
+pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     font: LoadedFont,
     glyphs: AtlasTextures,
     /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
@@ -51,9 +58,11 @@ pub struct AkinoApp<E: Engine = SymplexEngine> {
     preview: Option<Preview>,
     /// The entry list's cached label metrics (P6.9), for the row heights.
     rows: EntryRows,
-    /// Runs engine requests in the UI thread; `Err` is why there is no engine (the engine could
-    /// not start).
-    runner: Result<SyncRunner<E>, String>,
+    /// The engine host (P6.7b): runs engine jobs on their own thread, started lazily with the
+    /// first job; its replies are drained at the start of every frame.
+    host: EngineHost<E>,
+    /// Every engine request sent so far, in order (P6.7b; for tests).
+    requests: Vec<EngineRequest>,
 }
 
 impl AkinoApp {
@@ -67,48 +76,50 @@ impl AkinoApp {
 
 impl AkinoApp<ProcessRunner> {
     /// The app the executable runs: the engine in a worker process started with
-    /// [`crate::worker::command`]. See [`AkinoApp::with_worker_command`].
+    /// [`crate::worker::command`] — but only with the first engine command (P6.7b, Phase 4
+    /// follow-up 3): the window opens without waiting for a worker. See
+    /// [`AkinoApp::with_worker_command`].
     pub fn with_worker() -> Result<Self, RenderError> {
         match crate::worker::command() {
             Ok(cmd) => Self::with_worker_command(cmd),
-            Err(e) => Self::without_engine(format!("cannot find the app executable: {e}")),
+            Err(e) => {
+                let reason = format!("cannot find the app executable: {e}");
+                Self::build(Box::new(move || Err(reason.clone())))
+            }
         }
     }
 
-    /// A new app whose engine is a worker started with `cmd`. If the worker cannot start, the
-    /// app still opens, with no engine: the status line shows `engine not available: <reason>`,
-    /// and an engine command shows the same reason instead of sending a request. Fails only if
-    /// a bundled font cannot be loaded.
+    /// A new app whose engine is a worker started with `cmd` on the first engine command: no
+    /// process is started while the window opens, and the app opens with no status message. A
+    /// worker that cannot start shows at the first engine command as
+    /// `Simplify(#1): engine not available: <reason>`. Fails only if a bundled font cannot be
+    /// loaded.
     pub fn with_worker_command(cmd: WorkerCommand) -> Result<Self, RenderError> {
-        match ProcessRunner::new(cmd) {
-            Ok(runner) => Self::with_engine(runner),
-            Err(e) => Self::without_engine(e.to_string()),
-        }
-    }
-
-    /// A new app with no engine: the status line shows `engine not available: <reason>`, and an
-    /// engine command shows the same reason instead of sending a request. Fails only if a
-    /// bundled font cannot be loaded.
-    fn without_engine(reason: String) -> Result<Self, RenderError> {
-        let message = format!("engine not available: {reason}");
-        let mut app = Self::build(Err(reason))?;
-        app.state.message = Some(message);
-        Ok(app)
+        Self::build(Box::new(move || {
+            ProcessRunner::new(cmd.clone()).map_err(|e| e.to_string())
+        }))
     }
 }
 
-impl<E: Engine> AkinoApp<E> {
-    /// A new app over `engine`, with the default math font and an empty session. Fails only if a
-    /// bundled font cannot be loaded.
+impl<E: Engine + 'static> AkinoApp<E> {
+    /// A new app over `engine`, whose host hands it over on the first engine request (P6.7b),
+    /// with the default math font and an empty session. Fails only if a bundled font cannot be
+    /// loaded.
     pub fn with_engine(engine: E) -> Result<Self, RenderError> {
-        Self::build(Ok(SyncRunner::new(engine)))
+        let mut slot = Some(engine);
+        Self::build(Box::new(move || {
+            slot.take()
+                .ok_or_else(|| "the engine was already handed over".to_owned())
+        }))
     }
 
-    /// Builds the app around `runner` (`Err` when the engine could not start, with the reason),
-    /// with the default math font, an empty session, the built-in command registry and its
-    /// default key map. Fails only if a bundled font cannot be loaded.
-    fn build(runner: Result<SyncRunner<E>, String>) -> Result<Self, RenderError> {
-        let registry = Registry::builtin();
+    /// Builds the app around an engine made lazily by `factory` — called on the first engine
+    /// request, on the host's thread — with the default math font, an empty session, the
+    /// built-in command registry restricted to symplex's capabilities (ADR 0027 §15: static,
+    /// independent of the lazy worker) and its default key map. Fails only if a bundled font
+    /// cannot be loaded.
+    fn build(factory: Box<dyn FnMut() -> Result<E, String> + Send>) -> Result<Self, RenderError> {
+        let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
@@ -121,15 +132,22 @@ impl<E: Engine> AkinoApp<E> {
             cache: LayoutCache::new(),
             preview: None,
             rows: EntryRows::new(),
-            runner,
+            host: EngineHost::new(factory),
+            requests: Vec::new(),
         })
     }
 
-    /// Draws the whole window into `ui`, after running the key machine on this frame's
-    /// events.
+    /// Draws the whole window into `ui`, after draining the engine host's replies and running
+    /// the key machine on this frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.collect_replies();
         self.keyboard(&ctx);
+        if self.state.busy() {
+            // The engine works on its own thread: ask for the next frame, so the answer shows
+            // without any input (P6.7b).
+            ctx.request_repaint_after(REPAINT_WHILE_BUSY);
+        }
         self.focus_author(&ctx);
         let status = self.status_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
@@ -183,9 +201,28 @@ impl<E: Engine> AkinoApp<E> {
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs synchronously through the runner (ADR 0026 §3).
+    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3).
     fn dispatch(&mut self, action: Action) {
-        crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.runner, action);
+        crate::runtime::dispatch(
+            &mut self.state,
+            &self.registry,
+            &mut self.host,
+            &mut self.requests,
+            action,
+        );
+    }
+
+    /// Drains every reply the engine host has sent so far and feeds each into the dispatch
+    /// (P6.7b): a job's answer becomes [`Action::EngineDone`], a failed engine start
+    /// [`Action::EngineUnavailable`].
+    fn collect_replies(&mut self) {
+        for reply in self.host.take_replies() {
+            let action = match reply.result {
+                Ok(response) => Action::EngineDone(reply.job, response),
+                Err(reason) => Action::EngineUnavailable(reply.job, reason),
+            };
+            self.dispatch(action);
+        }
     }
 
     /// The focus of the author line (S5 #7): in Author mode the line holds the keyboard focus —
@@ -215,10 +252,10 @@ impl<E: Engine> AkinoApp<E> {
         self.state.busy()
     }
 
-    /// Every engine request the app has sent, in order (for tests: the engine itself lives on
-    /// its own thread from P6.7b on).
-    pub fn requests(&self) -> &[acas_engine::EngineRequest] {
-        todo!("P6.7b")
+    /// Every engine request the app has sent, in order (P6.7b; for tests: the engine itself
+    /// lives on its own thread).
+    pub fn requests(&self) -> &[EngineRequest] {
+        &self.requests
     }
 
     /// The glyph atlas and its textures.
@@ -244,12 +281,6 @@ impl<E: Engine> AkinoApp<E> {
     /// Which part of the window owns the keyboard.
     pub fn mode(&self) -> Mode {
         self.state.mode
-    }
-
-    /// The engine, for inspection (a `FakeEngine`'s requests in tests); `None` when it could
-    /// not start.
-    pub fn engine(&self) -> Option<&E> {
-        self.runner.as_ref().ok().map(SyncRunner::engine)
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the
@@ -326,7 +357,7 @@ impl<'a> FormulaPainter<'a> {
     }
 }
 
-impl<E: Engine> eframe::App for AkinoApp<E> {
+impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
