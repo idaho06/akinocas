@@ -8,35 +8,32 @@
 use std::collections::VecDeque;
 
 use acas_commands::{Action, AppState, Effect, Registry, update};
-use acas_engine::{Engine, EngineRequest};
 
 use crate::engine_host::EngineHost;
 
-/// Applies `action` to `state` and runs the effects it produces, in order, until none are left.
-/// Each [`Effect::RunEngine`] records the request in `requests` (every request sent, in order)
-/// and submits the job to `host` — an answer comes later, as another action through this
-/// dispatch; when the host is gone, the job is answered [`Action::EngineUnavailable`] at once.
-/// Each [`Effect::CancelEngine`] sets that job's cancel token on the host.
-pub(crate) fn dispatch<E: Engine + 'static>(
+/// Applies `action` to `state` and runs the effects it returns, in order, until none are
+/// left. Each [`Effect::RunEngine`] is submitted to `host` — which records the request — and
+/// answered later, as another action through this dispatch; when the host is gone, the job is
+/// answered [`Action::EngineUnavailable`] at once. Each [`Effect::CancelEngine`] sets that
+/// job's cancel token on the host.
+pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
-    host: &mut EngineHost<E>,
-    requests: &mut Vec<EngineRequest>,
+    host: &mut EngineHost,
     action: Action,
 ) {
     let mut queue = VecDeque::from(update(state, registry, action));
     while let Some(effect) = queue.pop_front() {
         match effect {
-            Effect::RunEngine(job, request) => match host.submit(job, request.clone()) {
-                Ok(()) => requests.push(request),
-                Err(reason) => {
+            Effect::RunEngine(job, request) => {
+                if let Err(reason) = host.submit(job, request) {
                     queue.extend(update(
                         state,
                         registry,
                         Action::EngineUnavailable(job, reason),
                     ));
                 }
-            },
+            }
             Effect::CancelEngine(job) => host.cancel(job),
         }
     }

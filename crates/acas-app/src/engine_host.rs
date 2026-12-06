@@ -6,7 +6,6 @@
 //! and the thread ends, dropping the engine (a worker process is killed then).
 
 use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
@@ -15,6 +14,11 @@ use acas_engine::{CancelToken, Engine, EngineRequest, EngineResponse};
 
 /// The name of the engine thread.
 const THREAD_NAME: &str = "acas-engine";
+
+/// Makes the engine on the engine thread, which owns it: called on the first job — and again
+/// after a failed attempt — so a worker process starts with the first engine command, not when
+/// the window opens.
+pub(crate) type EngineFactory<E> = Box<dyn FnMut() -> Result<E, String> + Send>;
 
 /// One job for the engine thread.
 struct Job {
@@ -35,26 +39,27 @@ pub(crate) struct Reply {
     pub(crate) result: Result<EngineResponse, String>,
 }
 
-/// The engine on its own thread: jobs go out through [`EngineHost::submit`], replies come back
-/// through [`EngineHost::take_replies`], and [`EngineHost::cancel`] sets a pending job's cancel
-/// token. The engine itself is made lazily by the factory `new` was given.
-pub(crate) struct EngineHost<E: Engine + 'static> {
-    /// Sends jobs to the engine thread.
+/// The app's side of the engine thread: jobs go out through [`EngineHost::submit`], replies
+/// come back through [`EngineHost::take_replies`], and [`EngineHost::cancel`] sets a pending
+/// job's cancel token. The engine itself is made lazily on the thread by the factory
+/// [`EngineHost::new`] was given; every request sent is recorded in [`EngineHost::requests`].
+pub(crate) struct EngineHost {
+    /// The job channel's app side.
     jobs: Sender<Job>,
-    /// Receives the engine thread's replies.
+    /// The reply channel's app side.
     replies: Receiver<Reply>,
     /// The cancel tokens of the jobs sent and not answered yet.
     tokens: HashMap<JobId, CancelToken>,
-    /// Keeps the host tied to its engine type.
-    engine: PhantomData<E>,
+    /// Every request sent so far, in order.
+    requests: Vec<EngineRequest>,
 }
 
-impl<E: Engine + 'static> EngineHost<E> {
+impl EngineHost {
     /// Starts the engine thread with `factory`. The engine is NOT made yet: the thread calls
     /// `factory` on the first job it receives. A thread that cannot even start is not an error
     /// here — the job channel's receiver is dropped with the failed spawn, so every
     /// [`Self::submit`] then answers "engine not available".
-    pub(crate) fn new(factory: Box<dyn FnMut() -> Result<E, String> + Send>) -> Self {
+    pub(crate) fn new<E: Engine + 'static>(factory: EngineFactory<E>) -> Self {
         let (job_tx, job_rx) = mpsc::channel::<Job>();
         let (reply_tx, reply_rx) = mpsc::channel::<Reply>();
         let _ = thread::Builder::new()
@@ -64,24 +69,30 @@ impl<E: Engine + 'static> EngineHost<E> {
             jobs: job_tx,
             replies: reply_rx,
             tokens: HashMap::new(),
-            engine: PhantomData,
+            requests: Vec::new(),
         }
     }
 
-    /// Sends a job to the engine thread and remembers its cancel token. `Err(reason)` when the
-    /// thread is gone (its channel closed), which the runtime answers as an engine that is not
-    /// available.
+    /// Sends a job to the engine thread, remembers its cancel token and records the request.
+    /// `Err(reason)` when the thread is gone (its channel closed), which the runtime answers
+    /// as an engine that is not available.
     pub(crate) fn submit(&mut self, job: JobId, request: EngineRequest) -> Result<(), String> {
         let cancel = CancelToken::new();
         self.jobs
             .send(Job {
                 job,
-                request,
+                request: request.clone(),
                 cancel: cancel.clone(),
             })
             .map_err(|_| "the engine thread is gone".to_owned())?;
         self.tokens.insert(job, cancel);
+        self.requests.push(request);
         Ok(())
+    }
+
+    /// Every request sent so far, in order.
+    pub(crate) fn requests(&self) -> &[EngineRequest] {
+        &self.requests
     }
 
     /// Sets the cancel token of a job sent earlier; a no-op for a job that is not pending.
@@ -101,24 +112,22 @@ impl<E: Engine + 'static> EngineHost<E> {
     }
 }
 
-/// The engine thread's loop: makes the engine with `factory` when the first job arrives (and
-/// again after a failed attempt), runs each job on it and sends the reply back. Ends when the
-/// job channel closes — the host was dropped — which drops the engine, killing a worker process.
+/// The engine thread's loop: runs each job on the engine — made on the first job, and again
+/// after a failed attempt — and sends the reply back. Ends when the job channel closes — the
+/// host was dropped — which drops the engine, killing a worker process.
 fn thread_loop<E: Engine + 'static>(
-    mut factory: Box<dyn FnMut() -> Result<E, String> + Send>,
+    mut factory: EngineFactory<E>,
     job_queue: Receiver<Job>,
     reply_queue: Sender<Reply>,
 ) {
-    let mut engine: Option<E> = None;
+    let mut slot: Option<E> = None;
     while let Ok(job) = job_queue.recv() {
-        let result = match engine.as_mut() {
+        // Make the engine on the first job — and again after a failed attempt, which leaves
+        // the slot empty — then run the job on it.
+        let result = match slot.as_mut() {
             Some(engine) => Ok(engine.run(&job.request, &job.cancel)),
             None => match factory() {
-                Ok(mut made) => {
-                    let result = made.run(&job.request, &job.cancel);
-                    engine = Some(made);
-                    Ok(result)
-                }
+                Ok(made) => Ok(slot.insert(made).run(&job.request, &job.cancel)),
                 Err(reason) => Err(reason),
             },
         };

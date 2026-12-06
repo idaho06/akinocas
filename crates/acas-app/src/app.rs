@@ -5,6 +5,7 @@
 //! engine jobs the effects ask for to the engine host, which runs them on their own thread
 //! (P6.7b; ADR 0026 §3, ADR 0027 §2).
 
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ use acas_symplex::SymplexEngine;
 use eframe::egui;
 
 use crate::author::Preview;
-use crate::engine_host::EngineHost;
+use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
@@ -59,10 +60,11 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The entry list's cached label metrics (P6.9), for the row heights.
     rows: EntryRows,
     /// The engine host (P6.7b): runs engine jobs on their own thread, started lazily with the
-    /// first job; its replies are drained at the start of every frame.
-    host: EngineHost<E>,
-    /// Every engine request sent so far, in order (P6.7b; for tests).
-    requests: Vec<EngineRequest>,
+    /// first job; its replies are drained at the start of every frame and it records every
+    /// request sent.
+    host: EngineHost,
+    /// Keeps the app tied to its engine type; the host itself is not generic.
+    engine: PhantomData<E>,
 }
 
 impl AkinoApp {
@@ -118,7 +120,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// built-in command registry restricted to symplex's capabilities (ADR 0027 §15: static,
     /// independent of the lazy worker) and its default key map. Fails only if a bundled font
     /// cannot be loaded.
-    fn build(factory: Box<dyn FnMut() -> Result<E, String> + Send>) -> Result<Self, RenderError> {
+    fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
         Ok(Self {
@@ -133,7 +135,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             preview: None,
             rows: EntryRows::new(),
             host: EngineHost::new(factory),
-            requests: Vec::new(),
+            engine: PhantomData,
         })
     }
 
@@ -203,13 +205,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
     /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3).
     fn dispatch(&mut self, action: Action) {
-        crate::runtime::dispatch(
-            &mut self.state,
-            &self.registry,
-            &mut self.host,
-            &mut self.requests,
-            action,
-        );
+        crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
     }
 
     /// Drains every reply the engine host has sent so far and feeds each into the dispatch
@@ -255,7 +251,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Every engine request the app has sent, in order (P6.7b; for tests: the engine itself
     /// lives on its own thread).
     pub fn requests(&self) -> &[EngineRequest] {
-        &self.requests
+        self.host.requests()
     }
 
     /// The glyph atlas and its textures.
