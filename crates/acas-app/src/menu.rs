@@ -14,6 +14,7 @@ use egui::containers::menu::{MenuButton, MenuState, SubMenu, SubMenuButton};
 use egui::text::{LayoutJob, TextFormat};
 
 use crate::app::AkinoApp;
+use crate::input::{is_modifier_key, letter_of};
 
 /// The menu bar's transient state (spike S5 K1/K2): the ids recorded while drawing, the menu
 /// to open on the next draw, the pending focus requests, Alt alone and the text swallow.
@@ -81,12 +82,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         &mut self,
         ctx: &egui::Context,
         events: Vec<egui::Event>,
+        menus: &[Menu],
     ) -> Vec<egui::Event> {
-        let menus = self.registry.menus();
         let mut rest = Vec::with_capacity(events.len());
         for event in events {
-            // Alt alone: a press of AltLeft arms it (with no other modifier held); any other
-            // press or a text disarms it; its release while armed toggles the bar.
+            // Alt alone: a press of AltLeft arms it (with no other modifier held); its
+            // release while armed toggles the bar.
             if let egui::Event::Key {
                 key: egui::Key::AltLeft,
                 pressed,
@@ -94,24 +95,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 repeat: false,
                 ..
             } = &event
-                && matches!(
-                    self.state.mode,
-                    Mode::Home | Mode::Select | Mode::Author | Mode::Menu
-                )
+                && self.alt_alone_key(ctx, *pressed, modifiers)
             {
-                if *pressed {
-                    self.menu.alt_alone = !(modifiers.ctrl || modifiers.shift);
-                } else if std::mem::replace(&mut self.menu.alt_alone, false) {
-                    match self.state.mode {
-                        Mode::Menu => self.close_menus(ctx),
-                        Mode::Home | Mode::Select => self.open_menu_at(ctx, 0),
-                        _ => {}
-                    }
-                }
                 continue;
             }
-            // Any other press ends Alt alone; any press of a real key or a text ends the
-            // text swallow.
+            // Any other press of a real key ends Alt alone and the text swallow; a text ends
+            // Alt alone.
             match &event {
                 egui::Event::Key {
                     key, pressed: true, ..
@@ -126,7 +115,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             }
             // Text: swallowed after a letter key the layer handled; while a menu is open every
             // text is dropped — letters are mnemonics there, never input for a widget.
-            if matches!(event, egui::Event::Text(_)) {
+            if let egui::Event::Text(_) = &event {
                 if std::mem::replace(&mut self.menu.swallow, false) || self.state.mode == Mode::Menu
                 {
                     continue;
@@ -134,6 +123,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 rest.push(event);
                 continue;
             }
+            // A press of a real key: the mode decides whether the menu layer takes it.
             if let egui::Event::Key {
                 key,
                 pressed: true,
@@ -142,33 +132,74 @@ impl<E: Engine + 'static> AkinoApp<E> {
             } = &event
                 && !is_modifier_key(*key)
             {
-                match self.state.mode {
-                    Mode::Menu => {
-                        if !self.menu_key(ctx, *key, modifiers, &menus) {
-                            rest.push(event);
-                        }
-                    }
-                    mode @ (Mode::Home | Mode::Select | Mode::Author) => {
-                        if *key == egui::Key::F10 && mode != Mode::Author && is_plain(modifiers) {
-                            self.open_menu_at(ctx, 0);
-                        } else if is_alt(modifiers)
-                            && let Some(c) = letter_of(*key)
-                            && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
-                        {
-                            self.open_menu_at(ctx, i);
-                            // The letter's text must not reach a widget.
-                            self.menu.swallow = true;
-                        } else {
-                            rest.push(event);
-                        }
-                    }
-                    _ => rest.push(event),
+                if !self.mode_key(ctx, *key, modifiers, menus) {
+                    rest.push(event);
                 }
                 continue;
             }
             rest.push(event);
         }
         rest
+    }
+
+    /// Alt alone (ADR 0027 §9): a press of `AltLeft` arms it when no other modifier is held,
+    /// and its release while armed toggles the bar — closing the menus in Menu mode, opening
+    /// the first menu in Home/Select. Whether the layer took the event (the mode allows Alt
+    /// alone).
+    fn alt_alone_key(
+        &mut self,
+        ctx: &egui::Context,
+        pressed: bool,
+        modifiers: &egui::Modifiers,
+    ) -> bool {
+        if !matches!(
+            self.state.mode,
+            Mode::Home | Mode::Select | Mode::Author | Mode::Menu
+        ) {
+            return false;
+        }
+        if pressed {
+            self.menu.alt_alone = !(modifiers.ctrl || modifiers.shift);
+        } else if std::mem::replace(&mut self.menu.alt_alone, false) {
+            match self.state.mode {
+                Mode::Menu => self.close_menus(ctx),
+                Mode::Home | Mode::Select => self.open_menu_at(ctx, 0),
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// One press of a real (non-modifier) key, in the mode current at that point: whether the
+    /// menu layer took it. In Menu mode its own keys ([`Self::menu_key`]); in Home/Select/
+    /// Author `F10` (not in Author) and `Alt+letter` open a menu; everything else passes to
+    /// the key machine.
+    fn mode_key(
+        &mut self,
+        ctx: &egui::Context,
+        key: egui::Key,
+        modifiers: &egui::Modifiers,
+        menus: &[Menu],
+    ) -> bool {
+        match self.state.mode {
+            Mode::Menu => self.menu_key(ctx, key, modifiers, menus),
+            mode @ (Mode::Home | Mode::Select | Mode::Author) => {
+                if key == egui::Key::F10 && mode != Mode::Author && is_plain(modifiers) {
+                    self.open_menu_at(ctx, 0);
+                } else if is_alt(modifiers)
+                    && let Some(c) = letter_of(key)
+                    && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
+                {
+                    self.open_menu_at(ctx, i);
+                    // The letter's text must not reach a widget.
+                    self.menu.swallow = true;
+                } else {
+                    return false;
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     /// One key press in Menu mode (spike S5: `menu_event`). Returns whether the layer took
@@ -193,8 +224,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     // Esc goes back one level (Derive): egui would close the whole menu, so
                     // close only the submenu and put the focus back on its button.
                     let popup = self.menu.popup_ids[i];
-                    let button = MenuState::from_id(ctx, popup, |s| s.open_item);
-                    MenuState::from_id(ctx, popup, |s| s.open_item = None);
+                    let button =
+                        MenuState::from_id(ctx, popup, |s| std::mem::take(&mut s.open_item));
                     if let Some(button) = button {
                         self.menu.focus_request = Some(button);
                         ctx.request_repaint();
@@ -221,9 +252,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 };
                 // The arrow is ours here: cancel the focus move egui derived from it.
                 ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-                egui::Popup::close_all(ctx);
-                self.menu.open_request = Some(next);
-                ctx.request_repaint();
+                self.switch_menu(ctx, next);
                 true
             }
             _ if is_alt(modifiers) => {
@@ -231,9 +260,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 if let Some(c) = letter_of(key)
                     && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
                 {
-                    egui::Popup::close_all(ctx);
-                    self.menu.open_request = Some(i);
-                    ctx.request_repaint();
+                    self.switch_menu(ctx, i);
                 }
                 true
             }
@@ -251,6 +278,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
+    /// Switches to the top-level menu `i` from the keyboard: closes every popup, opens `i` on
+    /// the next draw and asks for the repaint that draws it.
+    fn switch_menu(&mut self, ctx: &egui::Context, i: usize) {
+        egui::Popup::close_all(ctx);
+        self.menu.open_request = Some(i);
+        ctx.request_repaint();
+    }
+
     /// A plain letter in Menu mode: the mnemonic of the open menu — or of the open submenu's
     /// values, by their first letter. An available item runs it (and closes the menus); a
     /// greyed one or an unknown letter does nothing.
@@ -259,13 +294,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let menu = &menus[i];
         // An open submenu takes the letters: its values, by their first letter.
         if let Some(item) = self.open_submenu_item(ctx, i) {
-            let values = &menu.items[item].values;
-            if let Some((_, setting)) = values.iter().find(|(label, _)| {
-                label
-                    .chars()
-                    .next()
-                    .is_some_and(|l| l.to_ascii_lowercase() == c)
-            }) {
+            if let Some((_, setting)) = menu.items[item]
+                .values
+                .iter()
+                .find(|(label, _)| first_letter(label) == c)
+            {
                 let setting = *setting;
                 self.run_picked(ctx, Picked::Set(setting));
             }
@@ -300,7 +333,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Opens the top-level menu `index` from the keyboard: `menu.open` (Menu mode remembers
     /// the current mode as the one to return to, ADR 0027 §9) and the popup on the next draw.
     fn open_menu_at(&mut self, ctx: &egui::Context, index: usize) {
-        self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
+        self.dispatch_menu_open(ctx);
         self.menu.open_request = Some(index);
     }
 
@@ -308,6 +341,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the bar was opened from (ADR 0027 §9).
     fn close_menus(&mut self, ctx: &egui::Context) {
         egui::Popup::close_all(ctx);
+        self.dispatch_menu_close(ctx);
+    }
+
+    /// Runs `menu.open`: enters Menu mode, remembering the current mode as the one to return
+    /// to (ADR 0027 §9).
+    fn dispatch_menu_open(&mut self, ctx: &egui::Context) {
+        self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
+    }
+
+    /// Runs `menu.close`: leaves Menu mode, back to the mode the bar was opened from
+    /// (ADR 0027 §9).
+    fn dispatch_menu_close(&mut self, ctx: &egui::Context) {
         self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
     }
 
@@ -315,8 +360,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// popup, dispatch `menu.close` first, then the item — so a math command opens its form
     /// with the right return mode (ADR 0027 §9).
     fn run_picked(&mut self, ctx: &egui::Context, picked: Picked) {
-        egui::Popup::close_all(ctx);
-        self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
+        self.close_menus(ctx);
         match picked {
             Picked::Run(command) => self.dispatch(ctx, Action::Run(command)),
             Picked::Set(setting) => self.dispatch(ctx, Action::SetSetting(setting)),
@@ -349,8 +393,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// titles and item labels with their mnemonic letter underlined, the unavailable items
     /// greyed, the Session settings as submenus. Records each menu's popup id and first item,
     /// opens the requested menu and dispatches the picked item after the bar.
-    pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
-        let menus = self.registry.menus();
+    pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
         self.menu.popup_ids.resize(menus.len(), egui::Id::NULL);
         self.menu.first_item.resize(menus.len(), None);
         self.menu.submenu_buttons.resize(menus.len(), Vec::new());
@@ -377,10 +420,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                 SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui))
                                     .ui(ui, |ui| {
                                         for (label, setting) in &item.values {
-                                            let letter = label
-                                                .chars()
-                                                .next()
-                                                .map_or('_', |c| c.to_ascii_lowercase());
+                                            let letter = first_letter(label);
                                             if ui.button(mnemonic_job(label, letter, ui)).clicked()
                                             {
                                                 picked = Some(Picked::Set(*setting));
@@ -423,12 +463,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// request pending (closed by a click outside or by egui) leaves it.
     pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
         match (self.state.mode, self.open_menu(ctx)) {
-            (mode, Some(_)) if mode != Mode::Menu => {
-                self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
-            }
-            (Mode::Menu, None) if self.menu.open_request.is_none() => {
-                self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
-            }
+            (mode, Some(_)) if mode != Mode::Menu => self.dispatch_menu_open(ctx),
+            (Mode::Menu, None) if self.menu.open_request.is_none() => self.dispatch_menu_close(ctx),
             _ => {}
         }
     }
@@ -458,29 +494,10 @@ fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
     job
 }
 
-/// The letter of a letter key (`Key::A` → `a`), lowercased; `None` for every other key.
-fn letter_of(key: egui::Key) -> Option<char> {
-    let name = key.name();
-    let mut chars = name.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
-        _ => None,
-    }
-}
-
-/// Whether `key` is a modifier key — never a menu key or a mnemonic of its own.
-fn is_modifier_key(key: egui::Key) -> bool {
-    matches!(
-        key,
-        egui::Key::ShiftLeft
-            | egui::Key::ShiftRight
-            | egui::Key::ControlLeft
-            | egui::Key::ControlRight
-            | egui::Key::AltLeft
-            | egui::Key::AltRight
-            | egui::Key::SuperLeft
-            | egui::Key::SuperRight
-    )
+/// The label's first letter, lowercased (`_` for an empty label) — the mnemonic of a Session
+/// submenu's value.
+fn first_letter(label: &str) -> char {
+    label.chars().next().map_or('_', |c| c.to_ascii_lowercase())
 }
 
 /// Whether the modifiers are plain: no modifier, or Shift only (hotkeys are

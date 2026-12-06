@@ -88,6 +88,20 @@ fn to_key(key: egui::Key) -> Key {
     }
 }
 
+/// The letter of a letter key (`Key::A` → `a`), lowercased; `None` for every other key.
+pub(crate) fn letter_of(key: egui::Key) -> Option<char> {
+    match to_key(key) {
+        Key::Letter(c) => Some(c.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// Whether `key` is a modifier key (Shift, Ctrl, Alt or Super, either side) — never a key of
+/// its own.
+pub(crate) fn is_modifier_key(key: egui::Key) -> bool {
+    matches!(to_key(key), Key::Modifier | Key::AltLeft)
+}
+
 /// Whether a press of `key` can produce an `Event::Text`: letters, digits, space and
 /// punctuation (arriving as [`Key::Other`]) do; F-keys, the navigation and editing keys and the
 /// modifiers do not (ADR 0017 §5: a key that ran a command swallows only its own text).

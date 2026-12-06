@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acas_commands::{Action, AppState, FormField, Mode, Registry};
+use acas_commands::{Action, AppState, FormField, Menu, Mode, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
@@ -171,7 +171,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.collect_replies(&ctx);
-        self.keyboard(&ctx);
+        // The menu bar's data, built once per frame and shared by the keyboard layer and the
+        // bar itself (the registry is static, so it cannot change mid-frame).
+        let menus = self.registry.menus();
+        self.keyboard(&ctx, &menus);
         // A focus request left by the menu layer (the first item of a menu opened from the
         // keyboard, a submenu button after Esc): applied before any widget, as the author
         // line's and a form field's are.
@@ -191,7 +194,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.form.focus(&self.state, &ctx);
         // The menu bar (P6.4 loop c1; ADR 0027 §4, §9; interaction.md §4; spike S5 K1/K2):
         // declared first, as the window's top panel.
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
@@ -251,10 +254,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Author and Menu mode (Form included), the focus move egui derived from Tab/arrows in
     /// its begin pass is cancelled, so no key moves the focus — in Menu mode egui's own
     /// ↑/↓ navigation needs it.
-    fn keyboard(&mut self, ctx: &egui::Context) {
+    fn keyboard(&mut self, ctx: &egui::Context, menus: &[Menu]) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
         let mut kept = Vec::with_capacity(events.len());
-        let events = self.menu_keyboard(ctx, events);
+        let events = self.menu_keyboard(ctx, events, menus);
         for event in events {
             match crate::input::key_event(&event) {
                 Some(key_event) => self.feed_key(ctx, event, key_event, &mut kept),
