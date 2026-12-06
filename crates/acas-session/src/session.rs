@@ -8,7 +8,7 @@ use acas_expr::parser::{EntryLookup, ParseContext};
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
 use crate::error::EditError;
-use crate::provenance::Provenance;
+use crate::provenance::{ArgValue, Provenance};
 use crate::settings::SessionSettings;
 use crate::undo::UndoStack;
 
@@ -280,7 +280,11 @@ impl Session {
     /// the session, and the first input primed when the command ran on a selection (ADR 0021
     /// §1), for example `Simplify(#2')`. A command with no input entries ran on an expression
     /// typed into its form (ADR 0027 §21) and reads `Name(typed)`, for example
-    /// `Simplify(typed)`, as Derive's `Simp(User)`.
+    /// `Simplify(typed)`, as Derive's `Simp(User)`. When the command was run and then
+    /// simplified (Ctrl+Enter, ADR 0027 §20), the `then` argument holds the outer command's id
+    /// as text and the origin wraps the command's text in the outer command's name, for example
+    /// `Simplify(Differentiate(#1))`, as Derive's `Simp(Int(#1,x))` (derive-reference check 22);
+    /// any other `then` value is ignored.
     pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
         let entry = self.get(id)?;
         match &entry.provenance {
@@ -289,20 +293,26 @@ impl Session {
                 command,
                 inputs,
                 selection,
+                args,
                 ..
             } => {
                 let command_name = name(command);
-                if inputs.is_empty() {
-                    return Some(format!("{command_name}(typed)"));
+                let inner = if inputs.is_empty() {
+                    format!("{command_name}(typed)")
+                } else {
+                    let primed = selection.is_some();
+                    let inputs = inputs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, input)| self.input_text(*input, primed && i == 0))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{command_name}({inputs})")
+                };
+                match args.get("then") {
+                    Some(ArgValue::Text(outer)) => Some(format!("{}({inner})", name(outer))),
+                    _ => Some(inner),
                 }
-                let primed = selection.is_some();
-                let inputs = inputs
-                    .iter()
-                    .enumerate()
-                    .map(|(i, input)| self.input_text(*input, primed && i == 0))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                Some(format!("{command_name}({inputs})"))
             }
         }
     }

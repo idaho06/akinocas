@@ -145,7 +145,11 @@ fn then_simplify(command_id: &str, inputs: Vec<EntryId>, selection: Option<Path>
 fn run_and_simplify_wraps_the_command_in_simplify() {
     // derive-reference check 22: Derive's `Simp(Int(#1,x))`.
     let (mut s, a, b) = two();
-    let id = s.append(sym("c"), None, then_simplify("calculus.diff", vec![a], None));
+    let id = s.append(
+        sym("c"),
+        None,
+        then_simplify("calculus.diff", vec![a], None),
+    );
     assert_eq!(
         s.origin_text(id, name).as_deref(),
         Some("Simplify(Differentiate(#1))")
