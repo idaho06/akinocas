@@ -10,10 +10,11 @@ use std::sync::atomic::Ordering;
 use eframe::egui::Key;
 use egui_kittest::kittest::{NodeT, Queryable};
 
-/// The text of the label that contains `part`, if there is one.
+/// The text of the label that contains `part`, if there is one (egui gives a label's text as
+/// its accessibility value).
 fn label_with(h: &App<Gate>, part: &str) -> Option<String> {
     h.query_by_label_contains(part)
-        .and_then(|node| node.accesskit_node().label())
+        .and_then(|node| node.accesskit_node().value())
 }
 
 #[test]
