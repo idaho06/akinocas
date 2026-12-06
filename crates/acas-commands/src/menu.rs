@@ -85,6 +85,9 @@ impl Setting {
 pub struct Menu {
     /// The menu's title, shown in the bar: `File`.
     pub title: String,
+    /// The menu's mnemonic (P6.4 loop c1): its title's first letter, lowercased — `f` for
+    /// `File`, so `Alt+f` opens the menu (ADR 0027 §9).
+    pub mnemonic: char,
     /// The items, in §4's order.
     pub items: Vec<MenuItem>,
 }
@@ -95,6 +98,11 @@ pub struct Menu {
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
     pub label: String,
+    /// The item's mnemonic (P6.4 loop c1; Derive's capitals): the letter of its command's
+    /// first default key's last chord when the label has it (`L` for `Solve…`), else the
+    /// first letter of the label no earlier item of the menu took. Unique within the menu and
+    /// contained in the label, case-insensitively.
+    pub mnemonic: char,
     /// The item's command.
     pub command: CommandId,
     /// The values a Session submenu lists, in order; empty for every other item.
@@ -227,26 +235,68 @@ const MENUS: &[(&str, &[ItemRow])] = &[
 impl Registry {
     /// The menu bar's data: every menu in interaction.md §4's order, each item with its
     /// command and, for the Session submenus, the values it offers (ADR 0027 §4;
-    /// implementation-plan P6.4 loop a). The caller greys the items whose command is not
-    /// available yet ([`Registry::is_available`]).
+    /// implementation-plan P6.4 loop a), and each menu and item with its mnemonic (P6.4 loop
+    /// c1). The caller greys the items whose command is not available yet
+    /// ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
         MENUS
             .iter()
-            .map(|(title, items)| Menu {
-                title: (*title).to_string(),
-                items: items
-                    .iter()
-                    .map(|(label, command, values)| MenuItem {
-                        label: (*label).to_string(),
-                        command: CommandId::new(*command),
-                        values: values
-                            .iter()
-                            .map(|(label, setting)| ((*label).to_string(), *setting))
-                            .collect(),
-                    })
-                    .collect(),
+            .map(|(title, items)| {
+                // The mnemonic letters the items processed so far took in this menu.
+                let mut used = Vec::new();
+                Menu {
+                    title: (*title).to_string(),
+                    mnemonic: title.chars().next().map_or('_', |c| c.to_ascii_lowercase()),
+                    items: items
+                        .iter()
+                        .map(|(label, command, values)| MenuItem {
+                            label: (*label).to_string(),
+                            mnemonic: self.item_mnemonic(label, command, &mut used),
+                            command: CommandId::new(*command),
+                            values: values
+                                .iter()
+                                .map(|(label, setting)| ((*label).to_string(), *setting))
+                                .collect(),
+                        })
+                        .collect(),
+                }
             })
             .collect()
+    }
+
+    /// The mnemonic of the item `(label, command)` in a menu whose items so far took the
+    /// letters `used` (P6.4 loop c1): the letter of the item's command's first default key's
+    /// last chord (`"C D"` → `d`) when the lowercased label contains it and it is still free
+    /// (`S` for `Simplify`, `L` for `Solve…` — Derive's capitals), else the first letter of
+    /// the lowercased label that is still free. The mnemonic is pushed onto `used`, so it is
+    /// unique within the menu.
+    fn item_mnemonic(&self, label: &str, command: &str, used: &mut Vec<char>) -> char {
+        let lower = label.to_lowercase();
+        let key = self
+            .get(command)
+            .and_then(|spec| spec.default_keys.first())
+            .and_then(|keys| keys.split(' ').next_back())
+            .and_then(single_letter);
+        let mnemonic = match key {
+            Some(c) if lower.contains(c) && !used.contains(&c) => c,
+            _ => lower
+                .chars()
+                .find(|c| c.is_ascii_alphabetic() && !used.contains(c))
+                .or(key)
+                .unwrap_or('_'),
+        };
+        used.push(mnemonic);
+        mnemonic
+    }
+}
+
+/// The single ASCII letter of a chord, lowercased, when the chord is one plain letter (`"S"` →
+/// `s`; `"Ctrl+S"`, `"F10"`, `"Esc"`, `"?"` are not — they carry a modifier or no letter).
+fn single_letter(chord: &str) -> Option<char> {
+    let mut chars = chord.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
+        _ => None,
     }
 }
 

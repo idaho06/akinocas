@@ -25,6 +25,7 @@ use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
 use crate::layout_cache::LayoutCache;
+use crate::menu::MenuBar;
 use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
 use crate::whichkey::WhichKey;
 
@@ -50,9 +51,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     glyphs: AtlasTextures,
     /// The egui-free app state (acas-commands): the session, the mode, the highlight, the
     /// author line's text and the status-line message.
-    state: AppState,
+    pub(crate) state: AppState,
     /// The command registry: the status line's display names and the default key sequences.
-    registry: Registry,
+    pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     keymap: KeyMap,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
@@ -81,6 +82,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The form panel's state (P6.2c; ADR 0027 §5, §19): the last (command, focused field)
     /// seen, for the focus and the whole-text selection of a newly focused field.
     form: Form,
+    /// The menu bar's state (P6.4 loop c1; ADR 0027 §4, §9; spike S5 K1/K2): the popup and item
+    /// ids recorded while drawing, the menu to open on the next draw, the focus requests —
+    /// see [`crate::menu`].
+    pub(crate) menu: MenuBar,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -156,6 +161,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
             form: Form::new(),
+            menu: MenuBar::new(),
             engine: PhantomData,
         })
     }
@@ -166,6 +172,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let ctx = ui.ctx().clone();
         self.collect_replies(&ctx);
         self.keyboard(&ctx);
+        // A focus request left by the menu layer (the first item of a menu opened from the
+        // keyboard, a submenu button after Esc): applied before any widget, as the author
+        // line's and a form field's are.
+        if let Some(id) = self.menu.focus_request.take() {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
         // The which-key popup's state follows the key machine's pending prefix (P6.6;
         // interaction.md §6; ADR 0027 §19): no prefix, none pending; a new or changed prefix,
         // started now.
@@ -177,6 +189,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
         self.focus_author(&ctx);
         self.form.focus(&self.state, &ctx);
+        // The menu bar (P6.4 loop c1; ADR 0027 §4, §9; interaction.md §4; spike S5 K1/K2):
+        // declared first, as the window's top panel.
+        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
@@ -225,15 +240,21 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.state.mode,
             status_panel.response.rect.height(),
         );
+        // The menu bar's mode/popup sync (P6.4 loop c1; ADR 0027 §9): a popup open while the
+        // mode is not Menu enters Menu mode; Menu mode with no popup open leaves it.
+        self.menu_after_draw(&ctx);
     }
 
-    /// The key adapter, before any widget: each of this frame's events goes to the key machine
-    /// through [`Self::feed_key`], and the events it passes go back to egui. Afterwards, outside
-    /// Author mode (Form included), the focus move egui derived from Tab/arrows in its begin
-    /// pass is cancelled, so no key moves the focus.
+    /// The key adapter, before any widget: the menu layer takes its keys first
+    /// ([`crate::menu`]), then each of the remaining events goes to the key machine through
+    /// [`Self::feed_key`], and the events it passes go back to egui. Afterwards, outside
+    /// Author and Menu mode (Form included), the focus move egui derived from Tab/arrows in
+    /// its begin pass is cancelled, so no key moves the focus — in Menu mode egui's own
+    /// ↑/↓ navigation needs it.
     fn keyboard(&mut self, ctx: &egui::Context) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
         let mut kept = Vec::with_capacity(events.len());
+        let events = self.menu_keyboard(ctx, events);
         for event in events {
             match crate::input::key_event(&event) {
                 Some(key_event) => self.feed_key(ctx, event, key_event, &mut kept),
@@ -242,9 +263,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
         ctx.input_mut(|i| i.events = kept);
         // The focus move egui derived from Tab/arrows in its begin pass is cancelled in every
-        // mode but Author (Form included, so egui's own Tab walk never fights the form's
-        // field focus), so no key moves the focus.
-        if self.state.mode != Mode::Author {
+        // mode but Author and Menu (Form included, so egui's own Tab walk never fights the
+        // form's field focus; Menu excluded, so egui's ↑/↓ walk the open menu), so no key
+        // moves the focus.
+        if !matches!(self.state.mode, Mode::Author | Mode::Menu) {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
     }
@@ -308,7 +330,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// implementation-plan P6.4; ADR 0027 §4; interaction.md §4). An accept of the author line
     /// that fails to parse is marked, so the line shows the error (P6.8; see
     /// [`Self::mark_parse_error`]).
-    fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
+    pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // P6.8: whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
         let effects =

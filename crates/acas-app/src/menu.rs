@@ -1,0 +1,495 @@
+//! The menu bar and its keyboard layer (implementation-plan P6.4 loop c1; ADR 0017 §6, ADR 0027
+//! §4, §9; interaction.md §4; spike S5 K1/K2): egui's built-in menus over the registry's
+//! [`Registry::menus`](acas_commands::Registry::menus), opened and driven by our keys — `F10`
+//! and `Alt` alone toggle the bar, `Alt+letter` opens a menu, egui's `↑`/`↓`/`Enter` and our
+//! mnemonics run an item, `Esc` closes one level. The menu keys are handled in the keyboard
+//! step, before the key machine; the mode follows the popup both ways (a click on a title
+//! enters Menu mode, a click outside leaves it). Items of later phases are greyed
+//! ([`Registry::is_available`](acas_commands::Registry::is_available)).
+
+use acas_commands::{Action, CommandId, Menu, Mode, Setting};
+use acas_engine::Engine;
+use eframe::egui;
+use egui::containers::menu::{MenuButton, MenuState, SubMenu, SubMenuButton};
+use egui::text::{LayoutJob, TextFormat};
+
+use crate::app::AkinoApp;
+
+/// The menu bar's transient state (spike S5 K1/K2): the ids recorded while drawing, the menu
+/// to open on the next draw, the pending focus requests, Alt alone and the text swallow.
+pub(crate) struct MenuBar {
+    /// The popup id of each top-level menu ([`egui::Popup::default_response_id`] of its
+    /// button's response), recorded while drawing; empty until the first draw.
+    popup_ids: Vec<egui::Id>,
+    /// The first item's widget id of each menu, recorded while drawing — focused when the
+    /// menu is opened from the keyboard, as Derive highlights the first choice.
+    first_item: Vec<Option<egui::Id>>,
+    /// Each menu's submenu buttons, `(item index, button id)`, recorded while drawing.
+    submenu_buttons: Vec<Vec<(usize, egui::Id)>>,
+    /// Open this top-level menu during the next draw (from the keyboard).
+    open_request: Option<usize>,
+    /// Focus this menu's first item once it is drawn.
+    focus_first: Option<usize>,
+    /// A focus request applied at the start of the next frame.
+    pub(crate) focus_request: Option<egui::Id>,
+    /// `AltLeft` is down and nothing else was pressed since — Alt alone toggles the bar.
+    alt_alone: bool,
+    /// Drop the next `Text` event: the text of a letter key the layer handled.
+    swallow: bool,
+}
+
+/// What picking a menu item runs.
+enum Picked {
+    /// Run the item's command.
+    Run(CommandId),
+    /// Set the session setting of a picked submenu value.
+    Set(Setting),
+}
+
+impl MenuBar {
+    /// A menu bar with nothing recorded yet; the ids come from the first draw.
+    pub(crate) fn new() -> Self {
+        Self {
+            popup_ids: Vec::new(),
+            first_item: Vec::new(),
+            submenu_buttons: Vec::new(),
+            open_request: None,
+            focus_first: None,
+            focus_request: None,
+            alt_alone: false,
+            swallow: false,
+        }
+    }
+}
+
+impl<E: Engine + 'static> AkinoApp<E> {
+    /// The index of the open top-level menu, if any (spike S5: `open_menu_index`) — by its
+    /// popup id, recorded while drawing the bar.
+    pub fn open_menu(&self, ctx: &egui::Context) -> Option<usize> {
+        self.menu
+            .popup_ids
+            .iter()
+            .position(|id| *id != egui::Id::NULL && egui::Popup::is_id_open(ctx, *id))
+    }
+
+    /// The menu layer of the keyboard step, before the key machine (spike S5 K1/K2): `F10`
+    /// and `Alt` alone in Home/Select open the first menu, `Alt+letter` opens the menu whose
+    /// mnemonic the letter is (in Author too), and in Menu mode `F10`/`Alt` alone close the
+    /// menus, `Esc` closes one level, `←`/`→` switch menus and a plain letter is a mnemonic.
+    /// The events it does not take are returned for the key machine.
+    pub(crate) fn menu_keyboard(
+        &mut self,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::Event> {
+        let menus = self.registry.menus();
+        let mut rest = Vec::with_capacity(events.len());
+        for event in events {
+            // Alt alone: a press of AltLeft arms it (with no other modifier held); any other
+            // press or a text disarms it; its release while armed toggles the bar.
+            if let egui::Event::Key {
+                key: egui::Key::AltLeft,
+                pressed,
+                modifiers,
+                repeat: false,
+                ..
+            } = &event
+                && matches!(
+                    self.state.mode,
+                    Mode::Home | Mode::Select | Mode::Author | Mode::Menu
+                )
+            {
+                if *pressed {
+                    self.menu.alt_alone = !(modifiers.ctrl || modifiers.shift);
+                } else if std::mem::replace(&mut self.menu.alt_alone, false) {
+                    match self.state.mode {
+                        Mode::Menu => self.close_menus(ctx),
+                        Mode::Home | Mode::Select => self.open_menu_at(ctx, 0),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            // Any other press ends Alt alone; any press of a real key or a text ends the
+            // text swallow.
+            match &event {
+                egui::Event::Key {
+                    key, pressed: true, ..
+                } if !is_modifier_key(*key) => {
+                    self.menu.alt_alone = false;
+                    self.menu.swallow = false;
+                }
+                egui::Event::Text(_) => {
+                    self.menu.alt_alone = false;
+                }
+                _ => {}
+            }
+            // Text: swallowed after a letter key the layer handled; while a menu is open every
+            // text is dropped — letters are mnemonics there, never input for a widget.
+            if matches!(event, egui::Event::Text(_)) {
+                if std::mem::replace(&mut self.menu.swallow, false) || self.state.mode == Mode::Menu
+                {
+                    continue;
+                }
+                rest.push(event);
+                continue;
+            }
+            if let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = &event
+                && !is_modifier_key(*key)
+            {
+                match self.state.mode {
+                    Mode::Menu => {
+                        if !self.menu_key(ctx, *key, modifiers, &menus) {
+                            rest.push(event);
+                        }
+                    }
+                    mode @ (Mode::Home | Mode::Select | Mode::Author) => {
+                        if *key == egui::Key::F10 && mode != Mode::Author && is_plain(modifiers) {
+                            self.open_menu_at(ctx, 0);
+                        } else if is_alt(modifiers)
+                            && let Some(c) = letter_of(*key)
+                            && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
+                        {
+                            self.open_menu_at(ctx, i);
+                            // The letter's text must not reach a widget.
+                            self.menu.swallow = true;
+                        } else {
+                            rest.push(event);
+                        }
+                    }
+                    _ => rest.push(event),
+                }
+                continue;
+            }
+            rest.push(event);
+        }
+        rest
+    }
+
+    /// One key press in Menu mode (spike S5: `menu_event`). Returns whether the layer took
+    /// it; `↑`/`↓`/`Enter` and the keys of an open submenu pass on to egui untouched.
+    fn menu_key(
+        &mut self,
+        ctx: &egui::Context,
+        key: egui::Key,
+        modifiers: &egui::Modifiers,
+        menus: &[Menu],
+    ) -> bool {
+        let open = self.menu.open_request.or_else(|| self.open_menu(ctx));
+        match key {
+            egui::Key::F10 => {
+                self.close_menus(ctx);
+                true
+            }
+            egui::Key::Escape => {
+                if let Some(i) = open
+                    && self.open_submenu_item(ctx, i).is_some()
+                {
+                    // Esc goes back one level (Derive): egui would close the whole menu, so
+                    // close only the submenu and put the focus back on its button.
+                    let popup = self.menu.popup_ids[i];
+                    let button = MenuState::from_id(ctx, popup, |s| s.open_item);
+                    MenuState::from_id(ctx, popup, |s| s.open_item = None);
+                    if let Some(button) = button {
+                        self.menu.focus_request = Some(button);
+                        ctx.request_repaint();
+                    }
+                } else {
+                    self.close_menus(ctx);
+                }
+                true
+            }
+            egui::Key::ArrowLeft | egui::Key::ArrowRight if is_plain(modifiers) => {
+                let Some(i) = open else { return false };
+                if self.open_submenu_item(ctx, i).is_some() {
+                    return false;
+                }
+                // Right on the focused submenu button must still open the submenu (built in).
+                if key == egui::Key::ArrowRight && self.on_submenu_button(ctx, i) {
+                    return false;
+                }
+                let n = menus.len();
+                let next = if key == egui::Key::ArrowRight {
+                    (i + 1) % n
+                } else {
+                    (i + n - 1) % n
+                };
+                // The arrow is ours here: cancel the focus move egui derived from it.
+                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+                egui::Popup::close_all(ctx);
+                self.menu.open_request = Some(next);
+                ctx.request_repaint();
+                true
+            }
+            _ if is_alt(modifiers) => {
+                // Alt+letter switches to that menu.
+                if let Some(c) = letter_of(key)
+                    && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
+                {
+                    egui::Popup::close_all(ctx);
+                    self.menu.open_request = Some(i);
+                    ctx.request_repaint();
+                }
+                true
+            }
+            _ if is_plain(modifiers) => match letter_of(key) {
+                Some(c) => {
+                    self.menu_mnemonic(ctx, c, menus, open);
+                    // The letter's text must not reach a widget.
+                    self.menu.swallow = true;
+                    true
+                }
+                // ↑/↓/Enter and the other keys pass to egui untouched.
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// A plain letter in Menu mode: the mnemonic of the open menu — or of the open submenu's
+    /// values, by their first letter. An available item runs it (and closes the menus); a
+    /// greyed one or an unknown letter does nothing.
+    fn menu_mnemonic(&mut self, ctx: &egui::Context, c: char, menus: &[Menu], open: Option<usize>) {
+        let Some(i) = open else { return };
+        let menu = &menus[i];
+        // An open submenu takes the letters: its values, by their first letter.
+        if let Some(item) = self.open_submenu_item(ctx, i) {
+            let values = &menu.items[item].values;
+            if let Some((_, setting)) = values.iter().find(|(label, _)| {
+                label
+                    .chars()
+                    .next()
+                    .is_some_and(|l| l.to_ascii_lowercase() == c)
+            }) {
+                let setting = *setting;
+                self.run_picked(ctx, Picked::Set(setting));
+            }
+            return;
+        }
+        let Some((index, item)) = menu
+            .items
+            .iter()
+            .enumerate()
+            .find(|(_, item)| item.mnemonic == c)
+        else {
+            return;
+        };
+        if !item.values.is_empty() {
+            // A submenu item's letter focuses its button; → or Enter opens the submenu.
+            if let Some((_, button)) = self
+                .menu
+                .submenu_buttons
+                .get(i)
+                .and_then(|buttons| buttons.iter().find(|(ii, _)| *ii == index))
+            {
+                self.menu.focus_request = Some(*button);
+                ctx.request_repaint();
+            }
+        } else if self.registry.is_available(item.command.as_str()) {
+            let command = item.command.clone();
+            self.run_picked(ctx, Picked::Run(command));
+        }
+        // A greyed item does nothing; the menu stays open.
+    }
+
+    /// Opens the top-level menu `index` from the keyboard: `menu.open` (Menu mode remembers
+    /// the current mode as the one to return to, ADR 0027 §9) and the popup on the next draw.
+    fn open_menu_at(&mut self, ctx: &egui::Context, index: usize) {
+        self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
+        self.menu.open_request = Some(index);
+    }
+
+    /// Closes the menus from the keyboard: every popup, then `menu.close` — back to the mode
+    /// the bar was opened from (ADR 0027 §9).
+    fn close_menus(&mut self, ctx: &egui::Context) {
+        egui::Popup::close_all(ctx);
+        self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
+    }
+
+    /// Runs an item picked from a menu (mnemonic, mouse click or egui's Enter): close every
+    /// popup, dispatch `menu.close` first, then the item — so a math command opens its form
+    /// with the right return mode (ADR 0027 §9).
+    fn run_picked(&mut self, ctx: &egui::Context, picked: Picked) {
+        egui::Popup::close_all(ctx);
+        self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
+        match picked {
+            Picked::Run(command) => self.dispatch(ctx, Action::Run(command)),
+            Picked::Set(setting) => self.dispatch(ctx, Action::SetSetting(setting)),
+        }
+    }
+
+    /// The item whose submenu is open in the menu `i`, if any (egui's menu state).
+    fn open_submenu_item(&self, ctx: &egui::Context, i: usize) -> Option<usize> {
+        let popup = *self.menu.popup_ids.get(i)?;
+        let open = MenuState::from_id(ctx, popup, |s| s.open_item)?;
+        self.menu
+            .submenu_buttons
+            .get(i)?
+            .iter()
+            .find(|(_, button)| SubMenu::id_from_widget_id(*button) == open)
+            .map(|(item, _)| *item)
+    }
+
+    /// Whether the focus is on one of the open menu `i`'s submenu buttons.
+    fn on_submenu_button(&self, ctx: &egui::Context, i: usize) -> bool {
+        let focused = ctx.memory(|m| m.focused());
+        self.menu
+            .submenu_buttons
+            .get(i)
+            .is_some_and(|buttons| buttons.iter().any(|(_, button)| Some(*button) == focused))
+    }
+
+    /// Draws the menu bar into the top panel's `ui` (spike S5: `menu_bar`): one
+    /// [`MenuButton`] per menu of [`Registry::menus`](acas_commands::Registry::menus), the
+    /// titles and item labels with their mnemonic letter underlined, the unavailable items
+    /// greyed, the Session settings as submenus. Records each menu's popup id and first item,
+    /// opens the requested menu and dispatches the picked item after the bar.
+    pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        let menus = self.registry.menus();
+        self.menu.popup_ids.resize(menus.len(), egui::Id::NULL);
+        self.menu.first_item.resize(menus.len(), None);
+        self.menu.submenu_buttons.resize(menus.len(), Vec::new());
+        let request = self.menu.open_request.take();
+        let mut picked = None;
+        egui::MenuBar::new().ui(ui, |ui| {
+            for (mi, menu) in menus.iter().enumerate() {
+                let job = mnemonic_job(&menu.title, menu.mnemonic, ui);
+                let mut first = None;
+                let mut buttons = Vec::new();
+                let (resp, _) = MenuButton::new(job).ui(ui, |ui| {
+                    for (ii, item) in menu.items.iter().enumerate() {
+                        if item.values.is_empty() {
+                            let response = ui.add_enabled(
+                                self.registry.is_available(item.command.as_str()),
+                                egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui)),
+                            );
+                            first.get_or_insert(response.id);
+                            if response.clicked() {
+                                picked = Some(Picked::Run(item.command.clone()));
+                            }
+                        } else {
+                            let (response, _) =
+                                SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui))
+                                    .ui(ui, |ui| {
+                                        for (label, setting) in &item.values {
+                                            let letter = label
+                                                .chars()
+                                                .next()
+                                                .map_or('_', |c| c.to_ascii_lowercase());
+                                            if ui.button(mnemonic_job(label, letter, ui)).clicked()
+                                            {
+                                                picked = Some(Picked::Set(*setting));
+                                            }
+                                        }
+                                    });
+                            first.get_or_insert(response.id);
+                            buttons.push((ii, response.id));
+                        }
+                    }
+                });
+                self.menu.popup_ids[mi] = egui::Popup::default_response_id(&resp);
+                if first.is_some() {
+                    self.menu.first_item[mi] = first;
+                }
+                self.menu.submenu_buttons[mi] = buttons;
+            }
+        });
+        if let Some(i) = request {
+            // Open the menu now and focus its first item once it is drawn, as Derive
+            // highlights the first choice (its id is known only after the popup drew).
+            egui::Popup::open_id(ui.ctx(), self.menu.popup_ids[i]);
+            self.menu.focus_first = Some(i);
+            ui.ctx().request_repaint();
+        } else if let Some(i) = self.menu.focus_first
+            && self.open_menu(ui.ctx()) == Some(i)
+            && let Some(first) = self.menu.first_item[i]
+        {
+            self.menu.focus_request = Some(first);
+            self.menu.focus_first = None;
+            ui.ctx().request_repaint();
+        }
+        if let Some(picked) = picked {
+            self.run_picked(ui.ctx(), picked);
+        }
+    }
+
+    /// The mode/popup sync after drawing (ADR 0027 §9): a popup open while the mode is not
+    /// Menu (a click on a title) enters Menu mode; Menu mode with no popup open and no open
+    /// request pending (closed by a click outside or by egui) leaves it.
+    pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
+        match (self.state.mode, self.open_menu(ctx)) {
+            (mode, Some(_)) if mode != Mode::Menu => {
+                self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
+            }
+            (Mode::Menu, None) if self.menu.open_request.is_none() => {
+                self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A label whose mnemonic letter is underlined (Derive's capitals), as a [`LayoutJob`].
+fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    let plain = TextFormat::simple(font.clone(), color);
+    let under = TextFormat {
+        underline: egui::Stroke::new(1.0, color),
+        ..TextFormat::simple(font, color)
+    };
+    let mut job = LayoutJob::default();
+    let at = label
+        .char_indices()
+        .find(|(_, c)| c.to_ascii_lowercase() == key);
+    match at {
+        Some((i, c)) => {
+            job.append(&label[..i], 0.0, plain.clone());
+            job.append(&label[i..i + c.len_utf8()], 0.0, under);
+            job.append(&label[i + c.len_utf8()..], 0.0, plain);
+        }
+        None => job.append(label, 0.0, plain),
+    }
+    job
+}
+
+/// The letter of a letter key (`Key::A` → `a`), lowercased; `None` for every other key.
+fn letter_of(key: egui::Key) -> Option<char> {
+    let name = key.name();
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
+        _ => None,
+    }
+}
+
+/// Whether `key` is a modifier key — never a menu key or a mnemonic of its own.
+fn is_modifier_key(key: egui::Key) -> bool {
+    matches!(
+        key,
+        egui::Key::ShiftLeft
+            | egui::Key::ShiftRight
+            | egui::Key::ControlLeft
+            | egui::Key::ControlRight
+            | egui::Key::AltLeft
+            | egui::Key::AltRight
+            | egui::Key::SuperLeft
+            | egui::Key::SuperRight
+    )
+}
+
+/// Whether the modifiers are plain: no modifier, or Shift only (hotkeys are
+/// case-insensitive).
+fn is_plain(m: &egui::Modifiers) -> bool {
+    !(m.ctrl || m.alt || m.command || m.mac_cmd)
+}
+
+/// Whether the modifiers are Alt only (AltGr is Ctrl+Alt and never a menu chord).
+fn is_alt(m: &egui::Modifiers) -> bool {
+    m.alt && !(m.ctrl || m.command || m.mac_cmd)
+}
