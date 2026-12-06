@@ -115,3 +115,40 @@ fn sequences_are_chords_separated_by_spaces() {
     assert_eq!(KeySeq::parse(""), Err(ChordError::Empty));
     assert!(KeySeq::parse("C Banana").is_err());
 }
+
+// ---------------------------------------------------------------- Shift on named keys (P6.2a)
+
+#[test]
+fn shift_is_its_own_class_on_named_keys() {
+    // ADR 0027 §11: `Shift+Tab` (forms) and `Shift+F7` (plot) need Shift as a class; on letters,
+    // digits and text Shift stays plain (it only changes the character).
+    use ChordClass::*;
+    let shift = mods(true, false, false);
+    for key in [Key::Tab, Key::F(7), Key::Up, Key::Enter, Key::Home] {
+        assert_eq!(ChordClass::of_key(shift, key), Shift, "{key:?}");
+        assert_eq!(ChordClass::of_key(Mods::default(), key), Plain, "{key:?}");
+    }
+    for key in [Key::Letter('S'), Key::Digit(7)] {
+        assert_eq!(ChordClass::of_key(shift, key), Plain, "{key:?}");
+    }
+    assert_eq!(ChordClass::of_key(mods(true, true, false), Key::Tab), Ctrl);
+    assert_eq!(ChordClass::of_key(mods(true, false, true), Key::Tab), Alt);
+}
+
+#[test]
+fn shift_chords_parse_and_print() {
+    use ChordClass::*;
+    for (text, expected) in [
+        ("Shift+Tab", chord(Shift, Key::Tab)),
+        ("Shift+F7", chord(Shift, Key::F(7))),
+        ("Shift+Up", chord(Shift, Key::Up)),
+        ("Shift+S", chord(Plain, Key::Letter('S'))),
+        ("Shift+7", chord(Plain, Key::Digit(7))),
+    ] {
+        assert_eq!(KeyChord::parse(text), Ok(expected), "{text}");
+    }
+    for text in ["Shift+Tab", "Shift+F7"] {
+        let chord = KeyChord::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+        assert_eq!(chord.to_string(), text);
+    }
+}

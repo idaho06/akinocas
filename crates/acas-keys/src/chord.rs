@@ -18,9 +18,17 @@ pub enum ChordClass {
     Alt,
     /// Ctrl and Alt together.
     CtrlAlt,
+    /// Shift alone on a named key or an F-key (`Shift+Tab`, `Shift+F7`; ADR 0027 §11).
+    Shift,
 }
 
 impl ChordClass {
+    /// The class of `mods` pressed with `key`: as [`ChordClass::of`], except that Shift alone on
+    /// a named key or an F-key is [`ChordClass::Shift`] (P6.2a).
+    pub fn of_key(_mods: Mods, _key: Key) -> Self {
+        todo!("P6.2a")
+    }
+
     /// The class of `mods`.
     pub fn of(mods: Mods) -> Self {
         match (mods.ctrl, mods.alt) {
@@ -189,6 +197,7 @@ impl fmt::Display for KeyChord {
             ChordClass::Ctrl => f.write_str("Ctrl+")?,
             ChordClass::Alt => f.write_str("Alt+")?,
             ChordClass::CtrlAlt => f.write_str("Ctrl+Alt+")?,
+            ChordClass::Shift => f.write_str("Shift+")?,
         }
         match &self.trigger {
             Trigger::Key(key) => write_key(f, *key)?,

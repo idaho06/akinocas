@@ -427,3 +427,49 @@ fn select_mode_has_its_own_keys() {
     assert_eq!(k.feed(Select, press(Key::Escape)), command("select.exit"));
     assert_eq!(k.feed(Select, text("q")), Consumed);
 }
+
+// ---------------------------------------------------------------- Shift on named keys (P6.2a)
+
+/// The default map plus `Shift+Tab` → `form.prev` in Home, for the Shift class (the real form
+/// bindings come with P6.2b).
+fn with_shift_tab() -> Keys {
+    let mut keys = Keys::new();
+    keys.map.bind(
+        Home,
+        acas_keys::KeySeq::parse("Shift+Tab").expect("parses"),
+        CommandId::new("form.prev"),
+    );
+    keys
+}
+
+#[test]
+fn shift_tab_matches_its_own_binding_and_tab_does_not() {
+    let mut keys = with_shift_tab();
+    assert_eq!(
+        keys.feed(Home, press_with(Key::Tab, SHIFT)),
+        command("form.prev")
+    );
+    assert_eq!(
+        keys.feed(Home, press(Key::Tab)),
+        Consumed,
+        "plain Tab is unbound in Home"
+    );
+}
+
+#[test]
+fn shift_arrow_is_not_the_arrow() {
+    // ↑ is `nav.prev`; Shift+↑ is a different chord (Phase 7's crosshair step ×10).
+    let mut keys = Keys::new();
+    assert_eq!(keys.feed(Home, press(Key::Up)), command("nav.prev"));
+    assert_eq!(keys.feed(Home, press_with(Key::Up, SHIFT)), Consumed);
+}
+
+#[test]
+fn shift_letters_are_still_plain() {
+    // Upper-case S is still Simplify.
+    let mut keys = Keys::new();
+    assert_eq!(
+        keys.feed(Home, press_with(letter('S'), SHIFT)),
+        command("algebra.simplify")
+    );
+}
