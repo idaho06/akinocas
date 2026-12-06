@@ -1720,6 +1720,9 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
 - **P6.1c `acas-app`** (after P6.9):
   - Scope: `src/{entries,app}.rs`, `tests/select.rs`.
   - The highlighted entry is rendered with the selection (`render(expr, Some(path), …)`).
+  - The entry list also scrolls horizontally (`ScrollArea::both`), and the selected part is
+    scrolled into view (P). Found in the P6.9 live check: a long number or expression cannot be
+    seen whole today. Derive scrolled a wide expression with Ctrl+←/→ (derive-reference §2).
   - Test: Enter, the arrows, then `S` on `2+3+(x^2-1)/(x-1)` appends `2+3+(x+1)`.
   - Commits: `test(app): specify the selection highlight`, `feat(app): selection highlight`.
   - Owner live check: moving through `(a+b)^2 + (c+d)^2`.
@@ -1866,8 +1869,10 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   the author preview is cached by text and entry count; `show_viewport` paints only visible rows
   (every entry is laid out once, for the row heights); one dirty rect per atlas page. "Parse the
   glyph font once" was dropped: each glyph is rasterised once (atlas cache) and `FontRef::new`
-  only reads the table directory. A comment row is sized as one line. Owner's live check of the
-  scrolling list pending.
+  only reads the table directory. A comment row is sized as one line. The owner's live check
+  found the visible rows taken from the screen clip rect instead of the scroll viewport (rows
+  missing once scrolled); fixed with a test (`7ff6662`, `278c0da`), and the live check then passed
+  (scroll, `Home`/`End`, arrows, labels on the baseline).
 Found by the Phase 2 simplify review, 2026-12-04. Today every repaint (a mouse move, a caret blink)
 does work that grows with the session.
 - **Scope:** `crates/acas-app`: `src/{entries,app,author,atlas,fonts}.rs`, `tests/entry_rows.rs`.
