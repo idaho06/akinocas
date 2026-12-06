@@ -12,6 +12,7 @@ pub mod worker;
 mod author;
 mod engine_host;
 mod entries;
+mod form;
 mod input;
 mod layout_cache;
 mod runtime;

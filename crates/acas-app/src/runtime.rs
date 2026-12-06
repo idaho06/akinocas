@@ -3,7 +3,9 @@
 //! are left. Engine jobs do NOT run here — [`Effect::RunEngine`] sends the job to the engine
 //! thread (the engine answers on a later frame with [`Action::EngineDone`] or
 //! [`Action::EngineUnavailable`], fed back through this same dispatch), and
-//! [`Effect::CancelEngine`] sets the job's cancel token.
+//! [`Effect::CancelEngine`] sets the job's cancel token. Each [`Effect::InsertText`] is
+//! returned to the caller — the app's text widgets own the caret, so inserting there is the
+//! app's, not this loop's (P6.2c; interaction.md §5).
 
 use std::collections::VecDeque;
 
@@ -15,13 +17,16 @@ use crate::engine_host::EngineHost;
 /// left. Each [`Effect::RunEngine`] is submitted to `host` — which records the request and
 /// times it on its clock — and answered later, as another action through this dispatch; when
 /// the host is gone, the job is answered [`Action::EngineUnavailable`] at once. Each
-/// [`Effect::CancelEngine`] sets that job's cancel token on the host.
+/// [`Effect::CancelEngine`] sets that job's cancel token on the host. Returns every
+/// [`Effect::InsertText`]'s text: the form panel (P6.2c) and the author line's text widget
+/// own the caret, so inserting at it is the app's, not this loop's (interaction.md §5).
 pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
     host: &mut EngineHost,
     action: Action,
-) {
+) -> Vec<String> {
+    let mut inserts = Vec::new();
     let mut queue = VecDeque::from(update(state, registry, action));
     while let Some(effect) = queue.pop_front() {
         match effect {
@@ -35,9 +40,8 @@ pub(crate) fn dispatch(
                 }
             }
             Effect::CancelEngine(job) => host.cancel(job),
-            // The form panel (P6.2c) and the author line's text widget own the caret, so
-            // inserting text at it is theirs, not this loop's.
-            Effect::InsertText(_) => {}
+            Effect::InsertText(text) => inserts.push(text),
         }
     }
+    inserts
 }

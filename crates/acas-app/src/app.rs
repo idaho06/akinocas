@@ -12,7 +12,7 @@ use std::time::Duration;
 use acas_commands::{Action, AppState, Mode, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::{Expr, Path};
-use acas_keys::{KeyMachine, KeyMap, KeyOutcome};
+use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
 use acas_session::{Entry, Session};
 use acas_symplex::SymplexEngine;
@@ -21,6 +21,7 @@ use eframe::egui;
 use crate::author::Preview;
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
+use crate::form::{Form, field_id, is_choice};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
 use crate::whichkey::WhichKey;
@@ -67,6 +68,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The which-key popup's state (P6.6; interaction.md §6; ADR 0027 §19): when the pending
     /// prefix started, recomputed every frame after the keyboard is handled.
     whichkey: WhichKey,
+    /// The form panel's state (P6.2c; ADR 0027 §5, §19): the last (command, focused field)
+    /// seen, for the focus and the whole-text selection of a newly focused field.
+    form: Form,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -140,6 +144,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             rows: EntryRows::new(),
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
+            form: Form::new(),
             engine: PhantomData,
         })
     }
@@ -148,7 +153,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the key machine on this frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        self.collect_replies();
+        self.collect_replies(&ctx);
         self.keyboard(&ctx);
         // The which-key popup's state follows the key machine's pending prefix (P6.6;
         // interaction.md §6; ADR 0027 §19): no prefix, none pending; a new or changed prefix,
@@ -160,6 +165,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
         self.focus_author(&ctx);
+        self.form.focus(&self.state, &ctx);
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
@@ -175,6 +181,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ui,
             )
         });
+        // The form panel (P6.2c; ADR 0027 §19): declared after the author panel, so it sits
+        // just above the author line — a bottom panel, not a popup or a modal. Its edits are
+        // collected while drawing and dispatched after the panels, so the state is not
+        // mutated while they borrow it.
+        let form_actions = if self.state.form.is_some() {
+            egui::Panel::bottom("form")
+                .show(ui, |ui| self.form.show(&self.state, &self.registry, ui))
+                .inner
+        } else {
+            Vec::new()
+        };
         egui::CentralPanel::default().show(ui, |ui| {
             crate::entries::show(
                 &self.state,
@@ -184,6 +201,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ui,
             )
         });
+        for action in form_actions {
+            self.dispatch(&ctx, action);
+        }
         // The which-key popup floats above everything, just above the status line (P6.6;
         // ADR 0027 §19).
         self.whichkey.show(
@@ -198,8 +218,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// The key adapter, before any widget: each of this frame's events goes to the key machine
     /// with the mode current at that point (a command may change it mid-frame) — a command runs
     /// through [`Self::dispatch`], a pending prefix or a consumed event is dropped, and a passed
-    /// event goes back to egui. Afterwards, outside Author mode, the focus move egui derived from
-    /// Tab/arrows in its begin pass is cancelled, so no key moves the focus.
+    /// event goes back to egui. In Form mode, a passed text on a choice field (which has no text
+    /// widget to take it) is dispatched as `Action::FormEdit` of the focused field instead — a
+    /// choice letter picks the option and moves on (ADR 0027 §7; interaction.md §5). Afterwards,
+    /// outside Author mode (Form included), the focus move egui derived from Tab/arrows in its
+    /// begin pass is cancelled, so no key moves the focus.
     fn keyboard(&mut self, ctx: &egui::Context) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
         let mut kept = Vec::with_capacity(events.len());
@@ -208,36 +231,106 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Some(key_event) => {
                     let mode = self.state.mode;
                     match self.machine.feed(mode, &self.keymap, &key_event) {
-                        KeyOutcome::Command(id) => self.dispatch(Action::Run(id)),
+                        KeyOutcome::Command(id) => {
+                            // A command key that cannot produce text (an F-key, Enter, Tab,
+                            // Esc, an arrow, …) has no text of its own to swallow, so the
+                            // swallow it armed is ended here — else it would eat the next
+                            // typed character, which arrives without its key press (ADR 0017
+                            // §5; tests type bare `Text` events).
+                            if let KeyEvent::Press { key, .. } = &key_event
+                                && !crate::input::produces_text(*key)
+                            {
+                                self.machine.reset();
+                            }
+                            self.dispatch(ctx, Action::Run(id));
+                        }
                         KeyOutcome::Pending | KeyOutcome::Consumed => {}
-                        KeyOutcome::Pass => kept.push(event),
+                        KeyOutcome::Pass => {
+                            if mode == Mode::Form
+                                && let egui::Event::Text(text) = &event
+                                && self.focused_field_is_choice()
+                            {
+                                let focus = self.state.form.as_ref().map_or(0, |f| f.focus);
+                                self.dispatch(ctx, Action::FormEdit(focus, text.clone()));
+                            } else {
+                                kept.push(event);
+                            }
+                        }
                     }
                 }
                 None => kept.push(event),
             }
         }
         ctx.input_mut(|i| i.events = kept);
+        // The focus move egui derived from Tab/arrows in its begin pass is cancelled in every
+        // mode but Author (Form included, so egui's own Tab walk never fights the form's
+        // field focus), so no key moves the focus.
         if self.state.mode != Mode::Author {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
     }
 
+    /// Whether the open form's focused field is a choice field — a row of options with no text
+    /// widget, so typed letters are dispatched as `FormEdit` instead of going to egui.
+    fn focused_field_is_choice(&self) -> bool {
+        self.state.form.as_ref().is_some_and(|form| {
+            form.fields
+                .get(form.focus)
+                .is_some_and(|field| is_choice(&field.kind))
+        })
+    }
+
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3).
-    fn dispatch(&mut self, action: Action) {
-        crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
+    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3) — and inserts every
+    /// [`acas_commands::Effect::InsertText`] it produced at the caret (F3/F4; see
+    /// [`Self::insert_text`]).
+    fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
+        let inserts =
+            crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
+        for text in inserts {
+            self.insert_text(ctx, &text);
+        }
+    }
+
+    /// Inserts `text` at the caret of the focused form field (Form mode) or of the author line
+    /// (Author mode) — F3/F4 (`Effect::InsertText`; interaction.md §5): the text widget owns the
+    /// caret, so the text goes in through its state ([`crate::form::insert_at_caret`]) and the
+    /// edit is dispatched as a `FormEdit` of the focused field, or written to `state.author`.
+    fn insert_text(&mut self, ctx: &egui::Context, text: &str) {
+        match self.state.mode {
+            Mode::Form => {
+                let Some(form) = &self.state.form else {
+                    return;
+                };
+                let Some(field) = form.fields.get(form.focus) else {
+                    return;
+                };
+                if is_choice(&field.kind) {
+                    return;
+                }
+                let id = field_id(form.focus);
+                let new_text = crate::form::insert_at_caret(ctx, id, &field.text, text);
+                self.dispatch(ctx, Action::FormEdit(form.focus, new_text));
+            }
+            Mode::Author => {
+                let id = egui::Id::unique(AUTHOR_ID);
+                let author = self.state.author.clone();
+                self.state.author = crate::form::insert_at_caret(ctx, id, &author, text);
+            }
+            _ => {}
+        }
     }
 
     /// Drains every reply the engine host has sent so far — each timed on the host's clock as
     /// it is collected — and feeds each into the dispatch (P6.7b): a job's answer becomes
     /// [`Action::EngineDone`], a failed engine start [`Action::EngineUnavailable`].
-    fn collect_replies(&mut self) {
+    fn collect_replies(&mut self, ctx: &egui::Context) {
         for reply in self.host.take_replies() {
             let action = match reply.result {
                 Ok(response) => Action::EngineDone(reply.job, response),
                 Err(reason) => Action::EngineUnavailable(reply.job, reason),
             };
-            self.dispatch(action);
+            self.dispatch(ctx, action);
         }
     }
 
@@ -297,6 +390,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Which part of the window owns the keyboard.
     pub fn mode(&self) -> Mode {
         self.state.mode
+    }
+
+    /// The open command form, if any (for tests; ADR 0027 §5) — the panel draws it, and in
+    /// Form mode its focused field takes the keyboard.
+    pub fn form(&self) -> Option<&acas_commands::FormState> {
+        self.state.form.as_ref()
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the
