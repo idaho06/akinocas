@@ -37,8 +37,24 @@ fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
     }
 }
 
-/// One key press with optional text (key down, `Text`, key up), then a few frames.
-pub fn press_with<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: Option<&str>) {
+/// Runs frames until no engine job is running (the engine works on its own thread, P6.7b),
+/// for at most five seconds; panics if a job is still running then.
+pub fn settle<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>) {
+    let start = std::time::Instant::now();
+    while h.state().busy() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "an engine job is still running"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        h.step();
+    }
+    h.run_steps(2);
+}
+
+/// One key press with optional text (key down, `Text`, key up) and a few frames, without
+/// waiting for an engine job it starts (see [`press_with`]).
+pub fn tap<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: Option<&str>) {
     h.event(key_event(key, true, Modifiers::NONE));
     if let Some(t) = text {
         h.event(Event::Text(t.into()));
@@ -47,11 +63,19 @@ pub fn press_with<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: O
     h.run_steps(3);
 }
 
+/// One key press with optional text (key down, `Text`, key up), then frames until the engine
+/// job it may start is answered ([`settle`]).
+pub fn press_with<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, text: Option<&str>) {
+    tap(h, key, text);
+    settle(h);
+}
+
 /// One key press with modifiers and no text (`Ctrl+Z`), then a few frames.
 pub fn press_mods<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, key: Key, modifiers: Modifiers) {
     h.event(key_event(key, true, modifiers));
     h.event(key_event(key, false, modifiers));
     h.run_steps(3);
+    settle(h);
 }
 
 /// One key press without text.
@@ -71,6 +95,7 @@ pub fn type_text<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, s: &str) {
         h.event(Event::Text(c.to_string()));
     }
     h.run_steps(3);
+    settle(h);
 }
 
 /// `A`, the text, `Enter`.

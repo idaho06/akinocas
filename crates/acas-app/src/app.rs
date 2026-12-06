@@ -210,6 +210,17 @@ impl<E: Engine> AkinoApp<E> {
         self.cache.layouts()
     }
 
+    /// Whether an engine job is running (P6.7b: the engine works on its own thread).
+    pub fn busy(&self) -> bool {
+        self.state.busy()
+    }
+
+    /// Every engine request the app has sent, in order (for tests: the engine itself lives on
+    /// its own thread from P6.7b on).
+    pub fn requests(&self) -> &[acas_engine::EngineRequest] {
+        todo!("P6.7b")
+    }
+
     /// The glyph atlas and its textures.
     pub fn glyphs(&self) -> &AtlasTextures {
         &self.glyphs

@@ -206,7 +206,6 @@ fn closing_stdin_ends_the_worker() {
 #[test]
 fn the_app_simplifies_through_the_worker() {
     let mut h = harness(AkinoApp::with_worker_command(worker_command()).expect("app"));
-    assert!(h.state().engine().is_some());
     author(&mut h, "x+x");
     letter(&mut h, 's');
     let entries = h.state().session().entries();
@@ -215,16 +214,19 @@ fn the_app_simplifies_through_the_worker() {
 }
 
 #[test]
-fn an_app_whose_worker_cannot_start_opens_without_an_engine() {
+fn the_worker_starts_with_the_first_engine_command() {
+    // Phase 4 follow-up 3 (P6.7b): the window opens without waiting for a worker, so an app
+    // whose worker cannot start opens quietly and says why at the first engine command.
     let cmd = WorkerCommand {
         program: "/nonexistent/acas-no-such-worker".into(),
         args: vec![],
     };
-    let mut h = harness(AkinoApp::with_worker_command(cmd).expect("the app still opens"));
-    assert!(h.state().engine().is_none());
+    let mut h = harness(AkinoApp::with_worker_command(cmd).expect("the app opens"));
     h.run();
+    assert_eq!(h.state().status_text(), "");
+    author(&mut h, "x+x");
+    letter(&mut h, 's');
     let status = h.state().status_text();
-    assert!(status.starts_with("engine not available: "), "{status}");
     assert!(status.contains("cannot start engine worker"), "{status}");
 }
 

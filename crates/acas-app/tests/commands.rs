@@ -36,13 +36,7 @@ fn typed(text: &str) -> Expr {
 
 /// The operations the engine was asked for.
 fn ops(h: &App<FakeEngine>) -> Vec<EngineOp> {
-    h.state()
-        .engine()
-        .expect("an engine")
-        .requests()
-        .iter()
-        .map(|r| r.op.clone())
-        .collect()
+    h.state().requests().iter().map(|r| r.op.clone()).collect()
 }
 
 fn entries(h: &App<FakeEngine>) -> usize {
@@ -93,7 +87,7 @@ fn requests_carry_the_time_limit_and_the_session_s_definitions() {
     author(&mut h, "a := 2");
     author(&mut h, "a*x");
     letter(&mut h, 's');
-    let requests = h.state().engine().expect("an engine").requests();
+    let requests = h.state().requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].time_limit_ms, DEFAULT_TIME_LIMIT_MS);
     assert_eq!(
