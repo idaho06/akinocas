@@ -187,6 +187,12 @@ impl<E: Engine> AkinoApp<E> {
         }
     }
 
+    /// How many times a formula was laid out (MathML, parse and layout) since the app started:
+    /// the entries and the author preview. A repaint that changes nothing adds none (P6.9).
+    pub fn layouts(&self) -> u64 {
+        todo!("P6.9")
+    }
+
     /// The glyph atlas and its textures.
     pub fn glyphs(&self) -> &AtlasTextures {
         &self.glyphs

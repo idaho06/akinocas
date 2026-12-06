@@ -164,3 +164,26 @@ fn new_slots_are_reported_dirty_once() {
     let _ = atlas.glyph(&STIX, glyph_id(&STIX, 'x'), 20.0);
     assert!(atlas.take_dirty().is_empty(), "a cache hit changes nothing");
 }
+
+#[test]
+fn the_dirty_regions_are_one_rect_per_page() {
+    // Many new glyphs in one frame are uploaded as one patch per page, not one per glyph (P6.9).
+    let mut atlas = GlyphAtlas::new(256);
+    let slots: Vec<AtlasSlot> = inked_ids(&STIX, 40)
+        .into_iter()
+        .filter_map(|id| atlas.glyph(&STIX, id, 20.0))
+        .collect();
+    assert!(slots.len() > 1);
+    let dirty = atlas.take_dirty();
+    let mut pages: Vec<usize> = dirty.iter().map(|&(page, _)| page).collect();
+    pages.dedup();
+    assert_eq!(pages.len(), dirty.len(), "one rect per page: {dirty:?}");
+    for slot in &slots {
+        assert!(
+            dirty
+                .iter()
+                .any(|&(page, r)| page == slot.page && contains(r, slot.rect())),
+            "{slot:?} not in {dirty:?}"
+        );
+    }
+}
