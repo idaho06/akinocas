@@ -10,7 +10,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use acas_commands::JobId;
-use acas_engine::{CancelToken, Engine, EngineRequest, EngineResponse};
+use acas_engine::{CancelToken, Engine, EngineError, EngineRequest, EngineResponse};
+
+use crate::status::JobClock;
 
 /// The name of the engine thread.
 const THREAD_NAME: &str = "acas-engine";
@@ -42,7 +44,8 @@ pub(crate) struct Reply {
 /// The app's side of the engine thread: jobs go out through [`EngineHost::submit`], replies
 /// come back through [`EngineHost::take_replies`], and [`EngineHost::cancel`] sets a pending
 /// job's cancel token. The engine itself is made lazily on the thread by the factory
-/// [`EngineHost::new`] was given; every request sent is recorded in [`EngineHost::requests`].
+/// [`EngineHost::new`] was given; every request sent is recorded in [`EngineHost::requests`]
+/// and timed on the [`JobClock`] the status line shows as [`EngineHost::time_text`].
 pub(crate) struct EngineHost {
     /// The job channel's app side.
     jobs: Sender<Job>,
@@ -52,6 +55,9 @@ pub(crate) struct EngineHost {
     tokens: HashMap<JobId, CancelToken>,
     /// Every request sent so far, in order.
     requests: Vec<EngineRequest>,
+    /// The status line's time part: when the pending job was sent, and the last answered job's
+    /// compute time.
+    clock: JobClock,
 }
 
 impl EngineHost {
@@ -70,12 +76,13 @@ impl EngineHost {
             replies: reply_rx,
             tokens: HashMap::new(),
             requests: Vec::new(),
+            clock: JobClock::new(),
         }
     }
 
-    /// Sends a job to the engine thread, remembers its cancel token and records the request.
-    /// `Err(reason)` when the thread is gone (its channel closed), which the runtime answers
-    /// as an engine that is not available.
+    /// Sends a job to the engine thread, remembers its cancel token, records the request and
+    /// starts the clock. `Err(reason)` when the thread is gone (its channel closed), which the
+    /// runtime answers as an engine that is not available.
     pub(crate) fn submit(&mut self, job: JobId, request: EngineRequest) -> Result<(), String> {
         let cancel = CancelToken::new();
         self.jobs
@@ -87,12 +94,18 @@ impl EngineHost {
             .map_err(|_| "the engine thread is gone".to_owned())?;
         self.tokens.insert(job, cancel);
         self.requests.push(request);
+        self.clock.job_sent();
         Ok(())
     }
 
     /// Every request sent so far, in order.
     pub(crate) fn requests(&self) -> &[EngineRequest] {
         &self.requests
+    }
+
+    /// The status line's time part's text, if there is one (see [`JobClock::text`]).
+    pub(crate) fn time_text(&self) -> Option<String> {
+        self.clock.text()
     }
 
     /// Sets the cancel token of a job sent earlier; a no-op for a job that is not pending.
@@ -102,13 +115,23 @@ impl EngineHost {
         }
     }
 
-    /// Drains every reply the engine thread has sent so far, forgetting their cancel tokens.
+    /// Drains every reply the engine thread has sent so far, forgetting their cancel tokens
+    /// and timing each on the clock.
     pub(crate) fn take_replies(&mut self) -> Vec<Reply> {
         let replies: Vec<Reply> = self.replies.try_iter().collect();
         for reply in &replies {
             self.tokens.remove(&reply.job);
+            self.clock.job_answered(reply.timed());
         }
         replies
+    }
+}
+
+impl Reply {
+    /// Whether this reply gets a compute time in the status line: a result or an engine error
+    /// yes; a cancelled job or an unavailable engine no.
+    fn timed(&self) -> bool {
+        !matches!(&self.result, Err(_) | Ok(Err(EngineError::Cancelled)))
     }
 }
 
