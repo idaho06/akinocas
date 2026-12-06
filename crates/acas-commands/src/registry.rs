@@ -166,7 +166,7 @@ const COMMANDS: &[Row] = &[
         App, &["Home"], HOME, Always, no_args),
     ("nav.last", "Last entry", "Highlight the last entry.", App, &["End"], HOME, Always, no_args),
     ("select.start", "Select part", "Start selecting inside the highlighted entry.",
-        App, &["Enter", "Right"], HOME, NeedsExpression, no_args),
+        App, &["Enter", "Right", "Left"], HOME, NeedsExpression, no_args),
     ("select.prev", "Previous part", "Move the selection to the previous part.",
         App, &["Left"], SELECT, Always, no_args),
     ("select.next", "Next part", "Move the selection to the next part.",

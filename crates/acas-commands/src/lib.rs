@@ -9,6 +9,7 @@ pub mod effect;
 pub mod env;
 pub mod registry;
 mod run;
+mod select;
 pub mod settings;
 pub mod spec;
 pub mod state;

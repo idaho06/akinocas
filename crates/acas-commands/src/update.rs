@@ -1,7 +1,7 @@
 //! `update()`: the app logic (architecture rule 3).
 
 use acas_expr::parser::{Input, parse_input};
-use acas_expr::{Expr, ParseError};
+use acas_expr::{Expr, ParseError, Path};
 use acas_session::{EntryId, Provenance};
 
 use crate::action::Action;
@@ -10,6 +10,7 @@ use crate::build;
 use crate::effect::Effect;
 use crate::registry::Registry;
 use crate::run;
+use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::AppState;
 
@@ -43,8 +44,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
 /// already. An unknown id sets `unknown command <id>`. A math command (anything but an App
-/// command) goes through [`apply_command`] first; when that returns `None` — the command is
-/// not an engine or building command — the App match below runs (or sets
+/// command) goes through [`apply_command`] first — on the highlighted entry's expression, or
+/// its selected part in Select mode (see [`select::command_target`]) — when that returns `None`
+/// — the command is not an engine or building command — the App match below runs (or sets
 /// `<Name>: not available yet`).
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
@@ -57,9 +59,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     }
     if spec.kind != CommandKind::App
         && let Some(expr) = highlighted_expr(state)
-        && let Some(effects) = apply_command(state, spec, expr)
     {
-        return effects;
+        let (target, selection) = select::command_target(&expr, state.selection.as_ref());
+        if let Some(effects) = apply_command(state, spec, target, selection) {
+            return effects;
+        }
     }
     match id.as_str() {
         "author.start" => start_author(state),
@@ -70,6 +74,15 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "nav.next" => navigate(state, Nav::Next),
         "nav.first" => navigate(state, Nav::First),
         "nav.last" => navigate(state, Nav::Last),
+        "select.start" => select::start(state),
+        "select.prev" => select::prev(state),
+        "select.next" => select::next(state),
+        "select.parent" => select::parent(state),
+        "select.child" => select::child(state),
+        "select.first" => select::first(state),
+        "select.last" => select::last(state),
+        "select.whole" => select::whole(state),
+        "select.exit" => select::exit(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
@@ -88,26 +101,37 @@ fn entry_expr(state: &AppState, id: EntryId) -> Option<Expr> {
 }
 
 /// The highlighted entry's expression, if it has one.
-fn highlighted_expr(state: &AppState) -> Option<Expr> {
+pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
     state.highlight.and_then(|id| entry_expr(state, id))
 }
 
-/// Applies the math command `spec` to `expr` (the highlighted entry's expression), exactly as
-/// `Run(id)` would, with the spec the caller already has: computes the command's default
-/// arguments from its [`ArgSpec`](crate::spec::ArgSpec)s, then decodes them — an engine command
-/// (`run::command_op`) starts a job recording them, a building command (`build::build_expr`)
-/// appends the built node at once recording them. Returns `None` when `spec` is neither, so
-/// `run_id` falls through to the App commands.
-fn apply_command(state: &mut AppState, spec: &CommandSpec, expr: Expr) -> Option<Vec<Effect>> {
-    let args = default_args(spec, &expr);
-    let mut target = Some(expr);
-    if let Some(op) = run::command_op(spec.id.as_str(), &mut target, &args) {
-        return Some(run::run_op(state, spec, op, args));
+/// Applies the math command `spec` to `target` — the highlighted entry's expression, or its
+/// selected part in Select mode — recording `selection` in the results' provenance (ADR 0026
+/// §9), exactly as `Run(id)` would, with the spec the caller already has: computes the command's
+/// default arguments from its [`ArgSpec`](crate::spec::ArgSpec)s on `target` (so a variable
+/// default is the part's), then decodes them — an engine command (`run::command_op`) starts a
+/// job recording them, a building command (`build::build_expr`) appends the built node at once
+/// recording them. A command run from Select mode leaves it: mode Home, selection `None`, the
+/// new entry highlighted as usual. Returns `None` when `spec` is neither, so `run_id` falls
+/// through to the App commands.
+fn apply_command(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    target: Expr,
+    selection: Option<Path>,
+) -> Option<Vec<Effect>> {
+    let args = default_args(spec, &target);
+    let mut op_target = Some(target);
+    if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
+        let effects = run::run_op(state, spec, op, args, selection);
+        select::leave_if_select(state);
+        return Some(effects);
     }
-    if let Some(built) = build::build_expr(spec.id.as_str(), &mut target, &args) {
+    if let Some(built) = build::build_expr(spec.id.as_str(), &mut op_target, &args) {
         if let Some(source) = state.highlight {
-            state.append_command(built, &spec.id, vec![source], args);
+            state.append_command(built, &spec.id, vec![source], args, selection);
         }
+        select::leave_if_select(state);
         return Some(Vec::new());
     }
     None
@@ -115,10 +139,12 @@ fn apply_command(state: &mut AppState, spec: &CommandSpec, expr: Expr) -> Option
 
 // ---------------------------------------------------------------- applicability
 
-/// The refusal message when `spec` does not apply to the highlighted entry, or `None` when it
-/// does (`Always` commands apply to anything): `<Name>: no entry highlighted` when nothing is
-/// highlighted, `<Name>: the entry is a comment` when an expression is needed but the entry is
-/// a comment, `<Name>: not a relation` when a relation is needed.
+/// The refusal message when `spec` does not apply to what a command would run on, or `None`
+/// when it does (`Always` commands apply to anything): `<Name>: no entry highlighted` when
+/// nothing is highlighted, `<Name>: the entry is a comment` when an expression is needed but the
+/// entry is a comment, `<Name>: not a relation` when a relation is needed — checked on the
+/// target the command sees: the selected part in Select mode, else the whole entry (see
+/// [`select::target_expr`]).
 fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String> {
     if spec.applies_to == Applicability::Always {
         return None;
@@ -132,8 +158,9 @@ fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String>
     let Some(expr) = entry.expr() else {
         return Some(format!("{}: the entry is a comment", spec.name));
     };
+    let target = select::target_expr(state, expr);
     if spec.applies_to == Applicability::NeedsRelation
-        && !matches!(expr, Expr::Node(head, _) if head.is_relation())
+        && !matches!(target, Expr::Node(head, _) if head.is_relation())
     {
         return Some(format!("{}: not a relation", spec.name));
     }
@@ -261,7 +288,7 @@ fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec
     let Some(spec) = registry.get(run::SIMPLIFY_ID) else {
         return Vec::new();
     };
-    apply_command(state, spec, expr).unwrap_or_default()
+    apply_command(state, spec, expr, None).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- navigation
@@ -324,7 +351,8 @@ fn delete_highlighted(state: &mut AppState) {
 
 /// `edit.undo`/`edit.redo` (`undo` picks which): undoes or redoes the last change, saying so
 /// when there is none (`Nothing to undo` / `Nothing to redo`); a highlight whose entry no
-/// longer exists moves to the last entry.
+/// longer exists moves to the last entry; in Select mode the app leaves Select (mode Home,
+/// selection `None`).
 fn undo_redo(state: &mut AppState, undo: bool) {
     let changed = if undo {
         state.session.undo()
@@ -342,6 +370,7 @@ fn undo_redo(state: &mut AppState, undo: bool) {
         );
     }
     repair_highlight(state);
+    select::leave_if_select(state);
 }
 
 /// Moves a highlight whose entry no longer exists to the last entry (`None` when there are no
@@ -363,7 +392,8 @@ const REEVALUATE_GONE: &str = "Reevaluate: the input entry is gone";
 /// `entry.reevaluate`: appends a new entry and never changes one (ADR 0021 §3). A typed entry
 /// is accepted again from its input with the session's current parse context (see
 /// [`reevaluate_authored`]); a command's entry runs the same command again on its source
-/// entry's current expression (see [`reevaluate_command`]).
+/// entry's current expression, on the same selected part when the provenance records one (see
+/// [`reevaluate_command`]).
 fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(id) = state.highlight else {
         return Vec::new();
@@ -377,11 +407,15 @@ fn reevaluate(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             None => Vec::new(),
         },
         Provenance::Command {
-            command, inputs, ..
+            command,
+            inputs,
+            selection,
+            ..
         } => {
             let command = command.clone();
             let source = inputs.first().copied();
-            reevaluate_command(state, registry, &command, source)
+            let selection = selection.clone();
+            reevaluate_command(state, registry, &command, source, selection)
         }
     }
 }
@@ -402,13 +436,18 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 
 /// `entry.reevaluate` of a command's entry: runs the command `command` again on its source
 /// entry's (`source`) current expression, exactly as `Run(command)` would with the source
-/// highlighted — an engine command starts a job, a building command appends at once. When the
-/// source entry is gone or has no expression, sets [`REEVALUATE_GONE`].
+/// highlighted — an engine command starts a job, a building command appends at once. A command
+/// whose provenance records a selection replays on the same part `path` of the source's current
+/// expression, and the result is recorded with the same selection (a Rewrite puts it back at
+/// `path`); when the part is no longer in the source expression, sets `<Name>(#n'): the part is
+/// gone` and appends nothing. When the source entry is gone or has no expression, sets
+/// [`REEVALUATE_GONE`].
 fn reevaluate_command(
     state: &mut AppState,
     registry: &Registry,
     command: &str,
     source: Option<EntryId>,
+    selection: Option<Path>,
 ) -> Vec<Effect> {
     let Some((source, expr)) =
         source.and_then(|source| entry_expr(state, source).map(|expr| (source, expr)))
@@ -420,5 +459,14 @@ fn reevaluate_command(
     let Some(spec) = registry.get(command) else {
         return Vec::new();
     };
-    apply_command(state, spec, expr).unwrap_or_default()
+    if let Some(path) = &selection
+        && expr.get(path).is_none()
+    {
+        let name = registry.display_name(command);
+        let label = state.session.position_label(source);
+        state.message = Some(format!("{name}({label}'): the part is gone"));
+        return Vec::new();
+    }
+    let (target, selection) = select::command_target(&expr, selection.as_ref());
+    apply_command(state, spec, target, selection).unwrap_or_default()
 }

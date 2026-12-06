@@ -11,8 +11,8 @@ use acas_engine::{
     Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount,
     LogMode, SimplifyOptions, TrigMode,
 };
-use acas_expr::Expr;
 use acas_expr::build::eq;
+use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::args::{default_args, int, text, vars};
@@ -20,7 +20,7 @@ use crate::effect::{Effect, JobId};
 use crate::env::env_from;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
-use crate::spec::{CommandId, CommandSpec};
+use crate::spec::{CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
 use crate::update::DEFAULT_TIME_LIMIT_MS;
 
@@ -39,6 +39,10 @@ pub(crate) struct Pending {
     command: CommandId,
     /// The entry the command ran on; `None` for a trailing `=` on the author line.
     source: Option<EntryId>,
+    /// The selected part of the source the command ran on (`Some(path)`; `None` for the whole
+    /// entry, also for a root selection) — the results are recorded with it, a Rewrite result is
+    /// put back at it, and an error names the source primed (ADR 0021 §1).
+    selection: Option<Path>,
     /// The arguments recorded in the results' provenance (ADR 0026 §9).
     args: BTreeMap<String, ArgValue>,
     /// What the job computes.
@@ -97,16 +101,26 @@ pub(crate) fn command_op(
 }
 
 /// Runs the engine command `spec`: starts the job for `op` on the highlighted entry, recording
-/// `args` (ADR 0026 §9), and returns the one [`Effect::RunEngine`]. When the session's settings
-/// do not evaluate, sets `<Name>(#n): <error>` and returns no effects.
+/// `args` and the selected part `selection` the command ran on (ADR 0026 §9), and returns the
+/// one [`Effect::RunEngine`]. When the session's settings do not evaluate, sets
+/// `<Name>(#n): <error>` and returns no effects.
 pub(crate) fn run_op(
     state: &mut AppState,
     spec: &CommandSpec,
     op: EngineOp,
     args: BTreeMap<String, ArgValue>,
+    selection: Option<Path>,
 ) -> Vec<Effect> {
     let source = state.highlight;
-    start(state, spec, source, op, args, PendingKind::Command)
+    start(
+        state,
+        spec,
+        source,
+        op,
+        args,
+        selection,
+        PendingKind::Command,
+    )
 }
 
 /// `author.accept` of a trailing `=` (R1): starts a Simplify job of `expr`, built from the
@@ -127,7 +141,7 @@ pub(crate) fn start_guess(
         expr: op.expr().clone(),
         input,
     };
-    start(state, spec, None, op, args, kind)
+    start(state, spec, None, op, args, None, kind)
 }
 
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
@@ -146,7 +160,7 @@ pub(crate) fn engine_done(
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
         }
-        Ok(output) => finish_ok(state, pending, output),
+        Ok(output) => finish_ok(state, registry, pending, output),
         Err(error) => fail(state, registry, &pending, &error),
     }
     Vec::new()
@@ -185,27 +199,40 @@ fn fail(
     error: &(impl Display + ?Sized),
 ) {
     let name = registry.display_name(pending.command.as_str());
-    state.message = Some(error_message(state, name, pending.source, error));
+    state.message = Some(error_message(
+        state,
+        name,
+        pending.source,
+        pending.selection.as_ref(),
+        error,
+    ));
 }
 
 // ---------------------------------------------------------------- requests
 
 /// Builds the request for `op` and starts the job `kind` for the command `spec` on `source`,
-/// recording `args` (ADR 0026 §9): returns the one [`Effect::RunEngine`]. When the session's
-/// settings do not evaluate, sets `<Name>(#n): <error>` (see [`error_message`]) and returns no
-/// effects.
+/// recording `args` and the selection `selection` (ADR 0026 §9): returns the one
+/// [`Effect::RunEngine`]. When the session's settings do not evaluate, sets `<Name>(#n):
+/// <error>` (see [`error_message`]) and returns no effects.
 fn start(
     state: &mut AppState,
     spec: &CommandSpec,
     source: Option<EntryId>,
     op: EngineOp,
     args: BTreeMap<String, ArgValue>,
+    selection: Option<Path>,
     kind: PendingKind,
 ) -> Vec<Effect> {
     match request(state, op) {
-        Ok(request) => start_job(state, &spec.id, source, args, kind, request),
+        Ok(request) => start_job(state, &spec.id, source, args, selection, kind, request),
         Err(error) => {
-            state.message = Some(error_message(state, &spec.name, source, &error));
+            state.message = Some(error_message(
+                state,
+                &spec.name,
+                source,
+                selection.as_ref(),
+                &error,
+            ));
             Vec::new()
         }
     }
@@ -229,6 +256,7 @@ fn start_job(
     command: &CommandId,
     source: Option<EntryId>,
     args: BTreeMap<String, ArgValue>,
+    selection: Option<Path>,
     kind: PendingKind,
     request: EngineRequest,
 ) -> Vec<Effect> {
@@ -238,6 +266,7 @@ fn start_job(
         job,
         command: command.clone(),
         source,
+        selection,
         args,
         kind,
     });
@@ -303,16 +332,23 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 // ---------------------------------------------------------------- results
 
 /// The pending job succeeded: appends its results and highlights the last one — or, for a
-/// trailing `=`, appends `expr = result` as typed — and sends a note to the message.
-fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
+/// trailing `=`, appends `expr = result` as typed — and sends a note to the message. A Rewrite
+/// command that ran on a selected part puts each result back into the source entry at the
+/// selection (see [`put_back`]); every result is recorded with the job's selection.
+fn finish_ok(state: &mut AppState, registry: &Registry, pending: Pending, output: EngineOutput) {
     match pending.kind {
         PendingKind::Command => {
+            let rewrite = registry
+                .get(pending.command.as_str())
+                .is_some_and(|spec| spec.kind == CommandKind::Rewrite);
             for result in output.results {
+                let expr = put_back(state, &pending, rewrite, result);
                 state.append_command(
-                    result,
+                    expr,
                     &pending.command,
                     pending.source.iter().copied().collect(),
                     pending.args.clone(),
+                    pending.selection.clone(),
                 );
             }
         }
@@ -330,17 +366,47 @@ fn finish_ok(state: &mut AppState, pending: Pending, output: EngineOutput) {
     }
 }
 
+/// Puts the result `result` of the pending job back into the source entry's current expression
+/// at the job's selection: a Rewrite command replaces only the selected part of a copy of the
+/// whole entry, kept nested (ADR 0021 §1). A Build command's result — or a result whose source
+/// entry or part is gone — is the result itself.
+fn put_back(state: &AppState, pending: &Pending, rewrite: bool, result: Expr) -> Expr {
+    let Some(path) = &pending.selection else {
+        return result;
+    };
+    if !rewrite {
+        return result;
+    }
+    let Some(source) = pending
+        .source
+        .and_then(|id| state.session.get(id))
+        .and_then(|entry| entry.expr())
+    else {
+        return result;
+    };
+    match source.replace_at(path, result.clone()) {
+        Ok(whole) => whole,
+        Err(_) => result,
+    }
+}
+
 /// The message for an engine error of the command `name` on `source`: `<Name>(#n): <error>`
-/// with the source's current position, `<Name>(#?): <error>` when the source is gone, and
+/// with the source's current position — primed `<Name>(#n'): <error>` when the job ran on a
+/// selected part (`selection`) — `<Name>(#?): <error>` when the source is gone, and
 /// `<Name>: <error>` when the job had no source (a trailing `=`).
 fn error_message(
     state: &AppState,
     name: &str,
     source: Option<EntryId>,
+    selection: Option<&Path>,
     error: &(impl Display + ?Sized),
 ) -> String {
     let Some(source) = source else {
         return format!("{name}: {error}");
     };
-    format!("{name}({}): {error}", state.session.position_label(source))
+    let mut label = state.session.position_label(source);
+    if selection.is_some() {
+        label.push('\'');
+    }
+    format!("{name}({label}): {error}")
 }
