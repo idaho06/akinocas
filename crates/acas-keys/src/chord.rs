@@ -25,8 +25,13 @@ pub enum ChordClass {
 impl ChordClass {
     /// The class of `mods` pressed with `key`: as [`ChordClass::of`], except that Shift alone on
     /// a named key or an F-key is [`ChordClass::Shift`] (P6.2a).
-    pub fn of_key(_mods: Mods, _key: Key) -> Self {
-        todo!("P6.2a")
+    pub fn of_key(mods: Mods, key: Key) -> Self {
+        let class = ChordClass::of(mods);
+        if class == ChordClass::Plain && mods.shift && is_named(key) {
+            ChordClass::Shift
+        } else {
+            class
+        }
     }
 
     /// The class of `mods`.
@@ -91,13 +96,17 @@ impl KeyChord {
             match *part {
                 "Ctrl" => mods.ctrl = true,
                 "Alt" => mods.alt = true,
-                "Shift" => {}
+                "Shift" => mods.shift = true,
                 other => return Err(ChordError::UnknownModifier(other.to_string())),
             }
         }
-        // Shift stays unset: `ChordClass::of` ignores it, so Shift is plain.
-        let class = ChordClass::of(mods);
         let trigger = parse_trigger(parts[last])?;
+        // Shift counts only on a named key or an F-key (see `ChordClass::of_key`); a text chord
+        // is always plain.
+        let class = match &trigger {
+            Trigger::Key(key) => ChordClass::of_key(mods, *key),
+            Trigger::Text(_) => ChordClass::of(mods),
+        };
         Ok(KeyChord { class, trigger })
     }
 }
@@ -122,6 +131,12 @@ const NAMED_KEYS: &[(&str, Key)] = &[
     ("PageUp", Key::PageUp),
     ("PageDown", Key::PageDown),
 ];
+
+/// Whether `key` is a named key or an F-key — the keys on which Shift is a chord class of its
+/// own (not a letter or a digit, where Shift only changes the character).
+fn is_named(key: Key) -> bool {
+    matches!(key, Key::F(_)) || NAMED_KEYS.iter().any(|&(_, k)| k == key)
+}
 
 /// The number of an `F`-key by its name: `"F1"`..`"F24"` give `Some(1)`..`Some(24)`; anything
 /// else (`"F0"`, `"F25"`, `"F"`, `"Enter"`) gives `None`.

@@ -109,7 +109,7 @@ impl KeyMachine {
             return unbound_outcome(mode, ChordClass::of(mods), false);
         }
         self.swallow_text = false;
-        let class = ChordClass::of(mods);
+        let class = ChordClass::of_key(mods, key);
         let chord = KeyChord {
             class,
             trigger: Trigger::Key(key),
@@ -211,7 +211,7 @@ impl KeyMachine {
 fn unbound_outcome(mode: Mode, class: ChordClass, tab: bool) -> KeyOutcome {
     match mode {
         Mode::Home | Mode::Select | Mode::Plot => {
-            if class == ChordClass::Plain {
+            if matches!(class, ChordClass::Plain | ChordClass::Shift) {
                 KeyOutcome::Consumed
             } else {
                 KeyOutcome::Pass
