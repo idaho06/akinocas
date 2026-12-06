@@ -198,9 +198,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
         self.focus_author(&ctx);
         self.form.focus(&self.state, &ctx);
+        // The command palette's query field (implementation-plan P6.5 loop c; ADR 0027 §9,
+        // §16): in Palette mode it holds the focus, like the author line's and a form
+        // field's.
+        crate::palette::focus(&self.state, &ctx);
         // The menu bar (P6.4 loop c1; ADR 0027 §4, §9; interaction.md §4; spike S5 K1/K2):
         // declared first, as the window's top panel.
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
+        let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
         let mut painter = FormulaPainter::new(
@@ -254,6 +258,21 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.state.mode,
             status_panel.response.rect.height(),
         );
+        // The command palette (implementation-plan P6.5 loop c; ADR 0027 §9, §16;
+        // interaction.md §2): a floating area drawn last, so it floats above everything,
+        // anchored top-centre just below the menu bar. Its edits are collected while
+        // drawing and dispatched after, so the state is not mutated while it is drawn (as
+        // the form panel's are, P6.2c).
+        let palette_actions = crate::palette::show(
+            &self.state,
+            &self.registry,
+            &self.keymap,
+            &ctx,
+            menu_panel.response.rect.height(),
+        );
+        for action in palette_actions {
+            self.dispatch(&ctx, action);
+        }
         // The menu bar's mode/popup sync (P6.4 loop c1; ADR 0027 §9): a popup open while the
         // mode is not Menu enters Menu mode; Menu mode with no popup open leaves it.
         self.menu_after_draw(&ctx);
@@ -305,9 +324,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 // Esc, an arrow, …) has no text of its own to swallow, so the
                 // swallow it armed is ended here — else it would eat the next
                 // typed character, which arrives without its key press (ADR 0017
-                // §5; tests type bare `Text` events).
-                if let KeyEvent::Press { key, .. } = &key_event
-                    && !crate::input::produces_text(*key)
+                // §5; tests type bare `Text` events). A chord with Ctrl (Ctrl+P,
+                // Ctrl+S, …) produces no `Text` event either, so its swallow is
+                // ended the same way — else it would eat the first letter typed
+                // into the palette (implementation-plan P6.5 loop c).
+                if let KeyEvent::Press { key, mods, .. } = &key_event
+                    && (!crate::input::produces_text(*key) || mods.ctrl)
                 {
                     self.machine.reset();
                 }
@@ -488,6 +510,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Form mode its focused field takes the keyboard.
     pub fn form(&self) -> Option<&acas_commands::FormState> {
         self.state.form.as_ref()
+    }
+
+    /// The open command palette, if any (for tests; implementation-plan P6.5 loop b;
+    /// ADR 0027 §9, §16) — the panel draws it, and in Palette mode its query field takes
+    /// the keyboard.
+    pub fn palette(&self) -> Option<&acas_commands::PaletteState> {
+        self.state.palette.as_ref()
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the

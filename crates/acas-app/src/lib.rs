@@ -16,6 +16,7 @@ mod form;
 mod input;
 mod layout_cache;
 mod menu;
+mod palette;
 mod runtime;
 mod stack;
 mod status;
