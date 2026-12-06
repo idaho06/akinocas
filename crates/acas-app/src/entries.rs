@@ -15,21 +15,22 @@ use std::sync::Arc;
 use acas_commands::{AppState, Mode};
 use acas_expr::{Expr, Path, print_canonical};
 use acas_render::DisplayList;
-use acas_session::{Body, Entry};
+use acas_session::{Body, Entry, EntryId};
 use eframe::egui;
 
 use crate::app::FormulaPainter;
 use crate::paint::{PaintColors, selection_rect};
 
-/// The entry list's cached view state (P6.9): the `#n:` label metrics and the plain-text
-/// contents' widths by position `n`, so a row's height and width are computed without laying
-/// its contents out again.
+/// The entry list's cached view state (P6.9): the `#n:` label metrics by position and the
+/// plain-text contents' widths by entry, so a row's height and width are computed without
+/// laying its contents out again.
 pub(crate) struct EntryRows {
     /// The label metrics by position, laid out on first use.
     labels: HashMap<usize, LabelMetrics>,
-    /// The plain-text contents' width by position (a comment, or a formula whose layout
-    /// failed), laid out on first use.
-    texts: HashMap<usize, f32>,
+    /// The plain-text contents' width by entry id (a comment, or a formula whose layout
+    /// failed), laid out on first use; ids are stable, so insertions and deletions shifting
+    /// the positions do not stale a width.
+    texts: HashMap<EntryId, f32>,
 }
 
 /// The metrics of a `#n:` label galley: the baseline's distance from the galley's top, the
@@ -79,8 +80,49 @@ impl ScrolledTo {
     }
 }
 
+/// One row of the list: its position, its highlight state, the mode, the selection its formula
+/// is laid out with, and the colours they call for.
+struct RowStyle<'a> {
+    /// The row's 1-based position (its `#n`).
+    n: usize,
+    /// The row is the highlighted one.
+    highlighted: bool,
+    /// Select mode: the mark is the selected part, not the whole row.
+    select_mode: bool,
+    /// The selection the row's formula is laid out with (only the highlighted row's).
+    selection: Option<&'a Path>,
+    /// The colours to paint the row with.
+    colors: PaintColors,
+}
+
+impl<'a> RowStyle<'a> {
+    /// The row at position `n`: highlighted when `n` is the highlight, laid out at the app's
+    /// selection only when highlighted. Outside Select mode the highlighted row is inked in the
+    /// selection's text colour (readable on the highlight fill).
+    fn new(
+        visuals: &egui::Visuals,
+        highlight: Option<usize>,
+        select_mode: bool,
+        selection: Option<&'a Path>,
+        n: usize,
+    ) -> Self {
+        let highlighted = highlight == Some(n);
+        let mut colors = PaintColors::from_visuals(visuals);
+        if highlighted && !select_mode {
+            colors.ink = visuals.selection.stroke.color;
+        }
+        Self {
+            n,
+            highlighted,
+            select_mode,
+            selection: row_selection(highlight, n, selection),
+            colors,
+        }
+    }
+}
+
 impl EntryRows {
-    /// An empty label cache.
+    /// An empty cache.
     pub(crate) fn new() -> Self {
         Self {
             labels: HashMap::new(),
@@ -107,9 +149,9 @@ impl EntryRows {
     }
 
     /// The width of `entry`'s plain-text contents (a comment, or a formula whose layout
-    /// failed), laid out once per position.
-    fn text_width(&mut self, ui: &egui::Ui, entry: &Entry, n: usize) -> f32 {
-        if let Some(width) = self.texts.get(&n) {
+    /// failed), laid out once per entry.
+    fn text_width(&mut self, ui: &egui::Ui, entry: &Entry) -> f32 {
+        if let Some(width) = self.texts.get(&entry.id) {
             return *width;
         }
         let font = egui::TextStyle::Body.resolve(ui.style());
@@ -121,7 +163,7 @@ impl EntryRows {
             .painter()
             .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);
         let width = galley.size().x;
-        self.texts.insert(n, width);
+        self.texts.insert(entry.id, width);
         width
     }
 }
@@ -147,15 +189,8 @@ pub(crate) fn show(
     let mut content_width: f32 = 0.0;
     let mut y = 0.0;
     for (i, entry) in entries.iter().enumerate() {
-        let n = i + 1;
-        let (height, width) = row_size(
-            ui,
-            rows,
-            painter,
-            entry,
-            n,
-            row_selection(highlight, n, selection),
-        );
+        let style = RowStyle::new(ui.visuals(), highlight, select_mode, selection, i + 1);
+        let (height, width) = row_size(ui, rows, painter, entry, &style);
         geoms.push(RowGeom { top: y, height });
         content_width = content_width.max(width);
         y += height;
@@ -181,43 +216,25 @@ pub(crate) fn show(
             ui.skip_ahead_auto_ids(first);
             let mut part_rect: Option<egui::Rect> = None;
             for i in first..last {
+                let style = RowStyle::new(ui.visuals(), highlight, select_mode, selection, i + 1);
                 let rect = row_rect(x_range, content_top, geoms[i]);
                 let painted = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                    entry_row(
-                        ui,
-                        painter,
-                        &entries[i],
-                        i + 1,
-                        highlight == Some(i + 1),
-                        select_mode,
-                        row_selection(highlight, i + 1, selection),
-                    )
+                    entry_row(ui, painter, &entries[i], &style)
                 });
-                if highlight == Some(i + 1) {
+                if style.highlighted {
                     part_rect = painted.inner;
                 }
             }
             // Scroll the highlighted row into view when the highlight changes, and the selected
             // part when the selection changes — each only once, in one scroll request.
-            let mut target = None;
-            if let Some(n) = highlight
-                && scrolled_to.row != Some(n)
-                && n >= 1
-                && n <= entries.len()
-            {
-                target = Some(row_rect(x_range, content_top, geoms[n - 1]));
-                scrolled_to.row = Some(n);
-            }
-            if let (Some(n), Some(path)) = (highlight, selection) {
-                let scrolled = (n, path.clone());
-                if scrolled_to.part.as_ref() != Some(&scrolled)
-                    && let Some(part) = part_rect
-                {
-                    target = Some(target.map_or(part, |rect| rect.union(part)));
-                    scrolled_to.part = Some(scrolled);
-                }
-            }
-            if let Some(rect) = target {
+            if let Some(rect) = scroll_target(
+                scrolled_to,
+                highlight,
+                selection,
+                entries.len(),
+                part_rect,
+                |n| row_rect(x_range, content_top, geoms[n - 1]),
+            ) {
                 ui.scroll_to_rect(rect, None);
             }
         });
@@ -238,56 +255,78 @@ fn row_rect(x_range: egui::Rangef, content_top: f32, row: RowGeom) -> egui::Rect
     egui::Rect::from_x_y_ranges(x_range, content_top + row.top..=content_top + row.bottom())
 }
 
+/// The rect to scroll into view this frame, if any, with the scroll memory updated for it: the
+/// highlighted row when the highlight changed, unioned with the selected part's rect when the
+/// selection changed — each scrolled to only once. `row` maps a 1-based position to its screen
+/// rect.
+fn scroll_target(
+    scrolled_to: &mut ScrolledTo,
+    highlight: Option<usize>,
+    selection: Option<&Path>,
+    entry_count: usize,
+    part_rect: Option<egui::Rect>,
+    row: impl FnOnce(usize) -> egui::Rect,
+) -> Option<egui::Rect> {
+    let mut target = None;
+    if let Some(n) = highlight
+        && scrolled_to.row != Some(n)
+        && n >= 1
+        && n <= entry_count
+    {
+        target = Some(row(n));
+        scrolled_to.row = Some(n);
+    }
+    if let (Some(n), Some(path)) = (highlight, selection) {
+        let scrolled = (n, path.clone());
+        if scrolled_to.part.as_ref() != Some(&scrolled)
+            && let Some(part) = part_rect
+        {
+            target = Some(target.map_or(part, |rect| rect.union(part)));
+            scrolled_to.part = Some(scrolled);
+        }
+    }
+    target
+}
+
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
-/// baseline. A highlighted row is marked per the mode: outside Select mode the row has the
-/// selection background and is inked in the selection's text colour (readable on that
-/// background); in Select mode the row is not filled and keeps the text ink, so only the
-/// selected part is selection-coloured, via its formula's background. Returns the selected
-/// part's screen rect, when the row's formula was painted with a selection background.
+/// baseline, marked per `style`. Returns the selected part's screen rect, when the row's
+/// formula was painted with a selection background.
 fn entry_row(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
-    n: usize,
-    highlighted: bool,
-    select_mode: bool,
-    selection: Option<&Path>,
+    style: &RowStyle<'_>,
 ) -> Option<egui::Rect> {
-    let visuals = ui.visuals();
     let mut frame = egui::Frame::NONE;
-    let mut colors = PaintColors::from_visuals(visuals);
-    if highlighted && !select_mode {
-        colors.ink = visuals.selection.stroke.color;
-        frame = frame.fill(colors.highlight);
+    if style.highlighted && !style.select_mode {
+        frame = frame.fill(style.colors.highlight);
     }
     frame
         .show(ui, |ui| {
-            ui.horizontal_top(|ui| row_contents(ui, painter, entry, n, selection, colors))
+            ui.horizontal_top(|ui| row_contents(ui, painter, entry, style))
                 .inner
         })
         .inner
 }
 
-/// The label and the contents of a row: the typeset formula of an expression, laid out at
-/// `selection` (so its selected part carries the selection background), or the comment text as
-/// a plain label. Returns the selected part's screen rect, if there is one.
+/// The label and the contents of a row: the typeset formula of an expression, laid out at the
+/// row's selection (so its selected part carries the selection background), or the comment
+/// text as a plain label. Returns the selected part's screen rect, if there is one.
 fn row_contents(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
-    n: usize,
-    selection: Option<&Path>,
-    colors: PaintColors,
+    style: &RowStyle<'_>,
 ) -> Option<egui::Rect> {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let label = ui
         .painter()
-        .layout_no_wrap(format!("#{n}:"), font, colors.ink);
+        .layout_no_wrap(format!("#{}:", style.n), font, style.colors.ink);
     match &entry.body {
-        Body::Expr(expr) => formula_contents(ui, painter, entry, expr, selection, label, colors),
+        Body::Expr(expr) => formula_contents(ui, painter, entry, expr, style, label),
         // the row's ink, so the text stays readable on the highlight
         Body::Comment(text) => {
-            plain_contents(ui, label, egui::RichText::new(text).color(colors.ink));
+            plain_contents(ui, label, egui::RichText::new(text).color(style.colors.ink));
             None
         }
     }
@@ -301,17 +340,16 @@ fn plain_contents(ui: &mut egui::Ui, label: Arc<egui::Galley>, text: impl Into<e
 
 /// The label and the formula of a row, both pushed down so their baselines meet; if the layout
 /// failed (cached), the label and the canonical text. Returns the screen rect of the formula's
-/// selection background, when `selection` was laid out into it.
+/// selection background, when the row's selection was laid out into it.
 fn formula_contents(
     ui: &mut egui::Ui,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
     expr: &Expr,
-    selection: Option<&Path>,
+    style: &RowStyle<'_>,
     label: Arc<egui::Galley>,
-    colors: PaintColors,
 ) -> Option<egui::Rect> {
-    let Some(list) = painter.entry_list(entry, selection) else {
+    let Some(list) = painter.entry_list(entry, style.selection) else {
         plain_contents(ui, label, print_canonical(expr));
         return None;
     };
@@ -321,26 +359,25 @@ fn formula_contents(
         ui.label(label);
     });
     let origin = at_baseline(ui, list.ascent, top, |ui| {
-        painter.paint_list_inline(ui, &list, colors)
+        painter.paint_list_inline(ui, &list, style.colors)
     });
     selection_rect(&list, origin)
 }
 
-/// The height and width of `entry`'s row (`n` = its 1-based position), laid out at `selection`:
-/// the label and the formula share a baseline pushed down to the taller ascent, so the row is
-/// that `top` plus the deeper of the two descents, and as wide as the label, the gap and the
-/// formula; a comment or a failed layout is a plain text row.
+/// The height and width of `entry`'s row, laid out at the row's selection: the label and the
+/// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
+/// the deeper of the two descents, and as wide as the label, the gap and the formula; a
+/// comment or a failed layout is a plain text row.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     entry: &Entry,
-    n: usize,
-    selection: Option<&Path>,
+    style: &RowStyle<'_>,
 ) -> (f32, f32) {
-    let label = rows.label_metrics(ui, n);
+    let label = rows.label_metrics(ui, style.n);
     let gap = ui.spacing().item_spacing.x;
-    match painter.entry_list(entry, selection) {
+    match painter.entry_list(entry, style.selection) {
         Some(list) => {
             let height =
                 baseline_top(&list, label.ascent) + list.descent.max(label.height - label.ascent);
@@ -350,20 +387,18 @@ fn row_size(
             let height = label
                 .height
                 .max(ui.text_style_height(&egui::TextStyle::Body));
-            let width = label.width + gap + rows.text_width(ui, entry, n);
+            let width = label.width + gap + rows.text_width(ui, entry);
             (height, width)
         }
     }
 }
 
-/// The shared baseline's distance from the row's top: the taller of the formula's and the
-/// label's ascents.
+/// The shared baseline's distance from the row's top.
 fn baseline_top(list: &DisplayList, label_ascent: f32) -> f32 {
     list.ascent.max(label_ascent)
 }
 
-/// Runs `child` in a vertical strip pushed down by `top - ascent`, so the child's baseline
-/// (at `ascent` from its top) sits `top` points below the row's top.
+/// Runs `child` with its baseline (at `ascent` from its top) `top` points below the row's top.
 fn at_baseline<R>(
     ui: &mut egui::Ui,
     ascent: f32,
@@ -377,8 +412,7 @@ fn at_baseline<R>(
     .inner
 }
 
-/// The distance from the top of a one-line `galley` to its baseline: the row's offset plus its
-/// first glyph's `pos.y` (the baseline within the row).
+/// The distance from the top of a one-line `galley` to its baseline.
 fn baseline_offset(galley: &egui::Galley) -> f32 {
     galley.rows.first().map_or(0.0, |row| {
         row.pos.y + row.glyphs.first().map_or(0.0, |g| g.pos.y)
