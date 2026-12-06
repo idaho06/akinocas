@@ -89,6 +89,18 @@ pub fn letter<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, c: char) {
     press_with(h, key, Some(&c.to_string()));
 }
 
+/// `Alt+letter`, as typed: Alt down, the letter (with its text), Alt up — a menu's mnemonic
+/// (P6.4).
+pub fn alt_letter<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, c: char) {
+    let key = Key::from_name(&c.to_ascii_uppercase().to_string()).expect("letter key");
+    h.event(key_event(Key::AltLeft, true, Modifiers::ALT));
+    h.event(key_event(key, true, Modifiers::ALT));
+    h.event(Event::Text(c.to_string()));
+    h.event(key_event(key, false, Modifiers::ALT));
+    h.event(key_event(Key::AltLeft, false, Modifiers::NONE));
+    h.run_steps(3);
+}
+
 /// Text as the text field receives it (one `Text` event per character).
 pub fn type_text<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, s: &str) {
     for c in s.chars() {

@@ -41,17 +41,6 @@ fn alt_alone(h: &mut App) {
     h.run_steps(3);
 }
 
-/// `Alt+letter`, as typed: Alt down, the letter (with its text), Alt up.
-fn alt_letter(h: &mut App, c: char) {
-    let key = Key::from_name(&c.to_ascii_uppercase().to_string()).expect("letter key");
-    h.event(key_event(Key::AltLeft, true, Modifiers::ALT));
-    h.event(key_event(key, true, Modifiers::ALT));
-    h.event(Event::Text(c.to_string()));
-    h.event(key_event(key, false, Modifiers::ALT));
-    h.event(key_event(Key::AltLeft, false, Modifiers::NONE));
-    h.run_steps(3);
-}
-
 /// A primary click at `(x, y)`.
 fn click_at(h: &mut App, x: f32, y: f32) {
     let pos = pos2(x, y);
