@@ -352,3 +352,56 @@ fn a_math_command_from_the_menu_opens_its_form_and_esc_goes_back_where_the_menu_
     run(&mut state, "form.cancel");
     assert_eq!(state.mode, Mode::Select);
 }
+
+// ---------------------------------------------------------------- mnemonics (P6.4 loop c1)
+
+/// A menu's letter is its title's first; an item's is its command's own key letter when the
+/// label has it (Derive's capitals: `soLve`, `sUbstitute`), else the label's first letter not
+/// yet taken in that menu (P).
+#[test]
+fn menus_and_items_have_unique_mnemonics_from_their_labels() {
+    let menus = registry().menus();
+    let titles: Vec<char> = menus.iter().map(|m| m.mnemonic).collect();
+    assert_eq!(titles, ['f', 'e', 'v', 'a', 'c', 'm', 'p', 's', 'h']);
+    for menu in &menus {
+        let mut seen = Vec::new();
+        for item in &menu.items {
+            assert!(
+                item.label.to_lowercase().contains(item.mnemonic),
+                "{}: {}",
+                item.label,
+                item.mnemonic
+            );
+            assert!(
+                !seen.contains(&item.mnemonic),
+                "{}: {}",
+                menu.title,
+                item.mnemonic
+            );
+            seen.push(item.mnemonic);
+        }
+    }
+}
+
+#[test]
+fn item_mnemonics_follow_the_command_keys_then_the_label() {
+    let menus = registry().menus();
+    let letters = |title: &str| -> String {
+        menus
+            .iter()
+            .find(|m| m.title == title)
+            .expect("a menu")
+            .items
+            .iter()
+            .map(|i| i.mnemonic)
+            .collect()
+    };
+    assert_eq!(letters("Algebra"), "sefluxk");
+    assert_eq!(letters("Calculus"), "diltsp");
+    assert_eq!(letters("Matrix"), "diter");
+    assert_eq!(letters("Edit"), "urcodi");
+    assert_eq!(letters("File"), "nopsaexrq");
+    assert_eq!(letters("View"), "szot");
+    assert_eq!(letters("Session"), "imdae");
+    assert_eq!(letters("Help"), "kia");
+}
