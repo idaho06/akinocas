@@ -1670,13 +1670,15 @@ activities that v1 can do become acceptance scenarios (ADR 0021 §10).
   2. P6.1b (needs P6.0);
   3. P6.7a ∥ P6.1c;
   4. P6.7b ∥ P6.2a;
-  5. P6.2b ∥ P6.6;
-  6. P6.2c;
-  7. P6.3, then P6.8;
-  8. P6.4;
-  9. P6.5;
-  10. P6.10;
-  11. P6.11.
+  5. P6.3 (moved ahead of the forms at the owner's request, 2026-12-06: a running-job
+     indicator);
+  6. P6.2b ∥ P6.6;
+  7. P6.2c;
+  8. P6.8;
+  9. P6.4;
+  10. P6.5;
+  11. P6.10;
+  12. P6.11.
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P6.0 Derive checks for Select, forms and Esc
@@ -1750,7 +1752,11 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
   - A `Cancelled` reply sets `<Name>(#n): aborted` (Derive's message is `Aborted`, check 24),
     appends nothing and keeps the source highlighted.
   - Commits: `test(commands): specify busy and cancel`, `feat(commands): busy and cancel`.
-- **P6.7b `acas-app`:**
+- **P6.7b `acas-app`:** **Status:** done (2026-12-06): 6 tests (`c123fc2`, `7fcf095`, refactor
+  `3352f1f`). An `EngineHost` thread owns the engine, made on the first job; the app keeps a
+  request log (`AkinoApp::requests`) as tests can no longer borrow the engine. A worker that
+  cannot start now shows at the first engine command, not when the window opens. Owner's live
+  check passed (`9^9^9`: busy refusal, `Esc` → `aborted`, the 30 s limit).
   - Scope: `src/{runtime,app,worker}.rs`, `tests/common`, new `tests/background.rs`.
   - The engine runs on its own thread, joined by `mpsc` channels: `RunEngine` sends the job, each
     frame drains the replies and asks for a repaint while busy.
@@ -1767,7 +1773,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 
 ### P6.2 Forms
 - **Needs:** P6.1b and P6.7a.
-- **P6.2a `acas-keys`:**
+- **P6.2a `acas-keys`:** **Status:** done (2026-12-06): 4 tests (`09b6de4`, `cd154ac`, Claude).
+  `ChordClass::Shift` for Shift alone on a named key or an F-key; `Shift+↑` is no longer `↑`.
   - Scope: `src/{chord,keymap}.rs`, `tests/{chord,machine}.rs`.
   - Shift is a chord class for named keys (Tab, F-keys, arrows); a letter with Shift still matches
     as plain (ADR 0027 §11). `Shift+Tab` must parse as a key sequence.
@@ -1819,6 +1826,10 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - **Commits:** `test(app): specify the which-key popup`, `feat(app): which-key popup`.
 
 ### P6.3 Status line
+- **Status:** done (2026-12-06): 10 + 5 tests (`8e8259d`, `1ee6059`, `f7fb948`, `793890d`,
+  `e33acf8`, refactors `403bef2`, `e95474f`). Messages have a kind (`Info` / `Error`). The time
+  part uses Derive's wording: `computing… 1.2 seconds`, `Compute time: 0.3 seconds`; none after
+  a cancelled job. The engine host owns the job clock.
 - **Scope:** `crates/acas-commands`: `src/state.rs`, new `src/status.rs`, and every file that sets
   the message (`src/{update,run,select,form}.rs`), `tests/status.rs`; then
   `crates/acas-app/src/status.rs`.
