@@ -70,20 +70,25 @@ impl Path {
 
     /// The path of the last child in `root`; `None` if the node is an atom, has no children, or
     /// this path is not in `root`.
-    pub fn last_child(&self, _root: &Expr) -> Option<Path> {
-        todo!("P6.1a")
+    pub fn last_child(&self, root: &Expr) -> Option<Path> {
+        match root.get(self)? {
+            Expr::Node(_, children) if !children.is_empty() => Some(self.child(children.len() - 1)),
+            _ => None,
+        }
     }
 
     /// The path of the first sibling in `root` (this path itself when it is the first child);
     /// `None` for the root or if this path is not in `root`.
-    pub fn first_sibling(&self, _root: &Expr) -> Option<Path> {
-        todo!("P6.1a")
+    pub fn first_sibling(&self, root: &Expr) -> Option<Path> {
+        root.get(self)?;
+        self.parent()?.first_child(root)
     }
 
     /// The path of the last sibling in `root` (this path itself when it is the last child);
     /// `None` for the root or if this path is not in `root`.
-    pub fn last_sibling(&self, _root: &Expr) -> Option<Path> {
-        todo!("P6.1a")
+    pub fn last_sibling(&self, root: &Expr) -> Option<Path> {
+        root.get(self)?;
+        self.parent()?.last_child(root)
     }
 }
 
