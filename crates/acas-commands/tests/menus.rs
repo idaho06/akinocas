@@ -248,8 +248,8 @@ fn only_the_session_settings_have_values() {
 // ---------------------------------------------------------------- availability
 
 /// The commands of later phases (ADR 0027 §4): persistence and preferences (Phase 8), plots
-/// (Phase 7), themes and help pages (Phase 9), Declare variable (P8.2, ADR 0027 §17), and the
-/// palette until P6.5.
+/// (Phase 7), themes and help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17); the
+/// palette is available since P6.5.
 const LATER: &[&str] = &[
     "session.new",
     "session.open",
@@ -268,7 +268,6 @@ const LATER: &[&str] = &[
     "help.keys",
     "help.syntax",
     "help.context",
-    "palette.open",
 ];
 
 #[test]

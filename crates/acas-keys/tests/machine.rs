@@ -474,3 +474,16 @@ fn shift_letters_are_still_plain() {
         command("algebra.simplify")
     );
 }
+
+// ---------------------------------------------------------------- Palette (P6.5)
+
+#[test]
+fn letters_reach_the_palette_s_text_field() {
+    // In Palette mode the query field takes every unbound key and text, as in Form and Menu.
+    let mut k = Keys::new();
+    assert_eq!(k.typed(Mode::Palette, 's'), [Pass, Pass, Pass]);
+    assert_eq!(
+        k.feed(Mode::Palette, press(Key::Escape)),
+        command("palette.close")
+    );
+}

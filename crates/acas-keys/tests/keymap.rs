@@ -180,3 +180,30 @@ fn keys_follow_a_rebinding() {
         Some("Ctrl+K".to_string())
     );
 }
+
+#[test]
+fn palette_keys_work_in_palette_mode() {
+    // P6.5: Ctrl+P opens it from Home and Select; in it the arrows move, Enter runs, Esc closes.
+    let map = map();
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Ctrl+P")),
+        command("palette.open")
+    );
+    assert_eq!(
+        map.lookup(Mode::Select, &chords("Ctrl+P")),
+        command("palette.open")
+    );
+    for (keys, id) in [
+        ("Up", "palette.prev"),
+        ("Down", "palette.next"),
+        ("Enter", "palette.run"),
+        ("Esc", "palette.close"),
+    ] {
+        assert_eq!(
+            map.lookup(Mode::Palette, &chords(keys)),
+            command(id),
+            "{keys}"
+        );
+    }
+    assert_eq!(map.lookup(Mode::Palette, &chords("S")), Lookup::None);
+}
