@@ -1810,8 +1810,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 - **P6.2c `acas-app`:**
   - Scope: new `src/form.rs`, `src/{app,runtime}.rs`, `tests/{commands,worker,select,background}.rs`
     (adapted), new `tests/form.rs`.
-  - A form panel above the author line: one `TextEdit` per text field, a choice field as a row
-    with the current option marked.
+  - A form panel above the author line (a bottom panel, not a popup or a modal: ADR 0027 §19):
+    one `TextEdit` per text field, a choice field as a row with the current option marked.
   - `InsertText` goes in at the caret of the focused field or of the author line.
   - Tests: every form completes with Enter alone; Ctrl+Enter; F3 and F4 in the author line and in
     a field; `F R Enter`; Substitute on a part and on a whole entry.
@@ -1820,7 +1820,8 @@ Before the forms, because it settles the busy state and `Esc` (ADR 0026 §3).
 
 ### P6.6 Which-key popup
 - **Scope:** `crates/acas-app`: new `src/whichkey.rs`, `src/app.rs`, `tests/whichkey.rs`.
-- **Spec:** after a prefix has been pending for 300 ms (P), a small popup lists its continuations
+- **Spec:** after a prefix has been pending for 300 ms (P), a small floating area just above the
+  status line, which never takes the focus (ADR 0027 §19, P), lists its continuations
   from `KeyMap::continuations` (`D Differentiate`, `I Integrate`, …). It closes on the next key or
   `Esc`.
 - **Commits:** `test(app): specify the which-key popup`, `feat(app): which-key popup`.

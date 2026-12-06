@@ -83,6 +83,11 @@ cancel, error display, and a cheaper frame. Several questions were open at the m
     the result unsimplified (derive-reference check 23); AkinoCAS stays consistent with ADR 0018
     instead. This is a deliberate exception to ADR 0020. The result is one entry, with the origin
     `Simplify(Substitute(#n))`, as Derive's `Simp(Int(#1,x))` (check 22).
+19. **Forms are a bottom panel above the author line** (owner, 2026-12-06, for now): not a
+    popup or a modal dialog. As Derive's prompt lines, the entries stay visible above it (so the
+    highlighted part can be watched and picked with `F3`/`F4`); it takes the keyboard through
+    Form mode and disappears when the form ends. The which-key popup (P6.6) is a small floating
+    area just above the status line that never takes the focus (Proposed).
 
 ## Consequences
 
