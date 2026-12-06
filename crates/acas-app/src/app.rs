@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acas_commands::{Action, AppState, Mode, Registry};
-use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
+use acas_engine::{Engine, EngineError, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::{Expr, Path};
 use acas_keys::{KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
@@ -23,6 +23,7 @@ use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
+use crate::runtime::JobClock;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
 pub const AUTHOR_ID: &str = "author";
@@ -63,6 +64,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// first job; its replies are drained at the start of every frame and it records every
     /// request sent.
     host: EngineHost,
+    /// The status line's time part (derive-reference §1, check 22): when the pending engine
+    /// job was sent, and how long the last answered job took.
+    clock: JobClock,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -135,6 +139,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             preview: None,
             rows: EntryRows::new(),
             host: EngineHost::new(factory),
+            clock: JobClock::new(),
             engine: PhantomData,
         })
     }
@@ -151,10 +156,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
         self.focus_author(&ctx);
-        let status = self.status_text();
+        let status = self.state.status_line(&self.registry);
+        let time = self.clock.text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
         // Declared before the author panel so the status line is the lowest panel.
-        egui::Panel::bottom("status").show(ui, |ui| crate::status::show(&status, ui));
+        egui::Panel::bottom("status")
+            .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
         egui::Panel::bottom("author").show(ui, |ui| {
             crate::author::show(
                 &mut self.state.author,
@@ -203,16 +210,30 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3).
+    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3), timing them on
+    /// `clock` for the status line's time part.
     fn dispatch(&mut self, action: Action) {
-        crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
+        crate::runtime::dispatch(
+            &mut self.state,
+            &self.registry,
+            &mut self.host,
+            &mut self.clock,
+            action,
+        );
     }
 
     /// Drains every reply the engine host has sent so far and feeds each into the dispatch
     /// (P6.7b): a job's answer becomes [`Action::EngineDone`], a failed engine start
-    /// [`Action::EngineUnavailable`].
+    /// [`Action::EngineUnavailable`]. Each reply is timed on the clock as it is collected: a
+    /// result or an engine error gets the job's elapsed time as the compute time; a cancelled
+    /// job or an unavailable engine gets no time part (derive-reference check 22, check 24).
     fn collect_replies(&mut self) {
         for reply in self.host.take_replies() {
+            let timed = match &reply.result {
+                Ok(response) => !matches!(response, Err(EngineError::Cancelled)),
+                Err(_) => false,
+            };
+            self.clock.job_answered(timed);
             let action = match reply.result {
                 Ok(response) => Action::EngineDone(reply.job, response),
                 Err(reason) => Action::EngineUnavailable(reply.job, reason),
