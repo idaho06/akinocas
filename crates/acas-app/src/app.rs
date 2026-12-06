@@ -300,20 +300,32 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3) — and inserts every
-    /// [`acas_commands::Effect::InsertText`] it produced at the caret (F3/F4; see
-    /// [`Self::insert_text`]). An accept of the author line that fails to parse is marked, so
-    /// the line shows the error (P6.8; see [`Self::mark_parse_error`]).
+    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3) — and runs the
+    /// effects the runtime leaves to the app: every
+    /// [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4; see
+    /// [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard (Edit ▸
+    /// Copy as text / LaTeX) and [`acas_commands::Effect::Quit`] closes the window (File ▸ Quit;
+    /// implementation-plan P6.4; ADR 0027 §4; interaction.md §4). An accept of the author line
+    /// that fails to parse is marked, so the line shows the error (P6.8; see
+    /// [`Self::mark_parse_error`]).
     fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // P6.8: whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
-        let inserts =
+        let effects =
             crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
         if accept {
             self.mark_parse_error(ctx);
         }
-        for text in inserts {
-            self.insert_text(ctx, &text);
+        for effect in effects {
+            match effect {
+                crate::runtime::AppEffect::InsertText(text) => self.insert_text(ctx, &text),
+                // Edit ▸ Copy as text / LaTeX (P6.4; ADR 0027 §4): the clipboard is the app's.
+                crate::runtime::AppEffect::CopyText(text) => ctx.copy_text(text),
+                // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.
+                crate::runtime::AppEffect::Quit => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close)
+                }
+            }
         }
     }
 

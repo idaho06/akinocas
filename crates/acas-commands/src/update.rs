@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
-use acas_expr::{Expr, ParseError, Path, print_canonical};
+use acas_expr::{Expr, ParseError, Path, print_canonical, print_latex};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
@@ -11,11 +11,12 @@ use crate::args::default_args;
 use crate::build;
 use crate::effect::Effect;
 use crate::form;
+use crate::menu::Setting;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
-use crate::state::AppState;
+use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
 
 /// The engine time limit of every request, in milliseconds (ADR 0024: 30 s; a preference
 /// from P8.2).
@@ -45,7 +46,10 @@ fn refuse_if_busy(state: &mut AppState) -> bool {
 ///   failed applicability ([`applicability_refusal`]) only sets a message, a math command
 ///   opens its form ([`form::open`], ADR 0027 §5) — busy and applicability are checked at
 ///   submit — and an App command goes to its helper below (the author line, navigation,
-///   delete, undo/redo, re-evaluate, the form keys);
+///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands of
+///   P6.4: the Session settings, zoom, Quit, About, the copies);
+/// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's setting
+///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]).
 ///
 /// Every rule lives on the helper that implements it; see their docs.
@@ -58,6 +62,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::Run(id) => {
             state.message = None;
             run_id(state, registry, &id)
+        }
+        Action::SetSetting(setting) => {
+            state.message = None;
+            set_setting(state, setting);
+            Vec::new()
         }
         Action::FormEdit(field, text) => {
             form::edit_field(state, field, text);
@@ -78,7 +87,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// applicability check happens here, both happen at [`submit`]. An App command goes through
 /// the applicability check ([`applicability_refusal`]) and then the match below (the author
 /// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
-/// keys, the menu bar), or sets `<Name>: not available yet`.
+/// keys, the menu bar, and the menu items' commands of P6.4 — the Session settings and their
+/// cycling, zoom, Quit, About, the copies, Insert entry from Home), or sets
+/// `<Name>: not available yet`.
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -127,10 +138,30 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "form.cancel" => form::cancel(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
+        "entry.copy_text" => return copy_entry(state, print_canonical),
+        "entry.copy_latex" => return copy_entry(state, print_latex),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
         "menu.open" => open_menu(state),
         "menu.close" => close_menu(state),
+        // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
+        // §4).
+        "app.quit" => return vec![Effect::Quit],
+        "help.about" => about(state),
+        "view.zoom_in" => zoom(state, 1),
+        "view.zoom_out" => zoom(state, -1),
+        "session.input_mode" => cycle_setting(
+            state,
+            Setting::InputMode(state.session.settings().input_mode),
+        ),
+        "session.multiplication" => cycle_setting(
+            state,
+            Setting::Multiplication(state.session.settings().implicit_mul),
+        ),
+        "session.domain" => cycle_setting(state, Setting::Domain(state.session.settings().domain)),
+        "session.angles" => {
+            cycle_setting(state, Setting::Angles(state.session.settings().angle_unit))
+        }
         _ => state.error(format!("{}: not available yet", spec.name)),
     }
     Vec::new()
@@ -514,19 +545,27 @@ fn cancel_author(state: &mut AppState) {
 /// expression — or its selected part when the selection is a non-root path inside it (Select
 /// mode, or a form opened from Select; see [`select::target_expr`]) — as canonical text, as
 /// one [`Effect::InsertText`] at the caret of the author line or the focused form field (the
-/// app's text widget owns the caret, ADR 0027 consequences); F4 wraps the text in parentheses.
-/// The mode does not change. The applicability check above already refused it with
+/// app's text widget owns the caret, ADR 0027 consequences). F4 wraps the text in parentheses.
+/// In Author and Form the mode does not change. From Home or Select — the Edit menu's
+/// `Insert entry into author line` (implementation-plan P6.4 loop b; ADR 0027 §4;
+/// interaction.md §4) — the command also starts the author line: Author mode, the selection
+/// cleared as leaving Select does; the text is computed from the selection BEFORE that. The
+/// applicability check above already refused it with
 /// `Insert entry: no entry highlighted` when nothing is highlighted.
-fn insert_entry(state: &AppState, paren: bool) -> Vec<Effect> {
+fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };
     let text = print_canonical(select::target_expr(state, expr));
-    vec![Effect::InsertText(if paren {
-        format!("({text})")
-    } else {
-        text
-    })]
+    let text = if paren { format!("({text})") } else { text };
+    if state.mode != Mode::Author && state.mode != Mode::Form {
+        // The Edit menu's item from Home or Select: start the author line with the entry's
+        // text (P6.4; ADR 0027 §4; interaction.md §4), clearing the selection as leaving
+        // Select does.
+        state.selection = None;
+        state.mode = Mode::Author;
+    }
+    vec![Effect::InsertText(text)]
 }
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
@@ -599,6 +638,65 @@ fn open_menu(state: &mut AppState) {
 /// (`return_mode`, ADR 0027 §9); the selection is kept.
 fn close_menu(state: &mut AppState) {
     state.mode = state.return_mode;
+}
+
+// ---------------------------------------------------------------- the menu items' App commands
+
+/// `Action::SetSetting(setting)` — a value picked in a Session submenu (implementation-plan
+/// P6.4 loop b; ADR 0027 §4; interaction.md §4): sets that setting in the session's settings
+/// through [`acas_session::Session::set_settings`], which is one undo step — unless the value
+/// is already the current one, in which case nothing changes and no undo step is recorded.
+fn set_setting(state: &mut AppState, setting: Setting) {
+    let mut settings = state.session.settings().clone();
+    let changed = match setting {
+        Setting::InputMode(value) => std::mem::replace(&mut settings.input_mode, value) != value,
+        Setting::Multiplication(value) => {
+            std::mem::replace(&mut settings.implicit_mul, value) != value
+        }
+        Setting::Domain(value) => std::mem::replace(&mut settings.domain, value) != value,
+        Setting::Angles(value) => std::mem::replace(&mut settings.angle_unit, value) != value,
+    };
+    if changed {
+        state.session.set_settings(settings);
+    }
+}
+
+/// The `session.input_mode` / `session.multiplication` / `session.domain` / `session.angles`
+/// commands (Session menu, keys or palette; implementation-plan P6.4 loop b; ADR 0027 §4;
+/// interaction.md §4): cycle their setting to its other value through [`set_setting`] — one
+/// undo step. `current` is the setting's current value.
+fn cycle_setting(state: &mut AppState, current: Setting) {
+    set_setting(state, current.other());
+}
+
+/// `view.zoom_in` / `view.zoom_out` (View menu; implementation-plan P6.4 loop b; ADR 0027 §4;
+/// interaction.md §4): steps the math size's zoom by `delta`, clamped to
+/// [`ZOOM_MIN`]..=[`ZOOM_MAX`]; not an undo step. The app maps a step to the math size.
+fn zoom(state: &mut AppState, delta: i32) {
+    state.zoom = (state.zoom + delta).clamp(ZOOM_MIN, ZOOM_MAX);
+}
+
+/// `help.about` (Help menu; implementation-plan P6.4 loop b; ADR 0027 §4; interaction.md §4):
+/// names the app, its version and its licence on the status line.
+fn about(state: &mut AppState) {
+    state.info(format!(
+        "AkinoCAS {} · GPL-3.0-or-later",
+        env!("CARGO_PKG_VERSION")
+    ));
+}
+
+/// `entry.copy_text` / `entry.copy_latex` (Edit menu; implementation-plan P6.4 loop b;
+/// ADR 0027 §4; interaction.md §4): the highlighted entry's expression — the selected part in
+/// Select mode, else the whole entry (see [`select::target_expr`]) — printed with `print`, as
+/// one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the selection are
+/// kept. The applicability check above already refused it with
+/// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is
+/// highlighted.
+fn copy_entry(state: &AppState, print: fn(&Expr) -> String) -> Vec<Effect> {
+    let Some(expr) = highlighted_expr_ref(state) else {
+        return Vec::new();
+    };
+    vec![Effect::CopyText(print(select::target_expr(state, expr)))]
 }
 
 // ---------------------------------------------------------------- delete, undo, redo

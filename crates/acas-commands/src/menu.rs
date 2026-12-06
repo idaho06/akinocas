@@ -26,6 +26,28 @@ pub enum Setting {
     Angles(AngleUnit),
 }
 
+impl Setting {
+    /// The same setting with its other value — each setting has exactly two values
+    /// (implementation-plan P6.4; ADR 0027 §4; interaction.md §4): what the `session.*`
+    /// commands cycle to.
+    pub(crate) fn other(self) -> Setting {
+        match self {
+            Setting::InputMode(InputMode::Character) => Setting::InputMode(InputMode::Word),
+            Setting::InputMode(InputMode::Word) => Setting::InputMode(InputMode::Character),
+            Setting::Multiplication(ImplicitMul::Normal) => {
+                Setting::Multiplication(ImplicitMul::Tight)
+            }
+            Setting::Multiplication(ImplicitMul::Tight) => {
+                Setting::Multiplication(ImplicitMul::Normal)
+            }
+            Setting::Domain(Domain::Real) => Setting::Domain(Domain::Complex),
+            Setting::Domain(Domain::Complex) => Setting::Domain(Domain::Real),
+            Setting::Angles(AngleUnit::Radian) => Setting::Angles(AngleUnit::Degree),
+            Setting::Angles(AngleUnit::Degree) => Setting::Angles(AngleUnit::Radian),
+        }
+    }
+}
+
 /// One menu of the menu bar (interaction.md §4).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {

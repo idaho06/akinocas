@@ -13,6 +13,14 @@ use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
 use crate::status::{Message, MessageKind};
 
+/// The smallest zoom step of the math size (implementation-plan P6.4; ADR 0027 §4;
+/// interaction.md §4): [`AppState::zoom`] is clamped to `ZOOM_MIN..=ZOOM_MAX`.
+pub const ZOOM_MIN: i32 = -4;
+
+/// The largest zoom step of the math size (implementation-plan P6.4; ADR 0027 §4;
+/// interaction.md §4): [`AppState::zoom`] is clamped to `ZOOM_MIN..=ZOOM_MAX`.
+pub const ZOOM_MAX: i32 = 8;
+
 /// Everything the app shows and changes, apart from the widgets' own state.
 #[derive(Debug, Default)]
 pub struct AppState {
@@ -32,6 +40,10 @@ pub struct AppState {
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
+    /// The math size's zoom step, `ZOOM_MIN..=ZOOM_MAX`, 0 by default (implementation-plan
+    /// P6.4; ADR 0027 §4; interaction.md §4): `view.zoom_in`/`view.zoom_out` step it, clamped;
+    /// not an undo step. The app maps a step to the math size.
+    pub zoom: i32,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,
