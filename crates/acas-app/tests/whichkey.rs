@@ -133,3 +133,16 @@ fn the_popup_never_takes_the_focus() {
     assert!(shows(&h, "D Differentiate"));
     assert_eq!(h.ctx.memory(|m| m.focused()), None);
 }
+
+#[test]
+fn every_row_is_one_line() {
+    // The owner's P6.6 live check: `D Differentiate` wrapped onto two lines.
+    let mut h = app();
+    author(&mut h, "x^2");
+    letter_frames(&mut h, 'c', 3);
+    let height = |label: &str| h.get_by_label(label).rect().height();
+    let line = height("S Sum");
+    for row in CALCULUS {
+        assert_eq!(height(row), line, "{row}");
+    }
+}

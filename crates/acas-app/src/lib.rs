@@ -17,6 +17,7 @@ mod layout_cache;
 mod runtime;
 mod stack;
 mod status;
+mod whichkey;
 
 pub use stack::MAIN_STACK_BYTES;
 

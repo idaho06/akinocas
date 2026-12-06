@@ -23,6 +23,7 @@ use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::layout_cache::LayoutCache;
 use crate::paint::{AtlasTextures, PaintColors, paint_list};
+use crate::whichkey::WhichKey;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
 pub const AUTHOR_ID: &str = "author";
@@ -63,6 +64,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// first job; its replies are drained at the start of every frame and it records every
     /// request sent, timing every job for the status line's time part.
     host: EngineHost,
+    /// The which-key popup's state (P6.6; interaction.md §6; ADR 0027 §19): when the pending
+    /// prefix started, recomputed every frame after the keyboard is handled.
+    whichkey: WhichKey,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -135,6 +139,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             preview: None,
             rows: EntryRows::new(),
             host: EngineHost::new(factory),
+            whichkey: WhichKey::new(),
             engine: PhantomData,
         })
     }
@@ -145,6 +150,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let ctx = ui.ctx().clone();
         self.collect_replies();
         self.keyboard(&ctx);
+        // The which-key popup's state follows the key machine's pending prefix (P6.6;
+        // interaction.md §6; ADR 0027 §19): no prefix, none pending; a new or changed prefix,
+        // started now.
+        self.whichkey.update(self.machine.pending(), ctx.time());
         if self.state.busy() {
             // The engine works on its own thread: ask for the next frame, so the answer shows
             // without any input (P6.7b).
@@ -155,7 +164,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let time = self.host.time_text();
         let mut painter = FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache);
         // Declared before the author panel so the status line is the lowest panel.
-        egui::Panel::bottom("status")
+        let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
         egui::Panel::bottom("author").show(ui, |ui| {
             crate::author::show(
@@ -175,6 +184,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ui,
             )
         });
+        // The which-key popup floats above everything, just above the status line (P6.6;
+        // ADR 0027 §19).
+        self.whichkey.show(
+            &ctx,
+            &self.keymap,
+            &self.registry,
+            self.state.mode,
+            status_panel.response.rect.height(),
+        );
     }
 
     /// The key adapter, before any widget: each of this frame's events goes to the key machine
