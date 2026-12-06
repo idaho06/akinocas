@@ -6,66 +6,11 @@
 mod common;
 use common::*;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use acas_app::app::AkinoApp;
-use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOutput, EngineRequest, EngineResponse,
-};
 use acas_expr::build::*;
 use eframe::egui::Key;
-
-/// An engine that answers `2*x` only once its gate is opened, and `Cancelled` when its cancel
-/// token is set first: a stand-in for a long computation.
-struct Gate {
-    open: Arc<AtomicBool>,
-}
-
-impl Engine for Gate {
-    fn capabilities(&self) -> Capabilities {
-        Capabilities::all()
-    }
-
-    fn run(&mut self, _req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
-        let start = Instant::now();
-        loop {
-            if cancel.is_cancelled() {
-                return Err(EngineError::Cancelled);
-            }
-            if self.open.load(Ordering::SeqCst) {
-                return Ok(EngineOutput {
-                    results: vec![mul(vec![int(2), sym("x")])],
-                    note: None,
-                });
-            }
-            if start.elapsed() > Duration::from_secs(10) {
-                return Err(EngineError::Timeout);
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    }
-}
-
-/// An app over a closed [`Gate`] with `x+x` authored, and the gate's handle.
-fn slow_app() -> (App<Gate>, Arc<AtomicBool>) {
-    let open = Arc::new(AtomicBool::new(false));
-    let gate = Gate { open: open.clone() };
-    let mut h = harness(AkinoApp::with_engine(gate).expect("app"));
-    author(&mut h, "x+x");
-    (h, open)
-}
-
-/// Runs frames, without any input, until no job is running (at most five seconds).
-fn frames_until_idle(h: &mut App<Gate>) {
-    let start = Instant::now();
-    while h.state().busy() {
-        assert!(start.elapsed() < Duration::from_secs(5), "still busy");
-        std::thread::sleep(Duration::from_millis(2));
-        h.step();
-    }
-}
 
 #[test]
 fn s_returns_at_once_and_the_app_is_busy() {
