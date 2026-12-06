@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use acas_expr::Expr;
+use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session};
 
 use crate::registry::Registry;
@@ -20,6 +20,9 @@ pub struct AppState {
     pub mode: Mode,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
+    /// The selected part of the highlighted entry in Select mode (`Path::root()` = the whole
+    /// entry); `None` outside Select mode (P6.1b).
+    pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
     /// A status-line message (an error, a refusal, a note), shown until the next command.

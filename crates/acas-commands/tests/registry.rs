@@ -67,7 +67,8 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("nav.next", App, &["Down"], &[Home]),
     ("nav.first", App, &["Home"], &[Home]),
     ("nav.last", App, &["End"], &[Home]),
-    ("select.start", App, &["Enter", "Right"], &[Home]),
+    // derive-reference check 18: ← from the entry starts the selection too.
+    ("select.start", App, &["Enter", "Right", "Left"], &[Home]),
     ("select.prev", App, &["Left"], &[Select]),
     ("select.next", App, &["Right"], &[Select]),
     ("select.parent", App, &["Up"], &[Select]),
