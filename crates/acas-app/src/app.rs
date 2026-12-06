@@ -61,7 +61,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The command registry: the status line's display names and the default key sequences.
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
-    keymap: KeyMap,
+    pub(crate) keymap: KeyMap,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
     /// The entry list's scroll memory: the highlight and the selected part it last scrolled

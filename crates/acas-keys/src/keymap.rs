@@ -90,6 +90,16 @@ impl KeyMap {
         self.of_mode(mode).iter().any(|(_, cmd)| cmd.as_str() == id)
     }
 
+    /// The key sequence of the first binding of `id` in `mode`, `None` when `id` has no
+    /// binding in `mode`: the key a menu item shows next to its label (interaction.md §4;
+    /// implementation-plan P6.4). It reads the key map, so it follows rebindings (ADR 0006).
+    pub fn keys(&self, mode: Mode, id: &str) -> Option<&KeySeq> {
+        self.of_mode(mode)
+            .iter()
+            .find(|(_, cmd)| cmd.as_str() == id)
+            .map(|(seq, _)| seq)
+    }
+
     /// The bindings that continue `prefix` in `mode` by one more chord, as (that chord, the
     /// command), in binding order: the which-key popup's rows (P6.6). A longer binding is
     /// listed only through its next chord once.

@@ -390,9 +390,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// Draws the menu bar into the top panel's `ui` (spike S5: `menu_bar`): one
     /// [`MenuButton`] per menu of [`Registry::menus`](acas_commands::Registry::menus), the
-    /// titles and item labels with their mnemonic letter underlined, the unavailable items
-    /// greyed, the Session settings as submenus. Records each menu's popup id and first item,
-    /// opens the requested menu and dispatches the picked item after the bar.
+    /// titles and item labels with their mnemonic letter underlined, every plain item with
+    /// its command's active key as its shortcut text (interaction.md §4; implementation-plan
+    /// P6.4 — the menu commands' keys are those of Home), the unavailable items greyed, the
+    /// Session settings as submenus. Records each menu's popup id and first item, opens the
+    /// requested menu and dispatches the picked item after the bar.
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
         self.menu.popup_ids.resize(menus.len(), egui::Id::NULL);
         self.menu.first_item.resize(menus.len(), None);
@@ -407,9 +409,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 let (resp, _) = MenuButton::new(job).ui(ui, |ui| {
                     for (ii, item) in menu.items.iter().enumerate() {
                         if item.values.is_empty() {
+                            let mut button =
+                                egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui));
+                            // The item's active key next to its label (interaction.md §4);
+                            // the menu commands' keys are those of Home.
+                            if let Some(seq) = self.keymap.keys(Mode::Home, item.command.as_str()) {
+                                button = button.shortcut_text(seq.to_string());
+                            }
                             let response = ui.add_enabled(
                                 self.registry.is_available(item.command.as_str()),
-                                egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui)),
+                                button,
                             );
                             first.get_or_insert(response.id);
                             if response.clicked() {
