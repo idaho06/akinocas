@@ -302,7 +302,8 @@ fn single_letter(chord: &str) -> Option<char> {
 
 /// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify` —
 /// when it has an item in [`MENUS`] (interaction.md §4; ADR 0027 §4), `None` otherwise (the
-/// navigation, selection, form and author commands, `menu.open`, `palette.open`).
+/// navigation, selection, form and author commands, `menu.open`, `palette.open`, the
+/// palette's key commands).
 pub(crate) fn menu_path(id: &str) -> Option<String> {
     items()
         .find(|&(_, _, command, _)| command == id)

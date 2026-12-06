@@ -12,6 +12,7 @@ use crate::build;
 use crate::effect::Effect;
 use crate::form;
 use crate::menu::Setting;
+use crate::palette;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
@@ -50,7 +51,9 @@ fn refuse_if_busy(state: &mut AppState) -> bool {
 ///   P6.4: the Session settings, zoom, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's setting
 ///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
-/// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]).
+/// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
+/// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
+///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
 ///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
@@ -72,6 +75,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             form::edit_field(state, field, text);
             Vec::new()
         }
+        Action::PaletteEdit(text) => {
+            palette::edit_query(state, text);
+            Vec::new()
+        }
     }
 }
 
@@ -87,9 +94,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// applicability check happens here, both happen at [`submit`]. An App command goes through
 /// the applicability check ([`applicability_refusal`]) and then the match below (the author
 /// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
-/// keys, the menu bar, and the menu items' commands of P6.4 — the Session settings and their
-/// cycling, zoom, Quit, About, the copies, Insert entry from Home), or sets
-/// `<Name>: not available yet`.
+/// keys, the menu bar, the palette, and the menu items' commands of P6.4 — the Session
+/// settings and their cycling, zoom, Quit, About, the copies, Insert entry from Home), or
+/// sets `<Name>: not available yet`.
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -144,6 +151,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "edit.redo" => undo_redo(state, false),
         "menu.open" => open_menu(state),
         "menu.close" => close_menu(state),
+        // The palette's commands (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
+        "palette.open" => palette::open(state),
+        "palette.close" => palette::close(state),
+        "palette.next" => palette::move_selection(state, registry, true),
+        "palette.prev" => palette::move_selection(state, registry, false),
+        "palette.run" => return palette::run(state, registry),
         // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
         // §4).
         "app.quit" => return vec![Effect::Quit],

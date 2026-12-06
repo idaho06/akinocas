@@ -58,6 +58,8 @@ pub enum Mode {
     Form,
     /// The menu bar.
     Menu,
+    /// The command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
+    Palette,
 }
 
 /// What a command applies to; the app refuses it with a status message otherwise.

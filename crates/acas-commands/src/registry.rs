@@ -10,7 +10,7 @@ use crate::spec::{
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Home, Menu, Select},
+    Mode::{self, Author, Form, Home, Menu, Palette, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -90,10 +90,13 @@ const AUTHOR_FORM: &[Mode] = &[Author, Form];
 const FORM: &[Mode] = &[Form];
 /// Keys that work in the menu bar.
 const MENU: &[Mode] = &[Menu];
+/// Keys that work in the command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
+/// §16).
+const PALETTE: &[Mode] = &[Palette];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
 /// persistence and preferences (Phase 8), plots (Phase 7), the theme and the help pages
-/// (Phase 9), Declare variable (P8.2, ADR 0027 §17), and the palette until P6.5.
+/// (Phase 9), and Declare variable (P8.2, ADR 0027 §17). The palette is available since P6.5.
 /// [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
@@ -114,7 +117,6 @@ const LATER_PHASES: &[&str] = &[
     "help.keys",
     "help.syntax",
     "help.context",
-    "palette.open",
 ];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
@@ -295,6 +297,16 @@ const COMMANDS: &[Row] = &[
     // Esc in the menu bar closes it (ADR 0027 §9, §12).
     ("menu.close", "Close menu", "Close the menu bar.",
         App, &["Esc"], MENU, Always, no_args),
+    // The palette's keys (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16): in the
+    // palette ↓/↑ move the chosen row, Enter runs it and Esc closes it.
+    ("palette.next", "Next command", "Choose the next command in the palette.",
+        App, &["Down"], PALETTE, Always, no_args),
+    ("palette.prev", "Previous command", "Choose the previous command in the palette.",
+        App, &["Up"], PALETTE, Always, no_args),
+    ("palette.run", "Run command", "Run the chosen command.",
+        App, &["Enter"], PALETTE, Always, no_args),
+    ("palette.close", "Close palette", "Close the palette without running anything.",
+        App, &["Esc"], PALETTE, Always, no_args),
 ];
 
 /// One row of the command table as a spec: the menu path comes from the menu table

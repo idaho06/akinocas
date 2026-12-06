@@ -8,6 +8,7 @@ use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session};
 
 use crate::form::FormState;
+use crate::palette::PaletteState;
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
@@ -33,6 +34,9 @@ pub struct AppState {
     /// The mode a form was opened from (ADR 0027 §9): `form.cancel` and a successful submit
     /// return to it; `Default` gives Home.
     pub return_mode: Mode,
+    /// The open command palette, if any (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
+    /// §16): while one is open the mode is Palette; `None` outside Palette mode.
+    pub palette: Option<PaletteState>,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
     /// The selected part of the highlighted entry in Select mode (`Path::root()` = the whole

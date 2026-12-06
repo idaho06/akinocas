@@ -1,11 +1,97 @@
-//! The command palette's matcher (implementation-plan P6.5 loop a; ADR 0027 §16;
-//! interaction.md §2): our own matcher over the commands' display names — no new dependency —
+//! The command palette (implementation-plan P6.5; ADR 0027 §16; interaction.md §2): the
+//! matcher over the commands' display names — our own, no new dependency (loop a) — and the
+//! open palette's state with its commands' handlers (loop b). The matcher is
 //! case-insensitive, ranking a prefix first, then a word start, then a subsequence; within a
 //! rank, registry order. Greyed commands are listed too (the palette shows them greyed and
 //! refuses them when run).
 
+use crate::action::Action;
+use crate::effect::Effect;
 use crate::registry::Registry;
 use crate::spec::{CommandSpec, Mode};
+use crate::state::AppState;
+use crate::update::update;
+
+/// The open palette's state (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16): the
+/// query its text field holds and the chosen row.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct PaletteState {
+    /// The query text.
+    pub query: String,
+    /// The chosen row: an index into the matches of `query`.
+    pub selected: usize,
+}
+
+/// `palette.open` (Ctrl+P): enters Palette mode, remembering the current mode as the one to
+/// return to (`return_mode`, ADR 0027 §9) unless already in Palette — the selection is kept —
+/// and opens the palette with an empty query and the first row chosen (implementation-plan
+/// P6.5 loop b; ADR 0027 §12, §16).
+pub(crate) fn open(state: &mut AppState) {
+    if state.mode != Mode::Palette {
+        state.return_mode = state.mode;
+    }
+    state.mode = Mode::Palette;
+    state.palette = Some(PaletteState::default());
+}
+
+/// `palette.close` (Esc): leaves Palette mode, back to the mode the palette was opened from
+/// (`return_mode`, ADR 0027 §9), and forgets the query.
+pub(crate) fn close(state: &mut AppState) {
+    state.mode = state.return_mode;
+    state.palette = None;
+}
+
+/// `Action::PaletteEdit(text)`: the palette's text field was edited — the query becomes
+/// `text` and the first row is chosen again; ignored when no palette is open.
+pub(crate) fn edit_query(state: &mut AppState, text: String) {
+    if let Some(palette) = state.palette.as_mut() {
+        palette.query = text;
+        palette.selected = 0;
+    }
+}
+
+/// `palette.next` / `palette.prev` (Down/Up): moves the chosen row by one within the matches
+/// `0..len`, clamped — no wrap; nothing when there are no matches.
+pub(crate) fn move_selection(state: &mut AppState, registry: &Registry, down: bool) {
+    let Some(palette) = state.palette.as_mut() else {
+        return;
+    };
+    let len = registry.palette_matches(&palette.query).len();
+    if len == 0 {
+        return;
+    }
+    palette.selected = if down {
+        (palette.selected + 1).min(len - 1)
+    } else {
+        palette.selected.saturating_sub(1)
+    };
+}
+
+/// `palette.run` (Enter): runs the chosen row's command — the spec
+/// `registry.palette_matches(&query)[selected]`, nothing when it is out of range or there
+/// are no matches. A greyed command is refused with `<Name>: not available yet` and the
+/// palette stays open (implementation-plan P6.5 loop b; ADR 0027 §16). Otherwise the palette
+/// closes first, as [`close`] does (ADR 0027 §9), and the command runs exactly as
+/// `update(state, registry, Action::Run(id))` from the return mode — a math command opens its
+/// form with the right return mode, an App command runs at once — and its effects are
+/// returned.
+pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let Some(chosen) = state.palette.as_ref().and_then(|palette| {
+        registry
+            .palette_matches(&palette.query)
+            .get(palette.selected)
+            .map(|spec| spec.id.clone())
+    }) else {
+        return Vec::new();
+    };
+    if !registry.is_available(chosen.as_str()) {
+        let name = registry.display_name(chosen.as_str());
+        state.error(format!("{name}: not available yet"));
+        return Vec::new();
+    }
+    close(state);
+    update(state, registry, Action::Run(chosen))
+}
 
 /// The id prefixes of the moves and the plumbing, which the palette leaves out (P).
 const EXCLUDED_PREFIXES: &[&str] = &["nav.", "select.", "menu.", "palette.", "job."];
