@@ -1,13 +1,16 @@
 //! `update()`: the app logic (architecture rule 3).
 
+use std::collections::BTreeMap;
+
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, Path};
-use acas_session::{EntryId, Provenance};
+use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
 use crate::args::default_args;
 use crate::build;
 use crate::effect::Effect;
+use crate::form;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
@@ -39,9 +42,11 @@ fn refuse_if_busy(state: &mut AppState) -> bool {
 /// - `EngineDone(job, response)` and `EngineUnavailable(job, reason)` go to
 ///   [`run::engine_done`] and [`run::engine_unavailable`];
 /// - `Run(id)` clears the message, then [`run_id`] applies the command: an unknown id or a
-///   failed applicability ([`applicability_refusal`]) only sets a message, a math command runs
-///   on the highlighted entry through [`apply_command`], and an App command goes to its helper
-///   below (the author line, navigation, delete, undo/redo, re-evaluate).
+///   failed applicability ([`applicability_refusal`]) only sets a message, a math command
+///   opens its form ([`form::open`], ADR 0027 §5) — busy and applicability are checked at
+///   submit — and an App command goes to its helper below (the author line, navigation,
+///   delete, undo/redo, re-evaluate, the form keys);
+/// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]).
 ///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
@@ -54,36 +59,38 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             state.message = None;
             run_id(state, registry, &id)
         }
+        Action::FormEdit(field, text) => {
+            form::edit_field(state, field, text);
+            Vec::new()
+        }
     }
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
-/// already. An unknown id sets `unknown command <id>`. While a job runs, anything that would
-/// start another one is refused first — before the applicability check and before anything
-/// else happens (ADR 0027 §2; see [`starts_engine_job`]). A math command (anything but an App
-/// command) goes through [`apply_command`] first — on the highlighted entry's expression, or
-/// its selected part in Select mode (see [`select::command_target`]) — when that returns `None`
-/// — the command is not an engine or building command — the App match below runs (or sets
-/// `<Name>: not available yet`).
+/// already. An unknown id sets `unknown command <id>`. While a job runs, only what runs at
+/// once without a form and would start a second engine job is refused first — `entry.reevaluate`
+/// (ADR 0027 §2, §13; see [`refused_while_busy_at_open`]); the engine commands are refused at
+/// submit instead, so a form opens even while a job runs. A math command (anything but an App
+/// command) opens its form through [`form::open`] and returns no effects — no busy or
+/// applicability check happens here, both happen at [`submit`]. An App command goes through
+/// the applicability check ([`applicability_refusal`]) and then the match below (the author
+/// line, navigation, Select, delete, undo/redo, re-evaluate, the form keys), or sets
+/// `<Name>: not available yet`.
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
         return Vec::new();
     };
-    if starts_engine_job(id.as_str()) && refuse_if_busy(state) {
+    if refused_while_busy_at_open(id.as_str()) && refuse_if_busy(state) {
+        return Vec::new();
+    }
+    if spec.kind != CommandKind::App {
+        form::open(state, spec);
         return Vec::new();
     }
     if let Some(refusal) = applicability_refusal(state, spec) {
         state.error(refusal);
         return Vec::new();
-    }
-    if spec.kind != CommandKind::App
-        && let Some(expr) = highlighted_expr(state)
-    {
-        let (target, selection) = select::command_target(expr, state.selection.as_ref());
-        if let Some(effects) = apply_command(state, spec, target, selection) {
-            return effects;
-        }
     }
     match id.as_str() {
         "author.start" => start_author(state),
@@ -104,6 +111,10 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "select.whole" => select::whole(state),
         "select.exit" => return select::exit(state),
         "job.cancel" => return run::cancel(state),
+        "form.next" => form::move_focus(state, true),
+        "form.prev" => form::move_focus(state, false),
+        "form.submit" => return submit(state, registry),
+        "form.cancel" => form::cancel(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "edit.undo" => undo_redo(state, true),
@@ -113,12 +124,14 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     Vec::new()
 }
 
-/// Whether running the command `id` would start an engine job: the engine commands (see
-/// [`run::is_engine_command`]) and `entry.reevaluate`, which runs the highlighted entry again
-/// — all refused while a job runs (ADR 0027 §2). The author line's trailing `=` is refused in
-/// [`append_typed`]; navigation, Select moves, building commands, delete and undo keep working.
-fn starts_engine_job(id: &str) -> bool {
-    run::is_engine_command(id) || id == "entry.reevaluate"
+/// Whether running the command `id` at once (without a form) would start a second engine job
+/// while one runs, and is therefore refused before anything else happens (ADR 0027 §2, §13,
+/// §14): only `entry.reevaluate`, which replays a command entry at once. The engine commands
+/// themselves are refused at [`submit`] instead — their forms open even while a job runs —
+/// and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select moves,
+/// building commands, delete and undo keep working.
+fn refused_while_busy_at_open(id: &str) -> bool {
+    id == "entry.reevaluate"
 }
 
 /// The entry `id`'s expression, if the entry exists and has one (a comment has none).
@@ -137,26 +150,25 @@ pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
 }
 
 /// The highlighted entry's expression, if it has one — a clone of [`highlighted_expr_ref`].
-fn highlighted_expr(state: &AppState) -> Option<Expr> {
+pub(crate) fn highlighted_expr(state: &AppState) -> Option<Expr> {
     highlighted_expr_ref(state).cloned()
 }
 
 /// Applies the math command `spec` to `target` — the highlighted entry's expression, or its
 /// selected part in Select mode — recording `selection` in the results' provenance (ADR 0026
-/// §9), exactly as `Run(id)` would, with the spec the caller already has: computes the command's
-/// default arguments from its [`ArgSpec`](crate::spec::ArgSpec)s on `target` (so a variable
-/// default is the part's), then decodes them — an engine command (`run::command_op`) starts a
+/// §9), with the arguments `args` (a submitted form's values, or the command's defaults for
+/// the runs without a form): decodes them — an engine command (`run::command_op`) starts a
 /// job recording them, a building command (`build::build_expr`) appends the built node at once
 /// recording them. A command run from Select mode leaves it: mode Home, selection `None`, the
-/// new entry highlighted as usual. Returns `None` when `spec` is neither, so `run_id` falls
-/// through to the App commands.
+/// new entry highlighted as usual. Returns `None` when `spec` is neither, so the caller can
+/// say `<Name>: not available yet`.
 fn apply_command(
     state: &mut AppState,
     spec: &CommandSpec,
     target: Expr,
     selection: Option<Path>,
+    args: BTreeMap<String, ArgValue>,
 ) -> Option<Vec<Effect>> {
-    let args = default_args(spec, &target);
     let mut op_target = Some(target);
     let effects = if let Some(op) = run::command_op(spec.id.as_str(), &mut op_target, &args) {
         let source = state.highlight;
@@ -182,6 +194,60 @@ fn apply_command(
         select::leave_if_select(state);
     }
     effects
+}
+
+// ---------------------------------------------------------------- the form's submit
+
+/// `form.submit` (Enter, from any field; ADR 0027 §7, §13): runs the open form's command with
+/// the form's values — a no-op without an open form. The argument fields are converted first
+/// ([`form::collect_args`]): a bad field keeps the form open with the error on it and says
+/// `<Name>: check the form`. Then an engine command ([`run::is_engine_command`]) is refused
+/// while a job runs (ADR 0027 §2) — the busy message is set and the form stays open — and the
+/// applicability is checked ([`applicability_refusal`]): a refusal sets its message, closes
+/// the form and returns to the mode the form was opened from, since there is nothing to run
+/// the command on. Otherwise the form closes, the app returns to that mode, and the command
+/// runs on the highlighted entry's expression, or its selected part (see
+/// [`select::command_target`]), through [`apply_command`] with the form's arguments; a command
+/// with no implementation yet says `<Name>: not available yet`.
+fn submit(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let Some(mut form) = state.form.take() else {
+        return Vec::new();
+    };
+    let Some(spec) = registry.get(form.command.as_str()) else {
+        state.error(format!("unknown command {}", form.command.as_str()));
+        state.mode = state.return_mode;
+        return Vec::new();
+    };
+    let args = {
+        let ctx = state.session.parse_context();
+        form::collect_args(&mut form, &ctx)
+    };
+    let Some(args) = args else {
+        state.error(format!("{}: check the form", spec.name));
+        state.form = Some(form);
+        return Vec::new();
+    };
+    if run::is_engine_command(spec.id.as_str()) && refuse_if_busy(state) {
+        state.form = Some(form);
+        return Vec::new();
+    }
+    if let Some(refusal) = applicability_refusal(state, spec) {
+        state.error(refusal);
+        state.mode = state.return_mode;
+        return Vec::new();
+    }
+    state.mode = state.return_mode;
+    let Some(expr) = highlighted_expr(state) else {
+        return Vec::new();
+    };
+    let (target, selection) = select::command_target(expr, state.selection.as_ref());
+    match apply_command(state, spec, target, selection, args) {
+        Some(effects) => effects,
+        None => {
+            state.error(format!("{}: not available yet", spec.name));
+            Vec::new()
+        }
+    }
 }
 
 // ---------------------------------------------------------------- applicability
@@ -343,7 +409,8 @@ fn cancel_author(state: &mut AppState) {
 }
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
-/// expression (see [`apply_command`]); no entry or no spec, no effects.
+/// expression with its default arguments (see [`apply_command`]); no entry or no spec, no
+/// effects.
 fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec<Effect> {
     let Some(expr) = entry_expr(state, id) else {
         return Vec::new();
@@ -351,7 +418,8 @@ fn simplify_entry(state: &mut AppState, registry: &Registry, id: EntryId) -> Vec
     let Some(spec) = registry.get(run::SIMPLIFY_ID) else {
         return Vec::new();
     };
-    apply_command(state, spec, expr, None).unwrap_or_default()
+    let args = default_args(spec, &expr);
+    apply_command(state, spec, expr, None, args).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- navigation
@@ -495,8 +563,9 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 }
 
 /// `entry.reevaluate` of a command's entry: runs the command `command` again on its source
-/// entry's (`source`) current expression, exactly as `Run(command)` would with the source
-/// highlighted — an engine command starts a job, a building command appends at once. A command
+/// entry's (`source`) current expression, without a form and with the default arguments (ADR
+/// 0027 §14) exactly as a submitted form with its defaults would — an engine command starts a
+/// job, a building command appends at once. A command
 /// whose provenance records a selection replays on the same part `path` of the source's current
 /// expression, and the result is recorded with the same selection (a Rewrite puts it back at
 /// `path`); when the part is no longer in the source expression, sets `<Name>(#n'): the part is
@@ -533,5 +602,6 @@ fn reevaluate_command(
         return Vec::new();
     }
     let (target, selection) = select::command_target(expr, selection.as_ref());
-    apply_command(state, spec, target, selection).unwrap_or_default()
+    let args = default_args(spec, &target);
+    apply_command(state, spec, target, selection, args).unwrap_or_default()
 }

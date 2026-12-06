@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session};
 
+use crate::form::FormState;
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
@@ -19,6 +20,11 @@ pub struct AppState {
     pub session: Session,
     /// The current mode; the key machine reads it before each event.
     pub mode: Mode,
+    /// The open command form, if any (ADR 0027 §5): while one is open the mode is Form.
+    pub form: Option<FormState>,
+    /// The mode a form was opened from (ADR 0027 §9): `form.cancel` and a successful submit
+    /// return to it; `Default` gives Home.
+    pub return_mode: Mode,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
     /// The selected part of the highlighted entry in Select mode (`Path::root()` = the whole

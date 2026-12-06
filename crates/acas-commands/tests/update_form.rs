@@ -332,7 +332,7 @@ fn f_t_enter_is_factor_trivial() {
         EngineOp::Factor { amount, .. } => assert_eq!(amount, FactorAmount::Trivial),
         other => panic!("not a Factor: {other:?}"),
     }
-    done(&mut state, id, results(&["7*(x+3z-5y)"]));
+    done(&mut state, id, results(&["7*(x+3*z-5*y)"]));
     assert_eq!(
         last_args(&state).get("amount"),
         Some(&ArgValue::Text("Trivial".into()))

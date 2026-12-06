@@ -79,6 +79,8 @@ const SELECT: &[Mode] = &[Select];
 const AUTHOR: &[Mode] = &[Author];
 /// Keys that work in the author line and a command's form.
 const AUTHOR_FORM: &[Mode] = &[Author, Form];
+/// Keys that work in a command's form.
+const FORM: &[Mode] = &[Form];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
 /// form fields)`.
@@ -111,6 +113,15 @@ const COMMANDS: &[Row] = &[
     ("author.insert_entry_paren", "Insert entry in parentheses",
         "Insert the highlighted entry, in parentheses, into the author line.",
         App, &["F4"], AUTHOR_FORM, NeedsExpression, no_args),
+    // ADR 0027 §11: the form keys are commands (they work in Form mode only).
+    ("form.next", "Next field", "Move to the next field of the form.",
+        App, &["Tab"], FORM, Always, no_args),
+    ("form.prev", "Previous field", "Move to the previous field of the form.",
+        App, &["Shift+Tab"], FORM, Always, no_args),
+    ("form.submit", "Run", "Run the command with the form's values.",
+        App, &["Enter"], FORM, Always, no_args),
+    ("form.cancel", "Cancel form", "Close the form without running the command.",
+        App, &["Esc"], FORM, Always, no_args),
     // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).
     ("job.cancel", "Cancel computation", "Stop the running computation.",
         App, &["Esc"], HOME, Always, no_args),

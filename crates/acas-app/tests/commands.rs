@@ -199,6 +199,7 @@ fn e_f_x_k_and_l_send_their_operations_with_the_defaults() {
     for c in ['e', 'f', 'x', 'k', 'l'] {
         press(&mut h, Key::Home);
         letter(&mut h, c);
+        press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
     }
     let e = typed("x^2 = 4");
     assert_eq!(

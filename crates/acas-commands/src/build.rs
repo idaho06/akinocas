@@ -1,7 +1,8 @@
 //! The building commands (the Calculus and Matrix menus; ADR 0026 §8): they build the
-//! unevaluated node from the highlighted expression — decoded from the command's argument
-//! defaults, which come from the registry's [`ArgSpec`](crate::spec::ArgSpec)s via
-//! [`default_args`](crate::args::default_args) — and append it at once; no engine job, the
+//! unevaluated node from the highlighted expression — decoded from the submitted form's
+//! argument values, or from the command's argument defaults (which come from the registry's
+//! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
+//! runs without a form — and append it at once; no engine job, the
 //! engine evaluates it later when a Simplify runs on it (D20).
 
 use std::collections::BTreeMap;
@@ -13,9 +14,9 @@ use acas_session::ArgValue;
 use crate::args::{expr as arg_expr, int as arg_int, text as arg_text, var};
 
 /// Builds the expression of the building command `id` from the target expression — taken out
-/// of `f` by value — decoded from the arguments `args` (the command's defaults, from
-/// [`default_args`](crate::args::default_args)); `None` when `id` is not a building command, in
-/// which case `f` is left in place.
+/// of `f` by value — decoded from the arguments `args` (a submitted form's values, or the
+/// command's defaults, from [`default_args`](crate::args::default_args)); `None` when `id` is
+/// not a building command, in which case `f` is left in place.
 pub(crate) fn build_expr(
     id: &str,
     f: &mut Option<Expr>,

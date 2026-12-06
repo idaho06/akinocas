@@ -1,8 +1,9 @@
 //! Engine jobs (implementation-plan P5.3b; ADR 0026 §2, §3, §9, as amended by ADR 0027 §2,
-//! §12): the requests the engine commands send — decoded from the command's argument
-//! defaults, which come from the registry's [`ArgSpec`](crate::spec::ArgSpec)s via
-//! [`default_args`](crate::args::default_args) — the pending job that remembers what a result
-//! belongs to, and the handling of [`crate::Action::EngineDone`].
+//! §12, §13, §14): the requests the engine commands send — decoded from the submitted form's
+//! argument values, or from the command's argument defaults (which come from the registry's
+//! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
+//! runs without a form — the pending job that remembers what a result belongs to, and the
+//! handling of [`crate::Action::EngineDone`].
 
 use std::collections::BTreeMap;
 use std::fmt::Display;
@@ -29,7 +30,8 @@ use crate::update::{DEFAULT_TIME_LIMIT_MS, entry_expr_ref};
 pub(crate) const SIMPLIFY_ID: &str = "algebra.simplify";
 
 /// Whether `id` is an engine command — one [`command_op`] decodes into an operation, which
-/// therefore starts a job when run, and is refused while a job runs (ADR 0027 §2).
+/// therefore starts a job when run; while a job runs such a command's form still opens, and
+/// its submit is refused (ADR 0027 §2, §13).
 pub(crate) fn is_engine_command(id: &str) -> bool {
     matches!(
         id,
@@ -106,9 +108,9 @@ enum PendingKind {
 }
 
 /// Decodes the engine command `id` into its operation on the target expression — taken out of
-/// `expr` by value — from the arguments `args` (the command's defaults, from
-/// [`default_args`](crate::args::default_args)); `None` when `id` is not an engine command, in
-/// which case `expr` is left in place for the building commands.
+/// `expr` by value — from the arguments `args` (a submitted form's values, or the command's
+/// defaults, from [`default_args`](crate::args::default_args)); `None` when `id` is not an
+/// engine command, in which case `expr` is left in place for the building commands.
 pub(crate) fn command_op(
     id: &str,
     expr: &mut Option<Expr>,
