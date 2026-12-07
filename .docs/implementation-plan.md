@@ -2258,6 +2258,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   busy like any engine command.
 
 ### P7.10 `acas-app`: the plot pane
+- **Status:** tests written (11, `tests/plot.rs`); 3 already pass, as the Plot-mode keys,
+  `F10` included, already reach the key machine once the mode is Plot. Accessors
+  `AkinoApp::plot_rect`, `samples` (stubs) and `plot_state`.
 - **Scope:** new `src/plot.rs`, `src/{app,menu,status,lib}.rs`, `Cargo.toml`, new
   `tests/plot.rs`.
 - **Spec:**

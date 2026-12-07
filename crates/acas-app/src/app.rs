@@ -517,6 +517,24 @@ impl<E: Engine + 'static> AkinoApp<E> {
     pub fn status_text(&self) -> String {
         self.state.status_text(&self.registry)
     }
+    /// The plot pane's interaction state: the cross, the pane's size in pixels, trace and the
+    /// current curve (implementation-plan P7.9 loop b; for tests).
+    pub fn plot_state(&self) -> &acas_commands::PlotState {
+        &self.state.plot
+    }
+
+    /// The plot pane's data area (the frame inside the axes) in screen points, as last drawn;
+    /// `None` while the pane is hidden (implementation-plan P7.10; for tests).
+    pub fn plot_rect(&self) -> Option<egui::Rect> {
+        todo!("P7.10")
+    }
+
+    /// How many times a curve was sampled since the app started: a repaint that changes neither
+    /// the curves, the view nor the pane's size samples none (implementation-plan P7.10, as
+    /// [`Self::layouts`] for P6.9).
+    pub fn samples(&self) -> u64 {
+        todo!("P7.10")
+    }
 }
 
 /// The typesetting kit the views paint formulas with: the loaded font, the glyph atlas with

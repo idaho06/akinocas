@@ -1,0 +1,192 @@
+//! The plot pane (implementation-plan P7.10; ADR 0028 §3, §10, §14; spike S7): `P` shows the
+//! pane Beside with the curve, the Plot-mode keys reach the key machine (`F10` zooms instead of
+//! opening the menu bar), the mouse goes through our actions, the pane moves Under and hides,
+//! and a repaint that changes nothing samples nothing.
+
+mod common;
+use common::*;
+
+use acas_commands::Mode;
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape};
+
+/// The app with `texts` authored, the last one plotted with `P`.
+fn plotted(texts: &[&str]) -> App {
+    let mut h = app();
+    for text in texts {
+        author(&mut h, text);
+    }
+    letter(&mut h, 'p');
+    h.run_steps(3);
+    h
+}
+
+fn rect(h: &App) -> Rect {
+    h.state().plot_rect().expect("the plot pane is shown")
+}
+
+fn view(h: &App) -> ([f64; 2], [f64; 2]) {
+    let v = h.state().session().plot_view();
+    ([v.x.0, v.x.1], [v.y.0, v.y.1])
+}
+
+/// The paths of the last frame with more than `n` points inside the plot's frame.
+fn curve_paths(h: &App, n: usize) -> usize {
+    let frame = rect(h).expand(1.0);
+    shapes(h)
+        .iter()
+        .filter(|s| match s {
+            Shape::Path(p) => p.points.iter().filter(|q| frame.contains(**q)).count() > n,
+            Shape::LineSegment { .. } => false,
+            _ => false,
+        })
+        .count()
+}
+
+fn click(h: &mut App, at: Pos2) {
+    h.event(Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+}
+
+/// Runs a command through the palette (Ctrl+P, its name, Enter).
+fn palette(h: &mut App, query: &str) {
+    press_mods(h, Key::P, Modifiers::CTRL);
+    type_text(h, query);
+    press(h, Key::Enter);
+}
+
+#[test]
+fn no_pane_until_something_is_plotted() {
+    let mut h = app();
+    author(&mut h, "x^2");
+    assert_eq!(h.state().plot_rect(), None);
+}
+
+#[test]
+fn p_shows_the_pane_beside_with_the_curve() {
+    let h = plotted(&["x^2"]);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    let r = rect(&h);
+    // Beside: the right part of the 900 × 600 window, most of its height.
+    assert!(r.left() > 300.0, "{r:?}");
+    assert!(r.height() > 300.0, "{r:?}");
+    assert!(curve_paths(&h, 20) >= 1, "no curve drawn in {r:?}");
+}
+
+#[test]
+fn the_pane_reports_its_size() {
+    // ADR 0028 §11: the cross moves one pixel of the pane.
+    let h = plotted(&["x^2"]);
+    let r = rect(&h);
+    let (w, hgt) = h.state().plot_state().pane;
+    assert!(
+        (f64::from(w) - f64::from(r.width())).abs() <= 1.0,
+        "{w} vs {r:?}"
+    );
+    assert!(
+        (f64::from(hgt) - f64::from(r.height())).abs() <= 1.0,
+        "{hgt} vs {r:?}"
+    );
+}
+
+#[test]
+fn implicit_and_parametric_curves_are_drawn_too() {
+    let h = plotted(&["x^2 + y^2 = 1"]);
+    assert!(curve_paths(&h, 20) >= 1, "no circle");
+    let mut h = plotted(&["[cos(t), sin(t)]"]);
+    assert_eq!(h.state().mode(), Mode::Form, "the range form");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    assert!(curve_paths(&h, 20) >= 1, "no parametric curve");
+}
+
+#[test]
+fn f9_and_f10_zoom_in_plot_mode_instead_of_the_menu() {
+    // F10 opens the menu bar in Home (P6.4) but zooms out in Plot mode (ADR 0028 §10).
+    let mut h = plotted(&["x^2"]);
+    press(&mut h, Key::F10);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    assert_eq!(view(&h), ([-10.0, 10.0], [-10.0, 10.0]));
+    press(&mut h, Key::F9);
+    press(&mut h, Key::F9);
+    assert_eq!(view(&h), ([-2.5, 2.5], [-2.5, 2.5]));
+}
+
+#[test]
+fn plus_and_minus_zoom_too() {
+    let mut h = plotted(&["x^2"]);
+    press_with(&mut h, Key::Plus, Some("+"));
+    assert_eq!(view(&h), ([-2.5, 2.5], [-2.5, 2.5]));
+    press_with(&mut h, Key::Minus, Some("-"));
+    assert_eq!(view(&h), ([-5.0, 5.0], [-5.0, 5.0]));
+}
+
+#[test]
+fn the_arrows_move_the_cross_and_the_status_line_shows_it() {
+    let mut h = plotted(&["x^2"]);
+    assert_eq!(h.state().status_text(), "Cross x: 1 y: 1");
+    press(&mut h, Key::ArrowRight);
+    assert!(h.state().plot_state().cross[0] > 1.0);
+    assert!(h.state().status_text().starts_with("Cross x: 1.0"));
+}
+
+#[test]
+fn esc_goes_home_and_the_pane_stays() {
+    let mut h = plotted(&["x^2"]);
+    press(&mut h, Key::Escape);
+    assert_eq!(h.state().mode(), Mode::Home);
+    assert!(h.state().plot_rect().is_some());
+    // Back in Home, F10 opens the menu bar again.
+    press(&mut h, Key::F10);
+    assert_eq!(h.state().mode(), Mode::Menu);
+}
+
+#[test]
+fn a_click_in_the_pane_places_the_cross_and_enters_plot_mode() {
+    let mut h = plotted(&["x^2"]);
+    press(&mut h, Key::Escape);
+    let r = rect(&h);
+    click(&mut h, r.center());
+    assert_eq!(h.state().mode(), Mode::Plot);
+    let [x, y] = h.state().plot_state().cross;
+    assert!(x.abs() < 0.1 && y.abs() < 0.1, "{x} {y}");
+}
+
+#[test]
+fn the_pane_moves_under_and_hides() {
+    let mut h = plotted(&["x^2"]);
+    press(&mut h, Key::Escape);
+    palette(&mut h, "plot pane");
+    let r = rect(&h);
+    // Under: the lower part of the window, most of its width.
+    assert!(r.top() > 200.0, "{r:?}");
+    assert!(r.width() > 500.0, "{r:?}");
+    palette(&mut h, "plot pane");
+    assert_eq!(h.state().plot_rect(), None);
+}
+
+#[test]
+fn a_repaint_samples_nothing_and_a_zoom_samples_again() {
+    let mut h = plotted(&["x^2", "x^3"]);
+    letter(&mut h, 'p');
+    h.run_steps(3);
+    let before = h.state().samples();
+    assert!(before > 0, "the curves were sampled");
+    h.run_steps(5);
+    assert_eq!(h.state().samples(), before);
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(
+        h.state().samples(),
+        before,
+        "moving the cross samples nothing"
+    );
+    press(&mut h, Key::F9);
+    assert!(h.state().samples() > before);
+}
