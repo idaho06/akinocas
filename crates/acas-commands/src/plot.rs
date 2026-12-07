@@ -68,65 +68,66 @@ pub(crate) fn cycle_pane(state: &mut AppState) {
 }
 
 /// The curve `target` plots as, with `source` as its entry, or `None` — after setting the status
-/// message `Plot: <reason>` — when it cannot be plotted (ADR 0028 §1, §5–6): the target with the
-/// session's definitions expanded, classified with [`acas_plot::classify`], every expression of
-/// the kind compiled with [`acas_plot::compile`] over its variables in the session's angle unit.
-/// A parametric curve gets the range `(−π, π)`; the others none.
+/// message `Plot: <reason>` — when it cannot be plotted (ADR 0028 §1, §5–6); [`build_curve`]
+/// builds the curve.
 fn curve_for(state: &mut AppState, target: &Expr, source: Option<EntryId>) -> Option<Curve> {
-    let expanded = match env_from(state.session.definitions()).expand(target) {
-        Ok(expanded) => expanded,
+    match build_curve(state, target, source) {
+        Ok(curve) => Some(curve),
         Err(error) => {
             state.error(format!("Plot: {error}"));
-            return None;
+            None
         }
-    };
-    let kind = match acas_plot::classify(&expanded) {
-        Ok(kind) => kind,
-        Err(error) => {
-            state.error(format!("Plot: {error}"));
-            return None;
-        }
-    };
-    if let Some(error) = compile_error(&kind, angle_of(state)) {
-        state.error(format!("Plot: {error}"));
-        return None;
     }
+}
+
+/// The curve `target` plots as, with `source` as its entry: the target with the session's
+/// definitions expanded, classified with [`acas_plot::classify`], every expression of the kind
+/// compiled with [`acas_plot::compile`] over its variables in the session's angle unit — or the
+/// first failure's message (ADR 0028 §1, §5–6). A parametric curve gets the range `(−π, π)`;
+/// the others none.
+fn build_curve(state: &AppState, target: &Expr, source: Option<EntryId>) -> Result<Curve, String> {
+    let expanded = env_from(state.session.definitions())
+        .expand(target)
+        .map_err(|error| error.to_string())?;
+    let kind = acas_plot::classify(&expanded).map_err(|error| error.to_string())?;
+    compile_kind(&kind, angle_of(state.session.settings().angle_unit))
+        .map_err(|error| error.to_string())?;
     let range = match &kind {
         CurveKind::Parametric { .. } => Some((neg(sym("pi")), sym("pi"))),
         _ => None,
     };
-    Some(Curve {
+    Ok(Curve {
         expr: expanded,
         source,
         range,
     })
 }
 
-/// The first compile error of `kind`'s expressions over their variables in the angle unit
-/// `angle`, or `None` when every one compiles (ADR 0028 §5–6): an explicit curve compiles its
-/// function over its variable, a parametric one both coordinates over the parameter, an implicit
-/// one its function over both axes.
-fn compile_error(kind: &CurveKind, angle: Angle) -> Option<PlotError> {
+/// Compiles every expression of `kind` over its variables in the angle unit `angle`, or the
+/// first compile error (ADR 0028 §5–6): an explicit curve compiles its function over its
+/// variable, a parametric one both coordinates over the parameter, an implicit one its function
+/// over both axes.
+fn compile_kind(kind: &CurveKind, angle: Angle) -> Result<(), PlotError> {
     match kind {
         CurveKind::Explicit { f, var } => {
-            acas_plot::compile(f, std::slice::from_ref(var), angle).err()
+            acas_plot::compile(f, std::slice::from_ref(var), angle)?;
         }
         CurveKind::Parametric { x, y, param } => {
             let vars = std::slice::from_ref(param);
-            acas_plot::compile(x, vars, angle)
-                .err()
-                .or_else(|| acas_plot::compile(y, vars, angle).err())
+            acas_plot::compile(x, vars, angle)?;
+            acas_plot::compile(y, vars, angle)?;
         }
         CurveKind::Implicit { f, x, y } => {
-            acas_plot::compile(f, &[x.clone(), y.clone()], angle).err()
+            acas_plot::compile(f, &[x.clone(), y.clone()], angle)?;
         }
     }
+    Ok(())
 }
 
-/// The plot evaluator's angle unit of the session's angle setting (ADR 0028 §6: in degrees the
-/// trigonometric arguments are converted).
-fn angle_of(state: &AppState) -> Angle {
-    match state.session.settings().angle_unit {
+/// The plot evaluator's angle unit of the session's angle setting `unit` (ADR 0028 §6: in degrees
+/// the trigonometric arguments are converted).
+fn angle_of(unit: AngleUnit) -> Angle {
+    match unit {
         AngleUnit::Radian => Angle::Radian,
         AngleUnit::Degree => Angle::Degree,
     }
