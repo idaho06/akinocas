@@ -43,6 +43,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Export LaTeX…", "export.latex"),
             ("Export plot as SVG/PNG…", "export.plot"),
             ("Preferences…", "app.preferences"),
+            ("Reset preferences", "app.reset_preferences"),
             ("Quit", "app.quit"),
         ],
     ),
@@ -390,7 +391,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
     assert_eq!(letters("Edit"), "urcopyldi");
-    assert_eq!(letters("File"), "nopsaexrq");
+    assert_eq!(letters("File"), "nopsaexrtq");
     assert_eq!(letters("View"), "szot");
     assert_eq!(letters("Session"), "imdae");
     assert_eq!(letters("Help"), "kia");

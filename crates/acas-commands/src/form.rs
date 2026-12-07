@@ -265,6 +265,14 @@ fn default_text(name: &str, defaults: &BTreeMap<String, ArgValue>) -> String {
     }
 }
 
+/// `Action::FormFocus(index)` (implementation-plan P8.2d, the owner's P8.2c live check): the
+/// clicked field `index` becomes the focused field. A no-op without a form or when `index` is
+/// out of range.
+pub(crate) fn focus_field(state: &mut AppState, index: usize) {
+    let _ = (state, index);
+    todo!("P8.2d")
+}
+
 /// `form.next`/`form.prev`: moves the focus one field forward or backward, wrapping around —
 /// past the last field back to the expression, before the first to the last. A no-op without
 /// an open form.

@@ -353,3 +353,25 @@ fn the_arrows_leave_a_text_field_alone() {
     assert_eq!(field_texts(&h), before);
     assert_eq!(focus(&h), 0);
 }
+
+// ---------------------------------------------------------------- a click focuses (P8.2d)
+
+/// The owner's P8.2c live check (2026-12-07): clicking a form's text field must let it take
+/// the typed text, without Tab first.
+#[test]
+fn clicking_a_text_field_takes_the_typed_text() {
+    let mut h = app();
+    author(&mut h, "x^2-1");
+    letter(&mut h, 'f');
+    assert_eq!(focus(&h), 1);
+    h.get(
+        egui_kittest::kittest::By::new()
+            .value("#1")
+            .role(eframe::egui::accesskit::Role::TextInput),
+    )
+    .click();
+    h.run_steps(3);
+    assert_eq!(focus(&h), 0);
+    type_text(&mut h, "x^2-4");
+    assert_eq!(field_texts(&h)[0], "x^2-4");
+}

@@ -102,6 +102,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("export.latex", App, &[], &[Home, Select]),
     ("export.plot", App, &[], &[Home, Select]),
     ("app.preferences", App, &[], &[Home, Select]),
+    ("app.reset_preferences", App, &[], &[Home, Select]),
     ("app.quit", App, &["Ctrl+Q"], &[Home, Select, Plot]),
     ("entry.copy_text", App, &[], &[Home, Select]),
     ("entry.copy_mathml", App, &[], &[Home, Select]),

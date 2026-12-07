@@ -24,6 +24,9 @@ pub enum Action {
     /// the option whose letter the text is, any other field takes the text; the field's error
     /// is cleared. A no-op without an open form.
     FormEdit(usize, String),
+    /// A click on the open form's field `index` (implementation-plan P8.2d): it becomes the
+    /// focused field.
+    FormFocus(usize),
     /// Edit the command palette's query (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
     /// §16): the open palette's text field was edited to `String` — its query becomes the
     /// text and the first row is chosen again. A no-op without an open palette.

@@ -90,6 +90,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             form::edit_field(state, field, text);
             Vec::new()
         }
+        Action::FormFocus(index) => {
+            form::focus_field(state, index);
+            Vec::new()
+        }
         Action::PaletteEdit(text) => {
             palette::edit_query(state, text);
             Vec::new()
@@ -216,6 +220,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "export.latex" => return export::run(state),
         "export.plot" => return export::run_plot(state),
         "app.preferences" => prefs_form::open(state),
+        "app.reset_preferences" => prefs_form::open_reset(state),
         "app.quit"
         | "session.new"
         | "session.open"
@@ -420,6 +425,9 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
     if spec.id.as_str() == "app.preferences" {
         return prefs_form::submit(state, spec, form);
+    }
+    if spec.id.as_str() == "app.reset_preferences" {
+        return prefs_form::submit_reset(state, &form);
     }
     if (spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit")
         && let Some(effects) = files::submit(state, spec, &form)

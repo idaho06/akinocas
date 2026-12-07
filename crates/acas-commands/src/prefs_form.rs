@@ -247,3 +247,19 @@ fn table_value<T: Copy + PartialEq>(table: &[(&'static str, T)], label: &str) ->
         .find(|(name, _)| capitalized(name) == label)
         .map(|(_, value)| *value)
 }
+
+/// `app.reset_preferences` (File ▸ Reset preferences; implementation-plan P8.2d): opens a form
+/// with one choice field `answer`, labelled `Reset to the defaults`, with `Reset` (r) and
+/// `Cancel` (c), `Reset` by default.
+pub(crate) fn open_reset(state: &mut AppState) {
+    let _ = state;
+    todo!("P8.2d")
+}
+
+/// `form.submit` of the reset form: `Reset` sets the default preferences, closes the form, says
+/// `Preferences reset` and returns [`Effect::SavePreferences`] of the defaults; `Cancel` closes
+/// the form and changes nothing. The session itself does not change (ADR 0019 §4).
+pub(crate) fn submit_reset(state: &mut AppState, form: &FormState) -> Vec<Effect> {
+    let _ = (state, form);
+    todo!("P8.2d")
+}

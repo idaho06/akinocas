@@ -1019,3 +1019,30 @@ fn reevaluate_replays_a_substitution_on_a_part() {
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[2].expr(), entries[1].expr());
 }
+
+// ---------------------------------------------------------------- a click focuses (P8.2d)
+
+/// The owner's P8.2c live check (2026-12-07): a click on a form's text field did not give it the
+/// keys, as the form kept its own focused field. `Action::FormFocus(index)` makes the clicked
+/// field the focused one.
+#[test]
+fn a_click_focuses_the_field() {
+    let mut state = with_entries(&["x^2-1"]);
+    run(&mut state, "algebra.factor");
+    assert_eq!(form(&state).focus, 1);
+    update(&mut state, &Registry::builtin(), Action::FormFocus(0));
+    assert_eq!(form(&state).focus, 0);
+    update(&mut state, &Registry::builtin(), Action::FormFocus(2));
+    assert_eq!(form(&state).focus, 2);
+}
+
+#[test]
+fn a_click_outside_the_fields_or_without_a_form_changes_nothing() {
+    let mut state = with_entries(&["x^2-1"]);
+    run(&mut state, "algebra.factor");
+    update(&mut state, &Registry::builtin(), Action::FormFocus(99));
+    assert_eq!(form(&state).focus, 1);
+    let mut state = with_entries(&["x"]);
+    assert!(update(&mut state, &Registry::builtin(), Action::FormFocus(0)).is_empty());
+    assert_eq!(state.form, None);
+}

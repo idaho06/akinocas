@@ -206,3 +206,66 @@ fn the_new_digits_reach_the_approximate_form() {
     let index = field_index(&state, "digits");
     assert_eq!(state.form.as_ref().unwrap().fields[index].text, "15");
 }
+
+// ---------------------------------------------------------------- reset (P8.2d)
+
+/// The owner's P8.2c live check (2026-12-07): a way back to the defaults. File ▸ Reset
+/// preferences asks first (P), then applies and saves the defaults.
+#[test]
+fn reset_asks_first() {
+    let mut state = AppState::new();
+    assert!(run(&mut state, "app.reset_preferences").is_empty());
+    assert_eq!(state.mode, Mode::Form);
+    let form = state.form.as_ref().expect("a form");
+    assert_eq!(form.command.as_str(), "app.reset_preferences");
+    assert_eq!(
+        texts(&state),
+        [(
+            "answer".to_string(),
+            "Reset to the defaults".to_string(),
+            "Reset".to_string()
+        )]
+    );
+    assert_eq!(
+        options(&state, "answer"),
+        [("Reset".to_string(), 'r'), ("Cancel".to_string(), 'c')]
+    );
+}
+
+#[test]
+fn reset_sets_and_saves_the_defaults() {
+    let mut state = AppState::new();
+    state.prefs.approximate_digits = 12;
+    state.prefs.math_font = "Latin Modern Math".into();
+    let settings = state.session.settings().clone();
+    run(&mut state, "app.reset_preferences");
+    let effects = run(&mut state, "form.submit");
+    assert_eq!(effects, [Effect::SavePreferences(Preferences::default())]);
+    assert_eq!(state.prefs, Preferences::default());
+    assert_eq!(state.form, None);
+    assert_eq!(state.status_text(&Registry::builtin()), "Preferences reset");
+    assert_eq!(state.session.settings(), &settings);
+}
+
+#[test]
+fn cancel_keeps_the_preferences() {
+    let mut state = AppState::new();
+    state.prefs.approximate_digits = 12;
+    run(&mut state, "app.reset_preferences");
+    edit(&mut state, "answer", "c");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(state.prefs.approximate_digits, 12);
+    assert_eq!(state.form, None);
+}
+
+#[test]
+fn reset_is_in_the_file_menu_and_the_palette() {
+    let registry = Registry::builtin();
+    assert!(registry.is_available("app.reset_preferences"));
+    assert!(
+        registry
+            .palette_matches("reset pref")
+            .iter()
+            .any(|c| c.id.as_str() == "app.reset_preferences")
+    );
+}

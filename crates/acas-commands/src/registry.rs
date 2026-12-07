@@ -261,6 +261,8 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT, Always, no_args),
     ("app.preferences", "Preferences", "Open the preferences.",
         App, &[], HOME_SELECT, Always, no_args),
+    ("app.reset_preferences", "Reset preferences", "Reset the preferences to their defaults.",
+        App, &[], HOME_SELECT, Always, no_args),
     ("app.quit", "Quit", "Quit the application.",
         App, &["Ctrl+Q"], HOME_SELECT_PLOT, Always, no_args),
     ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",

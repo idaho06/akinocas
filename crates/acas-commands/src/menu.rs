@@ -152,6 +152,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Export LaTeX…", "export.latex", &[]),
         ("Export plot as SVG/PNG…", "export.plot", &[]),
         ("Preferences…", "app.preferences", &[]),
+        ("Reset preferences", "app.reset_preferences", &[]),
         ("Quit", "app.quit", &[]),
     ]),
     // Edit (interaction.md §4).
