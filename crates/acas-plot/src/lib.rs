@@ -7,10 +7,14 @@ mod classify;
 mod error;
 mod eval;
 mod explicit;
+mod implicit;
+mod parametric;
 mod view;
 
 pub use classify::{CurveKind, classify};
 pub use error::PlotError;
 pub use eval::{Angle, Compiled, compile};
 pub use explicit::sample_explicit;
+pub use implicit::sample_implicit;
+pub use parametric::sample_parametric;
 pub use view::{Polyline, View};

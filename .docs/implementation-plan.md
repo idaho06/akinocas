@@ -2185,6 +2185,7 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify explicit sampling`, `feat(plot): explicit sampler`.
 
 ### P7.6 Parametric sampler
+- **Status:** tests written (7, `tests/parametric.rs`); a pole in x cuts the curve too.
 - **Scope:** `src/parametric.rs`, `tests/parametric.rs`.
 - **Spec:** the same adaptive core over `t ∈ [a, b]`.
 - **Tests:** `[cos t, sin t]` closed with radius 1; `[t, 1/t]` broken at the pole; `[x, sin x]`
@@ -2192,6 +2193,8 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify parametric sampling`, `feat(plot): parametric sampler`.
 
 ### P7.7 Implicit contouring
+- **Status:** tests written (7, `tests/implicit.rs`); points within a cell of the curve (by
+  `|F|/|∇F|` where the curve is not a circle), a closed curve ends at its first point.
 - **Scope:** `src/implicit.rs`, `tests/implicit.rs`.
 - **Spec:** marching squares on cells of about 4 px, cells with a sign change refined once,
   segments joined into polylines, bounded effort. Synchronous; the app caches it per view (P). A
