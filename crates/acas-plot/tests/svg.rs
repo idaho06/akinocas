@@ -198,7 +198,7 @@ fn a_path_starts_at_the_first_points_pixel() {
     let c = curve(vec![vec![[0.0, 0.0], [5.0, 5.0]]], "");
     let svg = render(&[c], &VIEW, (100, 100), false);
     let d = svg
-        .split("d=\"")
+        .split(" d=\"")
         .nth(1)
         .and_then(|rest| rest.split('"').next())
         .expect("a path");
@@ -227,4 +227,65 @@ fn the_legend_lists_labelled_curves_in_order_and_escapes_them() {
         .expect("escaped label");
     assert!(first < second);
     assert!(!svg.contains("a < b"));
+}
+
+// ---------------------------------------------------------------- P8.4c (the owner's P8.4b live check)
+
+/// The `(x, y)` of every `<text class="tick" …>` element.
+fn tick_positions(svg: &str) -> Vec<(f64, f64)> {
+    svg.lines()
+        .filter(|l| l.contains("class=\"tick\""))
+        .map(|l| {
+            let attr = |name: &str| -> f64 {
+                let start = l.find(&format!(" {name}=\"")).expect("attribute") + name.len() + 3;
+                let end = start + l[start..].find('"').unwrap();
+                l[start..end].parse().unwrap()
+            };
+            (attr("x"), attr("y"))
+        })
+        .collect()
+}
+
+#[test]
+fn tick_labels_sit_beside_the_axes() {
+    // -5..5 on both axes in 100×100: the axes cross at (50, 50).
+    let svg = render(&[], &VIEW, (100, 100), false);
+    let xs = ticks(-5.0, 5.0, 2).len();
+    let positions = tick_positions(&svg);
+    let (x_labels, y_labels) = positions.split_at(xs);
+    assert!(
+        x_labels.iter().all(|&(_, y)| close(y, 62.0)),
+        "x labels just below the x axis: {x_labels:?}"
+    );
+    assert!(
+        y_labels.iter().all(|&(x, _)| close(x, 53.0)),
+        "y labels just right of the y axis: {y_labels:?}"
+    );
+}
+
+#[test]
+fn tick_labels_stay_inside_when_an_axis_is_out_of_view() {
+    let away = View {
+        x: (1.0, 2.0),
+        y: (1.0, 2.0),
+    };
+    let (w, h) = (200, 100);
+    let svg = render(&[], &away, (w, h), true);
+    for (x, y) in tick_positions(&svg) {
+        assert!((0.0..=f64::from(w) - 1.0).contains(&x), "x {x}");
+        assert!((10.0..=f64::from(h) - 2.0).contains(&y), "y {y}");
+    }
+}
+
+#[test]
+fn the_curves_are_clipped_to_the_picture() {
+    let c = curve(vec![vec![[0.0, 0.0], [5.0, 50.0]]], "");
+    let svg = render(&[c], &VIEW, (100, 100), false);
+    assert!(svg.contains("<clipPath id=\"plot\">"), "{svg}");
+    let group = svg
+        .find("<g clip-path=\"url(#plot)\">")
+        .expect("a clipped group");
+    let path = svg.find("class=\"curve\"").expect("a path");
+    let end = svg.find("</g>").expect("the group ends");
+    assert!(group < path && path < end, "{svg}");
 }
