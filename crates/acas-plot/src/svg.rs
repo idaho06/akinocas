@@ -8,7 +8,11 @@
 //!   `ticks(y.0, y.1, max(H / 40, 2))`;
 //! - the axes: one `<line class="axis" …/>` for the x axis when `0` is in the y range, one for
 //!   the y axis when `0` is in the x range (ends included);
-//! - one `<text class="tick" …>` per x tick and per y tick, with [`tick_label`];
+//! - one `<text class="tick" …>` per x tick and per y tick, with [`tick_label`]: x labels just
+//!   below the x axis, y labels just right of the y axis, or at the bottom and left edges while
+//!   an axis is out of view, always inside the picture (P8.4c);
+//! - a `<clipPath id="plot">` of the whole picture, and the curves inside
+//!   `<g clip-path="url(#plot)">` (P8.4c);
 //! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" fill="none"/>` per run of at
 //!   least two consecutive finite points of each polyline (a non-finite point splits the run;
 //!   a lone point draws nothing), in pixel coordinates from [`to_pixel`];
@@ -159,16 +163,40 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
         let x = to_pixel(view, size, [0.0, view.y.0])[0];
         line(&mut out, "axis", [x, 0.0], [x, hf], "#000000");
     }
+    // The labels sit beside the axes, as in the pane (P8.4c): x labels just below the x axis,
+    // y labels just right of the y axis — or at the picture's bottom and left edges while an
+    // axis is out of view — and always inside the picture.
+    let axis_y = if view.y.0 <= 0.0 && 0.0 <= view.y.1 {
+        to_pixel(view, size, [view.x.0, 0.0])[1]
+    } else {
+        hf
+    };
+    let axis_x = if view.x.0 <= 0.0 && 0.0 <= view.x.1 {
+        to_pixel(view, size, [0.0, view.y.0])[0]
+    } else {
+        0.0
+    };
+    let right = (wf - LABEL_ROOM).max(0.0);
     let x_step = step_of(&xs);
+    let x_label_y = (axis_y + 12.0).clamp(12.0, (hf - 2.0).max(12.0));
     for (&t, &x) in xs.iter().zip(&x_px) {
         let label = escape(&tick_label(t, x_step));
-        text(&mut out, "tick", [x, hf], 10, "#555555", &label);
+        let at = [(x + 2.0).clamp(0.0, right), x_label_y];
+        text(&mut out, "tick", at, 10, "#555555", &label);
     }
     let y_step = step_of(&ys);
+    let y_label_x = (axis_x + 3.0).clamp(2.0, right.max(2.0));
     for (&t, &y) in ys.iter().zip(&y_px) {
         let label = escape(&tick_label(t, y_step));
-        text(&mut out, "tick", [0.0, y], 10, "#555555", &label);
+        let at = [y_label_x, (y - 2.0).clamp(10.0, (hf - 2.0).max(10.0))];
+        text(&mut out, "tick", at, 10, "#555555", &label);
     }
+    // The curves are clipped to the picture (P8.4c): a sampler keeps points off the picture.
+    let _ = writeln!(
+        out,
+        "<defs><clipPath id=\"plot\"><rect width=\"{w}\" height=\"{h}\"/></clipPath></defs>"
+    );
+    let _ = writeln!(out, "<g clip-path=\"url(#plot)\">");
     for curve in curves {
         let colour = hex(curve.rgb);
         for polyline in &curve.polylines {
@@ -179,6 +207,7 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
             }
         }
     }
+    let _ = writeln!(out, "</g>");
     let mut row = 0;
     for curve in curves {
         if curve.label.is_empty() {
@@ -225,6 +254,9 @@ fn path(out: &mut String, d: &str, stroke: &str) {
         "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" fill=\"none\"/>"
     );
 }
+
+/// The room a tick label keeps from the picture's right edge, in pixels (P8.4c).
+const LABEL_ROOM: f64 = 24.0;
 
 /// The distance between consecutive ticks, or `1.0` when there are fewer than two.
 fn step_of(ts: &[f64]) -> f64 {

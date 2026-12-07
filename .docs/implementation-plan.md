@@ -2618,6 +2618,19 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Live check:** open both files in an image viewer.
 - **Commits:** a test and a feat commit per crate.
 
+### P8.4c The owner's P8.4b live-check findings (2026-12-07)
+- **Status:** done (2026-12-07): 3 tests in `acas-plot` `tests/svg.rs`. Implemented by Claude
+  (smaller than a spec). The live check passed for the PNG export, Copy plot as image, Copy
+  as MathML / text / LaTeX; the SVG drew the right curve, grid and legend.
+- In the SVG, Claude found two flaws, reading the file:
+  - the tick labels sat on the picture's edges, so a viewer could cut them;
+  - the curve's off-picture points were drawn unclipped.
+- Now the labels sit beside the axes, as in the pane (or at the bottom/left edges while an
+  axis is out of view), always inside the picture, and the curves are drawn inside a
+  `<clipPath>` of the picture.
+- Commits: `test(plot): specify svg labels beside the axes and clipping`, `fix(plot): svg labels
+  beside the axes and clipped curves`.
+
 ### P8.5 Clipboard
 - **Scope:** acas-commands (`entry.copy_mathml`, `session.copy_text`, `plot.copy_image`, the Edit
   menu items, `tests/{menu_commands,menus}.rs`), then acas-app (`Effect::CopyImage`, paste tests).
