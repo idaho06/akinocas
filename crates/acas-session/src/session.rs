@@ -29,16 +29,16 @@ pub(crate) struct Document {
 /// their documents are; the history, the id counter, the view and the pane are not compared.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
-    pub(crate) doc: Document,
+    doc: Document,
     /// The definitions the entries make, rebuilt on every change.
     definitions: Definitions,
     /// The last id issued (0 = none); ids are never reused, not even after an undo.
     last_id: u64,
     history: UndoStack,
     /// The plot's view; saved but not undone.
-    pub(crate) plot_view: PlotView,
+    plot_view: PlotView,
     /// Where the plot pane is shown; saved but not undone.
-    pub(crate) pane: PanePlace,
+    pane: PanePlace,
 }
 
 impl PartialEq for Session {
@@ -194,7 +194,7 @@ impl Session {
     /// Every edit goes through here, after it has been validated (a refused edit records
     /// nothing): the document before it becomes an undo step, the edit is applied and the
     /// definitions are rebuilt (document-model §2.2: the later definition of a name wins).
-    pub(crate) fn change(&mut self, edit: impl FnOnce(&mut Document)) {
+    fn change(&mut self, edit: impl FnOnce(&mut Document)) {
         self.history.record(self.doc.clone());
         edit(&mut self.doc);
         self.rebuild_definitions();
@@ -351,6 +351,61 @@ impl Session {
             text.push('\'');
         }
         text
+    }
+}
+
+/// The plot (ADR 0028 §2, §3, §7–9): the curves are part of the document and undoable; the
+/// view and the pane's place are saved but not undone.
+impl Session {
+    /// The plot's curves, in the order they were added.
+    pub fn curves(&self) -> &[Curve] {
+        &self.doc.curves
+    }
+
+    /// Adds a curve at the end of the plot; undoable.
+    pub fn add_curve(&mut self, curve: Curve) {
+        self.change(|doc| doc.curves.push(curve));
+    }
+
+    /// Removes the curve at `index` (0-based) and returns it; undoable.
+    pub fn remove_curve(&mut self, index: usize) -> Result<Curve, EditError> {
+        if index >= self.doc.curves.len() {
+            return Err(EditError::NoSuchCurve(index));
+        }
+        let removed = self.doc.curves[index].clone();
+        self.change(|doc| {
+            doc.curves.remove(index);
+        });
+        Ok(removed)
+    }
+
+    /// Removes every curve; undoable. With no curves it changes nothing and records no undo
+    /// step.
+    pub fn clear_curves(&mut self) {
+        if self.doc.curves.is_empty() {
+            return;
+        }
+        self.change(|doc| doc.curves.clear());
+    }
+
+    /// The plot's view.
+    pub fn plot_view(&self) -> &PlotView {
+        &self.plot_view
+    }
+
+    /// Replaces the plot's view; saved but not undone (ADR 0028 §7).
+    pub fn set_plot_view(&mut self, view: PlotView) {
+        self.plot_view = view;
+    }
+
+    /// Where the plot pane is shown.
+    pub fn pane(&self) -> PanePlace {
+        self.pane
+    }
+
+    /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7).
+    pub fn set_pane(&mut self, pane: PanePlace) {
+        self.pane = pane;
     }
 }
 

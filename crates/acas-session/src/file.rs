@@ -274,14 +274,28 @@ fn entry_max_id(entry: &Entry) -> u64 {
     entry.id.0.max(inputs_max)
 }
 
-/// The `plots` field as written: one plot in v1 (ADR 0028 §8), an array so later versions can
-/// hold more. Written only when the plot is not the default, so old files stay unchanged
-/// (ADR 0028 §9).
-#[derive(Serialize)]
+/// The `plots` field as written and read: one plot in v1 (ADR 0028 §8), an array so later
+/// versions can hold more. Written only when the plot is not the default, so old files stay
+/// unchanged (ADR 0028 §9). On read, unknown fields are ignored and a missing `pane` reads as
+/// hidden; the expression texts are parsed afterwards by [`CurveV1::into_curve`].
+#[derive(Serialize, Deserialize)]
 struct PlotV1 {
     curves: Vec<CurveV1>,
     view: ViewV1,
-    pane: &'static str,
+    #[serde(default)]
+    pane: PaneV1,
+}
+
+impl PlotV1 {
+    /// The plot as the session holds it: the curves, the view and the pane's place.
+    fn into_plot(self) -> Result<(Vec<Curve>, PlotView, PanePlace), FileError> {
+        let curves = self
+            .curves
+            .into_iter()
+            .map(CurveV1::into_curve)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((curves, self.view.into(), self.pane.into()))
+    }
 }
 
 /// The `plots` field as written from the session: one array with the session's single plot,
@@ -296,19 +310,14 @@ fn plot_file(session: &Session) -> Option<Vec<PlotV1>> {
     }
     Some(vec![PlotV1 {
         curves: curves.iter().map(CurveV1::from_curve).collect(),
-        view: ViewV1 {
-            x: view.x,
-            y: view.y,
-            lock_aspect: view.lock_aspect,
-            grid: view.grid,
-        },
-        pane: pane_str(pane),
+        view: (*view).into(),
+        pane: pane.into(),
     }])
 }
 
-/// One curve as written: the expression in canonical text, the source entry id and the
-/// parametric range, each left out when absent.
-#[derive(Serialize)]
+/// One curve as written and read: the expression in canonical text (parsed on read), the
+/// source entry id and the parametric range, each left out when absent.
+#[derive(Serialize, Deserialize)]
 struct CurveV1 {
     expr: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -328,10 +337,30 @@ impl CurveV1 {
                 .map(|(min, max)| (print_canonical(min), print_canonical(max))),
         }
     }
+
+    /// The curve as the session holds it: the expression texts parsed as canonical
+    /// expressions, refused as [`FileError::Plot`] when they do not parse.
+    fn into_curve(self) -> Result<Curve, FileError> {
+        let range = self
+            .range
+            .map(|(min, max)| {
+                Ok((
+                    parse_plot_expr(&min, "a range's min")?,
+                    parse_plot_expr(&max, "a range's max")?,
+                ))
+            })
+            .transpose()?;
+        Ok(Curve {
+            expr: parse_plot_expr(&self.expr, "a curve's expr")?,
+            source: self.source.map(EntryId),
+            range,
+        })
+    }
 }
 
-/// The plot's view as written.
-#[derive(Serialize)]
+/// The plot's view as written and read: the two ranges as pairs of numbers and the two pane
+/// options.
+#[derive(Serialize, Deserialize)]
 struct ViewV1 {
     x: (f64, f64),
     y: (f64, f64),
@@ -339,19 +368,64 @@ struct ViewV1 {
     grid: bool,
 }
 
-/// Where the pane is shown, as the file spells it.
-fn pane_str(pane: PanePlace) -> &'static str {
-    match pane {
-        PanePlace::Beside => "beside",
-        PanePlace::Under => "under",
-        PanePlace::Hidden => "hidden",
+impl From<PlotView> for ViewV1 {
+    fn from(view: PlotView) -> Self {
+        Self {
+            x: view.x,
+            y: view.y,
+            lock_aspect: view.lock_aspect,
+            grid: view.grid,
+        }
+    }
+}
+
+impl From<ViewV1> for PlotView {
+    fn from(view: ViewV1) -> Self {
+        Self {
+            x: view.x,
+            y: view.y,
+            lock_aspect: view.lock_aspect,
+            grid: view.grid,
+        }
+    }
+}
+
+/// Where the pane is shown, as the file spells it (lowercase); a missing `pane` field reads
+/// as hidden.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum PaneV1 {
+    Beside,
+    Under,
+    #[default]
+    Hidden,
+}
+
+impl From<PanePlace> for PaneV1 {
+    fn from(pane: PanePlace) -> Self {
+        match pane {
+            PanePlace::Beside => Self::Beside,
+            PanePlace::Under => Self::Under,
+            PanePlace::Hidden => Self::Hidden,
+        }
+    }
+}
+
+impl From<PaneV1> for PanePlace {
+    fn from(pane: PaneV1) -> Self {
+        match pane {
+            PaneV1::Beside => Self::Beside,
+            PaneV1::Under => Self::Under,
+            PaneV1::Hidden => Self::Hidden,
+        }
     }
 }
 
 /// Reads the raw `plots` field: the default plot (no curves, the default view, no pane) when
 /// the field is missing or an empty array, otherwise the first plot's curves, view and pane
-/// (one plot per session in v1, ADR 0028 §8). Anything of the wrong shape is refused as
-/// [`FileError::Plot`]; unknown fields inside the plot are ignored.
+/// (one plot per session in v1, ADR 0028 §8). The first plot is deserialized as [`PlotV1`] —
+/// unknown fields inside it are ignored — and anything of the wrong shape is refused as
+/// [`FileError::Plot`].
 fn parse_plots(plots: Option<Value>) -> Result<(Vec<Curve>, PlotView, PanePlace), FileError> {
     let default = || (Vec::new(), PlotView::default(), PanePlace::Hidden);
     let Some(plots) = plots else {
@@ -365,134 +439,19 @@ fn parse_plots(plots: Option<Value>) -> Result<(Vec<Curve>, PlotView, PanePlace)
     let Some(first) = array.first() else {
         return Ok(default());
     };
-    let Some(plot) = first.as_object() else {
-        return Err(FileError::Plot("a plot is not an object".to_string()));
-    };
-    let curves = parse_curves(plot.get("curves"))?;
-    let view = parse_view(plot.get("view"))?;
-    let pane = parse_pane(plot.get("pane"))?;
-    Ok((curves, view, pane))
+    let plot: PlotV1 =
+        serde_json::from_value(first.clone()).map_err(|err| FileError::Plot(err.to_string()))?;
+    plot.into_plot()
 }
 
-/// Reads a plot's `curves` field: an array of curve objects.
-fn parse_curves(value: Option<&Value>) -> Result<Vec<Curve>, FileError> {
-    let Some(value) = value else {
-        return Err(FileError::Plot("a plot has no curves field".to_string()));
-    };
-    let Some(array) = value.as_array() else {
-        return Err(FileError::Plot(
-            "the curves field is not an array".to_string(),
-        ));
-    };
-    array.iter().map(parse_curve).collect()
-}
-
-/// Reads one curve object: its `expr` must parse as a canonical expression; `source` and
-/// `range` are optional.
-fn parse_curve(value: &Value) -> Result<Curve, FileError> {
-    let Some(object) = value.as_object() else {
-        return Err(FileError::Plot("a curve is not an object".to_string()));
-    };
-    let expr = parse_plot_expr(object.get("expr"), "a curve's expr")?;
-    let source = match object.get("source") {
-        None => None,
-        Some(source) => Some(EntryId(source.as_u64().ok_or_else(|| {
-            FileError::Plot("a curve's source is not a whole number".to_string())
-        })?)),
-    };
-    let range = match object.get("range") {
-        None => None,
-        Some(range) => Some(parse_range(range)?),
-    };
-    Ok(Curve {
-        expr,
-        source,
-        range,
-    })
-}
-
-/// Reads a curve's `range`: an array of exactly two canonical expression texts.
-fn parse_range(value: &Value) -> Result<(Expr, Expr), FileError> {
-    let Some(array) = value.as_array() else {
-        return Err(FileError::Plot(
-            "a curve's range is not an array".to_string(),
-        ));
-    };
-    if array.len() != 2 {
-        return Err(FileError::Plot(
-            "a curve's range is not a pair of bounds".to_string(),
-        ));
-    }
-    let min = parse_plot_expr(array.first(), "a range's min")?;
-    let max = parse_plot_expr(array.get(1), "a range's max")?;
-    Ok((min, max))
-}
-
-/// Reads one canonical expression text of the plot; text that does not parse is refused as
+/// Parses one canonical expression text of the plot; text that does not parse is refused as
 /// [`FileError::Plot`].
-fn parse_plot_expr(value: Option<&Value>, what: &str) -> Result<Expr, FileError> {
-    let Some(Value::String(text)) = value else {
-        return Err(FileError::Plot(format!("{what} is missing or not text")));
-    };
+fn parse_plot_expr(text: &str, what: &str) -> Result<Expr, FileError> {
     parse_canonical(text).map_err(|err| {
         FileError::Plot(format!(
             "{what} {text:?} does not parse as a canonical expression: {err}"
         ))
     })
-}
-
-/// Reads a plot's `view` field: an object with the two ranges and the two pane options.
-fn parse_view(value: Option<&Value>) -> Result<PlotView, FileError> {
-    let Some(object) = value.and_then(Value::as_object) else {
-        return Err(FileError::Plot(
-            "a plot's view is missing or not an object".to_string(),
-        ));
-    };
-    Ok(PlotView {
-        x: parse_span(object.get("x"), "the view's x")?,
-        y: parse_span(object.get("y"), "the view's y")?,
-        lock_aspect: parse_bool(object.get("lock_aspect"), "the view's lock_aspect")?,
-        grid: parse_bool(object.get("grid"), "the view's grid")?,
-    })
-}
-
-/// Reads one of the view's ranges: an array of exactly two numbers.
-fn parse_span(value: Option<&Value>, what: &str) -> Result<(f64, f64), FileError> {
-    let Some(array) = value.and_then(Value::as_array) else {
-        return Err(FileError::Plot(format!(
-            "{what} is missing or not an array"
-        )));
-    };
-    if array.len() != 2 {
-        return Err(FileError::Plot(format!("{what} is not a pair of bounds")));
-    }
-    let bound = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_f64)
-            .ok_or_else(|| FileError::Plot(format!("{what} has a bound that is not a number")))
-    };
-    Ok((bound(array.first())?, bound(array.get(1))?))
-}
-
-/// Reads one of the view's boolean options.
-fn parse_bool(value: Option<&Value>, what: &str) -> Result<bool, FileError> {
-    value
-        .and_then(Value::as_bool)
-        .ok_or_else(|| FileError::Plot(format!("{what} is missing or not a boolean")))
-}
-
-/// Reads a plot's `pane` field: one of the three spellings, or absent for a hidden pane.
-fn parse_pane(value: Option<&Value>) -> Result<PanePlace, FileError> {
-    match value {
-        None => Ok(PanePlace::Hidden),
-        Some(Value::String(pane)) => match pane.as_str() {
-            "beside" => Ok(PanePlace::Beside),
-            "under" => Ok(PanePlace::Under),
-            "hidden" => Ok(PanePlace::Hidden),
-            other => Err(FileError::Plot(format!("unknown pane place {other:?}"))),
-        },
-        Some(_) => Err(FileError::Plot("the pane field is not text".to_string())),
-    }
 }
 
 /// Provenance as the file spells it, tagged by `type`.
