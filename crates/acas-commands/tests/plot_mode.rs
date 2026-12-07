@@ -423,7 +423,13 @@ fn a_click_in_the_pane_leaves_an_open_form_alone() {
 fn a_click_leaves_the_palette_and_the_menu_alone_too() {
     let mut state = plotted(&["x^2"]);
     for (open, mode) in [("palette.open", Mode::Palette), ("menu.open", Mode::Menu)] {
-        quiet(&mut state, open);
+        // A click on the menu bar opens it from Plot (ADR 0030 §1); `menu.open` (F10) is not
+        // a Plot-mode command.
+        if open == "menu.open" {
+            act(&mut state, Action::OpenMenu);
+        } else {
+            quiet(&mut state, open);
+        }
         act(&mut state, Action::PlotSetCross { x: -2.0, y: 3.0 });
         assert_eq!(state.mode, mode, "{open}");
         assert_cross(&state, 1.0, 1.0);

@@ -47,6 +47,13 @@ impl Registry {
         self.get(id).is_some_and(|c| c.available)
     }
 
+    /// Whether a menu shows the command `id` enabled in `mode` (ADR 0030 §1): it is available
+    /// ([`Registry::is_available`]) and can run in `mode` ([`CommandSpec::runs_in`]).
+    pub fn is_enabled(&self, id: &str, mode: Mode) -> bool {
+        let _ = (id, mode);
+        todo!("R7")
+    }
+
     /// The registry with every choice option the engine does not support left out (ADR 0019).
     /// A default that is left out falls back to the first option still offered.
     pub fn restricted_to(&self, caps: &Capabilities) -> Self {

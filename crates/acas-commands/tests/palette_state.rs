@@ -33,7 +33,7 @@ fn with_entry(text: &str) -> AppState {
 
 fn chosen(state: &AppState) -> String {
     let palette = state.palette.as_ref().expect("open");
-    registry().palette_matches(&palette.query)[palette.selected]
+    registry().palette_matches(&palette.query, Mode::Home)[palette.selected]
         .id
         .as_str()
         .to_string()
@@ -101,7 +101,7 @@ fn up_and_down_move_the_chosen_row_within_the_matches() {
     let mut state = with_entry("x");
     run(&mut state, "palette.open");
     type_query(&mut state, "in");
-    let rows = registry().palette_matches("in").len();
+    let rows = registry().palette_matches("in", Mode::Home).len();
     run(&mut state, "palette.prev");
     assert_eq!(
         state.palette.as_ref().unwrap().selected,

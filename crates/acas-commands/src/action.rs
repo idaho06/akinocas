@@ -34,6 +34,10 @@ pub enum Action {
     /// §16): the open palette's text field was edited to `String` — its query becomes the
     /// text and the first row is chosen again. A no-op without an open palette.
     PaletteEdit(String),
+    /// A click on the menu bar (ADR 0030 §1): opens the menu bar from Home, Select or Plot, as
+    /// `menu.open` does. A mouse action, like the plot pane's, so it is not gated by mode;
+    /// `menu.open` (`F10`) is a command and runs only in Home and Select.
+    OpenMenu,
     /// An engine job finished (ADR 0026 §3).
     EngineDone(JobId, EngineResponse),
     /// An engine job could not run because there is no engine (the worker could not start);

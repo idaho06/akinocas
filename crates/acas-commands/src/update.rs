@@ -103,6 +103,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             palette::edit_query(state, text);
             Vec::new()
         }
+        Action::OpenMenu => todo!("R7"),
         // The plot pane's mouse (ADR 0028 §10): none of them
         // clears the message or touches the undo history.
         Action::PlotResized { width, height } => {

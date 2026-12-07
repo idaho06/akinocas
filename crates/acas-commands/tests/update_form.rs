@@ -191,12 +191,15 @@ fn a_form_opened_from_select_keeps_the_selection_and_the_entry_number() {
 }
 
 #[test]
-fn a_command_while_a_form_is_open_replaces_the_form_and_keeps_the_return_mode() {
+fn a_math_command_while_a_form_is_open_is_refused_and_keeps_the_form() {
+    // ADR 0030 §1: a math command does not run in Form mode (only the form keys reach a form;
+    // this used to replace the form).
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "select.start");
     run(&mut state, "algebra.factor");
     run(&mut state, "algebra.simplify");
-    assert_eq!(form(&state).command, CommandId::new("algebra.simplify"));
+    assert_eq!(form(&state).command, CommandId::new("algebra.factor"));
+    assert_eq!(state.mode, Mode::Form);
     assert_eq!(state.return_mode, Mode::Select);
 }
 

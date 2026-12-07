@@ -52,7 +52,9 @@ pub(crate) fn move_selection(state: &mut AppState, registry: &Registry, down: bo
     let Some(palette) = state.palette.as_mut() else {
         return;
     };
-    let len = registry.palette_matches(&palette.query).len();
+    let len = registry
+        .palette_matches(&palette.query, state.return_mode)
+        .len();
     if len == 0 {
         return;
     }
@@ -75,7 +77,7 @@ pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(palette) = state.palette.as_ref() else {
         return Vec::new();
     };
-    let matches = registry.palette_matches(&palette.query);
+    let matches = registry.palette_matches(&palette.query, state.return_mode);
     let Some(spec) = matches.get(palette.selected) else {
         return Vec::new();
     };
@@ -95,8 +97,9 @@ impl Registry {
     /// The commands the palette lists for `query`, best match first (implementation-plan P6.5;
     /// ADR 0027 §16): an empty (or all-whitespace) query lists every candidate in registry
     /// order; otherwise the candidates whose display name matches the trimmed query,
-    /// ranked prefix < word start < subsequence, stable within a rank.
-    pub fn palette_matches(&self, query: &str) -> Vec<&CommandSpec> {
+    /// ranked prefix < word start < subsequence, stable within a rank. Only the commands that
+    /// can run in `mode`, the palette's return mode, are candidates (ADR 0030 §1).
+    pub fn palette_matches(&self, query: &str, _mode: Mode) -> Vec<&CommandSpec> {
         let query = query.trim().to_lowercase();
         let candidates: Vec<&CommandSpec> = self.iter().filter(|spec| is_candidate(spec)).collect();
         if query.is_empty() {

@@ -170,6 +170,16 @@ pub struct CommandSpec {
     pub applies_to: Applicability,
 }
 
+impl CommandSpec {
+    /// Whether the command can run in `mode` (ADR 0030 §1): its registered modes include
+    /// `mode`, or `mode` is Select and they include Home — a Home command run from Select
+    /// leaves Select first, as any command does (interaction.md §2).
+    pub fn runs_in(&self, mode: Mode) -> bool {
+        let _ = mode;
+        todo!("R7")
+    }
+}
+
 /// The serde default of [`CommandSpec::available`]: available.
 fn default_available() -> bool {
     true

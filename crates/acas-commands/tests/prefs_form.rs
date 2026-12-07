@@ -264,7 +264,7 @@ fn reset_is_in_the_file_menu_and_the_palette() {
     assert!(registry.is_available("app.reset_preferences"));
     assert!(
         registry
-            .palette_matches("reset pref")
+            .palette_matches("reset pref", Mode::Home)
             .iter()
             .any(|c| c.id.as_str() == "app.reset_preferences")
     );

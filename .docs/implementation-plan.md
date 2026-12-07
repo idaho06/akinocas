@@ -2876,8 +2876,17 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
     - Otherwise, a command whose modes lack the current mode is refused:
       `<name>: not in <mode> mode` (P).
   - **Plot mode:** the File, View and copy items join Plot.
-  - **The palette** lists the commands runnable in its return mode.
-  - **The menus** grey the others.
+  - **The palette** lists the commands runnable in its return mode
+    (`palette_matches(query, mode)`).
+  - **The menus** grey the others (`Registry::is_enabled(id, mode)`).
+  - **A click on the menu bar** is a new `Action::OpenMenu`. Like the plot pane's mouse actions
+    it is not gated, so the menu opens from Plot too. `menu.open` (`F10`) stays a Home/Select
+    command, so F10 keeps zooming in Plot.
+  - **Insert entry** (`author.insert_entry`, `_paren`) is registered for Home, Select, Author
+    and Form, because Edit ▸ Insert entry starts the author line from Home or Select (P6.4).
+    So F3/F4 now work in Home and Select too (P).
+  - **A math command run while a form is open** is refused. Only the form keys reach a form,
+    so the old "replaces the form" path could not be reached from the app.
 - **Tests:**
   - from Plot, `author.start` is refused, while `export.plot` and `plot.options` run;
   - from Select, Edit ▸ Delete leaves Select and deletes;

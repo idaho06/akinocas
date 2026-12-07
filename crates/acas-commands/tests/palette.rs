@@ -5,7 +5,7 @@
 //! and the plumbing (`nav.*`, `select.*`, `menu.*`, `palette.*`, `job.*`); greyed commands are
 //! listed too (the palette shows them greyed and refuses them).
 
-use acas_commands::Registry;
+use acas_commands::{Mode, Registry};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -14,7 +14,7 @@ fn registry() -> Registry {
 /// The ids the palette lists for `query`, in order.
 fn ids(query: &str) -> Vec<String> {
     registry()
-        .palette_matches(query)
+        .palette_matches(query, Mode::Home)
         .iter()
         .map(|spec| spec.id.as_str().to_string())
         .collect()

@@ -60,7 +60,7 @@ pub(crate) fn show(
     };
     let mut actions = Vec::new();
     let mut query = palette.query.clone();
-    let matches = registry.palette_matches(&palette.query);
+    let matches = registry.palette_matches(&palette.query, state.return_mode);
     crate::popup::show(
         egui::Id::unique("command-palette"),
         egui::Align2::CENTER_TOP,
