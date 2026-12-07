@@ -4,8 +4,8 @@
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
 //! runs without a form — the pending job that remembers what a result belongs to, the
 //! "run and simplify" chain of Ctrl+Enter (ADR 0027 §20; derive-reference check 22), the
-//! simplify-first plot job of `plot.add` (implementation-plan P7.9 loop d; ADR 0028 §1), and the
-//! handling of [`crate::Action::EngineDone`].
+//! simplify-first plot job of `plot.add` (ADR 0028 §1), and the handling of
+//! [`crate::Action::EngineDone`].
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Display;
@@ -118,13 +118,11 @@ enum PendingKind {
         /// The whole author line, kept as the entry's input.
         input: String,
     },
-    /// A `plot.add` with simplify-first on (implementation-plan P7.9 loop d; ADR 0028 §1): the
-    /// Simplify job on the expanded target; when it answers, its first result is plotted as the
-    /// source entry's curve (see [`plot::add_simplified`]) — nothing is appended to the entries.
-    Plot {
-        /// The entry the curve is plotted from, for the legend.
-        source: Option<EntryId>,
-    },
+    /// A `plot.add` with simplify-first on (ADR 0028 §1): the Simplify job on the expanded
+    /// target; when it answers, its first result is plotted as the source entry's curve (see
+    /// [`plot::add_simplified`]) — nothing is appended to the entries. The source entry travels
+    /// on the job's `target`.
+    Plot,
 }
 
 /// The "run and simplify" chain of a Ctrl+Enter run (ADR 0027 §18, §20; derive-reference check
@@ -278,11 +276,11 @@ pub(crate) fn start_guess(
     )
 }
 
-/// `plot.add` with `AppState::plot_simplify` on (implementation-plan P7.9 loop d; ADR 0028 §1):
-/// starts the ONE Simplify job (default options, [`simplify_op`]) on the expanded expression
-/// `expr`, recorded as [`PendingKind::Plot`] with the source entry `source` — the reply is plotted
-/// as that entry's curve and nothing is appended. Returns the job's one [`Effect::RunEngine`];
-/// when the session's settings do not evaluate, sets `Plot: <error>` and returns no effects.
+/// `plot.add` with `AppState::plot_simplify` on (ADR 0028 §1): starts the ONE Simplify job
+/// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
+/// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
+/// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not
+/// evaluate, sets `Plot: <error>` and returns no effects.
 pub(crate) fn start_plot_simplify(
     state: &mut AppState,
     expr: Expr,
@@ -297,7 +295,7 @@ pub(crate) fn start_plot_simplify(
                 selection: None,
                 args: BTreeMap::new(),
             },
-            PendingKind::Plot { source },
+            PendingKind::Plot,
             request,
         ),
         Err(error) => {
@@ -366,15 +364,14 @@ fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
 }
 
 /// Sets the message for the pending job's failure: `Plot: <error>` for a `plot.add`
-/// simplify-first job (implementation-plan P7.9 loop d; ADR 0028 §1), else `<Name>(#n): <error>`
-/// (see [`error_message`]).
+/// simplify-first job (ADR 0028 §1), else `<Name>(#n): <error>` (see [`error_message`]).
 fn fail(
     state: &mut AppState,
     registry: &Registry,
     pending: &Pending,
     error: &(impl Display + ?Sized),
 ) {
-    if let PendingKind::Plot { .. } = &pending.kind {
+    if let PendingKind::Plot = &pending.kind {
         state.error(format!("Plot: {error}"));
         return;
     }
@@ -537,14 +534,14 @@ fn finish_ok(
             show_note(state, output.note);
             Vec::new()
         }
-        PendingKind::Plot { source } => finish_plot(state, source, output),
+        PendingKind::Plot => finish_plot(state, target.source, output),
     }
 }
 
-/// The pending simplify-first plot job succeeded (implementation-plan P7.9 loop d; ADR 0028
-/// §1): its first result is plotted as the source entry's curve through [`plot::add_simplified`] —
-/// a parametric one through its range form, anything else at once — and nothing is appended to
-/// the entries. With no result, sets `Plot: the engine gave no result`. Returns no effects.
+/// The pending simplify-first plot job succeeded (ADR 0028 §1): its first result is plotted as
+/// the source entry's curve through [`plot::add_simplified`] — a parametric one through its range
+/// form, anything else at once — and nothing is appended to the entries. With no result, sets
+/// `Plot: the engine gave no result`. Returns no effects.
 fn finish_plot(state: &mut AppState, source: Option<EntryId>, output: EngineOutput) -> Vec<Effect> {
     match output.results.into_iter().next() {
         Some(expr) => plot::add_simplified(state, expr, source, output.note),

@@ -29,7 +29,7 @@ pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
 pub use registry::Registry;
-pub use settings::eval_settings;
+pub use settings::{eval_settings, plot_angle};
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };

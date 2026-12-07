@@ -30,7 +30,7 @@ const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
 /// While an engine job runs, refuses what would start a second one (ADR 0027 §2): sets the busy
 /// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
-/// `plot.add` with simplify-first on (implementation-plan P7.9 loop d; ADR 0028 §1).
+/// `plot.add` with simplify-first on (ADR 0028 §1).
 pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
         state.error(BUSY_MESSAGE);
@@ -63,7 +63,7 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
 ///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16);
 /// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
-///   the plot helpers (implementation-plan P7.9 loop b; ADR 0028 §10).
+///   the plot helpers (ADR 0028 §10).
 ///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
@@ -89,7 +89,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             palette::edit_query(state, text);
             Vec::new()
         }
-        // The plot pane's mouse (implementation-plan P7.9 loop b; ADR 0028 §10): none of them
+        // The plot pane's mouse (ADR 0028 §10): none of them
         // clears the message or touches the undo history.
         Action::PlotResized { width, height } => {
             plot::resized(state, width, height);
@@ -123,7 +123,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
 /// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
 /// P6.4 — the Session settings and their cycling, zoom, Quit, About, the copies, Insert entry
-/// from Home — and the plot commands of P7.9 (ADR 0028), or is refused with [`not_available`].
+/// from Home — and the plot commands (ADR 0028), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -136,7 +136,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     // While a job runs, only what would start a second engine job at once (without a form) is
     // refused before anything else happens (ADR 0027 §2, §13, §14): only `entry.reevaluate`,
     // which replays a command entry at once, and `plot.add` with simplify-first on, whose check
-    // is in [`plot::add`] (implementation-plan P7.9 loop d; ADR 0028 §1). The engine commands
+    // is in [`plot::add`] (ADR 0028 §1). The engine commands
     // themselves are refused at [`submit`] instead — their forms open even while a job runs —
     // and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select
     // moves, building commands, delete and undo keep working.
@@ -150,6 +150,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     if let Some(refusal) = applicability_refusal(state, spec) {
         state.error(refusal);
         return Vec::new();
+    }
+    // The plot commands and `view.plot_pane` (ADR 0028 §1–3, §10–13); `plot.add` returns the
+    // effects of its simplify-first job.
+    if let Some(effects) = plot::run(state, id.as_str()) {
+        return effects;
     }
     match id.as_str() {
         "author.start" => start_author(state),
@@ -201,34 +206,6 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
-        // The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5, §7); `plot.add`
-        // returns the effects of its simplify-first job (loop d; ADR 0028 §1).
-        "plot.add" => return plot::add(state),
-        // The forms of App commands (implementation-plan P7.9 loop c; ADR 0028 §12).
-        "plot.options" => plot::options(state),
-        "plot.exit" => plot::exit(state),
-        "plot.clear" => plot::clear(state),
-        "view.plot_pane" => plot::cycle_pane(state),
-        // The Plot-mode keys (implementation-plan P7.9 loop b; ADR 0028 §10–13).
-        "plot.cross_left" => plot::move_cross(state, plot::Dir::Left, 1),
-        "plot.cross_right" => plot::move_cross(state, plot::Dir::Right, 1),
-        "plot.cross_up" => plot::move_cross(state, plot::Dir::Up, 1),
-        "plot.cross_down" => plot::move_cross(state, plot::Dir::Down, 1),
-        "plot.cross_left_far" => plot::move_cross(state, plot::Dir::Left, 10),
-        "plot.cross_right_far" => plot::move_cross(state, plot::Dir::Right, 10),
-        "plot.cross_up_far" => plot::move_cross(state, plot::Dir::Up, 10),
-        "plot.cross_down_far" => plot::move_cross(state, plot::Dir::Down, 10),
-        "plot.zoom_in" => plot::zoom(state, plot::Axes::Both, 0.5),
-        "plot.zoom_out" => plot::zoom(state, plot::Axes::Both, 2.0),
-        "plot.zoom_in_y" => plot::zoom(state, plot::Axes::Y, 0.5),
-        "plot.zoom_out_y" => plot::zoom(state, plot::Axes::Y, 2.0),
-        "plot.zoom_in_x" => plot::zoom(state, plot::Axes::X, 0.5),
-        "plot.zoom_out_x" => plot::zoom(state, plot::Axes::X, 2.0),
-        "plot.center" => plot::center(state),
-        "plot.reset" => plot::reset(state),
-        "plot.trace" => plot::trace(state),
-        "plot.next_curve" => plot::next_curve(state),
-        "plot.delete_curve" => plot::delete_curve(state),
         _ => not_available(state, &spec.name),
     }
     Vec::new()
@@ -349,9 +326,9 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         form::close(state);
         return Vec::new();
     };
-    // An App command's form has no expression field (ADR 0028 §12; implementation-plan P7.9
-    // loop c): it goes to the command's handler in [`plot`] — the options form and the range
-    // form — instead of [`form::resolve_target`].
+    // An App command's form has no expression field (ADR 0028 §12): it goes to the command's
+    // handler in [`plot`] — the options form and the range form — instead of
+    // [`form::resolve_target`].
     if spec.kind == CommandKind::App {
         return submit_app(state, spec, form);
     }
@@ -361,10 +338,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     let resolved = form::resolve_target(state, &mut form, &ctx, &mut args);
     let target = match (fields_valid, resolved) {
         (true, Some(target)) => target,
-        _ => {
-            state.error(format!("{}: check the form", spec.name));
-            return keep_form_open(state, form);
-        }
+        _ => return form::refuse_submit(state, spec, form),
     };
     // Ctrl+Enter (ADR 0027 §18, §20): unless the command is Simplify itself, the submit records
     // `then` = Simplify's id in the arguments, and the run needs the engine (the chained
@@ -417,21 +391,17 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
     Vec::new()
 }
 
-/// `form.submit` of an App command's form (ADR 0028 §12; implementation-plan P7.9 loop c):
-/// `plot.options` and `plot.add` hand their form to their handler in [`plot`], which either
-/// finishes — closing the form back to the mode it was opened from (`return_mode`) — or puts it
-/// back open with the errors on the fields. A command with no such handler is refused with
-/// [`not_available`].
+/// `form.submit` of an App command's form (ADR 0028 §12): a plot form goes to its handler in
+/// [`plot`], which either finishes — closing the form back to the mode it was opened from
+/// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
+/// handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
-    match spec.id.as_str() {
-        "plot.options" => plot::submit_options(state, spec, form),
-        "plot.add" => plot::submit_range(state, spec, form),
-        _ => {
-            not_available(state, &spec.name);
-            form::close(state);
-            Vec::new()
-        }
+    if let Some(effects) = plot::submit(state, spec, form) {
+        return effects;
     }
+    not_available(state, &spec.name);
+    form::close(state);
+    Vec::new()
 }
 
 // ---------------------------------------------------------------- applicability

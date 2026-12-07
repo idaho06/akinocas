@@ -509,7 +509,7 @@ fn bounds_args() -> Vec<ArgSpec> {
 // ---------------------------------------------------------------- choice options
 
 /// A choice field; `default` is one of the options' labels.
-fn choice(options: Vec<ChoiceOption>, default: &str) -> ArgKind {
+pub(crate) fn choice(options: Vec<ChoiceOption>, default: &str) -> ArgKind {
     ArgKind::Choice {
         options,
         default: default.to_string(),
@@ -517,7 +517,7 @@ fn choice(options: Vec<ChoiceOption>, default: &str) -> ArgKind {
 }
 
 /// One choice option.
-fn opt(label: &str, letter: char, needs: Option<Capability>) -> ChoiceOption {
+pub(crate) fn opt(label: &str, letter: char, needs: Option<Capability>) -> ChoiceOption {
     ChoiceOption {
         label: label.to_string(),
         letter,

@@ -17,6 +17,7 @@ use acas_expr::{Expr, Path, free_variables, print_canonical};
 use acas_session::{ArgValue, EntryId};
 
 use crate::args::default_args;
+use crate::effect::Effect;
 use crate::select;
 use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
@@ -158,26 +159,24 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
     };
     let defaults = default_args(spec, &target);
     let mut fields = Vec::with_capacity(spec.args.len() + 1);
-    fields.push(FormField {
-        name: "expression".to_string(),
-        label: "Expression".to_string(),
-        kind: FieldKind::Target,
-        text: state
+    fields.push(field(
+        "expression",
+        "Expression",
+        FieldKind::Target,
+        state
             .highlighted_position()
             .map_or_else(String::new, |n| format!("#{n}")),
-        error: None,
-    });
+    ));
     for arg in &spec.args {
         if let ArgKind::Bindings = arg.kind {
             fields.extend(binding_fields(&target, selection.as_ref()));
         } else {
-            fields.push(FormField {
-                name: arg.name.clone(),
-                label: arg.label.clone(),
-                kind: FieldKind::Arg(arg.kind.clone()),
-                text: default_text(&arg.name, &defaults),
-                error: None,
-            });
+            fields.push(field(
+                &arg.name,
+                &arg.label,
+                FieldKind::Arg(arg.kind.clone()),
+                default_text(&arg.name, &defaults),
+            ));
         }
     }
     let focus = usize::from(fields.len() > 1);
@@ -203,6 +202,32 @@ pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<
     enter_mode(state, Mode::Form);
 }
 
+/// One field of a form: `name`, `label`, `kind` and the initial `text`, with no error.
+pub(crate) fn field(
+    name: &str,
+    label: &str,
+    kind: FieldKind,
+    text: impl Into<String>,
+) -> FormField {
+    FormField {
+        name: name.to_string(),
+        label: label.to_string(),
+        kind,
+        text: text.into(),
+        error: None,
+    }
+}
+
+/// One expression argument field, blank by default: `name`, `label` and the initial `text`.
+pub(crate) fn expr_field(name: &str, label: &str, text: impl Into<String>) -> FormField {
+    field(
+        name,
+        label,
+        FieldKind::Arg(ArgKind::Expr { default: None }),
+        text,
+    )
+}
+
 /// The fields an [`ArgKind::Bindings`] argument expands into when the form opens (ADR 0027
 /// §10; derive-reference §2c check 17): when the selection `selection` is a non-root path
 /// inside the highlighted entry, `target` is the selected part and there is ONE `value` field
@@ -210,19 +235,12 @@ pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<
 /// `target`, alphabetical, named `sub:<name>` and pre-filled with the name. No free variable
 /// means no field.
 fn binding_fields(target: &Expr, selection: Option<&Path>) -> Vec<FormField> {
-    let field = |name: &str, label: &str, text: &str| FormField {
-        name: name.to_string(),
-        label: label.to_string(),
-        kind: FieldKind::Arg(ArgKind::Expr { default: None }),
-        text: text.to_string(),
-        error: None,
-    };
     if selection.is_some() {
-        vec![field("value", "Value", &print_canonical(target))]
+        vec![expr_field("value", "Value", print_canonical(target))]
     } else {
         free_variables(target)
             .into_iter()
-            .map(|v| field(&format!("sub:{}", v.as_str()), v.as_str(), v.as_str()))
+            .map(|v| expr_field(&format!("sub:{}", v.as_str()), v.as_str(), v.as_str()))
             .collect()
     }
 }
@@ -317,6 +335,18 @@ pub(crate) fn cancel(state: &mut AppState) {
 pub(crate) fn close(state: &mut AppState) {
     state.form = None;
     leave_mode(state);
+}
+
+/// Puts `form` back as the open form, with `<name>: check the form` on the status line (ADR 0027
+/// §13): a refused submit that keeps the form open, so it can be tried again.
+pub(crate) fn refuse_submit(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    form: FormState,
+) -> Vec<Effect> {
+    state.error(format!("{}: check the form", spec.name));
+    state.form = Some(form);
+    Vec::new()
 }
 
 /// Converts the form's argument fields (all but the expression) into the command's arguments,

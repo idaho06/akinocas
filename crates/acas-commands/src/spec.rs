@@ -62,6 +62,14 @@ pub enum Mode {
     Palette,
 }
 
+impl Mode {
+    /// Whether the mode is an overlay on the algebra window — a form, the menu bar or the
+    /// palette — whose text field or list takes the keys and clicks the base modes keep.
+    pub fn is_overlay(self) -> bool {
+        matches!(self, Mode::Form | Mode::Menu | Mode::Palette)
+    }
+}
+
 /// What a command applies to; the app refuses it with a status message otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Applicability {

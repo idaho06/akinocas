@@ -1,16 +1,13 @@
-//! Plot mode (implementation-plan P7.9 loop b; ADR 0028 §10–13): the cross keys and the mouse
-//! actions, the zoom, centre and reset, trace, and the current curve.
+//! Plot mode (ADR 0028 §10–13): the cross keys and the pane's mouse actions, the zoom, centre
+//! and reset, trace, and the current curve.
 
-use std::f64::consts::PI;
-
-use acas_expr::Expr;
-use acas_plot::{Angle, Compiled};
+use acas_plot::{Compiled, CompiledCurve, compile_curve};
 use acas_session::PlotView;
 
 use crate::spec::Mode;
 use crate::state::AppState;
 
-use super::{Traced, angle_of, compile_kind};
+use super::angle;
 
 /// One arrow direction of the cross keys (`plot.cross_*`).
 #[derive(Clone, Copy, Debug)]
@@ -36,8 +33,8 @@ pub(crate) enum Axes {
     Y,
 }
 
-/// `Action::PlotResized` (implementation-plan P7.9 loop b; ADR 0028 §11): the pane was drawn at
-/// this size in pixels; an arrow moves the cross one pixel of it.
+/// `Action::PlotResized`: the pane was drawn at this size in pixels; an arrow moves the cross
+/// one pixel of it.
 pub(crate) fn resized(state: &mut AppState, width: u32, height: u32) {
     state.plot.pane = (width, height);
 }
@@ -66,9 +63,9 @@ pub(crate) fn zoom_at(state: &mut AppState, x: f64, y: f64, factor: f64) {
 /// (ADR 0028 §10). While tracing only x is taken and y follows the curve (see [`follow_y`]). Not
 /// undoable, and the message is kept.
 pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
-    // Under a form, the menu or the palette the click changes nothing: it must not take the
-    // keys from them (implementation-plan P7.12, the owner's P7.11 live check).
-    if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
+    // An overlay (a form, the menu, the palette) or the author line takes the click: it changes
+    // nothing there.
+    if state.mode.is_overlay() || state.mode == Mode::Author {
         return;
     }
     clamp_current(state);
@@ -107,8 +104,8 @@ pub(crate) fn move_cross(state: &mut AppState, dir: Dir, pixels: u32) {
 }
 
 /// A zoom key (`plot.zoom_*`): the ranges of `axes` scale by `factor` — ½ in, 2 out — around the
-/// VIEW'S CENTRE, not the cross (implementation-plan P7.9 loop b; derive-reference §2e; ADR 0028
-/// §10). Through [`set_view`], so not undoable and the options are kept.
+/// VIEW'S CENTRE, not the cross (derive-reference §2e; ADR 0028 §10). Through [`set_view`], so
+/// not undoable and the options are kept.
 pub(crate) fn zoom(state: &mut AppState, axes: Axes, factor: f64) {
     set_view(state, |view| {
         if matches!(axes, Axes::Both | Axes::X) {
@@ -156,12 +153,12 @@ pub(crate) fn trace(state: &mut AppState) {
     clamp_current(state);
     match traced(state) {
         Err(error) => state.error(format!("Trace: {error}")),
-        Ok(Traced::Implicit) => state.error("Trace: not for implicit curves"),
-        Ok(Traced::Explicit(f)) => {
+        Ok(CompiledCurve::Implicit(_)) => state.error("Trace: not for implicit curves"),
+        Ok(CompiledCurve::Explicit(f)) => {
             state.plot.trace = true;
             follow_explicit(state, &f);
         }
-        Ok(Traced::Parametric(x, y)) => {
+        Ok(CompiledCurve::Parametric(x, y)) => {
             state.plot.trace = true;
             trace_parametric(state, &x, &y);
         }
@@ -192,7 +189,7 @@ pub(crate) fn delete_curve(state: &mut AppState) {
     }
 }
 
-// ---------------------------------------------------------------- the helpers of loop b
+// ---------------------------------------------------------------- the helpers
 
 /// Replaces the session's plot view with the current one changed by `change`, through
 /// [`acas_session::Session::set_plot_view`]: not undoable (ADR 0028 §7), and the options (aspect
@@ -204,7 +201,7 @@ fn set_view(state: &mut AppState, change: impl FnOnce(&mut PlotView)) {
 }
 
 /// The size of one pixel of the pane in data units: the x range's width over the pane's width,
-/// the y range's over its height (implementation-plan P7.9 loop b; ADR 0028 §11).
+/// the y range's over its height (ADR 0028 §11).
 fn pixel(state: &AppState) -> (f64, f64) {
     let view = state.session.plot_view();
     (
@@ -249,35 +246,19 @@ fn centre_on(range: (f64, f64), c: f64) -> (f64, f64) {
 
 /// The current curve classified and compiled in the session's angle unit (ADR 0028 §5–6), or
 /// the classification/compile error's message.
-fn traced(state: &AppState) -> Result<Traced, String> {
+fn traced(state: &AppState) -> Result<CompiledCurve, String> {
     let Some(curve) = state.session.curves().get(state.plot.current) else {
         return Err("no curves".to_string());
     };
     let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
-    compile_kind(&kind, angle_of(state)).map_err(|error| error.to_string())
+    compile_curve(&kind, angle(state)).map_err(|error| error.to_string())
 }
 
-/// The current curve's parameter range `(min, max)`: `Curve.range`'s two expressions compiled
-/// with no variables and evaluated, `(−π, π)` when the range is absent (implementation-plan P7.9
-/// loop b; ADR 0028 §13).
+/// The current curve's parameter range `(min, max)` (ADR 0028 §13): `Curve.range` evaluated as
+/// constants, `(−π, π)` when absent or not evaluable.
 fn curve_range(state: &AppState) -> (f64, f64) {
-    let Some(curve) = state.session.curves().get(state.plot.current) else {
-        return (-PI, PI);
-    };
-    let angle = angle_of(state);
-    match &curve.range {
-        Some((lo, hi)) => (
-            eval_const(lo, angle).unwrap_or(-PI),
-            eval_const(hi, angle).unwrap_or(PI),
-        ),
-        None => (-PI, PI),
-    }
-}
-
-/// `expr` compiled with no variables and evaluated, when that is finite.
-fn eval_const(expr: &Expr, angle: Angle) -> Option<f64> {
-    let value = acas_plot::compile(expr, &[], angle).ok()?.eval(&[]);
-    value.is_finite().then_some(value)
+    let curve = state.session.curves().get(state.plot.current);
+    acas_plot::param_range(curve.and_then(|curve| curve.range.as_ref()), angle(state))
 }
 
 /// Sets the cross's coordinate `axis` to `value` when it is finite, leaving the cross unchanged
@@ -313,8 +294,10 @@ fn trace_parametric(state: &mut AppState, x: &Compiled, y: &Compiled) {
 /// a parametric one; a non-finite value leaves it unchanged (ADR 0028 §13).
 fn follow_y(state: &mut AppState) {
     match traced(state) {
-        Ok(Traced::Explicit(f)) => follow_explicit(state, &f),
-        Ok(Traced::Parametric(_, y)) => set_cross_finite(state, 1, y.eval(&[state.plot.trace_t])),
+        Ok(CompiledCurve::Explicit(f)) => follow_explicit(state, &f),
+        Ok(CompiledCurve::Parametric(_, y)) => {
+            set_cross_finite(state, 1, y.eval(&[state.plot.trace_t]))
+        }
         _ => {}
     }
 }
@@ -322,15 +305,14 @@ fn follow_y(state: &mut AppState) {
 /// One horizontal step of the traced cross, `pixels` pixels (negative to the left): on an
 /// explicit curve the cross's x moves by that many pixels and y = f(x); on a parametric one the
 /// parameter steps by (range width)/(pane width) per pixel and the cross becomes (x(t), y(t))
-/// (implementation-plan P7.9 loop b; ADR 0028 §13). A non-finite value leaves the cross's y
-/// unchanged.
+/// (ADR 0028 §13). A non-finite value leaves the cross's y unchanged.
 fn step_along(state: &mut AppState, pixels: f64) {
     match traced(state) {
-        Ok(Traced::Explicit(f)) => {
+        Ok(CompiledCurve::Explicit(f)) => {
             state.plot.cross[0] += pixels * pixel(state).0;
             follow_explicit(state, &f);
         }
-        Ok(Traced::Parametric(x, y)) => {
+        Ok(CompiledCurve::Parametric(x, y)) => {
             let (lo, hi) = curve_range(state);
             state.plot.trace_t += pixels * (hi - lo) / state.plot.pane.0 as f64;
             set_param_point(state, &x, &y);
@@ -351,8 +333,8 @@ fn switch_curve(state: &mut AppState, delta: i64) {
     let current = clamp_current(state);
     state.plot.current = step_index(current, delta, len);
     match traced(state) {
-        Ok(Traced::Implicit) | Err(_) => state.plot.trace = false,
-        Ok(Traced::Explicit(f)) => follow_explicit(state, &f),
-        Ok(Traced::Parametric(x, y)) => trace_parametric(state, &x, &y),
+        Ok(CompiledCurve::Implicit(_)) | Err(_) => state.plot.trace = false,
+        Ok(CompiledCurve::Explicit(f)) => follow_explicit(state, &f),
+        Ok(CompiledCurve::Parametric(x, y)) => trace_parametric(state, &x, &y),
     }
 }

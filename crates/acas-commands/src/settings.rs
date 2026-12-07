@@ -25,3 +25,12 @@ pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineE
         assumptions,
     })
 }
+
+/// The plot evaluator's angle unit of the session's angle setting (ADR 0028 §6: in degrees the
+/// trigonometric arguments are converted).
+pub fn plot_angle(unit: acas_session::AngleUnit) -> acas_plot::Angle {
+    match unit {
+        acas_session::AngleUnit::Radian => acas_plot::Angle::Radian,
+        acas_session::AngleUnit::Degree => acas_plot::Angle::Degree,
+    }
+}
