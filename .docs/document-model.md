@@ -117,7 +117,7 @@ Rules:
   step tested with a fixture file in `crates/acas-session/tests/fixtures/`.
 - Writing is atomic (write to temp file, then rename).
 
-## 5. Preferences (`preferences.toml`) — Proposed
+## 5. Preferences (`preferences.toml`) — Decided keys (ADR 0029 §9)
 
 ```toml
 [session_defaults]
@@ -128,19 +128,23 @@ angle_unit = "radian"
 
 [command_defaults]      # ADR 0019: defaults of command options, not session settings
 approximate_digits = 6      # Derive's default (ADR 0021)
-factor_level = "rational"   # rational | radical | complex (P; engine Unverified)
 
 [appearance]
-math_font = "STIX Two Math"  # ADR 0016
-math_size = 20
-theme = "dark"          # dark | light | system
+math_font = "STIX Two Math"  # one of the bundled MATH fonts (ADR 0016)
+math_size = 22
 
 [engine]
 time_limit_seconds = 30
 
-[files]
-recent = []
+[plot]
+simplify_first = false       # ADR 0028 §1
 ```
+
+- The preferences form writes the file, and the comments in it are lost. A malformed file, or an
+  unknown value, gives the default for that key, with a message.
+- `theme` comes with P9.2.
+- Recent files are kept in their own file, `recent.toml`, in the same config directory: at most
+  10, newest first (ADR 0029 §8).
 
 ## 6. Key map overrides (`keymap.toml`) — Proposed
 

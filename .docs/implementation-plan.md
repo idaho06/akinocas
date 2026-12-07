@@ -4,7 +4,8 @@
 > 0021): Phases 2–3 were detailed to step level, and Phases 4–9 named, each detailed at a
 > mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
 > its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
-> Phase 6 at its mini-gate on 2026-12-06 (ADR 0027).
+> Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
+> (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -1640,7 +1641,7 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 ## Phases 6–9
 
 Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–5 level, the owner
-approves, then `docs: detail phase N`. Phases 6 and 7 are detailed; Phases 8–9 are named steps.
+approves, then `docs: detail phase N`. Phases 6–8 are detailed; Phase 9 is named steps.
 
 ## Phase 6: app UX
 
@@ -2361,13 +2362,252 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - The open Phase 6 follow-ups move to Phase 9, except `F10` in Plot mode (P7.10).
 
 ## Phase 8: persistence UX and preferences
-- **Scope:** `crates/acas-app` (files, preferences, export), `crates/acas-session` (atomic writes).
+
+Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are in
+[ADR 0029](adr/0029-phase-8-persistence.md):
+
+- Open, Save as and the exports use a native file dialog (`rfd`);
+- Export LaTeX writes the whole session as a compilable `.tex` document;
+- New, Open, Open recent, Quit and the close button ask Save / Discard / Cancel when the session
+  is dirty;
+- the clipboard gains Copy as MathML, Copy session as text, Copy plot as image and pinned paste;
+- Declare variable moves to Phase 9 (P9.8).
+
+- **Scope:** `crates/acas-session` (files on disk, revision), `crates/acas-commands` (file
+  commands, preferences, LaTeX export, clipboard commands), `crates/acas-plot` (SVG),
+  `crates/acas-keys` (only if the key map merge needs a change), `crates/acas-app` (dialog, config
+  directory, runtime, plot export, title, close button).
 - **Acceptance:** `just ci` on Linux and on the Windows VM. → **M2**
-- **P8.1** Open, save and recent files, with atomic writes.
-- **P8.2** Preferences TOML and form: digits 6, STIX Two Math, time limit.
-- **P8.3** Export LaTeX.
-- **P8.4** Export plots as SVG and PNG.
-- **P8.5** Clipboard.
+- **Executor (every step):** Claude writes the tests and `todo!()` stubs for new signatures, vibe
+  implements, then vibe runs `simplify`, unless the step says otherwise. Each vibe job stays in
+  one crate.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …`, then optionally
+  `refactor(<crate>): …`. A step with parts in two crates has these per part.
+- **Acceptance per step:** `just test <crate>` for each crate the step touches, plus `just lint`.
+  GUI steps end with the owner's live check, with screenshots in `.screenshots/p8.N-*.png`.
+- **No test uses the real config directory or opens a dialog.** Tests use a fake `FileChooser`
+  and a temporary `ConfigDir` (ADR 0029 §15).
+- **Waves** (parts joined by ∥ touch different crates or files):
+  1. P8.0 ∥ P8.1a ∥ P8.1b ∥ P8.2a ∥ P8.4a;
+  2. P8.1c, then P8.3 (both in acas-commands);
+  3. P8.1d, then P8.2b (both in acas-app);
+  4. P8.2c, then P8.4b;
+  5. P8.5;
+  6. P8.6.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P8.0 Derive checks for files
+- **Executor:** Claude, with `just derive`. What AUTOTYPE cannot show comes from the owner's
+  screenshots. The results go into derive-reference as §2f, checks 34 and up, each Unverified
+  until a test pins it.
+- **Spec:**
+  - Transfer Save: the prompt, the default extension, and what happens when the file exists;
+  - Transfer Load: the prompt, a missing file, and whether it replaces or merges the entries;
+  - Quit and Transfer Load with unsaved expressions: whether Derive asks, and the wording.
+- **Commit:** `docs: derive checks for files`.
+
+### P8.1a `acas-session`: files on disk
+- **Scope:** `src/{io,file,session,error}.rs`, `tests/io.rs`.
+- **Spec:**
+  - `write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()>`:
+    - writes a temporary file in the same directory, fsyncs it and renames it over the target;
+    - the rename replaces an existing file, on Windows as well;
+    - on any error, the temporary file is removed and the target is left unchanged.
+  - `Session::save_to(&self, path)` and `Session::load_from(path) -> Result<Session, FileError>`.
+  - `FileError::Io(String)`. The error is carried as a string, so `FileError` stays
+    `Clone + Eq`.
+  - `Session::revision() -> u64` (ADR 0029 §6). It goes up on every recorded change: append,
+    insert, delete, edit, move, settings, undo, redo, `replace_all`, the plot view and the pane's
+    place. Reads leave it unchanged.
+- **Tests:**
+  - overwriting an existing file;
+  - no temporary file left behind after a failed write (target directory missing);
+  - save, then load, then compare, through the v1 fixtures;
+  - the revision rules.
+- **Commits:** `test(session): specify files on disk`, then `feat(session): atomic save and load`.
+
+### P8.1b Library check (spike `spikes/s8-files`)
+- **Executor:** Claude; a throwaway spike, as in P7.1.
+- **Spec:**
+  - Check with Context7:
+    - the current `rfd` API and its Linux back-ends (XDG portal or GTK);
+    - egui 0.38's `ViewportCommand::Screenshot`, `Event::Screenshot` and `copy_image`;
+    - `png`;
+    - `directories`.
+  - The spike must show:
+    - a dialog run on its own thread while the frame loop keeps painting;
+    - a screenshot cropped to one panel's rect and encoded as PNG;
+    - `copy_image` putting the image on the clipboard;
+    - `ProjectDirs` paths on Linux and Windows.
+  - Then:
+    - `just deny` passes with the new dependencies;
+    - `just spike-check-win s8-files` passes and the spike builds on the Windows VM;
+    - the owner runs `just spike s8-files` once and pastes the image into another app.
+  - If the screenshot route fails, PNG export rasterises the SVG model with `tiny-skia`
+    (ADR 0029 §14).
+- **Commit:** `spike: file dialog, screenshot and image clipboard`.
+
+### P8.2a `acas-commands`: the preferences model
+- **Scope:** `Cargo.toml` (`toml`), `src/{prefs,state,run,registry,form}.rs`, `tests/prefs.rs`.
+- **Spec:**
+  - `Preferences`, with defaults, holds the keys of document-model §5 (ADR 0029 §9).
+  - `Preferences::from_toml(&str) -> (Preferences, Vec<String>)`. A malformed file, or an unknown
+    value, keeps the default for that key and adds an issue.
+  - `to_toml()` round-trips.
+  - `AppState.prefs` replaces three constants:
+    - `DEFAULT_TIME_LIMIT_MS`, which becomes `time_limit_seconds × 1000` in `run.rs`;
+    - `plot_simplify`, which becomes `prefs.simplify_first`;
+    - the digits default of the Approximate form, now read when the form opens (ADR 0029 §10).
+  - `Session::new` for New takes `prefs.session_defaults`.
+- **Commits:** `test(commands): specify preferences`, then `feat(commands): preferences model`.
+
+### P8.4a `acas-plot`: SVG
+- **Scope:** `src/svg.rs`, `tests/svg.rs`.
+- **Spec:**
+  - `ticks(lo, hi, max) -> Vec<f64>` gives a 1-2-5 step.
+  - `render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) -> String`, where
+    `SvgCurve { polylines: Vec<Polyline>, rgb: [u8; 3], label: String }`, writes:
+    - a `viewBox` of the given size;
+    - the axes where they are in view;
+    - grid lines on the ticks, and tick labels;
+    - one `<path>` per polyline, skipping non-finite points;
+    - a text legend.
+  - Labels are XML-escaped.
+  - Tests:
+    - the structure (counts of paths and ticks, the escaping), not float snapshots;
+    - a point maps to the right pixel within 1e-9.
+- **Commits:** `test(plot): specify svg`, then `feat(plot): svg export`.
+
+### P8.1c `acas-commands`: file commands
+- **Scope:** `src/{files,effect,action,state,update,registry,menu}.rs`, `tests/files.rs`, plus
+  updates to `tests/{registry,menus}.rs`.
+- **Spec:**
+  - `AppState` gains three fields:
+    - `file: Option<PathBuf>`;
+    - `saved_revision: u64`;
+    - `recent: Vec<PathBuf>`, at most 10 and newest first (ADR 0029 §8).
+  - New effects:
+    - `ChooseFile(FileRequest { purpose, suggested })`;
+    - `WriteFile { path, text, purpose }`;
+    - `ReadFile(path)`;
+    - `SetTitle(String)`;
+    - `SaveRecent(Vec<PathBuf>)`.
+  - New actions:
+    - `FileChosen(purpose, Option<PathBuf>)`;
+    - `FileWritten(purpose, path)`;
+    - `FileRead(path, String)`;
+    - `FileFailed(String)`;
+    - `CloseRequested`.
+  - `session.save` writes to `file`; with no file it acts as Save as.
+  - `session.save_as` → `ChooseFile` → `WriteFile`.
+  - `session.open` → `ChooseFile` → `ReadFile` → `from_json` → `replace_all`, and `file` is set.
+  - `session.new` gives an empty session with the preference defaults.
+  - `session.open_recent` opens a `Choice` form over `recent`.
+  - **Unsaved changes (ADR 0029 §3):** when the session is dirty, New, Open, Open recent,
+    `app.quit` and `CloseRequested` open a Save / Discard / Cancel form, with Save first. It keeps
+    a pending continuation: New, Open, OpenPath or Quit. Save then continues after
+    `FileWritten`; a failed save does not continue.
+  - Busy: New, Open and Quit are refused while a job runs (ADR 0029 §11).
+  - `FileFailed` shows `Save: …` or `Open: …` in the message line.
+  - The title text follows ADR 0029 §7.
+  - These ids leave `LATER_PHASES`. Wording follows P8.0.
+- **Commits:** `test(commands): specify file commands`, then `feat(commands): file commands`.
+
+### P8.3 `acas-commands`: Export LaTeX
+- **Scope:** `src/{export,update,registry}.rs`, `tests/export_latex.rs`.
+- **Spec:**
+  - `latex_document(&Session) -> String`:
+    - `\documentclass{article}`, `\usepackage{amsmath}`;
+    - each math entry in `\begin{equation*} … \tag*{\#n} \end{equation*}`, through `print_latex`;
+    - definitions as printed by `print_latex`;
+    - comments as paragraphs, with `\ # $ % & _ { } ~ ^` escaped;
+    - `\n` line endings only.
+  - `export.latex` → `ChooseFile(.tex)` → `WriteFile`.
+  - The registry text reads `Export the session as a LaTeX document.`
+- **Commits:** `test(commands): specify latex export`, then `feat(commands): latex export`.
+
+### P8.1d `acas-app`: file runtime and dialog
+- **Scope:** `Cargo.toml` (`rfd`), `src/{files,runtime,app,main}.rs`, `tests/files.rs`.
+- **Spec:**
+  - The `FileChooser` trait:
+    - `RfdChooser` runs the dialog on its own thread and answers with `FileChosen`;
+    - `FakeChooser` serves tests.
+  - The runtime:
+    - `WriteFile` → `write_atomic` → `FileWritten` or `FileFailed`;
+    - `ReadFile` → `FileRead` or `FileFailed`.
+  - The close button: `close_requested` → `ViewportCommand::CancelClose` plus
+    `Action::CloseRequested`. A real close follows `Effect::Quit`.
+  - `SetTitle` → `ViewportCommand::Title`.
+  - kittest tests with the fake chooser and a temporary directory.
+- **Live check (owner, Linux and Windows):** Ctrl+S, Save as, Ctrl+O, Open recent, and the close
+  button with unsaved changes.
+- **Commits:** `test(app): specify the file runtime`, then `feat(app): file dialog and runtime`.
+
+### P8.2b `acas-app`: config directory, preferences, key map and recent files
+- **Scope:** `Cargo.toml` (`directories`), `src/{config,app,main}.rs`, `tests/config.rs`.
+- **Spec:**
+  - `ConfigDir` holds the `ProjectDirs` config path. Tests can inject it.
+  - At start-up the app reads:
+    - `preferences.toml`;
+    - `keymap.toml`, through `KeyMap::merge`, with any issues shown in the message line;
+    - `recent.toml`.
+  - It writes `recent.toml` on `SaveRecent`.
+  - It applies the math font (`MathFont::by_name`) and size; the zoom steps still scale it.
+  - Missing files mean the defaults, without a message.
+- **Commits:** `test(app): specify the config directory`, then `feat(app): preferences and key
+  map from the config directory`.
+
+### P8.2c Preferences form
+- **Scope:** acas-commands (`src/prefs_form.rs`, `tests/prefs_form.rs`), then acas-app (apply and
+  write).
+- **Spec:**
+  - `app.preferences` opens an App form:
+    - Choice fields: input mode, multiplication, domain, angles, math font, simplify-first;
+    - Int fields: digits (1–100), math size (10–48), time limit in seconds (1–3600).
+  - Submit sets `AppState.prefs` and emits `Effect::SavePreferences(text)`. The runtime writes it
+    atomically and applies the font.
+  - Changing a preference never changes the session (ADR 0019 §4).
+- **Live check:** change the font and the digits, restart, and both persist.
+- **Commits:** a test and a feat commit per crate.
+
+### P8.4b Export plot
+- **Scope:** acas-commands (`export.plot` → `ChooseFile(svg|png)` → `ExportPlot { path, format }`),
+  then acas-app (`src/plot.rs`, export).
+- **Spec:**
+  - SVG: the compiled curves are sampled at the pane's size with the stored view, then go through
+    `acas_plot::svg::render` and `write_atomic`.
+  - PNG: the route proved in P8.1b.
+  - With no curves, the message reads `Export plot: nothing to export`.
+- **Live check:** open both files in an image viewer.
+- **Commits:** a test and a feat commit per crate.
+
+### P8.5 Clipboard
+- **Scope:** acas-commands (`entry.copy_mathml`, `session.copy_text`, `plot.copy_image`, the Edit
+  menu items, `tests/{menu_commands,menus}.rs`), then acas-app (`Effect::CopyImage`, paste tests).
+- **Spec:**
+  - `entry.copy_mathml` copies the MathML printer's output with no highlight, of the selection or
+    the entry.
+  - `session.copy_text` copies each entry's canonical text, one per line, so that each line pastes
+    back as an entry.
+  - `plot.copy_image` → `CopyImage` → the P8.1b raster → `ctx.copy_image`.
+  - Paste in the author line and in form fields: one line is kept as it is, and multi-line text is
+    joined with a space (P).
+- **Live check:** paste each copy into another app, on both OSes.
+- **Commits:** a test and a feat commit per crate.
+
+### P8.6 Scenarios and phase check
+- **Executor:** Claude, with the owner for the live test.
+- **Spec:**
+  - `crates/acas-app/tests/file_scenarios.rs`, with the fake chooser and a temporary directory:
+    - author, save, New, then Open recent gives the same entries and plot back;
+    - Quit with unsaved changes, then Save: the file exists and the app quits;
+    - a changed preference is used by New and by the Approximate form;
+    - Export LaTeX and SVG.
+  - `LATER_PHASES` holds only `view.theme`, `session.declare` and `help.*`.
+  - `just ci` on Linux and on the Windows VM.
+  - The owner's live check on Linux and Windows.
+  - Update the README status row, this section's statuses and **M2**.
+- **Commit:** `docs: record phase 8 done`.
 
 ## Phase 9: polish and release 0.1.0 (milestone M3)
 - **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
@@ -2383,6 +2623,8 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **P9.7** The open Phase 6 follow-ups (clicks, Ctrl+wheel zoom, the word-variable product sign,
   Edit ▸ Author, the author hint, the highlight after a part, idle CPU, the palette rows, the
   simplify-review items), moved here at the Phase 7 mini-gate (ADR 0028). Before P9.5.
+- **P9.8** Session ▸ Declare variable… (`session.declare`), moved here from P8.2 at the Phase 8
+  mini-gate (ADR 0029 §5). Before P9.5.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.

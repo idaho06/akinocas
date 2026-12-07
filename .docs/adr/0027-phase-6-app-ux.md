@@ -78,6 +78,7 @@ cancel, error display, and a cheaper frame. Several questions were open at the m
     unsupported option is not offered).
 16. **The command palette uses our own subsequence matcher**, with no new dependency.
 17. **Declare variable** stays greyed in Phase 6 and comes with the preference forms (P8.2).
+    *Amended by ADR 0029 §5 (2026-12-07): it moves to Phase 9 (P9.7).*
 18. **Ctrl+Enter runs and simplifies in every form, Substitute included** (owner, 2026-12-06,
     after P6.0). Derive 3.14 treated Ctrl+Enter in a Substitute value prompt as Enter and left
     the result unsimplified (derive-reference check 23); AkinoCAS stays consistent with ADR 0018

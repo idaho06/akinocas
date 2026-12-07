@@ -130,7 +130,7 @@ Under → hidden (ADR 0028 §3).
 | Menu | Items |
 |---|---|
 | File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Quit |
-| Edit | Undo, Redo, Copy as LaTeX, Copy as text, Delete entry, Insert entry into author line |
+| Edit | Undo, Redo, Copy as LaTeX, Copy as text, Copy as MathML, Copy session as text, Copy plot as image, Delete entry, Insert entry into author line |
 | View | Show/hide plot pane, Zoom math in/out, Theme |
 | Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate…, Check |
 | Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
@@ -138,6 +138,9 @@ Under → hidden (ADR 0028 §3).
 | Plot | Plot selection, Plot options…, Clear plot |
 | Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Declare variable… (no Digits: ADR 0019) |
 | Help | Key reference, Input syntax, About |
+
+The three Copy items after Copy as text come with P8.5 (ADR 0029 §4). Declare variable comes in
+Phase 9 (P9.7; ADR 0029 §5).
 
 Items whose command belongs to a later phase (export, preferences, plot, themes, help pages, Declare
 variable) are shown greyed and say "not available yet". The Session submenus pick a setting's value,
