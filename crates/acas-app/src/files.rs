@@ -47,22 +47,23 @@ impl FileChooser for RfdChooser {
     }
 
     fn poll(&mut self) -> Option<Option<PathBuf>> {
-        let rx = self.answer.as_ref()?;
-        match rx.try_recv() {
-            Ok(answer) => {
-                self.answer = None;
-                Some(answer)
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty)
-            | Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
-        }
+        let answer = match self.answer.as_ref()?.try_recv() {
+            Ok(answer) => answer,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            // The dialog's thread died without answering: count it as cancelled, so the app's
+            // next dialog is not blocked forever.
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        self.answer = None;
+        Some(answer)
     }
 }
 
-/// Runs the native dialog for `request` on the calling thread: Open picks a file, every other
-/// purpose saves one; the purpose sets the filter, the suggested file the starting folder and
-/// name.
+/// Runs the native dialog for `request` on the calling thread: the purpose sets the filter and
+/// the dialog's kind (Open picks a file, every other purpose saves one), the suggested file the
+/// starting folder and name.
 fn run_dialog(request: &FileRequest) -> Option<PathBuf> {
+    let saving = !matches!(request.purpose, FilePurpose::Open);
     let mut dialog = rfd::FileDialog::new();
     dialog = match request.purpose {
         FilePurpose::Open | FilePurpose::Save => dialog.add_filter("AkinoCAS session", &["acas"]),
@@ -79,11 +80,10 @@ fn run_dialog(request: &FileRequest) -> Option<PathBuf> {
             dialog = dialog.set_file_name(name.to_string_lossy().into_owned());
         }
     }
-    match request.purpose {
-        FilePurpose::Open => dialog.pick_file(),
-        FilePurpose::Save | FilePurpose::ExportLatex | FilePurpose::ExportPlot => {
-            dialog.save_file()
-        }
+    if saving {
+        dialog.save_file()
+    } else {
+        dialog.pick_file()
     }
 }
 
@@ -110,38 +110,36 @@ impl FakeChooser {
 
     /// Queues the answer of a later dialog: a path, or `None` for a cancelled one.
     pub fn answer(&self, path: Option<PathBuf>) {
-        lock(&self.inner).answers.push_back(path);
+        self.lock().answers.push_back(path);
     }
 
     /// The requests of every dialog started so far, in order.
     pub fn requests(&self) -> Vec<FileRequest> {
-        lock(&self.inner).requests.clone()
+        self.lock().requests.clone()
     }
-}
 
-/// Locks the chooser's shared state, recovering it when a panicking thread poisoned it.
-fn lock(inner: &Mutex<FakeInner>) -> std::sync::MutexGuard<'_, FakeInner> {
-    inner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    /// Locks the chooser's shared state, recovering it when a panicking thread poisoned it.
+    fn lock(&self) -> std::sync::MutexGuard<'_, FakeInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 impl FileChooser for FakeChooser {
     fn start(&mut self, request: &FileRequest, _ctx: &egui::Context) {
-        let mut inner = lock(&self.inner);
+        let mut inner = self.lock();
         inner.requests.push(request.clone());
         inner.open = true;
     }
 
     fn poll(&mut self) -> Option<Option<PathBuf>> {
-        let mut inner = lock(&self.inner);
-        if inner.open
-            && let Some(answer) = inner.answers.pop_front()
-        {
-            inner.open = false;
-            Some(answer)
-        } else {
-            None
+        let mut inner = self.lock();
+        if !inner.open {
+            return None;
         }
+        let answer = inner.answers.pop_front()?;
+        inner.open = false;
+        Some(answer)
     }
 }

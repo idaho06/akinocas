@@ -61,17 +61,34 @@ impl ConfigDir {
         self.dir.as_deref()
     }
 
+    /// Reads `name` from the config directory: `None` when there is no directory or no such
+    /// file, `Some(Err)` for another read error.
+    fn read(&self, name: &str) -> Option<io::Result<String>> {
+        let dir = self.dir.as_ref()?;
+        match std::fs::read_to_string(dir.join(name)) {
+            Ok(text) => Some(Ok(text)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => Some(Err(error)),
+        }
+    }
+
+    /// Writes `name` into the config directory, creating it when missing; no directory means
+    /// nothing is written. An error is returned as its message.
+    fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        acas_session::write_atomic(&dir.join(name), text.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+
     /// Reads `preferences.toml` (see the module docs).
     pub fn load_preferences(&self) -> (Preferences, Vec<String>) {
-        let Some(dir) = &self.dir else {
-            return (Preferences::default(), Vec::new());
-        };
-        let text = match std::fs::read_to_string(dir.join(PREFERENCES)) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return (Preferences::default(), Vec::new());
-            }
-            Err(error) => {
+        let text = match self.read(PREFERENCES) {
+            Some(Ok(text)) => text,
+            None => return (Preferences::default(), Vec::new()),
+            Some(Err(error)) => {
                 return (
                     Preferences::default(),
                     vec![format!("preferences: {error}")],
@@ -91,20 +108,12 @@ impl ConfigDir {
 
     /// Writes `preferences.toml`.
     pub fn save_preferences(&self, prefs: &Preferences) -> Result<(), String> {
-        let Some(dir) = &self.dir else {
-            return Ok(());
-        };
-        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-        acas_session::write_atomic(dir.join(PREFERENCES).as_path(), prefs.to_toml().as_bytes())
-            .map_err(|error| error.to_string())
+        self.write(PREFERENCES, &prefs.to_toml())
     }
 
     /// Reads `keymap.toml` over `registry`'s default keys (see the module docs).
     pub fn load_keymap(&self, registry: &Registry) -> (KeyMap, Vec<String>) {
-        let Some(dir) = &self.dir else {
-            return (KeyMap::defaults(registry), Vec::new());
-        };
-        let Ok(text) = std::fs::read_to_string(dir.join(KEYMAP)) else {
+        let Some(Ok(text)) = self.read(KEYMAP) else {
             return (KeyMap::defaults(registry), Vec::new());
         };
         let (keymap, issues) = KeyMap::merge(registry, &text);
@@ -119,10 +128,7 @@ impl ConfigDir {
 
     /// Reads `recent.toml`.
     pub fn load_recent(&self) -> Vec<PathBuf> {
-        let Some(dir) = &self.dir else {
-            return Vec::new();
-        };
-        let Ok(text) = std::fs::read_to_string(dir.join(RECENT)) else {
+        let Some(Ok(text)) = self.read(RECENT) else {
             return Vec::new();
         };
         let Ok(table) = text.parse::<toml::Table>() else {
@@ -139,10 +145,6 @@ impl ConfigDir {
 
     /// Writes `recent.toml`.
     pub fn save_recent(&self, recent: &[PathBuf]) -> Result<(), String> {
-        let Some(dir) = &self.dir else {
-            return Ok(());
-        };
-        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
         let files: Vec<toml::Value> = recent
             .iter()
             .map(|path| toml::Value::String(path.display().to_string()))
@@ -150,7 +152,6 @@ impl ConfigDir {
         let mut table = toml::Table::new();
         table.insert("files".to_owned(), toml::Value::Array(files));
         let text = toml::to_string(&table).map_err(|error| error.to_string())?;
-        acas_session::write_atomic(dir.join(RECENT).as_path(), text.as_bytes())
-            .map_err(|error| error.to_string())
+        self.write(RECENT, &text)
     }
 }

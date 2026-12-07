@@ -29,7 +29,7 @@ use crate::prefs::{
     Preferences, TIME_LIMIT_RANGE,
 };
 use crate::registry::{choice, opt};
-use crate::spec::{ArgKind, CommandId, CommandSpec};
+use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec};
 use crate::state::AppState;
 
 /// `app.preferences`: opens the preferences form (see the module docs) — one field per
@@ -42,23 +42,23 @@ pub(crate) fn open(state: &mut AppState) {
         table_field(
             "input_mode",
             "Input mode",
-            &INPUT_MODES,
-            &['c', 'w'],
+            INPUT_MODES,
+            ['c', 'w'],
             defaults.input_mode,
         ),
         table_field(
             "implicit_mul",
             "Multiplication",
-            &IMPLICIT_MULS,
-            &['n', 't'],
+            IMPLICIT_MULS,
+            ['n', 't'],
             defaults.implicit_mul,
         ),
-        table_field("domain", "Domain", &DOMAINS, &['r', 'c'], defaults.domain),
+        table_field("domain", "Domain", DOMAINS, ['r', 'c'], defaults.domain),
         table_field(
             "angle_unit",
             "Angles",
-            &ANGLE_UNITS,
-            &['r', 'd'],
+            ANGLE_UNITS,
+            ['r', 'd'],
             defaults.angle_unit,
         ),
         font_field(&prefs.math_font),
@@ -71,14 +71,14 @@ pub(crate) fn open(state: &mut AppState) {
             "approximate_digits",
             "Digits",
             prefs.approximate_digits,
-            &DIGITS_RANGE,
+            DIGITS_RANGE,
         ),
-        int_field("math_size", "Math size", prefs.math_size, &MATH_SIZE_RANGE),
+        int_field("math_size", "Math size", prefs.math_size, MATH_SIZE_RANGE),
         int_field(
             "time_limit_seconds",
             "Time limit (s)",
             prefs.time_limit_seconds,
-            &TIME_LIMIT_RANGE,
+            TIME_LIMIT_RANGE,
         ),
     ];
     form::open_fields(state, CommandId::new("app.preferences"), fields);
@@ -101,21 +101,16 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         return form::refuse_submit(state, spec, form);
     };
     let mut prefs = state.prefs.clone();
-    {
-        let defaults = &mut prefs.session_defaults;
-        if let Some(value) = table_value(&INPUT_MODES, &field_text(&form, "input_mode")) {
-            defaults.input_mode = value;
-        }
-        if let Some(value) = table_value(&IMPLICIT_MULS, &field_text(&form, "implicit_mul")) {
-            defaults.implicit_mul = value;
-        }
-        if let Some(value) = table_value(&DOMAINS, &field_text(&form, "domain")) {
-            defaults.domain = value;
-        }
-        if let Some(value) = table_value(&ANGLE_UNITS, &field_text(&form, "angle_unit")) {
-            defaults.angle_unit = value;
-        }
-    }
+    let defaults = &mut prefs.session_defaults;
+    apply_choice(&mut defaults.input_mode, &INPUT_MODES, &form, "input_mode");
+    apply_choice(
+        &mut defaults.implicit_mul,
+        &IMPLICIT_MULS,
+        &form,
+        "implicit_mul",
+    );
+    apply_choice(&mut defaults.domain, &DOMAINS, &form, "domain");
+    apply_choice(&mut defaults.angle_unit, &ANGLE_UNITS, &form, "angle_unit");
     prefs.approximate_digits = digits;
     prefs.math_font = field_text(&form, "math_font");
     prefs.math_size = math_size;
@@ -129,28 +124,34 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
 
 // ---------------------------------------------------------------- the fields
 
+/// One choice field of the form: `name`/`label`, the given `options`, showing `default` (one of
+/// their labels).
+fn choice_field(name: &str, label: &str, options: Vec<ChoiceOption>, default: &str) -> FormField {
+    form::field(
+        name,
+        label,
+        FieldKind::Arg(choice(options, default)),
+        default,
+    )
+}
+
 /// One choice field of the form for the preference table `table` (name, value) pairs, lettered
 /// `letters` in order, showing `current`'s label: one option per pair, labelled with the
 /// capitalized name (`character` → `Character`) and lettered `letters[i]`.
 fn table_field<T: Copy + PartialEq>(
     name: &str,
     label: &str,
-    table: &[(&'static str, T)],
-    letters: &[char],
+    table: [(&'static str, T); 2],
+    letters: [char; 2],
     current: T,
 ) -> FormField {
-    let current_label = table_label(table, current);
+    let current_label = table_label(&table, current);
     let options = table
         .iter()
         .zip(letters)
-        .map(|((n, _), letter)| opt(&capitalized(n), *letter, None))
+        .map(|((n, _), letter)| opt(&capitalized(n), letter, None))
         .collect();
-    form::field(
-        name,
-        label,
-        FieldKind::Arg(choice(options, &current_label)),
-        current_label,
-    )
+    choice_field(name, label, options, &current_label)
 }
 
 /// The `math_font` choice field: one option per [`MATH_FONTS`] entry, lettered `1`, `2`, …, in
@@ -161,24 +162,23 @@ fn font_field(current: &str) -> FormField {
         .zip('1'..)
         .map(|(font, letter)| opt(font, letter, None))
         .collect();
-    form::field(
-        "math_font",
-        "Math font",
-        FieldKind::Arg(choice(options, current)),
-        current,
-    )
+    choice_field("math_font", "Math font", options, current)
 }
 
 /// The No/Yes choice field `name`/`label` (letters `n`/`y`), showing `on` as Yes/No.
 fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
     let text = if on { "Yes" } else { "No" };
-    let options = vec![opt("No", 'n', None), opt("Yes", 'y', None)];
-    form::field(name, label, FieldKind::Arg(choice(options, text)), text)
+    choice_field(
+        name,
+        label,
+        vec![opt("No", 'n', None), opt("Yes", 'y', None)],
+        text,
+    )
 }
 
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
 /// `value` as its default, showing `value` as decimal text.
-fn int_field(name: &str, label: &str, value: i64, range: &RangeInclusive<i64>) -> FormField {
+fn int_field(name: &str, label: &str, value: i64, range: RangeInclusive<i64>) -> FormField {
     form::field(
         name,
         label,
@@ -248,15 +248,26 @@ fn table_value<T: Copy + PartialEq>(table: &[(&'static str, T)], label: &str) ->
         .map(|(_, value)| *value)
 }
 
+/// Sets `dest` to the `table` value the form field `name` holds, when it names one.
+fn apply_choice<T: Copy + PartialEq>(
+    dest: &mut T,
+    table: &[(&'static str, T)],
+    form: &FormState,
+    name: &str,
+) {
+    if let Some(value) = table_value(table, &field_text(form, name)) {
+        *dest = value;
+    }
+}
+
 /// `app.reset_preferences` (File ▸ Reset preferences; implementation-plan P8.2d): opens a form
 /// with one choice field `answer`, labelled `Reset to the defaults`, with `Reset` (r) and
 /// `Cancel` (c), `Reset` by default.
 pub(crate) fn open_reset(state: &mut AppState) {
-    let options = vec![opt("Reset", 'r', None), opt("Cancel", 'c', None)];
-    let answer = form::field(
+    let answer = choice_field(
         "answer",
         "Reset to the defaults",
-        FieldKind::Arg(choice(options, "Reset")),
+        vec![opt("Reset", 'r', None), opt("Cancel", 'c', None)],
         "Reset",
     );
     form::open_fields(state, CommandId::new("app.reset_preferences"), vec![answer]);
