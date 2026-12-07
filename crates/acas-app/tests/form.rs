@@ -298,3 +298,58 @@ fn substitute_on_a_part_asks_one_value() {
     assert_eq!(h.state().status_text(), "Substitute(#1)");
     assert_eq!(h.state().mode(), Mode::Home);
 }
+
+// ---------------------------------------------------------------- arrows in a choice (P8.1e)
+
+/// The owner's P8.1d live check (2026-12-07): the arrow keys did not move between the options
+/// of a choice field, only its letters did. `←`/`→` now step through the options of the
+/// focused choice field, wrapping around, without moving the focus.
+#[test]
+fn the_arrows_step_through_a_choice_and_wrap() {
+    let mut h = app();
+    author(&mut h, "x^2-1");
+    letter(&mut h, 'f');
+    assert_eq!(focus(&h), 1);
+    assert_eq!(field_texts(&h)[1], "Rational");
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(field_texts(&h)[1], "raDical");
+    assert_eq!(focus(&h), 1, "an arrow does not move the focus");
+    press(&mut h, Key::ArrowLeft);
+    press(&mut h, Key::ArrowLeft);
+    press(&mut h, Key::ArrowLeft);
+    assert_eq!(field_texts(&h)[1], "Trivial");
+    press(&mut h, Key::ArrowLeft);
+    assert_eq!(
+        field_texts(&h)[1],
+        "Complex",
+        "left from the first wraps to the last"
+    );
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(
+        field_texts(&h)[1],
+        "Trivial",
+        "right from the last wraps to the first"
+    );
+    press(&mut h, Key::Enter);
+    assert!(matches!(
+        ops(&h).as_slice(),
+        [EngineOp::Factor {
+            amount: FactorAmount::Trivial,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn the_arrows_leave_a_text_field_alone() {
+    let mut h = app();
+    author(&mut h, "x^2-1");
+    letter(&mut h, 'f');
+    press_mods(&mut h, Key::Tab, Modifiers::SHIFT);
+    assert_eq!(focus(&h), 0);
+    let before = field_texts(&h);
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::ArrowLeft);
+    assert_eq!(field_texts(&h), before);
+    assert_eq!(focus(&h), 0);
+}
