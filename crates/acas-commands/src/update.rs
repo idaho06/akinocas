@@ -24,7 +24,7 @@ use crate::run;
 use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
-use crate::status::mode_name;
+use crate::status::{MessageKind, mode_name};
 
 /// The default engine time limit in milliseconds (ADR 0024: 30 s): the default of the
 /// `time_limit_seconds` preference (P8.2a), which every request takes through
@@ -92,13 +92,20 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             set_setting(state, setting);
             Vec::new()
         }
+        // The app's own status messages (ADR 0030 §4): the message only.
         Action::Notice(kind, text) => {
-            let _ = (kind, text);
-            todo!("R10")
+            match kind {
+                MessageKind::Error => state.error(text),
+                MessageKind::Info => state.info(text),
+            }
+            Vec::new()
         }
+        // The author line's text field (ADR 0030 §4), as `PaletteEdit` is for the palette.
         Action::AuthorEdit(text) => {
-            let _ = text;
-            todo!("R10")
+            if state.mode == Mode::Author {
+                state.author = text;
+            }
+            Vec::new()
         }
         Action::FormEdit(field, text) => {
             form::edit_field(state, field, text);
