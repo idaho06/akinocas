@@ -173,7 +173,8 @@ struct FileBodyV1 {
 impl FileBodyV1 {
     /// Rebuilds the session: the entries in file order (duplicate ids refused), the plot's
     /// curves, view and pane, the definitions rebuilt and an empty history, with `last_id`
-    /// the largest id named anywhere (entries, provenance inputs, curve sources).
+    /// the largest id named anywhere (entries, provenance inputs, curve sources). An id above
+    /// [`MAX_ENTRY_ID`] is [`FileError::Invalid`].
     fn into_session(self) -> Result<Session, FileError> {
         let mut entries: Vec<Arc<Entry>> = Vec::with_capacity(self.entries.len());
         let mut seen: HashSet<u64> = HashSet::new();
@@ -194,12 +195,18 @@ impl FileBodyV1 {
             .filter_map(|curve| curve.source.map(|id| id.0))
             .max()
             .unwrap_or(0);
+        let max_id = entry_max.max(curve_max);
+        if max_id > MAX_ENTRY_ID {
+            return Err(FileError::Invalid(format!(
+                "entry id {max_id} is above {MAX_ENTRY_ID}"
+            )));
+        }
         let doc = Document {
             settings: self.settings,
             entries,
             curves,
         };
-        let mut session = Session::from_document(doc, entry_max.max(curve_max));
+        let mut session = Session::from_document(doc, max_id);
         session.set_plot_view(view);
         session.set_pane(pane);
         Ok(session)

@@ -39,8 +39,18 @@ impl PlotView {
     /// the span are finite, `min < max`, and the span is at least `1e-12` times the larger
     /// bound's size, so a pixel step is still a change in `f64`.
     pub fn is_usable(&self) -> bool {
-        todo!("R4")
+        usable_range(self.x) && usable_range(self.y)
     }
+}
+
+/// One axis of [`PlotView::is_usable`].
+fn usable_range((min, max): (f64, f64)) -> bool {
+    let span = max - min;
+    min.is_finite()
+        && max.is_finite()
+        && span.is_finite()
+        && min < max
+        && span >= 1e-12 * min.abs().max(max.abs())
 }
 
 impl Default for PlotView {
