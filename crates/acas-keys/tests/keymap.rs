@@ -150,6 +150,34 @@ fn only_navigation_repeats() {
 }
 
 #[test]
+fn the_plot_cross_and_zoom_repeat() {
+    // A held arrow keeps moving the cross, a held zoom key keeps zooming (ADR 0028 §10).
+    for id in [
+        "plot.cross_left",
+        "plot.cross_right",
+        "plot.cross_up",
+        "plot.cross_down",
+        "plot.cross_left_far",
+        "plot.zoom_in",
+        "plot.zoom_out",
+        "plot.zoom_in_x",
+        "plot.zoom_out_y",
+    ] {
+        assert!(repeats(id), "{id}");
+    }
+    for id in [
+        "plot.add",
+        "plot.trace",
+        "plot.center",
+        "plot.reset",
+        "plot.delete_curve",
+        "plot.exit",
+    ] {
+        assert!(!repeats(id), "{id}");
+    }
+}
+
+#[test]
 fn keys_of_a_command_are_its_first_binding_in_the_mode() {
     // The key a menu item shows next to its label (interaction.md §4; P6.4).
     let map = map();

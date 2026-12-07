@@ -65,6 +65,20 @@ fn punctuation_is_matched_by_text() {
 }
 
 #[test]
+fn plus_is_matched_by_text() {
+    // The plot zoom alias (interaction.md §3, ADR 0028 §10): `+` alone, and `+` written with a
+    // Shift (the key that types it on many layouts), are the text `+`.
+    let plus = KeyChord {
+        class: ChordClass::Plain,
+        trigger: Trigger::Text("+".into()),
+    };
+    assert_eq!(KeyChord::parse("+"), Ok(plus.clone()));
+    assert_eq!(KeyChord::parse("Shift++"), Ok(plus.clone()));
+    assert_eq!(plus.to_string(), "+");
+    assert_eq!(KeySeq::parse("+"), Ok(KeySeq(vec![plus])));
+}
+
+#[test]
 fn bad_chords_are_refused() {
     assert_eq!(KeyChord::parse(""), Err(ChordError::Empty));
     assert_eq!(KeyChord::parse("Ctrl+"), Err(ChordError::Empty));
@@ -94,6 +108,8 @@ fn chords_print_as_they_parse() {
         "Up",
         "Home",
         "?",
+        "+",
+        "-",
     ] {
         let chord = KeyChord::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"));
         assert_eq!(chord.to_string(), text);
