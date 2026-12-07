@@ -60,7 +60,9 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
 /// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
-///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
+///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16);
+/// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
+///   the plot helpers (implementation-plan P7.9 loop b; ADR 0028 §10).
 ///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
@@ -86,10 +88,24 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             palette::edit_query(state, text);
             Vec::new()
         }
-        Action::PlotResized { .. }
-        | Action::PlotPan { .. }
-        | Action::PlotZoomAt { .. }
-        | Action::PlotSetCross { .. } => todo!("P7.9 loop b"),
+        // The plot pane's mouse (implementation-plan P7.9 loop b; ADR 0028 §10): none of them
+        // clears the message or touches the undo history.
+        Action::PlotResized { width, height } => {
+            plot::resized(state, width, height);
+            Vec::new()
+        }
+        Action::PlotPan { dx, dy } => {
+            plot::pan(state, dx, dy);
+            Vec::new()
+        }
+        Action::PlotZoomAt { x, y, factor } => {
+            plot::zoom_at(state, x, y, factor);
+            Vec::new()
+        }
+        Action::PlotSetCross { x, y } => {
+            plot::set_cross(state, x, y);
+            Vec::new()
+        }
     }
 }
 
@@ -188,6 +204,26 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "plot.exit" => plot::exit(state),
         "plot.clear" => plot::clear(state),
         "view.plot_pane" => plot::cycle_pane(state),
+        // The Plot-mode keys (implementation-plan P7.9 loop b; ADR 0028 §10–13).
+        "plot.cross_left" => plot::move_cross(state, plot::Dir::Left, 1),
+        "plot.cross_right" => plot::move_cross(state, plot::Dir::Right, 1),
+        "plot.cross_up" => plot::move_cross(state, plot::Dir::Up, 1),
+        "plot.cross_down" => plot::move_cross(state, plot::Dir::Down, 1),
+        "plot.cross_left_far" => plot::move_cross(state, plot::Dir::Left, 10),
+        "plot.cross_right_far" => plot::move_cross(state, plot::Dir::Right, 10),
+        "plot.cross_up_far" => plot::move_cross(state, plot::Dir::Up, 10),
+        "plot.cross_down_far" => plot::move_cross(state, plot::Dir::Down, 10),
+        "plot.zoom_in" => plot::zoom(state, plot::Axes::Both, 0.5),
+        "plot.zoom_out" => plot::zoom(state, plot::Axes::Both, 2.0),
+        "plot.zoom_in_y" => plot::zoom(state, plot::Axes::Y, 0.5),
+        "plot.zoom_out_y" => plot::zoom(state, plot::Axes::Y, 2.0),
+        "plot.zoom_in_x" => plot::zoom(state, plot::Axes::X, 0.5),
+        "plot.zoom_out_x" => plot::zoom(state, plot::Axes::X, 2.0),
+        "plot.center" => plot::center(state),
+        "plot.reset" => plot::reset(state),
+        "plot.trace" => plot::trace(state),
+        "plot.next_curve" => plot::next_curve(state),
+        "plot.delete_curve" => plot::delete_curve(state),
         _ => not_available(state, &spec.name),
     }
     Vec::new()

@@ -97,11 +97,15 @@ impl AppState {
         self.highlight.and_then(|id| self.session.position_of(id))
     }
 
-    /// The status line's text: the message if there is one, else the highlighted entry's
-    /// origin with the registry's display names (`typed`, `Simplify(#3)`), else empty.
+    /// The status line's text: the message if there is one, else in Plot mode the cross (see
+    /// [`Self::plot_status`]), else the highlighted entry's origin with the registry's display
+    /// names (`typed`, `Simplify(#3)`), else empty.
     pub fn status_text(&self, registry: &Registry) -> String {
         if let Some(message) = &self.message {
             return message.text.clone();
+        }
+        if self.mode == Mode::Plot {
+            return self.plot_status();
         }
         self.highlight
             .and_then(|id| {
@@ -109,6 +113,31 @@ impl AppState {
                     .origin_text(id, |c| registry.display_name(c).to_string())
             })
             .unwrap_or_default()
+    }
+
+    /// The status line's text in Plot mode (implementation-plan P7.9 loop b; ADR 0028 §13):
+    /// while tracing, the prefix `Tracing #n  ` — `n` the current curve's source entry's
+    /// position, or `Tracing  ` when the curve has no source — then the cross:
+    /// `Cross x: {x} y: {y}`.
+    fn plot_status(&self) -> String {
+        let mut text = String::new();
+        if self.plot.trace {
+            let source = self
+                .session
+                .curves()
+                .get(self.plot.current)
+                .and_then(|curve| curve.source);
+            match source.and_then(|id| self.session.position_of(id)) {
+                Some(position) => text.push_str(&format!("Tracing #{position}  ")),
+                None => text.push_str("Tracing  "),
+            }
+        }
+        text.push_str(&format!(
+            "Cross x: {} y: {}",
+            sig4(self.plot.cross[0]),
+            sig4(self.plot.cross[1])
+        ));
+        text
     }
 
     /// Appends `expr` as the result of the command `command` run on `inputs` and highlights the
@@ -136,4 +165,24 @@ impl AppState {
         );
         self.highlight = Some(id);
     }
+}
+
+/// `x` with 4 significant digits and the trailing zeros trimmed (implementation-plan P7.9 loop
+/// b; ADR 0028 §13): 1 → `1`, −0.125 → `-0.125`, 1/3 → `0.3333`, 4 → `4`, 1.0404 → `1.04`.
+fn sig4(x: f64) -> String {
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let exponent = x.abs().log10().floor() as i32;
+    let decimals = (3 - exponent).max(0) as usize;
+    let mut text = format!("{:.*}", decimals, x);
+    if text.contains('.') {
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    text
 }

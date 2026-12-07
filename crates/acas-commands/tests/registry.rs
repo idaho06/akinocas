@@ -125,6 +125,25 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("palette.close", App, &["Esc"], &[Palette]),
     // Plot mode (implementation-plan P7.9; ADR 0028; interaction.md §3).
     ("plot.exit", App, &["Esc"], &[Plot]),
+    ("plot.cross_left", App, &["Left"], &[Plot]),
+    ("plot.cross_right", App, &["Right"], &[Plot]),
+    ("plot.cross_up", App, &["Up"], &[Plot]),
+    ("plot.cross_down", App, &["Down"], &[Plot]),
+    ("plot.cross_left_far", App, &["Shift+Left"], &[Plot]),
+    ("plot.cross_right_far", App, &["Shift+Right"], &[Plot]),
+    ("plot.cross_up_far", App, &["Shift+Up"], &[Plot]),
+    ("plot.cross_down_far", App, &["Shift+Down"], &[Plot]),
+    ("plot.zoom_in", App, &["F9", "+"], &[Plot]),
+    ("plot.zoom_out", App, &["F10", "-"], &[Plot]),
+    ("plot.zoom_in_y", App, &["F7"], &[Plot]),
+    ("plot.zoom_out_y", App, &["F8"], &[Plot]),
+    ("plot.zoom_in_x", App, &["Shift+F7"], &[Plot]),
+    ("plot.zoom_out_x", App, &["Shift+F8"], &[Plot]),
+    ("plot.center", App, &["C"], &[Plot]),
+    ("plot.reset", App, &["R"], &[Plot]),
+    ("plot.trace", App, &["F3", "T"], &[Plot]),
+    ("plot.next_curve", App, &["Tab"], &[Plot]),
+    ("plot.delete_curve", App, &["Delete"], &[Plot]),
 ];
 
 #[test]
