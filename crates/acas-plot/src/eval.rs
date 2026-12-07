@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::f64::consts::{E, PI};
 
-use acas_expr::{Decimal, Expr, Head, Name};
+use acas_expr::{Decimal, Expr, Head, Name, names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
@@ -75,8 +75,8 @@ impl Compiler<'_> {
         }
     }
 
-    /// Compiles a name: `pi` and `e` are constants, a plot variable reads its argument, `i` and
-    /// `inf` have no real f64 value, anything else is free.
+    /// Compiles a name: `pi` and `e` are constants, a plot variable reads its argument, the other
+    /// reserved constants (`i`, `inf`) have no real f64 value, anything else is free.
     fn sym(&self, name: &Name) -> Result<Op, PlotError> {
         let text = name.as_str();
         match text {
@@ -84,7 +84,7 @@ impl Compiler<'_> {
             "e" => Ok(Op::Const(E)),
             _ => match self.vars.get(text) {
                 Some(&i) => Ok(Op::Var(i)),
-                None if text == "i" || text == "inf" => Err(unsupported(text)),
+                None if names::CONSTANTS.contains(&text) => Err(unsupported(text)),
                 None => Err(PlotError::FreeVariable(text.to_string())),
             },
         }
@@ -99,12 +99,18 @@ impl Compiler<'_> {
             Head::Neg => Ok(Op::Neg(Box::new(self.one(children)?))),
             Head::Div => {
                 let (a, b) = self.two(children)?;
-                Ok(Op::Div(Box::new(a), Box::new(b)))
+                Ok(Op::Div(Box::new(self.expr(a)?), Box::new(self.expr(b)?)))
             }
             Head::Pow => {
                 let (base, exponent) = self.two(children)?;
-                let root = odd_root(&children[1]);
-                Ok(Op::Pow(Box::new(base), Box::new(exponent), root))
+                let base = self.expr(base)?;
+                // A constant rational exponent with an odd denominator becomes the real odd
+                // root and is never compiled as an exponent.
+                let exp = match odd_root(exponent) {
+                    Some(root) => PowExp::Root(root),
+                    None => PowExp::Exp(Box::new(self.expr(exponent)?)),
+                };
+                Ok(Op::Pow(Box::new(base), exp))
             }
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
             Head::Fn(name) => self.fn_call(name, children),
@@ -149,10 +155,10 @@ impl Compiler<'_> {
         }
     }
 
-    /// Compiles the two children of a binary head, left to right.
-    fn two(&self, children: &[Expr]) -> Result<(Op, Op), PlotError> {
+    /// The two children of a binary head, left to right.
+    fn two<'e>(&self, children: &'e [Expr]) -> Result<(&'e Expr, &'e Expr), PlotError> {
         match children {
-            [a, b] => Ok((self.expr(a)?, self.expr(b)?)),
+            [a, b] => Ok((a, b)),
             _ => Err(unsupported("a malformed node")),
         }
     }
@@ -174,8 +180,8 @@ enum Op {
     Mul(Vec<Op>),
     /// Quotient.
     Div(Box<Op>, Box<Op>),
-    /// Power; the optional root is the real odd root of a constant rational exponent.
-    Pow(Box<Op>, Box<Op>, Option<OddRoot>),
+    /// Power with its exponent.
+    Pow(Box<Op>, PowExp),
     /// Factorial.
     Factorial(Box<Op>),
     /// A built-in function over its arguments.
@@ -192,17 +198,23 @@ impl Op {
             Op::Neg(op) => -op.eval(args),
             Op::Mul(ops) => ops.iter().map(|op| op.eval(args)).fold(1.0, |a, b| a * b),
             Op::Div(a, b) => a.eval(args) / b.eval(args),
-            Op::Pow(base, exp, root) => {
-                let x = base.eval(args);
-                match root {
-                    Some(root) => root.pow(x),
-                    None => x.powf(exp.eval(args)),
-                }
-            }
+            Op::Pow(base, exp) => match exp {
+                PowExp::Exp(exp) => base.eval(args).powf(exp.eval(args)),
+                PowExp::Root(root) => root.pow(base.eval(args)),
+            },
             Op::Factorial(op) => factorial(op.eval(args)),
             Op::Fn(kind, ops) => kind.eval(ops, args),
         }
     }
+}
+
+/// The exponent of a [`Op::Pow`].
+#[derive(Debug, Clone)]
+enum PowExp {
+    /// A general exponent.
+    Exp(Box<Op>),
+    /// The real odd root of a constant rational exponent, replacing the exponent.
+    Root(OddRoot),
 }
 
 /// The real odd root `x^(p/q)` of a constant rational exponent with an odd denominator q.
@@ -235,7 +247,7 @@ fn rational_value(expr: &Expr) -> Option<BigRational> {
         Expr::Node(Head::Div, cs) if cs.len() == 2 => {
             let num = rational_value(&cs[0])?;
             let den = rational_value(&cs[1])?;
-            (den.numer().sign() != Sign::NoSign).then_some(num / den)
+            (den.numer().sign() != Sign::NoSign).then(|| num / den)
         }
         Expr::Node(Head::Neg, cs) if cs.len() == 1 => rational_value(&cs[0]).map(|r| -r),
         _ => None,
@@ -248,18 +260,13 @@ fn odd_root(exponent: &Expr) -> Option<OddRoot> {
     let r = rational_value(exponent)?;
     let p = r.numer();
     let q = r.denom();
-    if !is_odd(q) {
+    if !q.bit(0) {
         return None;
     }
     Some(OddRoot {
         exp: bigint_to_f64(p) / bigint_to_f64(q),
-        neg: is_odd(p),
+        neg: p.bit(0),
     })
-}
-
-/// Whether the integer is odd.
-fn is_odd(n: &BigInt) -> bool {
-    n.iter_u64_digits().next().is_some_and(|d| d % 2 == 1)
 }
 
 /// A `BigInt` as f64: the decimal string parses with correct rounding and saturates to ±inf,
@@ -300,103 +307,70 @@ fn sign(x: f64) -> f64 {
     if x == 0.0 { 0.0 } else { x.signum() }
 }
 
+/// The larger of `a` and `b`, or `NaN` when either is `NaN` (`f64::max` skips NaN).
+fn max_nan(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
+
+/// The smaller of `a` and `b`, or `NaN` when either is `NaN` (`f64::min` skips NaN).
+fn min_nan(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+
 /// The six trigonometric functions whose argument the angle unit scales.
 fn is_angle_fn(name: &str) -> bool {
     matches!(name, "sin" | "cos" | "tan" | "cot" | "sec" | "csc")
 }
 
-/// The evaluable built-in function `name` called with `arity` arguments, if any.
+/// The evaluable built-in function `name` called with `arity` arguments, if any. The arity is
+/// the one [`names::builtin_accepts`] prescribes for the built-in function.
 fn fn_kind(name: &str, arity: usize) -> Option<FnKind> {
-    let unary = |kind: FnKind| (arity == 1).then_some(kind);
+    if !names::builtin_accepts(name, arity) {
+        return None;
+    }
     match name {
-        "sqrt" => unary(FnKind::Sqrt),
-        "exp" => unary(FnKind::Exp),
-        "ln" => unary(FnKind::Ln),
-        "log" if (1..=2).contains(&arity) => Some(FnKind::Log),
-        "abs" => unary(FnKind::Abs),
-        "sign" => unary(FnKind::Sign),
-        "floor" => unary(FnKind::Floor),
-        "ceil" => unary(FnKind::Ceil),
-        "sin" => unary(FnKind::Sin),
-        "cos" => unary(FnKind::Cos),
-        "tan" => unary(FnKind::Tan),
-        "cot" => unary(FnKind::Cot),
-        "sec" => unary(FnKind::Sec),
-        "csc" => unary(FnKind::Csc),
-        "asin" => unary(FnKind::Asin),
-        "acos" => unary(FnKind::Acos),
-        "atan" => unary(FnKind::Atan),
-        "acot" => unary(FnKind::Acot),
-        "sinh" => unary(FnKind::Sinh),
-        "cosh" => unary(FnKind::Cosh),
-        "tanh" => unary(FnKind::Tanh),
-        "coth" => unary(FnKind::Coth),
-        "asinh" => unary(FnKind::Asinh),
-        "acosh" => unary(FnKind::Acosh),
-        "atanh" => unary(FnKind::Atanh),
-        "max" if arity >= 2 => Some(FnKind::Max),
-        "min" if arity >= 2 => Some(FnKind::Min),
-        "mod" if arity == 2 => Some(FnKind::Mod),
+        "sqrt" => Some(FnKind::Unary(f64::sqrt)),
+        "exp" => Some(FnKind::Unary(f64::exp)),
+        "ln" => Some(FnKind::Unary(f64::ln)),
+        "log" => Some(FnKind::Log),
+        "abs" => Some(FnKind::Unary(f64::abs)),
+        "sign" => Some(FnKind::Unary(sign)),
+        "floor" => Some(FnKind::Unary(f64::floor)),
+        "ceil" => Some(FnKind::Unary(f64::ceil)),
+        "sin" => Some(FnKind::Unary(f64::sin)),
+        "cos" => Some(FnKind::Unary(f64::cos)),
+        "tan" => Some(FnKind::Unary(f64::tan)),
+        "cot" => Some(FnKind::Unary(|x| 1.0 / x.tan())),
+        "sec" => Some(FnKind::Unary(|x| 1.0 / x.cos())),
+        "csc" => Some(FnKind::Unary(|x| 1.0 / x.sin())),
+        "asin" => Some(FnKind::Unary(f64::asin)),
+        "acos" => Some(FnKind::Unary(f64::acos)),
+        "atan" => Some(FnKind::Unary(f64::atan)),
+        "acot" => Some(FnKind::Unary(|x| (1.0 / x).atan())),
+        "sinh" => Some(FnKind::Unary(f64::sinh)),
+        "cosh" => Some(FnKind::Unary(f64::cosh)),
+        "tanh" => Some(FnKind::Unary(f64::tanh)),
+        "coth" => Some(FnKind::Unary(|x| 1.0 / x.tanh())),
+        "asinh" => Some(FnKind::Unary(f64::asinh)),
+        "acosh" => Some(FnKind::Unary(f64::acosh)),
+        "atanh" => Some(FnKind::Unary(f64::atanh)),
+        "max" => Some(FnKind::Max),
+        "min" => Some(FnKind::Min),
+        "mod" => Some(FnKind::Mod),
         _ => None,
     }
 }
 
 /// An evaluable built-in function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 enum FnKind {
-    /// `sqrt(x)`.
-    Sqrt,
-    /// `exp(x)`.
-    Exp,
-    /// `ln(x)`.
-    Ln,
+    /// A unary function applied to its single argument.
+    Unary(fn(f64) -> f64),
     /// `log(x)` or `log(x, b)`.
     Log,
-    /// `abs(x)`.
-    Abs,
-    /// `sign(x)`.
-    Sign,
-    /// `floor(x)`.
-    Floor,
-    /// `ceil(x)`.
-    Ceil,
-    /// `sin(x)`.
-    Sin,
-    /// `cos(x)`.
-    Cos,
-    /// `tan(x)`.
-    Tan,
-    /// `cot(x) = 1/tan(x)`.
-    Cot,
-    /// `sec(x) = 1/cos(x)`.
-    Sec,
-    /// `csc(x) = 1/sin(x)`.
-    Csc,
-    /// `asin(x)`.
-    Asin,
-    /// `acos(x)`.
-    Acos,
-    /// `atan(x)`.
-    Atan,
-    /// `acot(x) = atan(1/x)`.
-    Acot,
-    /// `sinh(x)`.
-    Sinh,
-    /// `cosh(x)`.
-    Cosh,
-    /// `tanh(x)`.
-    Tanh,
-    /// `coth(x) = 1/tanh(x)`.
-    Coth,
-    /// `asinh(x)`.
-    Asinh,
-    /// `acosh(x)`.
-    Acosh,
-    /// `atanh(x)`.
-    Atanh,
-    /// `max(x, …)`.
+    /// `max(x, …)`; `NaN` when any argument is `NaN`.
     Max,
-    /// `min(x, …)`.
+    /// `min(x, …)`; `NaN` when any argument is `NaN`.
     Min,
     /// `mod(a, b) = a − b·floor(a/b)`.
     Mod,
@@ -405,50 +379,24 @@ enum FnKind {
 impl FnKind {
     /// The value of the function over its compiled arguments; domain errors give `NaN`.
     fn eval(&self, ops: &[Op], args: &[f64]) -> f64 {
-        fn one(ops: &[Op], args: &[f64], f: fn(f64) -> f64) -> f64 {
-            match ops {
+        match self {
+            FnKind::Unary(f) => match ops {
                 [op] => f(op.eval(args)),
                 _ => f64::NAN,
-            }
-        }
-        match self {
-            FnKind::Sqrt => one(ops, args, f64::sqrt),
-            FnKind::Exp => one(ops, args, f64::exp),
-            FnKind::Ln => one(ops, args, f64::ln),
+            },
             FnKind::Log => match ops {
                 [x] => x.eval(args).ln(),
                 [x, base] => x.eval(args).ln() / base.eval(args).ln(),
                 _ => f64::NAN,
             },
-            FnKind::Abs => one(ops, args, f64::abs),
-            FnKind::Sign => one(ops, args, sign),
-            FnKind::Floor => one(ops, args, f64::floor),
-            FnKind::Ceil => one(ops, args, f64::ceil),
-            FnKind::Sin => one(ops, args, f64::sin),
-            FnKind::Cos => one(ops, args, f64::cos),
-            FnKind::Tan => one(ops, args, f64::tan),
-            FnKind::Cot => one(ops, args, |x| 1.0 / x.tan()),
-            FnKind::Sec => one(ops, args, |x| 1.0 / x.cos()),
-            FnKind::Csc => one(ops, args, |x| 1.0 / x.sin()),
-            FnKind::Asin => one(ops, args, f64::asin),
-            FnKind::Acos => one(ops, args, f64::acos),
-            FnKind::Atan => one(ops, args, f64::atan),
-            FnKind::Acot => one(ops, args, |x| (1.0 / x).atan()),
-            FnKind::Sinh => one(ops, args, f64::sinh),
-            FnKind::Cosh => one(ops, args, f64::cosh),
-            FnKind::Tanh => one(ops, args, f64::tanh),
-            FnKind::Coth => one(ops, args, |x| 1.0 / x.tanh()),
-            FnKind::Asinh => one(ops, args, f64::asinh),
-            FnKind::Acosh => one(ops, args, f64::acosh),
-            FnKind::Atanh => one(ops, args, f64::atanh),
             FnKind::Max => ops
                 .iter()
                 .map(|op| op.eval(args))
-                .fold(f64::NEG_INFINITY, f64::max),
+                .fold(f64::NEG_INFINITY, max_nan),
             FnKind::Min => ops
                 .iter()
                 .map(|op| op.eval(args))
-                .fold(f64::INFINITY, f64::min),
+                .fold(f64::INFINITY, min_nan),
             FnKind::Mod => match ops {
                 [a, b] => {
                     let (a, b) = (a.eval(args), b.eval(args));
