@@ -2932,9 +2932,15 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **Spec:**
   - The key prefix is reset when the mode changes outside the key machine.
   - A font switch also resets the entry rows.
-  - The plot pane dispatches only finite values, and its pixel size is at least 1.
   - A screenshot whose pane is hidden is dropped, with `Copy plot: the plot pane is hidden` (P).
-- **Tests:** in `tests/{whichkey,entry_rows,plot}.rs`.
+    egui_kittest delivers no screenshots, so this is checked live (R11d).
+  - The plot pane's non-finite values and zero size are already refused in `acas-commands`
+    (R8), so the app adds no guard of its own.
+- **Tests:**
+  - `tests/whichkey.rs`: a pending `C`, a click on the menu bar, then `Esc` and `D` do not
+    complete `C D`;
+  - `tests/config.rs`: after a font switch, the glyphs sit where an app started with that font
+    puts them.
 
 ### R11b `acas-app`: F10 through the key map
 - **Status:** open.

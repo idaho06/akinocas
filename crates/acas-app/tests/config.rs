@@ -248,3 +248,61 @@ fn a_preferences_write_error_shows_in_the_status_line() {
     );
     assert_eq!(h.state().math_size(), 30.0, "applied even when not saved");
 }
+
+// ---------------------------------------------------------------- font switch (ADR 0030; R11a)
+
+/// File ▸ Preferences…, the math font's second option, then `Enter` (the size is kept).
+fn change_font(h: &mut App) {
+    alt_letter(h, 'f');
+    letter(h, 'r');
+    assert_eq!(h.state().mode(), Mode::Form);
+    for _ in 0..4 {
+        press(h, Key::Tab);
+    }
+    letter(h, '2');
+    press(h, Key::Enter);
+}
+
+/// The bounding box of every glyph mesh, as `[min x, min y, max x, max y]`.
+fn glyph_bounds(h: &App) -> Vec<[f32; 4]> {
+    glyph_meshes(h)
+        .iter()
+        .map(|m| {
+            let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for v in &m.vertices {
+                b[0] = b[0].min(v.pos.x);
+                b[1] = b[1].min(v.pos.y);
+                b[2] = b[2].max(v.pos.x);
+                b[3] = b[3].max(v.pos.y);
+            }
+            b
+        })
+        .collect()
+}
+
+#[test]
+fn a_font_switch_measures_the_entry_rows_again() {
+    // The rows were measured with the old font and kept: the second entry sat where the old
+    // font's first row ended. After the switch the list must look as if the app had started
+    // with the new font.
+    let switched_dir = tempfile::tempdir().unwrap();
+    let mut switched = app_in(switched_dir.path());
+    author(&mut switched, "x^2/3 + sqrt(y)");
+    author(&mut switched, "a + b");
+    change_font(&mut switched);
+    assert_eq!(switched.state().math_font(), "Latin Modern Math");
+    switched.run_steps(3);
+
+    let fresh_dir = tempfile::tempdir().unwrap();
+    fs::write(
+        fresh_dir.path().join(PREFERENCES),
+        "[appearance]\nmath_font = \"Latin Modern Math\"\n",
+    )
+    .unwrap();
+    let mut fresh = app_in(fresh_dir.path());
+    author(&mut fresh, "x^2/3 + sqrt(y)");
+    author(&mut fresh, "a + b");
+    fresh.run_steps(3);
+
+    assert_eq!(glyph_bounds(&switched), glyph_bounds(&fresh));
+}

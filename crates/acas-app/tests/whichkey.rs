@@ -146,3 +146,23 @@ fn every_row_is_one_line() {
         assert_eq!(height(row), line, "{row}");
     }
 }
+
+#[test]
+fn a_mode_change_outside_the_key_machine_drops_a_pending_prefix() {
+    // ADR 0030 (implementation-plan R11a): `C` is pending when a click opens the menu bar;
+    // back in Home, `D` must not complete the stale `C D` (Differentiate).
+    let mut h = app();
+    author(&mut h, "x^2");
+    letter(&mut h, 'c');
+    h.get_by_label("Algebra").click();
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Menu);
+    press(&mut h, Key::Escape);
+    assert_eq!(h.state().mode(), Mode::Home);
+    letter(&mut h, 'd');
+    assert_ne!(
+        h.state().form().map(|f| f.command.as_str().to_string()),
+        Some("calculus.diff".to_string()),
+        "the stale prefix completed"
+    );
+}
