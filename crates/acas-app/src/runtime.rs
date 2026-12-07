@@ -1,21 +1,27 @@
-//! The effect runtime (ADR 0026 §3, as amended by ADR 0027 §2; implementation-plan P6.7b):
-//! applies an [`Action`] with `update()` and runs the effects it returns, in order, until none
-//! are left. Engine jobs do NOT run here — [`Effect::RunEngine`] sends the job to the engine
-//! thread (the engine answers on a later frame with [`Action::EngineDone`] or
+//! The effect runtime (ADR 0026 §3, as amended by ADR 0027 §2; implementation-plan P6.7b,
+//! P8.1d): applies an [`Action`] with `update()` and runs the effects it returns, in order,
+//! until none are left. Engine jobs do NOT run here — [`Effect::RunEngine`] sends the job to
+//! the engine thread (the engine answers on a later frame with [`Action::EngineDone`] or
 //! [`Action::EngineUnavailable`], fed back through this same dispatch), and
-//! [`Effect::CancelEngine`] sets the job's cancel token. The remaining effects —
-//! [`AppEffect`]: [`Effect::InsertText`], [`Effect::CopyText`] and [`Effect::Quit`] — are
-//! returned to the caller: the app's text widgets own the caret, the clipboard and the window
-//! are the app's (P6.2c, P6.4; interaction.md §4, §5).
+//! [`Effect::CancelEngine`] sets the job's cancel token. [`Effect::WriteFile`] and
+//! [`Effect::ReadFile`] do run here — they are plain file I/O, answered at once with
+//! [`Action::FileWritten`]/[`Action::FileFailed`] and [`Action::FileRead`]/[`Action::FileFailed`].
+//! The remaining effects — [`AppEffect`]: [`Effect::InsertText`], [`Effect::CopyText`],
+//! [`Effect::Quit`], [`Effect::ChooseFile`] and [`Effect::SaveRecent`] — are returned to the
+//! caller: the app's text widgets own the caret, the clipboard and the window are the app's,
+//! and the file dialog and the recent-file list are the app's too (P6.2c, P6.4, P8.1d;
+//! interaction.md §4, §5).
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 
-use acas_commands::{Action, AppState, Effect, Registry, update};
+use acas_commands::{Action, AppState, Effect, FilePurpose, FileRequest, Registry, update};
 
 use crate::engine_host::EngineHost;
 
-/// One effect the runtime leaves to the app itself: the engine effects run here, these come
-/// back to the caller in order (implementation-plan P6.4; ADR 0027 §4; interaction.md §4, §5).
+/// One effect the runtime leaves to the app itself: the engine and file effects run here, these
+/// come back to the caller in order (implementation-plan P6.4, P8.1d; ADR 0027 §4; ADR 0029 §1,
+/// §8; interaction.md §4, §5).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum AppEffect {
     /// Insert this text at the caret of the author line or the focused form field — the app's
@@ -25,17 +31,26 @@ pub(crate) enum AppEffect {
     CopyText(String),
     /// Close the app window (File ▸ Quit).
     Quit,
+    /// Show a native file dialog for this request; the app answers with
+    /// [`Action::FileChosen`] (ADR 0029 §1).
+    ChooseFile(FileRequest),
+    /// Store this recent-file list in the config directory (`recent.toml`, ADR 0029 §8).
+    SaveRecent(Vec<PathBuf>),
 }
 
 /// Applies `action` to `state` and runs the effects it returns, in order, until none are
 /// left. Each [`Effect::RunEngine`] is submitted to `host` — which records the request and
 /// times it on its clock — and answered later, as another action through this dispatch; when
 /// the host is gone, the job is answered [`Action::EngineUnavailable`] at once. Each
-/// [`Effect::CancelEngine`] sets that job's cancel token on the host. Returns the effects the
-/// app itself runs: every [`Effect::InsertText`]'s text (the form panel (P6.2c) and the author
+/// [`Effect::CancelEngine`] sets that job's cancel token on the host. Each
+/// [`Effect::WriteFile`] is written atomically and answered at once with
+/// [`Action::FileWritten`] or [`Action::FileFailed`], each [`Effect::ReadFile`] read and
+/// answered with [`Action::FileRead`] or [`Action::FileFailed`]. Returns the effects the app
+/// itself runs: every [`Effect::InsertText`]'s text (the form panel (P6.2c) and the author
 /// line's text widget own the caret, so inserting at it is the app's, not this loop's —
-/// interaction.md §5), every [`Effect::CopyText`]'s text for the clipboard, and
-/// [`Effect::Quit`] to close the window.
+/// interaction.md §5), every [`Effect::CopyText`]'s text for the clipboard,
+/// [`Effect::Quit`] to close the window, and the file effects [`Effect::ChooseFile`] and
+/// [`Effect::SaveRecent`] for the app's dialog and config directory.
 pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
@@ -59,11 +74,26 @@ pub(crate) fn dispatch(
             Effect::InsertText(text) => app_effects.push(AppEffect::InsertText(text)),
             Effect::CopyText(text) => app_effects.push(AppEffect::CopyText(text)),
             Effect::Quit => app_effects.push(AppEffect::Quit),
-            // The file effects reach the app in P8.1d.
-            Effect::ChooseFile(_)
-            | Effect::WriteFile { .. }
-            | Effect::ReadFile(_)
-            | Effect::SaveRecent(_) => {}
+            Effect::WriteFile {
+                path,
+                text,
+                purpose,
+            } => {
+                let answer = match acas_session::write_atomic(&path, text.as_bytes()) {
+                    Ok(()) => Action::FileWritten(purpose, path),
+                    Err(error) => Action::FileFailed(purpose, path, error.to_string()),
+                };
+                queue.extend(update(state, registry, answer));
+            }
+            Effect::ReadFile(path) => {
+                let answer = match std::fs::read_to_string(&path) {
+                    Ok(text) => Action::FileRead(path, text),
+                    Err(error) => Action::FileFailed(FilePurpose::Open, path, error.to_string()),
+                };
+                queue.extend(update(state, registry, answer));
+            }
+            Effect::ChooseFile(request) => app_effects.push(AppEffect::ChooseFile(request)),
+            Effect::SaveRecent(recent) => app_effects.push(AppEffect::SaveRecent(recent)),
         }
     }
     app_effects

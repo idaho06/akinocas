@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use acas_commands::FileRequest;
+use acas_commands::{FilePurpose, FileRequest};
 use eframe::egui;
 
 /// Shows a file dialog and reports its answer.
@@ -33,12 +33,57 @@ pub struct RfdChooser {
 
 impl FileChooser for RfdChooser {
     fn start(&mut self, request: &FileRequest, ctx: &egui::Context) {
-        let _ = (request, ctx);
-        todo!("P8.1d")
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.answer = Some(rx);
+        let request = request.clone();
+        let ctx = ctx.clone();
+        // The dialog blocks, so it runs on its own thread (spike S8): the frame loop keeps
+        // painting, and the answer wakes the UI when it arrives.
+        std::thread::spawn(move || {
+            let answer = run_dialog(&request);
+            let _ = tx.send(answer);
+            ctx.request_repaint();
+        });
     }
 
     fn poll(&mut self) -> Option<Option<PathBuf>> {
-        todo!("P8.1d")
+        let rx = self.answer.as_ref()?;
+        match rx.try_recv() {
+            Ok(answer) => {
+                self.answer = None;
+                Some(answer)
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty)
+            | Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        }
+    }
+}
+
+/// Runs the native dialog for `request` on the calling thread: Open picks a file, every other
+/// purpose saves one; the purpose sets the filter, the suggested file the starting folder and
+/// name.
+fn run_dialog(request: &FileRequest) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new();
+    dialog = match request.purpose {
+        FilePurpose::Open | FilePurpose::Save => dialog.add_filter("AkinoCAS session", &["acas"]),
+        FilePurpose::ExportLatex => dialog.add_filter("LaTeX", &["tex"]),
+        FilePurpose::ExportPlot => dialog
+            .add_filter("SVG image", &["svg"])
+            .add_filter("PNG image", &["png"]),
+    };
+    if let Some(suggested) = &request.suggested {
+        if let Some(parent) = suggested.parent() {
+            dialog = dialog.set_directory(parent);
+        }
+        if let Some(name) = suggested.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy().into_owned());
+        }
+    }
+    match request.purpose {
+        FilePurpose::Open => dialog.pick_file(),
+        FilePurpose::Save | FilePurpose::ExportLatex | FilePurpose::ExportPlot => {
+            dialog.save_file()
+        }
     }
 }
 
@@ -65,23 +110,38 @@ impl FakeChooser {
 
     /// Queues the answer of a later dialog: a path, or `None` for a cancelled one.
     pub fn answer(&self, path: Option<PathBuf>) {
-        let _ = path;
-        todo!("P8.1d")
+        lock(&self.inner).answers.push_back(path);
     }
 
     /// The requests of every dialog started so far, in order.
     pub fn requests(&self) -> Vec<FileRequest> {
-        todo!("P8.1d")
+        lock(&self.inner).requests.clone()
     }
 }
 
+/// Locks the chooser's shared state, recovering it when a panicking thread poisoned it.
+fn lock(inner: &Mutex<FakeInner>) -> std::sync::MutexGuard<'_, FakeInner> {
+    inner
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 impl FileChooser for FakeChooser {
-    fn start(&mut self, request: &FileRequest, ctx: &egui::Context) {
-        let _ = (request, ctx, &self.inner);
-        todo!("P8.1d")
+    fn start(&mut self, request: &FileRequest, _ctx: &egui::Context) {
+        let mut inner = lock(&self.inner);
+        inner.requests.push(request.clone());
+        inner.open = true;
     }
 
     fn poll(&mut self) -> Option<Option<PathBuf>> {
-        todo!("P8.1d")
+        let mut inner = lock(&self.inner);
+        if inner.open
+            && let Some(answer) = inner.answers.pop_front()
+        {
+            inner.open = false;
+            Some(answer)
+        } else {
+            None
+        }
     }
 }

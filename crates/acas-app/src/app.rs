@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acas_commands::{Action, AppState, FormField, Menu, Mode, Registry};
+use acas_commands::{Action, AppState, FilePurpose, FormField, Menu, Mode, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
@@ -39,14 +39,10 @@ pub(crate) fn author_id() -> egui::Id {
     egui::Id::unique(AUTHOR_ID)
 }
 
-/// The em size formulas are typeset at in the UI (the preview and the entry list).
+/// The em size formulas are typeset at in the UI (the preview and the entry list) at zoom
+/// step 0 when the preferences say nothing else: the default of the preferences'
+/// `math_size` (P8.2b).
 const FORMULA_SIZE: f32 = 22.0;
-
-/// The em size the math is typeset at for the zoom step `zoom` (P6.4 loop c3; each step
-/// 10 % (Proposed)): [`FORMULA_SIZE`] scaled by 1.1 per step.
-fn math_size(zoom: i32) -> f32 {
-    FORMULA_SIZE * 1.1_f32.powi(zoom)
-}
 
 /// How soon the next frame is asked for while an engine job runs (P6.7b): only so the status
 /// line's running time keeps counting in tenths of a second — the job's reply itself wakes the
@@ -102,6 +98,25 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The plot pane's app-side state (implementation-plan P7.10; ADR 0028 §14): the data rect as
     /// last drawn and the sample cache with its counter — see [`crate::plot`].
     plot: PlotPane,
+    /// The config directory (implementation-plan P8.2b; ADR 0029 §8, §9, §12): read at start-up
+    /// by [`Self::with_config`], and where `SaveRecent` writes `recent.toml`; `None` keeps
+    /// nothing.
+    config: crate::config::ConfigDir,
+    /// The file chooser (implementation-plan P8.1d; ADR 0029 §1): started for each
+    /// `AppEffect::ChooseFile`; without one every dialog is answered as cancelled.
+    chooser: Option<Box<dyn crate::files::FileChooser>>,
+    /// The purpose of the file dialog currently open, if any (P8.1d): while one is open a
+    /// second `ChooseFile` is ignored.
+    dialog: Option<FilePurpose>,
+    /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
+    /// unsaved changes are settled; P8.1d).
+    quitting: bool,
+    /// The window title last sent to the window (ADR 0029 §7), so it is sent only when it
+    /// changes.
+    sent_title: Option<String>,
+    /// The em size the math is typeset at at zoom step 0 (the preferences' `math_size`,
+    /// [`FORMULA_SIZE`] by default; P8.2b) — the base of [`Self::math_size`].
+    math_base: f32,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -181,6 +196,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
             form: Form::new(),
             menu: MenuBar::new(),
             plot: PlotPane::new(),
+            config: crate::config::ConfigDir::none(),
+            chooser: None,
+            dialog: None,
+            quitting: false,
+            sent_title: None,
+            math_base: FORMULA_SIZE,
             engine: PhantomData,
         })
     }
@@ -189,16 +210,42 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// preferences, the key map and the recent files are read from it, the session starts with
     /// the preferred settings, the math font and size follow the preferences, and every issue
     /// found shows in the status line, joined by `; `. `SaveRecent` writes its `recent.toml`.
-    pub fn with_config(self, config: crate::config::ConfigDir) -> Self {
-        let _ = config;
-        todo!("P8.2b")
+    pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
+        let (prefs, mut issues) = config.load_preferences();
+        let (keymap, keymap_issues) = config.load_keymap(&self.registry);
+        issues.extend(keymap_issues);
+        self.state.prefs = prefs.clone();
+        self.state.session = prefs.new_session();
+        self.state.saved_revision = self.state.session.revision();
+        self.state.recent = config.load_recent();
+        self.keymap = keymap;
+        if let Some(font) = MathFont::by_name(&prefs.math_font) {
+            match LoadedFont::new(font) {
+                Ok(loaded) => {
+                    // The layout cache and the author preview assume the font never changes:
+                    // start them over when the preferred font is not the current one.
+                    if loaded.font().name != self.font.font().name {
+                        self.cache = LayoutCache::new();
+                        self.preview = None;
+                    }
+                    self.font = loaded;
+                }
+                Err(error) => issues.push(format!("preferences: math_font: {error}")),
+            }
+        }
+        self.math_base = prefs.math_size as f32;
+        if !issues.is_empty() {
+            self.state.error(issues.join("; "));
+        }
+        self.config = config;
+        self
     }
 
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
     /// is answered as cancelled.
-    pub fn with_chooser(self, chooser: impl crate::files::FileChooser + 'static) -> Self {
-        let _ = chooser;
-        todo!("P8.1d")
+    pub fn with_chooser(mut self, chooser: impl crate::files::FileChooser + 'static) -> Self {
+        self.chooser = Some(Box::new(chooser));
+        self
     }
 
     /// Draws the whole window into `ui`, after draining the engine host's replies and running
@@ -209,6 +256,33 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // without any input (P6.7b); cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
+        // The open file dialog's answer, if the chooser has one this frame (P8.1d): it goes
+        // back to `update()` as `FileChosen` with the request's purpose, and the dialog is free
+        // again for the next request.
+        let dialog_answer = match self.dialog {
+            Some(purpose) => self
+                .chooser
+                .as_mut()
+                .and_then(|chooser| chooser.poll().map(|answer| (purpose, answer))),
+            None => None,
+        };
+        if let Some((purpose, answer)) = dialog_answer {
+            self.dialog = None;
+            self.dispatch(&ctx, Action::FileChosen(purpose, answer));
+        }
+        // The window's close button (ADR 0029 §11): the close is cancelled here and routed
+        // through `CloseRequested`, so the unsaved form can settle it first; once the app is
+        // quitting, the close goes through.
+        if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.dispatch(&ctx, Action::CloseRequested);
+        }
+        // The window title follows the state (ADR 0029 §7); it is sent only when it changes.
+        let title = self.state.title();
+        if self.sent_title.as_ref() != Some(&title) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.sent_title = Some(title);
+        }
         // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
         // itself (the registry is static, so it cannot change mid-frame).
         let menus = self.menus.clone();
@@ -240,12 +314,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
-        let mut painter = FormulaPainter::new(
-            &self.font,
-            &mut self.glyphs,
-            &mut self.cache,
-            math_size(self.state.zoom),
-        );
+        let math_size = self.math_size();
+        let mut painter =
+            FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache, math_size);
         // Declared before the author panel so the status line is the lowest panel.
         let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
@@ -387,14 +458,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3) — and runs the
-    /// effects the runtime leaves to the app: every
-    /// [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4; see
-    /// [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard (Edit ▸
-    /// Copy as text / LaTeX) and [`acas_commands::Effect::Quit`] closes the window (File ▸ Quit;
-    /// implementation-plan P6.4; ADR 0027 §4; interaction.md §4). An accept of the author line
-    /// that fails to parse is marked, so the line shows the error (P6.8; see
-    /// [`Self::mark_parse_error`]).
+    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3), the file writes
+    /// and reads in the runtime (P8.1d) — and runs the effects the runtime leaves to the app:
+    /// every [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4;
+    /// see [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard
+    /// (Edit ▸ Copy as text / LaTeX), [`acas_commands::Effect::Quit`] closes the window
+    /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
+    /// answered as cancelled when there is no chooser), and
+    /// [`acas_commands::Effect::SaveRecent`] writes `recent.toml` in the config directory
+    /// (implementation-plan P6.4, P8.1d; ADR 0027 §4, ADR 0029 §1, §8; interaction.md §4). An
+    /// accept of the author line that fails to parse is marked, so the line shows the error
+    /// (P6.8; see [`Self::mark_parse_error`]).
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // P6.8: whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
@@ -403,6 +477,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if accept {
             self.mark_parse_error(ctx);
         }
+        // The dialogs answered as cancelled at once, because there is no chooser: dispatched
+        // after the effect loop, so the answer does not recurse into this dispatch.
+        let mut cancelled = Vec::new();
         for effect in effects {
             match effect {
                 crate::runtime::AppEffect::InsertText(text) => self.insert_text(ctx, &text),
@@ -410,9 +487,31 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 crate::runtime::AppEffect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.
                 crate::runtime::AppEffect::Quit => {
+                    self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close)
                 }
+                // P8.1d: start the chooser's dialog for the request; while a dialog is open a
+                // second request is ignored, and with no chooser the dialog is cancelled.
+                crate::runtime::AppEffect::ChooseFile(request) => {
+                    if self.dialog.is_none() {
+                        if let Some(chooser) = self.chooser.as_mut() {
+                            chooser.start(&request, ctx);
+                            self.dialog = Some(request.purpose);
+                        } else {
+                            cancelled.push(request);
+                        }
+                    }
+                }
+                // P8.2b: store the recent-file list in the config directory.
+                crate::runtime::AppEffect::SaveRecent(recent) => {
+                    if let Err(error) = self.config.save_recent(&recent) {
+                        self.state.error(format!("recent files: {error}"));
+                    }
+                }
             }
+        }
+        for request in cancelled {
+            self.dispatch(ctx, Action::FileChosen(request.purpose, None));
         }
     }
 
@@ -511,38 +610,39 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The session's file, if it was saved or opened (P8.1d; for tests).
     pub fn file(&self) -> Option<&std::path::Path> {
-        todo!("P8.1d")
+        self.state.file.as_deref()
     }
 
     /// The recent files, newest first (P8.1d; for tests).
     pub fn recent(&self) -> &[std::path::PathBuf] {
-        todo!("P8.1d")
+        &self.state.recent
     }
 
     /// The window title the app keeps on the window (ADR 0029 §7).
     pub fn title(&self) -> String {
-        todo!("P8.1d")
+        self.state.title()
     }
 
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
     /// unsaved changes are settled; P8.1d; for tests).
     pub fn quitting(&self) -> bool {
-        todo!("P8.1d")
+        self.quitting
     }
 
     /// The preferences in use (P8.2b; for tests).
     pub fn prefs(&self) -> &acas_commands::Preferences {
-        todo!("P8.2b")
+        &self.state.prefs
     }
 
     /// The math font's name (P8.2b; for tests).
     pub fn math_font(&self) -> &str {
-        todo!("P8.2b")
+        self.font.font().name
     }
 
-    /// The math size in points at the current zoom step (P8.2b; for tests).
+    /// The math size in points at the current zoom step (P8.2b; P6.4 loop c3): the base size
+    /// (the preferences' `math_size`, [`FORMULA_SIZE`] by default) scaled by 1.1 per step.
     pub fn math_size(&self) -> f32 {
-        todo!("P8.2b")
+        self.math_base * 1.1_f32.powi(self.state.zoom)
     }
 
     /// The session (the entries).
@@ -605,7 +705,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
 /// The typesetting kit the views paint formulas with: the loaded font, the glyph atlas with
 /// its textures, the layout cache the formulas are laid out into once, and the em size they
-/// are typeset at (the zoom step's, [`math_size`]).
+/// are typeset at (the zoom step's, [`AkinoApp::math_size`]).
 pub(crate) struct FormulaPainter<'a> {
     font: &'a LoadedFont,
     glyphs: &'a mut AtlasTextures,
@@ -631,7 +731,7 @@ impl<'a> FormulaPainter<'a> {
     }
 
     /// The em size this painter typesets formulas at, as bits (f32 is not `Eq`) — the size part
-    /// of the cache keys (the zoom step's, [`math_size`]).
+    /// of the cache keys (the zoom step's, [`AkinoApp::math_size`]).
     pub(crate) fn size_bits(&self) -> u32 {
         self.size.to_bits()
     }

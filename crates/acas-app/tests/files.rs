@@ -172,7 +172,7 @@ fn a_missing_recent_file_is_dropped_and_the_list_rewritten() {
         "{}",
         h.state().status_text()
     );
-    assert_eq!(h.state().recent(), [kept.clone()]);
+    assert_eq!(h.state().recent(), std::slice::from_ref(&kept));
     assert_eq!(config.load_recent(), [kept]);
 }
 

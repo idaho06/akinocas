@@ -1,6 +1,8 @@
 //! The AkinoCAS executable: a thin wrapper around the `acas_app` library.
 
 use acas_app::app::AkinoApp;
+use acas_app::config::ConfigDir;
+use acas_app::files::RfdChooser;
 use acas_app::fonts::install_fonts;
 use eframe::egui;
 
@@ -20,7 +22,11 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(AkinoApp::with_worker()?))
+            Ok(Box::new(
+                AkinoApp::with_worker()?
+                    .with_config(ConfigDir::platform())
+                    .with_chooser(RfdChooser::default()),
+            ))
         }),
     )
 }

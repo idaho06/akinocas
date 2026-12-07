@@ -13,10 +13,12 @@
 //!   `acas_session::write_atomic`; an error is returned as its message.
 //! - Tests use [`ConfigDir::at`] with a temporary directory; no test touches the real one.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use acas_commands::{Preferences, Registry};
 use acas_keys::KeyMap;
+use acas_render::MathFont;
 
 /// The preferences file's name.
 pub const PREFERENCES: &str = "preferences.toml";
@@ -36,13 +38,17 @@ impl ConfigDir {
     /// The platform's config directory for AkinoCAS (`~/.config/akinocas` on Linux,
     /// `%APPDATA%\akinocas\config` on Windows; the `directories` crate), or none.
     pub fn platform() -> Self {
-        todo!("P8.2b")
+        Self {
+            dir: directories::ProjectDirs::from("", "", "akinocas")
+                .map(|dirs| dirs.config_dir().to_path_buf()),
+        }
     }
 
     /// The config files in `dir`.
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        let _ = dir.into();
-        todo!("P8.2b")
+        Self {
+            dir: Some(dir.into()),
+        }
     }
 
     /// No config directory.
@@ -57,29 +63,94 @@ impl ConfigDir {
 
     /// Reads `preferences.toml` (see the module docs).
     pub fn load_preferences(&self) -> (Preferences, Vec<String>) {
-        todo!("P8.2b")
+        let Some(dir) = &self.dir else {
+            return (Preferences::default(), Vec::new());
+        };
+        let text = match std::fs::read_to_string(dir.join(PREFERENCES)) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return (Preferences::default(), Vec::new());
+            }
+            Err(error) => {
+                return (
+                    Preferences::default(),
+                    vec![format!("preferences: {error}")],
+                );
+            }
+        };
+        let (mut prefs, mut issues) = Preferences::from_toml(&text);
+        if MathFont::by_name(&prefs.math_font).is_none() {
+            issues.push(format!(
+                "preferences: math_font: unknown font {:?}",
+                prefs.math_font
+            ));
+            prefs.math_font = Preferences::default().math_font;
+        }
+        (prefs, issues)
     }
 
     /// Writes `preferences.toml`.
     pub fn save_preferences(&self, prefs: &Preferences) -> Result<(), String> {
-        let _ = prefs;
-        todo!("P8.2b")
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        acas_session::write_atomic(dir.join(PREFERENCES).as_path(), prefs.to_toml().as_bytes())
+            .map_err(|error| error.to_string())
     }
 
     /// Reads `keymap.toml` over `registry`'s default keys (see the module docs).
     pub fn load_keymap(&self, registry: &Registry) -> (KeyMap, Vec<String>) {
-        let _ = registry;
-        todo!("P8.2b")
+        let Some(dir) = &self.dir else {
+            return (KeyMap::defaults(registry), Vec::new());
+        };
+        let Ok(text) = std::fs::read_to_string(dir.join(KEYMAP)) else {
+            return (KeyMap::defaults(registry), Vec::new());
+        };
+        let (keymap, issues) = KeyMap::merge(registry, &text);
+        (
+            keymap,
+            issues
+                .iter()
+                .map(|issue| format!("keymap: {issue}"))
+                .collect(),
+        )
     }
 
     /// Reads `recent.toml`.
     pub fn load_recent(&self) -> Vec<PathBuf> {
-        todo!("P8.2b")
+        let Some(dir) = &self.dir else {
+            return Vec::new();
+        };
+        let Ok(text) = std::fs::read_to_string(dir.join(RECENT)) else {
+            return Vec::new();
+        };
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return Vec::new();
+        };
+        let Some(files) = table.get("files").and_then(toml::Value::as_array) else {
+            return Vec::new();
+        };
+        files
+            .iter()
+            .filter_map(|file| file.as_str().map(PathBuf::from))
+            .collect()
     }
 
     /// Writes `recent.toml`.
     pub fn save_recent(&self, recent: &[PathBuf]) -> Result<(), String> {
-        let _ = recent;
-        todo!("P8.2b")
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        let files: Vec<toml::Value> = recent
+            .iter()
+            .map(|path| toml::Value::String(path.display().to_string()))
+            .collect();
+        let mut table = toml::Table::new();
+        table.insert("files".to_owned(), toml::Value::Array(files));
+        let text = toml::to_string(&table).map_err(|error| error.to_string())?;
+        acas_session::write_atomic(dir.join(RECENT).as_path(), text.as_bytes())
+            .map_err(|error| error.to_string())
     }
 }
