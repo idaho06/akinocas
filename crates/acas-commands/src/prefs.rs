@@ -8,11 +8,11 @@ use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, Session, SessionSettings};
 
 /// The Approximate digits a preference may hold.
-pub const DIGITS_RANGE: std::ops::RangeInclusive<i64> = 1..=100;
+pub const DIGITS_RANGE: RangeInclusive<i64> = 1..=100;
 /// The math sizes a preference may hold, in points.
-pub const MATH_SIZE_RANGE: std::ops::RangeInclusive<i64> = 10..=48;
+pub const MATH_SIZE_RANGE: RangeInclusive<i64> = 10..=48;
 /// The engine time limits a preference may hold, in seconds.
-pub const TIME_LIMIT_RANGE: std::ops::RangeInclusive<i64> = 1..=3600;
+pub const TIME_LIMIT_RANGE: RangeInclusive<i64> = 1..=3600;
 
 /// The `input_mode` values as `preferences.toml` and the session file spell them.
 const INPUT_MODES: [(&str, InputMode); 2] = [
@@ -123,30 +123,35 @@ impl Preferences {
     /// issue.
     pub fn to_toml(&self) -> String {
         let defaults = &self.session_defaults;
-        let mut text = String::from("[session_defaults]\n");
-        text.push_str(&line(
-            "input_mode",
+        format!(
+            "[session_defaults]\n\
+             input_mode = {:?}\n\
+             implicit_mul = {:?}\n\
+             domain = {:?}\n\
+             angle_unit = {:?}\n\
+             \n\
+             [command_defaults]\n\
+             approximate_digits = {}\n\
+             \n\
+             [appearance]\n\
+             math_font = {}\n\
+             math_size = {}\n\
+             \n\
+             [engine]\n\
+             time_limit_seconds = {}\n\
+             \n\
+             [plot]\n\
+             simplify_first = {}\n",
             name_of(&INPUT_MODES, defaults.input_mode),
-        ));
-        text.push_str(&line(
-            "implicit_mul",
             name_of(&IMPLICIT_MULS, defaults.implicit_mul),
-        ));
-        text.push_str(&line("domain", name_of(&DOMAINS, defaults.domain)));
-        text.push_str(&line(
-            "angle_unit",
+            name_of(&DOMAINS, defaults.domain),
             name_of(&ANGLE_UNITS, defaults.angle_unit),
-        ));
-        text.push_str("\n[command_defaults]\n");
-        text.push_str(&int_line("approximate_digits", self.approximate_digits));
-        text.push_str("\n[appearance]\n");
-        text.push_str(&line("math_font", &self.math_font));
-        text.push_str(&int_line("math_size", self.math_size));
-        text.push_str("\n[engine]\n");
-        text.push_str(&int_line("time_limit_seconds", self.time_limit_seconds));
-        text.push_str("\n[plot]\n");
-        text.push_str(&bool_line("simplify_first", self.simplify_first));
-        text
+            self.approximate_digits,
+            toml::Value::String(self.math_font.clone()),
+            self.math_size,
+            self.time_limit_seconds,
+            self.simplify_first,
+        )
     }
 
     /// The engine time limit in milliseconds.
@@ -167,6 +172,25 @@ fn issue(issues: &mut Vec<String>, key: &str, detail: impl std::fmt::Display) {
     issues.push(format!("preferences: {key}: {detail}"));
 }
 
+/// The value of `key` in `table` as `parse` reads it: the value when the key is present and
+/// parses, one issue naming `key` with `parse`'s error text when it does not, and `None` with no
+/// issue when the key is missing.
+fn read<'a, T>(
+    table: &'a toml::Table,
+    key: &str,
+    parse: impl FnOnce(&'a toml::Value) -> Result<T, String>,
+    issues: &mut Vec<String>,
+) -> Option<T> {
+    let value = table.get(key)?;
+    match parse(value) {
+        Ok(parsed) => Some(parsed),
+        Err(detail) => {
+            issue(issues, key, detail);
+            None
+        }
+    }
+}
+
 /// The table `key` in `table`: `None` when the key is missing, one issue naming `key` when its
 /// value is not a table.
 fn sub_table<'a>(
@@ -174,16 +198,16 @@ fn sub_table<'a>(
     key: &str,
     issues: &mut Vec<String>,
 ) -> Option<&'a toml::Table> {
-    match table.get(key) {
-        None => None,
-        Some(value) => match value.as_table() {
-            Some(sub) => Some(sub),
-            None => {
-                issue(issues, key, format!("{value} is not a table"));
-                None
-            }
+    read(
+        table,
+        key,
+        |value| {
+            value
+                .as_table()
+                .ok_or_else(|| format!("{value} is not a table"))
         },
-    }
+        issues,
+    )
 }
 
 /// The string choice `key` in `table` as one of `options`' (name, value) pairs: the value when
@@ -194,33 +218,34 @@ fn choice<T: Copy>(
     options: &[(&str, T)],
     issues: &mut Vec<String>,
 ) -> Option<T> {
-    let value = table.get(key)?;
-    let text = match value.as_str() {
-        Some(text) => text,
-        None => {
-            issue(issues, key, format!("{value} is not a string"));
-            return None;
-        }
-    };
-    match options.iter().find(|(name, _)| *name == text) {
-        Some((_, value)) => Some(*value),
-        None => {
-            issue(issues, key, format!("{text:?} is not a known name"));
-            None
-        }
-    }
+    read(
+        table,
+        key,
+        |value| match value.as_str() {
+            Some(text) => options
+                .iter()
+                .find(|(name, _)| *name == text)
+                .map(|(_, value)| *value)
+                .ok_or_else(|| format!("{text:?} is not a known name")),
+            None => Err(format!("{value} is not a string")),
+        },
+        issues,
+    )
 }
 
 /// The string `key` in `table`: its text, or one issue naming `key` when it is not a string.
 fn text_value(table: &toml::Table, key: &str, issues: &mut Vec<String>) -> Option<String> {
-    let value = table.get(key)?;
-    match value.as_str() {
-        Some(text) => Some(text.to_string()),
-        None => {
-            issue(issues, key, format!("{value} is not a string"));
-            None
-        }
-    }
+    read(
+        table,
+        key,
+        |value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{value} is not a string"))
+        },
+        issues,
+    )
 }
 
 /// The integer `key` in `table` within `range`: the value, or one issue naming `key` when it is
@@ -231,34 +256,35 @@ fn bounded_int(
     range: &RangeInclusive<i64>,
     issues: &mut Vec<String>,
 ) -> Option<i64> {
-    let value = table.get(key)?;
-    match value.as_integer() {
-        Some(number) if range.contains(&number) => Some(number),
-        Some(number) => {
-            issue(
-                issues,
-                key,
-                format!("{number} is not in {}", range_text(range)),
-            );
-            None
-        }
-        None => {
-            issue(issues, key, format!("{value} is not an integer"));
-            None
-        }
-    }
+    read(
+        table,
+        key,
+        |value| match value.as_integer() {
+            Some(number) if range.contains(&number) => Ok(number),
+            // RangeInclusive has no Display, so spell the range out.
+            Some(number) => Err(format!(
+                "{number} is not in {}..={}",
+                range.start(),
+                range.end()
+            )),
+            None => Err(format!("{value} is not an integer")),
+        },
+        issues,
+    )
 }
 
 /// The boolean `key` in `table`: its value, or one issue naming `key` when it is not a boolean.
 fn flag(table: &toml::Table, key: &str, issues: &mut Vec<String>) -> Option<bool> {
-    let value = table.get(key)?;
-    match value.as_bool() {
-        Some(flag) => Some(flag),
-        None => {
-            issue(issues, key, format!("{value} is not a boolean"));
-            None
-        }
-    }
+    read(
+        table,
+        key,
+        |value| {
+            value
+                .as_bool()
+                .ok_or_else(|| format!("{value} is not a boolean"))
+        },
+        issues,
+    )
 }
 
 // ---------------------------------------------------------------- writing helpers
@@ -269,24 +295,4 @@ fn name_of<T: Copy + PartialEq>(options: &[(&'static str, T)], value: T) -> &'st
         .iter()
         .find(|(_, v)| *v == value)
         .map_or("?", |(name, _)| *name)
-}
-
-/// A range as `1..=100` (RangeInclusive has no Display).
-fn range_text(range: &RangeInclusive<i64>) -> String {
-    format!("{}..={}", range.start(), range.end())
-}
-
-/// One `key = "value"` line of `preferences.toml`, the string quoted and escaped.
-fn line(key: &str, value: &str) -> String {
-    format!("{key} = {value:?}\n")
-}
-
-/// One `key = 123` line of `preferences.toml`.
-fn int_line(key: &str, value: i64) -> String {
-    format!("{key} = {value}\n")
-}
-
-/// One `key = true` line of `preferences.toml`.
-fn bool_line(key: &str, value: bool) -> String {
-    format!("{key} = {value}\n")
 }

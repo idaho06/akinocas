@@ -274,3 +274,12 @@ fn the_default_preferences_keep_six_digits() {
     let form = state.form.as_ref().expect("a form is open");
     assert_eq!(form.fields[1].text, "6");
 }
+
+#[test]
+fn an_odd_font_name_survives_writing_and_reading() {
+    let p = Preferences {
+        math_font: "Fünf \"Math\" \\ \u{1b}".into(),
+        ..Preferences::default()
+    };
+    assert_eq!(Preferences::from_toml(&p.to_toml()), (p, vec![]));
+}
