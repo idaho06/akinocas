@@ -362,6 +362,13 @@ impl Session {
         &self.doc.curves
     }
 
+    /// The 1-based position (`#n`) of the curve's source entry, if the curve has a source
+    /// and that entry is still in the session; `None` for a curve from no entry or one whose
+    /// source was deleted.
+    pub fn curve_position(&self, curve: &Curve) -> Option<usize> {
+        curve.source.and_then(|id| self.position_of(id))
+    }
+
     /// Adds a curve at the end of the plot; undoable.
     pub fn add_curve(&mut self, curve: Curve) {
         self.change(|doc| doc.curves.push(curve));

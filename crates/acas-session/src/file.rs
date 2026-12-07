@@ -246,12 +246,11 @@ impl EntryV1 {
 /// Parses canonical expression text belonging to entry `id`; text that does not parse is
 /// refused as [`FileError::Invalid`], saying which entry and what text.
 fn parse_entry_expr(id: EntryId, what: &str, text: &str) -> Result<Expr, FileError> {
-    parse_canonical(text).map_err(|err| {
-        FileError::Invalid(format!(
-            "entry #{}: the {what} {text:?} does not parse as a canonical expression: {err}",
-            id.0
-        ))
-    })
+    parse_canonical_expr(
+        &format!("entry #{}: the {what}", id.0),
+        text,
+        FileError::Invalid,
+    )
 }
 
 /// An entry's kind as the file spells it.
@@ -281,9 +280,10 @@ fn entry_max_id(entry: &Entry) -> u64 {
 #[derive(Serialize, Deserialize)]
 struct PlotV1 {
     curves: Vec<CurveV1>,
-    view: ViewV1,
-    #[serde(default)]
-    pane: PaneV1,
+    #[serde(with = "PlotViewDef")]
+    view: PlotView,
+    #[serde(with = "PanePlaceDef", default)]
+    pane: PanePlace,
 }
 
 impl PlotV1 {
@@ -294,7 +294,7 @@ impl PlotV1 {
             .into_iter()
             .map(CurveV1::into_curve)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok((curves, self.view.into(), self.pane.into()))
+        Ok((curves, self.view, self.pane))
     }
 }
 
@@ -310,8 +310,8 @@ fn plot_file(session: &Session) -> Option<Vec<PlotV1>> {
     }
     Some(vec![PlotV1 {
         curves: curves.iter().map(CurveV1::from_curve).collect(),
-        view: (*view).into(),
-        pane: pane.into(),
+        view: *view,
+        pane,
     }])
 }
 
@@ -358,67 +358,26 @@ impl CurveV1 {
     }
 }
 
-/// The plot's view as written and read: the two ranges as pairs of numbers and the two pane
-/// options.
+/// Serde remote mirror of [`PlotView`]: the file spells the view's fields in this order —
+/// `x`, `y`, `lock_aspect`, `grid` — so the public type carries no serde derives.
 #[derive(Serialize, Deserialize)]
-struct ViewV1 {
+#[serde(remote = "PlotView")]
+struct PlotViewDef {
     x: (f64, f64),
     y: (f64, f64),
     lock_aspect: bool,
     grid: bool,
 }
 
-impl From<PlotView> for ViewV1 {
-    fn from(view: PlotView) -> Self {
-        Self {
-            x: view.x,
-            y: view.y,
-            lock_aspect: view.lock_aspect,
-            grid: view.grid,
-        }
-    }
-}
-
-impl From<ViewV1> for PlotView {
-    fn from(view: ViewV1) -> Self {
-        Self {
-            x: view.x,
-            y: view.y,
-            lock_aspect: view.lock_aspect,
-            grid: view.grid,
-        }
-    }
-}
-
-/// Where the pane is shown, as the file spells it (lowercase); a missing `pane` field reads
-/// as hidden.
-#[derive(Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-enum PaneV1 {
+/// Serde remote mirror of [`PanePlace`]: the file spells the variants in lowercase. A missing
+/// `pane` field reads as hidden through the field's `default` (the remote type's own
+/// `Default`).
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "PanePlace", rename_all = "lowercase")]
+enum PanePlaceDef {
     Beside,
     Under,
-    #[default]
     Hidden,
-}
-
-impl From<PanePlace> for PaneV1 {
-    fn from(pane: PanePlace) -> Self {
-        match pane {
-            PanePlace::Beside => Self::Beside,
-            PanePlace::Under => Self::Under,
-            PanePlace::Hidden => Self::Hidden,
-        }
-    }
-}
-
-impl From<PaneV1> for PanePlace {
-    fn from(pane: PaneV1) -> Self {
-        match pane {
-            PaneV1::Beside => Self::Beside,
-            PaneV1::Under => Self::Under,
-            PaneV1::Hidden => Self::Hidden,
-        }
-    }
 }
 
 /// Reads the raw `plots` field: the default plot (no curves, the default view, no pane) when
@@ -447,8 +406,18 @@ fn parse_plots(plots: Option<Value>) -> Result<(Vec<Curve>, PlotView, PanePlace)
 /// Parses one canonical expression text of the plot; text that does not parse is refused as
 /// [`FileError::Plot`].
 fn parse_plot_expr(text: &str, what: &str) -> Result<Expr, FileError> {
+    parse_canonical_expr(what, text, FileError::Plot)
+}
+
+/// Parses canonical expression text; text that does not parse is refused as `error` applied
+/// to the message `{what} {text:?} does not parse as a canonical expression: {err}`.
+fn parse_canonical_expr(
+    what: &str,
+    text: &str,
+    error: fn(String) -> FileError,
+) -> Result<Expr, FileError> {
     parse_canonical(text).map_err(|err| {
-        FileError::Plot(format!(
+        error(format!(
             "{what} {text:?} does not parse as a canonical expression: {err}"
         ))
     })
