@@ -2001,6 +2001,12 @@ does work that grows with the session.
   text (P6.5 live check). Draw the chosen greyed row greyed too.
 
 ### P6.10 *Exploring Derive* scenarios
+- **Status:** done (2026-12-07): 10 scenarios (`5aa7ef8`), all green with the real symplex
+  engine on the first run, so no fix loop. The Factor-on-a-part recipe below was wrong: a typed
+  `(a^2+2a b+b^2) + (c+d)^2` is one flat sum, so it has no first sum to select. Derive's entry
+  #21 in derive-reference §2a came from an Expand on a part, whose result stays nested. The
+  scenario does that: Expand `(a+b)^2` in `(a+b)^2 + (c+d)^2` (`Expand(#1')`), then Factor the
+  nested sum (`Factor(#2')`).
 - **Executor:** Claude (the tests are the step).
 - **Scope:** `crates/acas-app/tests/scenarios.rs`, kittest with the real symplex engine.
 - **Spec** (derive-reference §9, what v1 can do):
@@ -2018,6 +2024,10 @@ does work that grows with the session.
 - **Commit:** `test(app): exploring derive scenarios`.
 
 ### P6.11 Phase check
+- **Status:** done (2026-12-07): `just ci` green on Linux and on the Windows VM. On the VM two
+  worker tests first stalled past `settle`'s 5 s limit when run in parallel (one at a time they
+  passed); the limit is now 30 s (`1d65530`). The owner's live test of every Phase 6 key passed
+  on Linux and Windows. **Phase 6 done 2026-12-07.**
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
   - `just ci` on Linux and on the Windows VM;
