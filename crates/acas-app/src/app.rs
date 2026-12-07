@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acas_commands::{Action, AppState, FilePurpose, FormField, Menu, Mode, Registry};
+use acas_commands::{Action, AppState, FilePurpose, FormField, Menu, Mode, Preferences, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
@@ -219,11 +219,26 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.saved_revision = self.state.session.revision();
         self.state.recent = config.load_recent();
         self.keymap = keymap;
+        self.apply_appearance(&prefs, &mut issues);
+        if !issues.is_empty() {
+            self.state.error(issues.join("; "));
+        }
+        self.config = config;
+        self
+    }
+
+    /// Applies the preferences' appearance — the math font and the math size (implementation-plan
+    /// P8.2b, P8.2c; ADR 0029 §9): the font switches through [`MathFont::by_name`] and
+    /// [`LoadedFont::new`] — an unknown name keeps the current font, and a load failure adds the
+    /// issue `preferences: math_font: <error>` to `issues` — and the layout cache and the author
+    /// preview start over when the font changes, since they assume the font never changes; the
+    /// math size becomes the base of [`Self::math_size`].
+    fn apply_appearance(&mut self, prefs: &Preferences, issues: &mut Vec<String>) {
         if let Some(font) = MathFont::by_name(&prefs.math_font) {
             match LoadedFont::new(font) {
                 Ok(loaded) => {
                     // The layout cache and the author preview assume the font never changes:
-                    // start them over when the preferred font is not the current one.
+                    // start them over when the new font is not the current one.
                     if loaded.font().name != self.font.font().name {
                         self.cache = LayoutCache::new();
                         self.preview = None;
@@ -234,11 +249,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
             }
         }
         self.math_base = prefs.math_size as f32;
-        if !issues.is_empty() {
-            self.state.error(issues.join("; "));
-        }
-        self.config = config;
-        self
     }
 
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
@@ -474,7 +484,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
     /// [`acas_commands::Effect::SaveRecent`] writes `recent.toml` in the config directory
-    /// (implementation-plan P6.4, P8.1d; ADR 0027 §4, ADR 0029 §1, §8; interaction.md §4). An
+    /// (implementation-plan P6.4, P8.1d; ADR 0027 §4, ADR 0029 §1, §8; interaction.md §4), and
+    /// [`acas_commands::Effect::SavePreferences`] applies the math font and size at once and
+    /// writes `preferences.toml` (implementation-plan P8.2c; ADR 0029 §9). An
     /// accept of the author line that fails to parse is marked, so the line shows the error
     /// (P6.8; see [`Self::mark_parse_error`]).
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
@@ -514,6 +526,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 crate::runtime::AppEffect::SaveRecent(recent) => {
                     if let Err(error) = self.config.save_recent(&recent) {
                         self.state.error(format!("recent files: {error}"));
+                    }
+                }
+                // P8.2c: apply the new math font and size at once, then write
+                // `preferences.toml`; a failed write shows on the status line
+                // (`preferences: …`) but the appearance stays applied.
+                crate::runtime::AppEffect::SavePreferences(prefs) => {
+                    let mut issues = Vec::new();
+                    self.apply_appearance(&prefs, &mut issues);
+                    if let Err(error) = self.config.save_preferences(&prefs) {
+                        issues.push(format!("preferences: {error}"));
+                    }
+                    if !issues.is_empty() {
+                        self.state.error(issues.join("; "));
                     }
                 }
             }

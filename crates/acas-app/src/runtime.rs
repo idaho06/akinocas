@@ -7,15 +7,17 @@
 //! [`Effect::ReadFile`] do run here — they are plain file I/O, answered at once with
 //! [`Action::FileWritten`]/[`Action::FileFailed`] and [`Action::FileRead`]/[`Action::FileFailed`].
 //! The remaining effects — [`AppEffect`]: [`Effect::InsertText`], [`Effect::CopyText`],
-//! [`Effect::Quit`], [`Effect::ChooseFile`] and [`Effect::SaveRecent`] — are returned to the
-//! caller: the app's text widgets own the caret, the clipboard and the window are the app's,
-//! and the file dialog and the recent-file list are the app's too (P6.2c, P6.4, P8.1d;
-//! interaction.md §4, §5).
+//! [`Effect::Quit`], [`Effect::ChooseFile`], [`Effect::SaveRecent`] and
+//! [`Effect::SavePreferences`] — are returned to the caller: the app's text widgets own the
+//! caret, the clipboard and the window are the app's, the file dialog, the recent-file list and
+//! the preferences file are the app's too (P6.2c, P6.4, P8.1d, P8.2c; interaction.md §4, §5).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use acas_commands::{Action, AppState, Effect, FilePurpose, FileRequest, Registry, update};
+use acas_commands::{
+    Action, AppState, Effect, FilePurpose, FileRequest, Preferences, Registry, update,
+};
 
 use crate::engine_host::EngineHost;
 
@@ -36,6 +38,9 @@ pub(crate) enum AppEffect {
     ChooseFile(FileRequest),
     /// Store this recent-file list in the config directory (`recent.toml`, ADR 0029 §8).
     SaveRecent(Vec<PathBuf>),
+    /// Save these preferences in the config directory (`preferences.toml`) and apply the math
+    /// font and size (implementation-plan P8.2c; ADR 0029 §9).
+    SavePreferences(Preferences),
 }
 
 /// Applies `action` to `state` and runs the effects it returns, in order, until none are
@@ -50,7 +55,9 @@ pub(crate) enum AppEffect {
 /// line's text widget own the caret, so inserting at it is the app's, not this loop's —
 /// interaction.md §5), every [`Effect::CopyText`]'s text for the clipboard,
 /// [`Effect::Quit`] to close the window, and the file effects [`Effect::ChooseFile`] and
-/// [`Effect::SaveRecent`] for the app's dialog and config directory.
+/// [`Effect::SaveRecent`] for the app's dialog and config directory, and
+/// [`Effect::SavePreferences`] for the app to write `preferences.toml` and apply the math font
+/// and size (implementation-plan P8.2c; ADR 0029 §9).
 pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
@@ -94,8 +101,7 @@ pub(crate) fn dispatch(
             }
             Effect::ChooseFile(request) => app_effects.push(AppEffect::ChooseFile(request)),
             Effect::SaveRecent(recent) => app_effects.push(AppEffect::SaveRecent(recent)),
-            // The preferences form's save reaches the app in P8.2c.
-            Effect::SavePreferences(_) => {}
+            Effect::SavePreferences(prefs) => app_effects.push(AppEffect::SavePreferences(prefs)),
         }
     }
     app_effects

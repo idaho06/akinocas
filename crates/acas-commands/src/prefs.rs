@@ -22,20 +22,25 @@ pub const MATH_FONTS: [&str; 3] = [
     "New Computer Modern Math",
 ];
 
-/// The `input_mode` values as `preferences.toml` and the session file spell them.
-const INPUT_MODES: [(&str, InputMode); 2] = [
+/// The `input_mode` values as `preferences.toml` and the session file spell them; the
+/// preferences form offers them capitalized as labels (`character` → `Character`).
+pub(crate) const INPUT_MODES: [(&str, InputMode); 2] = [
     ("character", InputMode::Character),
     ("word", InputMode::Word),
 ];
-/// The `implicit_mul` values as `preferences.toml` and the session file spell them.
-const IMPLICIT_MULS: [(&str, ImplicitMul); 2] = [
+/// The `implicit_mul` values as `preferences.toml` and the session file spell them; the
+/// preferences form offers them capitalized as labels.
+pub(crate) const IMPLICIT_MULS: [(&str, ImplicitMul); 2] = [
     ("normal", ImplicitMul::Normal),
     ("tight", ImplicitMul::Tight),
 ];
-/// The `domain` values as `preferences.toml` and the session file spell them.
-const DOMAINS: [(&str, Domain); 2] = [("real", Domain::Real), ("complex", Domain::Complex)];
-/// The `angle_unit` values as `preferences.toml` and the session file spell them.
-const ANGLE_UNITS: [(&str, AngleUnit); 2] =
+/// The `domain` values as `preferences.toml` and the session file spell them; the preferences
+/// form offers them capitalized as labels.
+pub(crate) const DOMAINS: [(&str, Domain); 2] =
+    [("real", Domain::Real), ("complex", Domain::Complex)];
+/// The `angle_unit` values as `preferences.toml` and the session file spell them; the
+/// preferences form offers them capitalized as labels.
+pub(crate) const ANGLE_UNITS: [(&str, AngleUnit); 2] =
     [("radian", AngleUnit::Radian), ("degree", AngleUnit::Degree)];
 
 /// The user's preferences. [`Default`] gives Derive's values and the app's own: the default
