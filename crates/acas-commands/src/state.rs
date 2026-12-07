@@ -69,6 +69,10 @@ pub struct AppState {
     pub(crate) after_save: Option<crate::files::Continuation>,
     /// The revision being written by the pending session save, if any.
     pub(crate) writing: Option<u64>,
+    /// The purpose of the file dialog the app has open, if any (ADR 0030 §9): while one is open
+    /// a second dialog request is refused (see [`crate::files::choose_file`); the dialog's answer
+    /// clears it (see [`crate::files::chosen`]).
+    pub(crate) choosing: Option<crate::files::FilePurpose>,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,

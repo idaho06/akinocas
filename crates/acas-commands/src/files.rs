@@ -40,6 +40,10 @@
 //!   recent list, removes it and emits `SaveRecent`. A cancelled dialog (`FileChosen(_, None)`)
 //!   changes nothing but drops a waiting continuation.
 //! - **Recent list** ([`remember`]): newest first, no duplicates, at most [`RECENT_LIMIT`].
+//! - **One dialog at a time** (ADR 0030 §9): every `ChooseFile` goes through [`choose_file`],
+//!   which refuses a second request while a dialog is open ([`AppState::choosing`]) with
+//!   `A file dialog is already open`; the dialog's answer clears it ([`chosen`]), whatever the
+//!   answer, so a refused command never leaves a continuation behind.
 
 use std::path::{Path, PathBuf};
 
@@ -115,6 +119,19 @@ pub struct FileRequest {
     pub suggested: Option<PathBuf>,
 }
 
+/// Asks the runtime to open a file dialog for `request`: returns [`Effect::ChooseFile`] and
+/// remembers the purpose in [`AppState::choosing`]. Only one dialog can be open at a time
+/// (ADR 0030 §9): while one is, a second request is refused with `A file dialog is already open`
+/// and no effect — so a refused command leaves nothing waiting for the open dialog's answer.
+pub(crate) fn choose_file(state: &mut AppState, request: FileRequest) -> Vec<Effect> {
+    if state.choosing.is_some() {
+        state.error("A file dialog is already open");
+        return Vec::new();
+    }
+    state.choosing = Some(request.purpose);
+    vec![Effect::ChooseFile(request)]
+}
+
 /// A command waiting for a save to finish (the unsaved form's `Save`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Continuation {
@@ -154,12 +171,15 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     }
 }
 
-/// `Action::FileChosen(purpose, path)`: the dialog's answer; `None` when it was cancelled.
+/// `Action::FileChosen(purpose, path)`: the dialog's answer; `None` when it was cancelled. The
+/// open dialog is closed first, whatever the answer (ADR 0030 §9): [`AppState::choosing`] is
+/// cleared, so the next command may open a dialog again.
 pub(crate) fn chosen(
     state: &mut AppState,
     purpose: FilePurpose,
     path: Option<PathBuf>,
 ) -> Vec<Effect> {
+    state.choosing = None;
     let Some(path) = path else {
         // A cancelled dialog changes nothing but drops a waiting continuation.
         state.after_save = None;
@@ -310,10 +330,13 @@ fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
             reset_view(state);
             Vec::new()
         }
-        Continuation::Open => vec![Effect::ChooseFile(FileRequest {
-            purpose: FilePurpose::Open,
-            suggested: None,
-        })],
+        Continuation::Open => choose_file(
+            state,
+            FileRequest {
+                purpose: FilePurpose::Open,
+                suggested: None,
+            },
+        ),
         Continuation::OpenRecent => open_recent(state),
         Continuation::Quit => vec![Effect::Quit],
     }
@@ -337,12 +360,16 @@ fn save(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-/// `session.save_as`: asks for a file, suggesting the current one.
+/// `session.save_as`: asks for a file, suggesting the current one (through [`choose_file`], so
+/// only one dialog is open at a time; ADR 0030 §9).
 fn save_as(state: &mut AppState) -> Vec<Effect> {
-    vec![Effect::ChooseFile(FileRequest {
-        purpose: FilePurpose::Save,
-        suggested: state.file.clone(),
-    })]
+    choose_file(
+        state,
+        FileRequest {
+            purpose: FilePurpose::Save,
+            suggested: state.file.clone(),
+        },
+    )
 }
 
 /// Asks the runtime to write the session's JSON to `path`, remembering the revision being
@@ -410,7 +437,10 @@ fn option_letter(index: usize) -> char {
 }
 
 /// `form.submit` of the unsaved form: `Discard` continues at once, `Cancel` does nothing, `Save`
-/// saves as [`save`] does and the command continues after the write ([`written`]).
+/// saves as [`save`] does and the command continues after the write ([`written`]). On `Save` the
+/// continuation is remembered only when the save actually starts — written at once, or its
+/// dialog opened (ADR 0030 §9): a save refused because a dialog is already open leaves no
+/// continuation behind, so a later unrelated save cannot fire it.
 fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
     let answer = form::field_text(form, "answer");
     let cont = continuation_of(id);
@@ -418,8 +448,11 @@ fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effec
     match answer.as_str() {
         "Discard" => continue_with(state, cont),
         "Save" => {
-            state.after_save = Some(cont);
-            save(state)
+            let effects = save(state);
+            if !effects.is_empty() {
+                state.after_save = Some(cont);
+            }
+            effects
         }
         _ => Vec::new(),
     }

@@ -29,6 +29,10 @@
 //! no extension and is written with `WriteFile { purpose: ExportLatex }`. `FileWritten` says
 //! `Exported <name>` and changes neither the file, the dirty flag nor the recent list;
 //! `FileFailed` says `Export LaTeX: <message>`.
+//!
+//! The dialog is asked for through [`crate::files::choose_file`], so only one file dialog is
+//! open at a time (ADR 0030 §9): a second request while one is open is refused with
+//! `A file dialog is already open`.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -37,7 +41,7 @@ use acas_expr::print_latex;
 use acas_session::{Body, PanePlace, Session};
 
 use crate::effect::Effect;
-use crate::files::{FilePurpose, FileRequest, with_default_extension};
+use crate::files::{self, FilePurpose, FileRequest, with_default_extension};
 use crate::state::AppState;
 
 /// The session as a LaTeX document (see the module docs).
@@ -72,7 +76,8 @@ pub(crate) fn run(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// Asks for the file of the export `purpose`, suggesting the session's file with the purpose's
-/// extension — or, when `empty`, refuses with `<label>: <refusal>`.
+/// extension — or, when `empty`, refuses with `<label>: <refusal>`. The dialog goes through
+/// [`files::choose_file`], so only one file dialog is open at a time (ADR 0030 §9).
 fn choose_export(
     state: &mut AppState,
     purpose: FilePurpose,
@@ -83,13 +88,16 @@ fn choose_export(
         state.error(format!("{}: {refusal}", purpose.label()));
         return Vec::new();
     }
-    vec![Effect::ChooseFile(FileRequest {
-        purpose,
-        suggested: state
-            .file
-            .as_ref()
-            .map(|file| file.with_extension(purpose.extension())),
-    })]
+    files::choose_file(
+        state,
+        FileRequest {
+            purpose,
+            suggested: state
+                .file
+                .as_ref()
+                .map(|file| file.with_extension(purpose.extension())),
+        },
+    )
 }
 
 /// Escapes a comment's text for LaTeX, character by character (see the module docs).
