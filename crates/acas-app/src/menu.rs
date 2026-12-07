@@ -7,8 +7,9 @@
 //! enters Menu mode, a click outside leaves it). Items of later phases are greyed
 //! ([`Registry::is_available`](acas_commands::Registry::is_available)).
 
-use acas_commands::{Action, CommandId, Menu, Mode, Setting};
+use acas_commands::{Action, CommandId, Menu, Mode};
 use acas_engine::Engine;
+use acas_keys::{ChordClass, KeyMap};
 use eframe::egui;
 use egui::containers::menu::{MenuButton, MenuState, SubMenu, SubMenuButton};
 use egui::text::{LayoutJob, TextFormat};
@@ -19,14 +20,8 @@ use crate::input::{is_modifier_key, letter_of};
 /// The menu bar's transient state (spike S5 K1/K2): the ids recorded while drawing, the menu
 /// to open on the next draw, the pending focus requests, Alt alone and the text swallow.
 pub(crate) struct MenuBar {
-    /// The popup id of each top-level menu ([`egui::Popup::default_response_id`] of its
-    /// button's response), recorded while drawing; empty until the first draw.
-    popup_ids: Vec<egui::Id>,
-    /// The first item's widget id of each menu, recorded while drawing — focused when the
-    /// menu is opened from the keyboard, as Derive highlights the first choice.
-    first_item: Vec<Option<egui::Id>>,
-    /// Each menu's submenu buttons, `(item index, button id)`, recorded while drawing.
-    submenu_buttons: Vec<Vec<(usize, egui::Id)>>,
+    /// Each top-level menu's ids, recorded while drawing; empty until the first draw.
+    ids: Vec<MenuIds>,
     /// Open this top-level menu during the next draw (from the keyboard).
     open_request: Option<usize>,
     /// Focus this menu's first item once it is drawn.
@@ -39,21 +34,33 @@ pub(crate) struct MenuBar {
     swallow: bool,
 }
 
-/// What picking a menu item runs.
-enum Picked {
-    /// Run the item's command.
-    Run(CommandId),
-    /// Set the session setting of a picked submenu value.
-    Set(Setting),
+/// The ids one top-level menu records while it is drawn (spike S5 K1/K2).
+struct MenuIds {
+    /// The popup id of the menu's button ([`egui::Popup::default_response_id`] of its
+    /// response); [`egui::Id::NULL`] until the first draw.
+    popup: egui::Id,
+    /// The first item's widget id — focused when the menu is opened from the keyboard, as
+    /// Derive highlights the first choice.
+    first_item: Option<egui::Id>,
+    /// The menu's submenu buttons, `(item index, button id)`.
+    submenu_buttons: Vec<(usize, egui::Id)>,
+}
+
+impl Default for MenuIds {
+    fn default() -> Self {
+        Self {
+            popup: egui::Id::NULL,
+            first_item: None,
+            submenu_buttons: Vec::new(),
+        }
+    }
 }
 
 impl MenuBar {
     /// A menu bar with nothing recorded yet; the ids come from the first draw.
     pub(crate) fn new() -> Self {
         Self {
-            popup_ids: Vec::new(),
-            first_item: Vec::new(),
-            submenu_buttons: Vec::new(),
+            ids: Vec::new(),
             open_request: None,
             focus_first: None,
             focus_request: None,
@@ -68,9 +75,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// popup id, recorded while drawing the bar.
     pub fn open_menu(&self, ctx: &egui::Context) -> Option<usize> {
         self.menu
-            .popup_ids
+            .ids
             .iter()
-            .position(|id| *id != egui::Id::NULL && egui::Popup::is_id_open(ctx, *id))
+            .position(|ids| ids.popup != egui::Id::NULL && egui::Popup::is_id_open(ctx, ids.popup))
     }
 
     /// The menu layer of the keyboard step, before the key machine (spike S5 K1/K2): `F10`
@@ -223,7 +230,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 {
                     // Esc goes back one level (Derive): egui would close the whole menu, so
                     // close only the submenu and put the focus back on its button.
-                    let popup = self.menu.popup_ids[i];
+                    let popup = self.menu.ids[i].popup;
                     let button =
                         MenuState::from_id(ctx, popup, |s| std::mem::take(&mut s.open_item));
                     if let Some(button) = button {
@@ -300,7 +307,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 .find(|(label, _)| first_letter(label) == c)
             {
                 let setting = *setting;
-                self.run_picked(ctx, Picked::Set(setting));
+                self.run_picked(ctx, Action::SetSetting(setting));
             }
             return;
         }
@@ -316,16 +323,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
             // A submenu item's letter focuses its button; → or Enter opens the submenu.
             if let Some((_, button)) = self
                 .menu
-                .submenu_buttons
+                .ids
                 .get(i)
-                .and_then(|buttons| buttons.iter().find(|(ii, _)| *ii == index))
+                .and_then(|ids| ids.submenu_buttons.iter().find(|(ii, _)| *ii == index))
             {
                 self.menu.focus_request = Some(*button);
                 ctx.request_repaint();
             }
         } else if self.registry.is_available(item.command.as_str()) {
             let command = item.command.clone();
-            self.run_picked(ctx, Picked::Run(command));
+            self.run_picked(ctx, Action::Run(command));
         }
         // A greyed item does nothing; the menu stays open.
     }
@@ -357,23 +364,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Runs an item picked from a menu (mnemonic, mouse click or egui's Enter): close every
-    /// popup, dispatch `menu.close` first, then the item — so a math command opens its form
+    /// popup, dispatch `menu.close` first, then the action — so a math command opens its form
     /// with the right return mode (ADR 0027 §9).
-    fn run_picked(&mut self, ctx: &egui::Context, picked: Picked) {
+    fn run_picked(&mut self, ctx: &egui::Context, action: Action) {
         self.close_menus(ctx);
-        match picked {
-            Picked::Run(command) => self.dispatch(ctx, Action::Run(command)),
-            Picked::Set(setting) => self.dispatch(ctx, Action::SetSetting(setting)),
-        }
+        self.dispatch(ctx, action);
     }
 
     /// The item whose submenu is open in the menu `i`, if any (egui's menu state).
     fn open_submenu_item(&self, ctx: &egui::Context, i: usize) -> Option<usize> {
-        let popup = *self.menu.popup_ids.get(i)?;
-        let open = MenuState::from_id(ctx, popup, |s| s.open_item)?;
-        self.menu
-            .submenu_buttons
-            .get(i)?
+        let ids = self.menu.ids.get(i)?;
+        let open = MenuState::from_id(ctx, ids.popup, |s| s.open_item)?;
+        ids.submenu_buttons
             .iter()
             .find(|(_, button)| SubMenu::id_from_widget_id(*button) == open)
             .map(|(item, _)| *item)
@@ -382,10 +384,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Whether the focus is on one of the open menu `i`'s submenu buttons.
     fn on_submenu_button(&self, ctx: &egui::Context, i: usize) -> bool {
         let focused = ctx.memory(|m| m.focused());
-        self.menu
-            .submenu_buttons
-            .get(i)
-            .is_some_and(|buttons| buttons.iter().any(|(_, button)| Some(*button) == focused))
+        self.menu.ids.get(i).is_some_and(|ids| {
+            ids.submenu_buttons
+                .iter()
+                .any(|(_, button)| Some(*button) == focused)
+        })
     }
 
     /// Draws the menu bar into the top panel's `ui` (spike S5: `menu_bar`): one
@@ -393,14 +396,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// titles and item labels with their mnemonic letter underlined, every plain item with
     /// its command's active key as its shortcut text (interaction.md §4; implementation-plan
     /// P6.4 — the menu commands' keys are those of Home), the unavailable items greyed, the
-    /// Session settings as submenus. Records each menu's popup id and first item, opens the
-    /// requested menu and dispatches the picked item after the bar.
+    /// Session settings as submenus. Records each menu's [`MenuIds`], opens the requested menu
+    /// and dispatches the picked item after the bar.
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
-        self.menu.popup_ids.resize(menus.len(), egui::Id::NULL);
-        self.menu.first_item.resize(menus.len(), None);
-        self.menu.submenu_buttons.resize(menus.len(), Vec::new());
+        self.menu.ids.resize_with(menus.len(), MenuIds::default);
         let request = self.menu.open_request.take();
-        let mut picked = None;
+        let mut picked: Option<Action> = None;
         egui::MenuBar::new().ui(ui, |ui| {
             for (mi, menu) in menus.iter().enumerate() {
                 let job = mnemonic_job(&menu.title, menu.mnemonic, ui);
@@ -413,8 +414,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                 egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui));
                             // The item's active key next to its label (interaction.md §4);
                             // the menu commands' keys are those of Home.
-                            if let Some(seq) = self.keymap.keys(Mode::Home, item.command.as_str()) {
-                                button = button.shortcut_text(seq.to_string());
+                            if let Some(text) = shortcut_text(&self.keymap, item.command.as_str()) {
+                                button = button.shortcut_text(text);
                             }
                             let response = ui.add_enabled(
                                 self.registry.is_available(item.command.as_str()),
@@ -422,7 +423,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                             );
                             first.get_or_insert(response.id);
                             if response.clicked() {
-                                picked = Some(Picked::Run(item.command.clone()));
+                                picked = Some(Action::Run(item.command.clone()));
                             }
                         } else {
                             let (response, _) =
@@ -432,7 +433,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                             let letter = first_letter(label);
                                             if ui.button(mnemonic_job(label, letter, ui)).clicked()
                                             {
-                                                picked = Some(Picked::Set(*setting));
+                                                picked = Some(Action::SetSetting(*setting));
                                             }
                                         }
                                     });
@@ -441,29 +442,29 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         }
                     }
                 });
-                self.menu.popup_ids[mi] = egui::Popup::default_response_id(&resp);
+                self.menu.ids[mi].popup = egui::Popup::default_response_id(&resp);
                 if first.is_some() {
-                    self.menu.first_item[mi] = first;
+                    self.menu.ids[mi].first_item = first;
                 }
-                self.menu.submenu_buttons[mi] = buttons;
+                self.menu.ids[mi].submenu_buttons = buttons;
             }
         });
         if let Some(i) = request {
             // Open the menu now and focus its first item once it is drawn, as Derive
             // highlights the first choice (its id is known only after the popup drew).
-            egui::Popup::open_id(ui.ctx(), self.menu.popup_ids[i]);
+            egui::Popup::open_id(ui.ctx(), self.menu.ids[i].popup);
             self.menu.focus_first = Some(i);
             ui.ctx().request_repaint();
         } else if let Some(i) = self.menu.focus_first
             && self.open_menu(ui.ctx()) == Some(i)
-            && let Some(first) = self.menu.first_item[i]
+            && let Some(first) = self.menu.ids[i].first_item
         {
             self.menu.focus_request = Some(first);
             self.menu.focus_first = None;
             ui.ctx().request_repaint();
         }
-        if let Some(picked) = picked {
-            self.run_picked(ui.ctx(), picked);
+        if let Some(action) = picked {
+            self.run_picked(ui.ctx(), action);
         }
     }
 
@@ -509,13 +510,21 @@ fn first_letter(label: &str) -> char {
     label.chars().next().map_or('_', |c| c.to_ascii_lowercase())
 }
 
-/// Whether the modifiers are plain: no modifier, or Shift only (hotkeys are
-/// case-insensitive).
-fn is_plain(m: &egui::Modifiers) -> bool {
-    !(m.ctrl || m.alt || m.command || m.mac_cmd)
+/// The text of the command's active key sequence in Home mode, shown next to the command's
+/// label in the menu bar and the palette (interaction.md §4; the menu commands' keys are
+/// those of Home) — `None` when the command has no key.
+pub(crate) fn shortcut_text(keymap: &KeyMap, id: &str) -> Option<String> {
+    keymap.keys(Mode::Home, id).map(|seq| seq.to_string())
 }
 
-/// Whether the modifiers are Alt only (AltGr is Ctrl+Alt and never a menu chord).
+/// Whether the modifiers are plain: no modifier, or Shift only (hotkeys are
+/// case-insensitive) — [`ChordClass::Plain`] of the key adapter's [`Mods`](acas_keys::Mods).
+fn is_plain(m: &egui::Modifiers) -> bool {
+    ChordClass::of(crate::input::mods(m)) == ChordClass::Plain
+}
+
+/// Whether the modifiers are Alt only, with or without Shift (AltGr is Ctrl+Alt and never a
+/// menu chord) — [`ChordClass::Alt`].
 fn is_alt(m: &egui::Modifiers) -> bool {
-    m.alt && !(m.ctrl || m.command || m.mac_cmd)
+    ChordClass::of(crate::input::mods(m)) == ChordClass::Alt
 }

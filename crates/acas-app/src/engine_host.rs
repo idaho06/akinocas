@@ -3,14 +3,18 @@
 //! engine — made by a factory on the FIRST job, so a worker process starts with the first
 //! engine command, not when the window opens (Phase 4 follow-up 3) — receives jobs over a
 //! channel and sends the replies back over another. Dropping the host closes the job channel
-//! and the thread ends, dropping the engine (a worker process is killed then).
+//! and the thread ends, dropping the engine (a worker process is killed then). When the app
+//! has set its egui context as the waker ([`EngineHost::set_waker`]), the thread also wakes the
+//! UI right after each reply, so the answer shows without any input.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use acas_commands::JobId;
 use acas_engine::{CancelToken, Engine, EngineError, EngineRequest, EngineResponse};
+use eframe::egui;
 
 use crate::status::JobClock;
 
@@ -45,7 +49,8 @@ pub(crate) struct Reply {
 /// come back through [`EngineHost::take_replies`], and [`EngineHost::cancel`] sets a pending
 /// job's cancel token. The engine itself is made lazily on the thread by the factory
 /// [`EngineHost::new`] was given; every request sent is recorded in [`EngineHost::requests`]
-/// and timed on the [`JobClock`] the status line shows as [`EngineHost::time_text`].
+/// and timed on the [`JobClock`] the status line shows as [`EngineHost::time_text`]. With the
+/// waker set ([`EngineHost::set_waker`]), the thread wakes the UI after each reply.
 pub(crate) struct EngineHost {
     /// The job channel's app side.
     jobs: Sender<Job>,
@@ -58,6 +63,9 @@ pub(crate) struct EngineHost {
     /// The status line's time part: when the pending job was sent, and the last answered job's
     /// compute time.
     clock: JobClock,
+    /// The egui context the engine thread wakes after sending a reply, set by
+    /// [`Self::set_waker`]; shared with the thread.
+    waker: Arc<Mutex<Option<egui::Context>>>,
 }
 
 impl EngineHost {
@@ -68,15 +76,27 @@ impl EngineHost {
     pub(crate) fn new<E: Engine + 'static>(factory: EngineFactory<E>) -> Self {
         let (job_tx, job_rx) = mpsc::channel::<Job>();
         let (reply_tx, reply_rx) = mpsc::channel::<Reply>();
-        let _ = thread::Builder::new()
-            .name(THREAD_NAME.to_owned())
-            .spawn(move || thread_loop(factory, job_rx, reply_tx));
+        let waker = Arc::new(Mutex::new(None));
+        let _ = thread::Builder::new().name(THREAD_NAME.to_owned()).spawn({
+            let waker = waker.clone();
+            move || thread_loop(factory, job_rx, reply_tx, waker)
+        });
         Self {
             jobs: job_tx,
             replies: reply_rx,
             tokens: HashMap::new(),
             requests: Vec::new(),
             clock: JobClock::new(),
+            waker,
+        }
+    }
+
+    /// Sets the egui context the engine thread wakes right after sending a reply, so the
+    /// answer shows without any input (P6.7b): the app calls this from every frame; cloning a
+    /// context is cheap.
+    pub(crate) fn set_waker(&mut self, ctx: egui::Context) {
+        if let Ok(mut waker) = self.waker.lock() {
+            *waker = Some(ctx);
         }
     }
 
@@ -136,12 +156,14 @@ impl Reply {
 }
 
 /// The engine thread's loop: runs each job on the engine — made on the first job, and again
-/// after a failed attempt — and sends the reply back. Ends when the job channel closes — the
-/// host was dropped — which drops the engine, killing a worker process.
+/// after a failed attempt — and sends the reply back, waking the UI through `waker` so the
+/// answer shows without any input. Ends when the job channel closes — the host was dropped —
+/// which drops the engine, killing a worker process.
 fn thread_loop<E: Engine + 'static>(
     mut factory: EngineFactory<E>,
     job_queue: Receiver<Job>,
     reply_queue: Sender<Reply>,
+    waker: Arc<Mutex<Option<egui::Context>>>,
 ) {
     let mut slot: Option<E> = None;
     while let Ok(job) = job_queue.recv() {
@@ -162,6 +184,12 @@ fn thread_loop<E: Engine + 'static>(
             .is_err()
         {
             break;
+        }
+        // Wake the UI, so the reply is drawn without any input (P6.7b).
+        if let Ok(waker) = waker.lock()
+            && let Some(ctx) = waker.as_ref()
+        {
+            ctx.request_repaint();
         }
     }
 }

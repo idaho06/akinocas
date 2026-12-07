@@ -6,6 +6,7 @@
 //! (P6.7b; ADR 0026 §3, ADR 0027 §2).
 
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -46,9 +47,10 @@ fn math_size(zoom: i32) -> f32 {
     FORMULA_SIZE * 1.1_f32.powi(zoom)
 }
 
-/// How soon the next frame is asked for while an engine job runs (P6.7b), so the answer shows
-/// without any input.
-const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(16);
+/// How soon the next frame is asked for while an engine job runs (P6.7b): only so the status
+/// line's running time keeps counting in tenths of a second — the job's reply itself wakes the
+/// UI through the host's waker ([`EngineHost::set_waker`]).
+const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(100);
 
 /// The AkinoCAS window, over a computer algebra engine (symplex by default; tests use
 /// `acas_engine::FakeEngine`). The engine itself lives on the host's background thread.
@@ -62,6 +64,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     pub(crate) keymap: KeyMap,
+    /// The menu bar's data (P6.4 loop c1; ADR 0027 §4, §9), built once in [`Self::build`] —
+    /// the registry never changes after it — and cloned (an `Rc`) into each frame's keyboard
+    /// layer and menu bar.
+    menus: Rc<[Menu]>,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
     /// The entry list's scroll memory: the highlight and the selected part it last scrolled
@@ -88,8 +94,8 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The form panel's state (P6.2c; ADR 0027 §5, §19): the last (command, focused field)
     /// seen, for the focus and the whole-text selection of a newly focused field.
     form: Form,
-    /// The menu bar's state (P6.4 loop c1; ADR 0027 §4, §9; spike S5 K1/K2): the popup and item
-    /// ids recorded while drawing, the menu to open on the next draw, the focus requests —
+    /// The menu bar's state (P6.4 loop c1; ADR 0027 §4, §9; spike S5 K1/K2): the per-menu ids
+    /// recorded while drawing, the menu to open on the next draw, the focus requests —
     /// see [`crate::menu`].
     pub(crate) menu: MenuBar,
     /// Keeps the app tied to its engine type; the host itself is not generic.
@@ -147,17 +153,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Builds the app around an engine made lazily by `factory` — called on the first engine
     /// request, on the host's thread — with the default math font, an empty session, the
     /// built-in command registry restricted to symplex's capabilities (ADR 0027 §15: static,
-    /// independent of the lazy worker) and its default key map. Fails only if a bundled font
-    /// cannot be loaded.
+    /// independent of the lazy worker), its default key map and the menu bar's data built from
+    /// it once. Fails only if a bundled font cannot be loaded.
     fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
+        let menus: Rc<[Menu]> = registry.menus().into();
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
             state: AppState::new(),
             registry,
             keymap,
+            menus,
             machine: KeyMachine::new(),
             scrolled_to: ScrolledTo::new(),
             cache: LayoutCache::new(),
@@ -176,10 +184,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the key machine on this frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // Let the engine thread wake this context when it sends a reply, so the answer shows
+        // without any input (P6.7b); cloning the context is cheap, so repeat it every frame.
+        self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
-        // The menu bar's data, built once per frame and shared by the keyboard layer and the
-        // bar itself (the registry is static, so it cannot change mid-frame).
-        let menus = self.registry.menus();
+        // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
+        // itself (the registry is static, so it cannot change mid-frame).
+        let menus = self.menus.clone();
         self.keyboard(&ctx, &menus);
         // A focus request left by the menu layer (the first item of a menu opened from the
         // keyboard, a submenu button after Esc): applied before any widget, as the author
@@ -192,8 +203,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // started now.
         self.whichkey.update(self.machine.pending(), ctx.time());
         if self.state.busy() {
-            // The engine works on its own thread: ask for the next frame, so the answer shows
-            // without any input (P6.7b).
+            // The engine works on its own thread: only the status line's running time changes
+            // on its own, so a slow repaint is enough — the reply itself wakes the UI through
+            // the host's waker (P6.7b).
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
         self.focus_author(&ctx);

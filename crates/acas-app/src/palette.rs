@@ -11,7 +11,7 @@
 //! dispatch after, so the state is not mutated while it is drawn (as the form panel's are,
 //! P6.2c).
 
-use acas_commands::{Action, AppState, CommandId, Mode, Registry};
+use acas_commands::{Action, AppState, CommandId, Registry};
 use acas_keys::KeyMap;
 use eframe::egui;
 
@@ -61,43 +61,44 @@ pub(crate) fn show(
     let mut actions = Vec::new();
     let mut query = palette.query.clone();
     let matches = registry.palette_matches(&palette.query);
-    egui::Area::new(egui::Id::unique("command-palette"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, menu_height + 4.0))
-        .show(ctx, |ui| {
-            egui::Frame::popup(&ctx.style_of(ctx.theme())).show(ui, |ui| {
-                let response = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .id(query_id())
-                        .desired_width(QUERY_WIDTH),
-                );
-                if response.changed() {
-                    actions.push(Action::PaletteEdit(query.clone()));
-                }
-                for (row, spec) in matches.iter().take(MAX_ROWS).enumerate() {
-                    ui.horizontal(|ui| {
-                        let available = registry.is_available(spec.id.as_str());
-                        let response = ui.add_enabled(
-                            available,
-                            egui::Button::selectable(row == palette.selected, &spec.name),
-                        );
-                        if response.clicked() {
-                            // Close first, so the command runs from the mode the palette was
-                            // opened from (ADR 0027 §9), as a menu item's does (P6.4).
-                            actions.push(Action::Run(CommandId::new("palette.close")));
-                            actions.push(Action::Run(spec.id.clone()));
-                        }
-                        // The command's active key next to its name (interaction.md §4); the
-                        // palette commands' keys are those of Home.
-                        if let Some(keys) = keymap.keys(Mode::Home, spec.id.as_str()) {
-                            ui.weak(keys.to_string());
-                        }
-                        if let Some(menu) = &spec.menu {
-                            ui.weak(menu.replace('/', PATH_SEPARATOR));
-                        }
-                    });
-                }
-            });
-        });
+    crate::popup::show(
+        egui::Id::unique("command-palette"),
+        egui::Align2::CENTER_TOP,
+        egui::vec2(0.0, menu_height + 4.0),
+        true,
+        ctx,
+        |ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .id(query_id())
+                    .desired_width(QUERY_WIDTH),
+            );
+            if response.changed() {
+                actions.push(Action::PaletteEdit(query.clone()));
+            }
+            for (row, spec) in matches.iter().take(MAX_ROWS).enumerate() {
+                ui.horizontal(|ui| {
+                    let response = ui.add_enabled(
+                        spec.available,
+                        egui::Button::selectable(row == palette.selected, &spec.name),
+                    );
+                    if response.clicked() {
+                        // Close first, so the command runs from the mode the palette was
+                        // opened from (ADR 0027 §9), as a menu item's does (P6.4).
+                        actions.push(Action::Run(CommandId::new("palette.close")));
+                        actions.push(Action::Run(spec.id.clone()));
+                    }
+                    // The command's active key next to its name (interaction.md §4); the
+                    // palette commands' keys are those of Home.
+                    if let Some(text) = crate::menu::shortcut_text(keymap, spec.id.as_str()) {
+                        ui.weak(text);
+                    }
+                    if let Some(menu) = &spec.menu {
+                        ui.weak(menu.replace('/', PATH_SEPARATOR));
+                    }
+                });
+            }
+        },
+    );
     actions
 }

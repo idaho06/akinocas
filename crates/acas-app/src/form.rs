@@ -127,10 +127,8 @@ impl Form {
         if is_choice(&field.kind) {
             // A choice field has no text widget, so no widget holds the focus: surrender the
             // field that had it (ADR 0027 §7).
-            if let Some((_, index)) = previous
-                && ctx.memory(|m| m.focused()) == Some(field_id(index))
-            {
-                ctx.memory_mut(|m| m.surrender_focus(field_id(index)));
+            if let Some((_, index)) = previous {
+                hold_focus(ctx, field_id(index), false);
             }
         } else {
             let id = field_id(form.focus);

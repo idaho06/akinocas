@@ -69,27 +69,25 @@ impl WhichKey {
             return;
         }
         let rows = keymap.continuations(mode, prefix);
-        egui::Area::new(egui::Id::unique("which-key"))
-            .order(egui::Order::Foreground)
-            .interactable(false)
-            .anchor(
-                egui::Align2::LEFT_BOTTOM,
-                egui::vec2(8.0, -(status_height + 4.0)),
-            )
-            .show(ctx, |ui| {
-                egui::Frame::popup(&ctx.style_of(ctx.theme())).show(ui, |ui| {
-                    // One line per row, whatever width the new area starts with (the owner's
-                    // live check: `D Differentiate` wrapped onto two lines).
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    for (chord, lookup) in &rows {
-                        let name = match lookup {
-                            Lookup::Command(id) => registry.display_name(id.as_str()),
-                            Lookup::Prefix => "…",
-                            Lookup::None => continue,
-                        };
-                        ui.label(format!("{chord} {name}"));
-                    }
-                });
-            });
+        crate::popup::show(
+            egui::Id::unique("which-key"),
+            egui::Align2::LEFT_BOTTOM,
+            egui::vec2(8.0, -(status_height + 4.0)),
+            false,
+            ctx,
+            |ui| {
+                // One line per row, whatever width the new area starts with (the owner's
+                // live check: `D Differentiate` wrapped onto two lines).
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                for (chord, lookup) in &rows {
+                    let name = match lookup {
+                        Lookup::Command(id) => registry.display_name(id.as_str()),
+                        Lookup::Prefix => "…",
+                        Lookup::None => continue,
+                    };
+                    ui.label(format!("{chord} {name}"));
+                }
+            },
+        );
     }
 }

@@ -34,8 +34,9 @@ pub(crate) fn key_event(event: &egui::Event) -> Option<KeyEvent> {
 }
 
 /// egui's `modifiers` as the key machine's [`Mods`]: Ctrl includes the platform command key
-/// (Cmd on Mac, where egui reports it as `command`/`mac_cmd`).
-fn mods(modifiers: &egui::Modifiers) -> Mods {
+/// (Cmd on Mac, where egui reports it as `command`/`mac_cmd`). The menu layer classifies
+/// modifiers through this too (see [`crate::menu`]).
+pub(crate) fn mods(modifiers: &egui::Modifiers) -> Mods {
     Mods {
         shift: modifiers.shift,
         ctrl: modifiers.ctrl || modifiers.command || modifiers.mac_cmd,
