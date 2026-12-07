@@ -6,7 +6,7 @@
 > its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
 > Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
 > (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
-> 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) come before Phase 9.
+> 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) were done on 2026-12-08.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -2961,7 +2961,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **Tests:** `tests/author.rs` and `tests/errors.rs` stay green, and new ones cover the edit path.
 
 ### R11d The owner's live check
-- **Status:** open.
+- **Status:** done (2026-12-08): passed on Linux.
 - **Executor:** the owner, on Linux.
 - **Spec:**
   - switch the math font;
@@ -2975,7 +2975,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   Screenshots go in `.screenshots/r11-*.png`.
 
 ### R12 Check and record
-- **Status:** open.
+- **Status:** done (2026-12-08): `just ci` green on Linux and the Windows VM (1757 tests). **Code-review fixes done.**
 - **Spec:**
   - `just ci` on Linux and on the Windows VM;
   - update these statuses, the README row and ADR 0030;
