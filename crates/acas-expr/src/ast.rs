@@ -198,7 +198,15 @@ impl Expr {
     /// The number of levels in the tree: 1 for a leaf, 1 + the deepest child for a node
     /// (ADR 0030 §8). Computed with an explicit stack, so any depth is safe to measure.
     pub fn depth(&self) -> usize {
-        todo!("R1c")
+        let mut deepest = 0;
+        let mut stack = vec![(self, 1)];
+        while let Some((expr, level)) = stack.pop() {
+            deepest = deepest.max(level);
+            if let Expr::Node(_, children) = expr {
+                stack.extend(children.iter().map(|child| (child, level + 1)));
+            }
+        }
+        deepest
     }
 
     /// The variable this node binds, if it is a binder ([`Head::is_binder`]) with a `Sym` in
