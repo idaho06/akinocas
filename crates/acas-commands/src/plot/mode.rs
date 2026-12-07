@@ -34,13 +34,15 @@ pub(crate) enum Axes {
 }
 
 /// `Action::PlotResized`: the pane was drawn at this size in pixels; an arrow moves the cross
-/// one pixel of it.
+/// one pixel of it. A zero size counts as one pixel, so a pixel step never divides by zero (ADR
+/// 0030 §5).
 pub(crate) fn resized(state: &mut AppState, width: u32, height: u32) {
-    state.plot.pane = (width, height);
+    state.plot.pane = (width.max(1), height.max(1));
 }
 
 /// `Action::PlotPan`: a drag moved the view by `(dx, dy)` in data units — added to both ends of
-/// both ranges (ADR 0028 §10). Not undoable (ADR 0028 §7), and the message is kept.
+/// both ranges (ADR 0028 §10). Not undoable (ADR 0028 §7), and the message is kept. A pan that
+/// would make the view unusable is not stored (ADR 0030 §5; see [`set_view`]).
 pub(crate) fn pan(state: &mut AppState, dx: f64, dy: f64) {
     set_view(state, |view| {
         view.x.0 += dx;
@@ -51,7 +53,8 @@ pub(crate) fn pan(state: &mut AppState, dx: f64, dy: f64) {
 }
 
 /// `Action::PlotZoomAt`: a wheel step scaled both ranges by `factor` around the point `(x, y)`,
-/// which stays where it is (ADR 0028 §10). Not undoable, and the message is kept.
+/// which stays where it is (ADR 0028 §10). Not undoable, and the message is kept. A zoom that
+/// would make the view unusable is not stored (ADR 0030 §5; see [`set_view`]).
 pub(crate) fn zoom_at(state: &mut AppState, x: f64, y: f64, factor: f64) {
     set_view(state, |view| {
         view.x = scale_at(view.x, x, factor);
@@ -61,8 +64,13 @@ pub(crate) fn zoom_at(state: &mut AppState, x: f64, y: f64, factor: f64) {
 
 /// `Action::PlotSetCross`: a click placed the cross at `(x, y)` and the app entered Plot mode
 /// (ADR 0028 §10). While tracing only x is taken and y follows the curve (see [`follow_y`]). Not
-/// undoable, and the message is kept.
+/// undoable, and the message is kept. A click with a non-finite coordinate is ignored: nothing
+/// changes, not even the mode (ADR 0030 §5).
 pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
+    // A non-finite click changes nothing, not even the mode (ADR 0030 §5).
+    if !x.is_finite() || !y.is_finite() {
+        return;
+    }
     // An overlay (a form, the menu, the palette) or the author line takes the click: it changes
     // nothing there.
     if state.mode.is_overlay() || state.mode == Mode::Author {
@@ -79,9 +87,10 @@ pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
 }
 
 /// A cross arrow (`plot.cross_*`): `pixels` pixels of the pane — one, ten with `Shift` (ADR 0028
-/// §11). Not tracing, the arrow moves the cross in its direction, up adding to y. Tracing, `←`/`→`
-/// move along the current curve ([`step_along`]) and `↑`/`↓` switch the traced curve
-/// ([`switch_curve`]; derive-reference §8).
+/// §11). Not tracing, the arrow moves the cross in its direction, up adding to y; a non-finite
+/// new coordinate leaves the cross unchanged (ADR 0030 §5). Tracing, `←`/`→` move along the
+/// current curve ([`step_along`]) and `↑`/`↓` switch the traced curve ([`switch_curve`];
+/// derive-reference §8).
 pub(crate) fn move_cross(state: &mut AppState, dir: Dir, pixels: u32) {
     clamp_current(state);
     if state.plot.trace {
@@ -96,16 +105,17 @@ pub(crate) fn move_cross(state: &mut AppState, dir: Dir, pixels: u32) {
     let (px, py) = pixel(state);
     let step = pixels as f64;
     match dir {
-        Dir::Left => state.plot.cross[0] -= step * px,
-        Dir::Right => state.plot.cross[0] += step * px,
-        Dir::Up => state.plot.cross[1] += step * py,
-        Dir::Down => state.plot.cross[1] -= step * py,
+        Dir::Left => set_cross_finite(state, 0, state.plot.cross[0] - step * px),
+        Dir::Right => set_cross_finite(state, 0, state.plot.cross[0] + step * px),
+        Dir::Up => set_cross_finite(state, 1, state.plot.cross[1] + step * py),
+        Dir::Down => set_cross_finite(state, 1, state.plot.cross[1] - step * py),
     }
 }
 
 /// A zoom key (`plot.zoom_*`): the ranges of `axes` scale by `factor` — ½ in, 2 out — around the
 /// VIEW'S CENTRE, not the cross (derive-reference §2e; ADR 0028 §10). Through [`set_view`], so
-/// not undoable and the options are kept.
+/// not undoable and the options are kept; a zoom that would make the view unusable is not stored
+/// (ADR 0030 §5).
 pub(crate) fn zoom(state: &mut AppState, axes: Axes, factor: f64) {
     set_view(state, |view| {
         if matches!(axes, Axes::Both | Axes::X) {
@@ -117,7 +127,8 @@ pub(crate) fn zoom(state: &mut AppState, axes: Axes, factor: f64) {
     });
 }
 
-/// `plot.center` (C): the same range sizes, centred on the cross (derive-reference §2e).
+/// `plot.center` (C): the same range sizes, centred on the cross (derive-reference §2e). A
+/// centre that would make the view unusable is not stored (ADR 0030 §5; see [`set_view`]).
 pub(crate) fn center(state: &mut AppState) {
     let [cx, cy] = state.plot.cross;
     set_view(state, |view| {
@@ -193,20 +204,37 @@ pub(crate) fn delete_curve(state: &mut AppState) {
 
 /// Replaces the session's plot view with the current one changed by `change`, through
 /// [`acas_session::Session::set_plot_view`]: not undoable (ADR 0028 §7), and the options (aspect
-/// lock, grid) are kept.
-fn set_view(state: &mut AppState, change: impl FnOnce(&mut PlotView)) {
+/// lock, grid) are kept. The changed view is stored only when it can be drawn and moved — usable
+/// ([`PlotView::is_usable`]) with a span of at least `1e-12` on each axis ([`drawable_span`]) —
+/// and the old view is kept otherwise (ADR 0030 §5). Returns whether the changed view was stored.
+pub(crate) fn set_view(state: &mut AppState, change: impl FnOnce(&mut PlotView)) -> bool {
     let mut view = *state.session.plot_view();
     change(&mut view);
-    state.session.set_plot_view(view);
+    let stored = view.is_usable() && drawable_span(view.x) && drawable_span(view.y);
+    if stored {
+        state.session.set_plot_view(view);
+    }
+    stored
+}
+
+/// Whether one axis of a changed view is still drawable and movable (ADR 0030 §5): the span is
+/// finite and at least `1e-12` in absolute terms — together with [`PlotView::is_usable`]'s
+/// relative rule (the span at least `1e-12` times the larger bound's size) this makes the span at
+/// least `1e-12` times the larger of 1 and the bounds' sizes, so a pixel step is still a change
+/// in `f64`.
+fn drawable_span((min, max): (f64, f64)) -> bool {
+    let span = max - min;
+    span.is_finite() && span >= 1e-12
 }
 
 /// The size of one pixel of the pane in data units: the x range's width over the pane's width,
-/// the y range's over its height (ADR 0028 §11).
+/// the y range's over its height (ADR 0028 §11). A zero pane size counts as one pixel, so the
+/// pixel is never infinite or NaN (ADR 0030 §5).
 fn pixel(state: &AppState) -> (f64, f64) {
     let view = state.session.plot_view();
     (
-        (view.x.1 - view.x.0) / state.plot.pane.0 as f64,
-        (view.y.1 - view.y.0) / state.plot.pane.1 as f64,
+        (view.x.1 - view.x.0) / state.plot.pane.0.max(1) as f64,
+        (view.y.1 - view.y.0) / state.plot.pane.1.max(1) as f64,
     )
 }
 
@@ -304,18 +332,25 @@ fn follow_y(state: &mut AppState) {
 
 /// One horizontal step of the traced cross, `pixels` pixels (negative to the left): on an
 /// explicit curve the cross's x moves by that many pixels and y = f(x); on a parametric one the
-/// parameter steps by (range width)/(pane width) per pixel and the cross becomes (x(t), y(t))
-/// (ADR 0028 §13). A non-finite value leaves the cross's y unchanged.
+/// parameter steps by (range width)/(pane width) per pixel — a zero pane width counts as one
+/// pixel — and the cross becomes (x(t), y(t)) (ADR 0028 §13). A non-finite new coordinate leaves
+/// the cross and `trace_t` unchanged (ADR 0030 §5).
 fn step_along(state: &mut AppState, pixels: f64) {
     match traced(state) {
         Ok(CompiledCurve::Explicit(f)) => {
-            state.plot.cross[0] += pixels * pixel(state).0;
-            follow_explicit(state, &f);
+            let x = state.plot.cross[0] + pixels * pixel(state).0;
+            if x.is_finite() {
+                state.plot.cross[0] = x;
+                follow_explicit(state, &f);
+            }
         }
         Ok(CompiledCurve::Parametric(x, y)) => {
             let (lo, hi) = curve_range(state);
-            state.plot.trace_t += pixels * (hi - lo) / state.plot.pane.0 as f64;
-            set_param_point(state, &x, &y);
+            let t = state.plot.trace_t + pixels * (hi - lo) / state.plot.pane.0.max(1) as f64;
+            if t.is_finite() {
+                state.plot.trace_t = t;
+                set_param_point(state, &x, &y);
+            }
         }
         _ => {}
     }

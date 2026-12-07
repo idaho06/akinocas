@@ -29,7 +29,9 @@
 //!   JSON: on success the session is replaced (`replace_all`, undoable), `file` is set, the
 //!   new revision is marked saved, the highlight, selection and plot state are reset, the path
 //!   is remembered, `Opened <name>` is said and `SaveRecent` emitted; on a parse error
-//!   `Open: <error>` is said and nothing changes.
+//!   `Open: <error>` is said and nothing changes. A file whose plot view is not usable
+//!   ([`PlotView::is_usable`]) opens with the default view instead, and the message says
+//!   `Opened <name> (plot view reset)` (ADR 0030 §5).
 //! - **Open recent** opens the recent form: one choice field `file`, labelled `File`, one
 //!   option per recent path (its full text, letters `1`–`9` then `0`), the first by default.
 //!   With no recent file it says `No recent files`. Its submit reads the chosen path.
@@ -41,7 +43,7 @@
 
 use std::path::{Path, PathBuf};
 
-use acas_session::Session;
+use acas_session::{PlotView, Session};
 
 use crate::effect::Effect;
 use crate::export;
@@ -197,7 +199,10 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
     effects
 }
 
-/// `Action::FileRead(path, text)`.
+/// `Action::FileRead(path, text)`: the session's JSON parsed and replaced (`replace_all`,
+/// undoable). When the file's plot view is not usable ([`PlotView::is_usable`]), it is reset to
+/// the default view and the status line says `Opened <name> (plot view reset)` instead of
+/// `Opened <name>` (ADR 0030 §5).
 pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effect> {
     match Session::from_json(text) {
         Ok(session) => {
@@ -207,7 +212,16 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
             state.mode = Mode::Home;
             reset_view(state);
             remember(&mut state.recent, &path);
-            state.info(format!("Opened {}", file_name(&path)));
+            let name = file_name(&path);
+            let view_reset = !state.session.plot_view().is_usable();
+            if view_reset {
+                state.session.set_plot_view(PlotView::default());
+            }
+            state.info(if view_reset {
+                format!("Opened {name} (plot view reset)")
+            } else {
+                format!("Opened {name}")
+            });
             vec![Effect::SaveRecent(state.recent.clone())]
         }
         Err(error) => {

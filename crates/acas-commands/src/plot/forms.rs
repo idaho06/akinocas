@@ -12,7 +12,7 @@ use crate::form::{self, FormState};
 use crate::spec::{CommandId, CommandSpec};
 use crate::state::AppState;
 
-use super::{angle, finish_add};
+use super::{angle, finish_add, set_view};
 
 /// `plot.options` (O; the Plot menu's Plot options…): opens the options form (ADR 0028 §12) —
 /// the view's four bounds as expression fields and the aspect lock and the grid as No/Yes
@@ -39,9 +39,10 @@ pub(crate) fn options(state: &mut AppState) {
 /// `form.submit` of the `plot.options` form (ADR 0028 §12): each of the four bounds is parsed and
 /// evaluated as a constant — a parse error, a free variable or a non-finite value sets that
 /// field's error — and a min not below its max sets the max field's error (`must be more than
-/// x min`/`must be more than y min`); the form stays open and the view is unchanged. On success
-/// the view is set through [`acas_session::Session::set_plot_view`] — not undoable (ADR 0028
-/// §7) — and the form closes back to the mode it was opened from (`return_mode`).
+/// x min`/`must be more than y min`), as does a range too narrow to draw (`the range is too
+/// narrow`; ADR 0030 §5); the form stays open and the view is unchanged. On success the view is
+/// set through [`set_view`] — not undoable (ADR 0028 §7), and stored only when usable (ADR 0030
+/// §5) — and the form closes back to the mode it was opened from (`return_mode`).
 pub(crate) fn submit_options(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -56,7 +57,11 @@ pub(crate) fn submit_options(
         lock_aspect: form.fields[4].text == "Yes",
         grid: form.fields[5].text == "Yes",
     };
-    state.session.set_plot_view(view);
+    // Through [`set_view`]: a view that cannot be drawn or moved is not stored, and the form
+    // stays open (ADR 0030 §5).
+    if !set_view(state, |current| *current = view) {
+        return form::refuse_submit(state, spec, form);
+    }
     form::close(state);
     Vec::new()
 }
@@ -78,11 +83,12 @@ pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
 
 /// `form.submit` of `plot.add`'s parameter-range form (ADR 0028 §12): each bound is parsed and
 /// evaluated as a constant — a failure sets that field's error — and a min not below its max
-/// sets the max field's error (`must be more than t min`); the form stays open and nothing is
-/// plotted. On success the pending curve is added with the range as typed, kept as the two
-/// parsed expressions, and the rest of `plot.add` follows ([`finish_add`]): the curve becomes
-/// the current one, the pane opens Beside when it is Hidden, the selection is cleared and the
-/// mode becomes Plot.
+/// sets the max field's error (`must be more than t min`), as does a range too narrow to draw
+/// (`the range is too narrow`; ADR 0030 §5); the form stays open and nothing is plotted. On
+/// success the pending curve is added with the range as typed, kept as the two parsed
+/// expressions, and the rest of `plot.add` follows ([`finish_add`]): the curve becomes the
+/// current one, the pane opens Beside when it is Hidden, the selection is cleared and the mode
+/// becomes Plot.
 pub(crate) fn submit_range(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -106,9 +112,11 @@ pub(crate) fn submit_range(
 
 /// Parses the first `count` of `form`'s fields as constant bounds (see [`parse_bound`]), setting
 /// each failing field's error, and checks each pair of adjacent bounds (min, max): a min not
-/// below its max sets the max field's error to `must be more than <the min field's label>`.
-/// Returns the parsed `(expr, value)` bounds when every one of the `count` fields parsed and
-/// every pair is ordered — `None` otherwise, and the caller keeps the form open.
+/// below its max sets the max field's error to `must be more than <the min field's label>`, and
+/// an ordered pair whose range is too narrow to draw ([`drawable_range`]) sets it to `the range
+/// is too narrow` (ADR 0030 §5). Returns the parsed `(expr, value)` bounds when every one of the
+/// `count` fields parsed and every pair is ordered and drawable — `None` otherwise, and the
+/// caller keeps the form open.
 fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<Vec<(Expr, f64)>> {
     let angle = angle(state);
     let ctx = state.session.parse_context();
@@ -126,14 +134,29 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
     let mut valid = true;
     let (pairs, _) = bounds.as_chunks::<2>();
     for (index, pair) in pairs.iter().enumerate() {
+        let max = 2 * index + 1;
         if pair[0].1 >= pair[1].1 {
-            let max = 2 * index + 1;
             form.fields[max].error =
                 Some(format!("must be more than {}", form.fields[max - 1].label));
+            valid = false;
+        } else if !drawable_range((pair[0].1, pair[1].1)) {
+            form.fields[max].error = Some("the range is too narrow".to_string());
             valid = false;
         }
     }
     valid.then_some(bounds)
+}
+
+/// Whether one axis's `(min, max)` range is drawable — the same rule as [`PlotView::is_usable`]
+/// on one axis (ADR 0030 §5): both bounds and the span finite, `min < max`, and the span at
+/// least `1e-12` times the larger bound's size, so a pixel step is still a change in `f64`.
+fn drawable_range((min, max): (f64, f64)) -> bool {
+    let span = max - min;
+    min.is_finite()
+        && max.is_finite()
+        && span.is_finite()
+        && min < max
+        && span >= 1e-12 * min.abs().max(max.abs())
 }
 
 /// The form field text `text` parsed with `ctx` into the expression as typed and evaluated as a
