@@ -1640,7 +1640,7 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 ## Phases 6–9
 
 Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–5 level, the owner
-approves, then `docs: detail phase N`. Phase 6 is detailed; Phases 7–9 are named steps.
+approves, then `docs: detail phase N`. Phases 6 and 7 are detailed; Phases 8–9 are named steps.
 
 ## Phase 6: app UX
 
@@ -1977,7 +1977,7 @@ does work that grows with the session.
   touches the same file.
 
 ### Phase 6 follow-ups (owner's P6.4 live check, 2026-12-06)
-- **Status:** open; none blocks Phase 6. Place each in a later phase when it is planned.
+- **Status:** open; none blocks Phase 6. Moved to Phase 9 at the Phase 7 mini-gate (ADR 0028).
 - **A click on an entry highlights it**, as the arrows do.
 - **A visible multiplication between word variables:** in Word input mode `mass*acceleration`
   prints as `massacceleration`, which reads as one name. Print a multiplication sign (or a
@@ -2001,7 +2001,8 @@ does work that grows with the session.
   text (P6.5 live check). Draw the chosen greyed row greyed too.
 
 ### Phase 6 follow-ups (Claude's /simplify review of Phase 6, 2026-12-07)
-- **Status:** open. The review's behaviour-preserving fixes were applied (`1f16b48`, `2429719`,
+- **Status:** open, moved to Phase 9 at the Phase 7 mini-gate (ADR 0028), except `F10` in Plot
+  mode (P7.10). The review's behaviour-preserving fixes were applied (`1f16b48`, `2429719`,
   `010e645`, `2ba669a`); these were left, as too deep for a cleanup
   pass, risky, or needing test changes.
 - **The menu keys bypass the key machine.** `acas-app/src/menu.rs` handles `Alt` alone, `F10`,
@@ -2062,17 +2063,196 @@ does work that grows with the session.
 - **Commit:** `docs: record phase 6 done`.
 
 ## Phase 7: plotting
-- **Scope:** `crates/acas-plot` (new), `crates/acas-app` (pane, keys), `crates/acas-session` (plots in
-  the file).
-- **Acceptance:** `just test acas-plot`, `just test acas-app`, `just lint`; owner screenshots.
-- **P7.1** `acas-plot` evaluator.
-- **P7.2** Adaptive explicit sampler.
-- **P7.3** Parametric sampler.
-- **P7.4** Implicit contouring (plotting.md §4).
-- **P7.5** Plot pane Beside or Under, with `egui_plot`.
-- **P7.6** Plot keys: Derive's F-keys with `+`, `-` and `T` aliases.
-- **P7.7** Options form.
-- **P7.8** Plots saved in sessions.
+
+Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
+[ADR 0028](adr/0028-phase-7-plotting.md):
+
+- a curve plots the expression as written, with definitions expanded and no engine (Derive); a
+  preference (P8.2) can switch to "engine-simplified first";
+- a curve keeps a copy of its expression plus the source entry id;
+- the first `P` opens the pane Beside; View ▸ Show/hide plot pane cycles Beside → Under → hidden;
+- the options form has no colours; curves take a fixed palette in order.
+
+- **Executor (every step):** Claude (tests, plus `todo!()` stubs for new signatures) → vibe
+  (implementation) → vibe `simplify`, unless the step says otherwise. Each vibe job stays in one
+  crate.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …`, then optionally
+  `refactor(<crate>): …`.
+- **Acceptance:** `just test <crate>` for each crate the step touches, plus `just lint`. GUI steps
+  end with the owner's live check, with screenshots in `.screenshots/p7.N-*.png`.
+- **Waves** (parts joined by ∥ touch different crates or files):
+  1. P7.0 ∥ P7.1 ∥ P7.2 ∥ P7.3;
+  2. P7.4 ∥ P7.8;
+  3. P7.5 ∥ P7.9a;
+  4. P7.6 ∥ P7.7 ∥ P7.9b;
+  5. P7.9c, then P7.9d;
+  6. P7.10;
+  7. P7.11.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P7.0 Derive checks for plotting
+- **Executor:** Claude, with `just derive`; the owner for what AUTOTYPE cannot press (Shift and
+  F-keys), from screenshots. They go into derive-reference as §2e, checks 26 and up, each
+  Unverified until a test pins it.
+- **Spec:**
+  - what `P` does on `x^2`, `y=x^2`, `x^2+y^2=1`, a solvable `u=v`, `[cos t, sin t]` (the min/max
+    prompt and its −π..π default), an expression in `a` alone and one in `a, b`;
+  - the default ranges and scale; where the cross starts; its step (arrows, PgUp);
+  - the zoom factor of F9/F10; Center; what `Esc` does;
+  - trace and Up/Down between curves; the Delete keys;
+  - the status line (`Cross x: y:  Scale`).
+- **Commit:** `docs: derive checks for plotting`.
+
+### P7.1 `egui_plot` check
+- **Executor:** Claude, a throwaway spike `spikes/s7-egui-plot`.
+- **Spec:** `egui_plot = "=0.39.0"` (the release on egui 0.38). Show:
+  - bounds driven every frame from our own state;
+  - its own drag, zoom and scroll off, with drag, wheel and click read from the response;
+  - a `Line` and a cross (`VLine` + `HLine`); grid on/off; `data_aspect`;
+  - kittest finds the line shapes inside the pane's rect;
+  - `just deny` passes with the dependency.
+  If it fails, the app draws its own axes (plotting.md §2). The owner runs
+  `just spike s7-egui-plot` once and sends a screenshot.
+- **Commit:** `spike: egui_plot with external bounds`.
+
+### P7.2 `acas-keys`: `+` and repeats
+- **Executor:** Claude directly (smaller than a vibe spec).
+- **Scope:** `src/{chord,keymap}.rs`, `tests/{chord,keymap}.rs`.
+- **Spec:** `KeyChord::parse("+")` and `"Shift++"` give the text trigger `+` (today `split('+')`
+  fails); `keymap::repeats` includes `plot.cross_*` and `plot.zoom_*`.
+- **Commits:** `test(keys): specify plus and plot repeats`, `feat(keys): plus and plot repeats`.
+
+### P7.3 `acas-plot`: the evaluator
+- **New crate** `crates/acas-plot`, depending on `acas-expr` only. Claude writes the skeleton
+  with the tests.
+- **Scope:** `Cargo.toml`, `src/{lib,eval,error}.rs`, `tests/eval.rs`.
+- **Spec:**
+  - `compile(expr: &Expr, vars: &[Name], angle: Angle) -> Result<Compiled, PlotError>` and
+    `Compiled::eval(&self, args: &[f64]) -> f64`;
+  - numbers (`Int`, `Rational`, `Decimal`), `pi`, `e`; `Add`, `Neg`, `Mul`, `Div`, `Pow` (a real
+    odd root of a negative base: `(-8)^(1/3) = -2`, P); `Factorial` of a non-negative integer;
+  - `sqrt exp ln log` (one or two arguments, as acas-symplex reads them), `abs sign floor ceil`,
+    the trigonometric and hyperbolic functions and their inverses, `max min mod`;
+  - refused with `PlotError` (`cannot plot erf`): `erf gamma comb gcd lcm`, `i`, `inf`, the
+    calculus heads, unexpanded `Call`s, vectors, matrices, `Opaque`, nested relations, a free
+    variable not in `vars`;
+  - degrees as in `acas-symplex/src/context.rs`: trigonometric arguments × π/180, inverse
+    results back;
+  - domain errors give `NaN`.
+- **Tests:** relative tolerance 1e-12, no float snapshots (CI also runs on Windows).
+- **Commits:** `test(plot): specify the evaluator`, `feat(plot): f64 evaluator`.
+
+### P7.4 `acas-plot`: what can be plotted
+- **Scope:** `src/{classify,view}.rs`, `tests/classify.rs`.
+- **Spec:** `classify(expr) -> Result<CurveKind, PlotError>` with `Explicit { f, var }`,
+  `Parametric { x, y, param }`, `Implicit { f, x, y }`; the `View` and `Polyline` types. Rules
+  (ADR 0028 §5, checked in P7.0): no free variable → a horizontal line; one variable → explicit;
+  `y = f(x)` or `f(x) = y` → explicit; another `u = v` with at most two variables → implicit
+  `u − v`; an expression in two variables → implicit; `x` horizontal when present, else the first
+  in alphabetical order; a 2-vector with at most one variable → parametric; anything else →
+  `cannot plot: …`.
+- **Commits:** `test(plot): specify curve kinds`, `feat(plot): curve kinds`.
+
+### P7.5 Explicit adaptive sampler
+- **Scope:** `src/explicit.rs`, `tests/explicit.rs`.
+- **Spec (plotting.md §4):** `sample_explicit(&Compiled, &View, px: (u32, u32)) ->
+  Vec<Polyline>`; about `px.0 / 2` uniform samples, subdivided where the angle or the pixel length
+  of a segment is large, with a depth limit and a point budget; a break where a value is not
+  finite, or jumps far beyond the view with the slope changing sign.
+- **Tests (properties):** `x^2` on the curve and spanning the view; `1/x` two polylines, no
+  segment across 0; `tan x` one polyline per branch; `sin(1/x)` within the budget; `sqrt x`
+  nothing left of 0; a constant.
+- **Commits:** `test(plot): specify explicit sampling`, `feat(plot): explicit sampler`.
+
+### P7.6 Parametric sampler
+- **Scope:** `src/parametric.rs`, `tests/parametric.rs`.
+- **Spec:** the same adaptive core over `t ∈ [a, b]`.
+- **Tests:** `[cos t, sin t]` closed with radius 1; `[t, 1/t]` broken at the pole; `[x, sin x]`
+  on −π/2..π/2.
+- **Commits:** `test(plot): specify parametric sampling`, `feat(plot): parametric sampler`.
+
+### P7.7 Implicit contouring
+- **Scope:** `src/implicit.rs`, `tests/implicit.rs`.
+- **Spec:** marching squares on cells of about 4 px, cells with a sign change refined once,
+  segments joined into polylines, bounded effort. Synchronous; the app caches it per view (P). A
+  background thread is a follow-up if P7.10 measures a need.
+- **Tests:** the circle is one closed polyline within a cell of radius 1; the lemniscate
+  `(x^2+y^2)^2 = 2(x^2-y^2)` passes through the origin; `x y = 1` two branches;
+  `x^2+y^2 = -1` nothing.
+- **Commits:** `test(plot): specify implicit contouring`, `feat(plot): implicit contouring`.
+
+### P7.8 `acas-session`: plots in the session and the file
+- **Scope:** `src/{plot,session,file,lib}.rs`, `tests/{plot,file,roundtrip}.rs`, new fixture
+  `tests/fixtures/v1-plot.acas`.
+- **Spec (ADR 0028 §2, §7–9):**
+  - `Curve { expr: Expr, source: Option<EntryId>, range: Option<(f64, f64)> }` in `Document`:
+    adding, removing and clearing curves is undoable;
+  - `PlotView { x, y, lock_aspect, grid }` and `PanePlace::{Beside, Under, Hidden}` in `Session`,
+    outside the undo snapshots: saved, not undone;
+  - one plot per session; the curve kind is classified again from `expr`, not stored;
+  - the file: `"plots": [{ "curves": [{ "expr": "x^2", "source": 3 }], "view": {…},
+    "pane": "beside" }]`, written only when the plot is not the default (format version 1, the
+    golden file unchanged); a malformed `plots` gives `FileError::Plot`.
+- **Tests:** `tests/file.rs`' unknown-field test uses another field name; the new fixture round
+  trips.
+- **Commits:** `test(session): specify plots`, `feat(session): plots in the session and file`.
+
+### P7.9 `acas-commands`: plot commands and Plot mode
+`acas-commands` gains a dependency on `acas-plot`. Four loops, each with test and feat commits.
+- **Scope:** `src/{registry,menu,update,state,action,form,status}.rs`, new `src/plot.rs`,
+  `tests/update_plot.rs`, `tests/{update_form,status,registry,menus}.rs`.
+- **a. `plot.add`, `plot.clear`, `view.plot_pane`, `plot.exit`:** out of `LATER_PHASES`. `P` takes
+  the target (`select::command_target`), expands it (`env_from(defs).expand`), checks it with
+  `classify` and `compile` in the session's angle unit, adds the curve (a parametric one on
+  −π..π until loop c), shows the pane Beside if it is hidden and enters `Mode::Plot`. Errors read
+  `Plot: cannot plot erf`. `Esc` goes back to Home.
+- **b. Plot-mode keys** (interaction §3, mode const `PLOT`): arrows move the cross one pixel
+  (`Shift` ×10); `F10`/`+` and `F9`/`-` zoom both axes around the cross, `F8`/`F7` vertically,
+  `Shift+F8`/`Shift+F7` horizontally, by P7.0's factor; `C` centre, `R` reset, `Del` remove the
+  current curve; trace `F3`/`T` with `Tab` between curves (explicit: the cross follows `f(x)`;
+  parametric: steps in `t`; implicit: `Trace: not for implicit curves`, P). Actions
+  `PlotResized(w, h)` (for the pixel step), `PlotPan`, `PlotZoomAt`, `PlotSetCross` (mouse). The
+  status line's middle part in Plot mode: `Cross x: 1.25 y: 0.5`, and `Tracing #3`.
+- **c. Forms for App commands:** a `FormState` without the expression field; `submit` hands App
+  commands to a handler. `plot.options` (`O`, Plot menu): x and y min/max as expressions
+  (`-pi`), evaluated with `compile`; aspect lock Off/On; grid On/Off; min ≥ max keeps the form
+  open with the error on the field. A parametric `P` opens a t min/max form (−π..π).
+- **d. Simplify first** (ADR 0028 §1): `AppState.plot_simplify` (default false); when set, `P`
+  sends a Simplify job on the expanded expression and the reply adds the curve; refused while
+  busy like any engine command.
+
+### P7.10 `acas-app`: the plot pane
+- **Scope:** new `src/plot.rs`, `src/{app,menu,status,lib}.rs`, `Cargo.toml`, new
+  `tests/plot.rs`.
+- **Spec:**
+  - `Panel::right` or `Panel::bottom` by the pane's place, before the `CentralPanel`; `egui_plot`
+    or our own axes (P7.1); bounds from the session view;
+  - the mouse sends the P7.9b actions (drag pans, wheel zooms, click places the cross); a click in
+    the pane enters Plot mode;
+  - polylines cached by (curves, view, pane size); the cross; grid and aspect lock; a text legend
+    with each curve's colour, `#n` source and canonical text (a typeset legend after v1);
+  - in Plot mode `menu.rs` leaves `F10` to the key machine (ADR 0028 §10).
+- **Tests:** `P` on `x^2` shows the pane and its lines; `F10` zooms, not the menu; `Esc` → Home;
+  `view.plot_pane` cycles; a repaint without a change samples nothing (a counter, as in P6.9).
+- **Commits:** `test(app): specify the plot pane`, `feat(app): plot pane`.
+- **Owner live check:** every plot key and the mouse, Beside and Under, `1/sin x` without
+  vertical lines.
+
+### P7.11 *Exploring Derive* plots and phase check
+- **Executor:** Claude, with the owner for the live test.
+- **Spec:**
+  - scenarios in `crates/acas-app/tests/scenarios.rs` with the real engine: `x^2` and the
+    microscope (zoom in at a point), `1/sin(x)`, `x^2+y^2=1` with the aspect lock,
+    `[cos t, sin t]`, trace, save and reload with the plot;
+  - `just ci` on Linux and on the Windows VM;
+  - the owner tests every plot key live on Linux and Windows;
+  - update the README status row and this section's statuses.
+- **Commit:** `docs: record phase 7 done`.
+
+### Deferred (ADR 0028)
+- Export as SVG/PNG (P8.4); the simplify-first preference in the UI (P8.2); a typeset legend,
+  1-2-5 snapping and inserting the cross coordinates (D24, D27) after v1.
+- The open Phase 6 follow-ups move to Phase 9, except `F10` in Plot mode (P7.10).
 
 ## Phase 8: persistence UX and preferences
 - **Scope:** `crates/acas-app` (files, preferences, export), `crates/acas-session` (atomic writes).
@@ -2094,6 +2274,9 @@ does work that grows with the session.
 - **P9.5** Tag `v0.1.0`.
 - **P9.6** Phase 4 follow-ups 4 (`Head::Transpose`) and 5 (presentation rule 7 as a stable
   partition), moved here at the Phase 6 mini-gate (ADR 0027 §3). Before P9.5.
+- **P9.7** The open Phase 6 follow-ups (clicks, Ctrl+wheel zoom, the word-variable product sign,
+  Edit ▸ Author, the author hint, the highlight after a part, idle CPU, the palette rows, the
+  simplify-review items), moved here at the Phase 7 mini-gate (ADR 0028). Before P9.5.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.

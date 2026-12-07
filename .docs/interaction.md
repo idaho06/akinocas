@@ -120,7 +120,10 @@ own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ar
 | `Del` | remove the current curve |
 | `Esc` | back to Home |
 
-The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot.
+The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot. `+` is bindable
+and the cross and zoom keys repeat; in Plot mode `F10` goes to the key machine, not the menu bar
+(ADR 0028 §10). The first `P` opens the pane Beside; View ▸ Show/hide plot pane cycles Beside →
+Under → hidden (ADR 0028 §3).
 
 ## 4. Menus (Decided, ADR 0027 §4)
 

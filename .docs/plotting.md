@@ -8,7 +8,8 @@
   - **Explicit** `y = f(x)` (from an expression with one free variable, or an equation `y = …`).
   - **Parametric** `(x(t), y(t))`, `t ∈ [a, b]` (from a 2-vector `[x(t), y(t)]`, P).
   - **Implicit** `F(x, y) = 0` (from an equation or an expression in two variables).
-- Several curves per plot, each with its own color; legend shows the typeset expression (P).
+- Several curves per plot, colours from a fixed palette in order; the legend shows the canonical text
+  (a typeset legend and colour choice after v1, ADR 0028 §4 and §14).
 - Plot window: axes, grid, ticks, crosshair with coordinates, trace mode, zoom/pan by keyboard and
   mouse, options form (ranges, aspect lock, grid on/off, colors).
 - Export plot as SVG/PNG (P).
@@ -19,16 +20,23 @@
   coordinates.
 - `acas-app`: draws polylines with `egui_plot` (axes, zoom, pan handled by `egui_plot`) plus our
   crosshair/trace overlay. If `egui_plot` keyboard control proves awkward, draw axes ourselves (P).
-- Plots belong to the session (saved in the JSON file, `plots` array).
+- Plots belong to the session (saved in the JSON file, `plots` array; one plot in v1, ADR 0028 §8).
+  Curves are undoable; the view and the pane's place are saved but not undone (ADR 0028 §7).
 
 ## 3. Numeric evaluation (Proposed)
 
-- Before plotting, the command layer asks the engine to **simplify the expression with definitions
-  applied**, so the plotted expression contains only built-in functions and the plot variable(s).
+- **Decided (ADR 0028 §1):** a curve plots the expression **as written**, as Derive did: the command
+  layer expands definitions in the AST (`Env::expand`, no engine), so the plotted expression
+  contains only built-in functions and the plot variable(s). A preference (P8.2) switches to
+  "engine-simplified first", which runs a Simplify job before the curve is added.
+- A curve keeps a copy of that expression and its source entry id (ADR 0028 §2): later edits of the
+  entry or of a definition leave it unchanged, as Derive's plot list.
 - `acas-plot` compiles that AST into a small **f64 evaluator** (closure tree or stack bytecode) of its
   own. Reasons: no engine round trip per point, fast enough for 2D, independent of the engine.
   (symplex also offers `compile(&["x"])`, an alternative to evaluate in the spike.)
 - Domain errors (log of a negative, division by zero) produce `NaN` → a gap in the curve.
+- What it cannot compute in real f64 (`erf`, `gamma`, `i`, calculus heads, …) is refused with
+  `cannot plot …` (ADR 0028 §6).
 
 ## 4. Sampling
 

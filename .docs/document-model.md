@@ -94,14 +94,19 @@ sticky and easy to forget.
                       "inputs": [2], "selection": [] } }
   ],
   "plots": [
-    { "id": 1, "curves": [ { "type": "explicit", "entry": 3, "var": "x" } ],
-      "view": { "x": [-10, 10], "y": [-10, 10], "lock_aspect": false } }
+    { "curves": [ { "expr": "2*x*sin(x) + x^2*cos(x)", "source": 3 } ],
+      "view": { "x": [-10, 10], "y": [-10, 10], "lock_aspect": false, "grid": true },
+      "pane": "beside" }
   ]
 }
 ```
 
 Rules:
 
+- `plots` (ADR 0028 §2, §8–9): one plot in v1; each curve keeps a copy of its expression in
+  canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. The
+  curve kind is classified again on load. The field is written only when the plot is not the
+  default, so the format stays at version 1.
 - `text` is the **canonical form** ([`input-syntax.md`](input-syntax.md) §8). `input` is optional.
 - Round trip (ADR 0023): an entry in normal form, or with nested groups, reloads exactly. An
   engine-only node reloads as its canonical text reads (C6: `Rational(3/4)` as `3/4`), so save →
