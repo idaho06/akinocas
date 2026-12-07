@@ -52,36 +52,30 @@ pub(crate) fn sample_curve(
         cur: Vec::new(),
         cur_t: f64::NEG_INFINITY,
     };
-    let mut last: Option<(f64, [f64; 2])> = None;
-    let mut prev_t = t0;
+    let mut prev: Option<(f64, [f64; 2])> = None;
     for i in 0..=intervals {
         let t = grid_point(t0, t1, i, intervals);
         let p = point(t);
-        if finite(p) {
-            match last {
-                Some((lt, lp)) => {
-                    s.interval(lt, lp, t, p, 0, true);
-                    last = Some((t, p));
-                }
-                None => {
-                    let (st, sp) = if i == 0 {
-                        (t, p)
-                    } else {
-                        s.approach_right(prev_t, t, p)
-                    };
-                    s.begin(st, sp);
-                    if st < t {
-                        s.interval(st, sp, t, p, 0, true);
-                    }
-                    last = Some((t, p));
-                }
+        match (prev, finite(p)) {
+            // Both seed points finite: refine the interval between them.
+            (Some((pt, pp)), true) if finite(pp) => s.interval(pt, pp, t, p, 0, true),
+            // The curve leaves the defined region: end the polyline at the gap's boundary.
+            (Some((pt, pp)), false) if finite(pp) => {
+                let end = s.approach_gap((pt, pp), t);
+                s.push(end.0, end.1);
+                s.close_line();
             }
-        } else if let Some((lt, lp)) = last.take() {
-            let (gt, gp) = s.approach_left(lt, lp, t);
-            s.push(gt, gp);
-            s.close_line();
+            // The curve re-enters the defined region: restart a polyline at the boundary.
+            (Some((pt, _)), true) => {
+                let start = s.approach_gap((t, p), pt);
+                s.restart(start, t, p, 0, true);
+            }
+            // The first seed point opens the first polyline.
+            (None, true) => s.begin(t, p),
+            // Still outside the defined region.
+            _ => {}
         }
-        prev_t = t;
+        prev = Some((t, p));
     }
     s.close_line();
     s.lines
@@ -169,6 +163,38 @@ impl Sampler<'_> {
         (self.point)(t)
     }
 
+    /// Starts a new polyline at `start` and refines from it toward `(b, pb)`.
+    fn restart(
+        &mut self,
+        start: (f64, [f64; 2]),
+        b: f64,
+        pb: [f64; 2],
+        depth: u32,
+        allow_cut: bool,
+    ) {
+        self.begin(start.0, start.1);
+        if start.0 < b {
+            self.interval(start.0, start.1, b, pb, depth, allow_cut);
+        } else {
+            self.push(b, pb);
+        }
+    }
+
+    /// Cuts the current polyline between the boundary points `left` and `right`: it ends at
+    /// `left`, and a new polyline starts at `right` and refines toward `(b, pb)`.
+    fn cut(
+        &mut self,
+        left: (f64, [f64; 2]),
+        right: (f64, [f64; 2]),
+        b: f64,
+        pb: [f64; 2],
+        depth: u32,
+    ) {
+        self.push(left.0, left.1);
+        self.close_line();
+        self.restart(right, b, pb, depth, false);
+    }
+
     /// Refines the interval `[a, b]`, whose ends are finite and in the current polyline,
     /// appending its points and cutting where the curve is not finite or has a pole.
     /// `allow_cut` is false right after a cut, so a cut is never re-detected at its own
@@ -212,16 +238,9 @@ impl Sampler<'_> {
     /// boundaries of the defined region on both sides by bisection and starts a new
     /// polyline after the gap.
     fn cut_at_gap(&mut self, a: f64, pa: [f64; 2], m: f64, b: f64, pb: [f64; 2], depth: u32) {
-        let (g1, p1) = self.approach_left(a, pa, m);
-        let (g2, p2) = self.approach_right(m, b, pb);
-        self.push(g1, p1);
-        self.close_line();
-        self.begin(g2, p2);
-        if g2 < b {
-            self.interval(g2, p2, b, pb, depth, false);
-        } else {
-            self.push(b, pb);
-        }
+        let left = self.approach_gap((a, pa), m);
+        let right = self.approach_gap((b, pb), m);
+        self.cut(left, right, b, pb, depth);
     }
 
     /// Cuts at a suspected pole inside `[a, b]`: bisects toward the point of unbounded
@@ -255,66 +274,32 @@ impl Sampler<'_> {
                 phi = pm;
             }
         }
-        let (g1, p1, g2, p2) = match gap_at {
-            Some(m) => {
-                let left = self.approach_left(lo, plo, m);
-                let right = self.approach_right(m, hi, phi);
-                (left.0, left.1, right.0, right.1)
-            }
-            None => (lo, plo, hi, phi),
+        let (left, right) = match gap_at {
+            Some(m) => (
+                self.approach_gap((lo, plo), m),
+                self.approach_gap((hi, phi), m),
+            ),
+            None => ((lo, plo), (hi, phi)),
         };
-        self.push(g1, p1);
-        self.close_line();
-        self.begin(g2, p2);
-        if g2 < b {
-            self.interval(g2, p2, b, pb, depth, false);
-        } else {
-            self.push(b, pb);
-        }
+        self.cut(left, right, b, pb, depth);
     }
 
-    /// Bisects `[a, b]`, finite at `a` and not at `b`, toward the boundary of the defined
-    /// region; returns the last finite point.
-    fn approach_left(&mut self, a: f64, pa: [f64; 2], b: f64) -> (f64, [f64; 2]) {
-        let mut lo = a;
-        let mut plo = pa;
-        let mut hi = b;
+    /// Bisects between the finite point `defined` and the non-finite parameter `undefined`
+    /// toward the boundary of the defined region; returns the finite point nearest it.
+    fn approach_gap(&self, mut defined: (f64, [f64; 2]), mut undefined: f64) -> (f64, [f64; 2]) {
         for _ in 0..GAP_STEPS {
-            let m = 0.5 * (lo + hi);
-            if !(m > lo && m < hi) {
+            let m = 0.5 * (defined.0 + undefined);
+            if !(m > defined.0.min(undefined) && m < defined.0.max(undefined)) {
                 break;
             }
             let pm = self.at(m);
             if finite(pm) {
-                lo = m;
-                plo = pm;
+                defined = (m, pm);
             } else {
-                hi = m;
+                undefined = m;
             }
         }
-        (lo, plo)
-    }
-
-    /// Bisects `[a, b]`, not finite at `a` and finite at `b`; returns the first finite
-    /// point.
-    fn approach_right(&mut self, a: f64, b: f64, pb: [f64; 2]) -> (f64, [f64; 2]) {
-        let mut lo = a;
-        let mut hi = b;
-        let mut phi = pb;
-        for _ in 0..GAP_STEPS {
-            let m = 0.5 * (lo + hi);
-            if !(m > lo && m < hi) {
-                break;
-            }
-            let pm = self.at(m);
-            if finite(pm) {
-                hi = m;
-                phi = pm;
-            } else {
-                lo = m;
-            }
-        }
-        (hi, phi)
+        defined
     }
 
     /// Whether the jump from `pa` to `pb` looks like a pole rather than a steep part of
