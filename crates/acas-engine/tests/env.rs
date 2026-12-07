@@ -241,3 +241,69 @@ fn bounds_are_outside_the_binding() {
         ))
     );
 }
+
+// ---------------------------------------------------------------- bound variables through definitions
+// ADR 0030 §10, derive-reference checks 39 and 41 (implementation-plan R5a): a binder's own
+// variable stays symbolic even when a defined value or a function body reaches it, and a free
+// name in a function body is captured by the binder.
+
+#[test]
+fn a_defined_value_does_not_expand_the_bound_variable() {
+    // x := 3, a := x: ∫ a dx → ∫ x dx (Derive gives 9/2 after its second pass, check 40).
+    let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
+    let e = node(Head::Integral, vec![sym("a"), sym("x")]);
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(node(Head::Integral, vec![sym("x"), sym("x")]))
+    );
+}
+
+#[test]
+fn a_function_argument_does_not_expand_the_bound_variable() {
+    // f(t) := t^2, x := 3: ∫ f(x) dx → ∫ x^2 dx.
+    let defs = [
+        (call("f", vec![sym("t")]), pow(sym("t"), int(2))),
+        (sym("x"), int(3)),
+    ];
+    let e = node(Head::Integral, vec![call("f", vec![sym("x")]), sym("x")]);
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(node(Head::Integral, vec![pow(sym("x"), int(2)), sym("x")]))
+    );
+}
+
+#[test]
+fn a_free_name_in_a_function_body_is_captured_by_the_binder() {
+    // f(t) := t^2 + x, x := 3: ∫ f(2) dx → ∫ (2^2 + x) dx.
+    let defs = [
+        (
+            call("f", vec![sym("t")]),
+            add(vec![pow(sym("t"), int(2)), sym("x")]),
+        ),
+        (sym("x"), int(3)),
+    ];
+    let e = node(Head::Integral, vec![call("f", vec![int(2)]), sym("x")]);
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(node(
+            Head::Integral,
+            vec![add(vec![pow(int(2), int(2)), sym("x")]), sym("x")]
+        ))
+    );
+}
+
+#[test]
+fn outside_a_binder_a_function_body_still_expands_every_name() {
+    // f(t) := t^2 + x, x := 3: f(2) → 2^2 + 3.
+    let defs = [
+        (
+            call("f", vec![sym("t")]),
+            add(vec![pow(sym("t"), int(2)), sym("x")]),
+        ),
+        (sym("x"), int(3)),
+    ];
+    assert_eq!(
+        expand(&defs, &call("f", vec![int(2)])),
+        Ok(add(vec![pow(int(2), int(2)), int(3)]))
+    );
+}

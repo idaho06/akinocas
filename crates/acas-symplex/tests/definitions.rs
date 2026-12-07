@@ -97,3 +97,69 @@ fn without_definitions_nothing_changes() {
         one(mul(vec![int(2), sym("x")]))
     );
 }
+
+// ADR 0030 §10, derive-reference checks 39–41 (implementation-plan R5a): the bound variable
+// stays symbolic through definitions, and after the operation the definitions are expanded in
+// the result again and it is simplified, as Derive does.
+
+fn integral(children: Vec<Expr>) -> Expr {
+    node(acas_expr::Head::Integral, children)
+}
+
+#[test]
+fn derive_check_39_a_defined_value_inside_an_integral() {
+    let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
+    assert_eq!(
+        simplify(&defs, integral(vec![sym("a"), sym("x")])),
+        one(typed("9/2"))
+    );
+    let f_def = (call("f", vec![sym("t")]), typed("t^2"));
+    assert_eq!(
+        simplify(
+            &[f_def, (sym("x"), int(3))],
+            integral(vec![call("f", vec![sym("x")]), sym("x")])
+        ),
+        one(int(9))
+    );
+}
+
+#[test]
+fn derive_check_39_a_defined_value_inside_a_derivative() {
+    let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
+    assert_eq!(
+        simplify(
+            &defs,
+            node(
+                acas_expr::Head::Diff,
+                vec![pow(sym("a"), int(2)), sym("x"), int(1)]
+            )
+        ),
+        one(int(6))
+    );
+}
+
+#[test]
+fn derive_check_40_the_result_is_expanded_again() {
+    let defs = [(sym("x"), int(3))];
+    assert_eq!(
+        simplify(&defs, integral(vec![sym("x"), sym("x")])),
+        one(typed("9/2"))
+    );
+    let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
+    assert_eq!(
+        simplify(&defs, integral(vec![sym("a"), sym("x"), int(0), int(1)])),
+        one(typed("1/2"))
+    );
+}
+
+#[test]
+fn derive_check_41_a_free_name_in_a_body_is_captured() {
+    let f_def = (call("f", vec![sym("t")]), typed("t^2 + x"));
+    assert_eq!(
+        simplify(
+            &[f_def, (sym("x"), int(3))],
+            integral(vec![call("f", vec![int(2)]), sym("x")])
+        ),
+        one(typed("33/2"))
+    );
+}

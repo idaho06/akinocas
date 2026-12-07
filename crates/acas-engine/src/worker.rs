@@ -124,6 +124,11 @@ fn run_job<E: Engine>(
     })
 }
 
+/// The deepest result tree the worker prints (ADR 0030 §8). A deeper one is refused as too
+/// large before it is printed, because printing recurses once per level and could overflow the
+/// job thread's stack.
+pub const MAX_RESULT_DEPTH: usize = 1_000;
+
 /// Caps an `Ok` result: each result's canonical text may have at most `max_chars` characters and
 /// must parse back. An `Err` passes through unchanged.
 fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {

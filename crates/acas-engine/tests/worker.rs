@@ -5,8 +5,8 @@ use common::*;
 
 use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, FakeEngine, PROTOCOL_VERSION, Ready, ServeConfig, WorkerReply, WorkerRequest,
-    serve, serve_with,
+    EngineResponse, FakeEngine, MAX_RESULT_DEPTH, PROTOCOL_VERSION, Ready, ServeConfig,
+    WorkerReply, WorkerRequest, serve, serve_with,
 };
 use acas_expr::build::*;
 use acas_expr::parser::MAX_DEPTH;
@@ -320,6 +320,37 @@ fn a_result_nesting_too_deeply_is_too_large() {
     let input = format!("{}\n", line(&simplify(6, sym("x"))));
     let got = replies(&run(Deep(MAX_DEPTH + 20), &input));
     assert_eq!(got[0].job, 6);
+    assert_eq!(
+        got[0].response,
+        Err(EngineError::TooLarge("result nests too deeply".into()))
+    );
+}
+
+#[test]
+fn a_result_deeper_than_printing_allows_is_refused_before_printing() {
+    // ADR 0030 §8 (implementation-plan R5b): printing a 150 000-level tree overflows the job
+    // thread's 64 MiB stack and aborts the whole worker; dropping it does not. The depth is
+    // checked first, so the job gets an error and the worker lives on.
+    let input = format!(
+        "{}\n{}\n",
+        line(&simplify(7, sym("x"))),
+        line(&simplify(8, sym("x")))
+    );
+    let got = replies(&run(Deep(150_000), &input));
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].job, 7);
+    assert_eq!(
+        got[0].response,
+        Err(EngineError::TooLarge("result nests too deeply".into()))
+    );
+    assert_eq!(got[1].job, 8);
+}
+
+#[test]
+fn the_result_depth_cap_is_above_the_parser_limit() {
+    assert_eq!(MAX_RESULT_DEPTH, 1_000);
+    let input = format!("{}\n", line(&simplify(1, sym("x"))));
+    let got = replies(&run(Deep(MAX_RESULT_DEPTH), &input));
     assert_eq!(
         got[0].response,
         Err(EngineError::TooLarge("result nests too deeply".into()))
