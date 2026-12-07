@@ -826,7 +826,8 @@ fn copy_entry(state: &AppState, print: impl Fn(&Expr) -> String) -> Vec<Effect> 
 // ---------------------------------------------------------------- delete, undo, redo
 
 /// `entry.delete`: deletes the highlighted entry; the highlight moves to the entry now at its
-/// position, else the new last entry, else nothing.
+/// position, else the new last entry, else nothing. In Select mode the app leaves Select, as
+/// after undo, so the selection's path never points into another entry (ADR 0030).
 fn delete_highlighted(state: &mut AppState) {
     let Some(id) = state.highlight else {
         return;
@@ -839,6 +840,7 @@ fn delete_highlighted(state: &mut AppState) {
     }
     let target = position.min(state.session.entries().len());
     state.highlight = state.session.by_position(target).map(|entry| entry.id);
+    select::leave_if_select(state);
 }
 
 /// `edit.undo`/`edit.redo` (`undo` picks which): undoes or redoes the last change, saying so
