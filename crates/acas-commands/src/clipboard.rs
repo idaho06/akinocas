@@ -13,23 +13,54 @@
 //!   `Copy plot: nothing to copy` when the plot has no curve, and with
 //!   `Copy plot: show the plot pane first` while the pane is hidden.
 
+use acas_expr::print::mathml::MathTheme;
+use acas_expr::{print_canonical, print_mathml};
+use acas_session::{Body, PanePlace};
+
 use crate::effect::Effect;
+use crate::select;
 use crate::state::AppState;
+use crate::update::highlighted_expr_ref;
 
 /// `entry.copy_mathml`.
 pub(crate) fn copy_mathml(state: &AppState) -> Vec<Effect> {
-    let _ = state;
-    todo!("P8.5")
+    let Some(expr) = highlighted_expr_ref(state) else {
+        return Vec::new();
+    };
+    vec![Effect::CopyText(print_mathml(
+        select::target_expr(expr, state.selection.as_ref()),
+        None,
+        &MathTheme::default(),
+    ))]
 }
 
 /// `session.copy_text`.
 pub(crate) fn copy_session(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    todo!("P8.5")
+    if state.session.entries().is_empty() {
+        state.error("Copy session: the session is empty");
+        return Vec::new();
+    }
+    let lines: Vec<String> = state
+        .session
+        .entries()
+        .iter()
+        .map(|entry| match &entry.body {
+            Body::Expr(expr) => print_canonical(expr),
+            Body::Comment(text) => text.clone(),
+        })
+        .collect();
+    vec![Effect::CopyText(lines.join("\n"))]
 }
 
 /// `plot.copy_image`.
 pub(crate) fn copy_plot(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    todo!("P8.5")
+    if state.session.curves().is_empty() {
+        state.error("Copy plot: nothing to copy");
+        return Vec::new();
+    }
+    if state.session.pane() == PanePlace::Hidden {
+        state.error("Copy plot: show the plot pane first");
+        return Vec::new();
+    }
+    vec![Effect::CopyPlotImage]
 }

@@ -171,7 +171,7 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
             }
             effects
         }
-        FilePurpose::ExportLatex => {
+        FilePurpose::ExportLatex | FilePurpose::ExportPlot => {
             state.info(format!("Exported {}", file_name(&path)));
             Vec::new()
         }

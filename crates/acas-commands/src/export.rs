@@ -31,9 +31,10 @@
 //! `FileFailed` says `Export LaTeX: <message>`.
 
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 use acas_expr::print_latex;
-use acas_session::{Body, Session};
+use acas_session::{Body, PanePlace, Session};
 
 use crate::effect::Effect;
 use crate::files::{FilePurpose, FileRequest};
@@ -113,12 +114,33 @@ pub enum PlotFormat {
 /// hidden. Then [`Effect::ExportPlot`] asks the app to write it; `FileWritten(ExportPlot)` says
 /// `Exported <name>`, `FileFailed` says `Export plot: <message>`.
 pub(crate) fn run_plot(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    todo!("P8.4b")
+    if state.session.curves().is_empty() {
+        state.error("Export plot: nothing to export");
+        return Vec::new();
+    }
+    vec![Effect::ChooseFile(FileRequest {
+        purpose: FilePurpose::ExportPlot,
+        suggested: state.file.as_ref().map(|file| file.with_extension("svg")),
+    })]
 }
 
 /// `FileChosen(ExportPlot, path)` (see [`run_plot`]).
-pub(crate) fn plot_chosen(state: &mut AppState, path: std::path::PathBuf) -> Vec<Effect> {
-    let _ = (state, path);
-    todo!("P8.4b")
+pub(crate) fn plot_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    let extension = path
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_lowercase());
+    let (path, format) = match extension.as_deref() {
+        Some("png") => (path, PlotFormat::Png),
+        Some("svg") => (path, PlotFormat::Svg),
+        None => (path.with_extension("svg"), PlotFormat::Svg),
+        Some(_) => {
+            state.error("Export plot: use .svg or .png");
+            return Vec::new();
+        }
+    };
+    if matches!(format, PlotFormat::Png) && state.session.pane() == PanePlace::Hidden {
+        state.error("Export plot: show the plot pane first");
+        return Vec::new();
+    }
+    vec![Effect::ExportPlot { path, format }]
 }
