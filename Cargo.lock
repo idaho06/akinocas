@@ -26,11 +26,13 @@ dependencies = [
  "acas-engine",
  "acas-expr",
  "acas-keys",
+ "acas-plot",
  "acas-render",
  "acas-session",
  "acas-symplex",
  "eframe",
  "egui_kittest",
+ "egui_plot",
  "skrifa 0.49.0",
  "tiny-skia",
  "winit",
@@ -1123,6 +1125,18 @@ dependencies = [
  "log",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "egui_plot"
+version = "0.39.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dfd476159949f36461b3dd761c0c290413f9b13027c2f342e133eb6c64016c8f"
+dependencies = [
+ "ahash",
+ "egui",
+ "emath",
+ "nohash-hasher",
 ]
 
 [[package]]
@@ -2610,7 +2624,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

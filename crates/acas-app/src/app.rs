@@ -28,6 +28,7 @@ use crate::form::{Form, field_id, is_choice};
 use crate::layout_cache::LayoutCache;
 use crate::menu::MenuBar;
 use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
+use crate::plot::PlotPane;
 use crate::whichkey::WhichKey;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
@@ -98,6 +99,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// recorded while drawing, the menu to open on the next draw, the focus requests —
     /// see [`crate::menu`].
     pub(crate) menu: MenuBar,
+    /// The plot pane's app-side state (implementation-plan P7.10; ADR 0028 §14): the data rect as
+    /// last drawn and the sample cache with its counter — see [`crate::plot`].
+    plot: PlotPane,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -176,6 +180,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             whichkey: WhichKey::new(),
             form: Form::new(),
             menu: MenuBar::new(),
+            plot: PlotPane::new(),
             engine: PhantomData,
         })
     }
@@ -249,6 +254,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else {
             Vec::new()
         };
+        // The plot pane (implementation-plan P7.10; ADR 0028 §3, §14; spike S7): declared before
+        // the CentralPanel, so the entry list takes what is left — right of it when the pane is
+        // Beside, below it when Under, nothing when Hidden. Its actions (the pane's size and the
+        // mouse's) are collected while drawing and dispatched after the panels, as the form
+        // panel's are, so the state is not mutated while they borrow it.
+        let plot_actions = crate::plot::show(&self.state, &mut self.plot, ui);
         egui::CentralPanel::default().show(ui, |ui| {
             crate::entries::show(
                 &self.state,
@@ -258,6 +269,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 ui,
             )
         });
+        for action in plot_actions {
+            self.dispatch(&ctx, action);
+        }
         for action in form_actions {
             self.dispatch(&ctx, action);
         }
@@ -524,16 +538,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The plot pane's data area (the frame inside the axes) in screen points, as last drawn;
-    /// `None` while the pane is hidden (implementation-plan P7.10; for tests).
+    /// `None` while the pane is hidden (implementation-plan P7.10; ADR 0028 §11; for tests).
     pub fn plot_rect(&self) -> Option<egui::Rect> {
-        todo!("P7.10")
+        self.plot.frame()
     }
 
     /// How many times a curve was sampled since the app started: a repaint that changes neither
     /// the curves, the view nor the pane's size samples none (implementation-plan P7.10, as
     /// [`Self::layouts`] for P6.9).
     pub fn samples(&self) -> u64 {
-        todo!("P7.10")
+        self.plot.samples()
     }
 }
 

@@ -17,6 +17,7 @@ mod input;
 mod layout_cache;
 mod menu;
 mod palette;
+mod plot;
 mod popup;
 mod runtime;
 mod stack;
