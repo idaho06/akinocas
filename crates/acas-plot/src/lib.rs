@@ -10,6 +10,7 @@ mod eval;
 mod explicit;
 mod implicit;
 mod parametric;
+pub mod svg;
 mod view;
 
 pub use classify::{CurveKind, classify};

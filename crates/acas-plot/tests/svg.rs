@@ -1,0 +1,230 @@
+//! SVG export (implementation-plan P8.4a; ADR 0029 §13): ticks, labels, the pixel mapping and
+//! the document's structure. No float snapshots: counts and exact mappings only.
+
+use acas_plot::View;
+use acas_plot::svg::{SvgCurve, render, tick_label, ticks, to_pixel};
+
+const VIEW: View = View {
+    x: (-5.0, 5.0),
+    y: (-5.0, 5.0),
+};
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs().max(b.abs()))
+}
+
+fn assert_ticks(got: Vec<f64>, want: &[f64]) {
+    assert_eq!(got.len(), want.len(), "{got:?} vs {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(close(*g, *w), "{got:?} vs {want:?}");
+    }
+}
+
+fn count(text: &str, needle: &str) -> usize {
+    text.matches(needle).count()
+}
+
+fn curve(polylines: Vec<Vec<[f64; 2]>>, label: &str) -> SvgCurve {
+    SvgCurve {
+        polylines,
+        rgb: [0x12, 0xab, 0xef],
+        label: label.into(),
+    }
+}
+
+// ---- ticks ----
+
+#[test]
+fn ticks_take_the_smallest_1_2_5_step_that_fits() {
+    assert_ticks(
+        ticks(-5.0, 5.0, 11),
+        &[-5., -4., -3., -2., -1., 0., 1., 2., 3., 4., 5.],
+    );
+    assert_ticks(ticks(-5.0, 5.0, 10), &[-4., -2., 0., 2., 4.]);
+    assert_ticks(ticks(0.0, 1.0, 5), &[0.0, 0.5, 1.0]);
+    assert_ticks(ticks(0.0, 1.0, 6), &[0.0, 0.2, 0.4, 0.6, 0.8, 1.0]);
+    assert_ticks(ticks(0.0, 100.0, 5), &[0.0, 50.0, 100.0]);
+    assert_ticks(ticks(0.13, 0.31, 4), &[0.15, 0.2, 0.25, 0.3]);
+}
+
+#[test]
+fn ticks_are_exact_multiples_and_zero_is_zero() {
+    let t = ticks(-1.0, 1.0, 21);
+    assert_eq!(t.len(), 21);
+    assert!(t.contains(&0.0));
+    assert!(t.iter().all(|v| !(*v == 0.0 && v.is_sign_negative())));
+}
+
+#[test]
+fn ticks_of_a_bad_range_are_empty() {
+    assert!(ticks(1.0, 1.0, 10).is_empty());
+    assert!(ticks(2.0, 1.0, 10).is_empty());
+    assert!(ticks(f64::NAN, 1.0, 10).is_empty());
+    assert!(ticks(0.0, f64::INFINITY, 10).is_empty());
+    assert!(ticks(0.0, 1.0, 0).is_empty());
+}
+
+#[test]
+fn ticks_never_exceed_the_maximum() {
+    for (lo, hi) in [(-3.7, 12.1), (1e-6, 3e-6), (-1e9, 1e9), (0.0, 7.0)] {
+        for max in 1..15 {
+            let t = ticks(lo, hi, max);
+            assert!(t.len() <= max, "{lo}..{hi} max {max}: {t:?}");
+            assert!(t.iter().all(|v| *v >= lo && *v <= hi), "{t:?}");
+        }
+    }
+}
+
+// ---- labels ----
+
+#[test]
+fn labels_have_the_decimals_the_step_needs() {
+    assert_eq!(tick_label(2.0, 1.0), "2");
+    assert_eq!(tick_label(-40.0, 20.0), "-40");
+    assert_eq!(tick_label(0.5, 0.5), "0.5");
+    assert_eq!(tick_label(0.4, 0.2), "0.4");
+    assert_eq!(tick_label(0.15, 0.05), "0.15");
+    assert_eq!(tick_label(1.0, 0.2), "1.0");
+    assert_eq!(tick_label(-0.0, 1.0), "0");
+    assert_eq!(tick_label(-1e-17, 0.1), "0.0");
+}
+
+// ---- pixels ----
+
+#[test]
+fn data_maps_to_pixels_with_y_up() {
+    let size = (100, 200);
+    assert_eq!(to_pixel(&VIEW, size, [0.0, 0.0]), [50.0, 100.0]);
+    assert_eq!(to_pixel(&VIEW, size, [-5.0, 5.0]), [0.0, 0.0]);
+    assert_eq!(to_pixel(&VIEW, size, [5.0, -5.0]), [100.0, 200.0]);
+    let [x, y] = to_pixel(
+        &View {
+            x: (1.0, 3.0),
+            y: (10.0, 20.0),
+        },
+        (400, 300),
+        [1.5, 12.5],
+    );
+    assert!(close(x, 100.0) && close(y, 225.0), "{x} {y}");
+}
+
+// ---- the document ----
+
+#[test]
+fn the_document_has_the_size_and_a_background() {
+    let svg = render(&[], &VIEW, (640, 480), false);
+    assert!(svg.starts_with("<svg "), "{svg}");
+    assert!(svg.contains("xmlns=\"http://www.w3.org/2000/svg\""));
+    assert!(svg.contains("width=\"640\""));
+    assert!(svg.contains("height=\"480\""));
+    assert!(svg.contains("viewBox=\"0 0 640 480\""));
+    assert!(svg.contains("<rect"));
+    assert!(svg.trim_end().ends_with("</svg>"));
+    assert!(!svg.contains('\r'));
+}
+
+#[test]
+fn the_grid_has_one_line_per_tick_and_only_when_asked() {
+    let size = (640, 480);
+    let xs = ticks(-5.0, 5.0, 640 / 80).len();
+    let ys = ticks(-5.0, 5.0, 480 / 40).len();
+    let with = render(&[], &VIEW, size, true);
+    assert_eq!(count(&with, "class=\"grid\""), xs + ys);
+    assert_eq!(count(&with, "class=\"tick\""), xs + ys);
+    let without = render(&[], &VIEW, size, false);
+    assert_eq!(count(&without, "class=\"grid\""), 0);
+    assert_eq!(count(&without, "class=\"tick\""), xs + ys, "labels stay");
+}
+
+#[test]
+fn a_tiny_picture_still_gets_two_ticks_per_axis_at_most() {
+    let svg = render(&[], &VIEW, (50, 30), true);
+    let xs = ticks(-5.0, 5.0, 2).len();
+    let ys = ticks(-5.0, 5.0, 2).len();
+    assert_eq!(count(&svg, "class=\"grid\""), xs + ys);
+}
+
+#[test]
+fn axes_are_drawn_only_where_zero_is_in_view() {
+    assert_eq!(
+        count(&render(&[], &VIEW, (100, 100), false), "class=\"axis\""),
+        2
+    );
+    let right = View {
+        x: (1.0, 2.0),
+        y: (-1.0, 1.0),
+    };
+    assert_eq!(
+        count(&render(&[], &right, (100, 100), false), "class=\"axis\""),
+        1
+    );
+    let away = View {
+        x: (1.0, 2.0),
+        y: (1.0, 2.0),
+    };
+    assert_eq!(
+        count(&render(&[], &away, (100, 100), false), "class=\"axis\""),
+        0
+    );
+    let edge = View {
+        x: (0.0, 2.0),
+        y: (-2.0, 0.0),
+    };
+    assert_eq!(
+        count(&render(&[], &edge, (100, 100), false), "class=\"axis\""),
+        2
+    );
+}
+
+#[test]
+fn each_finite_run_of_two_or_more_points_is_one_path() {
+    let c = curve(
+        vec![
+            vec![[0.0, 0.0], [1.0, 1.0], [2.0, 4.0]],
+            vec![[3.0, 0.0], [f64::NAN, 1.0], [4.0, 0.0], [4.5, 1.0]],
+            vec![[1.0, 1.0]],
+            vec![[1.0, f64::INFINITY], [2.0, 2.0]],
+        ],
+        "",
+    );
+    let svg = render(&[c], &VIEW, (100, 100), false);
+    assert_eq!(count(&svg, "class=\"curve\""), 2, "{svg}");
+    assert!(svg.contains("stroke=\"#12abef\""), "{svg}");
+    assert!(!svg.contains("NaN") && !svg.contains("inf"), "{svg}");
+}
+
+#[test]
+fn a_path_starts_at_the_first_points_pixel() {
+    let c = curve(vec![vec![[0.0, 0.0], [5.0, 5.0]]], "");
+    let svg = render(&[c], &VIEW, (100, 100), false);
+    let d = svg
+        .split("d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("a path");
+    let numbers: Vec<f64> = d
+        .split(|c: char| c == 'M' || c == 'L' || c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().expect("a number"))
+        .collect();
+    assert_eq!(numbers.len(), 4, "{d}");
+    assert!(close(numbers[0], 50.0) && close(numbers[1], 50.0), "{d}");
+    assert!(close(numbers[2], 100.0) && close(numbers[3], 0.0), "{d}");
+}
+
+#[test]
+fn the_legend_lists_labelled_curves_in_order_and_escapes_them() {
+    let curves = [
+        curve(vec![], "#1: x^2"),
+        curve(vec![], ""),
+        curve(vec![], "a < b & \"c\""),
+    ];
+    let svg = render(&curves, &VIEW, (100, 100), false);
+    assert_eq!(count(&svg, "class=\"legend\""), 2);
+    let first = svg.find("#1: x^2").expect("first label");
+    let second = svg
+        .find("a &lt; b &amp; &quot;c&quot;")
+        .expect("escaped label");
+    assert!(first < second);
+    assert!(!svg.contains("a < b"));
+}
