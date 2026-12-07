@@ -52,7 +52,14 @@ pub(crate) struct PlotPane {
     cache: Option<SampleCache>,
     /// How many curves were sampled since the app started.
     samples: u64,
+    /// The bounds egui_plot drew last frame and the view they were drawn for. With the aspect
+    /// lock egui_plot widens one axis of the view (spike S7), so the curves are sampled across
+    /// these bounds, not only the view's (implementation-plan P7.10).
+    drawn: Option<(Bounds, Bounds)>,
 }
+
+/// A view's ranges `(x, y)`.
+type Bounds = ((f64, f64), (f64, f64));
 
 impl PlotPane {
     /// A pane with nothing drawn yet.
@@ -61,6 +68,7 @@ impl PlotPane {
             frame: None,
             cache: None,
             samples: 0,
+            drawn: None,
         }
     }
 
@@ -108,13 +116,18 @@ struct CacheKey {
 }
 
 impl CacheKey {
-    /// The key of `state`'s curves sampled for a pane of `pane` pixels.
-    fn new(state: &AppState, pane: (u32, u32)) -> Self {
+    /// The key of `state`'s curves sampled for a pane of `pane` pixels, across `drawn`: the
+    /// bounds egui_plot drew last frame for the current view, else the view's own ranges.
+    fn new(state: &AppState, pane: (u32, u32), drawn: Option<(Bounds, Bounds)>) -> Self {
         let view = state.session.plot_view();
+        let (x, y) = match drawn {
+            Some((for_view, bounds)) if for_view == (view.x, view.y) => bounds,
+            _ => (view.x, view.y),
+        };
         Self {
             curves: state.session.curves().to_vec(),
-            x: view.x,
-            y: view.y,
+            x,
+            y,
             pane,
             angle: state.session.settings().angle_unit,
         }
@@ -197,6 +210,14 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     });
     let frame = *response.transform.frame();
     pane.frame = Some(frame);
+    let b = response.transform.bounds();
+    let drawn = ((b.min()[0], b.max()[0]), (b.min()[1], b.max()[1]));
+    let record = ((view.x, view.y), drawn);
+    if pane.drawn != Some(record) {
+        // The curves are sampled across what was drawn on the next frame (aspect lock).
+        pane.drawn = Some(record);
+        ui.ctx().request_repaint();
+    }
     let mut actions = Vec::new();
     let (width, height) = pixel_size(frame);
     if (width, height) != state.plot.pane {
@@ -275,7 +296,7 @@ fn pixel_size(rect: egui::Rect) -> (u32, u32) {
 /// matches the cache's samples nothing, any change — a zoom, a resize, another curve, another
 /// angle unit — samples again (implementation-plan P7.10).
 fn sampled<'a>(pane: &'a mut PlotPane, state: &AppState) -> &'a [CachedCurve] {
-    let key = CacheKey::new(state, pane_size(pane));
+    let key = CacheKey::new(state, pane_size(pane), pane.drawn);
     if !matches!(&pane.cache, Some(cache) if cache.key == key) {
         resample(pane, state, key);
     }
