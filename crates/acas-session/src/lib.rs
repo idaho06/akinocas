@@ -19,7 +19,7 @@ mod undo;
 pub use definitions::{Definition, Definitions};
 pub use entry::{Body, Entry, EntryId, EntryKind};
 pub use error::EditError;
-pub use file::{FORMAT_VERSION, FileError, migrate};
+pub use file::{FORMAT_VERSION, FileError, MAX_ENTRY_ID, migrate};
 pub use io::write_atomic;
 pub use plot::{Curve, PanePlace, PlotView};
 pub use provenance::{ArgValue, Provenance};

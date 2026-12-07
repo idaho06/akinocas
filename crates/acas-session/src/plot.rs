@@ -34,6 +34,15 @@ pub struct PlotView {
     pub grid: bool,
 }
 
+impl PlotView {
+    /// Whether the view can be drawn and moved (ADR 0030 §5): on each axis both bounds and
+    /// the span are finite, `min < max`, and the span is at least `1e-12` times the larger
+    /// bound's size, so a pixel step is still a change in `f64`.
+    pub fn is_usable(&self) -> bool {
+        todo!("R4")
+    }
+}
+
 impl Default for PlotView {
     /// −5..5 on both axes, no aspect lock, with a grid (Proposed).
     fn default() -> Self {

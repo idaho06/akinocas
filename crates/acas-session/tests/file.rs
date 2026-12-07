@@ -7,8 +7,8 @@ use acas_expr::build::*;
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_expr::{Expr, Path};
 use acas_session::{
-    AngleUnit, ArgValue, Domain, EntryId, FORMAT_VERSION, FileError, Provenance, Session,
-    SessionSettings, migrate,
+    AngleUnit, ArgValue, Domain, EntryId, FORMAT_VERSION, FileError, MAX_ENTRY_ID, Provenance,
+    Session, SessionSettings, migrate,
 };
 use serde_json::{Value, json};
 
@@ -232,6 +232,57 @@ fn ids_continue_after_a_deleted_input() {
     v["entries"][1]["provenance"]["inputs"] = json!([12]);
     let mut s = load(&v).expect("loads");
     assert_eq!(s.append(sym("y"), None, Provenance::Authored), EntryId(13));
+}
+
+// ADR 0030 §6 (implementation-plan R4): ids above 2^53 are refused, so `last_id` cannot
+// overflow on the next append.
+
+#[test]
+fn the_id_bound_is_2_pow_53() {
+    assert_eq!(MAX_ENTRY_ID, 9_007_199_254_740_992);
+}
+
+#[test]
+fn an_id_at_the_bound_loads_and_the_next_id_follows() {
+    let mut v = saved(&sample());
+    v["entries"][0]["id"] = json!(MAX_ENTRY_ID);
+    let mut s = load(&v).expect("loads");
+    assert_eq!(
+        s.append(sym("y"), None, Provenance::Authored),
+        EntryId(MAX_ENTRY_ID + 1)
+    );
+}
+
+#[test]
+fn an_entry_id_above_the_bound_is_refused() {
+    for id in [MAX_ENTRY_ID + 1, u64::MAX] {
+        let mut v = saved(&sample());
+        v["entries"][0]["id"] = json!(id);
+        assert!(matches!(load(&v), Err(FileError::Invalid(_))), "{id}");
+    }
+}
+
+#[test]
+fn a_provenance_input_above_the_bound_is_refused() {
+    let mut v = saved(&sample());
+    v["entries"][1]["provenance"]["inputs"] = json!([u64::MAX]);
+    assert!(matches!(load(&v), Err(FileError::Invalid(_))));
+}
+
+// ADR 0030 §3 (implementation-plan R4): the lexer's caps hold for files too.
+
+#[test]
+fn a_number_past_the_cap_in_a_file_is_refused() {
+    let mut v = saved(&sample());
+    v["entries"][0]["text"] = json!("1e-100001");
+    assert!(matches!(load(&v), Err(FileError::Invalid(_))));
+}
+
+#[test]
+fn a_name_past_the_cap_in_a_file_is_refused() {
+    let mut v = saved(&sample());
+    v["entries"][0]["text"] = json!("a".repeat(256));
+    assert!(matches!(load(&v), Err(FileError::Invalid(_))));
 }
 
 #[test]

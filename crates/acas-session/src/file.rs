@@ -24,6 +24,10 @@ const FORMAT: &str = "akinocas-session";
 /// the first; [`migrate`] carries older files forward.
 pub const FORMAT_VERSION: u32 = 1;
 
+/// The largest entry id a session file may hold (ADR 0030 §6): 2^53, the largest integer every
+/// JSON reader keeps exactly. The id counter then cannot overflow.
+pub const MAX_ENTRY_ID: u64 = 1 << 53;
+
 /// Why a session file could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum FileError {

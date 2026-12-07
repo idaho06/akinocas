@@ -257,6 +257,53 @@ fn a_source_id_counts_toward_the_next_id() {
 }
 
 #[test]
+fn a_curve_source_above_the_id_bound_is_refused() {
+    // ADR 0030 §6 (implementation-plan R4).
+    let mut v = saved(&plotted());
+    v["plots"][0]["curves"][0]["source"] = json!(u64::MAX);
+    assert!(load(&v).is_err());
+}
+
+// ---- PlotView::is_usable (ADR 0030 §5; implementation-plan R4) ----
+
+fn view(x: (f64, f64), y: (f64, f64)) -> PlotView {
+    PlotView {
+        x,
+        y,
+        ..PlotView::default()
+    }
+}
+
+#[test]
+fn ordinary_views_are_usable() {
+    assert!(PlotView::default().is_usable());
+    assert!(zoomed().is_usable());
+    assert!(view((-1e-6, 1e-6), (-5.0, 5.0)).is_usable());
+    assert!(view((1e9, 1e9 + 1.0), (-1e300, 1e300)).is_usable());
+}
+
+#[test]
+fn an_empty_or_reversed_range_is_not_usable() {
+    assert!(!view((1.0, 1.0), (-5.0, 5.0)).is_usable());
+    assert!(!view((-5.0, 5.0), (2.0, -2.0)).is_usable());
+}
+
+#[test]
+fn a_non_finite_range_or_span_is_not_usable() {
+    assert!(!view((f64::NAN, 5.0), (-5.0, 5.0)).is_usable());
+    assert!(!view((-5.0, f64::INFINITY), (-5.0, 5.0)).is_usable());
+    assert!(!view((-5.0, 5.0), (f64::NEG_INFINITY, 0.0)).is_usable());
+    // Both bounds finite, but the span overflows.
+    assert!(!view((-1e308, 1e308), (-5.0, 5.0)).is_usable());
+}
+
+#[test]
+fn a_span_below_float_spacing_is_not_usable() {
+    assert!(!view((1e16, 1e16 + 2.0), (-5.0, 5.0)).is_usable());
+    assert!(!view((-5.0, 5.0), (-1e20, -1e20 + 1e7)).is_usable());
+}
+
+#[test]
 fn a_malformed_plot_is_refused() {
     let mut v = saved(&plotted());
     v["plots"][0]["curves"][0]["expr"] = json!("x^^2");
