@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::f64::consts::{E, PI};
 
-use acas_expr::{Decimal, Expr, Head, Name, names};
+use acas_expr::{Expr, Head, Name, names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
@@ -89,7 +89,7 @@ impl Compiler<'_> {
         let op = match expr {
             Expr::Int(n) => Op::Const(bigint_to_f64(n)),
             Expr::Rational(r) => Op::Const(rational_to_f64(r)),
-            Expr::Decimal(d) => Op::Const(decimal_to_f64(d)),
+            Expr::Decimal(d) => Op::Const(d.to_f64()),
             Expr::Sym(name) => self.sym(name)?,
             Expr::Node(head, children) => self.node(head, children)?,
         };
@@ -340,13 +340,6 @@ fn bigint_to_f64(n: &BigInt) -> f64 {
 /// A rational as f64.
 fn rational_to_f64(r: &BigRational) -> f64 {
     bigint_to_f64(r.numer()) / bigint_to_f64(r.denom())
-}
-
-/// The exact decimal `mantissa · 10^exp10` as f64.
-fn decimal_to_f64(d: &Decimal) -> f64 {
-    format!("{}e{}", d.mantissa, d.exp10)
-        .parse::<f64>()
-        .unwrap_or(f64::NAN)
 }
 
 /// `n!` for a non-negative integer `n` (exact to f64, `inf` from 171! on); `NaN` otherwise.

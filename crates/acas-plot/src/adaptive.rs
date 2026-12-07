@@ -57,7 +57,7 @@ pub(crate) fn sample_curve(
         let p = point(t);
         match (prev, finite(p)) {
             // Both seed points finite: refine the interval between them.
-            (Some((pt, pp)), true) if finite(pp) => s.interval(pt, pp, t, p, 0, true),
+            (Some((pt, pp)), true) if finite(pp) => s.interval((pt, pp), (t, p), 0, true),
             // The curve leaves the defined region: end the polyline at the gap's boundary.
             (Some((pt, pp)), false) if finite(pp) => {
                 let end = s.approach_gap((pt, pp), t);
@@ -67,7 +67,7 @@ pub(crate) fn sample_curve(
             // The curve re-enters the defined region: restart a polyline at the boundary.
             (Some((pt, _)), true) => {
                 let start = s.approach_gap((t, p), pt);
-                s.restart(start, t, p, 0, true);
+                s.restart(start, (t, p), 0, true);
             }
             // The first seed point opens the first polyline.
             (None, true) => s.begin(t, p),
@@ -116,6 +116,9 @@ fn jump_is_pole(a: f64, b: f64, range: (f64, f64)) -> bool {
     let len = range.1 - range.0;
     (sign_change && lo < range.0 && hi > range.1) || hi - lo > JUMP_FACTOR * len
 }
+
+/// One end of the parameter interval being refined: its parameter and the curve's point there.
+type End = (f64, [f64; 2]);
 
 /// The sampler's state: the point function, the pixel scales, the point budget and the
 /// polylines built so far.
@@ -177,97 +180,88 @@ impl Sampler<'_> {
         (self.point)(t)
     }
 
-    /// Starts a new polyline at `start` and refines from it toward `(b, pb)`.
-    fn restart(
-        &mut self,
-        start: (f64, [f64; 2]),
-        b: f64,
-        pb: [f64; 2],
-        depth: u32,
-        allow_cut: bool,
-    ) {
+    /// Starts a new polyline at `start` and refines from it toward `b`.
+    fn restart(&mut self, start: End, b: End, depth: u32, allow_cut: bool) {
         self.begin(start.0, start.1);
-        if start.0 < b {
-            self.interval(start.0, start.1, b, pb, depth, allow_cut);
+        if start.0 < b.0 {
+            self.interval(start, b, depth, allow_cut);
         } else {
-            self.push(b, pb);
+            self.push(b.0, b.1);
         }
     }
 
-    /// Cuts the current polyline between the boundary points `left` and `right`: it ends at
-    /// `left`, and a new polyline starts at `right` and refines toward `(b, pb)`.
-    fn cut(
-        &mut self,
-        left: (f64, [f64; 2]),
-        right: (f64, [f64; 2]),
-        b: f64,
-        pb: [f64; 2],
-        depth: u32,
-    ) {
+    /// Cuts the current polyline between the boundary points `left` and `right`: the stretch
+    /// from `a` to `left` is refined first — a pole inside it is cut too — then the polyline
+    /// ends at `left`, and a new polyline starts at `right` and refines toward `b`. The
+    /// refinement of `[a, left]` runs with `allow_cut = false`, so the cut's own pole at its
+    /// right edge `left` is not re-detected there.
+    fn cut(&mut self, a: End, left: End, right: End, b: End, depth: u32, allow_cut: bool) {
+        self.interval(a, left, depth, false);
         self.push(left.0, left.1);
         self.close_line();
-        self.restart(right, b, pb, depth, false);
+        self.restart(right, b, depth, allow_cut);
     }
 
     /// Refines the interval `[a, b]`, whose ends are finite and in the current polyline,
     /// appending its points and cutting where the curve is not finite or has a pole.
-    /// `allow_cut` is false right after a cut, so a cut is never re-detected at its own
-    /// edge.
-    fn interval(
-        &mut self,
-        a: f64,
-        pa: [f64; 2],
-        b: f64,
-        pb: [f64; 2],
-        depth: u32,
-        allow_cut: bool,
-    ) {
-        let m = 0.5 * (a + b);
-        if !(m > a && m < b) {
-            self.push(b, pb);
+    /// `allow_cut` is false when `b` is the edge of a cut, so that the cut's own pole just
+    /// outside `b` is not re-detected; the half of a bisection away from that edge gets
+    /// `allow_cut = true` back, so another pole inside the interval is still cut. A pole is
+    /// looked for before the off-screen shortcut, because a second pole can hide inside a
+    /// stretch whose sampled points are all off the view. The recursion is bounded by the
+    /// depth limit, the point budget and the midpoint check, which stops at an interval
+    /// whose ends are adjacent floats.
+    fn interval(&mut self, a: End, b: End, depth: u32, allow_cut: bool) {
+        let m = 0.5 * (a.0 + b.0);
+        if !(m > a.0 && m < b.0) {
+            self.push(b.0, b.1);
             return;
         }
         let pm = self.at(m);
         if !finite(pm) {
-            self.cut_at_gap(a, pa, m, b, pb, depth);
+            self.cut_at_gap(a, m, b, depth, allow_cut);
             return;
         }
-        if off_screen(&self.view, pa, pm, pb) {
-            self.push(b, pb);
+        if allow_cut
+            && let Some(axis) = self.pole_suspected(a.1, b.1)
+            && self.cut_at_pole(a, b, axis, depth, allow_cut)
+        {
             return;
         }
-        if allow_cut && let Some(axis) = self.pole_suspected(pa, pb) {
-            self.cut_at_pole(a, pa, b, pb, axis, depth);
+        if off_screen(&self.view, a.1, pm, b.1) {
+            self.push(b.0, b.1);
             return;
         }
-        if depth >= MAX_DEPTH || self.used >= self.budget || self.smooth(pa, pm, pb) {
-            self.push(b, pb);
+        if depth >= MAX_DEPTH || self.used >= self.budget || self.smooth(a.1, pm, b.1) {
+            self.push(b.0, b.1);
             return;
         }
-        self.interval(a, pa, m, pm, depth + 1, allow_cut);
-        self.interval(m, pm, b, pb, depth + 1, allow_cut);
+        let mid = (m, pm);
+        self.interval(a, mid, depth + 1, true);
+        self.interval(mid, b, depth + 1, allow_cut);
     }
 
     /// Cuts at the gap around the non-finite point `m` inside `[a, b]`: approaches the
     /// boundaries of the defined region on both sides by bisection and starts a new
     /// polyline after the gap.
-    fn cut_at_gap(&mut self, a: f64, pa: [f64; 2], m: f64, b: f64, pb: [f64; 2], depth: u32) {
-        let left = self.approach_gap((a, pa), m);
-        let right = self.approach_gap((b, pb), m);
-        self.cut(left, right, b, pb, depth);
+    fn cut_at_gap(&mut self, a: End, m: f64, b: End, depth: u32, allow_cut: bool) {
+        let left = self.approach_gap(a, m);
+        let right = self.approach_gap(b, m);
+        self.cut(a, left, right, b, depth, allow_cut);
     }
 
     /// Cuts at a suspected pole inside `[a, b]`: bisects on the coordinate `axis` that
     /// jumped, toward the point of unbounded growth, and does not join the two sides of it.
-    fn cut_at_pole(&mut self, a: f64, pa: [f64; 2], b: f64, pb: [f64; 2], axis: usize, depth: u32) {
+    /// Returns false when the bisection ends with both its ends on one side of the suspected
+    /// pole (no sign change between them, and no gap): the jump was steepness next to an
+    /// edge, not a pole inside, so nothing is cut and the caller refines `[a, b]` as usual.
+    fn cut_at_pole(&mut self, a: End, b: End, axis: usize, depth: u32, allow_cut: bool) -> bool {
         let mut lo = a;
-        let mut plo = pa;
         let mut hi = b;
-        let mut phi = pb;
         let mut gap_at = None;
         for _ in 0..POLE_STEPS {
-            let m = 0.5 * (lo + hi);
-            if !(m > lo && m < hi) {
+            let m = 0.5 * (lo.0 + hi.0);
+            if !(m > lo.0 && m < hi.0) {
                 break;
             }
             let pm = self.at(m);
@@ -275,27 +269,27 @@ impl Sampler<'_> {
                 gap_at = Some(m);
                 break;
             }
-            if pm[axis].is_sign_negative() != plo[axis].is_sign_negative() {
-                hi = m;
-                phi = pm;
-            } else if pm[axis].is_sign_negative() != phi[axis].is_sign_negative()
-                || pm[axis].abs() > plo[axis].abs()
+            if pm[axis].is_sign_negative() != lo.1[axis].is_sign_negative() {
+                hi = (m, pm);
+            } else if pm[axis].is_sign_negative() != hi.1[axis].is_sign_negative()
+                || pm[axis].abs() > lo.1[axis].abs()
             {
-                lo = m;
-                plo = pm;
+                lo = (m, pm);
             } else {
-                hi = m;
-                phi = pm;
+                hi = (m, pm);
             }
         }
         let (left, right) = match gap_at {
-            Some(m) => (
-                self.approach_gap((lo, plo), m),
-                self.approach_gap((hi, phi), m),
-            ),
-            None => ((lo, plo), (hi, phi)),
+            Some(m) => (self.approach_gap(lo, m), self.approach_gap(hi, m)),
+            None => (lo, hi),
         };
-        self.cut(left, right, b, pb, depth);
+        let straddles =
+            gap_at.is_some() || left.1[axis].is_sign_negative() != right.1[axis].is_sign_negative();
+        if !straddles {
+            return false;
+        }
+        self.cut(a, left, right, b, depth, allow_cut);
+        true
     }
 
     /// Bisects between the finite point `defined` and the non-finite parameter `undefined`

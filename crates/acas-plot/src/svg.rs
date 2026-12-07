@@ -66,7 +66,8 @@ pub fn ticks(lo: f64, hi: f64, max: usize) -> Vec<f64> {
 /// The multiples of `step` in `lo..=hi` when there are between 1 and `max` of them, or `None`.
 /// The tolerance `tol = 1e-9 * step` makes exact ends count, and a tick that falls outside
 /// `lo..=hi` only by that tolerance (plus a few ulps of the range) is clamped to the end
-/// instead of dropped; `0` is never `-0.0`.
+/// instead of dropped; `0` is never `-0.0`. The ticks are enumerated by an integer index, so
+/// the loop ends even where `n + 1.0 == n` (past 2^53).
 fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
     let tol = 1e-9 * step;
     let n_lo = (lo / step - tol).ceil();
@@ -76,26 +77,23 @@ fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
         return None;
     }
     let mut out = Vec::with_capacity((count as usize).min(4096));
-    let mut n = n_lo;
-    while n <= n_hi {
+    for i in 0..count as usize {
+        let n = n_lo + i as f64;
         let raw = n * step;
         let mut v = if raw == 0.0 { 0.0 } else { raw };
         let slack = tol + 8.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(v.abs());
         if v < lo {
             if lo - v > slack {
-                n += 1.0;
                 continue;
             }
             v = lo;
         } else if v > hi {
             if v - hi > slack {
-                n += 1.0;
                 continue;
             }
             v = hi;
         }
         out.push(v);
-        n += 1.0;
     }
     Some(out)
 }
