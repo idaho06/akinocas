@@ -10,6 +10,7 @@ use acas_session::{ArgValue, EntryId, Provenance, Session};
 use crate::form::FormState;
 use crate::palette::PaletteState;
 use crate::plot::PlotState;
+use crate::prefs::Preferences;
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
@@ -51,9 +52,10 @@ pub struct AppState {
     pub zoom: i32,
     /// The plot pane's cross, size, trace and current curve (implementation-plan P7.9 loop b).
     pub plot: PlotState,
-    /// Whether `P` simplifies the expression with the engine before plotting it (ADR 0028 §1:
-    /// off by default, as written like Derive; the preference comes in P8.2).
-    pub plot_simplify: bool,
+    /// The preferences (implementation-plan P8.2a; ADR 0029 §9–§10): the time limit of every
+    /// engine job, the default digits of the Approximate form, the settings of a new session and
+    /// whether `P` simplifies with the engine before plotting (ADR 0028 §1).
+    pub prefs: Preferences,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,

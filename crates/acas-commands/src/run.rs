@@ -276,7 +276,7 @@ pub(crate) fn start_guess(
     )
 }
 
-/// `plot.add` with `AppState::plot_simplify` on (ADR 0028 §1): starts the ONE Simplify job
+/// `plot.add` with `Preferences::simplify_first` on (ADR 0028 §1): starts the ONE Simplify job
 /// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
 /// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
 /// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not

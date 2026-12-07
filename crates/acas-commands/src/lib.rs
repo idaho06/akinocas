@@ -11,6 +11,7 @@ pub mod form;
 pub mod menu;
 pub mod palette;
 pub mod plot;
+pub mod prefs;
 pub mod registry;
 mod run;
 mod select;
@@ -28,6 +29,7 @@ pub use form::{FieldKind, FormField, FormState};
 pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
+pub use prefs::Preferences;
 pub use registry::Registry;
 pub use settings::{eval_settings, plot_angle};
 pub use spec::{

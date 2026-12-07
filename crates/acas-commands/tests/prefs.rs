@@ -1,0 +1,276 @@
+//! The preferences (implementation-plan P8.2a; ADR 0029 §9–§10; document-model.md §5):
+//! `preferences.toml` read with per-key fallbacks and issues, written back, and fed into the
+//! engine's time limit, the Approximate form's default and a new session.
+
+use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, update};
+use acas_engine::{EngineOp, EngineRequest};
+use acas_expr::parser::{ImplicitMul, InputMode, parse};
+use acas_session::{AngleUnit, Domain, Provenance, SessionSettings};
+
+const FULL: &str = r#"
+[session_defaults]
+input_mode = "word"
+implicit_mul = "tight"
+domain = "complex"
+angle_unit = "degree"
+
+[command_defaults]
+approximate_digits = 10
+
+[appearance]
+math_font = "Latin Modern Math"
+math_size = 28
+
+[engine]
+time_limit_seconds = 5
+
+[plot]
+simplify_first = true
+"#;
+
+fn full() -> Preferences {
+    Preferences {
+        session_defaults: SessionSettings {
+            input_mode: InputMode::Word,
+            implicit_mul: ImplicitMul::Tight,
+            domain: Domain::Complex,
+            angle_unit: AngleUnit::Degree,
+            assumptions: vec![],
+        },
+        approximate_digits: 10,
+        math_font: "Latin Modern Math".into(),
+        math_size: 28,
+        time_limit_seconds: 5,
+        simplify_first: true,
+    }
+}
+
+// ---- reading ----
+
+#[test]
+fn the_defaults_are_derives_and_the_apps() {
+    let p = Preferences::default();
+    assert_eq!(p.session_defaults, SessionSettings::default());
+    assert_eq!(p.approximate_digits, 6);
+    assert_eq!(p.math_font, "STIX Two Math");
+    assert_eq!(p.math_size, 22);
+    assert_eq!(p.time_limit_seconds, 30);
+    assert!(!p.simplify_first);
+}
+
+#[test]
+fn an_empty_file_gives_the_defaults_with_no_issue() {
+    assert_eq!(Preferences::from_toml(""), (Preferences::default(), vec![]));
+}
+
+#[test]
+fn every_key_is_read() {
+    assert_eq!(Preferences::from_toml(FULL), (full(), vec![]));
+}
+
+#[test]
+fn a_partial_file_keeps_the_other_defaults() {
+    let (p, issues) = Preferences::from_toml("[engine]\ntime_limit_seconds = 7\n");
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(
+        p,
+        Preferences {
+            time_limit_seconds: 7,
+            ..Preferences::default()
+        }
+    );
+}
+
+#[test]
+fn unknown_keys_and_tables_are_ignored() {
+    let (p, issues) = Preferences::from_toml("theme = \"dark\"\n[files]\nrecent = []\n");
+    assert_eq!(p, Preferences::default());
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn text_that_is_not_toml_gives_the_defaults_and_one_issue() {
+    let (p, issues) = Preferences::from_toml("this is [not toml");
+    assert_eq!(p, Preferences::default());
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(issues[0].starts_with("preferences: "), "{issues:?}");
+}
+
+#[test]
+fn a_bad_value_keeps_that_keys_default_and_names_the_key() {
+    let cases = [
+        (
+            "[session_defaults]\ninput_mode = \"sideways\"\n",
+            "input_mode",
+        ),
+        ("[session_defaults]\nimplicit_mul = 3\n", "implicit_mul"),
+        ("[session_defaults]\ndomain = \"quaternion\"\n", "domain"),
+        (
+            "[session_defaults]\nangle_unit = \"gradian\"\n",
+            "angle_unit",
+        ),
+        (
+            "[command_defaults]\napproximate_digits = 0\n",
+            "approximate_digits",
+        ),
+        (
+            "[command_defaults]\napproximate_digits = 101\n",
+            "approximate_digits",
+        ),
+        (
+            "[command_defaults]\napproximate_digits = \"six\"\n",
+            "approximate_digits",
+        ),
+        ("[appearance]\nmath_font = 12\n", "math_font"),
+        ("[appearance]\nmath_size = 9\n", "math_size"),
+        ("[appearance]\nmath_size = 49\n", "math_size"),
+        ("[engine]\ntime_limit_seconds = 0\n", "time_limit_seconds"),
+        (
+            "[engine]\ntime_limit_seconds = 3601\n",
+            "time_limit_seconds",
+        ),
+        ("[plot]\nsimplify_first = \"yes\"\n", "simplify_first"),
+    ];
+    for (text, key) in cases {
+        let (p, issues) = Preferences::from_toml(text);
+        assert_eq!(p, Preferences::default(), "{text}");
+        assert_eq!(issues.len(), 1, "{text}: {issues:?}");
+        assert!(
+            issues[0].starts_with(&format!("preferences: {key}: ")),
+            "{text}: {issues:?}"
+        );
+    }
+}
+
+#[test]
+fn one_bad_value_does_not_spoil_the_others() {
+    let text = FULL.replace("math_size = 28", "math_size = 1000");
+    let (p, issues) = Preferences::from_toml(&text);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(
+        p,
+        Preferences {
+            math_size: 22,
+            ..full()
+        }
+    );
+}
+
+#[test]
+fn the_edges_of_the_ranges_are_accepted() {
+    let text = "[command_defaults]\napproximate_digits = 100\n[appearance]\nmath_size = 10\n\
+                [engine]\ntime_limit_seconds = 3600\n";
+    let (p, issues) = Preferences::from_toml(text);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(
+        (p.approximate_digits, p.math_size, p.time_limit_seconds),
+        (100, 10, 3600)
+    );
+}
+
+// ---- writing ----
+
+#[test]
+fn writing_then_reading_gives_the_same_preferences() {
+    for p in [Preferences::default(), full()] {
+        assert_eq!(Preferences::from_toml(&p.to_toml()), (p.clone(), vec![]));
+    }
+}
+
+#[test]
+fn the_written_file_has_the_documented_tables_in_order() {
+    let text = Preferences::default().to_toml();
+    let tables: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with('['))
+        .map(str::trim)
+        .collect();
+    assert_eq!(
+        tables,
+        [
+            "[session_defaults]",
+            "[command_defaults]",
+            "[appearance]",
+            "[engine]",
+            "[plot]"
+        ]
+    );
+    assert!(text.contains("input_mode = \"character\""), "{text}");
+    assert!(text.contains("approximate_digits = 6"), "{text}");
+    assert!(text.contains("math_font = \"STIX Two Math\""), "{text}");
+    assert!(!text.contains("theme"), "no theme before P9.2");
+    assert!(!text.contains('\r'), "\\n line endings only");
+}
+
+// ---- derived values ----
+
+#[test]
+fn the_time_limit_is_in_milliseconds() {
+    assert_eq!(Preferences::default().time_limit_ms(), 30_000);
+    assert_eq!(full().time_limit_ms(), 5_000);
+}
+
+#[test]
+fn a_new_session_takes_the_preferred_settings_and_is_empty() {
+    let s = full().new_session();
+    assert_eq!(s.settings(), &full().session_defaults);
+    assert!(s.entries().is_empty());
+    assert!(!s.can_undo());
+}
+
+// ---- the app state uses them ----
+
+fn with_entry(prefs: Preferences, text: &str) -> AppState {
+    let mut state = AppState::new();
+    state.prefs = prefs;
+    let expr = parse(text, &state.session.parse_context()).expect("parses");
+    let id = state
+        .session
+        .append(expr, Some(text.to_string()), Provenance::Authored);
+    state.highlight = Some(id);
+    state
+}
+
+fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
+    update(state, &Registry::builtin(), Action::Run(CommandId::new(id)))
+}
+
+fn job(effects: Vec<Effect>) -> EngineRequest {
+    match <[Effect; 1]>::try_from(effects) {
+        Ok([Effect::RunEngine(_, request)]) => request,
+        other => panic!("expected one engine job: {other:?}"),
+    }
+}
+
+#[test]
+fn engine_jobs_take_the_preferred_time_limit() {
+    let mut state = with_entry(full(), "x + x");
+    run(&mut state, "algebra.simplify");
+    let request = job(run(&mut state, "form.submit"));
+    assert_eq!(request.time_limit_ms, 5_000);
+}
+
+#[test]
+fn the_approximate_form_opens_with_the_preferred_digits() {
+    let mut state = with_entry(full(), "2^(1/2)");
+    run(&mut state, "algebra.approximate");
+    let form = state.form.as_ref().expect("a form is open");
+    let digits = form
+        .fields
+        .iter()
+        .find(|f| f.name == "digits")
+        .expect("a digits field");
+    assert_eq!(digits.text, "10");
+    match job(run(&mut state, "form.submit")).op {
+        EngineOp::Approximate { digits, .. } => assert_eq!(digits, 10),
+        other => panic!("not an Approximate: {other:?}"),
+    }
+}
+
+#[test]
+fn the_default_preferences_keep_six_digits() {
+    let mut state = with_entry(Preferences::default(), "2^(1/2)");
+    run(&mut state, "algebra.approximate");
+    let form = state.form.as_ref().expect("a form is open");
+    assert_eq!(form.fields[1].text, "6");
+}

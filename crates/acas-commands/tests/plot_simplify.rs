@@ -1,5 +1,5 @@
 //! Simplify before plotting (implementation-plan P7.9 loop d; ADR 0028 §1): off by default, a
-//! curve plots the expression as written; with `AppState::plot_simplify` on, `P` sends a
+//! curve plots the expression as written; with `Preferences::simplify_first` on, `P` sends a
 //! Simplify job on the expanded expression and the reply becomes the curve.
 
 use acas_commands::{Action, AppState, CommandId, Effect, JobId, Mode, Registry, update};
@@ -15,7 +15,7 @@ fn typed(text: &str) -> Expr {
 /// `texts` authored as #1, #2, …, the last one highlighted, with simplify-first on.
 fn simplifying(texts: &[&str]) -> AppState {
     let mut state = AppState::new();
-    state.plot_simplify = true;
+    state.prefs.simplify_first = true;
     for text in texts {
         let expr = parse(text, &state.session.parse_context()).expect("parses");
         let id = state
@@ -58,7 +58,7 @@ fn status(state: &AppState) -> String {
 
 #[test]
 fn it_is_off_by_default() {
-    assert!(!AppState::new().plot_simplify);
+    assert!(!AppState::new().prefs.simplify_first);
 }
 
 #[test]

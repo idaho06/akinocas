@@ -112,12 +112,12 @@ pub(crate) fn submit(
 /// anything that cannot be plotted is refused with `Plot: <reason>` and nothing changes — no
 /// curve, no pane, no mode. The pane opens Beside when it is Hidden (§3). A parametric curve
 /// first opens its parameter-range form (§12) and is added on the form's submit. Plotting needs
-/// no engine, so it is not refused while a job runs — unless `AppState::plot_simplify` is on:
+/// no engine, so it is not refused while a job runs — unless `Preferences::simplify_first` is on:
 /// then `P` is refused with the busy message while a job runs, and otherwise sends ONE Simplify
 /// job on the expanded expression; the job's reply becomes the curve (see [`add_simplified`]).
 /// Returns the job's one [`Effect::RunEngine`], or no effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
-    if state.plot_simplify && refuse_if_busy(state) {
+    if state.prefs.simplify_first && refuse_if_busy(state) {
         return Vec::new();
     }
     let Some(expr) = highlighted_expr_ref(state) else {
@@ -127,7 +127,7 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     let (target, _) = select::command_target(expr, state.selection.as_ref());
     match classify_target(state, &target) {
         Ok((expanded, kind)) => {
-            if state.plot_simplify {
+            if state.prefs.simplify_first {
                 return crate::run::start_plot_simplify(state, expanded, source);
             }
             add_classified(state, expanded, kind, source);
