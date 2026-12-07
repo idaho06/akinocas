@@ -97,7 +97,18 @@ pub enum LexErrorKind {
     /// `²` or `³` followed by another superscript, `^` or `!` (L3b): `x²³`, `x²^3`, `x²!`.
     #[error("a superscript power cannot be followed by another power or `!`")]
     AmbiguousSuperscript,
+    /// A decimal whose power of ten is beyond [`Decimal::MAX_EXP10`] (ADR 0030 §3):
+    /// `1e100001`, `1e-100001`.
+    #[error("number too large: the power of ten is limited to ±100000")]
+    NumberTooLarge,
+    /// A name longer than [`MAX_NAME_LEN`] characters (ADR 0030 §3).
+    #[error("name too long: at most 255 characters")]
+    NameTooLong,
 }
+
+/// The longest name the lexer accepts, in characters (ADR 0030 §3). It bounds the depth of a
+/// name's subscripts (`a_b_c`) for the printers and the layout.
+pub const MAX_NAME_LEN: usize = 255;
 
 /// Splits `input` into tokens.
 pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {

@@ -121,6 +121,38 @@ fn l2_exponent_out_of_range_is_an_error() {
     assert_eq!(err("1e99999999999").kind, LexErrorKind::BadNumber);
 }
 
+// ADR 0030 §3 (implementation-plan R1a): the power of ten is at most ±100000.
+
+#[test]
+fn l2_power_of_ten_at_the_cap_lexes() {
+    assert_eq!(kinds("1e100000"), vec![dec(1, 100_000)]);
+    assert_eq!(kinds("1e-100000"), vec![dec(1, -100_000)]);
+    assert_eq!(kinds("1.5e-99999"), vec![dec(15, -100_000)]);
+}
+
+#[test]
+fn l2_power_of_ten_past_the_cap_is_too_large() {
+    for input in [
+        "1e100001",
+        "1e-100001",
+        "1.5e-100000",
+        "1e-2147483648",
+        "1e2147483647",
+    ] {
+        let e = err(input);
+        assert_eq!(e.kind, LexErrorKind::NumberTooLarge, "{input}");
+        assert_eq!(e.span, 0..input.len(), "{input}");
+    }
+}
+
+#[test]
+fn l2_many_fraction_digits_count_against_the_cap() {
+    let at_cap = format!("0.{}1", "0".repeat(99_999));
+    assert_eq!(kinds(&at_cap), vec![dec(1, -100_000)]);
+    let past_cap = format!("0.{}1", "0".repeat(100_000));
+    assert_eq!(err(&past_cap).kind, LexErrorKind::NumberTooLarge);
+}
+
 // ---- L3: operators and punctuation ----
 
 #[test]
@@ -186,6 +218,31 @@ fn l4_greek_letters_are_letters() {
 #[test]
 fn l4_underscore_cannot_start_a_name() {
     assert_eq!(err("_x").kind, LexErrorKind::UnexpectedChar('_'));
+}
+
+// ADR 0030 §3 (implementation-plan R1a): a name is at most 255 characters.
+
+#[test]
+fn l4_a_name_at_the_length_cap_lexes() {
+    assert_eq!(acas_expr::lexer::MAX_NAME_LEN, 255);
+    let at_cap = "a".repeat(255);
+    assert_eq!(kinds(&at_cap), vec![name(&at_cap)]);
+    // Characters, not bytes: 255 Greek letters are 510 bytes.
+    let greek = "α".repeat(255);
+    assert_eq!(kinds(&greek), vec![name(&greek)]);
+    let subscripts = format!("a{}", "_a".repeat(127));
+    assert_eq!(kinds(&subscripts), vec![name(&subscripts)]);
+}
+
+#[test]
+fn l4_a_name_past_the_length_cap_is_too_long() {
+    let past_cap = "a".repeat(256);
+    let e = err(&format!("1 + {past_cap}"));
+    assert_eq!(e.kind, LexErrorKind::NameTooLong);
+    assert_eq!(e.span, 4..260);
+    assert_eq!(err(&"α".repeat(256)).kind, LexErrorKind::NameTooLong);
+    let underscores = format!("a{}", "_".repeat(100_000));
+    assert_eq!(err(&underscores).kind, LexErrorKind::NameTooLong);
 }
 
 #[test]

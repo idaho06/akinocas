@@ -38,6 +38,23 @@ pub struct Decimal {
     pub exp10: i32,
 }
 
+impl Decimal {
+    /// The largest `|exp10|` the lexer accepts (ADR 0030 §3). Past it a decimal costs too much
+    /// to print or to make exact, so [`Decimal::value`] gives `None`.
+    pub const MAX_EXP10: i32 = 100_000;
+
+    /// The exact value `mantissa · 10^exp10`, in lowest terms; `None` when `|exp10|` is above
+    /// [`Decimal::MAX_EXP10`].
+    pub fn value(&self) -> Option<BigRational> {
+        todo!("R1a")
+    }
+
+    /// The nearest `f64` to the value: `±inf` past `f64`'s range, `0` below it.
+    pub fn to_f64(&self) -> f64 {
+        todo!("R1a")
+    }
+}
+
 /// A variable, constant or function name. Never empty in trees built by the parser.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Name(String);

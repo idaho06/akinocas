@@ -25,6 +25,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `2*e*3` for the product with Euler's number. Decided by the owner on 2026-12-02 (Q1).
 - **L2a (D)** A typed decimal is **exact**: `1.5` = 3/2, `0.1` = 1/10. Only the Approximate command
   produces approximate numbers. Decided by the owner on 2026-12-02 (Q8); Derive did the same.
+- **L2b (D)** A decimal's power of ten (its exponent minus its fraction digits) is at most ±100000:
+  `1e100000` and `1e-100000` are numbers, while `1e100001` and `0.` followed by 100000 zeros and a
+  `1` are the error `NumberTooLarge` ("number too large"). Derive 3.14 has no exponent literal to
+  compare with (derive-reference check 42). Decided by the owner on 2026-12-07 (ADR 0030 §3).
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
   Unicode synonyms (D): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
 - **L3a (D)** Superscript powers: `²` and `³` are the powers `^2` and `^3`, exactly as if typed
@@ -39,6 +43,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `(x^2)!`. Other superscript characters (`¹`, `⁴`, `ⁿ`, …) stay unexpected characters.
 - **L4 (D)** Names: a letter followed by letters, digits or `_`. Unicode Greek letters (`α`, `π`, …)
   are letters.
+- **L4a (D)** A name is at most 255 characters (not bytes); a longer one is the error
+  `NameTooLong` ("name too long"), underlining the whole name. The cap also bounds a name's
+  subscript depth (`a_b_c`) for the printers and the layout. Decided by the owner on 2026-12-07
+  (ADR 0030 §3).
 - **L5 (D)** Entry references: `#` followed by digits (`#3`).
 
 ## 3. Names: character mode vs word mode
