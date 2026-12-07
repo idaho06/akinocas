@@ -39,6 +39,18 @@
 | **Form** | transient | every math command (ADR 0027 §5) | `Enter` (run), `Esc` (cancel) | keyboard-first argument dialog |
 | **Menu / Palette** | transient | `Alt`/`F10` / `Ctrl+P` | `Esc` | menus, fuzzy command search |
 
+**Commands are gated by mode (ADR 0030 §1–2).**
+- `update()` runs a command only in the modes it is registered for. Anything else is refused
+  with `<Name>: not in <MODE> mode`.
+- In Select a Home command leaves Select first and then runs, which is the "any command" rule
+  above.
+- The palette lists only the commands that can run in the mode it returns to, and the menus grey
+  the others.
+- File, View and the copy items also run in Plot mode. The math, author, entry and Select
+  commands do not.
+- A click on the menu bar opens it from any mode, Plot included. `F10` is the key map's
+  `menu.open` and works in Home and Select.
+
 ## 3. Key map (Home and Select modes)
 
 One-shot commands. Every math command opens its form first (§5), so `S Enter` simplifies. After a
@@ -121,8 +133,8 @@ own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ar
 | `Esc` | back to Home |
 
 The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot. `+` is bindable
-and the cross and zoom keys repeat; in Plot mode `F10` goes to the key machine, not the menu bar
-(ADR 0028 §10). The first `P` opens the pane Beside; View ▸ Show/hide plot pane cycles Beside →
+and the cross and zoom keys repeat; `F10` always goes to the key machine, which opens the menu
+bar in Home and Select (`menu.open`) and zooms out in Plot (ADR 0028 §10; ADR 0030 §4). The first `P` opens the pane Beside; View ▸ Show/hide plot pane cycles Beside →
 Under → hidden (ADR 0028 §3).
 
 ## 4. Menus (Decided, ADR 0027 §4)
@@ -149,7 +161,8 @@ commands for the items: `session.save_as`, `app.quit`, `entry.copy_text`, `view.
 `view.zoom_in`, `view.zoom_out`, `view.theme`, `session.input_mode`, `session.multiplication`,
 `session.domain`, `session.angles`, `session.declare`, `help.about`. Menus must be fully
 operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
-the bar (`F10`, `Alt`), `Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
+the bar (`Alt`; `F10` is the key map's `menu.open`, so `keymap.toml` can move it, ADR 0030 §4),
+`Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
 are our own layer (spike S5, ADR 0017).
 
 Implemented in P6.4 (Proposed where marked P):

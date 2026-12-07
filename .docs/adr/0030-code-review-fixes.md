@@ -1,6 +1,6 @@
 # ADR 0030 — Code-review fixes before Phase 9
 
-- **Status:** Decided (owner, 2026-12-07). Items 1–5 come from the owner's answers when the fix
+- **Status:** Decided (owner, 2026-12-07). Done 2026-12-07 (implementation-plan "Code-review fixes"). Items 1–5 come from the owner's answers when the fix
   round was planned. Items 6–10 are Claude's proposals, accepted with the plan; each is confirmed
   again in its step's test commit. The step details in implementation-plan "Code-review fixes"
   are Proposed.
@@ -92,6 +92,22 @@ These LOW findings are not fixed in this round and are recorded as follow-ups:
 - `write_atomic`'s temporary file and directory sync.
 
 The god files and the public-API discipline are also left for later.
+
+## Amendments
+
+- **2026-12-07 (while the fixes were made):**
+  - **The factor-order key (§7)** is taken from the base of a power. Derive check 43 showed
+    that a power sorts by its total degree, then by its base's degree, then by its base's next
+    coefficient. Expanding the power would have given the wrong order.
+  - **Approximate** reports a result whose power of ten is past the cap as too large, not as an
+    internal error.
+  - **A view change in Plot mode** (pan, wheel zoom, the zoom keys, centre, the options form)
+    is stored only when the view stays usable. The span must also be at least 1e-12 in
+    absolute terms, so a zoom around 0 cannot collapse the view.
+  - **A click on the menu bar** is `Action::OpenMenu`, which is not gated (§1).
+  - **Insert entry** runs in Home and Select too, so `F3`/`F4` work there.
+  - **A math command run while a form is open** is refused.
+  - **A hidden-pane screenshot** is dropped: Copy plot says so, and Export plot fails.
 
 ## Consequences
 

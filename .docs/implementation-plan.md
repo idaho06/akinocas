@@ -2767,7 +2767,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **Commit:** `docs: derive checks for bound variables and huge numbers`.
 
 ### R1a `acas-expr`: lexer caps and Decimal helpers
-- **Status:** open.
+- **Status:** done (2026-12-07): `c9c684c`, `c71047e`, refactor `0068961`.
 - **Scope:** `src/{ast,lexer,error}.rs`, `tests/lexer.rs`, `tests/decimal.rs`; downstream matches
   on `LexErrorKind`.
 - **Spec:**
@@ -2784,19 +2784,19 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   decimals.
 
 ### R1b `acas-expr`: iterative `write_name`
-- **Status:** open.
+- **Status:** done (2026-12-07): `1a73c04`, `e5d1f41`.
 - **Scope:** `src/print/{mathml,latex}.rs`, `tests/{mathml,latex}.rs`.
 - **Spec:** `write_name` loops over the parts between `_` instead of recursing, with the same
   output.
 - **Tests:** the `t2_names` tests stay green. A 255-character `a_a_…` name prints.
 
 ### R1c `acas-expr`: `Expr::depth()`
-- **Status:** open.
+- **Status:** done (2026-12-07): `990ce47`, `18d9995`.
 - **Spec:** the depth of an expression, computed with an explicit stack and no recursion.
 - **Tests:** small trees, and a chain 10⁶ deep (built and dropped iteratively in the test).
 
 ### R2 `acas-symplex`: caps and factor-order keys
-- **Status:** open.
+- **Status:** done (2026-12-07): `db2c050`, `ddc081f`, refactor `c8900f7`.
 - **Spec:**
   - **R2a, the caps:**
     - `to_tree` uses `Decimal::value`. Past the cap it returns `ConvertError::Unsupported`.
@@ -2820,7 +2820,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   - the existing factor tests stay green.
 
 ### R3 `acas-plot`: ticks, second poles, decimals
-- **Status:** open.
+- **Status:** done (2026-12-07): `6393b7e`, `2ad5a97`, refactor `c8900f7`.
 - **Spec:**
   - `svg::multiples` iterates over an integer index;
   - a second pole in the same seed interval is cut, on either side of the first. Today the
@@ -2835,7 +2835,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   - the existing sampler tests stay green.
 
 ### R4 `acas-session`: id bound, usable plot view
-- **Status:** open.
+- **Status:** done (2026-12-07): `822edb4`, `9258ac8`.
 - **Spec:**
   - A loaded file with an entry or curve-source id above `MAX_ENTRY_ID = 2^53` (P) is
     `FileError::Invalid`.
@@ -2847,7 +2847,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   - `is_usable` cases.
 
 ### R5 `acas-engine`: bound variables, result depth
-- **Status:** open. R5a waits for R0b.
+- **Status:** done (2026-12-07): `ea589eb`, `46ca458`, refactor `c8900f7`. R5a waits for R0b.
 - **Spec:**
   - **R5a (ADR 0030 §10; derive-reference checks 39–41):**
     - `Env::expand` walks a defined value and a substituted function body with the current
@@ -2862,12 +2862,12 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   - a deep result in `tests/worker.rs` is "too large" before it is printed.
 
 ### R6 `acas-commands`: Delete leaves Select
-- **Status:** open.
+- **Status:** done (2026-12-07): `effed62`, `9e48900`.
 - **Spec:** `delete_highlighted` calls `select::leave_if_select`.
 - **Tests:** `select.start` then `entry.delete` leaves Select and clears the selection.
 
 ### R7 `acas-commands`: mode gating
-- **Status:** open.
+- **Status:** done (2026-12-07): `806c797`, `8af88a0`.
 - **Scope:** `update.rs`, `registry.rs`, `palette.rs`, `menu.rs`; `acas-app/src/{menu,palette}.rs`
   for the new signatures and the greying.
 - **Spec (ADR 0030 §1–2):**
@@ -2895,7 +2895,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   The test commit lists every command's modes.
 
 ### R8 `acas-commands`: plot guards
-- **Status:** open.
+- **Status:** done (2026-12-07): `6f40f50`, `b1a81b6`. `set_view` also requires an absolute span of at least 1e-12, so a wheel zoom around 0 cannot collapse the view.
 - **Spec:**
   - A pane size is stored as at least 1×1.
   - The cross moves never divide by zero.
@@ -2911,7 +2911,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   - a file with a NaN view.
 
 ### R9 `acas-commands`: one file dialog at a time
-- **Status:** open.
+- **Status:** done (2026-12-07): `fdb3a06`, `3a3d59b`.
 - **Spec:**
   - `AppState::choosing` is set when `ChooseFile` is emitted and cleared by `FileChosen`.
   - While it is set, anything that would choose a file is refused with `A file dialog is already
@@ -2921,14 +2921,14 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   does not quit.
 
 ### R10 `acas-commands`: app state through actions
-- **Status:** open.
+- **Status:** done (2026-12-07): `9fe43c0`, `0a50cad`.
 - **Spec:**
   - `Action::Notice(StatusKind, String)` (P) for the app's own messages.
   - `Action::AuthorEdit(String)`, as `PaletteEdit`. It is a no-op outside Author mode.
 - **Tests:** in `tests/update_*.rs`.
 
 ### R11a `acas-app`: robustness
-- **Status:** open.
+- **Status:** done (2026-12-07): `91ac912`, `98ddad4`.
 - **Spec:**
   - The key prefix is reset when the mode changes outside the key machine.
   - A font switch also resets the entry rows.
@@ -2943,7 +2943,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
     puts them.
 
 ### R11b `acas-app`: F10 through the key map
-- **Status:** open.
+- **Status:** done (2026-12-07): `3164b93`, `d76667b`.
 - **Spec:**
   - The hard-coded `F10` in `menu.rs` goes. The registry's `menu.open` opens the first menu
     through the key machine.
@@ -2952,7 +2952,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **Tests:** F10 opens the menu in Home. A `keymap.toml` that moves `menu.open` frees F10.
 
 ### R11c `acas-app`: use the new actions
-- **Status:** open.
+- **Status:** done (2026-12-07): `50f0a09` (a refactor; the existing author, paste and error tests are its check).
 - **Spec:**
   - The app's status messages go through `Action::Notice`.
   - The F3/F4 insert and the author line's text field go through `Action::AuthorEdit`, as the

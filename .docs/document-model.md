@@ -116,6 +116,14 @@ Rules:
 - Migrations: `fn migrate(value: serde_json::Value, from: u32) -> Result<Value>` chain, each version
   step tested with a fixture file in `crates/acas-session/tests/fixtures/`.
 - Writing is atomic (write to temp file, then rename).
+- **Loading checks two limits (ADR 0030 §3, §5–6):**
+  - An entry id, provenance input or curve source above 2^53 refuses the file, so the id counter
+    cannot overflow.
+  - The lexer's caps hold for every text: a power of ten past ±100000, or a name longer than 255
+    characters, refuses the file.
+- **A plot view that cannot be drawn is reset.** That means a bound not finite, `min ≥ max`, or a
+  span below float spacing. The file opens with the default view and says
+  `Opened <name> (plot view reset)`.
 
 ## 5. Preferences (`preferences.toml`) — Decided keys (ADR 0029 §9)
 

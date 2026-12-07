@@ -48,3 +48,10 @@ supports this was Unverified. Spike S5 probed egui 0.38 on Linux (GNOME on Wayla
 - The UI's fonts must contain every symbol the UI shows (egui's default fonts lack arrows).
 - An egui upgrade touches only the adapter in `acas-app` and re-runs the S5 checks
   (`spikes/s5-egui-keys` keeps them as kittest tests).
+
+## Amendment (2026-12-07, ADR 0030 §4)
+
+- Our menu layer no longer handles `F10`.
+- `F10` is the key map's `menu.open` command, bound in Home and Select. `keymap.toml` can move
+  it, and `F10` can be bound to another command.
+- The layer keeps `Alt` alone, `Alt+letter`, the Menu-mode keys and `Esc`.
