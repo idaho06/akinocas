@@ -2692,8 +2692,23 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   whether Transfer Load replaces or adds to the entries.
 - **The tick labels and the 1-2-5 steps** of the SVG differ from egui_plot's own in the pane.
   The pane's ticks are egui_plot's; the SVG's are `acas_plot::svg::ticks`.
-- **Simplify:** the screenshot handling in `AkinoApp::show` is long and inline; it could move
-  into its own method.
+
+### Phase 8 follow-ups (Claude's /simplify review of Phase 8, 2026-12-07)
+- **Status:** open. The review's behaviour-preserving fixes were applied (`refactor: simplify
+  the phase 8 code`, `refactor(plot): …`). These were left, as they change an API across crates
+  or reach beyond a cleanup:
+- **A purpose on every form:** forms opened with `form::open_fields` are told apart by command
+  id and, under `session.open_recent`, by field name. A `FormPurpose` on `FormState` (unsaved,
+  recent, preferences, reset, plot options, plot range) would route submits by what the form is.
+- **One spelling of the session settings:** `prefs.rs` has its own name tables for the four
+  settings, the session file has serde mirrors with the same spellings, and the Session menu
+  has its own labels (`Radians` there, `Radian` in the preferences form).
+- **Background file I/O:** saving, opening and the PNG export run `write_atomic` (with
+  `sync_all`) and the PNG encoding on the UI thread. That is fine for small files on a local
+  disk; a worker thread, as the file dialog already uses, would keep slow disks from freezing
+  the window. The `writing` revision in `AppState` is kept for that.
+- **`Session::save_to`/`load_from`** are used by tests only; the app writes through
+  `WriteFile` and parses in `files::read`.
 
 ## Phase 9: polish and release 0.1.0 (milestone M3)
 - **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
