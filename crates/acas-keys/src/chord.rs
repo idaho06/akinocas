@@ -85,11 +85,20 @@ pub enum ChordError {
 impl KeyChord {
     /// Parses `Ctrl+S`, `Alt+F`, `S` (letters in either case), `7`, `F10`, a key name (`Enter`,
     /// `Esc`, `Tab`, `Space`, `Backspace`, `Delete`, `Insert`, `Up`, `Down`, `Left`, `Right`,
-    /// `Home`, `End`, `PageUp`, `PageDown`) or a single punctuation character (`?`), which is
+    /// `Home`, `End`, `PageUp`, `PageDown`) or a single punctuation character (`?`, `+`), which is
     /// matched by text. Modifiers are `Ctrl+`, `Alt+` and `Shift+` (Shift is plain, so it is
     /// accepted and dropped).
     pub fn parse(text: &str) -> Result<Self, ChordError> {
-        let parts: Vec<&str> = text.split('+').collect();
+        // A trailing `+` is the key itself (`+`, `Shift++`), not a separator.
+        let (head, plus) = match text.strip_suffix('+') {
+            Some(rest) if rest.is_empty() || rest.ends_with('+') => (rest, true),
+            _ => (text, false),
+        };
+        let mut parts: Vec<&str> = head.split('+').collect();
+        if plus {
+            parts.pop();
+            parts.push("+");
+        }
         let last = parts.len() - 1;
         let mut mods = Mods::default();
         for part in &parts[..last] {

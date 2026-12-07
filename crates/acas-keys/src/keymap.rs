@@ -124,11 +124,14 @@ impl KeyMap {
     }
 }
 
-/// Whether a held key repeats `id` (ADR 0017 item 8, S5 #9): only navigation does: `nav.*`
+/// Whether a held key repeats `id` (ADR 0017 item 8, S5 #9): navigation and the plot moves do: `nav.*`
 /// and the Select-mode moves `select.prev`, `select.next`, `select.parent`, `select.child`,
-/// `select.first`, `select.last`.
+/// `select.first`, `select.last`, and in Plot mode the cross moves and the zooms
+/// (`plot.cross_*`, `plot.zoom_*`; ADR 0028 §10).
 pub fn repeats(id: &str) -> bool {
     id.starts_with("nav.")
+        || id.starts_with("plot.cross_")
+        || id.starts_with("plot.zoom_")
         || matches!(
             id,
             "select.prev"
