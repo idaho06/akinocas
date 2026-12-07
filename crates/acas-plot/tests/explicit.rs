@@ -142,6 +142,21 @@ fn one_over_sin_has_no_vertical_lines() {
 }
 
 #[test]
+fn two_poles_in_one_seed_interval_are_both_cut() {
+    // ADR 0030 (implementation-plan R3): the seed intervals are 0.025 wide here, and both
+    // poles fall inside [0.3, 0.325]. Between them `1/(x - a) + 1/(x - b)` runs through the
+    // whole view, so a pole that is not cut shows as a near-vertical segment. A cut used to
+    // switch pole detection off for the rest of its seed interval.
+    for (a, b) in [(0.304, 0.319), (0.301, 0.322), (0.3013, 0.3027)] {
+        let text = format!("1/(x - {a}) + 1/(x - {b})");
+        let lines = sample(&text, square(5.0));
+        assert_on_curve(&text, &lines);
+        assert_cut_at(&text, &lines, a);
+        assert_cut_at(&text, &lines, b);
+    }
+}
+
+#[test]
 fn a_domain_gap_is_left_empty() {
     let lines = sample("sqrt(x)", square(5.0));
     assert_on_curve("sqrt(x)", &lines);

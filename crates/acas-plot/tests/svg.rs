@@ -289,3 +289,31 @@ fn the_curves_are_clipped_to_the_picture() {
     let end = svg.find("</g>").expect("the group ends");
     assert!(group < path && path < end, "{svg}");
 }
+
+// ADR 0030 (implementation-plan R3): near 1e16 a step of 0.5 is below the spacing of f64, so
+// the tick index stopped advancing and the loop never ended. A watchdog aborts the process
+// instead of hanging.
+
+#[test]
+fn ticks_of_a_range_below_float_spacing_end() {
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        eprintln!("ticks: still running after 20 s, aborting");
+        std::process::abort();
+    });
+    for (lo, hi) in [
+        (1e16, 1e16 + 2.0),
+        (-1e17, -1e17 + 16.0),
+        (1e300, 1.000000000001e300),
+    ] {
+        for max in [2, 5, 10, 25] {
+            let ts = ticks(lo, hi, max);
+            assert!(ts.len() <= max, "{lo}..{hi}, max {max}: {ts:?}");
+            assert!(
+                ts.iter().all(|t| (lo..=hi).contains(t)),
+                "{lo}..{hi}: {ts:?}"
+            );
+            assert!(ts.windows(2).all(|w| w[0] <= w[1]), "{lo}..{hi}: {ts:?}");
+        }
+    }
+}

@@ -2823,11 +2823,15 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **Status:** open.
 - **Spec:**
   - `svg::multiples` iterates over an integer index;
-  - `allow_cut = false` only for the sub-interval at the cut's edge (P);
+  - a second pole in the same seed interval is cut, on either side of the first. Today the
+    stretch before a cut is drawn as one segment, and the stretch after it has pole detection
+    switched off. Both sides are now refined, and detection is off only next to the cut's own
+    edge (P);
   - `eval.rs` uses `Decimal::to_f64`.
 - **Tests:**
   - `ticks(1e16, 1e16+2, 5)` returns (under a watchdog, in its own file);
-  - two poles in one seed interval give no joining segment;
+  - in `tests/explicit.rs`, `1/(x - a) + 1/(x - b)` with both poles in one seed interval
+    crosses neither;
   - the existing sampler tests stay green.
 
 ### R4 `acas-session`: id bound, usable plot view
