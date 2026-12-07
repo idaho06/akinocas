@@ -7,10 +7,12 @@
 //! [`Effect::ReadFile`] do run here — they are plain file I/O, answered at once with
 //! [`Action::FileWritten`]/[`Action::FileFailed`] and [`Action::FileRead`]/[`Action::FileFailed`].
 //! The remaining effects — [`AppEffect`]: [`Effect::InsertText`], [`Effect::CopyText`],
-//! [`Effect::Quit`], [`Effect::ChooseFile`], [`Effect::SaveRecent`] and
-//! [`Effect::SavePreferences`] — are returned to the caller: the app's text widgets own the
-//! caret, the clipboard and the window are the app's, the file dialog, the recent-file list and
-//! the preferences file are the app's too (P6.2c, P6.4, P8.1d, P8.2c; interaction.md §4, §5).
+//! [`Effect::Quit`], [`Effect::ChooseFile`], [`Effect::SaveRecent`], [`Effect::SavePreferences`],
+//! [`Effect::ExportPlot`] and [`Effect::CopyPlotImage`] — are returned to the caller: the app's
+//! text widgets own the caret, the clipboard and the window are the app's, the file dialog, the
+//! recent-file list and the preferences file are the app's too, and the plot's pictures are the
+//! app's (a screenshot needs a real window; P6.2c, P6.4, P8.1d, P8.2c, P8.4b, P8.5;
+//! interaction.md §4, §5).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -41,6 +43,20 @@ pub(crate) enum AppEffect {
     /// Save these preferences in the config directory (`preferences.toml`) and apply the math
     /// font and size (implementation-plan P8.2c; ADR 0029 §9).
     SavePreferences(Preferences),
+    /// Write the plot to `path` in `format` (File ▸ Export plot as SVG/PNG…; implementation-plan
+    /// P8.4b; ADR 0029 §13–§14): the app samples the curves into an SVG, or takes a screenshot
+    /// for a PNG, and answers with [`Action::FileWritten`] or [`Action::FileFailed`], purpose
+    /// [`FilePurpose::ExportPlot`].
+    ExportPlot {
+        /// The file to write.
+        path: PathBuf,
+        /// SVG or PNG.
+        format: acas_commands::export::PlotFormat,
+    },
+    /// Put the plot pane's picture on the clipboard (Edit ▸ Copy plot as image;
+    /// implementation-plan P8.5; ADR 0029 §4, §14): the app takes a screenshot, crops it to the
+    /// pane and hands it to the clipboard.
+    CopyPlotImage,
 }
 
 /// Applies `action` to `state` and runs the effects it returns, in order, until none are
@@ -57,7 +73,10 @@ pub(crate) enum AppEffect {
 /// [`Effect::Quit`] to close the window, and the file effects [`Effect::ChooseFile`] and
 /// [`Effect::SaveRecent`] for the app's dialog and config directory, and
 /// [`Effect::SavePreferences`] for the app to write `preferences.toml` and apply the math font
-/// and size (implementation-plan P8.2c; ADR 0029 §9).
+/// and size (implementation-plan P8.2c; ADR 0029 §9), and [`Effect::ExportPlot`] with
+/// [`Effect::CopyPlotImage`] for the app to write the plot's picture — an SVG of its curves, or
+/// a screenshot cropped to the pane — and answer `FileWritten`/`FileFailed` (implementation-plan
+/// P8.4b, P8.5; ADR 0029 §13–§14).
 pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
@@ -102,8 +121,10 @@ pub(crate) fn dispatch(
             Effect::ChooseFile(request) => app_effects.push(AppEffect::ChooseFile(request)),
             Effect::SaveRecent(recent) => app_effects.push(AppEffect::SaveRecent(recent)),
             Effect::SavePreferences(prefs) => app_effects.push(AppEffect::SavePreferences(prefs)),
-            // The plot export and the plot image copy reach the app in P8.4b and P8.5.
-            Effect::CopyPlotImage | Effect::ExportPlot { .. } => {}
+            Effect::ExportPlot { path, format } => {
+                app_effects.push(AppEffect::ExportPlot { path, format })
+            }
+            Effect::CopyPlotImage => app_effects.push(AppEffect::CopyPlotImage),
         }
     }
     app_effects

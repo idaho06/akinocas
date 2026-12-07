@@ -12,6 +12,7 @@
 
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
+use acas_plot::svg::SvgCurve;
 use acas_plot::{Angle, CompiledCurve, View, classify, compile_curve, param_range};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
@@ -21,6 +22,10 @@ use egui_plot::{
 
 /// The fraction of the window the pane takes by default: half of it (ADR 0028 §3).
 const PANE_FRACTION: f32 = 0.5;
+
+/// The picture size of an SVG export while the pane is hidden: 800×600 (implementation-plan
+/// P8.4b).
+const FALLBACK_SIZE: (u32, u32) = (800, 600);
 
 /// The fixed curve palette, in curve order (ADR 0028 §4: the options form has no colours).
 const PALETTE: [egui::Color32; 7] = [
@@ -291,13 +296,7 @@ fn sync<'a>(
     state: &AppState,
     view: View,
 ) -> (&'a [CompiledEntry], &'a [Polylines]) {
-    let angle = plot_angle(state.session.settings().angle_unit);
-    let curves = state.session.curves();
-    if !matches!(&pane.compiled, Some(cache) if cache.curves.as_slice() == curves && cache.angle == angle)
-    {
-        pane.compiled = Some(compile_all(&state.session, curves, angle));
-        pane.sampled = None;
-    }
+    sync_compiled(pane, state);
     let size = state.plot.pane;
     if !matches!(&pane.sampled, Some(cache) if cache.view == view && cache.pane == size)
         && let Some(compiled) = &pane.compiled
@@ -315,6 +314,53 @@ fn sync<'a>(
         None => &[],
     };
     (entries, polylines)
+}
+
+/// Brings the pane's compiled cache up to date for the session's current curves and angle unit:
+/// the curves are recompiled only when they or the angle unit changed — compared in place,
+/// cloned only then — and the sampled polylines are dropped with them, so a pan or zoom keeps
+/// the compiled curves (implementation-plan P7.10).
+fn sync_compiled(pane: &mut PlotPane, state: &AppState) {
+    let angle = plot_angle(state.session.settings().angle_unit);
+    let curves = state.session.curves();
+    if !matches!(&pane.compiled, Some(cache) if cache.curves.as_slice() == curves && cache.angle == angle)
+    {
+        pane.compiled = Some(compile_all(&state.session, curves, angle));
+        pane.sampled = None;
+    }
+}
+
+/// The plot as an SVG document (implementation-plan P8.4b; ADR 0029 §13): the session's curves —
+/// from the pane's compiled cache, brought up to date first — each sampled at the picture's size
+/// over the session's stored view (not the aspect-widened one the pane draws), then drawn by
+/// [`acas_plot::svg::render`] with the pane's palette colour and legend name per curve and the
+/// view's grid flag. The picture's size is the pane's pixel size while it is shown, else
+/// [`FALLBACK_SIZE`].
+pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
+    let size = pane.frame().map(pixel_size).unwrap_or(FALLBACK_SIZE);
+    sync_compiled(pane, state);
+    let plot_view = *state.session.plot_view();
+    let view = View {
+        x: plot_view.x,
+        y: plot_view.y,
+    };
+    let entries = match &pane.compiled {
+        Some(cache) => cache.entries.as_slice(),
+        None => &[],
+    };
+    let curves = entries
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let colour = PALETTE[i % PALETTE.len()];
+            SvgCurve {
+                polylines: entry.curve.sample(entry.range, &view, size),
+                rgb: [colour.r(), colour.g(), colour.b()],
+                label: entry.name.clone(),
+            }
+        })
+        .collect::<Vec<_>>();
+    acas_plot::svg::render(&curves, &view, size, plot_view.grid)
 }
 
 /// Compiles the session's `curves` in `angle` into a cache keyed by them. A curve that fails to

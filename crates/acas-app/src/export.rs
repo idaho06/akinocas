@@ -17,6 +17,22 @@ use eframe::egui::{ColorImage, Rect};
 /// The part of the screenshot `image` under `rect` (in points, `pixels_per_point` pixels each),
 /// encoded as an 8-bit RGBA PNG.
 pub fn png_of(image: &ColorImage, rect: Rect, pixels_per_point: f32) -> Result<Vec<u8>, String> {
-    let _ = (image, rect, pixels_per_point);
-    todo!("P8.4b")
+    encode_png(&image.region(&rect, Some(pixels_per_point)))
+}
+
+/// `image` as 8-bit RGBA PNG bytes (spike S8).
+fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width() as u32, image.height() as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let rgba: Vec<u8> = image
+        .pixels()
+        .iter()
+        .flat_map(|c| c.to_srgba_unmultiplied())
+        .collect();
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(bytes)
 }

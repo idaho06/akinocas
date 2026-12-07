@@ -6,10 +6,12 @@
 //! (P6.7b; ADR 0026 §3, ADR 0027 §2).
 
 use std::marker::PhantomData;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use acas_commands::export::PlotFormat;
 use acas_commands::{Action, AppState, FilePurpose, FormField, Menu, Mode, Preferences, Registry};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -108,6 +110,13 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The purpose of the file dialog currently open, if any (P8.1d): while one is open a
     /// second `ChooseFile` is ignored.
     dialog: Option<FilePurpose>,
+    /// The screenshot slot of a pending plot shot (implementation-plan P8.4b, P8.5; ADR 0029
+    /// §13–§14): [`Self::request_shot`]'s `request_screenshot` callback stores the image here;
+    /// the next frame's [`Self::show`] takes it and finishes the shot.
+    shot: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
+    /// What the pending screenshot is for — a PNG export to a path, or the clipboard; `None`
+    /// while no shot is pending, and while one is pending a second request is ignored.
+    shot_for: Option<ShotTarget>,
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
     /// unsaved changes are settled; P8.1d).
     quitting: bool,
@@ -199,6 +208,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
             config: crate::config::ConfigDir::none(),
             chooser: None,
             dialog: None,
+            shot: Arc::new(Mutex::new(None)),
+            shot_for: None,
             quitting: false,
             sent_title: None,
             math_base: FORMULA_SIZE,
@@ -279,6 +290,39 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if let Some((purpose, answer)) = dialog_answer {
             self.dialog = None;
             self.dispatch(&ctx, Action::FileChosen(purpose, answer));
+        }
+        // The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): once
+        // egui has delivered it, the shot has a target and the pane's rect is known, crop the
+        // image to the pane and finish the shot — encode it as a PNG and write it, answering
+        // `FileWritten`/`FileFailed` (purpose `ExportPlot`), or put it on the clipboard.
+        if self.shot_for.is_some()
+            && lock(&self.shot).is_some()
+            && let Some(rect) = self.plot.frame()
+        {
+            let (image, target) = (lock(&self.shot).take(), self.shot_for.take());
+            if let (Some(image), Some(target)) = (image, target) {
+                let ppp = ctx.pixels_per_point();
+                match target {
+                    ShotTarget::Png(path) => {
+                        let answer = match crate::export::png_of(&image, rect, ppp) {
+                            Ok(bytes) => match acas_session::write_atomic(&path, &bytes) {
+                                Ok(()) => Action::FileWritten(FilePurpose::ExportPlot, path),
+                                Err(error) => Action::FileFailed(
+                                    FilePurpose::ExportPlot,
+                                    path,
+                                    error.to_string(),
+                                ),
+                            },
+                            Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
+                        };
+                        self.dispatch(&ctx, answer);
+                    }
+                    ShotTarget::Clipboard => {
+                        ctx.copy_image(image.region(&rect, Some(ppp)));
+                        self.state.info("Copied the plot");
+                    }
+                }
+            }
         }
         // The window's close button (ADR 0029 §11): the close is cancelled here and routed
         // through `CloseRequested`, so the unsaved form can settle it first; once the app is
@@ -486,7 +530,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// [`acas_commands::Effect::SaveRecent`] writes `recent.toml` in the config directory
     /// (implementation-plan P6.4, P8.1d; ADR 0027 §4, ADR 0029 §1, §8; interaction.md §4), and
     /// [`acas_commands::Effect::SavePreferences`] applies the math font and size at once and
-    /// writes `preferences.toml` (implementation-plan P8.2c; ADR 0029 §9). An
+    /// writes `preferences.toml` (implementation-plan P8.2c; ADR 0029 §9), and
+    /// [`acas_commands::Effect::ExportPlot`] / [`acas_commands::Effect::CopyPlotImage`] write the
+    /// plot's picture: the SVG is built from the pane's curves and written at once, answered with
+    /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export and the clipboard
+    /// copy need a screenshot, so they start one ([`Self::request_shot`]) and are finished on a
+    /// later frame in [`Self::show`] (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14). An
     /// accept of the author line that fails to parse is marked, so the line shows the error
     /// (P6.8; see [`Self::mark_parse_error`]).
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
@@ -497,9 +546,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if accept {
             self.mark_parse_error(ctx);
         }
-        // The dialogs answered as cancelled at once, because there is no chooser: dispatched
-        // after the effect loop, so the answer does not recurse into this dispatch.
+        // The dialogs answered as cancelled at once, because there is no chooser, and the plot
+        // files written at once (the SVG export): dispatched after the effect loop, so the
+        // answer does not recurse into this dispatch.
         let mut cancelled = Vec::new();
+        let mut file_answers = Vec::new();
         for effect in effects {
             match effect {
                 crate::runtime::AppEffect::InsertText(text) => self.insert_text(ctx, &text),
@@ -541,11 +592,52 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         self.state.error(issues.join("; "));
                     }
                 }
+                // P8.4b, P8.5 (ADR 0029 §13–§14): the plot's pictures are the app's — a
+                // screenshot needs a real window. The SVG is built from the pane's curves and
+                // written at once; the PNG and the clipboard copy start a screenshot, finished
+                // on a later frame in `show`.
+                crate::runtime::AppEffect::ExportPlot { path, format } => match format {
+                    PlotFormat::Svg => {
+                        let svg = crate::plot::svg_of(&self.state, &mut self.plot);
+                        let answer = match acas_session::write_atomic(&path, svg.as_bytes()) {
+                            Ok(()) => Action::FileWritten(FilePurpose::ExportPlot, path),
+                            Err(error) => {
+                                Action::FileFailed(FilePurpose::ExportPlot, path, error.to_string())
+                            }
+                        };
+                        file_answers.push(answer);
+                    }
+                    PlotFormat::Png => self.request_shot(ctx, ShotTarget::Png(path)),
+                },
+                crate::runtime::AppEffect::CopyPlotImage => {
+                    self.request_shot(ctx, ShotTarget::Clipboard)
+                }
             }
+        }
+        for answer in file_answers {
+            self.dispatch(ctx, answer);
         }
         for request in cancelled {
             self.dispatch(ctx, Action::FileChosen(request.purpose, None));
         }
+    }
+
+    /// Starts a plot screenshot for `target` (P8.4b PNG export, P8.5 Copy plot as image;
+    /// ADR 0029 §13–§14): asks egui for a screenshot of the window — the callback stores the
+    /// image in [`Self::shot`] and asks for a repaint, so the next frame's [`Self::show`]
+    /// finishes the shot. While a shot is pending a second request is ignored.
+    fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
+        if self.shot_for.is_some() {
+            return;
+        }
+        self.shot_for = Some(target);
+        let slot = Arc::clone(&self.shot);
+        let repaint = ctx.clone();
+        ctx.request_screenshot(move |image| {
+            *lock(&slot) = Some(image);
+            repaint.request_repaint();
+        });
+        ctx.request_repaint();
     }
 
     /// P6.8 error display: when an accept of the author line (`author.accept` /
@@ -827,6 +919,26 @@ impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
+}
+
+/// What a pending plot screenshot is for (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14):
+/// see [`AkinoApp::shot_for`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum ShotTarget {
+    /// Encode the cropped screenshot as a PNG and write it to this path, answering
+    /// `Action::FileWritten`/`Action::FileFailed` with purpose `FilePurpose::ExportPlot`.
+    Png(PathBuf),
+    /// Put the cropped screenshot on the clipboard (`Context::copy_image`).
+    Clipboard,
+}
+
+/// Locks `mutex`, treating a poisoned lock as unlocked: the screenshot slot is written from the
+/// `request_screenshot` callback and read each frame, and neither cares about the other's
+/// panic (as [`crate::files`]' `FakeChooser` does not either).
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The step of a pressed `←` (−1) or `→` (+1) with no modifier, else `None` (P8.1e).
