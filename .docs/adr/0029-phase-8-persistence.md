@@ -87,6 +87,18 @@ The code before Phase 8:
     the same directory, which is then renamed over the target. This covers sessions, exports,
     preferences and the recent list.
 
+## Amendments
+
+- **2026-12-07 (owner's P8.1d and P8.2c live checks):**
+  - `←`/`→` step through the options of a choice field, and each option's letter is
+    underlined (P8.1e).
+  - A click on a form's text field makes it the focused field (P8.2d).
+  - **File ▸ Reset preferences** (`app.reset_preferences`, also in the palette) asks Reset /
+    Cancel, then applies and saves the defaults (P8.2d; the owner chose a command over a key in
+    the form).
+  - There is no `SetTitle` effect: the app reads `AppState::title()` every frame and sends the
+    title when it changes.
+
 ## Consequences
 
 - `acas-session` gains:

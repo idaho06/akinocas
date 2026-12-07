@@ -2596,6 +2596,17 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Live check:** change the font and the digits, restart, and both persist.
 - **Commits:** a test and a feat commit per crate.
 
+### P8.2d The owner's P8.2c live-check findings (2026-12-07)
+- **Status:** done (2026-12-07): 6 tests in `acas-commands`, 1 in `acas-app`. Implemented by
+  Claude (smaller than a spec). The rest of the preferences form passed the live check.
+- A click on a form's text field did not give it the keys: the form kept its own focused field
+  and took the egui focus back. `Action::FormFocus(index)` now makes the clicked field the
+  focused one, in every form.
+- No way back to the defaults: **File ▸ Reset preferences** (`app.reset_preferences`, also in
+  the palette) asks Reset / Cancel, then applies and saves the defaults (ADR 0029 amendment).
+- Commits: `test(commands): specify the field click and reset preferences`, `fix: the field click
+  and reset preferences`.
+
 ### P8.4b Export plot
 - **Scope:** acas-commands (`export.plot` → `ChooseFile(svg|png)` → `ExportPlot { path, format }`),
   then acas-app (`src/plot.rs`, export).

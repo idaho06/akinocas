@@ -26,7 +26,7 @@ use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
     ANGLE_UNITS, DIGITS_RANGE, DOMAINS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS, MATH_SIZE_RANGE,
-    TIME_LIMIT_RANGE,
+    Preferences, TIME_LIMIT_RANGE,
 };
 use crate::registry::{choice, opt};
 use crate::spec::{ArgKind, CommandId, CommandSpec};
@@ -252,14 +252,26 @@ fn table_value<T: Copy + PartialEq>(table: &[(&'static str, T)], label: &str) ->
 /// with one choice field `answer`, labelled `Reset to the defaults`, with `Reset` (r) and
 /// `Cancel` (c), `Reset` by default.
 pub(crate) fn open_reset(state: &mut AppState) {
-    let _ = state;
-    todo!("P8.2d")
+    let options = vec![opt("Reset", 'r', None), opt("Cancel", 'c', None)];
+    let answer = form::field(
+        "answer",
+        "Reset to the defaults",
+        FieldKind::Arg(choice(options, "Reset")),
+        "Reset",
+    );
+    form::open_fields(state, CommandId::new("app.reset_preferences"), vec![answer]);
 }
 
 /// `form.submit` of the reset form: `Reset` sets the default preferences, closes the form, says
 /// `Preferences reset` and returns [`Effect::SavePreferences`] of the defaults; `Cancel` closes
 /// the form and changes nothing. The session itself does not change (ADR 0019 §4).
 pub(crate) fn submit_reset(state: &mut AppState, form: &FormState) -> Vec<Effect> {
-    let _ = (state, form);
-    todo!("P8.2d")
+    let reset = field_text(form, "answer") == "Reset";
+    form::close(state);
+    if !reset {
+        return Vec::new();
+    }
+    state.prefs = Preferences::default();
+    state.info("Preferences reset");
+    vec![Effect::SavePreferences(Preferences::default())]
 }

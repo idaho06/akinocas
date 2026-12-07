@@ -269,8 +269,11 @@ fn default_text(name: &str, defaults: &BTreeMap<String, ArgValue>) -> String {
 /// clicked field `index` becomes the focused field. A no-op without a form or when `index` is
 /// out of range.
 pub(crate) fn focus_field(state: &mut AppState, index: usize) {
-    let _ = (state, index);
-    todo!("P8.2d")
+    if let Some(form) = state.form.as_mut()
+        && index < form.fields.len()
+    {
+        form.focus = index;
+    }
 }
 
 /// `form.next`/`form.prev`: moves the focus one field forward or backward, wrapping around —

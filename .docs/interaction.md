@@ -129,7 +129,7 @@ Under → hidden (ADR 0028 §3).
 
 | Menu | Items |
 |---|---|
-| File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Quit |
+| File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Reset preferences, Quit |
 | Edit | Undo, Redo, Copy as LaTeX, Copy as text, Copy as MathML, Copy session as text, Copy plot as image, Delete entry, Insert entry into author line |
 | View | Show/hide plot pane, Zoom math in/out, Theme |
 | Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate…, Check |

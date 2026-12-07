@@ -110,6 +110,11 @@ impl Form {
                         if response.changed() {
                             actions.push(Action::FormEdit(index, text));
                         }
+                        // P8.2d (the owner's P8.2c live check): a click makes the field the
+                        // form's focused one, or the form takes the keys back for the old one.
+                        if response.clicked() && index != form.focus {
+                            actions.push(Action::FormFocus(index));
+                        }
                     }
                 }
             });
