@@ -1,9 +1,8 @@
 //! The generic adaptive sampling core (plotting.md §4): uniform seed samples over a
 //! parameter interval, recursive bisection where the curve is not smooth on screen, and a
 //! cut wherever the point function is not finite or jumps across the view (a pole, or the
-//! boundary of a domain gap). The explicit sampler wraps it with `t -> [t, f(t)]`; a later
-//! parametric sampler reuses it with its own point function `t -> [x(t), y(t)]` and pixel
-//! scale.
+//! boundary of a domain gap). The explicit sampler wraps it with `t -> [t, f(t)]`; the
+//! parametric sampler reuses it with its own point function `t -> [x(t), y(t)]`.
 
 use crate::{Polyline, View};
 
@@ -29,10 +28,10 @@ const BUDGET_FACTOR: usize = 20;
 /// included; each interval is then refined by bisection while the curve is not smooth on
 /// screen, the depth is under the limit and the budget of `BUDGET_FACTOR * px.0` points is
 /// not exhausted. A new polyline starts wherever `point` is not finite (the boundary of
-/// the defined region is approached by bisection) and at a pole between two finite points,
-/// where the two sides are not joined. Only finite points are kept, every returned polyline
-/// has at least two points with strictly increasing parameter, and the total number of
-/// points is at most the budget, whatever the curve is.
+/// the defined region is approached by bisection) and at a pole of either coordinate
+/// between two finite points, where the two sides are not joined. Only finite points are
+/// kept, every returned polyline has at least two points with strictly increasing parameter,
+/// and the total number of points is at most the budget, whatever the curve is.
 pub(crate) fn sample_curve(
     point: &dyn Fn(f64) -> [f64; 2],
     t_range: (f64, f64),
@@ -45,7 +44,7 @@ pub(crate) fn sample_curve(
         point,
         sx: f64::from(px.0) / (view.x.1 - view.x.0),
         sy: f64::from(px.1) / (view.y.1 - view.y.0),
-        y: view.y,
+        view: *view,
         budget: BUDGET_FACTOR * px.0 as usize,
         used: 0,
         lines: Vec::new(),
@@ -97,10 +96,25 @@ fn finite(p: [f64; 2]) -> bool {
     p[0].is_finite() && p[1].is_finite()
 }
 
-/// Whether all three points lie strictly outside the vertical range on the same side, so
-/// the segment between them is far off-screen and needs no refinement.
-fn off_screen(y: (f64, f64), a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> bool {
-    (a[1] < y.0 && m[1] < y.0 && b[1] < y.0) || (a[1] > y.1 && m[1] > y.1 && b[1] > y.1)
+/// Whether all three points lie strictly outside the view on the same side of either axis,
+/// so the segment between them is far off-screen and needs no refinement.
+fn off_screen(view: &View, a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> bool {
+    let ranges = [view.x, view.y];
+    (0..2).any(|i| {
+        let (lo, hi) = ranges[i];
+        (a[i] < lo && m[i] < lo && b[i] < lo) || (a[i] > hi && m[i] > hi && b[i] > hi)
+    })
+}
+
+/// Whether the jump in one coordinate from `a` to `b` looks like a pole rather than a steep
+/// part of the curve: it crosses the whole `range` of that axis with a sign change, or it is
+/// much longer than the range.
+fn jump_is_pole(a: f64, b: f64, range: (f64, f64)) -> bool {
+    let lo = a.min(b);
+    let hi = a.max(b);
+    let sign_change = (a < 0.0 && b > 0.0) || (a > 0.0 && b < 0.0);
+    let len = range.1 - range.0;
+    (sign_change && lo < range.0 && hi > range.1) || hi - lo > JUMP_FACTOR * len
 }
 
 /// The sampler's state: the point function, the pixel scales, the point budget and the
@@ -112,8 +126,8 @@ struct Sampler<'a> {
     sx: f64,
     /// Pixels per data unit vertically.
     sy: f64,
-    /// The vertical range of the view, for the off-screen and jump tests.
-    y: (f64, f64),
+    /// The view, for the off-screen and jump tests on both coordinates.
+    view: View,
     /// The total number of points allowed.
     budget: usize,
     /// The number of points used so far.
@@ -218,12 +232,12 @@ impl Sampler<'_> {
             self.cut_at_gap(a, pa, m, b, pb, depth);
             return;
         }
-        if off_screen(self.y, pa, pm, pb) {
+        if off_screen(&self.view, pa, pm, pb) {
             self.push(b, pb);
             return;
         }
-        if allow_cut && self.pole_suspected(pa, pb) {
-            self.cut_at_pole(a, pa, b, pb, depth);
+        if allow_cut && let Some(axis) = self.pole_suspected(pa, pb) {
+            self.cut_at_pole(a, pa, b, pb, axis, depth);
             return;
         }
         if depth >= MAX_DEPTH || self.used >= self.budget || self.smooth(pa, pm, pb) {
@@ -243,9 +257,9 @@ impl Sampler<'_> {
         self.cut(left, right, b, pb, depth);
     }
 
-    /// Cuts at a suspected pole inside `[a, b]`: bisects toward the point of unbounded
-    /// growth and does not join the two sides of it.
-    fn cut_at_pole(&mut self, a: f64, pa: [f64; 2], b: f64, pb: [f64; 2], depth: u32) {
+    /// Cuts at a suspected pole inside `[a, b]`: bisects on the coordinate `axis` that
+    /// jumped, toward the point of unbounded growth, and does not join the two sides of it.
+    fn cut_at_pole(&mut self, a: f64, pa: [f64; 2], b: f64, pb: [f64; 2], axis: usize, depth: u32) {
         let mut lo = a;
         let mut plo = pa;
         let mut hi = b;
@@ -261,11 +275,11 @@ impl Sampler<'_> {
                 gap_at = Some(m);
                 break;
             }
-            if pm[1].is_sign_negative() != plo[1].is_sign_negative() {
+            if pm[axis].is_sign_negative() != plo[axis].is_sign_negative() {
                 hi = m;
                 phi = pm;
-            } else if pm[1].is_sign_negative() != phi[1].is_sign_negative()
-                || pm[1].abs() > plo[1].abs()
+            } else if pm[axis].is_sign_negative() != phi[axis].is_sign_negative()
+                || pm[axis].abs() > plo[axis].abs()
             {
                 lo = m;
                 plo = pm;
@@ -302,15 +316,12 @@ impl Sampler<'_> {
         defined
     }
 
-    /// Whether the jump from `pa` to `pb` looks like a pole rather than a steep part of
-    /// the curve: it crosses the whole view with a sign change, or it is much taller than
-    /// the view.
-    fn pole_suspected(&self, pa: [f64; 2], pb: [f64; 2]) -> bool {
-        let lo = pa[1].min(pb[1]);
-        let hi = pa[1].max(pb[1]);
-        let sign_change = (pa[1] < 0.0 && pb[1] > 0.0) || (pa[1] > 0.0 && pb[1] < 0.0);
-        let height = self.y.1 - self.y.0;
-        (sign_change && lo < self.y.0 && hi > self.y.1) || hi - lo > JUMP_FACTOR * height
+    /// The coordinate whose jump from `pa` to `pb` looks like a pole rather than a steep
+    /// part of the curve, if any: a jump that crosses the whole view on that axis with a
+    /// sign change, or that is much longer than the view on that axis.
+    fn pole_suspected(&self, pa: [f64; 2], pb: [f64; 2]) -> Option<usize> {
+        let ranges = [self.view.x, self.view.y];
+        (0..2).find(|&i| jump_is_pole(pa[i], pb[i], ranges[i]))
     }
 
     /// Whether `[pa, pm, pb]` is smooth on screen: the chord is at most `SEGMENT_PX` long
