@@ -2336,6 +2336,25 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Colours follow the curve's index**, so deleting a curve recolours the ones after it.
 - **The live test on Windows** covered `just ci`; the owner's GUI check was on Linux.
 
+### Phase 7 follow-ups (Claude's /simplify review of Phase 7, 2026-12-07)
+- **Status:** open. The review's behaviour-preserving fixes were applied (`8c21fe6`, `92df74b`,
+  `27f2c8a`, `1e8cbdb`, `2702411`); these were left, as they change behaviour, need test
+  changes or reach beyond a cleanup.
+- **One place for the aspect-locked bounds:** a pure `View::effective(pane_px)` in acas-plot
+  (egui_plot's widening around the centre) used by the command layer's pixel step and by the
+  app's sampling, which then sets those bounds itself and drops `data_aspect` and the `drawn`
+  record. Fixes the cross step under the lock and the double resample on each view change.
+- **Parametric curves are not deduplicated:** `P` again with the same range still adds a copy
+  (the P7.12 rule covers the other kinds); move the check into `finish_add` comparing
+  `expr` and `range`.
+- **The range form's pending curve** lives in `PlotState` and is not cleared on `Esc`
+  (harmless today); a context payload on `FormState`, dropped by `form::close`, would scope it.
+- **`remove_curve` returns a clone nobody reads** (`mode.rs` discards it); return `()`
+  (`tests/plot.rs` in acas-session reads it).
+- **Key repeat by id prefix** (`keymap::repeats`): a `repeats` flag on `CommandSpec` instead.
+- **Huge rationals give NaN:** `rational_to_f64` divides two `f64`s that can both overflow;
+  `BigRational::to_f64` avoids it.
+
 ### Deferred (ADR 0028)
 - Export as SVG/PNG (P8.4); the simplify-first preference in the UI (P8.2); a typeset legend,
   1-2-5 snapping and inserting the cross coordinates (D24, D27) after v1.
