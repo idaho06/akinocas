@@ -254,16 +254,21 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
 }
 
 /// Appends a name (T2, T4): one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
-/// as `\infty`, other multi-letter names as `\mathrm{…}`; after the first `_` the rest is
-/// printed by the same rule inside `_{…}`.
+/// as `\infty`, other multi-letter names as `\mathrm{…}`; each `_` opens a `_{…}` that the next
+/// part is printed into, closed after the last part — in a loop, so a name with very many
+/// subscripts does not recurse once per `_`.
 fn write_name(name: &str, out: &mut String) {
-    if let Some((base, rest)) = name.split_once('_') {
-        write_name_part(base, out);
-        out.push_str("_{");
-        write_name(rest, out);
+    let mut parts = name.split('_').peekable();
+    let mut depth = 0;
+    while let Some(part) = parts.next() {
+        write_name_part(part, out);
+        if parts.peek().is_some() {
+            out.push_str("_{");
+            depth += 1;
+        }
+    }
+    for _ in 0..depth {
         out.push('}');
-    } else {
-        write_name_part(name, out);
     }
 }
 

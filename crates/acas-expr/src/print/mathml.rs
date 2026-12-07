@@ -428,16 +428,21 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a name (ML3): after the first `_` the rest is a subscript printed by the same
-    /// rule, digits as `<mn>`.
+    /// Appends a name (ML3): each `_` opens an `<msub>` whose script is the next part printed by
+    /// the same rule, digits as `<mn>`, closed after the last part — in a loop, so a name with
+    /// very many subscripts does not recurse once per `_`.
     fn write_name(&mut self, name: &str) {
-        if let Some((base, rest)) = name.split_once('_') {
-            self.out.push_str("<msub>");
-            self.write_name_part(base);
-            self.write_name(rest);
+        let mut parts = name.split('_').peekable();
+        let mut depth = 0;
+        while let Some(part) = parts.next() {
+            if parts.peek().is_some() {
+                self.out.push_str("<msub>");
+                depth += 1;
+            }
+            self.write_name_part(part);
+        }
+        for _ in 0..depth {
             self.out.push_str("</msub>");
-        } else {
-            self.write_name_part(name);
         }
     }
 
