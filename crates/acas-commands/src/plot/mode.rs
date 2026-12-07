@@ -203,13 +203,19 @@ pub(crate) fn delete_curve(state: &mut AppState) {
 // ---------------------------------------------------------------- the helpers
 
 /// Replaces the session's plot view with the current one changed by `change`, through
-/// [`acas_session::Session::set_plot_view`]: not undoable (ADR 0028 §7), and the options (aspect
-/// lock, grid) are kept. The changed view is stored only when it can be drawn and moved — usable
-/// ([`PlotView::is_usable`]) with a span of at least `1e-12` on each axis ([`drawable_span`]) —
-/// and the old view is kept otherwise (ADR 0030 §5). Returns whether the changed view was stored.
+/// [`store_view`]: not undoable (ADR 0028 §7), and the options (aspect lock, grid) are kept.
+/// Returns whether the changed view was stored (ADR 0030 §5).
 pub(crate) fn set_view(state: &mut AppState, change: impl FnOnce(&mut PlotView)) -> bool {
     let mut view = *state.session.plot_view();
     change(&mut view);
+    store_view(state, view)
+}
+
+/// Stores `view` as the session's plot view when it can be drawn and moved — usable
+/// ([`PlotView::is_usable`]) with a span of at least `1e-12` on each axis ([`drawable_span`]) —
+/// and keeps the old view otherwise (ADR 0030 §5). Not undoable (ADR 0028 §7). Returns whether
+/// `view` was stored.
+pub(crate) fn store_view(state: &mut AppState, view: PlotView) -> bool {
     let stored = view.is_usable() && drawable_span(view.x) && drawable_span(view.y);
     if stored {
         state.session.set_plot_view(view);
@@ -228,13 +234,13 @@ fn drawable_span((min, max): (f64, f64)) -> bool {
 }
 
 /// The size of one pixel of the pane in data units: the x range's width over the pane's width,
-/// the y range's over its height (ADR 0028 §11). A zero pane size counts as one pixel, so the
-/// pixel is never infinite or NaN (ADR 0030 §5).
+/// the y range's over its height (ADR 0028 §11). The pane's size is clamped to at least one pixel
+/// by [`resized`], so the pixel is never infinite or NaN (ADR 0030 §5).
 fn pixel(state: &AppState) -> (f64, f64) {
     let view = state.session.plot_view();
     (
-        (view.x.1 - view.x.0) / state.plot.pane.0.max(1) as f64,
-        (view.y.1 - view.y.0) / state.plot.pane.1.max(1) as f64,
+        (view.x.1 - view.x.0) / state.plot.pane.0 as f64,
+        (view.y.1 - view.y.0) / state.plot.pane.1 as f64,
     )
 }
 
@@ -332,9 +338,9 @@ fn follow_y(state: &mut AppState) {
 
 /// One horizontal step of the traced cross, `pixels` pixels (negative to the left): on an
 /// explicit curve the cross's x moves by that many pixels and y = f(x); on a parametric one the
-/// parameter steps by (range width)/(pane width) per pixel — a zero pane width counts as one
-/// pixel — and the cross becomes (x(t), y(t)) (ADR 0028 §13). A non-finite new coordinate leaves
-/// the cross and `trace_t` unchanged (ADR 0030 §5).
+/// parameter steps by (range width)/(pane width) per pixel — the pane's size is clamped to at
+/// least one pixel by [`resized`] — and the cross becomes (x(t), y(t)) (ADR 0028 §13). A
+/// non-finite new coordinate leaves the cross and `trace_t` unchanged (ADR 0030 §5).
 fn step_along(state: &mut AppState, pixels: f64) {
     match traced(state) {
         Ok(CompiledCurve::Explicit(f)) => {
@@ -346,7 +352,7 @@ fn step_along(state: &mut AppState, pixels: f64) {
         }
         Ok(CompiledCurve::Parametric(x, y)) => {
             let (lo, hi) = curve_range(state);
-            let t = state.plot.trace_t + pixels * (hi - lo) / state.plot.pane.0.max(1) as f64;
+            let t = state.plot.trace_t + pixels * (hi - lo) / state.plot.pane.0 as f64;
             if t.is_finite() {
                 state.plot.trace_t = t;
                 set_param_point(state, &x, &y);

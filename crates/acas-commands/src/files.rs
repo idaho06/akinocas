@@ -132,6 +132,21 @@ pub(crate) fn choose_file(state: &mut AppState, request: FileRequest) -> Vec<Eff
     vec![Effect::ChooseFile(request)]
 }
 
+/// Asks for a file for `purpose`, suggesting the path the dialog starts with — the session's
+/// file for a save, with the purpose's extension for an export, none for an open — through
+/// [`choose_file`], so only one dialog is open at a time (ADR 0030 §9).
+pub(crate) fn choose(state: &mut AppState, purpose: FilePurpose) -> Vec<Effect> {
+    let suggested = match purpose {
+        FilePurpose::Open => None,
+        FilePurpose::Save => state.file.clone(),
+        FilePurpose::ExportLatex | FilePurpose::ExportPlot => state
+            .file
+            .as_ref()
+            .map(|file| file.with_extension(purpose.extension())),
+    };
+    choose_file(state, FileRequest { purpose, suggested })
+}
+
 /// A command waiting for a save to finish (the unsaved form's `Save`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Continuation {
@@ -233,15 +248,13 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
             reset_view(state);
             remember(&mut state.recent, &path);
             let name = file_name(&path);
-            let view_reset = !state.session.plot_view().is_usable();
-            if view_reset {
-                state.session.set_plot_view(PlotView::default());
-            }
-            state.info(if view_reset {
-                format!("Opened {name} (plot view reset)")
-            } else {
+            let message = if state.session.plot_view().is_usable() {
                 format!("Opened {name}")
-            });
+            } else {
+                state.session.set_plot_view(PlotView::default());
+                format!("Opened {name} (plot view reset)")
+            };
+            state.info(message);
             vec![Effect::SaveRecent(state.recent.clone())]
         }
         Err(error) => {
@@ -330,13 +343,7 @@ fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
             reset_view(state);
             Vec::new()
         }
-        Continuation::Open => choose_file(
-            state,
-            FileRequest {
-                purpose: FilePurpose::Open,
-                suggested: None,
-            },
-        ),
+        Continuation::Open => choose(state, FilePurpose::Open),
         Continuation::OpenRecent => open_recent(state),
         Continuation::Quit => vec![Effect::Quit],
     }
@@ -360,16 +367,10 @@ fn save(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-/// `session.save_as`: asks for a file, suggesting the current one (through [`choose_file`], so
-/// only one dialog is open at a time; ADR 0030 §9).
+/// `session.save_as`: asks for a file, suggesting the current one (through [`choose`], so only
+/// one dialog is open at a time; ADR 0030 §9).
 fn save_as(state: &mut AppState) -> Vec<Effect> {
-    choose_file(
-        state,
-        FileRequest {
-            purpose: FilePurpose::Save,
-            suggested: state.file.clone(),
-        },
-    )
+    choose(state, FilePurpose::Save)
 }
 
 /// Asks the runtime to write the session's JSON to `path`, remembering the revision being
@@ -394,15 +395,20 @@ pub(crate) fn with_default_extension(path: PathBuf, purpose: FilePurpose) -> Pat
 
 // ---------------------------------------------------------------- the forms
 
+/// The unsaved form's answer labels (ADR 0029 §3): `Save`, `Discard`, `Cancel`.
+const ANSWER_SAVE: &str = "Save";
+const ANSWER_DISCARD: &str = "Discard";
+const ANSWER_CANCEL: &str = "Cancel";
+
 /// Opens the unsaved-changes form (ADR 0029 §3) for the command `command`: one choice field
 /// `answer`, labelled `Unsaved changes`, with Save, Discard and Cancel, Save by default.
 fn unsaved_form(state: &mut AppState, command: &str) {
     let options = vec![
-        opt("Save", 's', None),
-        opt("Discard", 'd', None),
-        opt("Cancel", 'c', None),
+        opt(ANSWER_SAVE, 's', None),
+        opt(ANSWER_DISCARD, 'd', None),
+        opt(ANSWER_CANCEL, 'c', None),
     ];
-    let answer = form::choice_field("answer", "Unsaved changes", options, "Save");
+    let answer = form::choice_field("answer", "Unsaved changes", options, ANSWER_SAVE);
     form::open_fields(state, CommandId::new(command), vec![answer]);
 }
 
@@ -446,8 +452,8 @@ fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effec
     let cont = continuation_of(id);
     form::close(state);
     match answer.as_str() {
-        "Discard" => continue_with(state, cont),
-        "Save" => {
+        ANSWER_DISCARD => continue_with(state, cont),
+        ANSWER_SAVE => {
             let effects = save(state);
             if !effects.is_empty() {
                 state.after_save = Some(cont);

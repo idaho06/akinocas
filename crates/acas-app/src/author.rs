@@ -28,9 +28,9 @@ const UNDERLINE_WIDTH: f32 = 1.5;
 /// `preview`'s cache while the text, the session's entry count and the math size are
 /// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
 ///
-/// The text field edits a copy of `author`: the edited text is returned, when it changed, for
-/// the caller to dispatch as `Action::AuthorEdit` (ADR 0030 §4), so the author line changes only
-/// through `update()`, as the palette's query does.
+/// The text field edits a copy of `author`: the edited text is returned, when the field changed
+/// it, for the caller to dispatch as `Action::AuthorEdit` (ADR 0030 §4), so the author line
+/// changes only through `update()`, as the palette's query does.
 pub(crate) fn show(
     author: &str,
     session: &Session,
@@ -45,54 +45,43 @@ pub(crate) fn show(
         .desired_width(f32::INFINITY)
         .hint_text("Enter: append · Esc: cancel")
         .show(ui);
-    show_mark_and_preview(&text, &output, session, preview, mark, painter, ui);
-    (text != author).then_some(text)
-}
-
-/// The rest of [`show`] for the line's current `author` text: the error underline and the
-/// preview.
-fn show_mark_and_preview(
-    author: &str,
-    output: &egui::text_edit::TextEditOutput,
-    session: &Session,
-    preview: &mut Option<Preview>,
-    mark: &mut Option<ErrorMark>,
-    painter: &mut FormulaPainter<'_>,
-    ui: &mut egui::Ui,
-) {
     // P6.8: the underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
-    *mark = mark.take().filter(|m| m.text == author);
+    *mark = mark.take().filter(|m| m.text == text);
     if let Some(mark) = mark.as_ref() {
-        underline_span(ui, output, &mark.span);
+        underline_span(ui, &output, &mark.span);
     }
-    if author.trim().is_empty() {
-        return;
-    }
-    let entries = session.entries().len();
-    if preview.as_ref().is_none_or(|cached| {
-        cached.text != author || cached.entries != entries || cached.size != painter.size_bits()
-    }) {
-        *preview = Some(Preview::build(author, entries, session, painter));
-    }
-    let Some(cached) = preview.as_ref() else {
-        return;
-    };
-    match (&cached.parsed, &cached.list) {
-        (Ok(_), Some(list)) => {
-            let fm = painter.formula_box(list, ui.ctx().pixels_per_point());
-            painter.paint_list_inline(ui, list, fm, PaintColors::from_visuals(ui.visuals()));
+    if !text.trim().is_empty() {
+        let entries = session.entries().len();
+        if preview.as_ref().is_none_or(|cached| {
+            cached.text != text || cached.entries != entries || cached.size != painter.size_bits()
+        }) {
+            *preview = Some(Preview::build(&text, entries, session, painter));
         }
-        (Ok(expr), None) => {
-            ui.label(print_canonical(expr));
-        }
-        (Err(err), _) => {
-            ui.label(err.kind.to_string());
-            if let Some(hint) = &err.hint {
-                ui.label(hint.to_string());
+        if let Some(cached) = preview.as_ref() {
+            match (&cached.parsed, &cached.list) {
+                (Ok(_), Some(list)) => {
+                    let fm = painter.formula_box(list, ui.ctx().pixels_per_point());
+                    painter.paint_list_inline(
+                        ui,
+                        list,
+                        fm,
+                        PaintColors::from_visuals(ui.visuals()),
+                    );
+                }
+                (Ok(expr), None) => {
+                    ui.label(print_canonical(expr));
+                }
+                (Err(err), _) => {
+                    ui.label(err.kind.to_string());
+                    if let Some(hint) = &err.hint {
+                        ui.label(hint.to_string());
+                    }
+                }
             }
         }
     }
+    output.response.changed().then_some(text)
 }
 
 /// The author line's error mark (P6.8): the text and the error span of the last accept

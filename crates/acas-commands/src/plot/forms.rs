@@ -12,7 +12,7 @@ use crate::form::{self, FormState};
 use crate::spec::{CommandId, CommandSpec};
 use crate::state::AppState;
 
-use super::{angle, finish_add, set_view};
+use super::{angle, finish_add, store_view};
 
 /// `plot.options` (O; the Plot menu's Plot options…): opens the options form (ADR 0028 §12) —
 /// the view's four bounds as expression fields and the aspect lock and the grid as No/Yes
@@ -41,8 +41,8 @@ pub(crate) fn options(state: &mut AppState) {
 /// field's error — and a min not below its max sets the max field's error (`must be more than
 /// x min`/`must be more than y min`), as does a range too narrow to draw (`the range is too
 /// narrow`; ADR 0030 §5); the form stays open and the view is unchanged. On success the view is
-/// set through [`set_view`] — not undoable (ADR 0028 §7), and stored only when usable (ADR 0030
-/// §5) — and the form closes back to the mode it was opened from (`return_mode`).
+/// stored through [`store_view`] — not undoable (ADR 0028 §7), and stored only when usable
+/// (ADR 0030 §5) — and the form closes back to the mode it was opened from (`return_mode`).
 pub(crate) fn submit_options(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -57,9 +57,9 @@ pub(crate) fn submit_options(
         lock_aspect: form.fields[4].text == "Yes",
         grid: form.fields[5].text == "Yes",
     };
-    // Through [`set_view`]: a view that cannot be drawn or moved is not stored, and the form
+    // Through [`store_view`]: a view that cannot be drawn or moved is not stored, and the form
     // stays open (ADR 0030 §5).
-    if !set_view(state, |current| *current = view) {
+    if !store_view(state, view) {
         return form::refuse_submit(state, spec, form);
     }
     form::close(state);
@@ -122,8 +122,7 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
     let ctx = state.session.parse_context();
     let mut bounds = Vec::with_capacity(count);
     for field in form.fields.iter_mut().take(count) {
-        let text = field.text.clone();
-        match parse_bound(&text, &ctx, angle) {
+        match parse_bound(&field.text, &ctx, angle) {
             Ok(bound) => bounds.push(bound),
             Err(message) => field.error = Some(message),
         }
@@ -147,16 +146,18 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
     valid.then_some(bounds)
 }
 
-/// Whether one axis's `(min, max)` range is drawable — the same rule as [`PlotView::is_usable`]
-/// on one axis (ADR 0030 §5): both bounds and the span finite, `min < max`, and the span at
-/// least `1e-12` times the larger bound's size, so a pixel step is still a change in `f64`.
-fn drawable_range((min, max): (f64, f64)) -> bool {
-    let span = max - min;
-    min.is_finite()
-        && max.is_finite()
-        && span.is_finite()
-        && min < max
-        && span >= 1e-12 * min.abs().max(max.abs())
+/// Whether one axis's `(min, max)` range is drawable — [`PlotView::is_usable`] on a view whose
+/// both axes are the range (ADR 0030 §5): both bounds and the span finite, `min < max`, and the
+/// span at least `1e-12` times the larger bound's size, so a pixel step is still a change in
+/// `f64`.
+fn drawable_range(range: (f64, f64)) -> bool {
+    PlotView {
+        x: range,
+        y: range,
+        lock_aspect: false,
+        grid: false,
+    }
+    .is_usable()
 }
 
 /// The form field text `text` parsed with `ctx` into the expression as typed and evaluated as a

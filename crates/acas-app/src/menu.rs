@@ -503,14 +503,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the next draw instead; a Menu mode that was already Menu before the keyboard step (a
     /// click outside, Esc) is not reopened.
     pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
+        let open = self.open_menu(ctx);
         if self.state.mode == Mode::Menu
             && matches!(self.menu.mode_at_keys, Mode::Home | Mode::Select)
-            && self.open_menu(ctx).is_none()
+            && open.is_none()
             && self.menu.open_request.is_none()
         {
             self.menu.open_request = Some(0);
         }
-        match (self.state.mode, self.open_menu(ctx)) {
+        match (self.state.mode, open) {
             (mode, Some(_)) if mode != Mode::Menu => self.dispatch_menu_open(ctx),
             (Mode::Menu, None) if self.menu.open_request.is_none() => self.dispatch_menu_close(ctx),
             _ => {}
