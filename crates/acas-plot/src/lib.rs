@@ -2,6 +2,7 @@
 //! the kinds of curve that can be plotted, and samplers that turn a curve into polylines in data
 //! coordinates.
 
+mod adaptive;
 mod classify;
 mod error;
 mod eval;
