@@ -77,9 +77,13 @@ the code:
    refused as too large instead of overflowing the worker's stack.
 9. **Only one file dialog at a time (P).** `update()` refuses a second request while a dialog
    is open, and the waiting save continuation stays untouched.
-10. **Bound variables inside defined names and functions** follow
-    [`env.rs`](../../crates/acas-engine/src/env.rs)'s rule that a bound variable is not
-    expanded in the body. A Derive check decides the open cases.
+10. **Defined names follow Derive (derive-reference checks 39–41; owner, 2026-12-07).**
+    - A binder's own variable stays symbolic, also when a defined value or a function body
+      reaches it.
+    - A free name in a function body is captured by an enclosing binder (dynamic scope, as in
+      Derive).
+    - After the operation, the engine expands the result with the definitions again: with
+      `x:=3`, `INT(x,x)` gives `9/2`, as in Derive.
 
 These LOW findings are not fixed in this round and are recorded as follow-ups:
 - the stale default of `restrict()`;

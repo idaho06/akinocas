@@ -2755,7 +2755,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   table in architecture`.
 
 ### R0b Derive checks for bound variables and huge numbers
-- **Status:** open.
+- **Status:** done (2026-12-07): checks 39–42 in derive-reference §2g. The owner chose to follow Derive's second pass (check 40).
 - **Executor:** Claude, with `just derive`. The results go into derive-reference as checks 39 and
   up, each Unverified until a test pins it.
 - **Spec:**
@@ -2844,14 +2844,16 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 ### R5 `acas-engine`: bound variables, result depth
 - **Status:** open. R5a waits for R0b.
 - **Spec:**
-  - **R5a:** `Env::expand` expands a defined value with the current shadowed set, and expands a
-    function body with its parameters bound before substituting the already-expanded arguments.
-    Arguments are not walked twice.
+  - **R5a (ADR 0030 §10; derive-reference checks 39–41):**
+    - `Env::expand` walks a defined value and a substituted function body with the current
+      bound variables, not with none.
+    - After the operation, the engine expands the result with the definitions again.
   - **R5b:** `check_caps` checks `Expr::depth` against `MAX_RESULT_DEPTH` (P) before
     `print_canonical`. The cap sits well above what `a_result_at_the_nesting_limit_passes`
     builds. The parse-back check stays.
 - **Tests:**
-  - the R0b cases in `tests/env.rs`;
+  - checks 39 and 41 in `tests/env.rs`;
+  - check 40 through the symplex engine: with `x:=3`, `INT(x,x)` gives `9/2`;
   - a deep result in `tests/worker.rs` is "too large" before it is printed.
 
 ### R6 `acas-commands`: Delete leaves Select

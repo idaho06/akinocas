@@ -551,6 +551,32 @@ The final screenshot shows that prompt.
     - Transfer Load with entries in the window: does it replace them or add to them, and does it
       ask first?
 
+## 2g. Checks for the code-review fixes (Claude, 2026-12-07, with `just derive`; Unverified until a test pins each)
+
+Bound variables and defined names (implementation-plan R0b, for R5a). Each file defines the
+names, then Simplify runs on the last entry.
+
+39. **A binder's own variable stays symbolic, even when a definition reaches it.**
+    - With `x:=3, a:=x`, `INT(a,x)` gives `9/2`. The body `a` becomes `x`, not `3`; the result
+      is `x^2/2`, and the `3` goes in only afterwards (check 40).
+    - The same happens through a function: with `F(t):=t^2, x:=3`, `INT(F(x),x)` gives `9`.
+    - With `x:=3, a:=x`, `DIF(a^2,x)` gives `6`.
+    - Today `Env::expand` walks a defined value and a function body with no bound variables
+      (`env.rs:69,112`), so ours turns the body into `3`.
+40. **Assignments are substituted again in the result.** With `x:=3`, `INT(x,x)` gives `9/2`:
+    Derive integrates `x`, then puts `x = 3` into `x^2/2`. A definite integral has no `x` left,
+    so with `x:=3, a:=x`, `INT(a,x,0,1)` gives `1/2`. Today ours expands only before the
+    operation, so `INT(x,x)` stays `x^2/2`.
+41. **A free name in a function body is captured by the binder.** With `F(t):=t^2+x, x:=3`,
+    `INT(F(2),x)` gives `33/2`: it integrates `4 + x` in `x` to `4*x + x^2/2`, then puts
+    `x = 3` into the result. Derive expands by name (dynamic scope); it does not rename.
+42. **Derive offers no comparison for the R1a caps.**
+    - Derive 3.14 has no exponent literal: in `1.5E-200000`, `E` is Euler's number, and it
+      simplifies to `3*e/2 - 200000`.
+    - In character mode, a 300-letter word is a product of one-letter names.
+
+    The wording of the "number too large" and "name too long" errors is ours.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
