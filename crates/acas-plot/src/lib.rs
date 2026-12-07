@@ -2,8 +2,12 @@
 //! the kinds of curve that can be plotted, and samplers that turn a curve into polylines in data
 //! coordinates.
 
+mod classify;
 mod error;
 mod eval;
+mod view;
 
+pub use classify::{CurveKind, classify};
 pub use error::PlotError;
 pub use eval::{Angle, Compiled, compile};
+pub use view::{Polyline, View};

@@ -2151,9 +2151,12 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   `Parametric { x, y, param }`, `Implicit { f, x, y }`; the `View` and `Polyline` types. Rules
   (ADR 0028 §5, checked in P7.0): no free variable → a horizontal line; one variable → explicit;
   `y = f(x)` or `f(x) = y` → explicit; another `u = v` with at most two variables → implicit
-  `u − v`; an expression in two variables → implicit; `x` horizontal when present, else the first
-  in alphabetical order; a 2-vector with at most one variable → parametric; anything else →
-  `cannot plot: …`.
+  `u − v` (with `y` as the second variable when there is one); `x` horizontal when present, else
+  the first in alphabetical order; a 2-vector with one variable → parametric. Refused, as
+  `cannot plot …`: an expression in two variables (`a surface`: Derive plots it in 3D,
+  derive-reference §2e), three or more variables, inequalities, definitions, a numeric 2-vector
+  (`a point`, later), other vectors and matrices.
+- **Status:** tests written (13, `tests/classify.rs`).
 - **Commits:** `test(plot): specify curve kinds`, `feat(plot): curve kinds`.
 
 ### P7.5 Explicit adaptive sampler

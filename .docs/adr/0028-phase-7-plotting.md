@@ -46,7 +46,8 @@ the key machine, and an App command cannot open a form.
    - An expression with one free variable is explicit in that variable.
    - `y = f(x)` and `f(x) = y` are explicit.
    - Another equation with at most two free variables is implicit.
-   - An expression in two variables is implicit, `F = 0`.
+   - An expression in two variables is refused as `a surface`: Derive plots it in 3D
+     (derive-reference §2e, found 2026-12-07 after the mini-gate), and 3D comes after v1.
    - A 2-vector with at most one free variable is parametric.
    - Anything else is refused with `cannot plot: …`.
    - In an implicit curve, `x` (when present) is the horizontal axis; otherwise the first variable
