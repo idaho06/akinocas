@@ -5,9 +5,11 @@
 mod classify;
 mod error;
 mod eval;
+mod explicit;
 mod view;
 
 pub use classify::{CurveKind, classify};
 pub use error::PlotError;
 pub use eval::{Angle, Compiled, compile};
+pub use explicit::sample_explicit;
 pub use view::{Polyline, View};

@@ -2160,6 +2160,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify curve kinds`, `feat(plot): curve kinds`.
 
 ### P7.5 Explicit adaptive sampler
+- **Status:** tests written (12, `tests/explicit.rs`): points exactly on the curve, x
+  increasing, visible segments at most 8 px, cuts at poles and domain gaps, at most 20 points
+  per pixel column.
 - **Scope:** `src/explicit.rs`, `tests/explicit.rs`.
 - **Spec (plotting.md §4):** `sample_explicit(&Compiled, &View, px: (u32, u32)) ->
   Vec<Polyline>`; about `px.0 / 2` uniform samples, subdivided where the angle or the pixel length
