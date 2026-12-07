@@ -95,3 +95,14 @@ fn a_closed_integral_or_sum_is_numeric() {
     assert_eq!(approx("sum(1/k, k, 1, 3)"), "1.83333");
     assert_eq!(approx("x + int(t, t, 0, 1)"), "x + 0.5");
 }
+
+// ADR 0030 §3 (implementation-plan R2a): a result past the decimal cap is "too large", not an
+// internal error.
+
+#[test]
+fn a_result_past_the_decimal_cap_is_too_large() {
+    match run("10^(-200000)", 6) {
+        Err(acas_engine::EngineError::TooLarge(_)) => {}
+        other => panic!("{other:?}"),
+    }
+}

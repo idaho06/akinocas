@@ -2804,18 +2804,19 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
       "derivative order above 1000" (P).
     - Approximate maps a symplex decimal refused for `NumberTooLarge` to
       `EngineError::TooLarge`.
-  - **R2b, the factor-order keys:**
-    - `poly_coeffs` becomes `poly_key(e, var) -> Option<(degree, lead, next)>` (P), computed
-      without expanding:
-      - Pow: degree k·d, next k·leadᵏ⁻¹·next;
-      - Mul: the degrees add, next = Σ nextᵢ·∏ (the other leads);
-      - Add: the top-degree leads combine, and the terms one degree lower fold into `next`.
-    - `next` defaults to 0, and the `-1` shortcut keeps its sign. The 64 limit goes: powers above
-      64 sort by degree (P).
+  - **R2b, the factor-order keys (derive-reference check 43):**
+    - A factor `base^k` (k ≥ 1; `k = 1` for a factor that is not a power) is keyed by the
+      total degree `k·deg(base)` ascending, then `deg(base)` ascending, then the base's next
+      coefficient, descending.
+    - The keys come from the base's coefficients only, so no power is ever expanded.
+    - Linear factors (`k = 1`, degree 1) keep check 10's order, by their constant, descending.
+    - `poly_coeffs` expands a `Pow` only when its base is a monomial.
+    - `convolve` keeps the sign of a `-1` operand.
 - **Tests:**
   - order 1000 passes and 1001 is refused;
-  - `factor((x+1)^30, x)` finishes, under a watchdog in its own file;
-  - a factor with `-1` coefficients sorts by the right key;
+  - expanded `(x+1)^30`, `(x-2)^40*(x+1)` and `(x^2+x+1)^20*(x^2-3)` factor at once, under a
+    watchdog in `tests/factor_big_power.rs`;
+  - the check 43 goldens in `fixtures/factor.txt` (green today, kept green);
   - the existing factor tests stay green.
 
 ### R3 `acas-plot`: ticks, second poles, decimals
@@ -2970,6 +2971,8 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
   is no `O_EXCL`), does not sync the directory after the rename, and drops the original file's
   permissions.
 - **God files:** `parser.rs`, `update.rs`, `app.rs`.
+- **Factor returns an already-factored product as typed.** Derive reorders it (derive-reference
+  check 43).
 - **Public-API discipline:**
   - `acas-commands` has 15 `pub mod`s;
   - `acas-app` imports paths that are not re-exported;

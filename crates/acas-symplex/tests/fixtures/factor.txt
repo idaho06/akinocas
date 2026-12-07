@@ -43,5 +43,15 @@ rational | - | x^5 - x - 1  ==>  x^5 - x - 1
 trivial | - | x + 1  ==>  x + 1
 squarefree | - | x^2 - 1  ==>  x^2 - 1
 
+# Powers of factors (derive-reference check 43; ADR 0030 §7): by total degree, then base
+# degree, then the base's next coefficient, descending; the key never expands the power. The
+# inputs are expanded: an input that is already factored comes back as typed.
+rational | - | x^3 + 5*x^2 + 3*x - 9  ==>  (x - 1)*(x + 3)^2
+rational | - | x^3 - 3*x + 2  ==>  (x + 2)*(x - 1)^2
+rational | - | x^4 - 2*x^3 + 2*x - 1  ==>  (x + 1)*(x - 1)^3
+rational | - | x^4 - 3*x^3 + 4*x^2 - 3*x + 1  ==>  (x - 1)^2*(x^2 - x + 1)
+rational | - | x^6 + x^5 + 2*x^4 + x^3 + 2*x^2 + x + 1  ==>  (x^2 - x + 1)*(x^2 + x + 1)^2
+rational | - | x^6 - 3*x^2 - 2  ==>  (x^2 - 2)*(x^2 + 1)^2
+
 # Side by side on a relation
 rational | - | x^2 - 1 = 0  ==>  (x + 1)*(x - 1) = 0

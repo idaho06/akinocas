@@ -70,9 +70,10 @@ the code:
    to draw.
 6. **Entry ids above 2⁵³ are refused** when a file is loaded (P), so the id counter cannot
    overflow.
-7. **The factor-order keys are computed in linear time (P).** Only the degree and the
-   next-to-leading coefficient are kept, and they are not taken from the full expanded
-   coefficient vector. That makes the 64 limit on powers unnecessary.
+7. **The factor-order keys are computed in linear time (P).** A factor `base^k` is sorted by
+   total degree, then the base's degree, then the base's next coefficient. That is Derive's
+   order (derive-reference check 43). The keys come from the base alone, so no power is
+   expanded and the 64 limit on powers is no longer needed.
 8. **The engine checks a result's depth before printing it (P),** so a very deep result is
    refused as too large instead of overflowing the worker's stack.
 9. **Only one file dialog at a time (P).** `update()` refuses a second request while a dialog

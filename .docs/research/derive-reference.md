@@ -576,6 +576,19 @@ names, then Simplify runs on the last entry.
     - In character mode, a 300-letter word is a product of one-letter names.
 
     The wording of the "number too large" and "name too long" errors is ours.
+43. **Powers of factors** (Factor Rational, for R2b). Derive sorts them by total degree, then
+    by the base's degree, then (check 10) by the base's next coefficient, descending. Results:
+    - `x^3+5*x^2+3*x-9` gives `(x-1)*(x+3)^2`, so a power of a linear factor is not sorted
+      among the linear factors by its constant;
+    - `x^3-3*x+2` gives `(x+2)*(x-1)^2`;
+    - `x^4-2*x^3+2*x-1` gives `(x+1)*(x-1)^3`;
+    - `x^4-3*x^3+4*x^2-3*x+1` gives `(x-1)^2*(x^2-x+1)`: equal total degree, so the linear
+      base comes first;
+    - `(x^2+x+1)^2*(x^2-x+1)` gives `(x^2-x+1)*(x^2+x+1)^2`;
+    - `(x^2+1)^2*(x^2-2)` gives `(x^2-2)*(x^2+1)^2`.
+
+    Derive reorders a product that is already factored. Ours returns it as typed, a difference
+    recorded as a follow-up.
 
 ## 3. Provenance: annotations (M 3.12)
 

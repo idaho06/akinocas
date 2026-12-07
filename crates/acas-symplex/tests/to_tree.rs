@@ -74,6 +74,23 @@ fn decimals_become_exact_rationals_in_lowest_terms() {
     assert_eq!(conv(&dec(0, -3)), num(0, 1));
 }
 
+// ADR 0030 §3 (implementation-plan R2a): past the lexer's cap a decimal is refused, not
+// turned into a gigantic rational.
+
+#[test]
+fn decimals_at_the_cap_convert() {
+    assert!(to_tree(&dec(1, 100_000)).is_ok());
+    assert!(to_tree(&dec(1, -100_000)).is_ok());
+}
+
+#[test]
+fn decimals_past_the_cap_are_unsupported() {
+    unsupported(&dec(1, 100_001));
+    unsupported(&dec(1, -100_001));
+    unsupported(&dec(1, i32::MAX));
+    unsupported(&dec(1, i32::MIN));
+}
+
 #[test]
 fn constants() {
     assert_eq!(conv(&sym("pi")), T::Pi);
@@ -342,6 +359,31 @@ fn derivative_of_order_zero_is_the_function() {
         conv(&calc(Head::Diff, vec![sym("f"), sym("x"), int(0)])),
         s("f")
     );
+}
+
+#[test]
+fn derivative_orders_up_to_1000_nest() {
+    let mut expected = s("f");
+    for _ in 0..1000 {
+        expected = T::Derivative {
+            body: bx(expected),
+            var: bx(s("x")),
+        };
+    }
+    assert_eq!(
+        conv(&calc(Head::Diff, vec![sym("f"), sym("x"), int(1000)])),
+        expected
+    );
+}
+
+#[test]
+fn derivative_orders_above_1000_are_unsupported() {
+    // ADR 0030 §3 (implementation-plan R2a): one cap, not u32::MAX nested nodes.
+    unsupported(&calc(Head::Diff, vec![sym("f"), sym("x"), int(1001)]));
+    unsupported(&calc(
+        Head::Diff,
+        vec![sym("f"), sym("x"), int(4_294_967_295)],
+    ));
 }
 
 #[test]
