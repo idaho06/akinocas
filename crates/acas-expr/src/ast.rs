@@ -11,7 +11,7 @@
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
 //! 6. No `Rational` and no `Opaque` (these come only from the engine).
 
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 /// A mathematical expression.
@@ -46,12 +46,41 @@ impl Decimal {
     /// The exact value `mantissa · 10^exp10`, in lowest terms; `None` when `|exp10|` is above
     /// [`Decimal::MAX_EXP10`].
     pub fn value(&self) -> Option<BigRational> {
-        todo!("R1a")
+        let exp = self.exp10.unsigned_abs();
+        if exp > Decimal::MAX_EXP10.unsigned_abs() {
+            return None;
+        }
+        let scale = BigInt::from(10).pow(exp);
+        if self.exp10 >= 0 {
+            Some(BigRational::from_integer(self.mantissa.clone() * scale))
+        } else {
+            Some(BigRational::new(self.mantissa.clone(), scale))
+        }
     }
 
-    /// The nearest `f64` to the value: `±inf` past `f64`'s range, `0` below it.
+    /// The nearest `f64` to the value: `±inf` past `f64`'s range, `0` below it. The decimal
+    /// exponent is estimated from the digit count first, so a huge `exp10` never builds a
+    /// huge string.
     pub fn to_f64(&self) -> f64 {
-        todo!("R1a")
+        if self.mantissa.sign() == Sign::NoSign {
+            return 0.0;
+        }
+        // Digits of |mantissa|; exp10 + digits is roughly the value's decimal exponent.
+        let digits = self.mantissa.magnitude().to_string().len() as i64;
+        let scale = i64::from(self.exp10).saturating_add(digits);
+        if scale > 400 {
+            return if self.mantissa.sign() == Sign::Plus {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            };
+        }
+        if scale < -400 {
+            return 0.0;
+        }
+        format!("{}e{}", self.mantissa, self.exp10)
+            .parse::<f64>()
+            .unwrap_or(f64::NAN)
     }
 }
 

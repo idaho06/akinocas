@@ -88,7 +88,8 @@ pub enum LexErrorKind {
     /// A character that cannot start any token.
     #[error("unexpected character {0:?}")]
     UnexpectedChar(char),
-    /// A malformed number: a `.` without digits after it, or an exponent out of range.
+    /// A malformed number: a `.` without digits after it, or an exponent that does not fit an
+    /// `i64` (or whose power of ten does not fit an `i32`).
     #[error("malformed number")]
     BadNumber,
     /// `#` not followed by digits.
@@ -144,7 +145,7 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
                 '.' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
                     lexer.number(start, c)?
                 }
-                _ if is_name_start(c) => lexer.name(),
+                _ if is_name_start(c) => lexer.name()?,
                 '#' => lexer.entry_ref(start)?,
                 _ => lexer.operator(start, c)?,
             };
@@ -278,7 +279,9 @@ impl<'a> Lexer<'a> {
     }
 
     /// Lexes the number starting at byte `start` with first char `first` (`0`-`9`, or `.`
-    /// followed by a digit): integer, decimal or scientific literal.
+    /// followed by a digit): integer, decimal or scientific literal. A decimal's power of ten
+    /// is capped at ±[`Decimal::MAX_EXP10`] (ADR 0030 §3): past it the literal is
+    /// [`LexErrorKind::NumberTooLarge`], spanning the whole literal.
     fn number(&mut self, start: usize, first: char) -> Result<TokenKind, LexError> {
         // All digits of the literal (integer part + fraction) as one integer.
         let mut digits = String::new();
@@ -328,26 +331,38 @@ impl<'a> Lexer<'a> {
         if !is_decimal {
             return Ok(TokenKind::Int(mantissa));
         }
-        // exp10 = -(fraction digits) + exponent, checked against i32.
+        // exp10 = -(fraction digits) + exponent, checked against i32. Past ±MAX_EXP10 the
+        // literal is NumberTooLarge (ADR 0030 §3); the whole literal is already consumed, so
+        // the error spans it. A value that does not fit an i64/i32 exponent stays BadNumber.
         let exp10 = (-frac_digits)
             .checked_add(exponent.unwrap_or(0))
             .and_then(|v| i32::try_from(v).ok());
         match exp10 {
-            Some(exp10) => Ok(TokenKind::Decimal(Decimal { mantissa, exp10 })),
+            Some(exp10) if exp10.unsigned_abs() <= Decimal::MAX_EXP10.unsigned_abs() => {
+                Ok(TokenKind::Decimal(Decimal { mantissa, exp10 }))
+            }
+            Some(_) => Err(self.error(start, LexErrorKind::NumberTooLarge)),
             None => Err(self.error(start, LexErrorKind::BadNumber)),
         }
     }
 
     /// Lexes a name: a maximal run of name characters (L4; the first char is a name start).
-    fn name(&mut self) -> TokenKind {
+    /// More than [`MAX_NAME_LEN`] characters is [`LexErrorKind::NameTooLong`]; the whole run
+    /// is consumed first, so the error spans the full name (ADR 0030 §3).
+    fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
+        let mut len = 0;
         while let Some((_, c)) = self.peek() {
             if !is_name_char(c) {
                 break;
             }
             self.bump();
+            len += 1;
         }
-        TokenKind::Name(self.text(start, self.pos()).to_string())
+        if len > MAX_NAME_LEN {
+            return Err(self.error(start, LexErrorKind::NameTooLong));
+        }
+        Ok(TokenKind::Name(self.text(start, self.pos()).to_string()))
     }
 
     /// Consumes the superscript power char at byte `start` (L3a) and returns its span; the two
