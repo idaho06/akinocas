@@ -41,10 +41,9 @@ pub fn ticks(lo: f64, hi: f64, max: usize) -> Vec<f64> {
         return Vec::new();
     }
     let range = hi - lo;
-    let start = ((range / max as f64).log10().floor() as i64 - 1).clamp(-320, 300) as i32;
-    let mut k = start;
+    let mut k = ((range / max as f64).log10().floor() as i64 - 1).clamp(-320, 300);
     loop {
-        let pow = 10f64.powi(k);
+        let pow = 10f64.powi(k as i32);
         if !pow.is_finite() {
             return Vec::new();
         }
@@ -60,16 +59,16 @@ pub fn ticks(lo: f64, hi: f64, max: usize) -> Vec<f64> {
     }
 }
 
-/// The multiples of `step` in `lo..=hi` when there are between 1 and `max` of them (a tiny
-/// tolerance of `1e-9 * step` makes exact ends count), or `None`. Each tick is clamped into
-/// `lo..=hi` when it falls outside only by rounding error, and dropped otherwise; `0` is never
-/// `-0.0`.
+/// The multiples of `step` in `lo..=hi` when there are between 1 and `max` of them, or `None`.
+/// The tolerance `tol = 1e-9 * step` makes exact ends count, and a tick that falls outside
+/// `lo..=hi` only by that tolerance (plus a few ulps of the range) is clamped to the end
+/// instead of dropped; `0` is never `-0.0`.
 fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
     let tol = 1e-9 * step;
     let n_lo = (lo / step - tol).ceil();
     let n_hi = (hi / step + tol).floor();
     let count = n_hi - n_lo + 1.0;
-    if !(count >= 1.0 && count <= max as f64) {
+    if !(1.0..=max as f64).contains(&count) {
         return None;
     }
     let mut out = Vec::with_capacity((count as usize).min(4096));
@@ -77,7 +76,7 @@ fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
     while n <= n_hi {
         let raw = n * step;
         let mut v = if raw == 0.0 { 0.0 } else { raw };
-        let slack = tol * step + 8.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(v.abs());
+        let slack = tol + 8.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(v.abs());
         if v < lo {
             if lo - v > slack {
                 n += 1.0;
@@ -126,6 +125,7 @@ pub fn to_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> [f64; 2] {
 /// The SVG document of the plot (see the module docs).
 pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) -> String {
     let (w, h) = size;
+    let (wf, hf) = (f64::from(w), f64::from(h));
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -134,83 +134,96 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
     let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>");
     let xs = ticks(view.x.0, view.x.1, (w / 80).max(2) as usize);
     let ys = ticks(view.y.0, view.y.1, (h / 40).max(2) as usize);
+    // The ticks' pixel positions, shared by the grid lines and the tick labels.
+    let x_px: Vec<f64> = xs
+        .iter()
+        .map(|&t| to_pixel(view, size, [t, view.y.0])[0])
+        .collect();
+    let y_px: Vec<f64> = ys
+        .iter()
+        .map(|&t| to_pixel(view, size, [view.x.0, t])[1])
+        .collect();
     if grid {
-        for &t in &xs {
-            let x = to_pixel(view, size, [t, view.y.0])[0];
-            let _ = writeln!(
-                out,
-                "<line class=\"grid\" x1=\"{x}\" y1=\"0\" x2=\"{x}\" y2=\"{h}\" stroke=\"#dddddd\"/>"
-            );
+        for &x in &x_px {
+            line(&mut out, "grid", [x, 0.0], [x, hf], "#dddddd");
         }
-        for &t in &ys {
-            let y = to_pixel(view, size, [view.x.0, t])[1];
-            let _ = writeln!(
-                out,
-                "<line class=\"grid\" x1=\"0\" y1=\"{y}\" x2=\"{w}\" y2=\"{y}\" stroke=\"#dddddd\"/>"
-            );
+        for &y in &y_px {
+            line(&mut out, "grid", [0.0, y], [wf, y], "#dddddd");
         }
     }
     if view.y.0 <= 0.0 && 0.0 <= view.y.1 {
         let y = to_pixel(view, size, [view.x.0, 0.0])[1];
-        let _ = writeln!(
-            out,
-            "<line class=\"axis\" x1=\"0\" y1=\"{y}\" x2=\"{w}\" y2=\"{y}\" stroke=\"#000000\"/>"
-        );
+        line(&mut out, "axis", [0.0, y], [wf, y], "#000000");
     }
     if view.x.0 <= 0.0 && 0.0 <= view.x.1 {
         let x = to_pixel(view, size, [0.0, view.y.0])[0];
-        let _ = writeln!(
-            out,
-            "<line class=\"axis\" x1=\"{x}\" y1=\"0\" x2=\"{x}\" y2=\"{h}\" stroke=\"#000000\"/>"
-        );
+        line(&mut out, "axis", [x, 0.0], [x, hf], "#000000");
     }
     let x_step = step_of(&xs);
-    for &t in &xs {
-        let x = to_pixel(view, size, [t, view.y.0])[0];
-        let _ = writeln!(
-            out,
-            "<text class=\"tick\" x=\"{x}\" y=\"{h}\" font-size=\"10\" fill=\"#555555\">{}</text>",
-            escape(&tick_label(t, x_step))
-        );
+    for (&t, &x) in xs.iter().zip(&x_px) {
+        let label = escape(&tick_label(t, x_step));
+        text(&mut out, "tick", [x, hf], 10, "#555555", &label);
     }
     let y_step = step_of(&ys);
-    for &t in &ys {
-        let y = to_pixel(view, size, [view.x.0, t])[1];
-        let _ = writeln!(
-            out,
-            "<text class=\"tick\" x=\"0\" y=\"{y}\" font-size=\"10\" fill=\"#555555\">{}</text>",
-            escape(&tick_label(t, y_step))
-        );
+    for (&t, &y) in ys.iter().zip(&y_px) {
+        let label = escape(&tick_label(t, y_step));
+        text(&mut out, "tick", [0.0, y], 10, "#555555", &label);
     }
     for curve in curves {
         let colour = hex(curve.rgb);
         for polyline in &curve.polylines {
             for run in finite_runs(polyline) {
                 if let Some(d) = path_d(run, view, size) {
-                    let _ = writeln!(
-                        out,
-                        "<path class=\"curve\" d=\"{d}\" stroke=\"{colour}\" stroke-width=\"1.5\" fill=\"none\"/>"
-                    );
+                    path(&mut out, &d, &colour);
                 }
             }
         }
     }
-    let mut line = 0usize;
+    let mut row = 0;
     for curve in curves {
         if curve.label.is_empty() {
             continue;
         }
-        let y = 16 + 14 * line;
-        let _ = writeln!(
-            out,
-            "<text class=\"legend\" x=\"8\" y=\"{y}\" font-size=\"12\" fill=\"{}\">{}</text>",
-            hex(curve.rgb),
-            escape(&curve.label)
+        let y = (16 + 14 * row) as f64;
+        text(
+            &mut out,
+            "legend",
+            [8.0, y],
+            12,
+            &hex(curve.rgb),
+            &escape(&curve.label),
         );
-        line += 1;
+        row += 1;
     }
     let _ = writeln!(out, "</svg>");
     out
+}
+
+/// Appends one `<line class="…"/>` element from `a` to `b` to `out`.
+fn line(out: &mut String, class: &str, a: [f64; 2], b: [f64; 2], stroke: &str) {
+    let [x1, y1] = a;
+    let [x2, y2] = b;
+    let _ = writeln!(
+        out,
+        "<line class=\"{class}\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\" stroke=\"{stroke}\"/>"
+    );
+}
+
+/// Appends one `<text class="…">body</text>` element at `pos` to `out`.
+fn text(out: &mut String, class: &str, pos: [f64; 2], font_size: u32, fill: &str, body: &str) {
+    let [x, y] = pos;
+    let _ = writeln!(
+        out,
+        "<text class=\"{class}\" x=\"{x}\" y=\"{y}\" font-size=\"{font_size}\" fill=\"{fill}\">{body}</text>"
+    );
+}
+
+/// Appends one `<path class="curve" …/>` element to `out`.
+fn path(out: &mut String, d: &str, stroke: &str) {
+    let _ = writeln!(
+        out,
+        "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" fill=\"none\"/>"
+    );
 }
 
 /// The distance between consecutive ticks, or `1.0` when there are fewer than two.
