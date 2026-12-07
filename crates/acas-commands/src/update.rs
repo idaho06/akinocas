@@ -9,6 +9,7 @@ use acas_session::{ArgValue, EntryId, Provenance};
 use crate::action::Action;
 use crate::args::default_args;
 use crate::build;
+use crate::clipboard;
 use crate::effect::Effect;
 use crate::export;
 use crate::files;
@@ -196,6 +197,9 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical),
         "entry.copy_latex" => return copy_entry(state, print_latex),
+        "entry.copy_mathml" => return clipboard::copy_mathml(state),
+        "session.copy_text" => return clipboard::copy_session(state),
+        "plot.copy_image" => return clipboard::copy_plot(state),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
         // The menu bar (F10/Esc; the selection is kept, P6.4; interaction.md §4).
@@ -210,6 +214,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
         // §4).
         "export.latex" => return export::run(state),
+        "export.plot" => return export::run_plot(state),
         "app.preferences" => prefs_form::open(state),
         "app.quit"
         | "session.new"

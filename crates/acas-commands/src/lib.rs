@@ -4,6 +4,7 @@
 pub mod action;
 mod args;
 mod build;
+mod clipboard;
 pub mod defaults;
 pub mod effect;
 pub mod env;

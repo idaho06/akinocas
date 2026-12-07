@@ -100,12 +100,11 @@ const PLOT: &[Mode] = &[Plot];
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// the plot export (P8.4 — the only plot command still later), the theme and the help pages (Phase 9), and Declare variable (P9.8,
+/// the theme and the help pages (Phase 9), and Declare variable (P9.8,
 /// ADR 0029 §5). The file commands are available since P8.1c.
 /// The palette is available since P6.5. [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
-    "export.plot",
     "view.theme",
     "session.declare",
     "help.keys",
@@ -266,6 +265,12 @@ const COMMANDS: &[Row] = &[
         App, &["Ctrl+Q"], HOME_SELECT_PLOT, Always, no_args),
     ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",
         App, &[], HOME_SELECT, NeedsExpression, no_args),
+    ("entry.copy_mathml", "Copy as MathML", "Copy the selected part as MathML.",
+        App, &[], HOME_SELECT, NeedsExpression, no_args),
+    ("session.copy_text", "Copy session as text", "Copy every entry as text, one per line.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("plot.copy_image", "Copy plot as image", "Copy the plot pane as an image.",
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.zoom_in", "Zoom in", "Make the math larger.",

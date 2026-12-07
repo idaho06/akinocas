@@ -91,3 +91,34 @@ fn escape_comment(text: &str) -> String {
     }
     escaped
 }
+
+/// The format of a plot export (implementation-plan P8.4b; ADR 0029 §13–§14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlotFormat {
+    /// A vector picture, written by `acas_plot::svg`.
+    Svg,
+    /// The plot pane's pixels, from a screenshot.
+    Png,
+}
+
+/// `export.plot` (File ▸ Export plot as SVG/PNG…; implementation-plan P8.4b): refused with
+/// `Export plot: nothing to export` when the plot has no curve; else
+/// `ChooseFile(ExportPlot)`, suggesting the session's file with the extension `.svg` (none when
+/// the session has no file).
+///
+/// The chosen path ([`plot_chosen`]) picks the format by its extension, case-insensitively:
+/// `.png` → [`PlotFormat::Png`], `.svg` → [`PlotFormat::Svg`], none → `.svg` is added; any
+/// other extension is refused with `Export plot: use .svg or .png`. A PNG is the pane's
+/// pixels, so it is refused with `Export plot: show the plot pane first` while the pane is
+/// hidden. Then [`Effect::ExportPlot`] asks the app to write it; `FileWritten(ExportPlot)` says
+/// `Exported <name>`, `FileFailed` says `Export plot: <message>`.
+pub(crate) fn run_plot(state: &mut AppState) -> Vec<Effect> {
+    let _ = state;
+    todo!("P8.4b")
+}
+
+/// `FileChosen(ExportPlot, path)` (see [`run_plot`]).
+pub(crate) fn plot_chosen(state: &mut AppState, path: std::path::PathBuf) -> Vec<Effect> {
+    let _ = (state, path);
+    todo!("P8.4b")
+}

@@ -102,6 +102,8 @@ pub(crate) fn dispatch(
             Effect::ChooseFile(request) => app_effects.push(AppEffect::ChooseFile(request)),
             Effect::SaveRecent(recent) => app_effects.push(AppEffect::SaveRecent(recent)),
             Effect::SavePreferences(prefs) => app_effects.push(AppEffect::SavePreferences(prefs)),
+            // The plot export and the plot image copy reach the app in P8.4b and P8.5.
+            Effect::CopyPlotImage | Effect::ExportPlot { .. } => {}
         }
     }
     app_effects

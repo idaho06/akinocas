@@ -150,8 +150,7 @@ pub(crate) fn chosen(
             text: export::latex_document(&state.session),
             purpose: FilePurpose::ExportLatex,
         }],
-        // The plot export is a later phase (P8.4b).
-        FilePurpose::ExportPlot => Vec::new(),
+        FilePurpose::ExportPlot => export::plot_chosen(state, path),
     }
 }
 

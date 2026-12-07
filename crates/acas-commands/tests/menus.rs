@@ -53,6 +53,9 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Redo", "edit.redo"),
             ("Copy as LaTeX", "entry.copy_latex"),
             ("Copy as text", "entry.copy_text"),
+            ("Copy as MathML", "entry.copy_mathml"),
+            ("Copy session as text", "session.copy_text"),
+            ("Copy plot as image", "plot.copy_image"),
             ("Delete entry", "entry.delete"),
             ("Insert entry into author line", "author.insert_entry"),
         ],
@@ -251,7 +254,6 @@ fn only_the_session_settings_have_values() {
 /// help pages (Phase 9), and Declare variable (P9.8, ADR 0029 §5); the palette is available
 /// since P6.5 and the file commands since P8.1c.
 const LATER: &[&str] = &[
-    "export.plot",
     "view.theme",
     "session.declare",
     "help.keys",
@@ -293,7 +295,7 @@ fn running_a_command_of_a_later_phase_says_so() {
 fn restricting_the_registry_keeps_availability() {
     let caps = acas_engine::Capabilities::default();
     let restricted = registry().restricted_to(&caps);
-    assert!(!restricted.is_available("export.plot"));
+    assert!(!restricted.is_available("view.theme"));
     assert!(restricted.is_available("algebra.simplify"));
 }
 
@@ -387,7 +389,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Algebra"), "sefluxk");
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
-    assert_eq!(letters("Edit"), "urcodi");
+    assert_eq!(letters("Edit"), "urcopyldi");
     assert_eq!(letters("File"), "nopsaexrq");
     assert_eq!(letters("View"), "szot");
     assert_eq!(letters("Session"), "imdae");

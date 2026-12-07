@@ -48,4 +48,17 @@ pub enum Effect {
     /// Save these preferences (`preferences.toml`) and apply the math font and size
     /// (implementation-plan P8.2c; ADR 0029 §9).
     SavePreferences(crate::prefs::Preferences),
+    /// Write the plot to `path` in `format` (implementation-plan P8.4b; ADR 0029 §13–§14); the
+    /// runtime answers with [`crate::Action::FileWritten`] or [`crate::Action::FileFailed`],
+    /// purpose `ExportPlot`.
+    /// Put the plot pane's picture on the clipboard (Edit ▸ Copy plot as image;
+    /// implementation-plan P8.5; ADR 0029 §4, §14).
+    CopyPlotImage,
+    /// Write the plot to `path` in `format` (see below).
+    ExportPlot {
+        /// The file to write.
+        path: PathBuf,
+        /// SVG or PNG.
+        format: crate::export::PlotFormat,
+    },
 }
