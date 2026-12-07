@@ -180,7 +180,6 @@ impl Session {
             return false;
         };
         self.restore(previous);
-        self.revision += 1;
         true
     }
 
@@ -190,7 +189,6 @@ impl Session {
             return false;
         };
         self.restore(next);
-        self.revision += 1;
         true
     }
 
@@ -255,11 +253,12 @@ impl Session {
         self.index_of(id).ok_or(EditError::NoSuchEntry(id))
     }
 
-    /// Restores an earlier or later document from the history. The id counter is untouched,
-    /// so no id is ever reissued.
+    /// Restores an earlier or later document from the history and counts it as a change: the
+    /// revision goes up one. The id counter is untouched, so no id is ever reissued.
     fn restore(&mut self, doc: Document) {
         self.doc = doc;
         self.rebuild_definitions();
+        self.revision += 1;
     }
 
     /// Rebuilds the definitions environment from the entries in display order.

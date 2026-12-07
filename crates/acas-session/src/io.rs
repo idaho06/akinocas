@@ -37,17 +37,23 @@ fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
+/// An I/O error as a [`FileError::Io`]: its message, as a string, so `FileError` stays
+/// `Clone + Eq` (ADR 0029 §16).
+fn io_error(err: io::Error) -> FileError {
+    FileError::Io(err.to_string())
+}
+
 impl Session {
     /// Saves the session to `path` as its JSON text ([`Session::to_json`]), atomically
     /// ([`write_atomic`]). An I/O error is [`FileError::Io`].
     pub fn save_to(&self, path: &Path) -> Result<(), FileError> {
-        write_atomic(path, self.to_json().as_bytes()).map_err(|err| FileError::Io(err.to_string()))
+        write_atomic(path, self.to_json().as_bytes()).map_err(io_error)
     }
 
     /// Reads the session file at `path` ([`Session::from_json`]). An I/O error, a missing file
     /// included, is [`FileError::Io`].
     pub fn load_from(path: &Path) -> Result<Session, FileError> {
-        let text = std::fs::read_to_string(path).map_err(|err| FileError::Io(err.to_string()))?;
+        let text = std::fs::read_to_string(path).map_err(io_error)?;
         Session::from_json(&text)
     }
 }
