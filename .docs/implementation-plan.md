@@ -2253,7 +2253,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   commands to a handler. `plot.options` (`O`, Plot menu): x and y min/max as expressions
   (`-pi`), evaluated with `compile`; aspect lock Off/On; grid On/Off; min ≥ max keeps the form
   open with the error on the field. A parametric `P` opens a t min/max form (−π..π).
-- **d. Simplify first** (ADR 0028 §1): `AppState.plot_simplify` (default false); when set, `P`
+- **d. Simplify first** (tests written: 7 in `tests/plot_simplify.rs`; nothing is appended to
+  the entries; a 2-vector asks for its range after the reply; an unplottable target is refused
+  before the job) (ADR 0028 §1): `AppState.plot_simplify` (default false); when set, `P`
   sends a Simplify job on the expanded expression and the reply adds the curve; refused while
   busy like any engine command.
 

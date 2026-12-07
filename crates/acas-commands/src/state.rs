@@ -51,6 +51,9 @@ pub struct AppState {
     pub zoom: i32,
     /// The plot pane's cross, size, trace and current curve (implementation-plan P7.9 loop b).
     pub plot: PlotState,
+    /// Whether `P` simplifies the expression with the engine before plotting it (ADR 0028 §1:
+    /// off by default, as written like Derive; the preference comes in P8.2).
+    pub plot_simplify: bool,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,
