@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, Effect, FilePurpose, FormField, Menu, Mode, Preferences, Registry,
+    Action, AppState, Effect, FilePurpose, FormField, Menu, MessageKind, Mode, Preferences,
+    Registry,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -67,6 +68,9 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     menus: Rc<[Menu]>,
     /// The transient key state (acas-keys): the pending prefix, the text swallow, Alt alone.
     machine: KeyMachine,
+    /// Whether the action being dispatched is the key machine's own command (see
+    /// [`Self::dispatch`]): any other mode change drops the machine's pending prefix.
+    from_keys: bool,
     /// The entry list's scroll memory: the highlight and the selected part it last scrolled
     /// to, so they scroll only when they change and the mouse wheel stays free otherwise.
     scrolled_to: ScrolledTo,
@@ -188,6 +192,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             keymap,
             menus,
             machine: KeyMachine::new(),
+            from_keys: false,
             scrolled_to: ScrolledTo::new(),
             cache: LayoutCache::new(),
             preview: None,
@@ -244,6 +249,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     if loaded.font().name != self.font.font().name {
                         self.cache = LayoutCache::new();
                         self.preview = None;
+                        // The rows' heights were measured through the old font (ADR 0030).
+                        self.rows = EntryRows::new();
                     }
                     self.font = loaded;
                 }
@@ -421,7 +428,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let mode = self.state.mode;
         match self.machine.feed(mode, &self.keymap, &key_event) {
             KeyOutcome::Command(id) => {
+                self.from_keys = true;
                 self.dispatch(ctx, Action::Run(id));
+                self.from_keys = false;
             }
             KeyOutcome::Pending | KeyOutcome::Consumed => {}
             KeyOutcome::Pass => {
@@ -475,8 +484,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // P6.8: whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
+        let mode = self.state.mode;
         let effects =
             crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
+        // ADR 0030 (implementation-plan R11a): a mode change the key machine did not cause —
+        // a click on the menu bar or the plot, the menu layer's keys — drops a pending prefix,
+        // so the next key is not read as its continuation in the new mode.
+        if self.state.mode != mode && !self.from_keys {
+            self.machine.reset();
+        }
         if accept {
             self.mark_parse_error(ctx);
         }
@@ -576,6 +592,21 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the clipboard.
     fn finish_shot(&mut self, ctx: &egui::Context) {
         let Some(rect) = self.plot.frame() else {
+            // The pane was hidden before the shot arrived (ADR 0030): drop the shot, so later
+            // ones are not ignored and this one is not finished later with a wrong crop.
+            let answer = match self.shot.take() {
+                Some((ShotTarget::Png(path), _)) => Action::FileFailed(
+                    FilePurpose::ExportPlot,
+                    path,
+                    "the plot pane is hidden".into(),
+                ),
+                Some((ShotTarget::Clipboard, _)) => Action::Notice(
+                    MessageKind::Error,
+                    "Copy plot: the plot pane is hidden".into(),
+                ),
+                None => return,
+            };
+            self.dispatch(ctx, answer);
             return;
         };
         let Some(image) = self.shot.as_ref().and_then(|(_, slot)| lock(slot).take()) else {
