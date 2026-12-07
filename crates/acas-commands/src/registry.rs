@@ -50,8 +50,8 @@ impl Registry {
     /// Whether a menu shows the command `id` enabled in `mode` (ADR 0030 §1): it is available
     /// ([`Registry::is_available`]) and can run in `mode` ([`CommandSpec::runs_in`]).
     pub fn is_enabled(&self, id: &str, mode: Mode) -> bool {
-        let _ = (id, mode);
-        todo!("R7")
+        self.get(id)
+            .is_some_and(|spec| spec.available && spec.runs_in(mode))
     }
 
     /// The registry with every choice option the engine does not support left out (ADR 0019).
@@ -91,8 +91,9 @@ const HOME_SELECT: &[Mode] = &[Home, Select];
 const SELECT: &[Mode] = &[Select];
 /// Keys that work in the author line.
 const AUTHOR: &[Mode] = &[Author];
-/// Keys that work in the author line and a command's form.
-const AUTHOR_FORM: &[Mode] = &[Author, Form];
+/// Keys that work in Home, Select, the author line and a command's form: Edit ▸ Insert entry
+/// starts the author line from Home or Select too (ADR 0030 §1).
+const HOME_SELECT_AUTHOR_FORM: &[Mode] = &[Home, Select, Author, Form];
 /// Keys that work in a command's form.
 const FORM: &[Mode] = &[Form];
 /// Keys that work in the menu bar.
@@ -145,11 +146,13 @@ const COMMANDS: &[Row] = &[
     ("author.accept_simplify", "Accept and simplify",
         "Insert the author line as a new, simplified entry.",
         App, &["Ctrl+Enter"], AUTHOR, Always, no_args),
+    // ADR 0030 §1: Edit ▸ Insert entry starts the author line from Home or Select too, so
+    // F3/F4 work there as well as in the author line and a form.
     ("author.insert_entry", "Insert entry", "Insert the highlighted entry into the author line.",
-        App, &["F3"], AUTHOR_FORM, NeedsExpression, no_args),
+        App, &["F3"], HOME_SELECT_AUTHOR_FORM, NeedsExpression, no_args),
     ("author.insert_entry_paren", "Insert entry in parentheses",
         "Insert the highlighted entry, in parentheses, into the author line.",
-        App, &["F4"], AUTHOR_FORM, NeedsExpression, no_args),
+        App, &["F4"], HOME_SELECT_AUTHOR_FORM, NeedsExpression, no_args),
     // ADR 0027 §11: the form keys are commands (they work in Form mode only).
     ("form.next", "Next field", "Move to the next field of the form.",
         App, &["Tab"], FORM, Always, no_args),
@@ -239,12 +242,13 @@ const COMMANDS: &[Row] = &[
     ("select.exit", "Exit selection", "Leave selection mode.",
         App, &["Esc"], SELECT, Always, no_args),
     ("session.new", "New session", "Start a new session.",
-        App, &["Ctrl+N"], HOME_SELECT, Always, no_args),
+        App, &["Ctrl+N"], HOME_SELECT_PLOT, Always, no_args),
     ("session.open", "Open session", "Open a saved session.",
-        App, &["Ctrl+O"], HOME_SELECT, Always, no_args),
+        App, &["Ctrl+O"], HOME_SELECT_PLOT, Always, no_args),
     ("session.save", "Save session", "Save the session.",
-        App, &["Ctrl+S"], HOME_SELECT, Always, no_args),
-    // P7.12: undo, redo, the palette and quit work in Plot mode too.
+        App, &["Ctrl+S"], HOME_SELECT_PLOT, Always, no_args),
+    // P7.12, ADR 0030 §2: undo, redo, the palette, quit and the File, View and copy items work
+    // in Plot mode too.
     ("edit.undo", "Undo", "Undo the last change.",
         App, &["Ctrl+Z"], HOME_SELECT_PLOT, Always, no_args),
     ("edit.redo", "Redo", "Redo the last undone change.",
@@ -257,19 +261,19 @@ const COMMANDS: &[Row] = &[
     ("help.keys", "Key bindings", "List the key bindings.",
         App, &["?"], HOME_SELECT, Always, no_args),
     // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
-    // no default key.
+    // no default key. ADR 0030 §2: the File, View and copy items also work in Plot mode.
     ("session.open_recent", "Open recent", "Open a recently used session.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("session.save_as", "Save as", "Save the session under a new name.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("export.latex", "Export LaTeX", "Export the session as a LaTeX document.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("export.plot", "Export plot", "Export the plot as an SVG or PNG image.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("app.preferences", "Preferences", "Open the preferences.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("app.reset_preferences", "Reset preferences", "Reset the preferences to their defaults.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("app.quit", "Quit", "Quit the application.",
         App, &["Ctrl+Q"], HOME_SELECT_PLOT, Always, no_args),
     ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",
@@ -277,17 +281,17 @@ const COMMANDS: &[Row] = &[
     ("entry.copy_mathml", "Copy as MathML", "Copy the selected part as MathML.",
         App, &[], HOME_SELECT, NeedsExpression, no_args),
     ("session.copy_text", "Copy session as text", "Copy every entry as text, one per line.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("plot.copy_image", "Copy plot as image", "Copy the plot pane as an image.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.zoom_in", "Zoom in", "Make the math larger.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.zoom_out", "Zoom out", "Make the math smaller.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.theme", "Theme", "Switch the colour theme.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("plot.options", "Plot options", "Set the options of the plot.",
         App, &["O"], HOME_SELECT_PLOT, Always, no_args),
     ("plot.clear", "Clear plot", "Remove every curve from the plot.",

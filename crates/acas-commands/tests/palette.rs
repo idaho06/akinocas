@@ -76,6 +76,7 @@ fn every_prefix_match_comes_first() {
     let list = ids("in");
     let prefixed = [
         "author.insert_entry",
+        "author.insert_entry_paren", // a Home command since ADR 0030 §1
         "calculus.integrate",
         "matrix.inverse",
         "session.input_mode",

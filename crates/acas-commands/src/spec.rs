@@ -175,8 +175,7 @@ impl CommandSpec {
     /// `mode`, or `mode` is Select and they include Home — a Home command run from Select
     /// leaves Select first, as any command does (interaction.md §2).
     pub fn runs_in(&self, mode: Mode) -> bool {
-        let _ = mode;
-        todo!("R7")
+        self.modes.contains(&mode) || (mode == Mode::Select && self.modes.contains(&Mode::Home))
     }
 }
 

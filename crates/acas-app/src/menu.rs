@@ -4,8 +4,9 @@
 //! and `Alt` alone toggle the bar, `Alt+letter` opens a menu, egui's `↑`/`↓`/`Enter` and our
 //! mnemonics run an item, `Esc` closes one level. The menu keys are handled in the keyboard
 //! step, before the key machine; the mode follows the popup both ways (a click on a title
-//! enters Menu mode, a click outside leaves it). Items of later phases are greyed
-//! ([`Registry::is_available`](acas_commands::Registry::is_available)).
+//! enters Menu mode through `Action::OpenMenu`, a click outside leaves it). Items are greyed
+//! when their command is not available yet or cannot run in the mode the menu returns to
+//! ([`Registry::is_enabled`](acas_commands::Registry::is_enabled), ADR 0030 §1).
 
 use acas_commands::{Action, CommandId, Menu, Mode};
 use acas_engine::Engine;
@@ -294,8 +295,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// A plain letter in Menu mode: the mnemonic of the open menu — or of the open submenu's
-    /// values, by their first letter. An available item runs it (and closes the menus); a
-    /// greyed one or an unknown letter does nothing.
+    /// values, by their first letter. An item enabled in the mode the menu returns to
+    /// ([`Registry::is_enabled`], ADR 0030 §1: the item runs after `menu.close`, in the
+    /// return mode) runs it (and closes the menus); a greyed one or an unknown letter does
+    /// nothing.
     fn menu_mnemonic(&mut self, ctx: &egui::Context, c: char, menus: &[Menu], open: Option<usize>) {
         let Some(i) = open else { return };
         let menu = &menus[i];
@@ -330,15 +333,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 self.menu.focus_request = Some(*button);
                 ctx.request_repaint();
             }
-        } else if self.registry.is_available(item.command.as_str()) {
+        } else if self
+            .registry
+            .is_enabled(item.command.as_str(), self.state.return_mode)
+        {
             let command = item.command.clone();
             self.run_picked(ctx, Action::Run(command));
         }
         // A greyed item does nothing; the menu stays open.
     }
 
-    /// Opens the top-level menu `index` from the keyboard: `menu.open` (Menu mode remembers
-    /// the current mode as the one to return to, ADR 0027 §9) and the popup on the next draw.
+    /// Opens the top-level menu `index` from the keyboard: `Action::OpenMenu` (Menu mode
+    /// remembers the current mode as the one to return to, ADR 0027 §9) and the popup on the
+    /// next draw.
     fn open_menu_at(&mut self, ctx: &egui::Context, index: usize) {
         self.dispatch_menu_open(ctx);
         self.menu.open_request = Some(index);
@@ -351,10 +358,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.dispatch_menu_close(ctx);
     }
 
-    /// Runs `menu.open`: enters Menu mode, remembering the current mode as the one to return
-    /// to (ADR 0027 §9).
+    /// Opens the menu bar — a click on a title or a keyboard open: `Action::OpenMenu`, which
+    /// enters Menu mode remembering the current mode as the one to return to (ADR 0027 §9).
+    /// Unlike the `menu.open` command (`F10`) it is not gated by mode, so the bar opens from
+    /// Plot too (ADR 0030 §1).
     fn dispatch_menu_open(&mut self, ctx: &egui::Context) {
-        self.dispatch(ctx, Action::Run(CommandId::new("menu.open")));
+        self.dispatch(ctx, Action::OpenMenu);
     }
 
     /// Runs `menu.close`: leaves Menu mode, back to the mode the bar was opened from
@@ -395,7 +404,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// [`MenuButton`] per menu of [`Registry::menus`](acas_commands::Registry::menus), the
     /// titles and item labels with their mnemonic letter underlined, every plain item with
     /// its command's active key as its shortcut text (interaction.md §4; implementation-plan
-    /// P6.4 — the menu commands' keys are those of Home), the unavailable items greyed, the
+    /// P6.4 — the menu commands' keys are those of Home), the items greyed when their command
+    /// is not available yet or cannot run in the mode the menu returns to
+    /// ([`Registry::is_enabled`](acas_commands::Registry::is_enabled), ADR 0030 §1), the
     /// Session settings as submenus. Records each menu's [`MenuIds`], opens the requested menu
     /// and dispatches the picked item after the bar.
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
@@ -418,7 +429,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                 button = button.shortcut_text(text);
                             }
                             let response = ui.add_enabled(
-                                self.registry.is_available(item.command.as_str()),
+                                self.registry
+                                    .is_enabled(item.command.as_str(), self.state.return_mode),
                                 button,
                             );
                             first.get_or_insert(response.id);
@@ -468,9 +480,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The mode/popup sync after drawing (ADR 0027 §9): a popup open while the mode is not
-    /// Menu (a click on a title) enters Menu mode; Menu mode with no popup open and no open
-    /// request pending (closed by a click outside or by egui) leaves it.
+    /// The mode/popup sync after drawing (ADR 0027 §9; ADR 0030 §1): a popup open while the
+    /// mode is not Menu (a click on a title) enters Menu mode through `Action::OpenMenu`,
+    /// which is not gated by mode; Menu mode with no popup open and no open request pending
+    /// (closed by a click outside or by egui) leaves it.
     pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
         match (self.state.mode, self.open_menu(ctx)) {
             (mode, Some(_)) if mode != Mode::Menu => self.dispatch_menu_open(ctx),

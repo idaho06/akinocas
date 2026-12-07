@@ -24,6 +24,7 @@ use crate::run;
 use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
+use crate::status::mode_name;
 
 /// The default engine time limit in milliseconds (ADR 0024: 30 s): the default of the
 /// `time_limit_seconds` preference (P8.2a), which every request takes through
@@ -68,6 +69,10 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
 /// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
 ///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16);
+/// - `OpenMenu` — a click on the menu bar — enters Menu mode exactly as the `menu.open`
+///   command does (remembering the current mode as `return_mode`, the selection kept), but
+///   without a mode check: a mouse action, like the plot pane's, so the bar opens from Plot
+///   too (ADR 0030 §1);
 /// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
 ///   the plot helpers (ADR 0028 §10).
 ///
@@ -111,7 +116,14 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             palette::edit_query(state, text);
             Vec::new()
         }
-        Action::OpenMenu => todo!("R7"),
+        Action::OpenMenu => {
+            // A click on the menu bar (ADR 0030 §1): exactly what the `menu.open` command
+            // does — enter Menu mode, remembering the current mode as `return_mode`, the
+            // selection kept — but without a mode check, as a mouse action like the plot
+            // pane's, so the bar opens from Plot too.
+            enter_mode(state, Mode::Menu);
+            Vec::new()
+        }
         // The plot pane's mouse (ADR 0028 §10): none of them
         // clears the message or touches the undo history.
         Action::PlotResized { width, height } => {
@@ -142,7 +154,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
 /// already. An unknown id sets `unknown command <id>`. A command of a later phase
 /// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) is refused with
-/// [`not_available`] and nothing else happens — before any other check. While a job runs,
+/// [`not_available`] and nothing else happens — before any other check. A command whose
+/// registered modes do not include the current one is refused next with
+/// `<Name>: not in <MODE> mode` (ADR 0030 §1); in Select, a command registered for Home but
+/// not Select first leaves Select ([`select::leave_if_select`]; interaction.md §2). While a job runs,
 /// only what runs at once without a form and would start a second engine job is refused next —
 /// `entry.reevaluate` (ADR 0027 §2, §13, §14; the check is inlined below); the engine commands
 /// are refused at submit instead, so a form opens even while a job runs. A math command
@@ -161,6 +176,22 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     if !spec.available {
         not_available(state, &spec.name);
         return Vec::new();
+    }
+    // Mode gating (ADR 0030 §1): a command runs only in the modes it is registered for —
+    // otherwise it is refused with `<Name>: not in <MODE> mode` and nothing else happens
+    // (before any other check). In Select, a command registered for Home but not Select first
+    // leaves Select ([`select::leave_if_select`], interaction.md §2: any command → back to
+    // Home); a command registered for Select itself keeps the selection.
+    if !spec.runs_in(state.mode) {
+        state.error(format!(
+            "{}: not in {} mode",
+            spec.name,
+            mode_name(state.mode)
+        ));
+        return Vec::new();
+    }
+    if state.mode == Mode::Select && !spec.modes.contains(&Mode::Select) {
+        select::leave_if_select(state);
     }
     // While a job runs, only what would start a second engine job at once (without a form) is
     // refused before anything else happens (ADR 0027 §2, §13, §14): only `entry.reevaluate`,

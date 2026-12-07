@@ -87,11 +87,13 @@ fn enter_runs_the_first_match() {
 
 #[test]
 fn down_then_enter_runs_the_second_match() {
-    // `in`: Insert entry first, Integrate second (registry order within the prefix rank).
+    // `in`: Insert entry, Insert entry in parentheses (a Home command since ADR 0030 §1),
+    // then Integrate (registry order within the prefix rank).
     let mut h = app();
     author(&mut h, "x");
     open_palette(&mut h);
     type_text(&mut h, "in");
+    press(&mut h, Key::ArrowDown);
     press(&mut h, Key::ArrowDown);
     press(&mut h, Key::Enter);
     assert_eq!(form_command(&h).as_deref(), Some("calculus.integrate"));

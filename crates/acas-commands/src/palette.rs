@@ -2,7 +2,8 @@
 //! matcher over the commands' display names — our own, no new dependency (loop a) — and the
 //! open palette's state with its commands' handlers (loop b). The matcher is
 //! case-insensitive, ranking a prefix first, then a word start, then a subsequence; within a
-//! rank, registry order. Greyed commands are listed too (the palette shows them greyed and
+//! rank, registry order. Only the commands that can run in the palette's return mode are
+//! listed (ADR 0030 §1); greyed commands are listed too (the palette shows them greyed and
 //! refuses them when run).
 
 use crate::action::Action;
@@ -99,9 +100,12 @@ impl Registry {
     /// order; otherwise the candidates whose display name matches the trimmed query,
     /// ranked prefix < word start < subsequence, stable within a rank. Only the commands that
     /// can run in `mode`, the palette's return mode, are candidates (ADR 0030 §1).
-    pub fn palette_matches(&self, query: &str, _mode: Mode) -> Vec<&CommandSpec> {
+    pub fn palette_matches(&self, query: &str, mode: Mode) -> Vec<&CommandSpec> {
         let query = query.trim().to_lowercase();
-        let candidates: Vec<&CommandSpec> = self.iter().filter(|spec| is_candidate(spec)).collect();
+        let candidates: Vec<&CommandSpec> = self
+            .iter()
+            .filter(|spec| is_candidate(spec, mode))
+            .collect();
         if query.is_empty() {
             return candidates;
         }
@@ -114,13 +118,14 @@ impl Registry {
     }
 }
 
-/// Whether the palette lists `spec` at all (P): a command with a menu item, or a Home/Select
-/// command whose id is not one of the moves or the plumbing ([`EXCLUDED_PREFIXES`]). A greyed
-/// (unavailable) command is a candidate too.
-fn is_candidate(spec: &CommandSpec) -> bool {
-    spec.menu.is_some()
-        || ((spec.modes.contains(&Mode::Home) || spec.modes.contains(&Mode::Select))
-            && !EXCLUDED_PREFIXES
+/// Whether the palette lists `spec` for `mode` (P; ADR 0030 §1): the command can run in `mode`
+/// ([`CommandSpec::runs_in`]) and is either a command with a menu item or one whose id is not
+/// one of the moves or the plumbing ([`EXCLUDED_PREFIXES`]). A greyed (unavailable) command is
+/// a candidate too.
+fn is_candidate(spec: &CommandSpec, mode: Mode) -> bool {
+    spec.runs_in(mode)
+        && (spec.menu.is_some()
+            || !EXCLUDED_PREFIXES
                 .iter()
                 .any(|prefix| spec.id.as_str().starts_with(prefix)))
 }

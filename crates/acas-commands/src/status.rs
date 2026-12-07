@@ -46,8 +46,9 @@ impl AppState {
     }
 }
 
-/// The mode's upper-case name for the status line (see [`StatusLine::mode`]).
-fn mode_name(mode: Mode) -> &'static str {
+/// The mode's upper-case name for the status line (see [`StatusLine::mode`]) and the mode
+/// gating's refusal message in [`crate::update`] (`<Name>: not in <MODE> mode`, ADR 0030 §1).
+pub(crate) fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Home => "HOME",
         Mode::Author => "AUTHOR",
