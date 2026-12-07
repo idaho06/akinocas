@@ -128,11 +128,10 @@ pub(crate) fn recorded_selection(expr: &Expr, selection: Option<&Path>) -> Optio
     selected_part(expr, selection).map(|(_, path)| path.clone())
 }
 
-/// The expression a command sees on the highlighted entry's expression `expr` with the app's
-/// selection: the selected part when the selection is a non-root path inside `expr`, else
-/// `expr` itself (the whole entry).
-pub(crate) fn target_expr<'a>(state: &AppState, expr: &'a Expr) -> &'a Expr {
-    selected_part(expr, state.selection.as_ref()).map_or(expr, |(part, _)| part)
+/// The expression a command sees on `expr` with the selection `selection`: the selected part
+/// when `selection` is a non-root path inside `expr`, else `expr` itself (the whole entry).
+pub(crate) fn target_expr<'a>(expr: &'a Expr, selection: Option<&'a Path>) -> &'a Expr {
+    selected_part(expr, selection).map_or(expr, |(part, _)| part)
 }
 
 /// The target of a command run on `expr` with the selection `selection`, and the selection to

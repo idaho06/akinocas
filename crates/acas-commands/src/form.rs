@@ -20,7 +20,7 @@ use crate::args::default_args;
 use crate::select;
 use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
-use crate::update::highlighted_expr_ref;
+use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
 /// The open form (ADR 0027 §5, §9): the command it runs and its fields; `focus` is an index
 /// into `fields`.
@@ -99,10 +99,7 @@ impl FormTarget {
                 expr, selection, ..
             } => {
                 let whole = expr.as_ref()?;
-                Some(
-                    select::selected_part(whole, selection.as_ref())
-                        .map_or(whole, |(part, _)| part),
-                )
+                Some(select::target_expr(whole, selection.as_ref()))
             }
             FormTarget::Entry { expr, .. } => expr.as_ref(),
             FormTarget::Typed(expr) => Some(expr),
@@ -145,11 +142,11 @@ impl FormTarget {
     }
 }
 
-/// Opens `spec`'s form (ADR 0027 §5): the mode becomes Form and, unless a form is already open
-/// (it is replaced, keeping `return_mode`), `return_mode` becomes the current mode; the
-/// selection is kept. The first field is the expression, pre-filled with `#n` of the
-/// highlighted entry (empty when nothing is highlighted); each argument field holds its
-/// default on the command's target — the highlighted entry's expression, or its selected
+/// Opens `spec`'s form (ADR 0027 §5): the mode becomes Form (see [`enter_mode`]) and, unless a
+/// form is already open (it is replaced, keeping `return_mode`), `return_mode` becomes the
+/// current mode; the selection is kept. The first field is the expression, pre-filled with
+/// `#n` of the highlighted entry (empty when nothing is highlighted); each argument field holds
+/// its default on the command's target — the highlighted entry's expression, or its selected
 /// part (see [`select::command_target`]), or `x` when nothing is highlighted. An
 /// [`ArgKind::Bindings`] argument is expanded instead (see [`binding_fields`], ADR 0027 §10).
 /// The focus starts on the first argument field, or on the expression field when there is
@@ -184,15 +181,12 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         }
     }
     let focus = usize::from(fields.len() > 1);
-    if state.form.is_none() {
-        state.return_mode = state.mode;
-    }
     state.form = Some(FormState {
         command: spec.id.clone(),
         fields,
         focus,
     });
-    state.mode = Mode::Form;
+    enter_mode(state, Mode::Form);
 }
 
 /// The fields an [`ArgKind::Bindings`] argument expands into when the form opens (ADR 0027
@@ -289,7 +283,7 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
 }
 
 /// The only character of `text`, when it is exactly one character long.
-fn single_char(text: &str) -> Option<char> {
+pub(crate) fn single_char(text: &str) -> Option<char> {
     let mut chars = text.chars();
     let first = chars.next()?;
     chars.next().is_none().then_some(first)
@@ -305,10 +299,10 @@ pub(crate) fn cancel(state: &mut AppState) {
 }
 
 /// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`,
-/// ADR 0027 §9).
+/// ADR 0027 §9; see [`leave_mode`]).
 pub(crate) fn close(state: &mut AppState) {
     state.form = None;
-    state.mode = state.return_mode;
+    leave_mode(state);
 }
 
 /// Converts the form's argument fields (all but the expression) into the command's arguments,

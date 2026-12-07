@@ -318,7 +318,7 @@ impl Session {
     }
 
     /// One entry's position label in the status line: `#n` for the entry at position `n`, or
-    /// `#?` when the id is no longer in the session (unprimed; [`Session::origin_text`] adds
+    /// `#?` when the id is no longer in the session (unprimed; [`Session::input_text`] adds
     /// the `'` of a selection).
     pub fn position_label(&self, id: EntryId) -> String {
         match self.position_of(id) {
@@ -327,9 +327,12 @@ impl Session {
         }
     }
 
-    /// One input's text in [`Session::origin_text`]: its current position (see
-    /// [`Session::position_label`]), primed with `'` when the command ran on a selection.
-    fn input_text(&self, id: EntryId, primed: bool) -> String {
+    /// One entry's label in the status line: its current position (see
+    /// [`Session::position_label`]) — `#n` for the entry at position `n`, `#?` when the id is
+    /// no longer in the session — primed with `'` when `primed` (a command ran on a selected
+    /// part of it). Used by [`Session::origin_text`] and by the commands crate's error
+    /// messages (`Simplify(#2')`).
+    pub fn input_text(&self, id: EntryId, primed: bool) -> String {
         let mut text = self.position_label(id);
         if primed {
             text.push('\'');

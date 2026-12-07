@@ -38,19 +38,22 @@ pub(crate) fn wants_simplify(args: &BTreeMap<String, ArgValue>) -> bool {
     matches!(args.get("then"), Some(ArgValue::Text(id)) if id == SIMPLIFY_ID)
 }
 
-/// Whether `id` is an engine command — one [`command_op`] decodes into an operation, which
-/// therefore starts a job when run; while a job runs such a command's form still opens, and
-/// its submit is refused (ADR 0027 §2, §13).
+/// The ids of the engine commands — exactly the ids [`command_op`] decodes into an operation,
+/// which therefore starts a job when run; while a job runs such a command's form still opens,
+/// and its submit is refused (ADR 0027 §2, §13).
+const ENGINE_COMMANDS: &[&str] = &[
+    SIMPLIFY_ID,
+    "algebra.expand",
+    "algebra.factor",
+    "algebra.approximate",
+    "algebra.solve",
+    "algebra.check",
+];
+
+/// Whether `id` is an engine command — one of [`ENGINE_COMMANDS`], the ids [`command_op`]
+/// decodes (ADR 0027 §2, §13).
 pub(crate) fn is_engine_command(id: &str) -> bool {
-    matches!(
-        id,
-        SIMPLIFY_ID
-            | "algebra.expand"
-            | "algebra.factor"
-            | "algebra.approximate"
-            | "algebra.solve"
-            | "algebra.check"
-    )
+    ENGINE_COMMANDS.contains(&id)
 }
 
 /// `job.cancel` (Esc in Home) and `select.exit` while busy (ADR 0027 §12): cancels the running
@@ -72,22 +75,16 @@ pub(crate) struct Pending {
     job: JobId,
     /// The command that started the job (`algebra.simplify` for a trailing `=` as well).
     command: CommandId,
-    /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
-    /// expression in a form's expression field (ADR 0027 §21).
-    source: Option<EntryId>,
-    /// The selected part of the source the command ran on (`Some(path)`; `None` for the whole
-    /// entry, also for a root selection) — the results are recorded with it, a Rewrite result is
-    /// put back at it, and an error names the source primed (ADR 0021 §1).
-    selection: Option<Path>,
-    /// The arguments recorded in the results' provenance (ADR 0026 §9).
-    args: BTreeMap<String, ArgValue>,
+    /// What the job runs on and records (ADR 0026 §9): the source entry, the selected part of
+    /// it the command ran on, and the arguments — see [`JobTarget`].
+    target: JobTarget,
     /// What the job computes.
     kind: PendingKind,
 }
 
 /// What a job runs on and records (ADR 0026 §9): the source entry, the selected part of it the
-/// command ran on, and the arguments — the [`Pending`] fields without the job id, command and
-/// kind. Travels through [`run_op`], [`start`] and [`start_job`] together.
+/// command ran on, and the arguments. Travels through [`run_op`], [`start`] and [`start_job`]
+/// together, and is kept on the pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
@@ -142,16 +139,13 @@ enum Then {
         /// The first job's note, shown as an info message when the chain ends.
         note: Option<String>,
     },
-    /// Ctrl+Enter on a building command (derive-reference check 22: `Simp(Int(#1,x))`): the
-    /// pending job is the one Simplify job (default options) on the built node; when it
-    /// answers, each result is appended as the building command's own result — not put back.
-    Built,
 }
 
 /// Decodes the engine command `id` into its operation on the target expression — taken out of
 /// `expr` by value — from the arguments `args` (a submitted form's values, or the command's
 /// defaults, from [`default_args`](crate::args::default_args)); `None` when `id` is not an
-/// engine command, in which case `expr` is left in place for the building commands.
+/// engine command, in which case `expr` is left in place for the building commands. The arms
+/// are exactly the ids of [`ENGINE_COMMANDS`].
 pub(crate) fn command_op(
     id: &str,
     expr: &mut Option<Expr>,
@@ -224,7 +218,8 @@ pub(crate) fn run_op(
 /// derive-reference check 22): the built node is not appended; one Simplify job (default
 /// options, [`simplify_op`]) starts on it, recording the building command's id, source,
 /// selection and arguments — when it answers, each result is appended as the building
-/// command's result ([`Then::Built`]).
+/// command's result, not put back (the kind carries `rewrite: false`, so [`Then::None`] does
+/// exactly that).
 pub(crate) fn run_built_then(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -238,7 +233,7 @@ pub(crate) fn run_built_then(
         simplify_op(built),
         PendingKind::Command {
             rewrite: false,
-            then: Then::Built,
+            then: Then::None,
         },
     )
 }
@@ -344,8 +339,8 @@ fn fail(
     state.error(error_message(
         state,
         name,
-        pending.source,
-        pending.selection.as_ref(),
+        pending.target.source,
+        pending.target.selection.as_ref(),
         error,
     ));
 }
@@ -406,9 +401,7 @@ fn start_job(
     state.pending = Some(Pending {
         job,
         command: command.clone(),
-        source: target.source,
-        selection: target.selection,
-        args: target.args,
+        target,
         kind,
     });
     vec![Effect::RunEngine(job, request)]
@@ -486,11 +479,7 @@ fn finish_ok(
 ) -> Vec<Effect> {
     let kind = pending.kind;
     let command = pending.command;
-    let target = JobTarget {
-        source: pending.source,
-        selection: pending.selection,
-        args: pending.args,
-    };
+    let target = pending.target;
     match kind {
         PendingKind::Command { rewrite, then } => {
             finish_command(state, registry, &command, target, rewrite, then, output)
@@ -502,9 +491,7 @@ fn finish_ok(
                     .append(eq(expr, result), Some(input), Provenance::Authored);
                 state.highlight = Some(id);
             }
-            if let Some(note) = output.note {
-                state.info(note);
-            }
+            show_note(state, output.note);
             Vec::new()
         }
     }
@@ -526,20 +513,11 @@ fn finish_command(
         // A plain run — and a building command's chained Simplify job, whose kind carries
         // rewrite: false (see run_built_then), so put_back leaves its results alone: each
         // result is put back (a Rewrite on a part) and appended, then the note is shown.
-        Then::None | Then::Built => {
+        Then::None => {
             for result in output.results {
-                let expr = put_back(
-                    state,
-                    target.source,
-                    target.selection.as_ref(),
-                    rewrite,
-                    result,
-                );
-                append_result(state, command, &target, expr);
+                put_back_and_append(state, command, &target, rewrite, result);
             }
-            if let Some(note) = output.note {
-                state.info(note);
-            }
+            show_note(state, output.note);
             Vec::new()
         }
         Then::Own => {
@@ -553,17 +531,37 @@ fn finish_command(
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
             if let Some(result) = output.results.into_iter().next() {
-                let expr = put_back(
-                    state,
-                    target.source,
-                    target.selection.as_ref(),
-                    rewrite,
-                    result,
-                );
-                append_result(state, command, &target, expr);
+                put_back_and_append(state, command, &target, rewrite, result);
             }
             simplify_next(state, registry, command, target, rewrite, rest, note)
         }
+    }
+}
+
+/// Puts the result `result` of a command run on `target` back into the source at the selection
+/// (a Rewrite on a part, see [`put_back`]) and appends it as the command `command`'s result,
+/// highlighted (see [`append_result`]).
+fn put_back_and_append(
+    state: &mut AppState,
+    command: &CommandId,
+    target: &JobTarget,
+    rewrite: bool,
+    result: Expr,
+) {
+    let expr = put_back(
+        state,
+        target.source,
+        target.selection.as_ref(),
+        rewrite,
+        result,
+    );
+    append_result(state, command, target, expr);
+}
+
+/// Shows the engine's `note` as an info message when there is one.
+fn show_note(state: &mut AppState, note: Option<String>) {
+    if let Some(note) = note {
+        state.info(note);
     }
 }
 
@@ -613,11 +611,10 @@ fn simplify_next(
 }
 
 /// The chain ends: the pending entry is already taken out, so the app is not busy any more;
-/// the first job's `note`, if any, is shown as an info message. Returns no effects.
+/// the first job's `note`, if any, is shown as an info message (see [`show_note`]). Returns no
+/// effects.
 fn end_chain(state: &mut AppState, note: Option<String>) -> Vec<Effect> {
-    if let Some(note) = note {
-        state.info(note);
-    }
+    show_note(state, note);
     Vec::new()
 }
 
@@ -648,7 +645,8 @@ fn put_back(
 /// source's current position — primed `<Name>(#n'): <error>` when it ran on a selected part
 /// (`selection`) — `<Name>(#?): <error>` when the source is gone, and `<Name>: <error>` when
 /// the job had no source (a trailing `=` on the author line, or a typed expression in a form's
-/// expression field, ADR 0027 §21).
+/// expression field, ADR 0027 §21). The label is the session's
+/// [`acas_session::Session::input_text`].
 pub(crate) fn error_message(
     state: &AppState,
     name: &str,
@@ -659,9 +657,6 @@ pub(crate) fn error_message(
     let Some(source) = source else {
         return format!("{name}: {error}");
     };
-    let mut label = state.session.position_label(source);
-    if selection.is_some() {
-        label.push('\'');
-    }
+    let label = state.session.input_text(source, selection.is_some());
     format!("{name}({label}): {error}")
 }

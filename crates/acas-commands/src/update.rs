@@ -92,16 +92,16 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// already. An unknown id sets `unknown command <id>`. A command of a later phase
 /// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) is refused with
 /// [`not_available`] and nothing else happens — before any other check. While a job runs,
-/// only what runs at once without a form and would start a second engine job is refused next — `entry.reevaluate`
-/// (ADR 0027 §2, §13; see [`refused_while_busy_at_open`]); the engine commands are refused at
-/// submit instead, so a form opens even while a job runs. A math command (anything but an App
-/// command) opens its form through [`form::open`] and returns no effects — no busy or
-/// applicability check happens here, both happen at [`submit`]. An App command goes through
-/// the applicability check ([`applicability_refusal`]) and then the match below (the author
-/// line and its F3/F4 insert, navigation, Select, delete, undo/redo, re-evaluate, the form
-/// keys, the menu bar, the palette, and the menu items' commands of P6.4 — the Session
-/// settings and their cycling, zoom, Quit, About, the copies, Insert entry from Home), or is
-/// refused with [`not_available`].
+/// only what runs at once without a form and would start a second engine job is refused next —
+/// `entry.reevaluate` (ADR 0027 §2, §13, §14; the check is inlined below); the engine commands
+/// are refused at submit instead, so a form opens even while a job runs. A math command
+/// (anything but an App command) opens its form through [`form::open`] and returns no
+/// effects — no busy or applicability check happens here, both happen at [`submit`]. An App
+/// command goes through the applicability check ([`applicability_refusal`]) and then the match
+/// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
+/// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
+/// P6.4 — the Session settings and their cycling, zoom, Quit, About, the copies, Insert entry
+/// from Home), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -111,7 +111,13 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         not_available(state, &spec.name);
         return Vec::new();
     }
-    if refused_while_busy_at_open(id.as_str()) && refuse_if_busy(state) {
+    // While a job runs, only what would start a second engine job at once (without a form) is
+    // refused before anything else happens (ADR 0027 §2, §13, §14): only `entry.reevaluate`,
+    // which replays a command entry at once. The engine commands themselves are refused at
+    // [`submit`] instead — their forms open even while a job runs — and the author line's
+    // trailing `=` is refused in [`append_typed`]; navigation, Select moves, building commands,
+    // delete and undo keep working.
+    if id.as_str() == "entry.reevaluate" && refuse_if_busy(state) {
         return Vec::new();
     }
     if spec.kind != CommandKind::App {
@@ -154,8 +160,9 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.copy_latex" => return copy_entry(state, print_latex),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
-        "menu.open" => open_menu(state),
-        "menu.close" => close_menu(state),
+        // The menu bar (F10/Esc; the selection is kept, P6.4; interaction.md §4).
+        "menu.open" => enter_mode(state, Mode::Menu),
+        "menu.close" => leave_mode(state),
         // The palette's commands (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
         "palette.open" => palette::open(state),
         "palette.close" => palette::close(state),
@@ -174,16 +181,6 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         _ => not_available(state, &spec.name),
     }
     Vec::new()
-}
-
-/// Whether running the command `id` at once (without a form) would start a second engine job
-/// while one runs, and is therefore refused before anything else happens (ADR 0027 §2, §13,
-/// §14): only `entry.reevaluate`, which replays a command entry at once. The engine commands
-/// themselves are refused at [`submit`] instead — their forms open even while a job runs —
-/// and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select moves,
-/// building commands, delete and undo keep working.
-fn refused_while_busy_at_open(id: &str) -> bool {
-    id == "entry.reevaluate"
 }
 
 /// The entry `id`'s expression, if the entry exists and has one (a comment has none).
@@ -370,7 +367,7 @@ fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String>
     let entry = state.highlight.and_then(|id| state.session.get(id));
     let expr = entry
         .and_then(|entry| entry.expr())
-        .map(|expr| select::target_expr(state, expr));
+        .map(|expr| select::target_expr(expr, state.selection.as_ref()));
     refusal_message(&spec.name, spec.applies_to, entry.is_some(), expr)
 }
 
@@ -450,8 +447,8 @@ fn leave_author(state: &mut AppState) {
 /// What [`append_typed`] did with a line that parsed.
 enum Typed {
     /// An ordinary expression: appended as a typed entry (input kept, provenance Authored) and
-    /// highlighted; the new entry's id.
-    Appended(EntryId),
+    /// highlighted.
+    Appended,
     /// A trailing `=` (R1): a Simplify guess job was started; the job's effects.
     Guess(Vec<Effect>),
     /// A trailing `=` refused while a job runs (ADR 0027 §2): the line and the Author mode
@@ -463,43 +460,71 @@ impl Typed {
     /// The outcome's effects.
     fn into_effects(self) -> Vec<Effect> {
         match self {
-            Typed::Appended(_) | Typed::Busy => Vec::new(),
+            Typed::Appended | Typed::Busy => Vec::new(),
             Typed::Guess(effects) => effects,
         }
     }
 }
 
-/// Parses `text` with the session's parse context and accepts it as a typed entry: an
-/// expression is appended (input kept, provenance Authored) and highlighted; a trailing `=`
-/// (R1) starts a Simplify guess job (see [`run::start_guess`]) — refused while a job already
-/// runs (ADR 0027 §2), with the busy message and [`Typed::Busy`], so the caller keeps the line
-/// and the Author mode. The error is `text`'s parse error when it does not parse.
-fn append_typed(
-    state: &mut AppState,
-    registry: &Registry,
-    text: &str,
-) -> Result<Typed, ParseError> {
+/// What a line that parsed gives before any busy check.
+enum Parsed {
+    /// An ordinary expression: appended as a typed entry (input kept, provenance Authored) and
+    /// highlighted; the new entry's id.
+    Appended(EntryId),
+    /// A trailing `=` (R1): the expression before the `=` and the whole line.
+    Guess(Expr, String),
+}
+
+/// Parses `text` with the session's parse context and accepts it as a typed entry, without any
+/// busy check: an expression is appended (input kept, provenance Authored) and highlighted; a
+/// trailing `=` (R1) gives its expression and the whole line for the guess job. The error is
+/// `text`'s parse error when it does not parse.
+fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     match parse_input(text, &state.session.parse_context()) {
         Ok(Input::Expr(expr)) => {
             let id = state
                 .session
                 .append(expr, Some(text.to_string()), Provenance::Authored);
             state.highlight = Some(id);
-            Ok(Typed::Appended(id))
+            Ok(Parsed::Appended(id))
         }
-        Ok(Input::Guess(expr)) => {
-            if refuse_if_busy(state) {
-                Ok(Typed::Busy)
-            } else {
-                let effects = match registry.get(run::SIMPLIFY_ID) {
-                    Some(spec) => run::start_guess(state, spec, expr, text.to_string()),
-                    None => Vec::new(),
-                };
-                Ok(Typed::Guess(effects))
-            }
-        }
+        Ok(Input::Guess(expr)) => Ok(Parsed::Guess(expr, text.to_string())),
         Err(error) => Err(error),
     }
+}
+
+/// Starts a trailing `=`'s guess job (R1) — [`run::start_guess`] with the `algebra.simplify`
+/// spec — and returns its effects; no spec, no effects.
+fn guess_effects(
+    state: &mut AppState,
+    registry: &Registry,
+    expr: Expr,
+    input: String,
+) -> Vec<Effect> {
+    match registry.get(run::SIMPLIFY_ID) {
+        Some(spec) => run::start_guess(state, spec, expr, input),
+        None => Vec::new(),
+    }
+}
+
+/// Parses and accepts `text` as a typed entry (see [`parse_typed`]); a trailing `=`'s guess job
+/// (R1) is refused while a job already runs (ADR 0027 §2), with the busy message and
+/// [`Typed::Busy`], so the caller keeps the line and the Author mode.
+fn append_typed(
+    state: &mut AppState,
+    registry: &Registry,
+    text: &str,
+) -> Result<Typed, ParseError> {
+    Ok(match parse_typed(state, text)? {
+        Parsed::Appended(_) => Typed::Appended,
+        Parsed::Guess(expr, input) => {
+            if refuse_if_busy(state) {
+                Typed::Busy
+            } else {
+                Typed::Guess(guess_effects(state, registry, expr, input))
+            }
+        }
+    })
 }
 
 /// `author.accept`: accepts the line (see [`author_line`] and [`append_typed`]) — a parsed line
@@ -521,9 +546,10 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 }
 
 /// `author.accept_simplify`: accepts the line as [`accept_author`] does, then simplifies the
-/// appended entry as `S` would; a trailing `=`'s guess job is returned as it is. While a job
+/// appended entry as `S` would; a trailing `=`'s guess job is started as it is. While a job
 /// runs the whole accept is refused first — before the typed entry is appended — keeping the
-/// line and the Author mode (ADR 0027 §2).
+/// line and the Author mode (ADR 0027 §2); with nothing running, a trailing `=` cannot be
+/// refused, so its guess job starts at once (see [`parse_typed`]).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
         return Vec::new();
@@ -531,17 +557,16 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
     }
-    match append_typed(state, registry, &text) {
+    match parse_typed(state, &text) {
         Err(_) => Vec::new(),
-        Ok(Typed::Appended(id)) => {
+        Ok(Parsed::Appended(id)) => {
             leave_author(state);
             simplify_entry(state, registry, id)
         }
-        Ok(Typed::Guess(effects)) => {
+        Ok(Parsed::Guess(expr, input)) => {
             leave_author(state);
-            effects
+            guess_effects(state, registry, expr, input)
         }
-        Ok(Typed::Busy) => Vec::new(),
     }
 }
 
@@ -565,7 +590,7 @@ fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };
-    let text = print_canonical(select::target_expr(state, expr));
+    let text = print_canonical(select::target_expr(expr, state.selection.as_ref()));
     let text = if paren { format!("({text})") } else { text };
     if state.mode != Mode::Author && state.mode != Mode::Form {
         // The Edit menu's item from Home or Select: start the author line with the entry's
@@ -648,19 +673,6 @@ pub(crate) fn leave_mode(state: &mut AppState) {
     state.mode = state.return_mode;
 }
 
-// ---------------------------------------------------------------- the menu bar
-
-/// `menu.open` (F10): enters Menu mode (see [`enter_mode`]) — the selection is kept (P6.4;
-/// interaction.md §4).
-fn open_menu(state: &mut AppState) {
-    enter_mode(state, Mode::Menu);
-}
-
-/// `menu.close` (Esc): leaves Menu mode (see [`leave_mode`]); the selection is kept.
-fn close_menu(state: &mut AppState) {
-    leave_mode(state);
-}
-
 // ---------------------------------------------------------------- the menu items' App commands
 
 /// `Action::SetSetting(setting)` — a value picked in a Session submenu (implementation-plan
@@ -715,7 +727,10 @@ fn copy_entry(state: &AppState, print: fn(&Expr) -> String) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };
-    vec![Effect::CopyText(print(select::target_expr(state, expr)))]
+    vec![Effect::CopyText(print(select::target_expr(
+        expr,
+        state.selection.as_ref(),
+    )))]
 }
 
 // ---------------------------------------------------------------- delete, undo, redo

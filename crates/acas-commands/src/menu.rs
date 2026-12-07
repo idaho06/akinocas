@@ -9,6 +9,7 @@
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
+use crate::form;
 use crate::registry::Registry;
 use crate::spec::CommandId;
 
@@ -293,11 +294,9 @@ impl Registry {
 /// The single ASCII letter of a chord, lowercased, when the chord is one plain letter (`"S"` →
 /// `s`; `"Ctrl+S"`, `"F10"`, `"Esc"`, `"?"` are not — they carry a modifier or no letter).
 fn single_letter(chord: &str) -> Option<char> {
-    let mut chars = chord.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
-        _ => None,
-    }
+    form::single_char(chord)
+        .filter(char::is_ascii_alphabetic)
+        .map(|c| c.to_ascii_lowercase())
 }
 
 /// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify` —
