@@ -2188,6 +2188,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify implicit contouring`, `feat(plot): implicit contouring`.
 
 ### P7.8 `acas-session`: plots in the session and the file
+- **Status:** tests written (21 in `tests/plot.rs`, the golden `v1-plot.acas`). A parametric
+  range is kept as two expressions as typed (`-pi`, `pi`), so the document stays `Eq`; the
+  default view is −5..5 on both axes with a grid (P).
 - **Scope:** `src/{plot,session,file,lib}.rs`, `tests/{plot,file,roundtrip}.rs`, new fixture
   `tests/fixtures/v1-plot.acas`.
 - **Spec (ADR 0028 §2, §7–9):**

@@ -1,0 +1,53 @@
+{
+  "format": "akinocas-session",
+  "format_version": 1,
+  "app_version": "0.0.0",
+  "settings": {
+    "input_mode": "character",
+    "implicit_mul": "normal",
+    "domain": "real",
+    "angle_unit": "radian",
+    "assumptions": []
+  },
+  "entries": [
+    {
+      "id": 1,
+      "kind": "expression",
+      "text": "x^2",
+      "input": "x^2",
+      "provenance": {
+        "type": "authored"
+      }
+    }
+  ],
+  "plots": [
+    {
+      "curves": [
+        {
+          "expr": "x^2",
+          "source": 1
+        },
+        {
+          "expr": "[cos(t), sin(t)]",
+          "range": [
+            "-pi",
+            "pi"
+          ]
+        }
+      ],
+      "view": {
+        "x": [
+          -1.0,
+          3.0
+        ],
+        "y": [
+          -0.5,
+          2.5
+        ],
+        "lock_aspect": true,
+        "grid": false
+      },
+      "pane": "beside"
+    }
+  ]
+}

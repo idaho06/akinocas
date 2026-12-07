@@ -52,6 +52,10 @@ pub enum FileError {
     /// Two entries carry the same id.
     #[error("duplicate entry id {0:?}")]
     DuplicateId(EntryId),
+    /// The `plots` field is not the plot's shape, or a curve's expression does not parse (the
+    /// message says what).
+    #[error("unreadable plot: {0}")]
+    Plot(String),
 }
 
 /// The migration chain: carries a session file's JSON from format version `from` to

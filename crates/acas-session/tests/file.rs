@@ -246,7 +246,7 @@ fn the_kind_is_read_from_the_text_not_trusted() {
 fn unknown_fields_are_ignored() {
     let mut v = saved(&sample());
     v["future"] = json!({ "anything": 1 });
-    v["plots"] = json!([{ "id": 1 }]);
+    v["later"] = json!([{ "id": 1 }]);
     v["settings"]["new_setting"] = json!(true);
     v["entries"][0]["label"] = json!("main");
     v["entries"][1]["provenance"]["duration_ms"] = json!(12);

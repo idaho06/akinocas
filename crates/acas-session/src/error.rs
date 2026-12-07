@@ -16,4 +16,7 @@ pub enum EditError {
     /// text can be edited.
     #[error("entry {0:?} is not a comment; entries are snapshots")]
     NotAComment(EntryId),
+    /// There is no curve at this 0-based index in the plot.
+    #[error("no curve {0} in the plot")]
+    NoSuchCurve(usize),
 }

@@ -1,0 +1,306 @@
+//! The session's plot (implementation-plan P7.8; ADR 0028 §2, §3, §7–9): curves are undoable,
+//! the view and the pane's place are saved but not undone, and the plot is in the file.
+
+use acas_expr::Expr;
+use acas_expr::build::*;
+use acas_expr::parser::{ParseContext, parse};
+use acas_session::{
+    Curve, EditError, EntryId, FileError, PanePlace, PlotView, Provenance, Session,
+};
+use serde_json::{Value, json};
+
+fn typed(text: &str) -> Expr {
+    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+fn curve(text: &str, source: Option<EntryId>) -> Curve {
+    Curve {
+        expr: typed(text),
+        source,
+        range: None,
+    }
+}
+
+fn zoomed() -> PlotView {
+    PlotView {
+        x: (-1.0, 3.0),
+        y: (-0.5, 2.5),
+        lock_aspect: true,
+        grid: false,
+    }
+}
+
+/// `#1: x^2` (typed), plotted, and `[cos t, sin t]` on −π..π, plotted from no entry; the view
+/// zoomed and the pane Beside.
+fn plotted() -> Session {
+    let mut s = Session::new();
+    let id = s.append(typed("x^2"), Some("x^2".into()), Provenance::Authored);
+    s.add_curve(curve("x^2", Some(id)));
+    s.add_curve(Curve {
+        expr: typed("[cos(t), sin(t)]"),
+        source: None,
+        range: Some((typed("-pi"), typed("pi"))),
+    });
+    s.set_plot_view(zoomed());
+    s.set_pane(PanePlace::Beside);
+    s
+}
+
+/// The golden plot file (document-model.md §4), written by version 0.0.0.
+const PLOT_FILE: &str = include_str!("fixtures/v1-plot.acas");
+
+fn saved(s: &Session) -> Value {
+    serde_json::from_str(&s.to_json()).expect("valid JSON")
+}
+
+fn load(v: &Value) -> Result<Session, FileError> {
+    Session::from_json(&v.to_string())
+}
+
+// ---- the model ----
+
+#[test]
+fn a_new_session_has_no_curves_the_default_view_and_no_pane() {
+    let s = Session::new();
+    assert!(s.curves().is_empty());
+    assert_eq!(
+        *s.plot_view(),
+        PlotView {
+            x: (-5.0, 5.0),
+            y: (-5.0, 5.0),
+            lock_aspect: false,
+            grid: true,
+        }
+    );
+    assert_eq!(s.pane(), PanePlace::Hidden);
+}
+
+#[test]
+fn curves_are_kept_in_the_order_added() {
+    let s = plotted();
+    let exprs: Vec<&Expr> = s.curves().iter().map(|c| &c.expr).collect();
+    assert_eq!(exprs, [&typed("x^2"), &typed("[cos(t), sin(t)]")]);
+    assert_eq!(s.curves()[0].source, Some(s.entries()[0].id));
+}
+
+#[test]
+fn a_curve_is_a_copy_that_outlives_its_entry() {
+    // ADR 0028 §2: deleting the source entry leaves the curve as it was.
+    let mut s = plotted();
+    let id = s.entries()[0].id;
+    s.delete(id).expect("deleted");
+    assert_eq!(s.curves().len(), 2);
+    assert_eq!(s.curves()[0].expr, typed("x^2"));
+    assert_eq!(s.curves()[0].source, Some(id));
+}
+
+#[test]
+fn removing_a_curve_returns_it() {
+    let mut s = plotted();
+    let removed = s.remove_curve(0).expect("removed");
+    assert_eq!(removed.expr, typed("x^2"));
+    assert_eq!(s.curves().len(), 1);
+    assert_eq!(s.remove_curve(1), Err(EditError::NoSuchCurve(1)));
+    assert_eq!(s.curves().len(), 1);
+}
+
+#[test]
+fn clearing_removes_every_curve() {
+    let mut s = plotted();
+    s.clear_curves();
+    assert!(s.curves().is_empty());
+}
+
+#[test]
+fn curve_changes_are_undoable() {
+    let mut s = Session::new();
+    s.add_curve(curve("x^2", None));
+    s.add_curve(curve("x^3", None));
+    s.remove_curve(0).expect("removed");
+    assert!(s.undo());
+    assert_eq!(s.curves().len(), 2);
+    s.clear_curves();
+    assert!(s.curves().is_empty());
+    assert!(s.undo());
+    assert_eq!(s.curves().len(), 2);
+    assert!(s.undo());
+    assert!(s.undo());
+    assert!(s.curves().is_empty());
+    assert!(!s.can_undo());
+    assert!(s.redo());
+    assert_eq!(s.curves()[0].expr, typed("x^2"));
+}
+
+#[test]
+fn clearing_an_empty_plot_records_nothing() {
+    let mut s = Session::new();
+    s.clear_curves();
+    assert!(!s.can_undo());
+}
+
+#[test]
+fn the_view_and_the_pane_are_not_undone() {
+    // ADR 0028 §7: zoom keys must not flood the undo history.
+    let mut s = Session::new();
+    s.set_plot_view(zoomed());
+    s.set_pane(PanePlace::Under);
+    assert!(!s.can_undo());
+    s.add_curve(curve("x^2", None));
+    let mut wider = zoomed();
+    wider.x = (-10.0, 10.0);
+    s.set_plot_view(wider);
+    assert!(s.undo());
+    assert!(s.curves().is_empty());
+    assert_eq!(*s.plot_view(), wider);
+    assert_eq!(s.pane(), PanePlace::Under);
+}
+
+#[test]
+fn curves_take_part_in_equality_and_the_view_does_not() {
+    let mut a = Session::new();
+    let mut b = Session::new();
+    a.set_plot_view(zoomed());
+    assert_eq!(a, b);
+    a.add_curve(curve("x^2", None));
+    assert_ne!(a, b);
+    b.add_curve(curve("x^2", None));
+    assert_eq!(a, b);
+}
+
+#[test]
+fn replacing_the_session_brings_its_plot() {
+    let mut s = Session::new();
+    s.replace_all(plotted());
+    assert_eq!(s.curves().len(), 2);
+    assert_eq!(*s.plot_view(), zoomed());
+    assert_eq!(s.pane(), PanePlace::Beside);
+}
+
+// ---- the file ----
+
+#[test]
+fn a_session_without_a_plot_writes_no_plots_field() {
+    // ADR 0028 §9: the format stays at version 1 and old files are unchanged.
+    let mut s = Session::new();
+    s.append(typed("x^2"), None, Provenance::Authored);
+    assert!(saved(&s).get("plots").is_none());
+}
+
+#[test]
+fn the_plot_is_written_after_the_entries() {
+    let v = saved(&plotted());
+    let id = v["entries"][0]["id"].clone();
+    assert_eq!(
+        v["plots"],
+        json!([{
+            "curves": [
+                { "expr": "x^2", "source": id },
+                { "expr": "[cos(t), sin(t)]", "range": ["-pi", "pi"] }
+            ],
+            "view": { "x": [-1.0, 3.0], "y": [-0.5, 2.5], "lock_aspect": true, "grid": false },
+            "pane": "beside"
+        }])
+    );
+    let text = plotted().to_json();
+    assert!(text.find("\"entries\"") < text.find("\"plots\""));
+}
+
+#[test]
+fn a_moved_view_or_a_shown_pane_alone_is_written() {
+    let mut s = Session::new();
+    s.set_pane(PanePlace::Under);
+    let v = saved(&s);
+    assert_eq!(v["plots"][0]["curves"], json!([]));
+    assert_eq!(v["plots"][0]["pane"], json!("under"));
+}
+
+#[test]
+fn the_plot_reloads() {
+    let s = plotted();
+    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    assert_eq!(loaded, s);
+    assert_eq!(loaded.curves(), s.curves());
+    assert_eq!(*loaded.plot_view(), zoomed());
+    assert_eq!(loaded.pane(), PanePlace::Beside);
+    assert!(!loaded.can_undo());
+}
+
+#[test]
+fn a_file_without_plots_loads_the_default_plot() {
+    let mut v = saved(&plotted());
+    v.as_object_mut().expect("object").remove("plots");
+    let s = load(&v).expect("loads");
+    assert!(s.curves().is_empty());
+    assert_eq!(*s.plot_view(), PlotView::default());
+    assert_eq!(s.pane(), PanePlace::Hidden);
+}
+
+#[test]
+fn only_the_first_plot_is_read() {
+    // ADR 0028 §8: one plot per session in v1; the array is kept for later.
+    let mut v = saved(&plotted());
+    let mut second = v["plots"][0].clone();
+    second["curves"] = json!([{ "expr": "x^5" }]);
+    v["plots"].as_array_mut().expect("array").push(second);
+    let s = load(&v).expect("loads");
+    assert_eq!(s.curves().len(), 2);
+}
+
+#[test]
+fn a_source_id_counts_toward_the_next_id() {
+    // A curve's source may be an entry deleted before the save; its id is never reissued.
+    let mut v = saved(&plotted());
+    v["plots"][0]["curves"][0]["source"] = json!(40);
+    let mut s = load(&v).expect("loads");
+    let id = s.append(typed("x"), None, Provenance::Authored);
+    assert!(id > EntryId(40), "{id:?}");
+}
+
+#[test]
+fn a_malformed_plot_is_refused() {
+    let mut v = saved(&plotted());
+    v["plots"][0]["curves"][0]["expr"] = json!("x^^2");
+    assert!(matches!(load(&v), Err(FileError::Plot(_))));
+    let mut v = saved(&plotted());
+    v["plots"][0]["pane"] = json!("sideways");
+    assert!(matches!(load(&v), Err(FileError::Plot(_))));
+    let mut v = saved(&plotted());
+    v["plots"] = json!({ "curves": [] });
+    assert!(matches!(load(&v), Err(FileError::Plot(_))));
+}
+
+#[test]
+fn a_curve_without_source_or_range_omits_them() {
+    let mut s = Session::new();
+    s.add_curve(Curve {
+        expr: add(vec![sym("x"), int(1)]),
+        source: None,
+        range: None,
+    });
+    assert_eq!(
+        saved(&s)["plots"][0]["curves"],
+        json!([{ "expr": "x + 1" }])
+    );
+}
+
+#[test]
+fn the_golden_plot_file_loads_and_saves_byte_for_byte() {
+    let loaded = Session::from_json(PLOT_FILE).expect("the fixture loads");
+    assert_eq!(loaded, plotted());
+    assert_eq!(loaded.curves(), plotted().curves());
+    let expected = PLOT_FILE.replace(
+        "\"app_version\": \"0.0.0\"",
+        &format!("\"app_version\": \"{}\"", env!("CARGO_PKG_VERSION")),
+    );
+    assert_eq!(plotted().to_json().trim_end(), expected.trim_end());
+}
+
+#[test]
+fn unknown_fields_in_the_plot_are_ignored() {
+    let mut v = saved(&plotted());
+    v["plots"][0]["title"] = json!("parabola");
+    v["plots"][0]["curves"][0]["colour"] = json!("red");
+    v["plots"][0]["view"]["ticks"] = json!(4);
+    let s = load(&v).expect("loads");
+    assert_eq!(s.curves(), plotted().curves());
+}
