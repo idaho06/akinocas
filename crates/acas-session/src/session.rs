@@ -8,30 +8,37 @@ use acas_expr::parser::{EntryLookup, ParseContext};
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
 use crate::error::EditError;
+use crate::plot::{Curve, PanePlace, PlotView};
 use crate::provenance::{ArgValue, Provenance};
 use crate::settings::SessionSettings;
 use crate::undo::UndoStack;
 
-/// The document a session edits: its settings and its entries in display order. This is what
-/// two sessions compare, what an undo step keeps and what a file holds. The entries are shared
-/// behind [`Arc`], so a copy is cheap.
+/// The document a session edits: its settings, its entries in display order and its plot's
+/// curves. This is what two sessions compare, what an undo step keeps and what a file holds.
+/// The entries are shared behind [`Arc`], so a copy is cheap.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Document {
     pub(crate) settings: SessionSettings,
     pub(crate) entries: Vec<Arc<Entry>>,
+    pub(crate) curves: Vec<Curve>,
 }
 
-/// The open document with its derived state: the definitions it makes, the id counter and an
-/// undo history of at most [`crate::UNDO_LIMIT`] steps. Two sessions are equal when their
-/// documents are; the history and the id counter are not compared.
+/// The open document with its derived state: the definitions it makes, the id counter, an
+/// undo history of at most [`crate::UNDO_LIMIT`] steps, and the plot's view and the pane's
+/// place (saved with the session but not undone, ADR 0028 §7). Two sessions are equal when
+/// their documents are; the history, the id counter, the view and the pane are not compared.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
-    doc: Document,
+    pub(crate) doc: Document,
     /// The definitions the entries make, rebuilt on every change.
     definitions: Definitions,
     /// The last id issued (0 = none); ids are never reused, not even after an undo.
     last_id: u64,
     history: UndoStack,
+    /// The plot's view; saved but not undone.
+    pub(crate) plot_view: PlotView,
+    /// Where the plot pane is shown; saved but not undone.
+    pub(crate) pane: PanePlace,
 }
 
 impl PartialEq for Session {
@@ -49,7 +56,8 @@ impl Session {
     }
 
     /// A session holding `doc` with an empty history, as loading a file builds it (P3.7);
-    /// `last_id` is the highest id in use.
+    /// `last_id` is the highest id in use. The plot's view and pane start at their defaults;
+    /// the loader sets them from the file afterwards.
     pub(crate) fn from_document(doc: Document, last_id: u64) -> Self {
         let definitions = Definitions::from_entries(doc.entries.iter().map(Arc::as_ref));
         Self {
@@ -57,6 +65,8 @@ impl Session {
             definitions,
             last_id,
             history: UndoStack::default(),
+            plot_view: PlotView::default(),
+            pane: PanePlace::default(),
         }
     }
 
@@ -148,12 +158,15 @@ impl Session {
 
     /// Replaces the whole document with `other`'s, as loading a file does (P3.7). The id
     /// counter becomes the higher of the two, so ids stay unique across the old document
-    /// (reachable again by an undo) and the new one. `other`'s history is discarded.
+    /// (reachable again by an undo) and the new one. `other`'s history is discarded; its
+    /// plot's view and pane come along, but are not part of the undo step.
     pub fn replace_all(&mut self, other: Session) {
         self.history.record(self.doc.clone());
         self.doc = other.doc;
         self.definitions = other.definitions;
         self.last_id = self.last_id.max(other.last_id);
+        self.plot_view = other.plot_view;
+        self.pane = other.pane;
     }
 
     /// Undoes the last change. Returns whether there was one.
@@ -181,7 +194,7 @@ impl Session {
     /// Every edit goes through here, after it has been validated (a refused edit records
     /// nothing): the document before it becomes an undo step, the edit is applied and the
     /// definitions are rebuilt (document-model §2.2: the later definition of a name wins).
-    fn change(&mut self, edit: impl FnOnce(&mut Document)) {
+    pub(crate) fn change(&mut self, edit: impl FnOnce(&mut Document)) {
         self.history.record(self.doc.clone());
         edit(&mut self.doc);
         self.rebuild_definitions();

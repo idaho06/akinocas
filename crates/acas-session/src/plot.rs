@@ -38,7 +38,12 @@ pub struct PlotView {
 impl Default for PlotView {
     /// −5..5 on both axes, no aspect lock, with a grid (Proposed).
     fn default() -> Self {
-        todo!("P7.8")
+        Self {
+            x: (-5.0, 5.0),
+            y: (-5.0, 5.0),
+            lock_aspect: false,
+            grid: true,
+        }
     }
 }
 
@@ -57,46 +62,52 @@ pub enum PanePlace {
 impl Session {
     /// The plot's curves, in the order they were added.
     pub fn curves(&self) -> &[Curve] {
-        todo!("P7.8")
+        &self.doc.curves
     }
 
     /// Adds a curve at the end of the plot; undoable.
     pub fn add_curve(&mut self, curve: Curve) {
-        let _ = curve;
-        todo!("P7.8")
+        self.change(|doc| doc.curves.push(curve));
     }
 
     /// Removes the curve at `index` (0-based) and returns it; undoable.
     pub fn remove_curve(&mut self, index: usize) -> Result<Curve, EditError> {
-        let _ = index;
-        todo!("P7.8")
+        if index >= self.doc.curves.len() {
+            return Err(EditError::NoSuchCurve(index));
+        }
+        let removed = self.doc.curves[index].clone();
+        self.change(|doc| {
+            doc.curves.remove(index);
+        });
+        Ok(removed)
     }
 
     /// Removes every curve; undoable. With no curves it changes nothing and records no undo
     /// step.
     pub fn clear_curves(&mut self) {
-        todo!("P7.8")
+        if self.doc.curves.is_empty() {
+            return;
+        }
+        self.change(|doc| doc.curves.clear());
     }
 
     /// The plot's view.
     pub fn plot_view(&self) -> &PlotView {
-        todo!("P7.8")
+        &self.plot_view
     }
 
     /// Replaces the plot's view; saved but not undone (ADR 0028 §7).
     pub fn set_plot_view(&mut self, view: PlotView) {
-        let _ = view;
-        todo!("P7.8")
+        self.plot_view = view;
     }
 
     /// Where the plot pane is shown.
     pub fn pane(&self) -> PanePlace {
-        todo!("P7.8")
+        self.pane
     }
 
     /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7).
     pub fn set_pane(&mut self, pane: PanePlace) {
-        let _ = pane;
-        todo!("P7.8")
+        self.pane = pane;
     }
 }
