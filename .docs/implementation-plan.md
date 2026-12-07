@@ -2397,6 +2397,10 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P8.0 Derive checks for files
+- **Status:** done (2026-12-07): checks 34–38 in derive-reference §2f. The save prompt starts
+  with the current file name, saving over a file asks `Overwrite existing file (Y/N)?`, and the
+  status line shows the current file. Check 38 (the Quit prompt, Load replacing or adding) waits
+  for the owner's screenshots.
 - **Executor:** Claude, with `just derive`. What AUTOTYPE cannot show comes from the owner's
   screenshots. The results go into derive-reference as §2f, checks 34 and up, each Unverified
   until a test pins it.
@@ -2427,6 +2431,17 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** `test(session): specify files on disk`, then `feat(session): atomic save and load`.
 
 ### P8.1b Library check (spike `spikes/s8-files`)
+- **Status:** passed on Linux (2026-12-07):
+  - `rfd` 0.18 (MIT; XDG portal by default, no GTK) runs on a thread, and the frame loop keeps
+    painting while the dialog is open (owner's live check);
+  - egui 0.38's `request_screenshot` callback, `ColorImage::region` and `png` 0.18 give the
+    pane's PNG (2 spike tests and the owner's saved file);
+  - `copy_image` pastes into another app (owner);
+  - `directories` 6 gives `~/.config/akinocas`;
+  - `cargo deny` with the project policy and `just spike-check-win s8-files` pass.
+
+  Not done yet: a run on the Windows VM. It joins P8.1d's live check. The spike enables
+  `default_fonts`, which the app leaves off: the app bundles Noto.
 - **Executor:** Claude; a throwaway spike, as in P7.1.
 - **Spec:**
   - Check with Context7:

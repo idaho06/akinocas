@@ -526,6 +526,31 @@ screenshots of what the text mode cannot show.
     - `a^2`: the axis label for a variable other than x;
     - `Esc` in the plot window.
 
+## 2f. Checks for Phase 8 (Claude, 2026-12-07, with `just derive` and screenshots; Unverified until a test pins each)
+
+Files (implementation-plan P8.0). The tool always ends with Transfer Save Derive `OUT.MTH`, so
+each run leaves Derive at the prompt the given keys reach, with the tool's own keys typed into it.
+The final screenshot shows that prompt.
+
+34. **Transfer has Save and Load, each with a kind of file:**
+    - Save Derive (`.MTH`) and Save State (`.INI`, the settings);
+    - Load Data, whose prompt reads `TRANSFER LOAD DATA file:` and `Enter filename (press F1
+      for list)`.
+
+    AkinoCAS has one kind of session file, so Open and Save need no submenu (ADR 0029 §1).
+35. **The save prompt starts with the current file name** (`IN.MTH` after loading `IN.MTH`).
+    Typed text overwrites it. AkinoCAS's Save as dialog suggests the current file name (P).
+36. **Saving over an existing file asks `Overwrite existing file (Y/N)?`.** AkinoCAS leaves this
+    question to the native dialog, which asks it itself.
+37. **The status line shows the current file** (`C:IN.MTH`, then `C:TSDOUT.MTH` after a save
+    under that name). AkinoCAS shows it in the window title (ADR 0029 §7).
+38. **Open, for the owner's screenshots** (the tool's keys follow any prompt, so a yes/no
+    question cannot be seen):
+    - `Q` (Quit) after authoring an entry: does Derive ask to abandon the expressions, and with
+      what words?
+    - Transfer Load with entries in the window: does it replace them or add to them, and does it
+      ask first?
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
