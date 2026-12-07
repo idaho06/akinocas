@@ -737,3 +737,72 @@ fn a_file_with_an_unusable_plot_view_opens_with_the_default_view() {
     );
     assert_eq!(status(&state), "Opened v.acas (plot view reset)");
 }
+
+// ---------------------------------------------------------------- one dialog at a time (ADR 0030 §9; R9)
+
+fn is_choose(effects: &[Effect]) -> bool {
+    matches!(effects, [Effect::ChooseFile(_)])
+}
+
+#[test]
+fn a_second_dialog_is_refused_while_one_is_open() {
+    let mut state = saved_state();
+    assert!(is_choose(&run(&mut state, "export.latex")));
+    for id in ["export.latex", "session.save_as"] {
+        assert_eq!(run(&mut state, id), [], "{id}");
+        assert_eq!(status(&state), "A file dialog is already open", "{id}");
+    }
+    // Once the dialog answers, another may open.
+    act(
+        &mut state,
+        Action::FileChosen(FilePurpose::ExportLatex, None),
+    );
+    assert!(is_choose(&run(&mut state, "session.save_as")));
+}
+
+#[test]
+fn open_is_refused_while_a_dialog_is_open() {
+    let mut state = saved_state();
+    assert!(is_choose(&run(&mut state, "session.save_as")));
+    assert_eq!(run(&mut state, "session.open"), []);
+    assert_eq!(status(&state), "A file dialog is already open");
+}
+
+#[test]
+fn save_in_the_unsaved_form_is_refused_while_a_dialog_is_open_and_never_quits_later() {
+    // The review's case: an export dialog is open, then Quit ▸ Save needs a dialog of its own.
+    // That save used to be dropped with its continuation kept, so a later save quit the app.
+    let mut state = AppState::new();
+    author(&mut state, "x^2");
+    assert!(is_choose(&run(&mut state, "export.latex")));
+    run(&mut state, "app.quit");
+    assert_unsaved_form(&state, "app.quit");
+    assert_eq!(answer(&mut state, "Save"), []);
+    assert_eq!(status(&state), "A file dialog is already open");
+    // The export finishes with a path.
+    let effects = act(
+        &mut state,
+        Action::FileChosen(FilePurpose::ExportLatex, Some(p("/w/e.tex"))),
+    );
+    let [Effect::WriteFile { path, .. }] = effects.as_slice() else {
+        panic!("expected the export's write: {effects:?}");
+    };
+    act(
+        &mut state,
+        Action::FileWritten(FilePurpose::ExportLatex, path.clone()),
+    );
+    // A later, unrelated save does not quit.
+    run(&mut state, "session.save_as");
+    let effects = act(
+        &mut state,
+        Action::FileChosen(FilePurpose::Save, Some(p("/w/b.acas"))),
+    );
+    let [Effect::WriteFile { path, .. }] = effects.as_slice() else {
+        panic!("expected the save's write: {effects:?}");
+    };
+    let effects = act(
+        &mut state,
+        Action::FileWritten(FilePurpose::Save, path.clone()),
+    );
+    assert!(!effects.contains(&Effect::Quit), "{effects:?}");
+}
