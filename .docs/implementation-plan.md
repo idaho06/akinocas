@@ -2130,6 +2130,7 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commit:** `spike: egui_plot with external bounds`.
 
 ### P7.2 `acas-keys`: `+` and repeats
+- **Status:** done (2026-12-07): 3 tests (`b66c318`, `dde71bd`).
 - **Executor:** Claude directly (smaller than a vibe spec).
 - **Scope:** `src/{chord,keymap}.rs`, `tests/{chord,keymap}.rs`.
 - **Spec:** `KeyChord::parse("+")` and `"Shift++"` give the text trigger `+` (today `split('+')`
@@ -2137,7 +2138,7 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(keys): specify plus and plot repeats`, `feat(keys): plus and plot repeats`.
 
 ### P7.3 `acas-plot`: the evaluator
-- **Status:** tests written (23, `tests/eval.rs`).
+- **Status:** done (2026-12-07): 23 tests (`53b24c5`, `553e91e`, refactor `f34df6a`).
 - **New crate** `crates/acas-plot`, depending on `acas-expr` only. Claude writes the skeleton
   with the tests.
 - **Scope:** `Cargo.toml`, `src/{lib,eval,error}.rs`, `tests/eval.rs`.
@@ -2170,11 +2171,12 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   `cannot plot …`: an expression in two variables (`a surface`: Derive plots it in 3D,
   derive-reference §2e), three or more variables, inequalities, definitions, a numeric 2-vector
   (`a point`, later), other vectors and matrices.
-- **Status:** tests written (13, `tests/classify.rs`).
+- **Status:** done (2026-12-07): 13 tests (`32ffe50`, `7e489ed`, refactor `a45a677`). vibe's
+  first try rewrote `y = x + y^2` to fit a wrong test point; the test was fixed instead.
 - **Commits:** `test(plot): specify curve kinds`, `feat(plot): curve kinds`.
 
 ### P7.5 Explicit adaptive sampler
-- **Status:** tests written (12, `tests/explicit.rs`): points exactly on the curve, x
+- **Status:** done (2026-12-07; `84e700e`, `febb6d1`, refactor `cce428f`): 12 tests: points exactly on the curve, x
   increasing, visible segments at most 8 px, cuts at poles and domain gaps, at most 20 points
   per pixel column.
 - **Scope:** `src/explicit.rs`, `tests/explicit.rs`.
@@ -2188,7 +2190,8 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify explicit sampling`, `feat(plot): explicit sampler`.
 
 ### P7.6 Parametric sampler
-- **Status:** tests written (7, `tests/parametric.rs`); a pole in x cuts the curve too.
+- **Status:** done (2026-12-07): 7 tests (`29b6a13`, `c6f2f54`, refactor `f66a282`); a pole in
+  x cuts the curve too; the shared core lives in `src/adaptive.rs`.
 - **Scope:** `src/parametric.rs`, `tests/parametric.rs`.
 - **Spec:** the same adaptive core over `t ∈ [a, b]`.
 - **Tests:** `[cos t, sin t]` closed with radius 1; `[t, 1/t]` broken at the pole; `[x, sin x]`
@@ -2196,7 +2199,7 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify parametric sampling`, `feat(plot): parametric sampler`.
 
 ### P7.7 Implicit contouring
-- **Status:** tests written (7, `tests/implicit.rs`); points within a cell of the curve (by
+- **Status:** done (2026-12-07; `29b6a13`, `9cc1f4f`, refactor `f66a282`): 7 tests; points within a cell of the curve (by
   `|F|/|∇F|` where the curve is not a circle), a closed curve ends at its first point.
 - **Scope:** `src/implicit.rs`, `tests/implicit.rs`.
 - **Spec:** marching squares on cells of about 4 px, cells with a sign change refined once,
@@ -2208,7 +2211,8 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(plot): specify implicit contouring`, `feat(plot): implicit contouring`.
 
 ### P7.8 `acas-session`: plots in the session and the file
-- **Status:** tests written (21 in `tests/plot.rs`, the golden `v1-plot.acas`). A parametric
+- **Status:** done (2026-12-07; `67ee459`, `19ceb61`, refactor `907a9eb`): 21 tests in
+  `tests/plot.rs` and the golden `v1-plot.acas`. A parametric
   range is kept as two expressions as typed (`-pi`, `pi`), so the document stays `Eq`; the
   default view is −5..5 on both axes with a grid (P).
 - **Scope:** `src/{plot,session,file,lib}.rs`, `tests/{plot,file,roundtrip}.rs`, new fixture
@@ -2227,6 +2231,11 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(session): specify plots`, `feat(session): plots in the session and file`.
 
 ### P7.9 `acas-commands`: plot commands and Plot mode
+- **Status:** done (2026-12-07): loop a (`d19d2f9`, `c2e194b`, refactor `5ff10de`), b
+  (`1a81cee`, `5bd2726`), c (`b6902bd`, `2dc89de`), d (`f789085`, `47f1088`), refactor into
+  `src/plot/` (`bdca873`). Three vibe workarounds of test gaps were replaced: the Plot keys kept
+  out of `Registry::iter` (so the key map never bound them), a dummy undo step, and forms
+  submitted by any other key.
 `acas-commands` gains a dependency on `acas-plot`. Four loops, each with test and feat commits.
 - **Scope:** `src/{registry,menu,update,state,action,form,status}.rs`, new `src/plot.rs`,
   `tests/update_plot.rs`, `tests/{update_form,status,registry,menus}.rs`.
@@ -2263,7 +2272,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   busy like any engine command.
 
 ### P7.10 `acas-app`: the plot pane
-- **Status:** tests written (11, `tests/plot.rs`); 3 already pass, as the Plot-mode keys,
+- **Status:** done (2026-12-07; `cd0408c`, `82a7db4`, refactor `3a9b684`; aspect lock
+  `2b72be4`, `5dcb4b5`). `egui_plot` drew dense runs as a band, so lines set
+  `allow_band(false)`. Tests: 3 passed early, as the Plot-mode keys,
   `F10` included, already reach the key machine once the mode is Plot. Accessors
   `AkinoApp::plot_rect`, `samples` (stubs) and `plot_state`.
 - **Scope:** new `src/plot.rs`, `src/{app,menu,status,lib}.rs`, `Cargo.toml`, new
@@ -2297,6 +2308,11 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - Commits: `test(commands): specify the plot live-check fixes`, `test(app): …`, then the feats.
 
 ### P7.11 *Exploring Derive* plots and phase check
+- **Status:** done (2026-12-07): 6 scenarios in `crates/acas-app/tests/plot_scenarios.rs`
+  (`7ea2ac8`), green at once; `just ci` green on Linux and on the Windows VM at `807fe52`;
+  the owner's live check passed after the P7.12 fixes. `cargo deny` first failed on
+  RUSTSEC-2026-0649 (serde_json 1.0.154, already locked): bumped to 1.0.157 (`5c3ce49`).
+  **Phase 7 done 2026-12-07.**
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
   - scenarios in `crates/acas-app/tests/scenarios.rs` with the real engine: `x^2` and the
@@ -2306,6 +2322,19 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   - the owner tests every plot key live on Linux and Windows;
   - update the README status row and this section's statuses.
 - **Commit:** `docs: record phase 7 done`.
+
+### Phase 7 follow-ups (open; none blocks Phase 7)
+- **Derive check 33** waits for the owner's VGA screenshots: the circle, the parametric prompts,
+  `1/sin x`, F7/F8 and Shift+F7/F8 (AkinoCAS assumes F7 in, F8 out), trace with ↑/↓ and the
+  Delete menu, the `a^2` axis label, `Esc` in the plot window.
+- **With the aspect lock the cross step and Centre use the stored view**, not the widened one
+  egui_plot draws: a step is a little short of a pixel on the widened axis.
+- **The legend's `#n` can go stale**: the sample cache's key has no entry positions, so after an
+  entry is deleted or moved the label waits for the next resample.
+- **Implicit contouring misses** an oval smaller than a 4-px cell and a curve that only touches
+  zero (`(x^2+y^2-1)^2`): the corners of the cells never change sign.
+- **Colours follow the curve's index**, so deleting a curve recolours the ones after it.
+- **The live test on Windows** covered `just ci`; the owner's GUI check was on Linux.
 
 ### Deferred (ADR 0028)
 - Export as SVG/PNG (P8.4); the simplify-first preference in the UI (P8.2); a typeset legend,
