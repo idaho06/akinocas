@@ -181,6 +181,14 @@ impl Session {
         next.map(|doc| self.restore(doc)).is_some()
     }
 
+    /// The revision: a counter that goes up on every recorded change — an edit, a settings
+    /// change, `replace_all`, an undo or a redo that changed something, a changed plot view or
+    /// pane place — and never on a read or a refused edit. The app compares it with the
+    /// revision it last saved or opened to know whether the session is dirty (ADR 0029 §6).
+    pub fn revision(&self) -> u64 {
+        todo!("P8.1a")
+    }
+
     /// Whether there is a change to undo.
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()

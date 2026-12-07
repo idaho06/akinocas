@@ -57,6 +57,10 @@ pub enum FileError {
     /// message says what).
     #[error("unreadable plot: {0}")]
     Plot(String),
+    /// The file could not be read or written; holds the I/O error's message (a string, so
+    /// `FileError` stays `Clone + Eq`; ADR 0029 §16).
+    #[error("{0}")]
+    Io(String),
 }
 
 /// The migration chain: carries a session file's JSON from format version `from` to
