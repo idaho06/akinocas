@@ -21,6 +21,10 @@ fn plotted(texts: &[&str]) -> AppState {
             .append(expr, Some(text.to_string()), Provenance::Authored);
         state.highlight = Some(id);
         quiet(&mut state, "plot.add");
+        // A 2-vector asks for its parameter range first (loop c); Enter takes −π..π.
+        if state.mode == Mode::Form {
+            quiet(&mut state, "form.submit");
+        }
     }
     act(
         &mut state,

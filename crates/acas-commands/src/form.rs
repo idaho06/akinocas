@@ -189,6 +189,20 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
     enter_mode(state, Mode::Form);
 }
 
+/// Opens a form whose fields are given explicitly, with no expression field — an App command's
+/// form (ADR 0028 §12; implementation-plan P7.9 loop c): like [`open`], the mode becomes Form
+/// (see [`enter_mode`]) and, unless a form is already open (it is replaced, keeping
+/// `return_mode`), `return_mode` becomes the current mode; the focus starts on the first field.
+/// The selection is kept.
+pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<FormField>) {
+    state.form = Some(FormState {
+        command,
+        fields,
+        focus: 0,
+    });
+    enter_mode(state, Mode::Form);
+}
+
 /// The fields an [`ArgKind::Bindings`] argument expands into when the form opens (ADR 0027
 /// §10; derive-reference §2c check 17): when the selection `selection` is a non-root path
 /// inside the highlighted entry, `target` is the selected part and there is ONE `value` field

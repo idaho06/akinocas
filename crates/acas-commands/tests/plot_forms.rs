@@ -155,11 +155,14 @@ fn the_options_are_not_an_undo_step() {
     let mut state = with_entries(&["x^2"]);
     quiet(&mut state, "plot.options");
     edit(&mut state, 5, "n");
+    let could_undo = state.session.can_undo();
     quiet(&mut state, "form.submit");
     assert!(!state.session.plot_view().grid);
+    assert_eq!(state.session.can_undo(), could_undo);
+    // The next undo takes back the entry's append, and the grid stays off.
     quiet(&mut state, "edit.undo");
+    assert!(state.session.entries().is_empty());
     assert!(!state.session.plot_view().grid);
-    assert_eq!(state.session.entries().len(), 1);
 }
 
 #[test]

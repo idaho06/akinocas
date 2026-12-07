@@ -96,13 +96,13 @@ const PALETTE: &[Mode] = &[Palette];
 /// Keys that work in the plot pane (implementation-plan P7.9; ADR 0028 §3).
 const PLOT: &[Mode] = &[Plot];
 /// Keys that work in Home, Select and the plot pane (implementation-plan P7.9; ADR 0028 §3:
-/// `P` plots from Derive's plot window too).
+/// `P` and `O` work from Derive's plot window too).
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// persistence and preferences (Phase 8), plot options (P7.9 loop c), the theme and the help
-/// pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17). The palette is available since
-/// P6.5. [`Registry::restricted_to`] keeps the flag.
+/// persistence and preferences (Phase 8), the plot export (P8.4 — the only plot command still
+/// later), the theme and the help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17).
+/// The palette is available since P6.5. [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
     "session.new",
@@ -114,7 +114,6 @@ const LATER_PHASES: &[&str] = &[
     "export.plot",
     "app.preferences",
     "view.theme",
-    "plot.options",
     "session.declare",
     "help.keys",
     "help.syntax",
@@ -280,7 +279,7 @@ const COMMANDS: &[Row] = &[
     ("view.theme", "Theme", "Switch the colour theme.",
         App, &[], HOME_SELECT, Always, no_args),
     ("plot.options", "Plot options", "Set the options of the plot.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &["O"], HOME_SELECT_PLOT, Always, no_args),
     ("plot.clear", "Clear plot", "Remove every curve from the plot.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     // Plot mode (implementation-plan P7.9; ADR 0028 §3): Esc leaves it, back to the algebra

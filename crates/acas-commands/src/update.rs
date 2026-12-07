@@ -201,6 +201,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         }
         // The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5, §7).
         "plot.add" => plot::add(state),
+        // The forms of App commands (implementation-plan P7.9 loop c; ADR 0028 §12).
+        "plot.options" => plot::options(state),
         "plot.exit" => plot::exit(state),
         "plot.clear" => plot::clear(state),
         "view.plot_pane" => plot::cycle_pane(state),
@@ -313,7 +315,9 @@ fn apply_command(
 
 /// `form.submit` (Enter) and `form.submit_simplify` (Ctrl+Enter, ADR 0027 §11, §18) — `Enter`
 /// runs the open form's command with the form's values, Ctrl+Enter runs it and then simplifies
-/// the result (`then_simplify`); a no-op without an open form. The fields are resolved first —
+/// the result (`then_simplify`); a no-op without an open form. An App command's form has no
+/// expression field and goes straight to its handler in [`plot`] (see [`submit_app`]; ADR 0028
+/// §12). Otherwise the fields are resolved first —
 /// the argument fields through [`form::collect_args`] and the expression field (field 0) through
 /// [`form::resolve_target`] (ADR 0027 §6, §21): blank or `#n` of the highlighted entry keeps the
 /// highlighted entry (and its selected part in Select mode), `#k` targets the whole entry at
@@ -342,6 +346,12 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         form::close(state);
         return Vec::new();
     };
+    // An App command's form has no expression field (ADR 0028 §12; implementation-plan P7.9
+    // loop c): it goes to the command's handler in [`plot`] — the options form and the range
+    // form — instead of [`form::resolve_target`].
+    if spec.kind == CommandKind::App {
+        return submit_app(state, spec, form);
+    }
     let ctx = state.session.parse_context();
     let mut args = BTreeMap::new();
     let fields_valid = form::collect_args(&mut form, &ctx, &mut args);
@@ -402,6 +412,23 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
 fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
     state.form = Some(form);
     Vec::new()
+}
+
+/// `form.submit` of an App command's form (ADR 0028 §12; implementation-plan P7.9 loop c):
+/// `plot.options` and `plot.add` hand their form to their handler in [`plot`], which either
+/// finishes — closing the form back to the mode it was opened from (`return_mode`) — or puts it
+/// back open with the errors on the fields. A command with no such handler is refused with
+/// [`not_available`].
+fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
+    match spec.id.as_str() {
+        "plot.options" => plot::submit_options(state, spec, form),
+        "plot.add" => plot::submit_range(state, spec, form),
+        _ => {
+            not_available(state, &spec.name);
+            form::close(state);
+            Vec::new()
+        }
+    }
 }
 
 // ---------------------------------------------------------------- applicability

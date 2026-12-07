@@ -5,17 +5,23 @@
 //!
 //! Loop b (ADR 0028 §10–13) adds the Plot-mode keys and the mouse actions: the cross, the zoom,
 //! centre and reset, trace, the current curve, and the status line's cross.
+//!
+//! Loop c (ADR 0028 §12) adds the forms of two App commands: `plot.options` (O) sets the view's
+//! bounds, the aspect lock and the grid, and a parametric `plot.add` (P) asks for the
+//! parameter's range before the curve is added.
 
 use std::f64::consts::PI;
 
-use acas_expr::Expr;
-use acas_expr::build::{neg, sym};
+use acas_expr::parser::{ParseContext, parse};
+use acas_expr::{Expr, Name};
 use acas_plot::{Angle, Compiled, CurveKind, PlotError};
 use acas_session::{AngleUnit, Curve, EntryId, PanePlace, PlotView};
 
+use crate::effect::Effect;
 use crate::env::env_from;
+use crate::form::{self, FieldKind, FormField, FormState};
 use crate::select;
-use crate::spec::Mode;
+use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::highlighted_expr_ref;
 
@@ -34,11 +40,27 @@ pub struct PlotState {
     pub current: usize,
     /// The parameter of the traced point on a parametric curve.
     pub trace_t: f64,
+    /// A parametric `plot.add` waiting for its range form's submit (implementation-plan P7.9
+    /// loop c; ADR 0028 §12): what the submit needs to finish the job.
+    pub(crate) pending: Option<PendingAdd>,
+}
+
+/// A parametric `plot.add` whose range form is open (implementation-plan P7.9 loop c;
+/// ADR 0028 §12): the target with the session's definitions expanded, the source entry, and
+/// the parameter the form's fields are named after.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PendingAdd {
+    /// The target expression with the session's definitions expanded.
+    pub(crate) expr: Expr,
+    /// The entry the curve is plotted from, for the legend.
+    pub(crate) source: Option<EntryId>,
+    /// The parameter of the parametric curve.
+    pub(crate) param: Name,
 }
 
 impl Default for PlotState {
     /// The cross at `(1, 1)` (Derive, derive-reference §2e), a 600 × 400 px pane until the app
-    /// reports its size (P), no trace, the first curve.
+    /// reports its size (P), no trace, the first curve, no pending add.
     fn default() -> Self {
         Self {
             cross: [1.0, 1.0],
@@ -46,6 +68,7 @@ impl Default for PlotState {
             trace: false,
             current: 0,
             trace_t: 0.0,
+            pending: None,
         }
     }
 }
@@ -56,26 +79,42 @@ impl Default for PlotState {
 /// with the definitions expanded (ADR 0028 §1), classified and compiled as acas-plot says
 /// (§5–6); anything that cannot be plotted is refused with `Plot: <reason>` on the status line,
 /// and nothing changes — no curve, no pane, no mode. The pane opens Beside when it is Hidden
-/// (§3); otherwise it stays where it is. A parametric curve gets the range −π..π (derive-reference
-/// §8). Plotting needs no engine, so it is not refused while a job runs (ADR 0028 §1).
+/// (§3); otherwise it stays where it is. A parametric curve first opens its parameter-range
+/// form (loop c; ADR 0028 §12; derive-reference §8) and is added on the form's submit, not now.
+/// Plotting needs no engine, so it is not refused while a job runs (ADR 0028 §1).
 pub(crate) fn add(state: &mut AppState) {
     let Some(expr) = highlighted_expr_ref(state) else {
         return;
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
-    let Some(curve) = curve_for(state, &target, source) else {
-        return;
+    let (expanded, kind) = match classify_target(state, &target) {
+        Ok(classified) => classified,
+        Err(error) => {
+            state.error(format!("Plot: {error}"));
+            return;
+        }
     };
-    state.session.add_curve(curve);
-    // The new curve becomes the current one (implementation-plan P7.9 loop b; ADR 0028 §11).
-    state.plot.current = state.session.curves().len() - 1;
-    if state.session.pane() == PanePlace::Hidden {
-        state.session.set_pane(PanePlace::Beside);
+    if let CurveKind::Parametric { param, .. } = &kind {
+        // A parametric curve asks for its parameter range first (derive-reference §8;
+        // implementation-plan P7.9 loop c; ADR 0028 §12): nothing is added yet — the form's
+        // submit finishes the job through the pending add.
+        state.plot.pending = Some(PendingAdd {
+            expr: expanded,
+            source,
+            param: param.clone(),
+        });
+        open_range_form(state, param);
+        return;
     }
-    state.selection = None;
-    state.mode = Mode::Plot;
-    state.message = None;
+    finish_add(
+        state,
+        Curve {
+            expr: expanded,
+            source,
+            range: None,
+        },
+    );
 }
 
 /// `plot.exit` (Esc in Plot mode): back to the algebra window; the pane and the curves stay,
@@ -108,40 +147,33 @@ pub(crate) fn cycle_pane(state: &mut AppState) {
     }
 }
 
-/// The curve `target` plots as, with `source` as its entry, or `None` — after setting the status
-/// message `Plot: <reason>` — when it cannot be plotted (ADR 0028 §1, §5–6); [`build_curve`]
-/// builds the curve.
-fn curve_for(state: &mut AppState, target: &Expr, source: Option<EntryId>) -> Option<Curve> {
-    match build_curve(state, target, source) {
-        Ok(curve) => Some(curve),
-        Err(error) => {
-            state.error(format!("Plot: {error}"));
-            None
-        }
-    }
-}
-
-/// The curve `target` plots as, with `source` as its entry: the target with the session's
-/// definitions expanded, classified with [`acas_plot::classify`], every expression of the kind
-/// compiled with [`acas_plot::compile`] over its variables in the session's angle unit — or the
-/// first failure's message (ADR 0028 §1, §5–6). A parametric curve gets the range `(−π, π)`;
-/// the others none.
-fn build_curve(state: &AppState, target: &Expr, source: Option<EntryId>) -> Result<Curve, String> {
+/// The target `target` with the session's definitions expanded, classified with
+/// [`acas_plot::classify`], and every expression of the kind compiled with [`acas_plot::compile`]
+/// over its variables in the session's angle unit (ADR 0028 §1, §5–6) — or the first failure's
+/// message, for `Plot: <reason>` on the status line.
+fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind), String> {
     let expanded = env_from(state.session.definitions())
         .expand(target)
         .map_err(|error| error.to_string())?;
     let kind = acas_plot::classify(&expanded).map_err(|error| error.to_string())?;
     compile_kind(&kind, angle_of(state.session.settings().angle_unit))
         .map_err(|error| error.to_string())?;
-    let range = match &kind {
-        CurveKind::Parametric { .. } => Some((neg(sym("pi")), sym("pi"))),
-        _ => None,
-    };
-    Ok(Curve {
-        expr: expanded,
-        source,
-        range,
-    })
+    Ok((expanded, kind))
+}
+
+/// The rest of `plot.add` once its curve is decided (ADR 0028 §3, §11): the curve is added and
+/// becomes the current one, the pane opens Beside when it is Hidden, the selection is cleared
+/// and the mode becomes Plot.
+fn finish_add(state: &mut AppState, curve: Curve) {
+    state.session.add_curve(curve);
+    // The new curve becomes the current one (implementation-plan P7.9 loop b; ADR 0028 §11).
+    state.plot.current = state.session.curves().len() - 1;
+    if state.session.pane() == PanePlace::Hidden {
+        state.session.set_pane(PanePlace::Beside);
+    }
+    state.selection = None;
+    state.mode = Mode::Plot;
+    state.message = None;
 }
 
 /// Compiles every expression of `kind` over its variables in the angle unit `angle`, or the
@@ -171,6 +203,201 @@ fn angle_of(unit: AngleUnit) -> Angle {
     match unit {
         AngleUnit::Radian => Angle::Radian,
         AngleUnit::Degree => Angle::Degree,
+    }
+}
+
+// ---------------------------------------------------------------- the forms of loop c
+
+/// `plot.options` (O; the Plot menu's Plot options…): opens the options form (ADR 0028 §12;
+/// implementation-plan P7.9 loop c) — the view's four bounds as expression fields and the aspect
+/// lock and the grid as No/Yes choice fields, pre-filled with the current view. The form has no
+/// expression field (see [`form::open_fields`]).
+pub(crate) fn options(state: &mut AppState) {
+    let view = *state.session.plot_view();
+    let bound = |name: &str, label: &str, value: f64| FormField {
+        name: name.to_string(),
+        label: label.to_string(),
+        kind: FieldKind::Arg(ArgKind::Expr { default: None }),
+        text: format!("{value}"),
+        error: None,
+    };
+    let choice = |name: &str, label: &str, on: bool| {
+        let text = if on { "Yes" } else { "No" };
+        FormField {
+            name: name.to_string(),
+            label: label.to_string(),
+            kind: FieldKind::Arg(ArgKind::Choice {
+                options: yes_no_options(),
+                default: text.to_string(),
+            }),
+            text: text.to_string(),
+            error: None,
+        }
+    };
+    form::open_fields(
+        state,
+        CommandId::new("plot.options"),
+        vec![
+            bound("xmin", "x min", view.x.0),
+            bound("xmax", "x max", view.x.1),
+            bound("ymin", "y min", view.y.0),
+            bound("ymax", "y max", view.y.1),
+            choice("lock", "Aspect lock", view.lock_aspect),
+            choice("grid", "Grid", view.grid),
+        ],
+    );
+}
+
+/// The No/Yes options of the options form's choice fields, with the letters that pick them.
+fn yes_no_options() -> Vec<ChoiceOption> {
+    vec![
+        ChoiceOption {
+            label: "No".to_string(),
+            letter: 'n',
+            needs: None,
+        },
+        ChoiceOption {
+            label: "Yes".to_string(),
+            letter: 'y',
+            needs: None,
+        },
+    ]
+}
+
+/// `form.submit` of the `plot.options` form (ADR 0028 §12; implementation-plan P7.9 loop c):
+/// each of the four bounds is parsed and evaluated as a constant — a parse error, a free
+/// variable or a non-finite value sets that field's error — and a min not below its max sets
+/// the max field's error (`must be more than x min`/`must be more than y min`); the form stays
+/// open and the view is unchanged. On success the view is set through
+/// [`acas_session::Session::set_plot_view`] — not undoable (ADR 0028 §7) — and the form closes
+/// back to the mode it was opened from (`return_mode`).
+pub(crate) fn submit_options(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    mut form: FormState,
+) -> Vec<Effect> {
+    let angle = angle_of(state.session.settings().angle_unit);
+    let mut bounds = [0.0; 4];
+    let mut valid = true;
+    for index in 0..4 {
+        let text = form.fields[index].text.clone();
+        match parse_bound(&text, &state.session.parse_context(), angle) {
+            Ok((_, value)) => bounds[index] = value,
+            Err(message) => {
+                form.fields[index].error = Some(message);
+                valid = false;
+            }
+        }
+    }
+    if valid {
+        if bounds[0] >= bounds[1] {
+            form.fields[1].error = Some("must be more than x min".to_string());
+            valid = false;
+        }
+        if bounds[2] >= bounds[3] {
+            form.fields[3].error = Some("must be more than y min".to_string());
+            valid = false;
+        }
+    }
+    if !valid {
+        return keep_open(state, spec, form);
+    }
+    let view = PlotView {
+        x: (bounds[0], bounds[1]),
+        y: (bounds[2], bounds[3]),
+        lock_aspect: form.fields[4].text == "Yes",
+        grid: form.fields[5].text == "Yes",
+    };
+    state.session.set_plot_view(view);
+    form::close(state);
+    Vec::new()
+}
+
+/// Opens `plot.add`'s parameter-range form for the parameter `param` (derive-reference §8;
+/// implementation-plan P7.9 loop c; ADR 0028 §12): two expression fields `min`/`max`, labelled
+/// after the parameter (`t min`, `t max`) and defaulting to −π..π. Nothing is plotted yet — the
+/// pending add in [`PlotState::pending`] is finished by the submit.
+fn open_range_form(state: &mut AppState, param: &Name) {
+    let field = |name: &str, text: &str| FormField {
+        name: name.to_string(),
+        label: format!("{} {name}", param.as_str()),
+        kind: FieldKind::Arg(ArgKind::Expr { default: None }),
+        text: text.to_string(),
+        error: None,
+    };
+    form::open_fields(
+        state,
+        CommandId::new("plot.add"),
+        vec![field("min", "-pi"), field("max", "pi")],
+    );
+}
+
+/// `form.submit` of `plot.add`'s parameter-range form (implementation-plan P7.9 loop c;
+/// ADR 0028 §12): each bound is parsed and evaluated as a constant — a failure sets that
+/// field's error — and a min not below its max sets the max field's error (`must be more than
+/// t min`); the form stays open and nothing is plotted. On success the pending curve is added
+/// with the range as typed, kept as the two parsed expressions, and the rest of `plot.add`
+/// follows ([`finish_add`]): the curve becomes the current one, the pane opens Beside when it
+/// is Hidden, the selection is cleared and the mode becomes Plot.
+pub(crate) fn submit_range(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    mut form: FormState,
+) -> Vec<Effect> {
+    // The pending add is only taken on success, so a refused submit can be tried again.
+    let Some(pending) = state.plot.pending.clone() else {
+        form::close(state);
+        return Vec::new();
+    };
+    let angle = angle_of(state.session.settings().angle_unit);
+    let mut bounds: Vec<(Expr, f64)> = Vec::with_capacity(form.fields.len());
+    for index in 0..form.fields.len() {
+        let text = form.fields[index].text.clone();
+        match parse_bound(&text, &state.session.parse_context(), angle) {
+            Ok(bound) => bounds.push(bound),
+            Err(message) => {
+                form.fields[index].error = Some(message);
+            }
+        }
+    }
+    if bounds.len() == 2 && bounds[0].1 < bounds[1].1 {
+        let curve = Curve {
+            expr: pending.expr,
+            source: pending.source,
+            range: Some((bounds[0].0.clone(), bounds[1].0.clone())),
+        };
+        state.plot.pending = None;
+        form::close(state);
+        finish_add(state, curve);
+        return Vec::new();
+    }
+    if bounds.len() == 2 {
+        form.fields[1].error = Some(format!("must be more than {} min", pending.param.as_str()));
+    }
+    keep_open(state, spec, form)
+}
+
+/// Puts `form` back as the open form, with `<name>: check the form` on the status line as the
+/// math forms' submit does (ADR 0027 §13): a submit that keeps the form open.
+fn keep_open(state: &mut AppState, spec: &CommandSpec, form: FormState) -> Vec<Effect> {
+    state.error(format!("{}: check the form", spec.name));
+    state.form = Some(form);
+    Vec::new()
+}
+
+/// The form field text `text` parsed with `ctx` into the expression as typed and evaluated as a
+/// constant in the angle unit `angle` (implementation-plan P7.9 loop c): `Ok((expr, value))`
+/// when it parses, has no free variable and evaluates to a finite number; `Err(message)` — the
+/// parse error's text, the plot error's text, or `not a finite constant` — for the field's error.
+fn parse_bound(text: &str, ctx: &ParseContext, angle: Angle) -> Result<(Expr, f64), String> {
+    let expr = parse(text.trim(), ctx).map_err(|error| error.to_string())?;
+    let value = acas_plot::compile(&expr, &[], angle)
+        .map_err(|error| error.to_string())?
+        .eval(&[]);
+    if value.is_finite() {
+        Ok((expr, value))
+    } else {
+        Err("not a finite constant".to_string())
     }
 }
 
