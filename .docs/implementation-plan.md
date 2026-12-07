@@ -2091,6 +2091,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### P7.0 Derive checks for plotting
+- **Status:** checks 26–33 in derive-reference §2e from the headless runs (2026-12-07): the
+  cross starts at (1, 1), F9 in / F10 out ×2 around the centre, Center on the cross, two
+  variables are a 3D plot. Check 33 lists what waits for the owner's VGA screenshots.
 - **Executor:** Claude, with `just derive`; the owner for what AUTOTYPE cannot press (Shift and
   F-keys), from screenshots. They go into derive-reference as §2e, checks 26 and up, each
   Unverified until a test pins it.

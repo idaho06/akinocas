@@ -489,6 +489,43 @@ is highlighted. Every run starts with the last entry highlighted.
     - the same with Calculus Integrate did not run headless (the keys after `c i` were lost);
       Unverified, assumed to follow the same rule (`Int(User,x)`).
 
+## 2e. Checks for Phase 7 (Claude, 2026-12-07, with `just derive` in text mode; Unverified until a test pins each)
+
+Plotting (implementation-plan P7.0). Each run authors one entry, then `P B Enter` (Plot,
+Beside) and `P` in the plot window; the screenshot shows the algebra window back in front, with
+the plot beside it. Derive draws the plot with characters in text mode; the owner can take VGA
+screenshots of what the text mode cannot show.
+
+26. **The default plot window** (`x^2`): the axes cross at the window's centre, 1 unit per tick on
+    both axes; Beside shows about −2.5..2.5 across and −2.3..2.3 up. AkinoCAS keeps its own
+    default view −5..5 (P, ADR 0028), since its pane is not a text screen.
+27. **The cross starts at (1, 1)**: the plot window's status line reads
+    `Cross x:1 y:1  Scale x:1 y:1  Derive 2D-plot` (seen with `[cos t, sin t]`, whose plot
+    did not draw headless). Pinned in `tests/plot_mode.rs`.
+28. **The arrows move the cross one character cell**: ten `→` and five `↑` from (1, 1) reach
+    about (2.33, 2.25), so a step is about 0.13 across and 0.25 up at 1 unit per tick. AkinoCAS
+    moves it one pixel of its pane (ADR 0028 §11).
+29. **F9 zooms in and F10 out, by 2, around the window's centre**: after `F9` the axes read
+    −1..1 (0.5 per tick), after `F10` −4..4 (2 per tick); the origin stays in the middle, not the
+    cross. This corrects the earlier table in interaction.md §3, which had F10 in and F9 out.
+    Pinned in `tests/plot_mode.rs` and `tests/plot.rs`.
+30. **Center** (`C`) moves the window's centre to the cross: after ten `→` and `C` the axes run
+    from about −0.3 to 4.6 across, centred on x ≈ 2.3. Pinned in `tests/plot_mode.rs`.
+31. **An expression in two variables is a 3D plot**: `a^2 + b` drew a wireframe surface, not an
+    implicit curve. AkinoCAS refuses it as `cannot plot a surface` (ADR 0028 §5, amended).
+32. **An equation `y = x^2` plots** as the explicit curve (the run completed; same picture as
+    `x^2`).
+33. **Open, for the owner's VGA screenshots** (the text mode runs stalled or could not press
+    the keys):
+    - `x^2 + y^2 = 1`: drawn as an implicit curve, or converted to explicit?
+    - `[cos t, sin t]`: the min/max prompts and their −π..π defaults;
+    - `1/sin x`: no vertical lines at the poles (as the book says);
+    - `F7`, `F8`, `Shift+F7`, `Shift+F8`: which zooms in, on which axis (AkinoCAS assumes F7
+      in and F8 out, vertically; Shift for horizontal);
+    - `F3` trace with two curves, `↑`/`↓`, and the Delete menu;
+    - `a^2`: the axis label for a variable other than x;
+    - `Esc` in the plot window.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
