@@ -94,6 +94,8 @@ pub(crate) fn dispatch(
             }
             Effect::ChooseFile(request) => app_effects.push(AppEffect::ChooseFile(request)),
             Effect::SaveRecent(recent) => app_effects.push(AppEffect::SaveRecent(recent)),
+            // The preferences form's save reaches the app in P8.2c.
+            Effect::SavePreferences(_) => {}
         }
     }
     app_effects

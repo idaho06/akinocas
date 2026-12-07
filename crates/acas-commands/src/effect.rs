@@ -45,4 +45,7 @@ pub enum Effect {
     ReadFile(PathBuf),
     /// Store this recent-file list (`recent.toml`, ADR 0029 §8).
     SaveRecent(Vec<PathBuf>),
+    /// Save these preferences (`preferences.toml`) and apply the math font and size
+    /// (implementation-plan P8.2c; ADR 0029 §9).
+    SavePreferences(crate::prefs::Preferences),
 }

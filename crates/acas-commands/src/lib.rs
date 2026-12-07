@@ -14,6 +14,7 @@ pub mod menu;
 pub mod palette;
 pub mod plot;
 pub mod prefs;
+mod prefs_form;
 pub mod registry;
 mod run;
 mod select;

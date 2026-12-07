@@ -186,3 +186,65 @@ fn the_recent_files_are_loaded_at_start_up() {
     let h = app_in(dir.path());
     assert_eq!(h.state().recent(), files);
 }
+
+// ---------------------------------------------------------------- the preferences form (P8.2c)
+
+#[test]
+fn the_forms_fonts_are_the_bundled_fonts() {
+    let bundled: Vec<&str> = acas_render::MathFont::bundled()
+        .iter()
+        .map(|f| f.name)
+        .collect();
+    assert_eq!(acas_commands::prefs::MATH_FONTS.to_vec(), bundled);
+}
+
+/// File ▸ Preferences…, the math font's second option and a math size of 30, then `Enter`.
+fn change_font_and_size(h: &mut App) {
+    alt_letter(h, 'f');
+    letter(h, 'r');
+    assert_eq!(h.state().mode(), Mode::Form);
+    for _ in 0..4 {
+        press(h, Key::Tab);
+    }
+    letter(h, '2');
+    for _ in 0..2 {
+        press(h, Key::Tab);
+    }
+    type_text(h, "30");
+    press(h, Key::Enter);
+}
+
+#[test]
+fn the_preferences_form_saves_the_file_and_applies_the_font_and_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = app_in(dir.path());
+    change_font_and_size(&mut h);
+    assert_eq!(h.state().mode(), Mode::Home);
+    assert_eq!(h.state().status_text(), "Preferences saved");
+    assert_eq!(h.state().math_font(), "Latin Modern Math");
+    assert_eq!(h.state().math_size(), 30.0);
+    let (prefs, issues) = ConfigDir::at(dir.path()).load_preferences();
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(prefs.math_font, "Latin Modern Math");
+    assert_eq!(prefs.math_size, 30);
+    // A restart reads them back.
+    let h = app_in(dir.path());
+    assert_eq!(h.state().math_font(), "Latin Modern Math");
+    assert_eq!(h.state().math_size(), 30.0);
+}
+
+#[test]
+fn a_preferences_write_error_shows_in_the_status_line() {
+    let dir = tempfile::tempdir().unwrap();
+    // The config "directory" is a file, so it cannot be created.
+    let blocker = dir.path().join("config");
+    fs::write(&blocker, "").unwrap();
+    let mut h = app_in(&blocker);
+    change_font_and_size(&mut h);
+    assert!(
+        h.state().status_text().starts_with("preferences: "),
+        "{}",
+        h.state().status_text()
+    );
+    assert_eq!(h.state().math_size(), 30.0, "applied even when not saved");
+}

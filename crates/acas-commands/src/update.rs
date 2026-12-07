@@ -16,6 +16,7 @@ use crate::form;
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
+use crate::prefs_form;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
@@ -209,6 +210,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
         // §4).
         "export.latex" => return export::run(state),
+        "app.preferences" => prefs_form::open(state),
         "app.quit"
         | "session.new"
         | "session.open"
@@ -411,6 +413,9 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 /// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
 /// handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
+    if spec.id.as_str() == "app.preferences" {
+        return prefs_form::submit(state, spec, form);
+    }
     if (spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit")
         && let Some(effects) = files::submit(state, spec, &form)
     {

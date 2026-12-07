@@ -252,7 +252,6 @@ fn only_the_session_settings_have_values() {
 /// since P6.5 and the file commands since P8.1c.
 const LATER: &[&str] = &[
     "export.plot",
-    "app.preferences",
     "view.theme",
     "session.declare",
     "help.keys",

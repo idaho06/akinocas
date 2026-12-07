@@ -14,6 +14,14 @@ pub const MATH_SIZE_RANGE: RangeInclusive<i64> = 10..=48;
 /// The engine time limits a preference may hold, in seconds.
 pub const TIME_LIMIT_RANGE: RangeInclusive<i64> = 1..=3600;
 
+/// The bundled math fonts' names, in the order the preferences form offers them; the app
+/// checks that they are `acas_render::MathFont::bundled()`'s names.
+pub const MATH_FONTS: [&str; 3] = [
+    "STIX Two Math",
+    "Latin Modern Math",
+    "New Computer Modern Math",
+];
+
 /// The `input_mode` values as `preferences.toml` and the session file spell them.
 const INPUT_MODES: [(&str, InputMode); 2] = [
     ("character", InputMode::Character),
