@@ -14,8 +14,7 @@ use std::f64::consts::PI;
 use acas_commands::{Action, AppState};
 use acas_expr::{Expr, print_canonical};
 use acas_plot::{
-    Angle, CurveKind, Polyline, View, classify, compile, sample_explicit, sample_implicit,
-    sample_parametric,
+    Angle, CurveKind, View, classify, compile, sample_explicit, sample_implicit, sample_parametric,
 };
 use acas_session::{AngleUnit, Curve, PanePlace, Session};
 use eframe::egui;
@@ -157,8 +156,7 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 /// [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
     let view = *state.session.plot_view();
-    let px = pane_size(pane);
-    let curves = sampled(pane, state, px);
+    let curves = sampled(pane, state);
     let mut plot = Plot::new("plot")
         .allow_drag(false)
         .allow_zoom(false)
@@ -200,12 +198,9 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     let frame = *response.transform.frame();
     pane.frame = Some(frame);
     let mut actions = Vec::new();
-    let size = pixel_size(frame);
-    if size != state.plot.pane {
-        actions.push(Action::PlotResized {
-            width: size.0,
-            height: size.1,
-        });
+    let (width, height) = pixel_size(frame);
+    if (width, height) != state.plot.pane {
+        actions.push(Action::PlotResized { width, height });
     }
     actions.extend(mouse(&response, ui));
     actions
@@ -229,6 +224,10 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
             });
         }
     }
+    // The pointer's data position, for the wheel zoom and the click alike.
+    let pointer = plot_response
+        .interact_pointer_pos()
+        .map(|pos| transform.value_from_position(pos));
     if plot_response.hovered() {
         let wheel: f32 = ui.input(|i| {
             i.events
@@ -240,20 +239,19 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
                 .sum()
         });
         if wheel != 0.0
-            && let Some(pos) = plot_response.interact_pointer_pos()
+            && let Some(point) = pointer
         {
-            let point = transform.value_from_position(pos);
+            let factor = if wheel > 0.0 { 0.5 } else { 2.0 };
             actions.push(Action::PlotZoomAt {
                 x: point.x,
                 y: point.y,
-                factor: if wheel > 0.0 { 0.5 } else { 2.0 },
+                factor,
             });
         }
     }
     if plot_response.clicked()
-        && let Some(pos) = plot_response.interact_pointer_pos()
+        && let Some(point) = pointer
     {
-        let point = transform.value_from_position(pos);
         actions.push(Action::PlotSetCross {
             x: point.x,
             y: point.y,
@@ -265,7 +263,7 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
 /// The pane's pixel size the samplers use: the data rect's size as last drawn, or the default
 /// 600 × 400 before the first frame (implementation-plan P7.9 loop b).
 fn pane_size(pane: &PlotPane) -> (u32, u32) {
-    pane.frame.map(pixel_size).unwrap_or(DEFAULT_PANE)
+    pane.frame.map_or(DEFAULT_PANE, pixel_size)
 }
 
 /// The rect's size in whole pixels.
@@ -273,30 +271,24 @@ fn pixel_size(rect: egui::Rect) -> (u32, u32) {
     (rect.width().round() as u32, rect.height().round() as u32)
 }
 
-/// The session's curves sampled for a pane of `px` pixels, cached by the key: a frame whose key
+/// The session's curves sampled for the current pane size, cached by the key: a frame whose key
 /// matches the cache's samples nothing, any change — a zoom, a resize, another curve, another
 /// angle unit — samples again (implementation-plan P7.10).
-fn sampled<'a>(pane: &'a mut PlotPane, state: &AppState, px: (u32, u32)) -> &'a [CachedCurve] {
-    let key = CacheKey::new(state, px);
+fn sampled<'a>(pane: &'a mut PlotPane, state: &AppState) -> &'a [CachedCurve] {
+    let key = CacheKey::new(state, pane_size(pane));
     if !matches!(&pane.cache, Some(cache) if cache.key == key) {
-        resample(pane, state, key, px);
+        resample(pane, state, key);
     }
-    match &pane.cache {
-        Some(cache) => &cache.curves,
-        None => &[],
-    }
+    pane.cache.as_ref().map_or(&[], |cache| &cache.curves)
 }
 
-/// Samples every curve of `state` for a pane of `px` pixels into `pane`'s cache, counting each
-/// sampled curve in [`PlotPane::samples`]. A curve that fails to classify or compile is skipped
-/// silently (ADR 0028 §5–6).
-fn resample(pane: &mut PlotPane, state: &AppState, key: CacheKey, px: (u32, u32)) {
-    let angle = angle_of(state.session.settings().angle_unit);
-    let view = state.session.plot_view();
-    let view = View {
-        x: view.x,
-        y: view.y,
-    };
+/// Samples every curve of `state` into `pane`'s cache under `key`, whose view, pixel size and
+/// angle unit the samplers use, counting each sampled curve in [`PlotPane::samples`]. A curve
+/// that fails to classify or compile is skipped silently (ADR 0028 §5–6).
+fn resample(pane: &mut PlotPane, state: &AppState, key: CacheKey) {
+    let angle = angle_of(key.angle);
+    let view = View { x: key.x, y: key.y };
+    let px = key.pane;
     let mut curves = Vec::with_capacity(state.session.curves().len());
     for curve in state.session.curves() {
         let Some(polylines) = sample(curve, angle, &view, px) else {
@@ -314,53 +306,42 @@ fn resample(pane: &mut PlotPane, state: &AppState, key: CacheKey, px: (u32, u32)
 /// One curve sampled into polylines of plot points for a pane of `px` pixels showing `view`, when
 /// it classifies and compiles (ADR 0028 §5–6); `None` when it cannot be plotted.
 fn sample(curve: &Curve, angle: Angle, view: &View, px: (u32, u32)) -> Option<Vec<Vec<PlotPoint>>> {
-    let to_points = |polyline: Polyline| {
-        polyline
-            .into_iter()
-            .map(PlotPoint::from)
-            .collect::<Vec<_>>()
-    };
-    match classify(&curve.expr).ok()? {
+    let polylines = match classify(&curve.expr).ok()? {
         CurveKind::Explicit { f, var } => {
             let f = compile(&f, std::slice::from_ref(&var), angle).ok()?;
-            Some(
-                sample_explicit(&f, view, px)
-                    .into_iter()
-                    .map(to_points)
-                    .collect(),
-            )
+            sample_explicit(&f, view, px)
         }
         CurveKind::Parametric { x, y, param } => {
             let vars = std::slice::from_ref(&param);
             let x = compile(&x, vars, angle).ok()?;
             let y = compile(&y, vars, angle).ok()?;
-            Some(
-                sample_parametric(&x, &y, param_range(curve, angle), view, px)
-                    .into_iter()
-                    .map(to_points)
-                    .collect(),
-            )
+            sample_parametric(&x, &y, param_range(curve, angle), view, px)
         }
         CurveKind::Implicit { f, x, y } => {
             let f = compile(&f, &[x.clone(), y.clone()], angle).ok()?;
-            Some(
-                sample_implicit(&f, view, px)
-                    .into_iter()
-                    .map(to_points)
-                    .collect(),
-            )
+            sample_implicit(&f, view, px)
         }
-    }
+    };
+    Some(
+        polylines
+            .into_iter()
+            .map(|polyline| {
+                polyline
+                    .into_iter()
+                    .map(PlotPoint::from)
+                    .collect::<Vec<_>>()
+            })
+            .collect(),
+    )
 }
 
 /// A parametric curve's parameter range: its two range expressions each compiled with no variables
 /// and evaluated (`compile(expr, &[], angle)?.eval(&[])`), defaulting to −π..π when the range is
 /// absent or a side does not evaluate (ADR 0028 §13).
 fn param_range(curve: &Curve, angle: Angle) -> (f64, f64) {
-    match &curve.range {
-        Some((lo, hi)) => (const_value(lo, angle, -PI), const_value(hi, angle, PI)),
-        None => (-PI, PI),
-    }
+    curve.range.as_ref().map_or((-PI, PI), |(lo, hi)| {
+        (const_value(lo, angle, -PI), const_value(hi, angle, PI))
+    })
 }
 
 /// `expr` compiled with no variables and evaluated at none, or `fallback` when that fails or is
