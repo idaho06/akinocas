@@ -287,7 +287,8 @@ pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
 /// clears its error — a no-op without a form or when `index` is out of range. A choice field
 /// is special: when `text` is exactly one character equal (case-insensitively) to an option's
 /// letter, the field takes that option's label and, when `index` is the focused field and not
-/// the last, the focus moves to the next field; any other text changes nothing.
+/// the last, the focus moves to the next field; when `text` is an option's label, the field takes
+/// it without moving the focus; any other text changes nothing.
 pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     let Some(form) = state.form.as_mut() else {
         return;
@@ -309,7 +310,12 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
                     field.text = option.label.clone();
                     index + 1 < len
                 }
-                None => false,
+                None => {
+                    if options.iter().any(|o| o.label == text) {
+                        field.text = text;
+                    }
+                    false
+                }
             }
         }
         FieldKind::Arg(_) | FieldKind::Target => {

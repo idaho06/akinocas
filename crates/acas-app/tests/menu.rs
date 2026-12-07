@@ -181,12 +181,13 @@ fn an_app_command_from_the_menu_runs_at_once() {
 
 #[test]
 fn a_greyed_item_does_nothing() {
-    // File ▸ New belongs to Phase 8: its mnemonic does nothing and the menu stays open.
+    // Help ▸ Key reference belongs to Phase 9: its mnemonic does nothing and the menu stays
+    // open.
     let mut h = app();
     author(&mut h, "x");
-    alt_letter(&mut h, 'f');
-    letter(&mut h, 'n');
-    assert_eq!(open_menu(&h), Some(FILE));
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'k');
+    assert_eq!(open_menu(&h), Some(HELP));
     assert_eq!(h.state().mode(), Mode::Menu);
     assert_eq!(h.state().session().entries().len(), 1);
 }

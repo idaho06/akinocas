@@ -292,8 +292,8 @@ fn a_trailing_equals_stores_the_value() {
 #[test]
 fn a_command_of_a_later_phase_is_not_available_yet() {
     let mut h = app(vec![]);
-    press_mods(&mut h, Key::S, Modifiers::CTRL);
-    assert_eq!(h.state().status_text(), "Save session: not available yet");
+    press_mods(&mut h, Key::F1, Modifiers::NONE);
+    assert_eq!(h.state().status_text(), "Context help: not available yet");
 }
 
 // ---------------------------------------------------------------- the real engine

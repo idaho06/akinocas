@@ -88,13 +88,21 @@ impl AppState {
     /// Whether the session has changes not saved to its file (ADR 0029 §6): its revision
     /// differs from [`Self::saved_revision`].
     pub fn dirty(&self) -> bool {
-        todo!("P8.1c")
+        self.session.revision() != self.saved_revision
     }
 
     /// The window title (ADR 0029 §7): `AkinoCAS — <file name>`, or `AkinoCAS` with no file,
     /// followed by ` *` when [`Self::dirty`].
     pub fn title(&self) -> String {
-        todo!("P8.1c")
+        let mut title = String::from("AkinoCAS");
+        if let Some(file) = &self.file {
+            title.push_str(" — ");
+            title.push_str(&crate::files::file_name(file));
+        }
+        if self.dirty() {
+            title.push_str(" *");
+        }
+        title
     }
 
     /// Whether an engine job is running: from its start until its answer (P6.7a; ADR 0027
