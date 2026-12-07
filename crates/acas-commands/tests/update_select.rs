@@ -267,6 +267,26 @@ fn undo_leaves_select() {
     assert_eq!(state.selection, None);
 }
 
+#[test]
+fn delete_leaves_select_and_drops_the_selection() {
+    // ADR 0030 (implementation-plan R6): Delete entry from the menu or the palette runs in
+    // Select mode; like undo it leaves Select, so no stale path survives into another entry.
+    let mut state = with_entries(&["u*v + w", ENTRY]);
+    keys(&mut state, &["select.start", "entry.delete"]);
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.selection, None);
+}
+
+#[test]
+fn a_command_after_delete_uses_the_whole_new_entry() {
+    // The old selection was path [0] of the deleted entry; path [0] of `u*v + w` is `u*v`.
+    let mut state = with_entries(&["u*v + w", ENTRY]);
+    keys(&mut state, &["select.start", "entry.delete"]);
+    let (_, request) = job(run(&mut state, "algebra.simplify"));
+    assert_eq!(request.op.expr(), &typed("u*v + w"));
+}
+
 // ---------------------------------------------------------------- commands on a part
 
 #[test]
