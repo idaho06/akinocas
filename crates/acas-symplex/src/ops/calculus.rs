@@ -9,6 +9,7 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 
 use crate::context::{declared_context, from_ex, to_ex};
+use crate::to_tree::MAX_DIFF_ORDER;
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex
 /// context (the children are already evaluated: Simplify's walk is bottom-up). A node symplex
@@ -34,8 +35,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
-/// variable that is not a symbol, or an order that is not a non-negative integer, stays
-/// unchanged.
+/// variable that is not a symbol, or a negative order, stays unchanged; an order above
+/// [`MAX_DIFF_ORDER`] — including one too big for a `u64` — is refused (ADR 0030 §3,
+/// implementation-plan R2a).
 fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let [body, var, order] = children else {
         return Ok(node.clone());
@@ -43,8 +45,15 @@ fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<
     let (Expr::Sym(name), Expr::Int(n)) = (var, order) else {
         return Ok(node.clone());
     };
-    let Some(n) = usize::try_from(n).ok() else {
+    if n.sign() == Sign::Minus {
         return Ok(node.clone());
+    }
+    let order = u32::try_from(n).map_err(|_| order_above_cap())?;
+    if order > MAX_DIFF_ORDER {
+        return Err(order_above_cap());
+    }
+    let Some(n) = usize::try_from(order).ok() else {
+        return Err(order_above_cap());
     };
     if n == 0 {
         return Ok(body.clone());
@@ -52,6 +61,12 @@ fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<
     let (ctx, parts) = setup(node, &[body], settings)?;
     let result = parts[0].diff_n(&ctx.symbol(name.as_str()), n);
     finish(node, &result)
+}
+
+/// The refusal of a derivative order above [`MAX_DIFF_ORDER`]: same message whether the order
+/// just misses the cap or does not fit a `u32` at all.
+fn order_above_cap() -> EngineError {
+    EngineError::Unsupported(format!("derivative order above {MAX_DIFF_ORDER}"))
 }
 
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`

@@ -239,14 +239,17 @@ fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &Eva
     present(product(factors))
 }
 
-/// Derive's factor order (derive-reference §2b check 10): the number (the content) first;
-/// then the powers of the bare variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`); then
-/// the linear factors `(x + c)` by their constant `c`, the real constants first, descending,
-/// then the non-real ones by real part descending and imaginary part descending (the constants
-/// are compared numerically, see [`numeric_key`]); then the factors of higher degree, by degree
-/// ascending, ties by the next coefficient numerically, descending. Factors that are not
-/// polynomials in the variable keep symplex's order at the end. With several variables only
-/// the numbers move to the front.
+/// Derive's factor order (derive-reference §2b check 10, check 43): the number (the content)
+/// first; then the powers of the bare variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`);
+/// then the linear factors — those of base degree 1 with no power (`k == 1`), `(x + c)` — by
+/// their constant `c`, the real constants first, descending, then the non-real ones by real
+/// part descending and imaginary part descending (the constants are compared numerically, see
+/// [`numeric_key`]); then every other polynomial factor, by total degree `k·d` ascending, then
+/// base degree `d` ascending, then the base's next-to-leading coefficient `coeffs[d-1]`
+/// numerically, descending. The key of a power `base^k` is computed from the base alone, never
+/// by expanding the power, so `(x + 1)^30` costs one `x + 1`, not 2^30 nodes (ADR 0030 §7).
+/// Factors that are not polynomials in the variable keep symplex's order at the end. With
+/// several variables only the numbers move to the front.
 fn order_factors(
     factors: &mut Vec<Expr>,
     var: Option<&str>,
@@ -264,7 +267,7 @@ fn order_factors(
     let mut content: Vec<Expr> = Vec::new();
     let mut var_powers: Vec<(BigInt, Expr)> = Vec::new();
     let mut linear: Vec<(Option<Complex64>, Expr)> = Vec::new();
-    let mut higher: Vec<(usize, Option<Complex64>, Expr)> = Vec::new();
+    let mut higher: Vec<(BigInt, usize, Option<Complex64>, Expr)> = Vec::new();
     let mut rest: Vec<Expr> = Vec::new();
     for factor in factors.drain(..) {
         if free_names(&factor).is_empty() {
@@ -272,17 +275,22 @@ fn order_factors(
             content.push(factor);
         } else if let Some(exp) = bare_var_power(&factor, var) {
             var_powers.push((exp, factor));
-        } else if let Some(coeffs) = poly_coeffs(&factor, var) {
+        } else if let Some((coeffs, k)) = poly_factor(&factor, var) {
             // The sort key is computed once per factor, not inside every comparison.
             let coeffs = trim_zeros(coeffs);
-            match coeffs.len() {
-                0 | 1 => rest.push(factor),
-                2 => linear.push((numeric_key(ctx, settings, &coeffs[0]), factor)),
-                len => higher.push((
-                    len - 1,
-                    numeric_key(ctx, settings, &coeffs[len - 2]),
+            let d = coeffs.len().saturating_sub(1);
+            if d == 0 {
+                // A constant base: not a polynomial factor in the variable.
+                rest.push(factor);
+            } else if k == BigInt::ONE && d == 1 {
+                linear.push((numeric_key(ctx, settings, &coeffs[0]), factor));
+            } else {
+                higher.push((
+                    k * BigInt::from(d),
+                    d,
+                    numeric_key(ctx, settings, &coeffs[d - 1]),
                     factor,
-                )),
+                ));
             }
         } else {
             // Not a polynomial in the variable: symplex's order, at the end.
@@ -292,12 +300,31 @@ fn order_factors(
     var_powers.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A stable sort: factors whose constant does not evaluate keep symplex's order.
     linear.sort_by(|(ka, _), (kb, _)| cmp_keys_desc(ka, kb));
-    higher.sort_by(|(da, ka, _), (db, kb, _)| da.cmp(db).then_with(|| cmp_keys_desc(ka, kb)));
+    higher.sort_by(|(ta, da, ka, _), (tb, db, kb, _)| {
+        ta.cmp(tb)
+            .then_with(|| da.cmp(db))
+            .then_with(|| cmp_keys_desc(ka, kb))
+    });
     factors.extend(content);
     factors.extend(var_powers.into_iter().map(|(_, f)| f));
     factors.extend(linear.into_iter().map(|(_, f)| f));
-    factors.extend(higher.into_iter().map(|(_, _, f)| f));
+    factors.extend(higher.into_iter().map(|(_, _, _, f)| f));
     factors.extend(rest);
+}
+
+/// The base's coefficients and the power of one polynomial factor: `Pow(base, Int k)` with
+/// `k ≥ 1` gives `(poly_coeffs(base), k)` — the power is split off, never expanded (ADR 0030
+/// §7); any other factor gives `(poly_coeffs(factor), 1)`. `None` when the base is not a
+/// polynomial in `var`.
+fn poly_factor(factor: &Expr, var: &str) -> Option<(Vec<Expr>, BigInt)> {
+    let (base, k) = match factor {
+        Expr::Node(Head::Pow, args) => match args.as_slice() {
+            [base, Expr::Int(k)] if *k >= BigInt::from(1) => (base, k.clone()),
+            _ => (factor, BigInt::from(1)),
+        },
+        _ => (factor, BigInt::from(1)),
+    };
+    Some((poly_coeffs(base, var)?, k))
 }
 
 /// The exponent when `factor` is a power of the bare variable (`x`, `x^m`); `None` otherwise.
@@ -339,7 +366,10 @@ fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
 
 /// The coefficients of `e` as a polynomial in `var`, ascending, when it is one; `None`
 /// otherwise. The coefficients are free of `var`. Used for the factor-order keys only, so the
-/// coefficient arithmetic is our plain AST, unsimplified. Powers above 64 are not expanded.
+/// coefficient arithmetic is our plain AST, unsimplified. A `Pow` is expanded only when its
+/// base is a monomial (a coefficient vector with exactly one non-zero entry, like `x` or
+/// `2*x`) and the exponent is at most 64; any other power is not expanded (`None`), so a key
+/// never builds 2^30 nodes (ADR 0030 §7).
 fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
     match e {
         Expr::Node(Head::Neg, args) => match args.as_slice() {
@@ -350,9 +380,12 @@ fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
         Expr::Sym(name) if name.as_str() == var => Some(vec![int(0), int(1)]),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
             [base, Expr::Int(k)] if *k >= BigInt::from(1) => {
-                // Powers above 64 are not expanded.
+                // Powers above 64 are not expanded, and neither is a non-monomial base.
                 let m = u32::try_from(k).ok().filter(|&m| m <= 64)?;
                 let p = poly_coeffs(base, var)?;
+                if p.iter().filter(|c| !is_zero(c)).count() != 1 {
+                    return None;
+                }
                 let mut acc = vec![int(1)];
                 for _ in 0..m {
                     acc = convolve(&acc, &p);
@@ -399,7 +432,8 @@ fn add_coeffs(a: Vec<Expr>, b: Vec<Expr>) -> Vec<Expr> {
         .collect()
 }
 
-/// The product of two coefficient vectors (polynomial multiplication, unsimplified).
+/// The product of two coefficient vectors (polynomial multiplication, unsimplified). A unit
+/// operand folds into the other: `+1` returns it unchanged, `−1` negates it (see [`neg`]).
 fn convolve(a: &[Expr], b: &[Expr]) -> Vec<Expr> {
     let mut out = vec![int(0); a.len() + b.len() - 1];
     for (i, x) in a.iter().enumerate() {
@@ -407,10 +441,14 @@ fn convolve(a: &[Expr], b: &[Expr]) -> Vec<Expr> {
             if is_zero(x) || is_zero(y) {
                 continue;
             }
-            let m = if is_one_or_neg_one(x) {
+            let m = if is_one(x) {
                 y.clone()
-            } else if is_one_or_neg_one(y) {
+            } else if is_neg_one(x) {
+                neg(y.clone())
+            } else if is_one(y) {
                 x.clone()
+            } else if is_neg_one(y) {
+                neg(x.clone())
             } else {
                 mul(vec![x.clone(), y.clone()])
             };
@@ -440,12 +478,26 @@ fn is_zero(e: &Expr) -> bool {
 /// Whether `e` is the number one or its negation — both are units, so neither is a content
 /// to pull out (unlike [`present`]'s `is_one`, a `Neg` does not count there).
 fn is_one_or_neg_one(e: &Expr) -> bool {
+    is_one(e) || is_neg_one(e)
+}
+
+/// Whether `e` is the literal one (a `Neg` of [`is_neg_one`] counts too, so `−(−1)` is one).
+fn is_one(e: &Expr) -> bool {
     match e {
         Expr::Int(n) => *n == BigInt::from(1),
         Expr::Rational(q) => *q.numer() == BigInt::from(1) && *q.denom() == BigInt::from(1),
-        Expr::Node(Head::Neg, args) => {
-            matches!(args.as_slice(), [inner] if is_one_or_neg_one(inner))
-        }
+        Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_neg_one(inner)),
+        _ => false,
+    }
+}
+
+/// Whether `e` is the literal minus one (a `Neg` of [`is_one`] counts too, so `−(−(−1))` is
+/// minus one).
+fn is_neg_one(e: &Expr) -> bool {
+    match e {
+        Expr::Int(n) => *n == BigInt::from(-1),
+        Expr::Rational(q) => *q.numer() == BigInt::from(-1) && *q.denom() == BigInt::from(1),
+        Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_one(inner)),
         _ => false,
     }
 }

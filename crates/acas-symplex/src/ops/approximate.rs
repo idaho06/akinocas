@@ -1,7 +1,8 @@
 //! Approximate (implementation-plan P4.14; ADR 0021 §7; derive-reference §2a, §2b check 2).
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::{Expr, Head, parse_canonical};
+use acas_expr::lexer::LexErrorKind;
+use acas_expr::{Decimal, Expr, Head, ParseErrorKind, parse_canonical};
 
 use crate::context::{declared_context, has_free_variable, math, to_ex};
 
@@ -109,13 +110,20 @@ fn is_numeric(expr: &Expr) -> bool {
 /// free variables declared (see [`declared_context`]): the subterm alone is converted with
 /// trig arguments in radians (P4.8, see [`to_ex`]), then evaluated to `digits` significant
 /// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). A symplex error is
-/// a math error.
+/// a math error. A result whose power of ten is past the decimal cap ([`Decimal::MAX_EXP10`],
+/// ADR 0030 §3 — symplex prints it as e.g. `1e-200000`, which the lexer refuses with
+/// [`LexErrorKind::NumberTooLarge`]) is too large, not an internal error; any other parse
+/// failure is.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let text = to_ex(&ctx, expr, settings)?
         .eval_decimal(digits)
         .map_err(math)?;
-    parse_canonical(&text).map_err(|e| {
-        EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}"))
+    parse_canonical(&text).map_err(|e| match e.kind {
+        ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => EngineError::TooLarge(format!(
+            "the result needs a power of ten beyond ±{}",
+            Decimal::MAX_EXP10
+        )),
+        _ => EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}")),
     })
 }
