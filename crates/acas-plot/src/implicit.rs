@@ -11,7 +11,14 @@ use crate::{Compiled, Polyline, View};
 pub fn sample_implicit(f: &Compiled, view: &View, px: (u32, u32)) -> Vec<Polyline> {
     let nx = (px.0 / 4).max(1) as usize;
     let ny = (px.1 / 4).max(1) as usize;
-    let mut c = Contourer::new(f, view, nx, ny);
+    let mut c = Contourer {
+        f,
+        view,
+        nx,
+        ny,
+        points: HashMap::new(),
+        segs: Vec::new(),
+    };
     // `f` at every corner of the coarse grid, once; those corners are the even fine lines.
     let mut g = Vec::with_capacity((nx + 1) * (ny + 1));
     for j in 0..=ny {
@@ -35,15 +42,8 @@ pub fn sample_implicit(f: &Compiled, view: &View, px: (u32, u32)) -> Vec<Polylin
 /// sharing the edge register the very same point.
 type Edge = (usize, usize, bool);
 
-/// The crossings and segments collected so far: the point of every crossed edge, and the
-/// segments as pairs of crossed edges.
-#[derive(Default)]
-struct Segments {
-    points: HashMap<Edge, [f64; 2]>,
-    segs: Vec<(Edge, Edge)>,
-}
-
-/// Marching squares over `view`: the evaluator, the grid sizes and the collected segments.
+/// Marching squares over `view`: the evaluator, the grid sizes, the point of every crossed
+/// fine-grid edge and the segments collected so far as pairs of crossed edges.
 struct Contourer<'a> {
     f: &'a Compiled,
     view: &'a View,
@@ -51,21 +51,13 @@ struct Contourer<'a> {
     nx: usize,
     /// The number of coarse rows.
     ny: usize,
-    segs: Segments,
+    /// The point of every crossed edge, keyed by the edge.
+    points: HashMap<Edge, [f64; 2]>,
+    /// The segments as pairs of crossed edges.
+    segs: Vec<(Edge, Edge)>,
 }
 
-impl<'a> Contourer<'a> {
-    /// A contourer on an `nx` by `ny` coarse grid over `view`.
-    fn new(f: &'a Compiled, view: &'a View, nx: usize, ny: usize) -> Self {
-        Contourer {
-            f,
-            view,
-            nx,
-            ny,
-            segs: Segments::default(),
-        }
-    }
-
+impl Contourer<'_> {
     /// The x of fine line `a`; fine lines `0..=2 * nx` span the view, so the coarse corners are
     /// the even lines and both grids share their coordinates exactly.
     fn x_of(&self, a: usize) -> f64 {
@@ -82,28 +74,35 @@ impl<'a> Contourer<'a> {
         self.f.eval(&[self.x_of(a), self.y_of(b)])
     }
 
-    /// Whether the coarse cell `(i, j)` has all corners finite and a sign change, with 0 counted
-    /// as positive. `g` holds the coarse corner values, row-major with `nx + 1` columns.
-    fn sign_change(&self, g: &[f64], i: usize, j: usize) -> bool {
+    /// The values of `g` at the four corners of the coarse cell `(i, j)`, as bottom-left,
+    /// bottom-right, top-left, top-right. `g` holds the coarse corner values, row-major with
+    /// `nx + 1` columns.
+    fn corners(&self, g: &[f64], i: usize, j: usize) -> [f64; 4] {
         let w = self.nx + 1;
-        let c = [
+        [
             g[j * w + i],
             g[j * w + i + 1],
             g[(j + 1) * w + i],
             g[(j + 1) * w + i + 1],
-        ];
+        ]
+    }
+
+    /// Whether the coarse cell `(i, j)` has all corners finite and a sign change, with 0 counted
+    /// as positive.
+    fn sign_change(&self, g: &[f64], i: usize, j: usize) -> bool {
+        let c = self.corners(g, i, j);
         c.iter().all(|v| v.is_finite()) && c.iter().any(|v| *v < 0.0) && c.iter().any(|v| *v >= 0.0)
     }
 
     /// Refines the coarse cell `(i, j)` once: evaluates the new corners of its 2×2 sub-cells
     /// and contours each of them.
     fn refine(&mut self, g: &[f64], i: usize, j: usize) {
-        let w = self.nx + 1;
         let mut fine = [[0.0; 3]; 3];
-        fine[0][0] = g[j * w + i];
-        fine[2][0] = g[j * w + i + 1];
-        fine[0][2] = g[(j + 1) * w + i];
-        fine[2][2] = g[(j + 1) * w + i + 1];
+        let [bl, br, tl, tr] = self.corners(g, i, j);
+        fine[0][0] = bl;
+        fine[2][0] = br;
+        fine[0][2] = tl;
+        fine[2][2] = tr;
         for (a, col) in fine.iter_mut().enumerate() {
             for (b, slot) in col.iter_mut().enumerate() {
                 if a % 2 == 0 && b % 2 == 0 {
@@ -158,14 +157,16 @@ impl<'a> Contourer<'a> {
             (3, 2, (fa, fb + 1, false)),
             (0, 3, (fa, fb, true)),
         ];
-        let mut cross: Vec<Option<Edge>> = Vec::with_capacity(4);
-        for &(u, w, id) in edges.iter() {
-            cross.push(if (v[u] < 0.0) != (v[w] < 0.0) {
-                Some(self.crossing(id, p[u], v[u], p[w], v[w]))
-            } else {
-                None
-            });
-        }
+        let cross: Vec<Option<Edge>> = edges
+            .iter()
+            .map(|&(u, w, id)| {
+                if (v[u] < 0.0) != (v[w] < 0.0) {
+                    Some(self.crossing(id, p[u], v[u], p[w], v[w]))
+                } else {
+                    None
+                }
+            })
+            .collect();
         // The pairs of crossed edges to join, by case. The two saddles (5 and 10) are decided by
         // the sign at the centre of the sub-cell; a non-finite centre counts as positive.
         let centre_neg = match idx {
@@ -190,7 +191,7 @@ impl<'a> Contourer<'a> {
         };
         for &(k, l) in pairs {
             if let (Some(a), Some(b)) = (cross[k], cross[l]) {
-                self.segs.segs.push((a, b));
+                self.segs.push((a, b));
             }
         }
     }
@@ -200,8 +201,26 @@ impl<'a> Contourer<'a> {
     fn crossing(&mut self, id: Edge, pa: [f64; 2], va: f64, pb: [f64; 2], vb: f64) -> Edge {
         let t = va / (va - vb);
         let point = [pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1])];
-        self.segs.points.entry(id).or_insert(point);
+        self.points.entry(id).or_insert(point);
         id
+    }
+
+    /// Extends `chain` at its far end while an unused segment meets it there.
+    fn grow_end(&self, chain: &mut Vec<Edge>, at: &HashMap<Edge, Vec<usize>>, used: &mut [bool]) {
+        loop {
+            let last = chain[chain.len() - 1];
+            let next = at
+                .get(&last)
+                .and_then(|v| v.iter().copied().find(|&s| !used[s]));
+            match next {
+                Some(s) => {
+                    used[s] = true;
+                    let (u, w) = self.segs[s];
+                    chain.push(if u == last { w } else { u });
+                }
+                None => break,
+            }
+        }
     }
 
     /// Joins the segments into polylines by their shared edge crossings. A closed chain ends
@@ -209,54 +228,29 @@ impl<'a> Contourer<'a> {
     fn into_polylines(self) -> Vec<Polyline> {
         // The segments meeting at each crossed edge (at most two, one per sub-cell).
         let mut at: HashMap<Edge, Vec<usize>> = HashMap::new();
-        for (k, &(a, b)) in self.segs.segs.iter().enumerate() {
+        for (k, &(a, b)) in self.segs.iter().enumerate() {
             at.entry(a).or_default().push(k);
             at.entry(b).or_default().push(k);
         }
-        let mut used = vec![false; self.segs.segs.len()];
+        let mut used = vec![false; self.segs.len()];
         let mut lines = Vec::new();
-        for (k, &seg) in self.segs.segs.iter().enumerate() {
+        for (k, &seg) in self.segs.iter().enumerate() {
             if used[k] {
                 continue;
             }
             used[k] = true;
             let mut chain = vec![seg.0, seg.1];
-            // Grow the chain at its far end while an unused segment meets it there.
-            loop {
-                let last = chain[chain.len() - 1];
-                let next = at
-                    .get(&last)
-                    .and_then(|v| v.iter().copied().find(|&s| !used[s]));
-                match next {
-                    Some(s) => {
-                        used[s] = true;
-                        let (u, w) = self.segs.segs[s];
-                        chain.push(if u == last { w } else { u });
-                    }
-                    None => break,
-                }
-            }
+            self.grow_end(&mut chain, &at, &mut used);
             // A chain that came back to its first edge is closed; an open one also grows at
-            // its near end.
+            // its near end, which is the far end of the reversed chain.
             if chain[0] != chain[chain.len() - 1] {
-                loop {
-                    let first = chain[0];
-                    let next = at
-                        .get(&first)
-                        .and_then(|v| v.iter().copied().find(|&s| !used[s]));
-                    match next {
-                        Some(s) => {
-                            used[s] = true;
-                            let (u, w) = self.segs.segs[s];
-                            chain.insert(0, if u == first { w } else { u });
-                        }
-                        None => break,
-                    }
-                }
+                chain.reverse();
+                self.grow_end(&mut chain, &at, &mut used);
+                chain.reverse();
             }
             let line: Polyline = chain
                 .iter()
-                .filter_map(|e| self.segs.points.get(e).copied())
+                .filter_map(|e| self.points.get(e).copied())
                 .collect();
             if line.len() >= 2 {
                 lines.push(line);

@@ -99,11 +99,11 @@ fn finite(p: [f64; 2]) -> bool {
 /// Whether all three points lie strictly outside the view on the same side of either axis,
 /// so the segment between them is far off-screen and needs no refinement.
 fn off_screen(view: &View, a: [f64; 2], m: [f64; 2], b: [f64; 2]) -> bool {
-    let ranges = [view.x, view.y];
-    (0..2).any(|i| {
-        let (lo, hi) = ranges[i];
-        (a[i] < lo && m[i] < lo && b[i] < lo) || (a[i] > hi && m[i] > hi && b[i] > hi)
-    })
+    let pts = [a, m, b];
+    [view.x, view.y]
+        .into_iter()
+        .enumerate()
+        .any(|(i, (lo, hi))| pts.iter().all(|p| p[i] < lo) || pts.iter().all(|p| p[i] > hi))
 }
 
 /// Whether the jump in one coordinate from `a` to `b` looks like a pole rather than a steep
