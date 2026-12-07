@@ -264,3 +264,20 @@ fn other_curves_need_no_form() {
     assert_eq!(state.mode, Mode::Plot);
     assert!(state.form.is_none());
 }
+
+#[test]
+fn a_range_too_narrow_to_draw_is_refused_on_the_maximum() {
+    // ADR 0030 §5 (implementation-plan R8): [1e16, 1e16 + 2] is below float spacing, so the
+    // ticks and the cross could not move in it.
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.options");
+    edit(&mut state, 0, "1e16");
+    edit(&mut state, 1, "1e16 + 2");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(
+        form(&state).fields[1].error.as_deref(),
+        Some("the range is too narrow")
+    );
+    assert_eq!(*state.session.plot_view(), PlotView::default());
+}

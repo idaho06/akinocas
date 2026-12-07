@@ -459,3 +459,112 @@ fn the_palette_undo_and_quit_work_in_plot_mode() {
         assert!(spec.modes.contains(&Mode::Plot), "{id}");
     }
 }
+
+// ---------------------------------------------------------------- guards (ADR 0030 §5; R8)
+
+fn finite_cross(state: &AppState) -> bool {
+    state.plot.cross.iter().all(|c| c.is_finite())
+}
+
+#[test]
+fn a_zero_sized_pane_counts_as_one_pixel() {
+    let mut state = plotted(&["x^2"]);
+    act(
+        &mut state,
+        Action::PlotResized {
+            width: 0,
+            height: 0,
+        },
+    );
+    assert_eq!(state.plot.pane, (1, 1));
+    for key in ["plot.cross_right", "plot.cross_up_far"] {
+        quiet(&mut state, key);
+        assert!(finite_cross(&state), "{key}: {:?}", state.plot.cross);
+    }
+    quiet(&mut state, "plot.trace");
+    quiet(&mut state, "plot.cross_left");
+    assert!(finite_cross(&state), "{:?}", state.plot.cross);
+}
+
+#[test]
+fn a_zero_sized_pane_traces_a_parametric_curve_finitely() {
+    let mut state = plotted(&["[cos(t), sin(t)]"]);
+    act(
+        &mut state,
+        Action::PlotResized {
+            width: 0,
+            height: 300,
+        },
+    );
+    quiet(&mut state, "plot.trace");
+    quiet(&mut state, "plot.cross_right");
+    assert!(state.plot.trace_t.is_finite());
+    assert!(finite_cross(&state), "{:?}", state.plot.cross);
+}
+
+#[test]
+fn a_non_finite_click_is_ignored() {
+    let mut state = plotted(&["x^2"]);
+    let before = state.plot.cross;
+    act(
+        &mut state,
+        Action::PlotSetCross {
+            x: f64::NAN,
+            y: 1.0,
+        },
+    );
+    act(
+        &mut state,
+        Action::PlotSetCross {
+            x: 1.0,
+            y: f64::INFINITY,
+        },
+    );
+    assert_eq!(state.plot.cross, before);
+}
+
+#[test]
+fn a_pan_or_zoom_to_an_unusable_view_keeps_the_view() {
+    let mut state = plotted(&["x^2"]);
+    let before = *state.session.plot_view();
+    act(
+        &mut state,
+        Action::PlotPan {
+            dx: f64::NAN,
+            dy: 0.0,
+        },
+    );
+    act(&mut state, Action::PlotPan { dx: 1e300, dy: 0.0 });
+    act(&mut state, Action::PlotPan { dx: 1e17, dy: 0.0 });
+    act(
+        &mut state,
+        Action::PlotZoomAt {
+            x: 0.0,
+            y: 0.0,
+            factor: 1e-30,
+        },
+    );
+    act(
+        &mut state,
+        Action::PlotZoomAt {
+            x: 0.0,
+            y: 0.0,
+            factor: f64::INFINITY,
+        },
+    );
+    assert_eq!(*state.session.plot_view(), before);
+    assert!(state.session.plot_view().is_usable());
+}
+
+#[test]
+fn zoom_keys_stop_before_the_view_becomes_unusable() {
+    let mut state = plotted(&["x^2"]);
+    for _ in 0..2000 {
+        quiet(&mut state, "plot.zoom_in");
+    }
+    assert!(state.session.plot_view().is_usable());
+    for _ in 0..4000 {
+        quiet(&mut state, "plot.zoom_out");
+    }
+    assert!(state.session.plot_view().is_usable());
+}

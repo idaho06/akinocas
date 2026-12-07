@@ -713,3 +713,27 @@ fn opening_moves_the_file_to_the_front() {
         [Effect::SaveRecent(vec![p("/w/a.acas"), p("/w/b.acas")])]
     );
 }
+
+#[test]
+fn a_file_with_an_unusable_plot_view_opens_with_the_default_view() {
+    // ADR 0030 §5 (implementation-plan R8): the entries load, the view is reset, and the status
+    // line says so.
+    let mut s = Session::new();
+    s.append(
+        parse("x^2", &s.parse_context()).expect("parses"),
+        None,
+        Provenance::Authored,
+    );
+    s.set_plot_view(acas_session::PlotView {
+        x: (1e16, 1e16 + 2.0),
+        ..Default::default()
+    });
+    let mut state = AppState::new();
+    act(&mut state, Action::FileRead(p("/w/v.acas"), s.to_json()));
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(
+        *state.session.plot_view(),
+        acas_session::PlotView::default()
+    );
+    assert_eq!(status(&state), "Opened v.acas (plot view reset)");
+}
