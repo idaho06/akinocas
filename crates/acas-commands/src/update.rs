@@ -13,6 +13,7 @@ use crate::effect::Effect;
 use crate::form;
 use crate::menu::Setting;
 use crate::palette;
+use crate::plot;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
@@ -101,7 +102,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
 /// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
 /// P6.4 — the Session settings and their cycling, zoom, Quit, About, the copies, Insert entry
-/// from Home), or is refused with [`not_available`].
+/// from Home — and the plot commands of P7.9 (ADR 0028), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -178,6 +179,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
+        // The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5, §7).
+        "plot.add" => plot::add(state),
+        "plot.exit" => plot::exit(state),
+        "plot.clear" => plot::clear(state),
+        "view.plot_pane" => plot::cycle_pane(state),
         _ => not_available(state, &spec.name),
     }
     Vec::new()

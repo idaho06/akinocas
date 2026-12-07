@@ -10,6 +10,7 @@ pub mod env;
 pub mod form;
 pub mod menu;
 pub mod palette;
+mod plot;
 pub mod registry;
 mod run;
 mod select;

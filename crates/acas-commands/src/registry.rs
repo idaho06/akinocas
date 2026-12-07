@@ -10,7 +10,7 @@ use crate::spec::{
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Home, Menu, Palette, Select},
+    Mode::{self, Author, Form, Home, Menu, Palette, Plot, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -93,11 +93,16 @@ const MENU: &[Mode] = &[Menu];
 /// Keys that work in the command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
 /// §16).
 const PALETTE: &[Mode] = &[Palette];
+/// Keys that work in the plot pane (implementation-plan P7.9; ADR 0028 §3).
+const PLOT: &[Mode] = &[Plot];
+/// Keys that work in Home, Select and the plot pane (implementation-plan P7.9; ADR 0028 §3:
+/// `P` plots from Derive's plot window too).
+const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// persistence and preferences (Phase 8), plots (Phase 7), the theme and the help pages
-/// (Phase 9), and Declare variable (P8.2, ADR 0027 §17). The palette is available since P6.5.
-/// [`Registry::restricted_to`] keeps the flag.
+/// persistence and preferences (Phase 8), plot options (P7.9 loop c), the theme and the help
+/// pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17). The palette is available since
+/// P6.5. [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
     "session.new",
@@ -108,11 +113,8 @@ const LATER_PHASES: &[&str] = &[
     "export.latex",
     "export.plot",
     "app.preferences",
-    "view.plot_pane",
     "view.theme",
-    "plot.add",
     "plot.options",
-    "plot.clear",
     "session.declare",
     "help.keys",
     "help.syntax",
@@ -205,8 +207,9 @@ const COMMANDS: &[Row] = &[
     ("matrix.rref", "Row reduce", "The row-reduced form of the selected matrix.",
         Build, &["M R"], HOME_SELECT, NeedsExpression, no_args),
     // The remaining App commands: plot, entries, navigation, selection, session, editing, help.
+    // P7.9 (ADR 0028 §3): P also plots from Plot mode, as in Derive's plot window.
     ("plot.add", "Add to plot", "Plot the selected expression.",
-        App, &["P"], HOME_SELECT, NeedsExpression, no_args),
+        App, &["P"], HOME_SELECT_PLOT, NeedsExpression, no_args),
     ("entry.reevaluate", "Reevaluate", "Reevaluate the highlighted entry.",
         App, &["R"], HOME, NeedsExpression, no_args),
     ("entry.delete", "Delete entry", "Delete the highlighted entry.",
@@ -269,7 +272,7 @@ const COMMANDS: &[Row] = &[
     ("entry.copy_text", "Copy as text", "Copy the selected part as plain text.",
         App, &[], HOME_SELECT, NeedsExpression, no_args),
     ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.zoom_in", "Zoom in", "Make the math larger.",
         App, &[], HOME_SELECT, Always, no_args),
     ("view.zoom_out", "Zoom out", "Make the math smaller.",
@@ -279,7 +282,11 @@ const COMMANDS: &[Row] = &[
     ("plot.options", "Plot options", "Set the options of the plot.",
         App, &[], HOME_SELECT, Always, no_args),
     ("plot.clear", "Clear plot", "Remove every curve from the plot.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
+    // Plot mode (implementation-plan P7.9; ADR 0028 §3): Esc leaves it, back to the algebra
+    // window; the pane and the curves stay.
+    ("plot.exit", "Leave the plot", "Back to the algebra window.",
+        App, &["Esc"], PLOT, Always, no_args),
     ("session.input_mode", "Input mode", "Switch between character and word input.",
         App, &[], HOME_SELECT, Always, no_args),
     ("session.multiplication", "Implicit multiplication", "Set the precedence of implicit multiplication.",
