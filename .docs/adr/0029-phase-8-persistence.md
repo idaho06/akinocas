@@ -98,6 +98,9 @@ The code before Phase 8:
     the form).
   - There is no `SetTitle` effect: the app reads `AppState::title()` every frame and sends the
     title when it changes.
+  - A paste of several lines into the author line or a form field becomes one line, each line
+    break character a space. egui's single-line text edit already does this, so P8.5 only pins
+    it in tests (`tests/paste.rs`).
 
 ## Consequences
 
