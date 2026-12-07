@@ -155,27 +155,20 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
             line(&mut out, "grid", [0.0, y], [wf, y], "#dddddd");
         }
     }
-    if view.y.0 <= 0.0 && 0.0 <= view.y.1 {
-        let y = to_pixel(view, size, [view.x.0, 0.0])[1];
+    // The axes' pixel positions, when zero is in view.
+    let x_axis = (view.y.0 <= 0.0 && 0.0 <= view.y.1).then(|| to_pixel(view, size, [0.0, 0.0])[1]);
+    let y_axis = (view.x.0 <= 0.0 && 0.0 <= view.x.1).then(|| to_pixel(view, size, [0.0, 0.0])[0]);
+    if let Some(y) = x_axis {
         line(&mut out, "axis", [0.0, y], [wf, y], "#000000");
     }
-    if view.x.0 <= 0.0 && 0.0 <= view.x.1 {
-        let x = to_pixel(view, size, [0.0, view.y.0])[0];
+    if let Some(x) = y_axis {
         line(&mut out, "axis", [x, 0.0], [x, hf], "#000000");
     }
     // The labels sit beside the axes, as in the pane (P8.4c): x labels just below the x axis,
     // y labels just right of the y axis — or at the picture's bottom and left edges while an
     // axis is out of view — and always inside the picture.
-    let axis_y = if view.y.0 <= 0.0 && 0.0 <= view.y.1 {
-        to_pixel(view, size, [view.x.0, 0.0])[1]
-    } else {
-        hf
-    };
-    let axis_x = if view.x.0 <= 0.0 && 0.0 <= view.x.1 {
-        to_pixel(view, size, [0.0, view.y.0])[0]
-    } else {
-        0.0
-    };
+    let axis_y = x_axis.unwrap_or(hf);
+    let axis_x = y_axis.unwrap_or(0.0);
     let right = (wf - LABEL_ROOM).max(0.0);
     let x_step = step_of(&xs);
     let x_label_y = (axis_y + 12.0).clamp(12.0, (hf - 2.0).max(12.0));
