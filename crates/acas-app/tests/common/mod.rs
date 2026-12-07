@@ -37,13 +37,19 @@ fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
     }
 }
 
+/// How long [`settle`] waits for an engine job: a guard against a hung job, not a timing
+/// requirement. Generous, because on the Windows VM the worker tests running in parallel queue
+/// up behind each other's worker starts (one process start at a time, each scanned), and a
+/// job waited more than five seconds there (P6.11).
+const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Runs frames until no engine job is running (the engine works on its own thread, P6.7b),
-/// for at most five seconds; panics if a job is still running then.
+/// for at most [`SETTLE_LIMIT`]; panics if a job is still running then.
 pub fn settle<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>) {
     let start = std::time::Instant::now();
     while h.state().busy() {
         assert!(
-            start.elapsed() < std::time::Duration::from_secs(5),
+            start.elapsed() < SETTLE_LIMIT,
             "an engine job is still running"
         );
         std::thread::sleep(std::time::Duration::from_millis(2));
