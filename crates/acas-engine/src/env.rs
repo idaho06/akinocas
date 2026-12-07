@@ -36,9 +36,14 @@ impl Env {
     ///   with the parameters replaced by the arguments simultaneously
     ///   ([`acas_expr::substitute`]), and is then expanded further. A call with another arity,
     ///   or of an undefined function, stays as it is (its arguments are expanded).
-    /// - Bound variables follow [`acas_expr::substitute`]: inside the body of `Diff`,
-    ///   `Integral`, `Limit`, `Sum`, `Product` or `Taylor`, the bound variable is not expanded
-    ///   even when it is defined; bounds, points and orders are.
+    /// - Bound variables stay symbolic through definitions (ADR 0030 §10; derive-reference
+    ///   checks 39 and 41): inside the body of `Diff`, `Integral`, `Limit`, `Sum`, `Product`
+    ///   or `Taylor`, the bound variable is not expanded even when it is defined — also when
+    ///   it is reached through a defined value (`x := 3`, `a := x`, so `Integral(a, x)`
+    ///   becomes `Integral(x, x)`) or through a function body (`f(t) := t^2 + x`, so
+    ///   `Integral(f(2), x)` becomes `Integral(2^2 + x, x)`): a free name in a function body
+    ///   is captured by an enclosing binder (dynamic scope, as in Derive). Bounds, points and
+    ///   orders are outside the binding and expand normally.
     /// - A name met again while its own expansion is in progress (`a := a + 1`, or `a := b`,
     ///   `b := a`), or more than [`Env::MAX_DEPTH`] nested expansions, is
     ///   `EngineError::Math("recursive definition of <name>")`.
@@ -50,7 +55,8 @@ impl Env {
 
     /// The recursive walk behind [`Env::expand`]: `lookup` holds the indexed definitions,
     /// `stack` the names whose expansion is in progress, `shadowed` the bound variables of the
-    /// enclosing binders.
+    /// enclosing binders. A defined value and a substituted function body are walked with the
+    /// current `shadowed` list, so a bound variable stays symbolic through both.
     fn walk(
         &self,
         expr: &Expr,
@@ -66,7 +72,7 @@ impl Env {
                 match lookup.variable(name) {
                     Some(value) => {
                         enter(stack, name)?;
-                        let expanded = self.walk(value, lookup, stack, &[])?;
+                        let expanded = self.walk(value, lookup, stack, shadowed)?;
                         stack.pop();
                         Ok(expanded)
                     }
@@ -109,7 +115,7 @@ impl Env {
                                 let pairs: Vec<(Expr, Expr)> =
                                     params.iter().cloned().zip(walked).collect();
                                 let body = acas_expr::substitute(value, &pairs);
-                                let expanded = self.walk(&body, lookup, stack, &[])?;
+                                let expanded = self.walk(&body, lookup, stack, shadowed)?;
                                 stack.pop();
                                 Ok(expanded)
                             }

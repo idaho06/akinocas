@@ -1,7 +1,8 @@
 //! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
 
 use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineRequest, EngineResponse, Env,
+    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
+    EngineResponse, Env, EvalSettings, SimplifyOptions,
 };
 use acas_expr::{Expr, Head};
 
@@ -26,12 +27,15 @@ impl Engine for SymplexEngine {
     /// definition is not a command target), then dispatches the expanded operation to its
     /// module in [`ops`]. `Simplify` gives one result; a relation is simplified side by side
     /// and keeps the head the user typed (S6 §1). Every operation gets the request's settings;
-    /// the cancel token is not used yet (the worker enforces the time limit). Conversion errors map to `Unsupported` (the engine cannot hold the
+    /// the cancel token is not used yet (the worker enforces the time limit). After a
+    /// successful operation the definitions are expanded again in each result and a result
+    /// that changed is simplified once more (Derive's second pass; ADR 0030 §10). Conversion
+    /// errors map to `Unsupported` (the engine cannot hold the
     /// input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         let settings = &req.settings;
-        match &op {
+        let output = match &op {
             EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
             EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
             EngineOp::Factor { expr, amount, vars } => {
@@ -42,7 +46,8 @@ impl Engine for SymplexEngine {
             }
             EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
-        }
+        }?;
+        expand_results(output, &req.env, settings)
     }
 
     /// The union of all eight operation modules' capabilities.
@@ -87,4 +92,37 @@ fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
         ));
     }
     env.expand(expr)
+}
+
+/// Derive's second pass (ADR 0030 §10; derive-reference check 40): after a successful
+/// operation, expands `env`'s definitions in each result again, and simplifies a result that
+/// changed with the default options. With `x := 3`, `Integral(x, x)` is computed as `x^2/2`,
+/// which expands to `3^2/2` and simplifies to `9/2`. A result that did not change is kept as
+/// it is, and a changed result keeps its expanded form when the simplification does not give
+/// exactly one result. The note is kept as it was.
+/// With no definitions, `output` is returned unchanged.
+fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> EngineResponse {
+    if env.defs.is_empty() {
+        return Ok(output);
+    }
+    let mut results = Vec::with_capacity(output.results.len());
+    for result in &output.results {
+        let again = env.expand(result)?;
+        let expanded = if again == *result {
+            again
+        } else {
+            match ops::simplify::run(&again, &SimplifyOptions::default(), settings) {
+                Ok(simplified) => match simplified.results.as_slice() {
+                    [only] => only.clone(),
+                    _ => again,
+                },
+                Err(_) => again,
+            }
+        };
+        results.push(expanded);
+    }
+    Ok(EngineOutput {
+        results,
+        note: output.note,
+    })
 }

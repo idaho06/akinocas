@@ -46,9 +46,11 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 ///   [`crate::WorkerReply`] line per request line, and flushes after each line;
 /// - runs one job at a time, each on a thread with `config.stack_size`;
 /// - a panic in a job becomes `EngineError::Internal("panic: <message>")`, and serving goes on;
-/// - a result whose canonical text has more than `config.max_chars` characters gives
-///   `EngineError::TooLarge("result has N characters")`; one that `parse_canonical` does not
-///   accept gives `EngineError::TooLarge("result nests too deeply")`;
+/// - a result that nests deeper than [`MAX_RESULT_DEPTH`] levels is refused before it is
+///   printed, one whose canonical text has more than `config.max_chars` characters, and one
+///   that `parse_canonical` does not accept, all give `EngineError::TooLarge`
+///   (`"result nests too deeply"` for the first and last, `"result has N characters"` for the
+///   middle);
 /// - a line that does not parse gives a reply with `EngineError::Internal`, with the job id
 ///   read from the line if it can be, and 0 otherwise;
 /// - EOF on `input` returns `Ok(())`. An I/O error is returned.
@@ -129,13 +131,18 @@ fn run_job<E: Engine>(
 /// job thread's stack.
 pub const MAX_RESULT_DEPTH: usize = 1_000;
 
-/// Caps an `Ok` result: each result's canonical text may have at most `max_chars` characters and
-/// must parse back. An `Err` passes through unchanged.
+/// Caps an `Ok` result: each result may nest at most [`MAX_RESULT_DEPTH`] levels — checked
+/// first, before printing, because printing recurses once per level and a deeper tree could
+/// overflow the job thread's stack — its canonical text may have at most `max_chars`
+/// characters, and it must parse back. An `Err` passes through unchanged.
 fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
     let Ok(output) = response else {
         return response;
     };
     for expr in &output.results {
+        if expr.depth() > MAX_RESULT_DEPTH {
+            return Err(EngineError::TooLarge("result nests too deeply".into()));
+        }
         let text = print_canonical(expr);
         let chars = text.chars().count();
         if chars > max_chars {

@@ -102,6 +102,18 @@ fn without_definitions_nothing_changes() {
 // stays symbolic through definitions, and after the operation the definitions are expanded in
 // the result again and it is simplified, as Derive does.
 
+/// The canonical text of the one result: an exact fraction comes back as the engine's
+/// rational, which prints as typed.
+fn text(response: EngineResponse) -> String {
+    match response {
+        Ok(EngineOutput {
+            results,
+            note: None,
+        }) if results.len() == 1 => acas_expr::print_canonical(&results[0]),
+        other => panic!("{other:?}"),
+    }
+}
+
 fn integral(children: Vec<Expr>) -> Expr {
     node(acas_expr::Head::Integral, children)
 }
@@ -110,16 +122,16 @@ fn integral(children: Vec<Expr>) -> Expr {
 fn derive_check_39_a_defined_value_inside_an_integral() {
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     assert_eq!(
-        simplify(&defs, integral(vec![sym("a"), sym("x")])),
-        one(typed("9/2"))
+        text(simplify(&defs, integral(vec![sym("a"), sym("x")]))),
+        "9/2"
     );
     let f_def = (call("f", vec![sym("t")]), typed("t^2"));
     assert_eq!(
-        simplify(
+        text(simplify(
             &[f_def, (sym("x"), int(3))],
             integral(vec![call("f", vec![sym("x")]), sym("x")])
-        ),
-        one(int(9))
+        )),
+        "9"
     );
 }
 
@@ -127,14 +139,14 @@ fn derive_check_39_a_defined_value_inside_an_integral() {
 fn derive_check_39_a_defined_value_inside_a_derivative() {
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     assert_eq!(
-        simplify(
+        text(simplify(
             &defs,
             node(
                 acas_expr::Head::Diff,
                 vec![pow(sym("a"), int(2)), sym("x"), int(1)]
             )
-        ),
-        one(int(6))
+        )),
+        "6"
     );
 }
 
@@ -142,13 +154,16 @@ fn derive_check_39_a_defined_value_inside_a_derivative() {
 fn derive_check_40_the_result_is_expanded_again() {
     let defs = [(sym("x"), int(3))];
     assert_eq!(
-        simplify(&defs, integral(vec![sym("x"), sym("x")])),
-        one(typed("9/2"))
+        text(simplify(&defs, integral(vec![sym("x"), sym("x")]))),
+        "9/2"
     );
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     assert_eq!(
-        simplify(&defs, integral(vec![sym("a"), sym("x"), int(0), int(1)])),
-        one(typed("1/2"))
+        text(simplify(
+            &defs,
+            integral(vec![sym("a"), sym("x"), int(0), int(1)])
+        )),
+        "1/2"
     );
 }
 
@@ -156,10 +171,10 @@ fn derive_check_40_the_result_is_expanded_again() {
 fn derive_check_41_a_free_name_in_a_body_is_captured() {
     let f_def = (call("f", vec![sym("t")]), typed("t^2 + x"));
     assert_eq!(
-        simplify(
+        text(simplify(
             &[f_def, (sym("x"), int(3))],
             integral(vec![call("f", vec![int(2)]), sym("x")])
-        ),
-        one(typed("33/2"))
+        )),
+        "33/2"
     );
 }
