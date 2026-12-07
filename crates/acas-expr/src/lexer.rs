@@ -337,13 +337,13 @@ impl<'a> Lexer<'a> {
         let exp10 = (-frac_digits)
             .checked_add(exponent.unwrap_or(0))
             .and_then(|v| i32::try_from(v).ok());
-        match exp10 {
-            Some(exp10) if exp10.unsigned_abs() <= Decimal::MAX_EXP10.unsigned_abs() => {
-                Ok(TokenKind::Decimal(Decimal { mantissa, exp10 }))
-            }
-            Some(_) => Err(self.error(start, LexErrorKind::NumberTooLarge)),
-            None => Err(self.error(start, LexErrorKind::BadNumber)),
+        let Some(exp10) = exp10 else {
+            return Err(self.error(start, LexErrorKind::BadNumber));
+        };
+        if exp10.unsigned_abs() > Decimal::MAX_EXP10.unsigned_abs() {
+            return Err(self.error(start, LexErrorKind::NumberTooLarge));
         }
+        Ok(TokenKind::Decimal(Decimal { mantissa, exp10 }))
     }
 
     /// Lexes a name: a maximal run of name characters (L4; the first char is a name start).
@@ -351,18 +351,14 @@ impl<'a> Lexer<'a> {
     /// is consumed first, so the error spans the full name (ADR 0030 §3).
     fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
-        let mut len = 0;
-        while let Some((_, c)) = self.peek() {
-            if !is_name_char(c) {
-                break;
-            }
+        while self.peek_char().is_some_and(is_name_char) {
             self.bump();
-            len += 1;
         }
-        if len > MAX_NAME_LEN {
+        let text = self.text(start, self.pos());
+        if text.chars().count() > MAX_NAME_LEN {
             return Err(self.error(start, LexErrorKind::NameTooLong));
         }
-        Ok(TokenKind::Name(self.text(start, self.pos()).to_string()))
+        Ok(TokenKind::Name(text.to_string()))
     }
 
     /// Consumes the superscript power char at byte `start` (L3a) and returns its span; the two

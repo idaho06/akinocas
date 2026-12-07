@@ -259,15 +259,13 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
 /// subscripts does not recurse once per `_`.
 fn write_name(name: &str, out: &mut String) {
     let mut parts = name.split('_').peekable();
-    let mut depth = 0;
     while let Some(part) = parts.next() {
         write_name_part(part, out);
         if parts.peek().is_some() {
             out.push_str("_{");
-            depth += 1;
         }
     }
-    for _ in 0..depth {
+    for _ in 0..name.matches('_').count() {
         out.push('}');
     }
 }

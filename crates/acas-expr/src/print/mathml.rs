@@ -433,15 +433,13 @@ impl Printer<'_> {
     /// very many subscripts does not recurse once per `_`.
     fn write_name(&mut self, name: &str) {
         let mut parts = name.split('_').peekable();
-        let mut depth = 0;
         while let Some(part) = parts.next() {
             if parts.peek().is_some() {
                 self.out.push_str("<msub>");
-                depth += 1;
             }
             self.write_name_part(part);
         }
-        for _ in 0..depth {
+        for _ in 0..name.matches('_').count() {
             self.out.push_str("</msub>");
         }
     }

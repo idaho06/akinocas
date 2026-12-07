@@ -62,14 +62,15 @@ impl Decimal {
     /// exponent is estimated from the digit count first, so a huge `exp10` never builds a
     /// huge string.
     pub fn to_f64(&self) -> f64 {
-        if self.mantissa.sign() == Sign::NoSign {
+        let sign = self.mantissa.sign();
+        if sign == Sign::NoSign {
             return 0.0;
         }
         // Digits of |mantissa|; exp10 + digits is roughly the value's decimal exponent.
         let digits = self.mantissa.magnitude().to_string().len() as i64;
         let scale = i64::from(self.exp10).saturating_add(digits);
         if scale > 400 {
-            return if self.mantissa.sign() == Sign::Plus {
+            return if sign == Sign::Plus {
                 f64::INFINITY
             } else {
                 f64::NEG_INFINITY
