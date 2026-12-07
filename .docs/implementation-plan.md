@@ -6,7 +6,7 @@
 > its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
 > Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
 > (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
-> 2026-12-07 (milestone M2).
+> 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) come before Phase 9.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -2709,6 +2709,270 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   the window. The `writing` revision in `AppState` is kept for that.
 - **`Session::save_to`/`load_from`** are used by tests only; the app writes through
   `WriteFile` and parses in `files::read`.
+
+## Code-review fixes (before Phase 9)
+
+Vibe's review of the whole workspace at `c7a00cf`
+([code_review20261207.md](code_review20261207.md)) was checked against the code. The owner's
+decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
+
+- **Scope:** every crate except `acas-keys` and `acas-render`.
+- **Acceptance:** `just ci` on Linux and on the Windows VM, plus the owner's live check (R11d).
+- **Executor (every step):** Claude writes the tests and `todo!()` stubs, then vibe implements
+  and runs `simplify`, unless the step says otherwise. Each vibe job stays in one crate. A change
+  to a public API puts its downstream users in that step's scope.
+- **Commits (every step):** `test(<crate>): …`, then `fix(<crate>): …` or `feat(<crate>): …`,
+  then optionally `refactor(<crate>): …`.
+- **Acceptance per step:** `just test <crate>` for each crate the step touches, plus `just lint`.
+- **Red tests for hangs, OOMs and aborts:**
+  - caps are tested at the bound ±1;
+  - a loop that allocates is tested in its own test file, with a watchdog thread that calls
+    `std::process::abort()` after a short timeout;
+  - for a stack overflow, red is a process abort.
+- **Waves** (parts joined by ∥ touch different crates or files):
+  1. R0, R0b;
+  2. R1a ∥ R1b, then R1c;
+  3. R2 ∥ R3 ∥ R4 ∥ R5 (R5a after R0b);
+  4. R6, R7, R8, R9, R10 (all in acas-commands);
+  5. R11a, R11b, R11c, R11d (all in acas-app);
+  6. R12.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### R0 Record the review and the plan
+- **Status:** open.
+- **Executor:** Claude.
+- **Spec:**
+  - the review, with a status note listing the corrections;
+  - ADR 0030;
+  - this section;
+  - the README rows;
+  - the corrected crate table and diagram in architecture.md §2:
+    - `acas-render` is layout-only;
+    - `skrifa` and the raster/atlas code live in `acas-app`;
+    - `acas-commands` also depends on `acas-plot`, `serde` and `toml`;
+    - `acas-plot` sits below `acas-commands`.
+- **Commits:** `docs: record the code review and plan its fixes`, then `docs: correct the crate
+  table in architecture`.
+
+### R0b Derive checks for bound variables and huge numbers
+- **Status:** open.
+- **Executor:** Claude, with `just derive`. The results go into derive-reference as checks 39 and
+  up, each Unverified until a test pins it.
+- **Spec:**
+  - how Derive reports a huge exponent (`1e-200000`) and a very long name;
+  - `x:=3, a:=x, INT(a,x)`;
+  - `f(t):=t^2, x:=3, INT(f(x),x)`;
+  - `f(t):=t^2+x, x:=3, INT(f(2),x)`: whether a free name in a function body is captured by an
+    outer binder. This case decides R5a.
+- **Commit:** `docs: derive checks for bound variables and huge numbers`.
+
+### R1a `acas-expr`: lexer caps and Decimal helpers
+- **Status:** open.
+- **Scope:** `src/{ast,lexer,error}.rs`, `tests/lexer.rs`, `tests/decimal.rs`; downstream matches
+  on `LexErrorKind`.
+- **Spec:**
+  - The caps:
+    - `Decimal::MAX_EXP10 = 100_000`. The lexer refuses `|exp10|` above it with
+      `LexErrorKind::NumberTooLarge` (P).
+    - `MAX_NAME_LEN = 255` characters. The lexer refuses a longer name with
+      `LexErrorKind::NameTooLong` (P).
+  - The helpers:
+    - `Decimal::value(&self) -> Option<BigRational>`, `None` beyond the cap;
+    - `Decimal::to_f64(&self) -> f64`.
+- **Tests:** `1e100000` and `1e-100000` lex, while `1e100001` and `1e-100001` are refused. A
+  255-character name lexes and a 256-character one is refused. Values and f64s of sample
+  decimals.
+
+### R1b `acas-expr`: iterative `write_name`
+- **Status:** open.
+- **Scope:** `src/print/{mathml,latex}.rs`, `tests/{mathml,latex}.rs`.
+- **Spec:** `write_name` loops over the parts between `_` instead of recursing, with the same
+  output.
+- **Tests:** the `t2_names` tests stay green. A 255-character `a_a_…` name prints.
+
+### R1c `acas-expr`: `Expr::depth()`
+- **Status:** open.
+- **Spec:** the depth of an expression, computed with an explicit stack and no recursion.
+- **Tests:** small trees, and a chain 10⁶ deep (built and dropped iteratively in the test).
+
+### R2 `acas-symplex`: caps and factor-order keys
+- **Status:** open.
+- **Spec:**
+  - **R2a, the caps:**
+    - `to_tree` uses `Decimal::value`. Past the cap it returns `ConvertError::Unsupported`.
+    - `MAX_DIFF_ORDER = 1000` is checked in `to_tree` and in `ops/calculus.rs`. Both say
+      "derivative order above 1000" (P).
+    - Approximate maps a symplex decimal refused for `NumberTooLarge` to
+      `EngineError::TooLarge`.
+  - **R2b, the factor-order keys:**
+    - `poly_coeffs` becomes `poly_key(e, var) -> Option<(degree, lead, next)>` (P), computed
+      without expanding:
+      - Pow: degree k·d, next k·leadᵏ⁻¹·next;
+      - Mul: the degrees add, next = Σ nextᵢ·∏ (the other leads);
+      - Add: the top-degree leads combine, and the terms one degree lower fold into `next`.
+    - `next` defaults to 0, and the `-1` shortcut keeps its sign. The 64 limit goes: powers above
+      64 sort by degree (P).
+- **Tests:**
+  - order 1000 passes and 1001 is refused;
+  - `factor((x+1)^30, x)` finishes, under a watchdog in its own file;
+  - a factor with `-1` coefficients sorts by the right key;
+  - the existing factor tests stay green.
+
+### R3 `acas-plot`: ticks, second poles, decimals
+- **Status:** open.
+- **Spec:**
+  - `svg::multiples` iterates over an integer index;
+  - `allow_cut = false` only for the sub-interval at the cut's edge (P);
+  - `eval.rs` uses `Decimal::to_f64`.
+- **Tests:**
+  - `ticks(1e16, 1e16+2, 5)` returns (under a watchdog, in its own file);
+  - two poles in one seed interval give no joining segment;
+  - the existing sampler tests stay green.
+
+### R4 `acas-session`: id bound, usable plot view
+- **Status:** open.
+- **Spec:**
+  - A loaded file with an entry or curve-source id above `MAX_ENTRY_ID = 2^53` (P) is
+    `FileError::Invalid`.
+  - `PlotView::is_usable()` is true when both bounds are finite, `min < max` on each axis, and
+    the span is ≥ `max(|min|,|max|)·1e-12` (P).
+- **Tests:**
+  - an id of 18446744073709551615 is refused and `2^53` loads;
+  - a file holding `1e-100001` or a 256-character name is refused;
+  - `is_usable` cases.
+
+### R5 `acas-engine`: bound variables, result depth
+- **Status:** open. R5a waits for R0b.
+- **Spec:**
+  - **R5a:** `Env::expand` expands a defined value with the current shadowed set, and expands a
+    function body with its parameters bound before substituting the already-expanded arguments.
+    Arguments are not walked twice.
+  - **R5b:** `check_caps` checks `Expr::depth` against `MAX_RESULT_DEPTH` (P) before
+    `print_canonical`. The cap sits well above what `a_result_at_the_nesting_limit_passes`
+    builds. The parse-back check stays.
+- **Tests:**
+  - the R0b cases in `tests/env.rs`;
+  - a deep result in `tests/worker.rs` is "too large" before it is printed.
+
+### R6 `acas-commands`: Delete leaves Select
+- **Status:** open.
+- **Spec:** `delete_highlighted` calls `select::leave_if_select`.
+- **Tests:** `select.start` then `entry.delete` leaves Select and clears the selection.
+
+### R7 `acas-commands`: mode gating
+- **Status:** open.
+- **Scope:** `update.rs`, `registry.rs`, `palette.rs`, `menu.rs`; `acas-app/src/{menu,palette}.rs`
+  for the new signatures and the greying.
+- **Spec (ADR 0030 §1–2):**
+  - **`run_id`:**
+    - In Select, a command whose modes include Home but not Select leaves Select first.
+    - Otherwise, a command whose modes lack the current mode is refused:
+      `<name>: not in <mode> mode` (P).
+  - **Plot mode:** the File, View and copy items join Plot.
+  - **The palette** lists the commands runnable in its return mode.
+  - **The menus** grey the others.
+- **Tests:**
+  - from Plot, `author.start` is refused, while `export.plot` and `plot.options` run;
+  - from Select, Edit ▸ Delete leaves Select and deletes;
+  - the palette in Plot lists Export plot but not Simplify.
+
+  The test commit lists every command's modes.
+
+### R8 `acas-commands`: plot guards
+- **Status:** open.
+- **Spec:**
+  - A pane size is stored as at least 1×1.
+  - The cross moves never divide by zero.
+  - Non-finite cross values are dropped.
+  - Pan, zoom and a new view keep the old view when the new one is not usable.
+  - The plot range form refuses a range that is too narrow.
+  - Opening a file whose view is not usable resets it to the default and says
+    `Opened <name> (plot view reset)` (P).
+- **Tests:**
+  - a 0×0 pane then an arrow key;
+  - a NaN click;
+  - xmin=1e16 with xmax=1e16+2 is a form error;
+  - a file with a NaN view.
+
+### R9 `acas-commands`: one file dialog at a time
+- **Status:** open.
+- **Spec:**
+  - `AppState::choosing` is set when `ChooseFile` is emitted and cleared by `FileChosen`.
+  - While it is set, anything that would choose a file is refused with `A file dialog is already
+    open` (P), and `after_save` is untouched.
+  - One `choose_file` helper does the check.
+- **Tests:** with Open pending, Quit (unsaved) ▸ Save is refused, and a later successful save
+  does not quit.
+
+### R10 `acas-commands`: app state through actions
+- **Status:** open.
+- **Spec:**
+  - `Action::Notice(StatusKind, String)` (P) for the app's own messages.
+  - `Action::AuthorEdit(String)`, as `PaletteEdit`. It is a no-op outside Author mode.
+- **Tests:** in `tests/update_*.rs`.
+
+### R11a `acas-app`: robustness
+- **Status:** open.
+- **Spec:**
+  - The key prefix is reset when the mode changes outside the key machine.
+  - A font switch also resets the entry rows.
+  - The plot pane dispatches only finite values, and its pixel size is at least 1.
+  - A screenshot whose pane is hidden is dropped, with `Copy plot: the plot pane is hidden` (P).
+- **Tests:** in `tests/{whichkey,entry_rows,plot}.rs`.
+
+### R11b `acas-app`: F10 through the key map
+- **Status:** open.
+- **Spec:**
+  - The hard-coded `F10` in `menu.rs` goes. The registry's `menu.open` opens the first menu
+    through the key machine.
+  - `Alt` and `Alt+letter` stay in the menu layer.
+  - Plot keeps `F10` for zooming.
+- **Tests:** F10 opens the menu in Home. A `keymap.toml` that moves `menu.open` frees F10.
+
+### R11c `acas-app`: use the new actions
+- **Status:** open.
+- **Spec:**
+  - The app's status messages go through `Action::Notice`.
+  - The F3/F4 insert and the author line's text field go through `Action::AuthorEdit`, as the
+    palette's field does.
+  - `with_config` runs at construction and stays direct.
+- **Tests:** `tests/author.rs` and `tests/errors.rs` stay green, and new ones cover the edit path.
+
+### R11d The owner's live check
+- **Status:** open.
+- **Executor:** the owner, on Linux.
+- **Spec:**
+  - switch the math font;
+  - F10, with a rebind;
+  - squeeze the plot pane to 0, then click;
+  - Copy plot, then hide the pane;
+  - F3 and typing in Author;
+  - the palette and menu in Plot;
+  - `1e-100000` (render cost) and `1e-100001` (error).
+
+  Screenshots go in `.screenshots/r11-*.png`.
+
+### R12 Check and record
+- **Status:** open.
+- **Spec:**
+  - `just ci` on Linux and on the Windows VM;
+  - update these statuses, the README row and ADR 0030;
+  - record the follow-ups below.
+- **Commit:** `docs: record the code-review fixes done`.
+
+### Code-review follow-ups (not fixed in this round)
+- **`restrict()` keeps a stale default** when capabilities remove every option
+  (`registry.rs:67-72`).
+- **`solve.rs:94` zips without a length check.** symplex returns one value per unknown today.
+- **`write_atomic`** opens its temporary file with `File::create` (it follows symlinks, and there
+  is no `O_EXCL`), does not sync the directory after the rename, and drops the original file's
+  permissions.
+- **God files:** `parser.rs`, `update.rs`, `app.rs`.
+- **Public-API discipline:**
+  - `acas-commands` has 15 `pub mod`s;
+  - `acas-app` imports paths that are not re-exported;
+  - the SVG format is split between `acas-plot/svg.rs` and `acas-app/plot.rs`, with no single
+    owner.
 
 ## Phase 9: polish and release 0.1.0 (milestone M3)
 - **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
