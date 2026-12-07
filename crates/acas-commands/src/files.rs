@@ -44,6 +44,7 @@ use std::path::{Path, PathBuf};
 use acas_session::Session;
 
 use crate::effect::Effect;
+use crate::export;
 use crate::form::{self, FieldKind, FormState};
 use crate::plot::PlotState;
 use crate::registry::{choice, opt};
@@ -144,28 +145,39 @@ pub(crate) fn chosen(
     match purpose {
         FilePurpose::Save => write_session(state, with_acas_extension(path)),
         FilePurpose::Open => vec![Effect::ReadFile(path)],
-        // The exports are later phases (P8.3, P8.4b).
-        FilePurpose::ExportLatex | FilePurpose::ExportPlot => Vec::new(),
+        FilePurpose::ExportLatex => vec![Effect::WriteFile {
+            path: with_tex_extension(path),
+            text: export::latex_document(&state.session),
+            purpose: FilePurpose::ExportLatex,
+        }],
+        // The plot export is a later phase (P8.4b).
+        FilePurpose::ExportPlot => Vec::new(),
     }
 }
 
 /// `Action::FileWritten(purpose, path)`.
 pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf) -> Vec<Effect> {
-    if purpose != FilePurpose::Save {
-        return Vec::new();
+    match purpose {
+        FilePurpose::Save => {
+            state.file = Some(path.clone());
+            state.saved_revision = state
+                .writing
+                .take()
+                .unwrap_or_else(|| state.session.revision());
+            remember(&mut state.recent, &path);
+            state.info(format!("Saved {}", file_name(&path)));
+            let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
+            if let Some(cont) = state.after_save.take() {
+                effects.extend(continue_with(state, cont));
+            }
+            effects
+        }
+        FilePurpose::ExportLatex => {
+            state.info(format!("Exported {}", file_name(&path)));
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
-    state.file = Some(path.clone());
-    state.saved_revision = state
-        .writing
-        .take()
-        .unwrap_or_else(|| state.session.revision());
-    remember(&mut state.recent, &path);
-    state.info(format!("Saved {}", file_name(&path)));
-    let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
-    if let Some(cont) = state.after_save.take() {
-        effects.extend(continue_with(state, cont));
-    }
-    effects
 }
 
 /// `Action::FileRead(path, text)`.
@@ -336,6 +348,15 @@ fn with_acas_extension(path: PathBuf) -> PathBuf {
         path
     } else {
         path.with_extension("acas")
+    }
+}
+
+/// A LaTeX export path with no extension gets `.tex`.
+fn with_tex_extension(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() {
+        path
+    } else {
+        path.with_extension("tex")
     }
 }
 
