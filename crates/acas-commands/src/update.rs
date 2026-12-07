@@ -10,6 +10,7 @@ use crate::action::Action;
 use crate::args::default_args;
 use crate::build;
 use crate::effect::Effect;
+use crate::files;
 use crate::form;
 use crate::menu::Setting;
 use crate::palette;
@@ -107,6 +108,12 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             plot::set_cross(state, x, y);
             Vec::new()
         }
+        // The file runtime's answers (implementation-plan P8.1c).
+        Action::FileChosen(purpose, path) => files::chosen(state, purpose, path),
+        Action::FileWritten(purpose, path) => files::written(state, purpose, path),
+        Action::FileRead(path, text) => files::read(state, path, &text),
+        Action::FileFailed(purpose, path, message) => files::failed(state, purpose, path, &message),
+        Action::CloseRequested => files::close_requested(state),
     }
 }
 
@@ -199,7 +206,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "palette.run" => return palette::run(state, registry),
         // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
         // §4).
-        "app.quit" => return vec![Effect::Quit],
+        "app.quit"
+        | "session.new"
+        | "session.open"
+        | "session.open_recent"
+        | "session.save"
+        | "session.save_as" => return files::run(state, id.as_str()).unwrap_or_default(),
         "help.about" => about(state),
         "view.zoom_in" => zoom(state, 1),
         "view.zoom_out" => zoom(state, -1),
@@ -396,6 +408,11 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 /// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
 /// handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
+    if spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit" {
+        if let Some(effects) = files::submit(state, spec, &form) {
+            return effects;
+        }
+    }
     if let Some(effects) = plot::submit(state, spec, form) {
         return effects;
     }

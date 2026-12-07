@@ -36,7 +36,7 @@ fn an_empty_query_lists_every_candidate_in_registry_order() {
         "author.insert_entry", // Edit ▸ Insert entry, though its keys are Author/Form keys
         "entry.reevaluate",
         "app.quit",
-        "session.save", // greyed: listed, refused when run
+        "view.theme", // greyed: listed, refused when run
     ] {
         assert!(all.contains(&id.to_string()), "{id} in {all:?}");
     }
@@ -115,5 +115,5 @@ fn nothing_matches_nothing() {
 
 #[test]
 fn greyed_commands_match_too() {
-    assert!(ids("save").contains(&"session.save".to_string()));
+    assert!(ids("theme").contains(&"view.theme".to_string()));
 }

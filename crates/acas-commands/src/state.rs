@@ -3,6 +3,7 @@
 //! its recorded arguments, and building those arguments.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session};
@@ -56,6 +57,18 @@ pub struct AppState {
     /// engine job, the default digits of the Approximate form, the settings of a new session and
     /// whether `P` simplifies with the engine before plotting (ADR 0028 §1).
     pub prefs: Preferences,
+    /// The session's file, if it was saved or opened (implementation-plan P8.1c).
+    pub file: Option<PathBuf>,
+    /// The session's revision when it was last saved, opened or made by New: the session is
+    /// dirty when its revision differs (ADR 0029 §6).
+    pub saved_revision: u64,
+    /// The recent files, newest first, at most [`crate::RECENT_LIMIT`] (ADR 0029 §8); the app
+    /// fills it from `recent.toml` at start-up.
+    pub recent: Vec<PathBuf>,
+    /// The command waiting for a save to finish (the unsaved form's `Save`).
+    pub(crate) after_save: Option<crate::files::Continuation>,
+    /// The revision being written by the pending session save, if any.
+    pub(crate) writing: Option<u64>,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,
@@ -70,6 +83,18 @@ impl AppState {
     /// An empty session in Home mode.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether the session has changes not saved to its file (ADR 0029 §6): its revision
+    /// differs from [`Self::saved_revision`].
+    pub fn dirty(&self) -> bool {
+        todo!("P8.1c")
+    }
+
+    /// The window title (ADR 0029 §7): `AkinoCAS — <file name>`, or `AkinoCAS` with no file,
+    /// followed by ` *` when [`Self::dirty`].
+    pub fn title(&self) -> String {
+        todo!("P8.1c")
     }
 
     /// Whether an engine job is running: from its start until its answer (P6.7a; ADR 0027

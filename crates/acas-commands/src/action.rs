@@ -1,6 +1,10 @@
 //! What the UI (or the effect runtime) tells `update()`.
 
+use std::path::PathBuf;
+
 use acas_engine::EngineResponse;
+
+use crate::files::FilePurpose;
 
 use crate::effect::JobId;
 use crate::menu::Setting;
@@ -61,4 +65,15 @@ pub enum Action {
         /// The cross's y.
         y: f64,
     },
+    /// The file dialog's answer to [`crate::Effect::ChooseFile`]: the chosen path, or `None`
+    /// when it was cancelled (implementation-plan P8.1c).
+    FileChosen(FilePurpose, Option<PathBuf>),
+    /// [`crate::Effect::WriteFile`] succeeded.
+    FileWritten(FilePurpose, PathBuf),
+    /// [`crate::Effect::ReadFile`] succeeded: the path and the file's text.
+    FileRead(PathBuf, String),
+    /// Writing or reading `path` failed: the purpose, the path and the error's message.
+    FileFailed(FilePurpose, PathBuf, String),
+    /// The window's close button was pressed (ADR 0029 §3): handled as `app.quit`.
+    CloseRequested,
 }

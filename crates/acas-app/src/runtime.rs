@@ -59,6 +59,11 @@ pub(crate) fn dispatch(
             Effect::InsertText(text) => app_effects.push(AppEffect::InsertText(text)),
             Effect::CopyText(text) => app_effects.push(AppEffect::CopyText(text)),
             Effect::Quit => app_effects.push(AppEffect::Quit),
+            // The file effects reach the app in P8.1d.
+            Effect::ChooseFile(_)
+            | Effect::WriteFile { .. }
+            | Effect::ReadFile(_)
+            | Effect::SaveRecent(_) => {}
         }
     }
     app_effects

@@ -100,16 +100,12 @@ const PLOT: &[Mode] = &[Plot];
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// persistence and preferences (Phase 8), the plot export (P8.4 — the only plot command still
-/// later), the theme and the help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17).
+/// the LaTeX export (P8.3), the plot export (P8.4 — the only plot command still later), the
+/// preferences (P8.2c), the theme and the help pages (Phase 9), and Declare variable (P9.8,
+/// ADR 0029 §5). The file commands are available since P8.1c.
 /// The palette is available since P6.5. [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
-    "session.new",
-    "session.open",
-    "session.open_recent",
-    "session.save",
-    "session.save_as",
     "export.latex",
     "export.plot",
     "app.preferences",

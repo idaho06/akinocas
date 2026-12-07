@@ -154,15 +154,12 @@ fn enter_on_an_app_command_runs_it_at_once() {
 fn enter_on_a_greyed_command_is_refused_and_the_palette_stays_open() {
     let mut state = with_entry("x");
     run(&mut state, "palette.open");
-    type_query(&mut state, "save session");
-    assert_eq!(chosen(&state), "session.save");
+    type_query(&mut state, "theme");
+    assert_eq!(chosen(&state), "view.theme");
     assert!(run(&mut state, "palette.run").is_empty());
     assert_eq!(state.mode, Mode::Palette);
     assert!(state.palette.is_some());
-    assert_eq!(
-        state.status_text(&registry()),
-        "Save session: not available yet"
-    );
+    assert_eq!(state.status_text(&registry()), "Theme: not available yet");
 }
 
 #[test]

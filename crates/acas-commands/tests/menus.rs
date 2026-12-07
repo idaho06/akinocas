@@ -247,15 +247,10 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): persistence and preferences (Phase 8), themes
-/// and help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17); the
-/// palette is available since P6.5.
+/// The commands of later phases (ADR 0027 §4): exports and preferences (Phase 8), themes and
+/// help pages (Phase 9), and Declare variable (P9.8, ADR 0029 §5); the palette is available
+/// since P6.5 and the file commands since P8.1c.
 const LATER: &[&str] = &[
-    "session.new",
-    "session.open",
-    "session.open_recent",
-    "session.save",
-    "session.save_as",
     "export.latex",
     "export.plot",
     "app.preferences",
