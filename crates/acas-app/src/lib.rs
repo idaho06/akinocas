@@ -3,6 +3,8 @@
 
 pub mod app;
 pub mod atlas;
+pub mod config;
+pub mod files;
 pub mod fonts;
 pub mod paint;
 pub mod raster;

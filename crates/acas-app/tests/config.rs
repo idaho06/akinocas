@@ -1,0 +1,188 @@
+//! The config directory (implementation-plan P8.2b; ADR 0029 §8, §9, §12): preferences, key map
+//! and recent files read at start-up and written back, always in a temporary directory.
+
+mod common;
+
+use std::fs;
+use std::path::PathBuf;
+
+use common::*;
+
+use acas_app::app::AkinoApp;
+use acas_app::config::{ConfigDir, KEYMAP, PREFERENCES, RECENT};
+use acas_commands::{Mode, Preferences, Registry};
+use acas_expr::parser::InputMode;
+use eframe::egui::Key;
+
+fn app_in(dir: &std::path::Path) -> App {
+    harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_config(ConfigDir::at(dir)),
+    )
+}
+
+// ---------------------------------------------------------------- ConfigDir
+
+#[test]
+fn an_empty_or_missing_dir_gives_the_defaults_with_no_issue() {
+    let dir = tempfile::tempdir().unwrap();
+    for config in [
+        ConfigDir::at(dir.path()),
+        ConfigDir::at(dir.path().join("missing")),
+        ConfigDir::none(),
+    ] {
+        assert_eq!(config.load_preferences(), (Preferences::default(), vec![]));
+        assert!(config.load_recent().is_empty());
+        let (_, issues) = config.load_keymap(&Registry::builtin());
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+}
+
+#[test]
+fn the_platform_dir_ends_in_akinocas() {
+    let config = ConfigDir::platform();
+    let dir = config.dir().expect("a config dir on Linux and Windows");
+    assert!(
+        dir.to_string_lossy().to_lowercase().contains("akinocas"),
+        "{dir:?}"
+    );
+}
+
+#[test]
+fn preferences_are_written_into_a_new_dir_and_read_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigDir::at(dir.path().join("new").join("config"));
+    let prefs = Preferences {
+        approximate_digits: 12,
+        math_size: 30,
+        ..Preferences::default()
+    };
+    config.save_preferences(&prefs).unwrap();
+    assert!(config.dir().unwrap().join(PREFERENCES).exists());
+    assert_eq!(config.load_preferences(), (prefs, vec![]));
+}
+
+#[test]
+fn the_recent_list_is_written_and_read_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigDir::at(dir.path());
+    let files = vec![PathBuf::from("/w/b.acas"), PathBuf::from("/w/a b.acas")];
+    config.save_recent(&files).unwrap();
+    let text = fs::read_to_string(dir.path().join(RECENT)).unwrap();
+    assert!(text.contains("files = "), "{text}");
+    assert_eq!(config.load_recent(), files);
+}
+
+#[test]
+fn an_unreadable_recent_list_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(RECENT), "files = 3").unwrap();
+    assert!(ConfigDir::at(dir.path()).load_recent().is_empty());
+}
+
+#[test]
+fn an_unknown_font_keeps_the_default_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nmath_font = \"Comic Math\"\n",
+    )
+    .unwrap();
+    let (prefs, issues) = ConfigDir::at(dir.path()).load_preferences();
+    assert_eq!(prefs.math_font, "STIX Two Math");
+    assert_eq!(
+        issues,
+        ["preferences: math_font: unknown font \"Comic Math\""]
+    );
+}
+
+#[test]
+fn keymap_issues_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(KEYMAP), "\"no.such\" = \"Q\"\n").unwrap();
+    let (_, issues) = ConfigDir::at(dir.path()).load_keymap(&Registry::builtin());
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(issues[0].starts_with("keymap: "), "{issues:?}");
+}
+
+// ---------------------------------------------------------------- the app at start-up
+
+#[test]
+fn the_app_uses_the_preferred_font_and_size() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nmath_font = \"Latin Modern Math\"\nmath_size = 30\n",
+    )
+    .unwrap();
+    let h = app_in(dir.path());
+    assert_eq!(h.state().math_font(), "Latin Modern Math");
+    assert_eq!(h.state().math_size(), 30.0);
+    assert_eq!(h.state().status_text(), "");
+}
+
+#[test]
+fn the_default_font_and_size_without_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = app_in(dir.path());
+    assert_eq!(h.state().math_font(), "STIX Two Math");
+    assert_eq!(h.state().math_size(), 22.0);
+    let h = harness(AkinoApp::new().expect("app"));
+    assert_eq!(h.state().math_size(), 22.0);
+}
+
+#[test]
+fn the_first_session_takes_the_preferred_settings_and_is_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[session_defaults]\ninput_mode = \"word\"\n[command_defaults]\napproximate_digits = 9\n",
+    )
+    .unwrap();
+    let h = app_in(dir.path());
+    assert_eq!(h.state().session().settings().input_mode, InputMode::Word);
+    assert_eq!(h.state().prefs().approximate_digits, 9);
+    assert_eq!(h.state().title(), "AkinoCAS");
+}
+
+#[test]
+fn issues_show_in_the_status_line() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(PREFERENCES),
+        "[appearance]\nmath_size = 1000\n[engine]\ntime_limit_seconds = 0\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join(KEYMAP), "\"no.such\" = \"Q\"\n").unwrap();
+    let h = app_in(dir.path());
+    let status = h.state().status_text();
+    assert!(status.contains("preferences: math_size: "), "{status}");
+    assert!(
+        status.contains("; preferences: time_limit_seconds: "),
+        "{status}"
+    );
+    assert!(status.contains("; keymap: "), "{status}");
+}
+
+#[test]
+fn the_key_map_file_rebinds_a_command() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(KEYMAP), "\"algebra.simplify\" = \"Q\"\n").unwrap();
+    let mut h = app_in(dir.path());
+    author(&mut h, "x + x");
+    letter(&mut h, 'q');
+    assert_eq!(h.state().mode(), Mode::Form);
+    press(&mut h, Key::Escape);
+    letter(&mut h, 's');
+    assert_eq!(h.state().mode(), Mode::Home, "S no longer simplifies");
+}
+
+#[test]
+fn the_recent_files_are_loaded_at_start_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = vec![PathBuf::from("/w/b.acas")];
+    ConfigDir::at(dir.path()).save_recent(&files).unwrap();
+    let h = app_in(dir.path());
+    assert_eq!(h.state().recent(), files);
+}

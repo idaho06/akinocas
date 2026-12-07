@@ -185,6 +185,22 @@ impl<E: Engine + 'static> AkinoApp<E> {
         })
     }
 
+    /// The app with its config directory (implementation-plan P8.2b; ADR 0029 §9, §12): the
+    /// preferences, the key map and the recent files are read from it, the session starts with
+    /// the preferred settings, the math font and size follow the preferences, and every issue
+    /// found shows in the status line, joined by `; `. `SaveRecent` writes its `recent.toml`.
+    pub fn with_config(self, config: crate::config::ConfigDir) -> Self {
+        let _ = config;
+        todo!("P8.2b")
+    }
+
+    /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
+    /// is answered as cancelled.
+    pub fn with_chooser(self, chooser: impl crate::files::FileChooser + 'static) -> Self {
+        let _ = chooser;
+        todo!("P8.1d")
+    }
+
     /// Draws the whole window into `ui`, after draining the engine host's replies and running
     /// the key machine on this frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
@@ -491,6 +507,42 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// The glyph atlas and its textures.
     pub fn glyphs(&self) -> &AtlasTextures {
         &self.glyphs
+    }
+
+    /// The session's file, if it was saved or opened (P8.1d; for tests).
+    pub fn file(&self) -> Option<&std::path::Path> {
+        todo!("P8.1d")
+    }
+
+    /// The recent files, newest first (P8.1d; for tests).
+    pub fn recent(&self) -> &[std::path::PathBuf] {
+        todo!("P8.1d")
+    }
+
+    /// The window title the app keeps on the window (ADR 0029 §7).
+    pub fn title(&self) -> String {
+        todo!("P8.1d")
+    }
+
+    /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
+    /// unsaved changes are settled; P8.1d; for tests).
+    pub fn quitting(&self) -> bool {
+        todo!("P8.1d")
+    }
+
+    /// The preferences in use (P8.2b; for tests).
+    pub fn prefs(&self) -> &acas_commands::Preferences {
+        todo!("P8.2b")
+    }
+
+    /// The math font's name (P8.2b; for tests).
+    pub fn math_font(&self) -> &str {
+        todo!("P8.2b")
+    }
+
+    /// The math size in points at the current zoom step (P8.2b; for tests).
+    pub fn math_size(&self) -> f32 {
+        todo!("P8.2b")
     }
 
     /// The session (the entries).
