@@ -143,10 +143,10 @@ pub(crate) fn chosen(
         return Vec::new();
     };
     match purpose {
-        FilePurpose::Save => write_session(state, with_acas_extension(path)),
+        FilePurpose::Save => write_session(state, with_default_extension(path, "acas")),
         FilePurpose::Open => vec![Effect::ReadFile(path)],
         FilePurpose::ExportLatex => vec![Effect::WriteFile {
-            path: with_tex_extension(path),
+            path: with_default_extension(path, "tex"),
             text: export::latex_document(&state.session),
             purpose: FilePurpose::ExportLatex,
         }],
@@ -187,13 +187,8 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
             state.session.replace_all(session);
             state.file = Some(path.clone());
             state.saved_revision = state.session.revision();
-            state.highlight = None;
-            state.selection = None;
             state.mode = Mode::Home;
-            state.plot = PlotState {
-                pane: state.plot.pane,
-                ..Default::default()
-            };
+            reset_view(state);
             remember(&mut state.recent, &path);
             state.info(format!("Opened {}", file_name(&path)));
             vec![Effect::SaveRecent(state.recent.clone())]
@@ -212,31 +207,27 @@ pub(crate) fn failed(
     path: PathBuf,
     message: &str,
 ) -> Vec<Effect> {
+    let label = match purpose {
+        FilePurpose::Save => "Save",
+        FilePurpose::Open => "Open",
+        FilePurpose::ExportLatex => "Export LaTeX",
+        FilePurpose::ExportPlot => "Export plot",
+    };
+    state.error(format!("{label}: {message}"));
     match purpose {
         FilePurpose::Save => {
-            state.error(format!("Save: {message}"));
             state.after_save = None;
             state.writing = None;
             Vec::new()
         }
-        FilePurpose::Open => {
-            state.error(format!("Open: {message}"));
-            match state.recent.iter().position(|p| *p == path) {
-                Some(index) => {
-                    state.recent.remove(index);
-                    vec![Effect::SaveRecent(state.recent.clone())]
-                }
-                None => Vec::new(),
+        FilePurpose::Open => match state.recent.iter().position(|p| *p == path) {
+            Some(index) => {
+                state.recent.remove(index);
+                vec![Effect::SaveRecent(state.recent.clone())]
             }
-        }
-        FilePurpose::ExportLatex => {
-            state.error(format!("Export LaTeX: {message}"));
-            Vec::new()
-        }
-        FilePurpose::ExportPlot => {
-            state.error(format!("Export plot: {message}"));
-            Vec::new()
-        }
+            None => Vec::new(),
+        },
+        FilePurpose::ExportLatex | FilePurpose::ExportPlot => Vec::new(),
     }
 }
 
@@ -298,12 +289,7 @@ fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
             state.session.replace_all(state.prefs.new_session());
             state.file = None;
             state.saved_revision = state.session.revision();
-            state.highlight = None;
-            state.selection = None;
-            state.plot = PlotState {
-                pane: state.plot.pane,
-                ..Default::default()
-            };
+            reset_view(state);
             Vec::new()
         }
         Continuation::Open => vec![Effect::ChooseFile(FileRequest {
@@ -313,6 +299,16 @@ fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
         Continuation::OpenRecent => open_recent(state),
         Continuation::Quit => vec![Effect::Quit],
     }
+}
+
+/// Resets the highlight, the selection and the plot state, keeping the pane's size.
+fn reset_view(state: &mut AppState) {
+    state.highlight = None;
+    state.selection = None;
+    state.plot = PlotState {
+        pane: state.plot.pane,
+        ..Default::default()
+    };
 }
 
 /// `session.save`: writes to `file`; with no file it acts as Save as.
@@ -342,21 +338,12 @@ fn write_session(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     }]
 }
 
-/// A save path with no extension gets `.acas`.
-fn with_acas_extension(path: PathBuf) -> PathBuf {
+/// A path with no extension gets `extension` (`.acas` for a session, `.tex` for a LaTeX export).
+fn with_default_extension(path: PathBuf, extension: &str) -> PathBuf {
     if path.extension().is_some() {
         path
     } else {
-        path.with_extension("acas")
-    }
-}
-
-/// A LaTeX export path with no extension gets `.tex`.
-fn with_tex_extension(path: PathBuf) -> PathBuf {
-    if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("tex")
+        path.with_extension(extension)
     }
 }
 

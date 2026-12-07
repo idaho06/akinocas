@@ -30,6 +30,8 @@
 //! `Exported <name>` and changes neither the file, the dirty flag nor the recent list;
 //! `FileFailed` says `Export LaTeX: <message>`.
 
+use std::fmt::Write as _;
+
 use acas_expr::print_latex;
 use acas_session::{Body, Session};
 
@@ -43,17 +45,15 @@ pub fn latex_document(session: &Session) -> String {
         String::from("\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\n");
     for (index, entry) in session.entries().iter().enumerate() {
         let position = index + 1;
-        match &entry.body {
-            Body::Expr(expr) => {
-                document.push_str("\\begin{equation*}\n");
-                document.push_str(&print_latex(expr));
-                document.push_str(&format!(" \\tag*{{\\#{position}}}\n\\end{{equation*}}\n\n"));
-            }
-            Body::Comment(text) => {
-                document.push_str(&escape_comment(text));
-                document.push_str("\n\n");
-            }
-        }
+        // Writing into a `String` cannot fail.
+        let _ = match &entry.body {
+            Body::Expr(expr) => write!(
+                document,
+                "\\begin{{equation*}}\n{} \\tag*{{\\#{position}}}\n\\end{{equation*}}\n\n",
+                print_latex(expr)
+            ),
+            Body::Comment(text) => write!(document, "{}\n\n", escape_comment(text)),
+        };
     }
     document.push_str("\\end{document}\n");
     document
