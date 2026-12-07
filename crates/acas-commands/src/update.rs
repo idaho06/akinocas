@@ -10,6 +10,7 @@ use crate::action::Action;
 use crate::args::default_args;
 use crate::build;
 use crate::effect::Effect;
+use crate::export;
 use crate::files;
 use crate::form;
 use crate::menu::Setting;
@@ -207,6 +208,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "palette.run" => return palette::run(state, registry),
         // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
         // §4).
+        "export.latex" => return export::run(state),
         "app.quit"
         | "session.new"
         | "session.open"

@@ -251,7 +251,6 @@ fn only_the_session_settings_have_values() {
 /// help pages (Phase 9), and Declare variable (P9.8, ADR 0029 §5); the palette is available
 /// since P6.5 and the file commands since P8.1c.
 const LATER: &[&str] = &[
-    "export.latex",
     "export.plot",
     "app.preferences",
     "view.theme",
