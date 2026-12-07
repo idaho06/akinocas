@@ -21,32 +21,36 @@
 ## 2. Crates and dependency graph
 
 ```
-                         acas-app  (eframe/egui: windows, menus, forms, painting, runtime)
-                        /    |      \            \
-               acas-keys  acas-render  acas-plot   acas-symplex (impl Engine)
-                   \          |          /            /
-                    acas-commands  (registry, update(), actions, effects)
-                      |         \
-               acas-session     acas-engine (Engine trait, requests, job runner)
-                      |         /
-                     acas-expr  (AST, paths, parser, printers)
+                     acas-app  (eframe/egui: windows, menus, forms, painting, glyph raster, runtime)
+                    /         |                       \
+            acas-keys    acas-symplex (impl Engine)    acas-render (AST → MathML → layout)
+                |             |                         |
+          acas-commands       |                         |
+         /      |      \      |                         |
+  acas-session acas-plot acas-engine                    |
+         \      |      /                                |
+               acas-expr  (AST, paths, parser, printers) ◄┘
 ```
+
+An arrow means "depends on"; `acas-app` also depends on every crate directly.
 
 | Crate | Responsibility | Depends on | Must not depend on |
 |---|---|---|---|
 | `acas-expr` | AST, `Path` (subexpression address), lexer, parser (+ `ParseContext`), canonical printer, LaTeX printer, MathML printer (structure only, no layout); optional `serde` feature that (de)serializes `Expr` **as canonical text** | `num-bigint`, `num-rational`, `thiserror`, `serde` (optional) | egui, symplex, serde_json |
 | `acas-session` | `Session`, entries, definitions environment, provenance, settings, undo/redo, JSON (de)serialization with migrations | expr, `serde`, `serde_json` | egui, symplex |
-| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde` | egui, symplex |
-| `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `symplex` (exact pin) | egui |
-| `acas-commands` | Command registry and metadata, argument schemas, applicability, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr | egui, symplex |
-| `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands | egui (uses its own `KeyChord` type) |
-| `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); glyph outline extraction | expr, `formulary`, `skrifa`/`read-fonts` | egui |
-| `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring; output = polylines | expr | egui, symplex |
-| `acas-app` | eframe app, painting display lists, plot view (`egui_plot`), menus, forms, palette, preferences (TOML), file dialogs, effect runtime | everything above | — |
+| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde`, `serde_json` | egui, symplex |
+| `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `num-bigint`, `num-rational`, `symplex` (exact pin) | egui |
+| `acas-commands` | Command registry and metadata, argument schemas, applicability, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr, plot, `serde`, `toml` | egui, symplex |
+| `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands, `toml` | egui (uses its own `KeyChord` type) |
+| `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary` | egui |
+| `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational` | egui, symplex |
+| `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia` | — |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
 that crate's dependencies change. Spike S4 measured it: a one-line edit rebuilds `acas-expr` in
 0.4 s, and symplex costs about 40 s on a clean build only ([research/spike-s4-build.md](research/spike-s4-build.md)).
+
+The table was checked against the Cargo.toml files on 2026-12-07 (ADR 0030).
 
 Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-session` → `acas-expr`.
 

@@ -2739,7 +2739,7 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
 - **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
 
 ### R0 Record the review and the plan
-- **Status:** open.
+- **Status:** done (2026-12-07): `51ebf91`, plus the corrected crate table.
 - **Executor:** Claude.
 - **Spec:**
   - the review, with a status note listing the corrections;
