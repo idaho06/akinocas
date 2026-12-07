@@ -2104,6 +2104,17 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commit:** `docs: derive checks for plotting`.
 
 ### P7.1 `egui_plot` check
+- **Status:** passed (2026-12-07), 7 kittest checks in `spikes/s7-egui-plot/tests/plot.rs`:
+  bounds set every frame are the ones drawn; with drag, zoom, scroll, boxed zoom and double-click
+  reset off, egui_plot changes nothing itself; our drag, wheel (raw `MouseWheel` events, one
+  notch = one step; `smooth_scroll_delta` spreads a notch over frames) and click work through
+  `PlotTransform` (`dvalue_dpos`, `value_from_position`); the curve's path lies in the frame;
+  grid off draws fewer shapes. With `data_aspect` the drawn bounds differ from the requested
+  ones (egui_plot widens one axis), so the app must read the drawn bounds back
+  (`transform.bounds()`) for the one-pixel cross step and the view it saves. Owner's live
+  check passed (keys, mouse, zoom down to 0.001 per tick). For P7.10: egui_plot draws its own
+  hover lines at the pointer (turn them off) and lists the cross's two lines in the legend
+  (leave them out of it).
 - **Executor:** Claude, a throwaway spike `spikes/s7-egui-plot`.
 - **Spec:** `egui_plot = "=0.39.0"` (the release on egui 0.38). Show:
   - bounds driven every frame from our own state;
