@@ -306,3 +306,41 @@ fn a_font_switch_measures_the_entry_rows_again() {
 
     assert_eq!(glyph_bounds(&switched), glyph_bounds(&fresh));
 }
+
+// ---------------------------------------------------------------- F10 through the key map (ADR 0030 §4; R11b)
+
+#[test]
+fn moving_menu_open_in_the_key_map_frees_f10() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(KEYMAP), "\"menu.open\" = \"F12\"\n").unwrap();
+    let mut h = app_in(dir.path());
+    author(&mut h, "x");
+    press(&mut h, Key::F10);
+    assert_eq!(
+        h.state().mode(),
+        Mode::Home,
+        "F10 no longer opens the menu bar"
+    );
+    press(&mut h, Key::F12);
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Menu, "F12 opens it");
+    press(&mut h, Key::Escape);
+    assert_eq!(h.state().mode(), Mode::Home);
+}
+
+#[test]
+fn f10_can_be_bound_to_another_command() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join(KEYMAP),
+        "\"menu.open\" = \"F12\"\n\"algebra.simplify\" = \"F10\"\n",
+    )
+    .unwrap();
+    let mut h = app_in(dir.path());
+    author(&mut h, "x + x");
+    press(&mut h, Key::F10);
+    assert_eq!(
+        h.state().form().map(|f| f.command.as_str().to_string()),
+        Some("algebra.simplify".to_string())
+    );
+}
