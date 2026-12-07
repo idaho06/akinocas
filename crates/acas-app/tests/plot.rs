@@ -190,3 +190,38 @@ fn a_repaint_samples_nothing_and_a_zoom_samples_again() {
     press(&mut h, Key::F9);
     assert!(h.state().samples() > before);
 }
+
+#[test]
+fn with_the_aspect_lock_the_curve_fills_the_widened_axis() {
+    // egui_plot widens one axis to keep the aspect (spike S7): Under, the pane is wide, so x
+    // is widened beyond the view's −5..5. The curve must be sampled across what is drawn, not
+    // stop at ±5.
+    let mut h = plotted(&["x/10"]);
+    press(&mut h, Key::Escape);
+    palette(&mut h, "plot pane");
+    letter(&mut h, 'o');
+    for _ in 0..4 {
+        press(&mut h, Key::Tab);
+    }
+    letter(&mut h, 'y');
+    press(&mut h, Key::Enter);
+    h.run_steps(4);
+    let r = rect(&h);
+    let xs: Vec<f32> = shapes(&h)
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Path(p) if p.points.len() > 20 => Some(p.points.clone()),
+            _ => None,
+        })
+        .flatten()
+        .filter(|q| r.expand(1.0).contains(*q))
+        .map(|q| q.x)
+        .collect();
+    let (lo, hi) = xs
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+    assert!(
+        lo < r.left() + 5.0 && hi > r.right() - 5.0,
+        "{lo}..{hi} in {r:?}"
+    );
+}
