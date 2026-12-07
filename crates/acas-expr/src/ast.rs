@@ -195,6 +195,12 @@ pub enum BinderRole {
 }
 
 impl Expr {
+    /// The number of levels in the tree: 1 for a leaf, 1 + the deepest child for a node
+    /// (ADR 0030 §8). Computed with an explicit stack, so any depth is safe to measure.
+    pub fn depth(&self) -> usize {
+        todo!("R1c")
+    }
+
     /// The variable this node binds, if it is a binder ([`Head::is_binder`]) with a `Sym` in
     /// child 1: in `Diff [f, x, n]` that is `x`, and the body (child 0) treats it as bound.
     pub fn bound_variable(&self) -> Option<&Name> {
