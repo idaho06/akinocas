@@ -61,11 +61,7 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
         return classify_equation(u, v, &vars);
     }
     match vars.len() {
-        0 => Ok(CurveKind::Explicit {
-            f: expr.clone(),
-            var: Name::new("x"),
-        }),
-        1 => Ok(CurveKind::Explicit {
+        0 | 1 => Ok(CurveKind::Explicit {
             f: expr.clone(),
             var: first_variable(&vars),
         }),
@@ -80,10 +76,10 @@ fn unsupported(what: &str) -> PlotError {
 
 /// The first variable of `vars` in name order, or `x` when there is none.
 fn first_variable(vars: &BTreeSet<Name>) -> Name {
-    match vars.iter().next() {
-        Some(name) => name.clone(),
-        None => Name::new("x"),
-    }
+    vars.iter()
+        .next()
+        .cloned()
+        .unwrap_or_else(|| Name::new("x"))
 }
 
 /// A vector: a 2-vector in one variable is parametric, in no variable a point, anything else a
@@ -92,10 +88,7 @@ fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
     if children.len() != 2 {
         return Err(unsupported("a vector"));
     }
-    let mut vars = BTreeSet::new();
-    for child in children {
-        vars.extend(free_variables(child));
-    }
+    let vars: BTreeSet<Name> = children.iter().flat_map(free_variables).collect();
     match vars.len() {
         0 => Err(unsupported("a point")),
         1 => Ok(CurveKind::Parametric {
@@ -110,10 +103,7 @@ fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
 /// An equation `u = v`: `y = f` on either side is explicit in the remaining variable, anything
 /// else is implicit.
 fn classify_equation(u: &Expr, v: &Expr, vars: &BTreeSet<Name>) -> Result<CurveKind, PlotError> {
-    if let Some(kind) = explicit_for_y(u, v) {
-        return Ok(kind);
-    }
-    if let Some(kind) = explicit_for_y(v, u) {
+    if let Some(kind) = explicit_for_y(u, v).or_else(|| explicit_for_y(v, u)) {
         return Ok(kind);
     }
     let (x, y) = implicit_axes(vars);
@@ -128,43 +118,31 @@ fn classify_equation(u: &Expr, v: &Expr, vars: &BTreeSet<Name>) -> Result<CurveK
 /// of `other` (`x` when `other` has none).
 fn explicit_for_y(side: &Expr, other: &Expr) -> Option<CurveKind> {
     let y = Name::new("y");
-    if *side == Expr::Sym(y.clone()) && !free_variables(other).contains(&y) {
-        let vars = free_variables(other);
-        let var = if vars.len() == 1 {
-            first_variable(&vars)
-        } else {
-            Name::new("x")
-        };
-        Some(CurveKind::Explicit {
-            f: other.clone(),
-            var,
-        })
-    } else {
-        None
+    if *side != Expr::Sym(y.clone()) {
+        return None;
     }
+    let vars = free_variables(other);
+    if vars.contains(&y) {
+        return None;
+    }
+    Some(CurveKind::Explicit {
+        f: other.clone(),
+        var: first_variable(&vars),
+    })
 }
 
 /// The horizontal and vertical variables of an implicit curve: `x` when present, else the first
 /// variable in name order; the other variable when there are two.
 fn implicit_axes(vars: &BTreeSet<Name>) -> (Name, Name) {
-    let x = if vars.contains(&Name::new("x")) {
-        Name::new("x")
-    } else {
-        first_variable(vars)
-    };
-    let y = match vars.len() {
-        0 => Name::new("y"),
-        1 => {
-            if x.as_str() == "y" {
-                Name::new("x")
-            } else {
-                Name::new("y")
-            }
-        }
-        _ => match vars.iter().find(|name| name.as_str() != x.as_str()) {
-            Some(name) => name.clone(),
-            None => Name::new("y"),
-        },
+    let x = vars
+        .iter()
+        .find(|name| name.as_str() == "x")
+        .cloned()
+        .unwrap_or_else(|| first_variable(vars));
+    let y = match vars.iter().find(|name| **name != x) {
+        Some(name) => name.clone(),
+        None if x.as_str() == "y" => Name::new("x"),
+        None => Name::new("y"),
     };
     (x, y)
 }
