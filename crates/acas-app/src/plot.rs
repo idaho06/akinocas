@@ -4,27 +4,20 @@
 //! `egui_plot` 0.39, whose own input is turned off: the bounds come from the session's plot view
 //! every frame, and the mouse goes through the P7.9 loop b actions (`PlotResized`, `PlotPan`,
 //! `PlotZoomAt`, `PlotSetCross`), collected while drawing and returned for the caller to dispatch
-//! after the panels, as the form panel's are (P6.2c). The sampled polylines are cached by (the
-//! curves with their ranges, the view's ranges, the pane's pixel size, the angle unit), so a
-//! repaint that changes nothing samples nothing and a zoom samples again; the counter of the
-//! sampled curves is [`PlotPane::samples`], like [`crate::app::AkinoApp::layouts`] for P6.9.
+//! after the panels, as the form panel's are (P6.2c). The compiled curves are cached by (the
+//! curves, the angle unit) and the sampled polylines by (the bounds drawn, the pane's pixel
+//! size), so a repaint that changes nothing samples nothing, a pan or zoom only resamples, and
+//! a zoom samples again; the counter of the sampled curves is [`PlotPane::samples`], like
+//! [`crate::app::AkinoApp::layouts`] for P6.9.
 
-use std::f64::consts::PI;
-
-use acas_commands::{Action, AppState};
-use acas_expr::{Expr, print_canonical};
-use acas_plot::{
-    Angle, CurveKind, View, classify, compile, sample_explicit, sample_implicit, sample_parametric,
-};
-use acas_session::{AngleUnit, Curve, PanePlace, Session};
+use acas_commands::{Action, AppState, plot_angle};
+use acas_expr::print_canonical;
+use acas_plot::{Angle, CompiledCurve, View, classify, compile_curve, param_range};
+use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
     HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, VLine,
 };
-
-/// The pane's pixel size before the first frame reports its own: the command layer's default
-/// (implementation-plan P7.9 loop b).
-const DEFAULT_PANE: (u32, u32) = (600, 400);
 
 /// The fraction of the window the pane takes by default: half of it (ADR 0028 §3).
 const PANE_FRACTION: f32 = 0.5;
@@ -40,32 +33,35 @@ const PALETTE: [egui::Color32; 7] = [
     egui::Color32::from_rgb(0xD5, 0x5E, 0x00), // vermillion
 ];
 
+/// One curve's polylines as plot points.
+type Polylines = Vec<Vec<PlotPoint>>;
+
 /// The plot pane's app-side state: the data rect as last drawn (for
-/// [`crate::app::AkinoApp::plot_rect`]) and the sample cache with its counter (for
+/// [`crate::app::AkinoApp::plot_rect`]) and the caches with the sample counter (for
 /// [`crate::app::AkinoApp::samples`]).
 pub(crate) struct PlotPane {
     /// The plot's data area (the frame inside the axes) in screen points, as last drawn; `None`
     /// while the pane is hidden.
     frame: Option<egui::Rect>,
-    /// The sample cache, once the pane was drawn.
-    cache: Option<SampleCache>,
+    /// The compiled curves, once the pane was drawn.
+    compiled: Option<CompiledCache>,
+    /// The sampled polylines, once the pane was drawn.
+    sampled: Option<SampleCache>,
     /// How many curves were sampled since the app started.
     samples: u64,
-    /// The bounds egui_plot drew last frame and the view they were drawn for. With the aspect
-    /// lock egui_plot widens one axis of the view (spike S7), so the curves are sampled across
-    /// these bounds, not only the view's (implementation-plan P7.10).
-    drawn: Option<(Bounds, Bounds)>,
+    /// The view egui_plot drew last frame and the bounds it drew. With the aspect lock egui_plot
+    /// widens one axis of the view (spike S7), so the curves are sampled across these bounds, not
+    /// only the view's (implementation-plan P7.10).
+    drawn: Option<(View, View)>,
 }
-
-/// A view's ranges `(x, y)`.
-type Bounds = ((f64, f64), (f64, f64));
 
 impl PlotPane {
     /// A pane with nothing drawn yet.
     pub(crate) fn new() -> Self {
         Self {
             frame: None,
-            cache: None,
+            compiled: None,
+            sampled: None,
             samples: 0,
             drawn: None,
         }
@@ -82,55 +78,35 @@ impl PlotPane {
     }
 }
 
-/// The sample cache: the key it was sampled with and the sampled curves.
-struct SampleCache {
-    /// The key the curves were sampled with.
-    key: CacheKey,
-    /// The sampled curves, in the session's order.
-    curves: Vec<CachedCurve>,
+/// The compiled curves, cached by the session's curves and the angle unit; a pan or zoom keeps
+/// this cache and only the polylines are rebuilt.
+struct CompiledCache {
+    /// The session's curves the entries were compiled from.
+    curves: Vec<Curve>,
+    /// The angle unit they were compiled in.
+    angle: Angle,
+    /// The compiled entries, in the session's order.
+    entries: Vec<CompiledEntry>,
 }
 
-/// The cached sampling of one curve: its legend name and its polylines as plot points.
-struct CachedCurve {
+/// One curve compiled for sampling.
+struct CompiledEntry {
+    /// The compiled curve.
+    curve: CompiledCurve,
+    /// The parametric curve's parameter range, evaluated (ignored by the other kinds).
+    range: (f64, f64),
     /// The legend name: `#n: <canonical text>`, or just the canonical text.
     name: String,
-    /// The curve's polylines.
-    polylines: Vec<Vec<PlotPoint>>,
 }
 
-/// The sample cache's key (implementation-plan P7.10): everything the samplers see — the curves
-/// with their ranges, the view's ranges, the pane's pixel size and the angle unit.
-#[derive(PartialEq)]
-struct CacheKey {
-    /// The session's curves.
-    curves: Vec<Curve>,
-    /// The view's horizontal range.
-    x: (f64, f64),
-    /// The view's vertical range.
-    y: (f64, f64),
-    /// The pane's pixel size.
+/// The sampled polylines, cached by the view they were sampled across and the pane's pixel size.
+struct SampleCache {
+    /// The view the polylines were sampled across.
+    view: View,
+    /// The pane's pixel size they were sampled for.
     pane: (u32, u32),
-    /// The session's angle unit.
-    angle: AngleUnit,
-}
-
-impl CacheKey {
-    /// The key of `state`'s curves sampled for a pane of `pane` pixels, across `drawn`: the
-    /// bounds egui_plot drew last frame for the current view, else the view's own ranges.
-    fn new(state: &AppState, pane: (u32, u32), drawn: Option<(Bounds, Bounds)>) -> Self {
-        let view = state.session.plot_view();
-        let (x, y) = match drawn {
-            Some((for_view, bounds)) if for_view == (view.x, view.y) => bounds,
-            _ => (view.x, view.y),
-        };
-        Self {
-            curves: state.session.curves().to_vec(),
-            x,
-            y,
-            pane,
-            angle: state.session.settings().angle_unit,
-        }
-    }
+    /// The polylines, aligned with the compiled cache's entries.
+    curves: Vec<Polylines>,
 }
 
 /// Draws the plot pane into `ui` — right of the entry list when the session's pane is Beside,
@@ -167,8 +143,18 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 /// cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the data rect for
 /// [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
-    let view = *state.session.plot_view();
-    let curves = sampled(pane, state);
+    let session_view = *state.session.plot_view();
+    let view = View {
+        x: session_view.x,
+        y: session_view.y,
+    };
+    // Sampled across the bounds drawn last frame for this view (the aspect lock widens one
+    // axis), else across the view itself.
+    let sample_view = match pane.drawn {
+        Some((drawn_for, bounds)) if drawn_for == view => bounds,
+        _ => view,
+    };
+    let (entries, polylines) = sync(pane, state, sample_view);
     let mut plot = Plot::new("plot")
         .allow_drag(false)
         .allow_zoom(false)
@@ -178,9 +164,9 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
         // Our own cross, not egui_plot's hover crosshair lines (ADR 0028 §10).
         .show_x(false)
         .show_y(false)
-        .show_grid(view.grid)
+        .show_grid(session_view.grid)
         .legend(Legend::default());
-    if view.lock_aspect {
+    if session_view.lock_aspect {
         plot = plot.data_aspect(1.0);
     }
     // The cross's colour, read before the closure borrows `ui` mutably.
@@ -194,13 +180,13 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             [view.x.0, view.y.0],
             [view.x.1, view.y.1],
         ));
-        for (i, curve) in curves.iter().enumerate() {
+        for (i, (entry, points)) in entries.iter().zip(polylines).enumerate() {
             let color = PALETTE[i % PALETTE.len()];
-            for points in &curve.polylines {
+            for polyline in points {
                 plot_ui.line(
                     // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
                     // adaptive sampler's refined points are closer than a pixel near a vertex.
-                    Line::new(curve.name.clone(), PlotPoints::from(points.as_slice()))
+                    Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
                         .allow_band(false)
                         .color(color),
                 );
@@ -218,8 +204,11 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             .rect_stroke(area, 0.0, border, egui::StrokeKind::Inside);
     }
     let b = response.transform.bounds();
-    let drawn = ((b.min()[0], b.max()[0]), (b.min()[1], b.max()[1]));
-    let record = ((view.x, view.y), drawn);
+    let bounds = View {
+        x: (b.min()[0], b.max()[0]),
+        y: (b.min()[1], b.max()[1]),
+    };
+    let record = (view, bounds);
     if pane.drawn != Some(record) {
         // The curves are sampled across what was drawn on the next frame (aspect lock).
         pane.drawn = Some(record);
@@ -288,114 +277,104 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
     actions
 }
 
-/// The pane's pixel size the samplers use: the data rect's size as last drawn, or the default
-/// 600 × 400 before the first frame (implementation-plan P7.9 loop b).
-fn pane_size(pane: &PlotPane) -> (u32, u32) {
-    pane.frame.map_or(DEFAULT_PANE, pixel_size)
-}
-
 /// The rect's size in whole pixels.
 fn pixel_size(rect: egui::Rect) -> (u32, u32) {
     (rect.width().round() as u32, rect.height().round() as u32)
 }
 
-/// The session's curves sampled for the current pane size, cached by the key: a frame whose key
-/// matches the cache's samples nothing, any change — a zoom, a resize, another curve, another
-/// angle unit — samples again (implementation-plan P7.10).
-fn sampled<'a>(pane: &'a mut PlotPane, state: &AppState) -> &'a [CachedCurve] {
-    let key = CacheKey::new(state, pane_size(pane), pane.drawn);
-    if !matches!(&pane.cache, Some(cache) if cache.key == key) {
-        resample(pane, state, key);
+/// Brings the pane's caches up to date for `view` and returns the compiled entries with their
+/// polylines. The compiled curves are rebuilt only when the session's curves or the angle unit
+/// changed — compared in place, cloned only then — and the polylines only when the view or the
+/// pane's pixel size changed, so a pan or zoom does not recompile (implementation-plan P7.10).
+fn sync<'a>(
+    pane: &'a mut PlotPane,
+    state: &AppState,
+    view: View,
+) -> (&'a [CompiledEntry], &'a [Polylines]) {
+    let angle = plot_angle(state.session.settings().angle_unit);
+    let curves = state.session.curves();
+    if !matches!(&pane.compiled, Some(cache) if cache.curves.as_slice() == curves && cache.angle == angle)
+    {
+        pane.compiled = Some(compile_all(&state.session, curves, angle));
+        pane.sampled = None;
     }
-    pane.cache.as_ref().map_or(&[], |cache| &cache.curves)
-}
-
-/// Samples every curve of `state` into `pane`'s cache under `key`, whose view, pixel size and
-/// angle unit the samplers use, counting each sampled curve in [`PlotPane::samples`]. A curve
-/// that fails to classify or compile is skipped silently (ADR 0028 §5–6).
-fn resample(pane: &mut PlotPane, state: &AppState, key: CacheKey) {
-    let angle = angle_of(key.angle);
-    let view = View { x: key.x, y: key.y };
-    let px = key.pane;
-    let mut curves = Vec::with_capacity(state.session.curves().len());
-    for curve in state.session.curves() {
-        let Some(polylines) = sample(curve, angle, &view, px) else {
-            continue;
-        };
-        pane.samples += 1;
-        curves.push(CachedCurve {
-            name: legend_name(&state.session, curve),
-            polylines,
-        });
+    let size = state.plot.pane;
+    if !matches!(&pane.sampled, Some(cache) if cache.view == view && cache.pane == size)
+        && let Some(compiled) = &pane.compiled
+    {
+        let (cache, count) = resample(&compiled.entries, view, size);
+        pane.samples += count;
+        pane.sampled = Some(cache);
     }
-    pane.cache = Some(SampleCache { key, curves });
-}
-
-/// One curve sampled into polylines of plot points for a pane of `px` pixels showing `view`, when
-/// it classifies and compiles (ADR 0028 §5–6); `None` when it cannot be plotted.
-fn sample(curve: &Curve, angle: Angle, view: &View, px: (u32, u32)) -> Option<Vec<Vec<PlotPoint>>> {
-    let polylines = match classify(&curve.expr).ok()? {
-        CurveKind::Explicit { f, var } => {
-            let f = compile(&f, std::slice::from_ref(&var), angle).ok()?;
-            sample_explicit(&f, view, px)
-        }
-        CurveKind::Parametric { x, y, param } => {
-            let vars = std::slice::from_ref(&param);
-            let x = compile(&x, vars, angle).ok()?;
-            let y = compile(&y, vars, angle).ok()?;
-            sample_parametric(&x, &y, param_range(curve, angle), view, px)
-        }
-        CurveKind::Implicit { f, x, y } => {
-            let f = compile(&f, &[x.clone(), y.clone()], angle).ok()?;
-            sample_implicit(&f, view, px)
-        }
+    let entries = match &pane.compiled {
+        Some(cache) => cache.entries.as_slice(),
+        None => &[],
     };
-    Some(
-        polylines
-            .into_iter()
-            .map(|polyline| {
-                polyline
-                    .into_iter()
-                    .map(PlotPoint::from)
-                    .collect::<Vec<_>>()
+    let polylines = match &pane.sampled {
+        Some(cache) => cache.curves.as_slice(),
+        None => &[],
+    };
+    (entries, polylines)
+}
+
+/// Compiles the session's `curves` in `angle` into a cache keyed by them. A curve that fails to
+/// classify or compile is skipped silently (ADR 0028 §5–6).
+fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
+    let entries = curves
+        .iter()
+        .filter_map(|curve| {
+            let compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
+            Some(CompiledEntry {
+                curve: compiled,
+                range: param_range(curve.range.as_ref(), angle),
+                name: legend_name(session, curve),
             })
-            .collect(),
+        })
+        .collect();
+    CompiledCache {
+        curves: curves.to_vec(),
+        angle,
+        entries,
+    }
+}
+
+/// Samples the compiled `entries` across `view` for a pane of `size` pixels: their polylines as
+/// plot points, in order, and how many curves were sampled.
+fn resample(entries: &[CompiledEntry], view: View, size: (u32, u32)) -> (SampleCache, u64) {
+    let mut samples = 0;
+    let curves = entries
+        .iter()
+        .map(|entry| {
+            samples += 1;
+            entry
+                .curve
+                .sample(entry.range, &view, size)
+                .into_iter()
+                .map(|polyline| {
+                    polyline
+                        .into_iter()
+                        .map(PlotPoint::from)
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        })
+        .collect();
+    (
+        SampleCache {
+            view,
+            pane: size,
+            curves,
+        },
+        samples,
     )
-}
-
-/// A parametric curve's parameter range: its two range expressions each compiled with no variables
-/// and evaluated (`compile(expr, &[], angle)?.eval(&[])`), defaulting to −π..π when the range is
-/// absent or a side does not evaluate (ADR 0028 §13).
-fn param_range(curve: &Curve, angle: Angle) -> (f64, f64) {
-    curve.range.as_ref().map_or((-PI, PI), |(lo, hi)| {
-        (const_value(lo, angle, -PI), const_value(hi, angle, PI))
-    })
-}
-
-/// `expr` compiled with no variables and evaluated at none, or `fallback` when that fails or is
-/// not finite.
-fn const_value(expr: &Expr, angle: Angle, fallback: f64) -> f64 {
-    compile(expr, &[], angle)
-        .ok()
-        .map(|c| c.eval(&[]))
-        .filter(|value| value.is_finite())
-        .unwrap_or(fallback)
 }
 
 /// The curve's legend name: `#n: <canonical text>` with `n` the source entry's position, or just
 /// the canonical text when the curve came from no entry (ADR 0028 §2, §14).
 fn legend_name(session: &Session, curve: &Curve) -> String {
     let text = print_canonical(&curve.expr);
-    match curve.source.and_then(|id| session.position_of(id)) {
+    match session.curve_position(curve) {
         Some(n) => format!("#{n}: {text}"),
         None => text,
-    }
-}
-
-/// The plot evaluator's angle unit of the session's angle setting (ADR 0028 §6).
-fn angle_of(unit: AngleUnit) -> Angle {
-    match unit {
-        AngleUnit::Radian => Angle::Radian,
-        AngleUnit::Degree => Angle::Degree,
     }
 }
