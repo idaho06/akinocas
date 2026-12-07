@@ -5,7 +5,8 @@
 > mini-gate before the phase starts. Approved by the owner on 2026-12-03. Phase 4 was detailed at
 > its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
 > Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
-> (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029).
+> (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
+> 2026-12-07 (milestone M2).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -2411,6 +2412,7 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commit:** `docs: derive checks for files`.
 
 ### P8.1a `acas-session`: files on disk
+- **Status:** done (2026-12-07): 14 tests (`5631638`, `4f522b5`, refactor `f6f22b3`).
 - **Scope:** `src/{io,file,session,error}.rs`, `tests/io.rs`.
 - **Spec:**
   - `write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()>`:
@@ -2463,6 +2465,8 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commit:** `spike: file dialog, screenshot and image clipboard`.
 
 ### P8.2a `acas-commands`: the preferences model
+- **Status:** done (2026-12-07): 17 tests (`d054c13`, `c0826bc`, refactor `24962a7`).
+  `Session::with_settings` was added so New has no undo step for its settings.
 - **Scope:** `Cargo.toml` (`toml`), `src/{prefs,state,run,registry,form}.rs`, `tests/prefs.rs`.
 - **Spec:**
   - `Preferences`, with defaults, holds the keys of document-model §5 (ADR 0029 §9).
@@ -2477,6 +2481,7 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** `test(commands): specify preferences`, then `feat(commands): preferences model`.
 
 ### P8.4a `acas-plot`: SVG
+- **Status:** done (2026-12-07): 13 tests (`3fb05b1`, `95ea322`, refactor `48c4751`).
 - **Scope:** `src/svg.rs`, `tests/svg.rs`.
 - **Spec:**
   - `ticks(lo, hi, max) -> Vec<f64>` gives a 1-2-5 step.
@@ -2494,6 +2499,8 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** `test(plot): specify svg`, then `feat(plot): svg export`.
 
 ### P8.1c `acas-commands`: file commands
+- **Status:** done (2026-12-07): 42 tests (`b1a7835`, `2f9be6a`, refactors `84438b4`,
+  `4905345`). No `SetTitle` effect: the app reads `AppState::title()` (ADR 0029 amendment).
 - **Scope:** `src/{files,effect,action,state,update,registry,menu}.rs`, `tests/files.rs`, plus
   updates to `tests/{registry,menus}.rs`.
 - **Spec:**
@@ -2529,6 +2536,7 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** `test(commands): specify file commands`, then `feat(commands): file commands`.
 
 ### P8.3 `acas-commands`: Export LaTeX
+- **Status:** done (2026-12-07): 10 tests (`be9ba2f`, `7717c2b`).
 - **Scope:** `src/{export,update,registry}.rs`, `tests/export_latex.rs`.
 - **Spec:**
   - `latex_document(&Session) -> String`:
@@ -2542,6 +2550,8 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** `test(commands): specify latex export`, then `feat(commands): latex export`.
 
 ### P8.1d `acas-app`: file runtime and dialog
+- **Status:** done (2026-12-07), together with P8.2b: 27 tests (`fe0b3d2`, `5d204a0`,
+  refactor `962e63a`). The owner's live check on Linux passed, with the P8.1e findings.
 - **Scope:** `Cargo.toml` (`rfd`), `src/{files,runtime,app,main}.rs`, `tests/files.rs`.
 - **Spec:**
   - The `FileChooser` trait:
@@ -2570,6 +2580,7 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   in a choice`.
 
 ### P8.2b `acas-app`: config directory, preferences, key map and recent files
+- **Status:** done (2026-12-07), with P8.1d (one TDD loop: both change the app's builder).
 - **Scope:** `Cargo.toml` (`directories`), `src/{config,app,main}.rs`, `tests/config.rs`.
 - **Spec:**
   - `ConfigDir` holds the `ProjectDirs` config path. Tests can inject it.
@@ -2584,6 +2595,8 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   map from the config directory`.
 
 ### P8.2c Preferences form
+- **Status:** done (2026-12-07): 12 tests (`2c4f7d6`, `b5603d9`, refactor `962e63a`). The
+  owner's live check passed, with the P8.2d findings.
 - **Scope:** acas-commands (`src/prefs_form.rs`, `tests/prefs_form.rs`), then acas-app (apply and
   write).
 - **Spec:**
@@ -2608,6 +2621,9 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   and reset preferences`.
 
 ### P8.4b Export plot
+- **Status:** done (2026-12-07): 7 tests in `acas-commands`, 4 in `acas-app` (`6ba8138`,
+  `f55ca4b`, `0c0d86f`, `2ef047d`). The owner's live check passed for the PNG; the SVG
+  findings are P8.4c.
 - **Scope:** acas-commands (`export.plot` → `ChooseFile(svg|png)` → `ExportPlot { path, format }`),
   then acas-app (`src/plot.rs`, export).
 - **Spec:**
@@ -2632,6 +2648,9 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   beside the axes and clipped curves`.
 
 ### P8.5 Clipboard
+- **Status:** done (2026-12-07): 7 tests in `acas-commands` (`6ba8138`, `f55ca4b`), the
+  image copy in `2ef047d`, 4 paste tests pinning egui's behaviour (`f92582e`). The owner's live
+  check passed (MathML, text, LaTeX, plot image).
 - **Scope:** acas-commands (`entry.copy_mathml`, `session.copy_text`, `plot.copy_image`, the Edit
   menu items, `tests/{menu_commands,menus}.rs`), then acas-app (`Effect::CopyImage`, paste tests).
 - **Spec:**
@@ -2646,6 +2665,12 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
 - **Commits:** a test and a feat commit per crate.
 
 ### P8.6 Scenarios and phase check
+- **Status:** done (2026-12-07): 4 scenarios in `crates/acas-app/tests/file_scenarios.rs`
+  (`6704c56`), green at once. `just ci` is green on Linux and on the Windows VM at `6704c56`
+  (1682 tests). `LATER_PHASES` holds only `view.theme`, `session.declare` and `help.*`. The
+  owner's live checks passed on Linux and on Windows: the dialog, Open recent, the close
+  button, preferences, PNG/SVG export and the clipboard. **Phase 8 done 2026-12-07 —
+  milestone M2.**
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
   - `crates/acas-app/tests/file_scenarios.rs`, with the fake chooser and a temporary directory:
@@ -2658,6 +2683,17 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   - The owner's live check on Linux and Windows.
   - Update the README status row, this section's statuses and **M2**.
 - **Commit:** `docs: record phase 8 done`.
+
+### Phase 8 follow-ups (open; none blocks Phase 8)
+- **SVG points near a pole** (`1/x^2`): the sampler keeps points far outside the picture
+  (y ≈ −2.6·10²³), and they are written as they are. The `<clipPath>` hides them, but
+  dropping points far beyond the picture would make the file smaller and safer to import.
+- **Derive check 38** waits for the owner's screenshots: Quit with unsaved expressions, and
+  whether Transfer Load replaces or adds to the entries.
+- **The tick labels and the 1-2-5 steps** of the SVG differ from egui_plot's own in the pane.
+  The pane's ticks are egui_plot's; the SVG's are `acas_plot::svg::ticks`.
+- **Simplify:** the screenshot handling in `AkinoApp::show` is long and inline; it could move
+  into its own method.
 
 ## Phase 9: polish and release 0.1.0 (milestone M3)
 - **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
