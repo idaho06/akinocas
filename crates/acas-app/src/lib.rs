@@ -4,6 +4,7 @@
 pub mod app;
 pub mod atlas;
 pub mod config;
+pub mod export;
 pub mod files;
 pub mod fonts;
 pub mod paint;
