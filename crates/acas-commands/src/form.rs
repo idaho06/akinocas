@@ -285,10 +285,10 @@ pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
 
 /// `Action::FormEdit(index, text)`: sets the text of the field `index` of the open form and
 /// clears its error — a no-op without a form or when `index` is out of range. A choice field
-/// is special: when `text` is exactly one character equal (case-insensitively) to an option's
-/// letter, the field takes that option's label and, when `index` is the focused field and not
-/// the last, the focus moves to the next field; when `text` is an option's label, the field takes
-/// it without moving the focus; any other text changes nothing.
+/// is special: `text` picks one of its options — by label, or by letter when it is a single
+/// character (case-insensitively) — and the field takes that option's label; a letter pick of
+/// the focused field also moves the focus to the next field, unless it is the last; any other
+/// text changes nothing.
 pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     let Some(form) = state.form.as_mut() else {
         return;
@@ -301,21 +301,19 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     field.error = None;
     let advance = match &field.kind {
         FieldKind::Arg(ArgKind::Choice { options, .. }) => {
-            match single_char(&text).and_then(|letter| {
-                options
-                    .iter()
-                    .find(|o| o.letter.eq_ignore_ascii_case(&letter))
-            }) {
+            // One lookup: the option `text` picks — by label, or by letter when `text`
+            // is a single character (case-insensitively).
+            let letter = single_char(&text);
+            let pick = options.iter().find(|o| {
+                o.label == text || letter.is_some_and(|l| o.letter.eq_ignore_ascii_case(&l))
+            });
+            match pick {
                 Some(option) => {
+                    let by_letter = letter.is_some_and(|l| option.letter.eq_ignore_ascii_case(&l));
                     field.text = option.label.clone();
-                    index + 1 < len
+                    by_letter && index + 1 < len
                 }
-                None => {
-                    if options.iter().any(|o| o.label == text) {
-                        field.text = text;
-                    }
-                    false
-                }
+                None => false,
             }
         }
         FieldKind::Arg(_) | FieldKind::Target => {
