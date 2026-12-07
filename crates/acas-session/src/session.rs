@@ -58,6 +58,18 @@ impl Session {
         Self::default()
     }
 
+    /// An empty session with these settings and an empty history, as New makes it (P8.2a): the
+    /// settings are not an undo step.
+    pub fn with_settings(settings: SessionSettings) -> Self {
+        Self::from_document(
+            Document {
+                settings,
+                ..Document::default()
+            },
+            0,
+        )
+    }
+
     /// A session holding `doc` with an empty history, as loading a file builds it (P3.7);
     /// `last_id` is the highest id in use. The plot's view and pane start at their defaults;
     /// the loader sets them from the file afterwards.

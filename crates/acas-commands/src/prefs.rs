@@ -2,7 +2,10 @@
 //! defaults for new sessions and for command options, the math font and size, the engine's time
 //! limit and the plot's simplify-first flag, read from and written to `preferences.toml`.
 
-use acas_session::{Session, SessionSettings};
+use std::ops::RangeInclusive;
+
+use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_session::{AngleUnit, Domain, Session, SessionSettings};
 
 /// The Approximate digits a preference may hold.
 pub const DIGITS_RANGE: std::ops::RangeInclusive<i64> = 1..=100;
@@ -10,6 +13,22 @@ pub const DIGITS_RANGE: std::ops::RangeInclusive<i64> = 1..=100;
 pub const MATH_SIZE_RANGE: std::ops::RangeInclusive<i64> = 10..=48;
 /// The engine time limits a preference may hold, in seconds.
 pub const TIME_LIMIT_RANGE: std::ops::RangeInclusive<i64> = 1..=3600;
+
+/// The `input_mode` values as `preferences.toml` and the session file spell them.
+const INPUT_MODES: [(&str, InputMode); 2] = [
+    ("character", InputMode::Character),
+    ("word", InputMode::Word),
+];
+/// The `implicit_mul` values as `preferences.toml` and the session file spell them.
+const IMPLICIT_MULS: [(&str, ImplicitMul); 2] = [
+    ("normal", ImplicitMul::Normal),
+    ("tight", ImplicitMul::Tight),
+];
+/// The `domain` values as `preferences.toml` and the session file spell them.
+const DOMAINS: [(&str, Domain); 2] = [("real", Domain::Real), ("complex", Domain::Complex)];
+/// The `angle_unit` values as `preferences.toml` and the session file spell them.
+const ANGLE_UNITS: [(&str, AngleUnit); 2] =
+    [("radian", AngleUnit::Radian), ("degree", AngleUnit::Degree)];
 
 /// The user's preferences. [`Default`] gives Derive's values and the app's own: the default
 /// session settings, 6 digits, STIX Two Math at 22, 30 s, simplify-first off.
@@ -50,24 +69,224 @@ impl Preferences {
     /// its default and adds one issue naming the key (`preferences: math_size: …`); text that
     /// is not TOML gives all the defaults and one issue. Unknown keys are ignored.
     pub fn from_toml(text: &str) -> (Preferences, Vec<String>) {
-        let _ = text;
-        todo!("P8.2a")
+        let mut prefs = Preferences::default();
+        let mut issues = Vec::new();
+        let table: toml::Table = match toml::from_str(text) {
+            Ok(table) => table,
+            Err(error) => return (prefs, vec![format!("preferences: {error}")]),
+        };
+        if let Some(defaults) = sub_table(&table, "session_defaults", &mut issues) {
+            let session = &mut prefs.session_defaults;
+            if let Some(value) = choice(defaults, "input_mode", &INPUT_MODES, &mut issues) {
+                session.input_mode = value;
+            }
+            if let Some(value) = choice(defaults, "implicit_mul", &IMPLICIT_MULS, &mut issues) {
+                session.implicit_mul = value;
+            }
+            if let Some(value) = choice(defaults, "domain", &DOMAINS, &mut issues) {
+                session.domain = value;
+            }
+            if let Some(value) = choice(defaults, "angle_unit", &ANGLE_UNITS, &mut issues) {
+                session.angle_unit = value;
+            }
+        }
+        if let Some(table) = sub_table(&table, "command_defaults", &mut issues)
+            && let Some(value) =
+                bounded_int(table, "approximate_digits", &DIGITS_RANGE, &mut issues)
+        {
+            prefs.approximate_digits = value;
+        }
+        if let Some(table) = sub_table(&table, "appearance", &mut issues) {
+            if let Some(value) = text_value(table, "math_font", &mut issues) {
+                prefs.math_font = value;
+            }
+            if let Some(value) = bounded_int(table, "math_size", &MATH_SIZE_RANGE, &mut issues) {
+                prefs.math_size = value;
+            }
+        }
+        if let Some(table) = sub_table(&table, "engine", &mut issues)
+            && let Some(value) =
+                bounded_int(table, "time_limit_seconds", &TIME_LIMIT_RANGE, &mut issues)
+        {
+            prefs.time_limit_seconds = value;
+        }
+        if let Some(table) = sub_table(&table, "plot", &mut issues)
+            && let Some(value) = flag(table, "simplify_first", &mut issues)
+        {
+            prefs.simplify_first = value;
+        }
+        (prefs, issues)
     }
 
     /// Writes the preferences as `preferences.toml` text, every key in its table, in the order
     /// of document-model.md §5; [`Preferences::from_toml`] reads it back unchanged, with no
     /// issue.
     pub fn to_toml(&self) -> String {
-        todo!("P8.2a")
+        let defaults = &self.session_defaults;
+        let mut text = String::from("[session_defaults]\n");
+        text.push_str(&line(
+            "input_mode",
+            name_of(&INPUT_MODES, defaults.input_mode),
+        ));
+        text.push_str(&line(
+            "implicit_mul",
+            name_of(&IMPLICIT_MULS, defaults.implicit_mul),
+        ));
+        text.push_str(&line("domain", name_of(&DOMAINS, defaults.domain)));
+        text.push_str(&line(
+            "angle_unit",
+            name_of(&ANGLE_UNITS, defaults.angle_unit),
+        ));
+        text.push_str("\n[command_defaults]\n");
+        text.push_str(&int_line("approximate_digits", self.approximate_digits));
+        text.push_str("\n[appearance]\n");
+        text.push_str(&line("math_font", &self.math_font));
+        text.push_str(&int_line("math_size", self.math_size));
+        text.push_str("\n[engine]\n");
+        text.push_str(&int_line("time_limit_seconds", self.time_limit_seconds));
+        text.push_str("\n[plot]\n");
+        text.push_str(&bool_line("simplify_first", self.simplify_first));
+        text
     }
 
     /// The engine time limit in milliseconds.
     pub fn time_limit_ms(&self) -> u64 {
-        todo!("P8.2a")
+        self.time_limit_seconds.max(0) as u64 * 1000
     }
 
-    /// An empty session with the preferred settings, as New makes it.
+    /// An empty session with the preferred settings and no undo step, as New makes it.
     pub fn new_session(&self) -> Session {
-        todo!("P8.2a")
+        Session::with_settings(self.session_defaults.clone())
     }
+}
+
+// ---------------------------------------------------------------- reading helpers
+
+/// One issue naming `key`: `preferences: {key}: {detail}`.
+fn issue(issues: &mut Vec<String>, key: &str, detail: impl std::fmt::Display) {
+    issues.push(format!("preferences: {key}: {detail}"));
+}
+
+/// The table `key` in `table`: `None` when the key is missing, one issue naming `key` when its
+/// value is not a table.
+fn sub_table<'a>(
+    table: &'a toml::Table,
+    key: &str,
+    issues: &mut Vec<String>,
+) -> Option<&'a toml::Table> {
+    match table.get(key) {
+        None => None,
+        Some(value) => match value.as_table() {
+            Some(sub) => Some(sub),
+            None => {
+                issue(issues, key, format!("{value} is not a table"));
+                None
+            }
+        },
+    }
+}
+
+/// The string choice `key` in `table` as one of `options`' (name, value) pairs: the value when
+/// the text is a known name, one issue naming `key` when it is another string or not a string.
+fn choice<T: Copy>(
+    table: &toml::Table,
+    key: &str,
+    options: &[(&str, T)],
+    issues: &mut Vec<String>,
+) -> Option<T> {
+    let value = table.get(key)?;
+    let text = match value.as_str() {
+        Some(text) => text,
+        None => {
+            issue(issues, key, format!("{value} is not a string"));
+            return None;
+        }
+    };
+    match options.iter().find(|(name, _)| *name == text) {
+        Some((_, value)) => Some(*value),
+        None => {
+            issue(issues, key, format!("{text:?} is not a known name"));
+            None
+        }
+    }
+}
+
+/// The string `key` in `table`: its text, or one issue naming `key` when it is not a string.
+fn text_value(table: &toml::Table, key: &str, issues: &mut Vec<String>) -> Option<String> {
+    let value = table.get(key)?;
+    match value.as_str() {
+        Some(text) => Some(text.to_string()),
+        None => {
+            issue(issues, key, format!("{value} is not a string"));
+            None
+        }
+    }
+}
+
+/// The integer `key` in `table` within `range`: the value, or one issue naming `key` when it is
+/// out of range or not an integer.
+fn bounded_int(
+    table: &toml::Table,
+    key: &str,
+    range: &RangeInclusive<i64>,
+    issues: &mut Vec<String>,
+) -> Option<i64> {
+    let value = table.get(key)?;
+    match value.as_integer() {
+        Some(number) if range.contains(&number) => Some(number),
+        Some(number) => {
+            issue(
+                issues,
+                key,
+                format!("{number} is not in {}", range_text(range)),
+            );
+            None
+        }
+        None => {
+            issue(issues, key, format!("{value} is not an integer"));
+            None
+        }
+    }
+}
+
+/// The boolean `key` in `table`: its value, or one issue naming `key` when it is not a boolean.
+fn flag(table: &toml::Table, key: &str, issues: &mut Vec<String>) -> Option<bool> {
+    let value = table.get(key)?;
+    match value.as_bool() {
+        Some(flag) => Some(flag),
+        None => {
+            issue(issues, key, format!("{value} is not a boolean"));
+            None
+        }
+    }
+}
+
+// ---------------------------------------------------------------- writing helpers
+
+/// The name of `value` among `options`' (name, value) pairs, as the files spell it.
+fn name_of<T: Copy + PartialEq>(options: &[(&'static str, T)], value: T) -> &'static str {
+    options
+        .iter()
+        .find(|(_, v)| *v == value)
+        .map_or("?", |(name, _)| *name)
+}
+
+/// A range as `1..=100` (RangeInclusive has no Display).
+fn range_text(range: &RangeInclusive<i64>) -> String {
+    format!("{}..={}", range.start(), range.end())
+}
+
+/// One `key = "value"` line of `preferences.toml`, the string quoted and escaped.
+fn line(key: &str, value: &str) -> String {
+    format!("{key} = {value:?}\n")
+}
+
+/// One `key = 123` line of `preferences.toml`.
+fn int_line(key: &str, value: i64) -> String {
+    format!("{key} = {value}\n")
+}
+
+/// One `key = true` line of `preferences.toml`.
+fn bool_line(key: &str, value: bool) -> String {
+    format!("{key} = {value}\n")
 }

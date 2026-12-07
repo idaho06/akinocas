@@ -21,8 +21,9 @@ use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
 
-/// The engine time limit of every request, in milliseconds (ADR 0024: 30 s; a preference
-/// from P8.2).
+/// The default engine time limit in milliseconds (ADR 0024: 30 s): the default of the
+/// `time_limit_seconds` preference (P8.2a), which every request takes through
+/// [`crate::prefs::Preferences::time_limit_ms`].
 pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
 /// The status message while an engine job runs (ADR 0027 §2): a second engine command is
@@ -408,10 +409,10 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 /// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
 /// handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
-    if spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit" {
-        if let Some(effects) = files::submit(state, spec, &form) {
-            return effects;
-        }
+    if (spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit")
+        && let Some(effects) = files::submit(state, spec, &form)
+    {
+        return effects;
     }
     if let Some(effects) = plot::submit(state, spec, form) {
         return effects;

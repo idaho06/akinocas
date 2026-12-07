@@ -157,7 +157,15 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         Some(expr) => select::command_target(expr, state.selection.as_ref()),
         None => (sym("x"), None),
     };
-    let defaults = default_args(spec, &target);
+    let mut defaults = default_args(spec, &target);
+    // The Approximate form's digits come from the preferences, not the registry's static
+    // default (P8.2a; ADR 0029 §9).
+    if spec.id.as_str() == "algebra.approximate" {
+        defaults.insert(
+            "digits".to_string(),
+            ArgValue::Int(state.prefs.approximate_digits),
+        );
+    }
     let mut fields = Vec::with_capacity(spec.args.len() + 1);
     fields.push(field(
         "expression",

@@ -26,7 +26,7 @@ use crate::registry::Registry;
 use crate::settings::eval_settings;
 use crate::spec::{CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
-use crate::update::{DEFAULT_TIME_LIMIT_MS, entry_expr_ref};
+use crate::update::entry_expr_ref;
 
 /// The id of the Simplify command (`algebra.simplify`): the one command referenced outside its
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
@@ -413,14 +413,14 @@ fn start(
     }
 }
 
-/// The engine request for `op`: the session's definitions and settings and the default time
+/// The engine request for `op`: the session's definitions and settings and the preferred time
 /// limit. An assumption that does not parse is an error.
 fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError> {
     Ok(EngineRequest {
         op,
         env: env_from(state.session.definitions()),
         settings: eval_settings(state.session.settings())?,
-        time_limit_ms: DEFAULT_TIME_LIMIT_MS,
+        time_limit_ms: state.prefs.time_limit_ms(),
     })
 }
 
