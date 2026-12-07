@@ -128,12 +128,13 @@ fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
 }
 
 #[test]
-fn p_in_plot_mode_adds_the_highlighted_entry_again() {
-    // Derive's plot window: P plots the highlighted algebra entry (derive-reference §8).
+fn p_works_in_plot_mode_and_does_not_add_a_copy() {
+    // Derive's plot window: P plots the highlighted algebra entry (derive-reference §8). The
+    // same entry again makes no copy (implementation-plan P7.12, the owner's live check).
     let mut state = with_entries(&["x^2", "sin(x)"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "plot.add");
-    assert_eq!(curve_exprs(&state), [typed("sin(x)"), typed("sin(x)")]);
+    assert_eq!(curve_exprs(&state), [typed("sin(x)")]);
     assert_eq!(state.mode, Mode::Plot);
 }
 

@@ -66,6 +66,11 @@ pub(crate) fn zoom_at(state: &mut AppState, x: f64, y: f64, factor: f64) {
 /// (ADR 0028 §10). While tracing only x is taken and y follows the curve (see [`follow_y`]). Not
 /// undoable, and the message is kept.
 pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
+    // Under a form, the menu or the palette the click changes nothing: it must not take the
+    // keys from them (implementation-plan P7.12, the owner's P7.11 live check).
+    if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
+        return;
+    }
     clamp_current(state);
     state.plot.cross[0] = x;
     if state.plot.trace {

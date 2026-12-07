@@ -188,6 +188,11 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
             param: param.clone(),
         });
         open_range_form(state, param);
+    } else if let Some(index) = plotted_index(state, &expanded) {
+        // Already plotted: `P` again makes it current instead of adding a copy, whose colour
+        // would differ and whose legend entry would merge with the first (implementation-plan
+        // P7.12, the owner's P7.11 live check).
+        show_curve(state, index);
     } else {
         finish_add(
             state,
@@ -198,6 +203,15 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
             },
         );
     }
+}
+
+/// The index of the curve that plots `expr` with no parameter range, if one does.
+fn plotted_index(state: &AppState, expr: &Expr) -> Option<usize> {
+    state
+        .session
+        .curves()
+        .iter()
+        .position(|curve| curve.expr == *expr && curve.range.is_none())
 }
 
 /// The target `target` with the session's definitions expanded, classified with
@@ -219,7 +233,13 @@ fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind),
 fn finish_add(state: &mut AppState, curve: Curve) {
     state.session.add_curve(curve);
     // The new curve becomes the current one (implementation-plan P7.9 loop b; ADR 0028 §11).
-    state.plot.current = state.session.curves().len() - 1;
+    show_curve(state, state.session.curves().len() - 1);
+}
+
+/// Makes the curve at `index` the current one and shows the plot: the pane opens Beside when it
+/// is Hidden, the selection is cleared and the mode becomes Plot (ADR 0028 §3, §11).
+fn show_curve(state: &mut AppState, index: usize) {
+    state.plot.current = index;
     if state.session.pane() == PanePlace::Hidden {
         state.session.set_pane(PanePlace::Beside);
     }

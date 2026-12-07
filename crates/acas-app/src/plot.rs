@@ -30,7 +30,7 @@ const DEFAULT_PANE: (u32, u32) = (600, 400);
 const PANE_FRACTION: f32 = 0.5;
 
 /// The fixed curve palette, in curve order (ADR 0028 §4: the options form has no colours).
-const PALETTE: [egui::Color32; 8] = [
+const PALETTE: [egui::Color32; 7] = [
     egui::Color32::from_rgb(0x42, 0x79, 0xE0), // blue
     egui::Color32::from_rgb(0xE0, 0x51, 0x2E), // red
     egui::Color32::from_rgb(0x2C, 0xA0, 0x2C), // green
@@ -38,7 +38,6 @@ const PALETTE: [egui::Color32; 8] = [
     egui::Color32::from_rgb(0xE0, 0x9F, 0x3E), // orange
     egui::Color32::from_rgb(0x00, 0x9E, 0xD0), // cyan
     egui::Color32::from_rgb(0xD5, 0x5E, 0x00), // vermillion
-    egui::Color32::from_rgb(0x8C, 0x8C, 0x8C), // grey
 ];
 
 /// The plot pane's app-side state: the data rect as last drawn (for
@@ -186,6 +185,10 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     }
     // The cross's colour, read before the closure borrows `ui` mutably.
     let cross = ui.visuals().weak_text_color();
+    // The active-pane border: in Plot mode the plot has the keys (implementation-plan P7.12,
+    // the owner's P7.11 live check).
+    let area = ui.max_rect();
+    let border = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
     let response = plot.show(ui, |plot_ui| {
         plot_ui.set_plot_bounds(PlotBounds::from_min_max(
             [view.x.0, view.y.0],
@@ -210,6 +213,10 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     });
     let frame = *response.transform.frame();
     pane.frame = Some(frame);
+    if state.mode == acas_commands::Mode::Plot {
+        ui.painter()
+            .rect_stroke(area, 0.0, border, egui::StrokeKind::Inside);
+    }
     let b = response.transform.bounds();
     let drawn = ((b.min()[0], b.max()[0]), (b.min()[1], b.max()[1]));
     let record = ((view.x, view.y), drawn);

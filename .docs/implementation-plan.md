@@ -2283,7 +2283,8 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   vertical lines.
 
 ### P7.12 The owner's P7.11 live-check findings (2026-12-07)
-- **Status:** tests written (5 in `acas-commands`, 1 in `acas-app`).
+- **Status:** done (2026-12-07): 5 tests in `acas-commands`, 1 in `acas-app`; the P7.9a test
+  that expected a copy now expects none. Implemented by Claude (smaller than a spec).
 - Only the status line said which side had the keys: a border in the selection colour around
   the plot pane in Plot mode (P).
 - `P` again on a plotted entry added the curve again, so its colour changed and the legend
