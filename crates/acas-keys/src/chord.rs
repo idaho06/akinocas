@@ -89,14 +89,10 @@ impl KeyChord {
     /// matched by text. Modifiers are `Ctrl+`, `Alt+` and `Shift+` (Shift is plain, so it is
     /// accepted and dropped).
     pub fn parse(text: &str) -> Result<Self, ChordError> {
-        // A trailing `+` is the key itself (`+`, `Shift++`), not a separator.
-        let (head, plus) = match text.strip_suffix('+') {
-            Some(rest) if rest.is_empty() || rest.ends_with('+') => (rest, true),
-            _ => (text, false),
-        };
-        let mut parts: Vec<&str> = head.split('+').collect();
-        if plus {
-            parts.pop();
+        let mut parts: Vec<&str> = text.split('+').collect();
+        // A trailing `+` is the key itself (`+`, `Shift++`): splitting leaves two empty parts.
+        if parts.ends_with(&["", ""]) {
+            parts.truncate(parts.len() - 2);
             parts.push("+");
         }
         let last = parts.len() - 1;
