@@ -29,4 +29,36 @@ pub enum Action {
     /// An engine job could not run because there is no engine (the worker could not start);
     /// the text says why.
     EngineUnavailable(JobId, String),
+    /// The plot pane was drawn at this size in pixels (implementation-plan P7.9 loop b): the
+    /// cross moves one pixel of it.
+    PlotResized {
+        /// The pane's width in pixels.
+        width: u32,
+        /// The pane's height in pixels.
+        height: u32,
+    },
+    /// A drag in the plot pane: the view moves by `(dx, dy)` in data units.
+    PlotPan {
+        /// The horizontal shift.
+        dx: f64,
+        /// The vertical shift.
+        dy: f64,
+    },
+    /// A wheel step in the plot pane: both ranges scale by `factor` around the point `(x, y)`
+    /// (in data units), which stays where it is.
+    PlotZoomAt {
+        /// The fixed point's x.
+        x: f64,
+        /// The fixed point's y.
+        y: f64,
+        /// The scale of the ranges: below 1 zooms in.
+        factor: f64,
+    },
+    /// A click in the plot pane: the cross goes to `(x, y)` and the app enters Plot mode.
+    PlotSetCross {
+        /// The cross's x.
+        x: f64,
+        /// The cross's y.
+        y: f64,
+    },
 }

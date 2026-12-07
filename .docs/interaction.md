@@ -109,10 +109,10 @@ own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ar
 
 | Key | Action |
 |---|---|
-| arrows | move the crosshair (by one pixel step; `Shift` = ×10) |
-| `F10` / `F9` (alias `+` / `-`) | zoom in/out, both axes, around the crosshair |
-| `F8` / `F7` | zoom in/out vertically |
-| `Shift+F8` / `Shift+F7` | zoom in/out horizontally |
+| arrows | move the crosshair (by one pixel step; `Shift` = ×10); while tracing, `←`/`→` move along the curve and `↑`/`↓` change the traced curve, as in Derive |
+| `F9` / `F10` (alias `+` / `-`) | zoom in/out ×2, both axes, around the view's centre (Derive: F9 in, F10 out, derive-reference §2e) |
+| `F7` / `F8` | zoom in/out vertically (P, to check in Derive) |
+| `Shift+F7` / `Shift+F8` | zoom in/out horizontally (P, to check in Derive) |
 | `C` | center the view on the crosshair |
 | `F3` (alias `T`) | trace mode: crosshair follows the current curve; `Tab` cycles curves |
 | `R` | reset the view |

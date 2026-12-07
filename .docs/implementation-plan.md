@@ -2234,7 +2234,12 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   `classify` and `compile` in the session's angle unit, adds the curve (a parametric one on
   −π..π until loop c), shows the pane Beside if it is hidden and enters `Mode::Plot`. Errors read
   `Plot: cannot plot erf`. `Esc` goes back to Home.
-- **b. Plot-mode keys** (interaction §3, mode const `PLOT`): arrows move the cross one pixel
+- **b. Plot-mode keys** (tests written: 25 in `tests/plot_mode.rs`. From the Derive runs: F9
+  zooms in and F10 out, ×2 around the view's centre, not the cross; the cross starts at (1, 1);
+  `C` centres on the cross. P: F7/F8 vertical in/out and Shift+F7/F8 horizontal, until the
+  owner's screenshot; parametric trace starts at the middle of the range and steps it by
+  range/width; `Trace: no curves`; a click enters Plot mode; coordinates show 4 significant
+  digits) (interaction §3, mode const `PLOT`): arrows move the cross one pixel
   (`Shift` ×10); `F10`/`+` and `F9`/`-` zoom both axes around the cross, `F8`/`F7` vertically,
   `Shift+F8`/`Shift+F7` horizontally, by P7.0's factor; `C` centre, `R` reset, `Del` remove the
   current curve; trace `F3`/`T` with `Tab` between curves (explicit: the cross follows `f(x)`;

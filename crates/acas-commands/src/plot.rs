@@ -14,6 +14,37 @@ use crate::spec::Mode;
 use crate::state::AppState;
 use crate::update::highlighted_expr_ref;
 
+/// The plot pane's interaction state (implementation-plan P7.9 loop b; ADR 0028 §11, §13): the
+/// cross, the pane's size in pixels, trace and the current curve. Not saved, not undone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlotState {
+    /// The cross in data coordinates; `(1, 1)` at first, as in Derive.
+    pub cross: [f64; 2],
+    /// The pane's size in pixels (width, height), as last drawn; an arrow moves the cross one
+    /// pixel of it.
+    pub pane: (u32, u32),
+    /// Whether the cross follows the current curve.
+    pub trace: bool,
+    /// The current curve's index in the session's curves: the one traced and deleted.
+    pub current: usize,
+    /// The parameter of the traced point on a parametric curve.
+    pub trace_t: f64,
+}
+
+impl Default for PlotState {
+    /// The cross at `(1, 1)` (Derive, derive-reference §2e), a 600 × 400 px pane until the app
+    /// reports its size (P), no trace, the first curve.
+    fn default() -> Self {
+        Self {
+            cross: [1.0, 1.0],
+            pane: (600, 400),
+            trace: false,
+            current: 0,
+            trace_t: 0.0,
+        }
+    }
+}
+
 /// `plot.add` (P; the Plot menu's Plot selection): the highlighted entry's expression — the
 /// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as a
 /// new curve of the plot, and then Plot mode with the selection cleared. The curve is the target

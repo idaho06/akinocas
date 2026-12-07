@@ -86,6 +86,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             palette::edit_query(state, text);
             Vec::new()
         }
+        Action::PlotResized { .. }
+        | Action::PlotPan { .. }
+        | Action::PlotZoomAt { .. }
+        | Action::PlotSetCross { .. } => todo!("P7.9 loop b"),
     }
 }
 

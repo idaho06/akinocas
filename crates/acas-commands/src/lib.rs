@@ -10,7 +10,7 @@ pub mod env;
 pub mod form;
 pub mod menu;
 pub mod palette;
-mod plot;
+pub mod plot;
 pub mod registry;
 mod run;
 mod select;
@@ -27,6 +27,7 @@ pub use env::env_from;
 pub use form::{FieldKind, FormField, FormState};
 pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
+pub use plot::PlotState;
 pub use registry::Registry;
 pub use settings::eval_settings;
 pub use spec::{

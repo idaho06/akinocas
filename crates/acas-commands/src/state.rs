@@ -9,6 +9,7 @@ use acas_session::{ArgValue, EntryId, Provenance, Session};
 
 use crate::form::FormState;
 use crate::palette::PaletteState;
+use crate::plot::PlotState;
 use crate::registry::Registry;
 use crate::run::Pending;
 use crate::spec::{CommandId, Mode};
@@ -48,6 +49,8 @@ pub struct AppState {
     /// P6.4; ADR 0027 §4; interaction.md §4): `view.zoom_in`/`view.zoom_out` step it, clamped;
     /// not an undo step. The app maps a step to the math size.
     pub zoom: i32,
+    /// The plot pane's cross, size, trace and current curve (implementation-plan P7.9 loop b).
+    pub plot: PlotState,
     /// A status-line message (an error, a refusal, a note), shown until the next command; set
     /// through [`Self::error`] and [`Self::info`].
     pub message: Option<Message>,
