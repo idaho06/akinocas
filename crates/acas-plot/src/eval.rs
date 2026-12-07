@@ -309,12 +309,20 @@ fn sign(x: f64) -> f64 {
 
 /// The larger of `a` and `b`, or `NaN` when either is `NaN` (`f64::max` skips NaN).
 fn max_nan(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
 }
 
 /// The smaller of `a` and `b`, or `NaN` when either is `NaN` (`f64::min` skips NaN).
 fn min_nan(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
 }
 
 /// The six trigonometric functions whose argument the angle unit scales.

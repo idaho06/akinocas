@@ -102,7 +102,7 @@ fn other_equations_are_implicit() {
     assert_implicit("x^2 + y^2 = 1", "x", "y", [0.6, 0.8], [0.0, 0.0]);
     assert_implicit("x*y = 1", "x", "y", [2.0, 0.5], [1.0, 2.0]);
     // y on both sides is not a function of x.
-    assert_implicit("y = x + y^2", "x", "y", [2.0, 1.0], [0.0, 1.0]);
+    assert_implicit("y = x + y^2", "x", "y", [-2.0, 2.0], [1.0, 1.0]);
 }
 
 #[test]
