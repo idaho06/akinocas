@@ -3,7 +3,8 @@
 //! form's argument values, or from the command's argument defaults (which come from the registry's
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
 //! runs without a form — the pending job that remembers what a result belongs to, the
-//! "run and simplify" chain of Ctrl+Enter (ADR 0027 §20; derive-reference check 22), and the
+//! "run and simplify" chain of Ctrl+Enter (ADR 0027 §20; derive-reference check 22), the
+//! simplify-first plot job of `plot.add` (implementation-plan P7.9 loop d; ADR 0028 §1), and the
 //! handling of [`crate::Action::EngineDone`].
 
 use std::collections::{BTreeMap, VecDeque};
@@ -20,6 +21,7 @@ use acas_session::{ArgValue, EntryId, Provenance};
 use crate::args::{default_args, int, text, vars};
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
+use crate::plot;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
 use crate::spec::{CommandId, CommandKind, CommandSpec};
@@ -115,6 +117,13 @@ enum PendingKind {
         expr: Expr,
         /// The whole author line, kept as the entry's input.
         input: String,
+    },
+    /// A `plot.add` with simplify-first on (implementation-plan P7.9 loop d; ADR 0028 §1): the
+    /// Simplify job on the expanded target; when it answers, its first result is plotted as the
+    /// source entry's curve (see [`plot::add_simplified`]) — nothing is appended to the entries.
+    Plot {
+        /// The entry the curve is plotted from, for the legend.
+        source: Option<EntryId>,
     },
 }
 
@@ -269,6 +278,35 @@ pub(crate) fn start_guess(
     )
 }
 
+/// `plot.add` with `AppState::plot_simplify` on (implementation-plan P7.9 loop d; ADR 0028 §1):
+/// starts the ONE Simplify job (default options, [`simplify_op`]) on the expanded expression
+/// `expr`, recorded as [`PendingKind::Plot`] with the source entry `source` — the reply is plotted
+/// as that entry's curve and nothing is appended. Returns the job's one [`Effect::RunEngine`];
+/// when the session's settings do not evaluate, sets `Plot: <error>` and returns no effects.
+pub(crate) fn start_plot_simplify(
+    state: &mut AppState,
+    expr: Expr,
+    source: Option<EntryId>,
+) -> Vec<Effect> {
+    match request(state, simplify_op(expr)) {
+        Ok(request) => start_job(
+            state,
+            &CommandId::new("plot.add"),
+            JobTarget {
+                source,
+                selection: None,
+                args: BTreeMap::new(),
+            },
+            PendingKind::Plot { source },
+            request,
+        ),
+        Err(error) => {
+            state.error(format!("Plot: {error}"));
+            Vec::new()
+        }
+    }
+}
+
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` (derive-reference check 24; ADR 0027
@@ -327,14 +365,19 @@ fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
     }
 }
 
-/// Sets the message for the pending job's failure: `<Name>(#n): <error>` (see
-/// [`error_message`]).
+/// Sets the message for the pending job's failure: `Plot: <error>` for a `plot.add`
+/// simplify-first job (implementation-plan P7.9 loop d; ADR 0028 §1), else `<Name>(#n): <error>`
+/// (see [`error_message`]).
 fn fail(
     state: &mut AppState,
     registry: &Registry,
     pending: &Pending,
     error: &(impl Display + ?Sized),
 ) {
+    if let PendingKind::Plot { .. } = &pending.kind {
+        state.error(format!("Plot: {error}"));
+        return;
+    }
     let name = registry.display_name(pending.command.as_str());
     state.error(error_message(
         state,
@@ -494,7 +537,20 @@ fn finish_ok(
             show_note(state, output.note);
             Vec::new()
         }
+        PendingKind::Plot { source } => finish_plot(state, source, output),
     }
+}
+
+/// The pending simplify-first plot job succeeded (implementation-plan P7.9 loop d; ADR 0028
+/// §1): its first result is plotted as the source entry's curve through [`plot::add_simplified`] —
+/// a parametric one through its range form, anything else at once — and nothing is appended to
+/// the entries. With no result, sets `Plot: the engine gave no result`. Returns no effects.
+fn finish_plot(state: &mut AppState, source: Option<EntryId>, output: EngineOutput) -> Vec<Effect> {
+    match output.results.into_iter().next() {
+        Some(expr) => plot::add_simplified(state, expr, source, output.note),
+        None => state.error("Plot: the engine gave no result"),
+    }
+    Vec::new()
 }
 
 /// The pending command job succeeded: appends its results per `then` (ADR 0027 §20) and

@@ -29,8 +29,9 @@ pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
 /// While an engine job runs, refuses what would start a second one (ADR 0027 §2): sets the busy
-/// message and returns `true`; otherwise changes nothing and returns `false`.
-fn refuse_if_busy(state: &mut AppState) -> bool {
+/// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
+/// `plot.add` with simplify-first on (implementation-plan P7.9 loop d; ADR 0028 §1).
+pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
         state.error(BUSY_MESSAGE);
         true
@@ -134,10 +135,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     }
     // While a job runs, only what would start a second engine job at once (without a form) is
     // refused before anything else happens (ADR 0027 §2, §13, §14): only `entry.reevaluate`,
-    // which replays a command entry at once. The engine commands themselves are refused at
-    // [`submit`] instead — their forms open even while a job runs — and the author line's
-    // trailing `=` is refused in [`append_typed`]; navigation, Select moves, building commands,
-    // delete and undo keep working.
+    // which replays a command entry at once, and `plot.add` with simplify-first on, whose check
+    // is in [`plot::add`] (implementation-plan P7.9 loop d; ADR 0028 §1). The engine commands
+    // themselves are refused at [`submit`] instead — their forms open even while a job runs —
+    // and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select
+    // moves, building commands, delete and undo keep working.
     if id.as_str() == "entry.reevaluate" && refuse_if_busy(state) {
         return Vec::new();
     }
@@ -199,8 +201,9 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
-        // The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5, §7).
-        "plot.add" => plot::add(state),
+        // The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5, §7); `plot.add`
+        // returns the effects of its simplify-first job (loop d; ADR 0028 §1).
+        "plot.add" => return plot::add(state),
         // The forms of App commands (implementation-plan P7.9 loop c; ADR 0028 §12).
         "plot.options" => plot::options(state),
         "plot.exit" => plot::exit(state),

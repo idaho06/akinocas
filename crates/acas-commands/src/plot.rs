@@ -9,6 +9,10 @@
 //! Loop c (ADR 0028 §12) adds the forms of two App commands: `plot.options` (O) sets the view's
 //! bounds, the aspect lock and the grid, and a parametric `plot.add` (P) asks for the
 //! parameter's range before the curve is added.
+//!
+//! Loop d (ADR 0028 §1; implementation-plan P7.9 loop d) adds the simplify-first preference: with
+//! `AppState::plot_simplify` on, `plot.add` sends a Simplify job on the expanded target instead of
+//! plotting at once, and the job's reply becomes the curve.
 
 use std::f64::consts::PI;
 
@@ -20,10 +24,11 @@ use acas_session::{AngleUnit, Curve, EntryId, PanePlace, PlotView};
 use crate::effect::Effect;
 use crate::env::env_from;
 use crate::form::{self, FieldKind, FormField, FormState};
+use crate::run;
 use crate::select;
 use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
-use crate::update::highlighted_expr_ref;
+use crate::update::{highlighted_expr_ref, refuse_if_busy};
 
 /// The plot pane's interaction state (implementation-plan P7.9 loop b; ADR 0028 §11, §13): the
 /// cross, the pane's size in pixels, trace and the current curve. Not saved, not undone.
@@ -81,10 +86,20 @@ impl Default for PlotState {
 /// and nothing changes — no curve, no pane, no mode. The pane opens Beside when it is Hidden
 /// (§3); otherwise it stays where it is. A parametric curve first opens its parameter-range
 /// form (loop c; ADR 0028 §12; derive-reference §8) and is added on the form's submit, not now.
-/// Plotting needs no engine, so it is not refused while a job runs (ADR 0028 §1).
-pub(crate) fn add(state: &mut AppState) {
+/// Plotting needs no engine, so it is not refused while a job runs (ADR 0028 §1) — unless
+/// `AppState::plot_simplify` is on (loop d; ADR 0028 §1; implementation-plan P7.9 loop d): then
+/// `P` is refused with the busy message while a job runs, and otherwise sends ONE Simplify job
+/// on the expanded expression ([`run::start_plot_simplify`]) — no curve, mode or pane change now;
+/// the job's reply becomes the curve (see [`add_simplified`]). Returns the job's one
+/// [`Effect::RunEngine`], or no effects.
+pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
+    // Simplify-first: refused while a job runs, like any engine command (ADR 0027 §2;
+    // implementation-plan P7.9 loop d; ADR 0028 §1) — the busy message, nothing else happens.
+    if state.plot_simplify && refuse_if_busy(state) {
+        return Vec::new();
+    }
     let Some(expr) = highlighted_expr_ref(state) else {
-        return;
+        return Vec::new();
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
@@ -92,9 +107,14 @@ pub(crate) fn add(state: &mut AppState) {
         Ok(classified) => classified,
         Err(error) => {
             state.error(format!("Plot: {error}"));
-            return;
+            return Vec::new();
         }
     };
+    // Simplify-first (implementation-plan P7.9 loop d; ADR 0028 §1): the target is plottable, so
+    // one Simplify job goes out on the expanded expression and the reply becomes the curve.
+    if state.plot_simplify {
+        return run::start_plot_simplify(state, expanded, source);
+    }
     if let CurveKind::Parametric { param, .. } = &kind {
         // A parametric curve asks for its parameter range first (derive-reference §8;
         // implementation-plan P7.9 loop c; ADR 0028 §12): nothing is added yet — the form's
@@ -105,7 +125,7 @@ pub(crate) fn add(state: &mut AppState) {
             param: param.clone(),
         });
         open_range_form(state, param);
-        return;
+        return Vec::new();
     }
     finish_add(
         state,
@@ -115,6 +135,48 @@ pub(crate) fn add(state: &mut AppState) {
             range: None,
         },
     );
+    Vec::new()
+}
+
+/// The reply of a `plot.add` simplify-first job (implementation-plan P7.9 loop d; ADR 0028 §1):
+/// the engine's first result `expr` is expanded, classified and compiled again, exactly as
+/// [`add`] does with its target. A parametric result opens its parameter-range form as `add`
+/// does (through `pending` and [`open_range_form`]); anything else is added at once through
+/// [`finish_add`] as the curve of the source entry `source`, with no range — the pane opens
+/// Beside when Hidden and the mode becomes Plot. A result that cannot be plotted is refused with
+/// `Plot: <reason>` and nothing changes — no curve, no pane, no mode. The engine's `note`, when
+/// there is one, is shown once the curve is decided. Nothing is appended to the entries.
+pub(crate) fn add_simplified(
+    state: &mut AppState,
+    expr: Expr,
+    source: Option<EntryId>,
+    note: Option<String>,
+) {
+    match classify_target(state, &expr) {
+        Ok((expanded, kind)) => {
+            if let CurveKind::Parametric { param, .. } = &kind {
+                state.plot.pending = Some(PendingAdd {
+                    expr: expanded,
+                    source,
+                    param: param.clone(),
+                });
+                open_range_form(state, param);
+            } else {
+                finish_add(
+                    state,
+                    Curve {
+                        expr: expanded,
+                        source,
+                        range: None,
+                    },
+                );
+            }
+            if let Some(note) = note {
+                state.info(note);
+            }
+        }
+        Err(error) => state.error(format!("Plot: {error}")),
+    }
 }
 
 /// `plot.exit` (Esc in Plot mode): back to the algebra window; the pane and the curves stay,
