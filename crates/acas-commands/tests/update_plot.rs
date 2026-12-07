@@ -256,3 +256,25 @@ fn the_plot_commands_work_while_a_job_runs() {
     quiet(&mut state, "plot.add");
     assert_eq!(state.session.curves().len(), 1);
 }
+
+#[test]
+fn p_on_an_expression_already_plotted_makes_it_current_instead_of_adding_it() {
+    // Owner's P7.11 live check: pressing P again on #1 added the parabola again, so its colour
+    // changed and the legend merged the copies (implementation-plan P7.12, P).
+    let mut state = with_entries(&["x^2", "sin(x)"]);
+    quiet(&mut state, "plot.add");
+    quiet(&mut state, "plot.exit");
+    quiet(&mut state, "nav.prev");
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.plot.current, 1);
+    quiet(&mut state, "plot.exit");
+    quiet(&mut state, "nav.next");
+    quiet(&mut state, "plot.add");
+    assert_eq!(curve_exprs(&state), [typed("sin(x)"), typed("x^2")]);
+    assert_eq!(state.plot.current, 0);
+    assert_eq!(state.mode, Mode::Plot);
+    // No undo step for a curve that was not added.
+    quiet(&mut state, "plot.exit");
+    quiet(&mut state, "edit.undo");
+    assert_eq!(curve_exprs(&state), [typed("sin(x)")]);
+}

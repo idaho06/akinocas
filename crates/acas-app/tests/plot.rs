@@ -225,3 +225,28 @@ fn with_the_aspect_lock_the_curve_fills_the_widened_axis() {
         "{lo}..{hi} in {r:?}"
     );
 }
+
+/// The rectangles of the last frame stroked in the selection colour that enclose the plot's
+/// frame: the active-pane border.
+fn borders(h: &App) -> usize {
+    let colour = h.ctx.global_style().visuals.selection.bg_fill;
+    let frame = rect(h);
+    shapes(h)
+        .iter()
+        .filter(|s| match s {
+            Shape::Rect(r) => {
+                r.stroke.width >= 1.0 && r.stroke.color == colour && r.rect.contains_rect(frame)
+            }
+            _ => false,
+        })
+        .count()
+}
+
+#[test]
+fn a_border_shows_that_the_plot_has_the_keys() {
+    // Owner's P7.11 live check: only the status line said PLOT (implementation-plan P7.12).
+    let mut h = plotted(&["x^2"]);
+    assert_eq!(borders(&h), 1, "no border in Plot mode");
+    press(&mut h, Key::Escape);
+    assert_eq!(borders(&h), 0, "a border in Home");
+}

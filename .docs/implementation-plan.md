@@ -2282,6 +2282,19 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Owner live check:** every plot key and the mouse, Beside and Under, `1/sin x` without
   vertical lines.
 
+### P7.12 The owner's P7.11 live-check findings (2026-12-07)
+- **Status:** tests written (5 in `acas-commands`, 1 in `acas-app`).
+- Only the status line said which side had the keys: a border in the selection colour around
+  the plot pane in Plot mode (P).
+- `P` again on a plotted entry added the curve again, so its colour changed and the legend
+  merged the copies: `P` on an expression already plotted makes that curve current and adds
+  nothing (P). The palette loses its grey, which read as a hidden curve.
+- A click in the pane under an open form entered Plot mode, and `Esc` then left the form open
+  with no way to close it: while a form, the menu or the palette is open, a click changes
+  nothing.
+- `Ctrl+P` did not work in Plot mode: the palette, undo, redo and quit keys work there too.
+- Commits: `test(commands): specify the plot live-check fixes`, `test(app): …`, then the feats.
+
 ### P7.11 *Exploring Derive* plots and phase check
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**

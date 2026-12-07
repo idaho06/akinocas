@@ -403,3 +403,53 @@ fn the_plot_keys_change_nothing_else() {
     assert_eq!(state.session.entries().len(), entries);
     assert_eq!(state.mode, Mode::Plot);
 }
+
+// ---------------------------------------------------------------- the owner's P7.11 live check
+
+#[test]
+fn a_click_in_the_pane_leaves_an_open_form_alone() {
+    // A click entered Plot mode under the options form, so Esc then left the form open with no
+    // way to close it (implementation-plan P7.12).
+    let mut state = plotted(&["x^2"]);
+    quiet(&mut state, "plot.options");
+    assert_eq!(state.mode, Mode::Form);
+    act(&mut state, Action::PlotSetCross { x: -2.0, y: 3.0 });
+    assert_eq!(state.mode, Mode::Form);
+    assert!(state.form.is_some());
+    assert_cross(&state, 1.0, 1.0);
+}
+
+#[test]
+fn a_click_leaves_the_palette_and_the_menu_alone_too() {
+    let mut state = plotted(&["x^2"]);
+    for (open, mode) in [("palette.open", Mode::Palette), ("menu.open", Mode::Menu)] {
+        quiet(&mut state, open);
+        act(&mut state, Action::PlotSetCross { x: -2.0, y: 3.0 });
+        assert_eq!(state.mode, mode, "{open}");
+        assert_cross(&state, 1.0, 1.0);
+        let close = if open == "palette.open" {
+            "palette.close"
+        } else {
+            "menu.close"
+        };
+        quiet(&mut state, close);
+    }
+}
+
+#[test]
+fn the_palette_undo_and_quit_work_in_plot_mode() {
+    let mut state = plotted(&["x^2"]);
+    quiet(&mut state, "palette.open");
+    assert_eq!(state.mode, Mode::Palette);
+    quiet(&mut state, "palette.close");
+    assert_eq!(state.mode, Mode::Plot);
+    quiet(&mut state, "edit.undo");
+    assert!(state.session.curves().is_empty());
+    quiet(&mut state, "edit.redo");
+    assert_eq!(state.session.curves().len(), 1);
+    let reg = registry();
+    for id in ["palette.open", "edit.undo", "edit.redo", "app.quit"] {
+        let spec = reg.get(id).expect(id);
+        assert!(spec.modes.contains(&Mode::Plot), "{id}");
+    }
+}
