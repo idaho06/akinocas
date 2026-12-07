@@ -81,6 +81,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "acas-plot"
+version = "0.0.0"
+dependencies = [
+ "acas-expr",
+ "num-bigint",
+ "num-rational",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "acas-render"
 version = "0.0.0"
 dependencies = [

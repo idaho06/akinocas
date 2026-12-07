@@ -2123,6 +2123,7 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 - **Commits:** `test(keys): specify plus and plot repeats`, `feat(keys): plus and plot repeats`.
 
 ### P7.3 `acas-plot`: the evaluator
+- **Status:** tests written (23, `tests/eval.rs`).
 - **New crate** `crates/acas-plot`, depending on `acas-expr` only. Claude writes the skeleton
   with the tests.
 - **Scope:** `Cargo.toml`, `src/{lib,eval,error}.rs`, `tests/eval.rs`.
@@ -2136,8 +2137,10 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   - refused with `PlotError` (`cannot plot erf`): `erf gamma comb gcd lcm`, `i`, `inf`, the
     calculus heads, unexpanded `Call`s, vectors, matrices, `Opaque`, nested relations, a free
     variable not in `vars`;
-  - degrees as in `acas-symplex/src/context.rs`: trigonometric arguments × π/180, inverse
-    results back;
+  - degrees as in `acas-symplex/src/context.rs`: the arguments of `sin cos tan cot sec csc`
+    × π/180; inverse and hyperbolic functions unchanged;
+  - `mod(a, b)` = `a − b·floor(a/b)`, the sign of the divisor (P); a huge integer is `±inf`, not
+    an error;
   - domain errors give `NaN`.
 - **Tests:** relative tolerance 1e-12, no float snapshots (CI also runs on Windows).
 - **Commits:** `test(plot): specify the evaluator`, `feat(plot): f64 evaluator`.
