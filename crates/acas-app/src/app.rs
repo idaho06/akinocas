@@ -443,6 +443,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     && is_choice(&field.kind)
                 {
                     self.dispatch(ctx, Action::FormEdit(focus, text.clone()));
+                } else if mode == Mode::Form
+                    && let Some(step) = arrow_step(&event)
+                    && let Some((focus, field)) = self.focused_field()
+                    && let Some(label) = crate::form::stepped_option(field, step)
+                {
+                    // P8.1e (the owner's P8.1d live check): `←`/`→` step through the focused
+                    // choice's options, wrapping; a pick by label keeps the focus.
+                    self.dispatch(ctx, Action::FormEdit(focus, label));
                 } else {
                     kept.push(event);
                 }
@@ -793,5 +801,22 @@ impl<'a> FormulaPainter<'a> {
 impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
+    }
+}
+
+/// The step of a pressed `←` (−1) or `→` (+1) with no modifier, else `None` (P8.1e).
+fn arrow_step(event: &egui::Event) -> Option<i32> {
+    match event {
+        egui::Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } if modifiers.is_none() => match key {
+            egui::Key::ArrowLeft => Some(-1),
+            egui::Key::ArrowRight => Some(1),
+            _ => None,
+        },
+        _ => None,
     }
 }

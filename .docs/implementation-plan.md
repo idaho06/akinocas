@@ -2558,6 +2558,17 @@ Phase 8 was detailed at its mini-gate on 2026-12-07. The owner's decisions are i
   button with unsaved changes.
 - **Commits:** `test(app): specify the file runtime`, then `feat(app): file dialog and runtime`.
 
+### P8.1e The owner's P8.1d live-check findings (2026-12-07)
+- **Status:** done (2026-12-07): 2 tests in `acas-app` `tests/form.rs`. Implemented by Claude
+  (smaller than a spec). The live check of Ctrl+S, Ctrl+O, Open recent and the close button
+  passed on Linux.
+- The arrow keys did not move between a choice field's options; only the letters did, and
+  nothing showed them (owner: "not intuitive"). Now `←`/`→` step through the focused choice's
+  options, wrapping around, without moving the focus (P), and each option's letter is
+  underlined, as in the menu bar (P). This holds for every form's choice fields.
+- Commits: `test(app): specify the arrows in a choice`, `fix(app): arrows and underlined letters
+  in a choice`.
+
 ### P8.2b `acas-app`: config directory, preferences, key map and recent files
 - **Scope:** `Cargo.toml` (`directories`), `src/{config,app,main}.rs`, `tests/config.rs`.
 - **Spec:**

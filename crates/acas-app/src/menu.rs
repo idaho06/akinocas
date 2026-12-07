@@ -481,7 +481,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
 }
 
 /// A label whose mnemonic letter is underlined (Derive's capitals), as a [`LayoutJob`].
-fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
+pub(crate) fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let color = ui.visuals().text_color();
     let plain = TextFormat::simple(font.clone(), color);
