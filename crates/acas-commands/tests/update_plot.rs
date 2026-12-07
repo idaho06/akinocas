@@ -117,10 +117,12 @@ fn the_curve_is_a_copy_of_the_expression_when_plotted() {
 }
 
 #[test]
-fn a_parametric_curve_gets_minus_pi_to_pi() {
-    // Derive's default range for a 2-vector (derive-reference §8); a form comes in loop c.
+fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
+    // Derive's default range for a 2-vector (derive-reference §8): P opens the range form
+    // (loop c), and Enter takes −π..π.
     let mut state = with_entries(&["[cos(t), sin(t)]"]);
     quiet(&mut state, "plot.add");
+    quiet(&mut state, "form.submit");
     let curve = &state.session.curves()[0];
     assert_eq!(curve.range, Some((typed("-pi"), typed("pi"))));
 }

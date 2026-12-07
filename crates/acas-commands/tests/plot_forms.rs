@@ -1,0 +1,263 @@
+//! Forms for App commands (implementation-plan P7.9 loop c; ADR 0028 §12): Plot options (`O`)
+//! and the parameter range of a parametric curve (Derive prompts for min and max, −π..π;
+//! derive-reference §8). These forms have no expression field.
+
+use std::f64::consts::PI;
+
+use acas_commands::{
+    Action, AppState, ArgKind, CommandId, FieldKind, FormState, Mode, Registry, update,
+};
+use acas_expr::Expr;
+use acas_expr::parser::{ParseContext, parse};
+use acas_session::{PlotView, Provenance};
+
+fn registry() -> Registry {
+    Registry::builtin()
+}
+
+fn typed(text: &str) -> Expr {
+    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+fn with_entries(texts: &[&str]) -> AppState {
+    let mut state = AppState::new();
+    for text in texts {
+        let id = state
+            .session
+            .append(typed(text), Some(text.to_string()), Provenance::Authored);
+        state.highlight = Some(id);
+    }
+    state
+}
+
+fn quiet(state: &mut AppState, id: &str) {
+    let effects = update(state, &registry(), Action::Run(CommandId::new(id)));
+    assert!(effects.is_empty(), "{id}: {effects:?}");
+}
+
+fn edit(state: &mut AppState, field: usize, text: &str) {
+    let effects = update(state, &registry(), Action::FormEdit(field, text.into()));
+    assert!(effects.is_empty());
+}
+
+fn form(state: &AppState) -> &FormState {
+    state.form.as_ref().expect("a form is open")
+}
+
+fn names(state: &AppState) -> Vec<&str> {
+    form(state).fields.iter().map(|f| f.name.as_str()).collect()
+}
+
+fn labels(state: &AppState) -> Vec<&str> {
+    form(state)
+        .fields
+        .iter()
+        .map(|f| f.label.as_str())
+        .collect()
+}
+
+fn texts(state: &AppState) -> Vec<&str> {
+    form(state).fields.iter().map(|f| f.text.as_str()).collect()
+}
+
+#[track_caller]
+fn assert_near(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-12, "{actual} ≠ {expected}");
+}
+
+// ---------------------------------------------------------------- the registry
+
+#[test]
+fn plot_options_is_available_on_o_in_plot_mode_and_in_the_menu() {
+    let reg = registry();
+    let spec = reg.get("plot.options").expect("plot.options");
+    assert!(spec.available);
+    assert_eq!(spec.default_keys, ["O"]);
+    assert_eq!(spec.modes, [Mode::Home, Mode::Select, Mode::Plot]);
+    assert!(spec.menu.is_some());
+}
+
+// ---------------------------------------------------------------- Plot options
+
+#[test]
+fn o_opens_the_options_form_with_the_view_and_no_expression_field() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.add");
+    quiet(&mut state, "plot.options");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(
+        names(&state),
+        ["xmin", "xmax", "ymin", "ymax", "lock", "grid"]
+    );
+    assert_eq!(
+        labels(&state),
+        ["x min", "x max", "y min", "y max", "Aspect lock", "Grid"]
+    );
+    assert_eq!(texts(&state), ["-5", "5", "-5", "5", "No", "Yes"]);
+    assert!(
+        form(&state)
+            .fields
+            .iter()
+            .all(|f| f.kind != FieldKind::Target)
+    );
+    assert!(matches!(
+        form(&state).fields[4].kind,
+        FieldKind::Arg(ArgKind::Choice { .. })
+    ));
+    assert_eq!(form(&state).focus, 0);
+}
+
+#[test]
+fn the_form_shows_the_current_view() {
+    let mut state = with_entries(&["x^2"]);
+    state.session.set_plot_view(PlotView {
+        x: (-1.5, 2.0),
+        y: (0.0, 10.0),
+        lock_aspect: true,
+        grid: false,
+    });
+    quiet(&mut state, "plot.options");
+    assert_eq!(texts(&state), ["-1.5", "2", "0", "10", "Yes", "No"]);
+}
+
+#[test]
+fn enter_sets_the_view_from_the_fields_and_goes_back() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.add");
+    quiet(&mut state, "plot.options");
+    edit(&mut state, 0, "-pi");
+    edit(&mut state, 1, "2*pi");
+    edit(&mut state, 3, "1/2");
+    edit(&mut state, 4, "y");
+    edit(&mut state, 5, "n");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Plot);
+    assert!(state.form.is_none());
+    let v = *state.session.plot_view();
+    assert_near(v.x.0, -PI);
+    assert_near(v.x.1, 2.0 * PI);
+    assert_eq!(v.y, (-5.0, 0.5));
+    assert!(v.lock_aspect);
+    assert!(!v.grid);
+}
+
+#[test]
+fn options_from_the_menu_go_back_home() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.options");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(*state.session.plot_view(), PlotView::default());
+}
+
+#[test]
+fn the_options_are_not_an_undo_step() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.options");
+    edit(&mut state, 5, "n");
+    quiet(&mut state, "form.submit");
+    assert!(!state.session.plot_view().grid);
+    quiet(&mut state, "edit.undo");
+    assert!(!state.session.plot_view().grid);
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn esc_leaves_the_view_as_it_was() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.add");
+    quiet(&mut state, "plot.options");
+    edit(&mut state, 0, "-1");
+    quiet(&mut state, "form.cancel");
+    assert_eq!(state.mode, Mode::Plot);
+    assert_eq!(*state.session.plot_view(), PlotView::default());
+}
+
+#[test]
+fn a_bad_bound_keeps_the_form_open_with_the_error_on_it() {
+    for (field, text) in [(0, "2+"), (1, "a"), (2, "sqrt(-1)"), (3, "1/0")] {
+        let mut state = with_entries(&["x^2"]);
+        quiet(&mut state, "plot.options");
+        edit(&mut state, field, text);
+        quiet(&mut state, "form.submit");
+        assert_eq!(state.mode, Mode::Form, "{text}");
+        assert!(form(&state).fields[field].error.is_some(), "{text}");
+        assert_eq!(*state.session.plot_view(), PlotView::default(), "{text}");
+    }
+}
+
+#[test]
+fn a_minimum_not_below_its_maximum_is_refused_on_the_maximum() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.options");
+    edit(&mut state, 2, "3");
+    edit(&mut state, 3, "3");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(
+        form(&state).fields[3].error.as_deref(),
+        Some("must be more than y min")
+    );
+    assert_eq!(form(&state).fields[2].error, None);
+}
+
+// ---------------------------------------------------------------- a parametric curve's range
+
+#[test]
+fn p_on_a_two_vector_asks_for_the_parameter_s_range() {
+    let mut state = with_entries(&["[cos(t), sin(t)]"]);
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(names(&state), ["min", "max"]);
+    assert_eq!(labels(&state), ["t min", "t max"]);
+    assert_eq!(texts(&state), ["-pi", "pi"]);
+    assert!(state.session.curves().is_empty());
+}
+
+#[test]
+fn enter_plots_it_on_the_range_as_typed() {
+    let mut state = with_entries(&["[cos(t), sin(t)]"]);
+    quiet(&mut state, "plot.add");
+    edit(&mut state, 0, "0");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Plot);
+    let curve = &state.session.curves()[0];
+    assert_eq!(curve.expr, typed("[cos(t), sin(t)]"));
+    assert_eq!(curve.range, Some((typed("0"), typed("pi"))));
+    assert_eq!(curve.source, state.highlight);
+}
+
+#[test]
+fn esc_plots_nothing() {
+    let mut state = with_entries(&["[cos(t), sin(t)]"]);
+    quiet(&mut state, "plot.add");
+    quiet(&mut state, "form.cancel");
+    assert_eq!(state.mode, Mode::Home);
+    assert!(state.session.curves().is_empty());
+}
+
+#[test]
+fn a_bad_range_keeps_the_form_open() {
+    let mut state = with_entries(&["[cos(t), sin(t)]"]);
+    quiet(&mut state, "plot.add");
+    edit(&mut state, 0, "pi");
+    edit(&mut state, 1, "0");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(
+        form(&state).fields[1].error.as_deref(),
+        Some("must be more than t min")
+    );
+    edit(&mut state, 1, "u");
+    quiet(&mut state, "form.submit");
+    assert!(form(&state).fields[1].error.is_some());
+    assert!(state.session.curves().is_empty());
+}
+
+#[test]
+fn other_curves_need_no_form() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.mode, Mode::Plot);
+    assert!(state.form.is_none());
+}

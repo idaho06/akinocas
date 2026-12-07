@@ -2246,7 +2246,10 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
   parametric: steps in `t`; implicit: `Trace: not for implicit curves`, P). Actions
   `PlotResized(w, h)` (for the pixel step), `PlotPan`, `PlotZoomAt`, `PlotSetCross` (mouse). The
   status line's middle part in Plot mode: `Cross x: 1.25 y: 0.5`, and `Tracing #3`.
-- **c. Forms for App commands:** a `FormState` without the expression field; `submit` hands App
+- **c. Forms for App commands** (tests written: 14 in `tests/plot_forms.rs`; P: the bounds
+  show as Rust prints them (`-5`, `1.5`), the choices are No/Yes, a bad bound or min ≥ max puts
+  the error on the field (`must be more than y min`), the options are not an undo step, the
+  range form's fields are `t min`/`t max` after the parameter): a `FormState` without the expression field; `submit` hands App
   commands to a handler. `plot.options` (`O`, Plot menu): x and y min/max as expressions
   (`-pi`), evaluated with `compile`; aspect lock Off/On; grid On/Off; min ≥ max keeps the form
   open with the error on the field. A parametric `P` opens a t min/max form (−π..π).

@@ -247,8 +247,8 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): persistence and preferences (Phase 8), plot
-/// options (P7.9 loop c), themes and help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17); the
+/// The commands of later phases (ADR 0027 §4): persistence and preferences (Phase 8), themes
+/// and help pages (Phase 9), and Declare variable (P8.2, ADR 0027 §17); the
 /// palette is available since P6.5.
 const LATER: &[&str] = &[
     "session.new",
@@ -260,7 +260,6 @@ const LATER: &[&str] = &[
     "export.plot",
     "app.preferences",
     "view.theme",
-    "plot.options",
     "session.declare",
     "help.keys",
     "help.syntax",
@@ -301,7 +300,7 @@ fn running_a_command_of_a_later_phase_says_so() {
 fn restricting_the_registry_keeps_availability() {
     let caps = acas_engine::Capabilities::default();
     let restricted = registry().restricted_to(&caps);
-    assert!(!restricted.is_available("plot.options"));
+    assert!(!restricted.is_available("export.plot"));
     assert!(restricted.is_available("algebra.simplify"));
 }
 

@@ -108,7 +108,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("view.zoom_in", App, &[], &[Home, Select]),
     ("view.zoom_out", App, &[], &[Home, Select]),
     ("view.theme", App, &[], &[Home, Select]),
-    ("plot.options", App, &[], &[Home, Select]),
+    ("plot.options", App, &["O"], &[Home, Select, Plot]),
     ("plot.clear", App, &[], &[Home, Select, Plot]),
     ("session.input_mode", App, &[], &[Home, Select]),
     ("session.multiplication", App, &[], &[Home, Select]),
