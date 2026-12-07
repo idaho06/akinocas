@@ -17,6 +17,8 @@
 //!
 //! Text is XML-escaped (`&`, `<`, `>`, `"`, `'`). Lines end with `\n`.
 
+use std::fmt::Write as _;
+
 use crate::view::{Polyline, View};
 
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
@@ -35,27 +37,242 @@ pub struct SvgCurve {
 /// range is empty or not finite. Each tick is `k × step` for an integer `k`, so `0` is exactly
 /// zero when it is in range.
 pub fn ticks(lo: f64, hi: f64, max: usize) -> Vec<f64> {
-    let _ = (lo, hi, max);
-    todo!("P8.4a")
+    if max == 0 || !lo.is_finite() || !hi.is_finite() || lo >= hi {
+        return Vec::new();
+    }
+    let range = hi - lo;
+    let start = ((range / max as f64).log10().floor() as i64 - 1).clamp(-320, 300) as i32;
+    let mut k = start;
+    loop {
+        let pow = 10f64.powi(k);
+        if !pow.is_finite() {
+            return Vec::new();
+        }
+        for m in [1.0, 2.0, 5.0] {
+            let step = m * pow;
+            if step > 0.0
+                && let Some(ts) = multiples(lo, hi, step, max)
+            {
+                return ts;
+            }
+        }
+        k += 1;
+    }
+}
+
+/// The multiples of `step` in `lo..=hi` when there are between 1 and `max` of them (a tiny
+/// tolerance of `1e-9 * step` makes exact ends count), or `None`. Each tick is clamped into
+/// `lo..=hi` when it falls outside only by rounding error, and dropped otherwise; `0` is never
+/// `-0.0`.
+fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
+    let tol = 1e-9 * step;
+    let n_lo = (lo / step - tol).ceil();
+    let n_hi = (hi / step + tol).floor();
+    let count = n_hi - n_lo + 1.0;
+    if !(count >= 1.0 && count <= max as f64) {
+        return None;
+    }
+    let mut out = Vec::with_capacity((count as usize).min(4096));
+    let mut n = n_lo;
+    while n <= n_hi {
+        let raw = n * step;
+        let mut v = if raw == 0.0 { 0.0 } else { raw };
+        let slack = tol * step + 8.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(v.abs());
+        if v < lo {
+            if lo - v > slack {
+                n += 1.0;
+                continue;
+            }
+            v = lo;
+        } else if v > hi {
+            if v - hi > slack {
+                n += 1.0;
+                continue;
+            }
+            v = hi;
+        }
+        out.push(v);
+        n += 1.0;
+    }
+    Some(out)
 }
 
 /// A tick's label: `value` with as many decimals as `step` needs (none for a step ≥ 1, one
 /// for 0.5 or 0.2, two for 0.05, …), and `0` never shown as `-0`.
 pub fn tick_label(value: f64, step: f64) -> String {
-    let _ = (value, step);
-    todo!("P8.4a")
+    let decimals = if step >= 1.0 {
+        0
+    } else if step > 0.0 && step.is_finite() {
+        (-step.log10() - 1e-9).ceil() as usize
+    } else {
+        0
+    };
+    let mut text = format!("{:.*}", decimals, value);
+    if text.starts_with('-') && text[1..].parse::<f64>() == Ok(0.0) {
+        text.remove(0);
+    }
+    text
 }
 
 /// The pixel position of the data point `p` in a picture of `size` (width, height) showing
 /// `view`: `x.0` at the left edge (0), `x.1` at the right (W); `y.1` at the top (0), `y.0` at
 /// the bottom (H).
 pub fn to_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> [f64; 2] {
-    let _ = (view, size, p);
-    todo!("P8.4a")
+    let px = (p[0] - view.x.0) / (view.x.1 - view.x.0) * size.0 as f64;
+    let py = (view.y.1 - p[1]) / (view.y.1 - view.y.0) * size.1 as f64;
+    [px, py]
 }
 
 /// The SVG document of the plot (see the module docs).
 pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) -> String {
-    let _ = (curves, view, size, grid);
-    todo!("P8.4a")
+    let (w, h) = size;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">"
+    );
+    let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>");
+    let xs = ticks(view.x.0, view.x.1, (w / 80).max(2) as usize);
+    let ys = ticks(view.y.0, view.y.1, (h / 40).max(2) as usize);
+    if grid {
+        for &t in &xs {
+            let x = to_pixel(view, size, [t, view.y.0])[0];
+            let _ = writeln!(
+                out,
+                "<line class=\"grid\" x1=\"{x}\" y1=\"0\" x2=\"{x}\" y2=\"{h}\" stroke=\"#dddddd\"/>"
+            );
+        }
+        for &t in &ys {
+            let y = to_pixel(view, size, [view.x.0, t])[1];
+            let _ = writeln!(
+                out,
+                "<line class=\"grid\" x1=\"0\" y1=\"{y}\" x2=\"{w}\" y2=\"{y}\" stroke=\"#dddddd\"/>"
+            );
+        }
+    }
+    if view.y.0 <= 0.0 && 0.0 <= view.y.1 {
+        let y = to_pixel(view, size, [view.x.0, 0.0])[1];
+        let _ = writeln!(
+            out,
+            "<line class=\"axis\" x1=\"0\" y1=\"{y}\" x2=\"{w}\" y2=\"{y}\" stroke=\"#000000\"/>"
+        );
+    }
+    if view.x.0 <= 0.0 && 0.0 <= view.x.1 {
+        let x = to_pixel(view, size, [0.0, view.y.0])[0];
+        let _ = writeln!(
+            out,
+            "<line class=\"axis\" x1=\"{x}\" y1=\"0\" x2=\"{x}\" y2=\"{h}\" stroke=\"#000000\"/>"
+        );
+    }
+    let x_step = step_of(&xs);
+    for &t in &xs {
+        let x = to_pixel(view, size, [t, view.y.0])[0];
+        let _ = writeln!(
+            out,
+            "<text class=\"tick\" x=\"{x}\" y=\"{h}\" font-size=\"10\" fill=\"#555555\">{}</text>",
+            escape(&tick_label(t, x_step))
+        );
+    }
+    let y_step = step_of(&ys);
+    for &t in &ys {
+        let y = to_pixel(view, size, [view.x.0, t])[1];
+        let _ = writeln!(
+            out,
+            "<text class=\"tick\" x=\"0\" y=\"{y}\" font-size=\"10\" fill=\"#555555\">{}</text>",
+            escape(&tick_label(t, y_step))
+        );
+    }
+    for curve in curves {
+        let colour = hex(curve.rgb);
+        for polyline in &curve.polylines {
+            for run in finite_runs(polyline) {
+                if let Some(d) = path_d(run, view, size) {
+                    let _ = writeln!(
+                        out,
+                        "<path class=\"curve\" d=\"{d}\" stroke=\"{colour}\" stroke-width=\"1.5\" fill=\"none\"/>"
+                    );
+                }
+            }
+        }
+    }
+    let mut line = 0usize;
+    for curve in curves {
+        if curve.label.is_empty() {
+            continue;
+        }
+        let y = 16 + 14 * line;
+        let _ = writeln!(
+            out,
+            "<text class=\"legend\" x=\"8\" y=\"{y}\" font-size=\"12\" fill=\"{}\">{}</text>",
+            hex(curve.rgb),
+            escape(&curve.label)
+        );
+        line += 1;
+    }
+    let _ = writeln!(out, "</svg>");
+    out
+}
+
+/// The distance between consecutive ticks, or `1.0` when there are fewer than two.
+fn step_of(ts: &[f64]) -> f64 {
+    if ts.len() >= 2 { ts[1] - ts[0] } else { 1.0 }
+}
+
+/// The maximal runs of at least two consecutive points of `polyline` whose both coordinates
+/// are finite (a non-finite point splits the run).
+fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
+    let mut runs = Vec::new();
+    let mut start = 0usize;
+    for (i, p) in polyline.iter().enumerate() {
+        if p[0].is_finite() && p[1].is_finite() {
+            continue;
+        }
+        if i - start >= 2 {
+            runs.push(&polyline[start..i]);
+        }
+        start = i + 1;
+    }
+    if polyline.len() - start >= 2 {
+        runs.push(&polyline[start..]);
+    }
+    runs
+}
+
+/// The `d` attribute of the path through `points` in pixel coordinates, or `None` when a pixel
+/// is not finite.
+fn path_d(points: &[[f64; 2]], view: &View, size: (u32, u32)) -> Option<String> {
+    let mut d = String::new();
+    for (i, &p) in points.iter().enumerate() {
+        let [px, py] = to_pixel(view, size, p);
+        if !px.is_finite() || !py.is_finite() {
+            return None;
+        }
+        if i == 0 {
+            let _ = write!(d, "M {px} {py}");
+        } else {
+            let _ = write!(d, " L {px} {py}");
+        }
+    }
+    Some(d)
+}
+
+/// The lowercase `#rrggbb` form of `rgb`.
+fn hex(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+/// `text` with the XML special characters escaped.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
