@@ -1,0 +1,16 @@
+[package]
+name = "s8-files"
+description = "Spike S8: native file dialog, pane screenshot to PNG, image clipboard, config dir (throwaway, P8.1b)"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+eframe = { version = "=0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wayland", "wgpu", "x11"] }
+rfd = "0.18.0"
+directories = "6.0.0"
+png = "0.18.1"
+
+[dev-dependencies]
+egui_kittest = "=0.38.0"
