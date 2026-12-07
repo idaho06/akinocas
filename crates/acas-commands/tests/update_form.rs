@@ -1046,3 +1046,41 @@ fn a_click_outside_the_fields_or_without_a_form_changes_nothing() {
     assert!(update(&mut state, &Registry::builtin(), Action::FormFocus(0)).is_empty());
     assert_eq!(state.form, None);
 }
+
+// ---------------------------------------------------------------- arrows in a choice (P8.1e)
+
+#[test]
+fn a_step_moves_through_a_choice_wrapping_and_keeps_the_focus() {
+    let mut state = with_entries(&["x^2-1"]);
+    run(&mut state, "algebra.factor");
+    assert_eq!(form(&state).focus, 1);
+    assert_eq!(form(&state).fields[1].text, "Rational");
+    let step = |state: &mut AppState, by: i32| {
+        update(state, &Registry::builtin(), Action::FormStep(1, by));
+    };
+    step(&mut state, 1);
+    assert_eq!(form(&state).fields[1].text, "raDical");
+    step(&mut state, 1);
+    step(&mut state, 1);
+    assert_eq!(
+        form(&state).fields[1].text,
+        "Trivial",
+        "past the last wraps to the first"
+    );
+    step(&mut state, -1);
+    assert_eq!(
+        form(&state).fields[1].text,
+        "Complex",
+        "before the first wraps to the last"
+    );
+    assert_eq!(form(&state).focus, 1);
+}
+
+#[test]
+fn a_step_on_a_text_field_changes_nothing() {
+    let mut state = with_entries(&["x^2-1"]);
+    run(&mut state, "algebra.factor");
+    let before = form(&state).fields[0].text.clone();
+    update(&mut state, &Registry::builtin(), Action::FormStep(0, 1));
+    assert_eq!(form(&state).fields[0].text, before);
+}

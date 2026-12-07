@@ -519,7 +519,7 @@ pub(crate) fn shortcut_text(keymap: &KeyMap, id: &str) -> Option<String> {
 
 /// Whether the modifiers are plain: no modifier, or Shift only (hotkeys are
 /// case-insensitive) — [`ChordClass::Plain`] of the key adapter's [`Mods`](acas_keys::Mods).
-fn is_plain(m: &egui::Modifiers) -> bool {
+pub(crate) fn is_plain(m: &egui::Modifiers) -> bool {
     ChordClass::of(crate::input::mods(m)) == ChordClass::Plain
 }
 

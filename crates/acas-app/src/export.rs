@@ -15,24 +15,17 @@
 use eframe::egui::{ColorImage, Rect};
 
 /// The part of the screenshot `image` under `rect` (in points, `pixels_per_point` pixels each),
-/// encoded as an 8-bit RGBA PNG.
+/// encoded as an 8-bit RGBA PNG by `tiny-skia` (already the glyph rasteriser's): egui's pixels
+/// are premultiplied, as a `Pixmap`'s, and `encode_png` un-premultiplies them.
 pub fn png_of(image: &ColorImage, rect: Rect, pixels_per_point: f32) -> Result<Vec<u8>, String> {
-    encode_png(&image.region(&rect, Some(pixels_per_point)))
-}
-
-/// `image` as 8-bit RGBA PNG bytes (spike S8).
-fn encode_png(image: &ColorImage) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, image.width() as u32, image.height() as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let rgba: Vec<u8> = image
-        .pixels()
-        .iter()
-        .flat_map(|c| c.to_srgba_unmultiplied())
-        .collect();
-    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
-    writer.finish().map_err(|e| e.to_string())?;
-    Ok(bytes)
+    let part = image.region(&rect, Some(pixels_per_point));
+    let size = u32::try_from(part.width())
+        .ok()
+        .zip(u32::try_from(part.height()).ok())
+        .and_then(|(w, h)| tiny_skia::IntSize::from_wh(w, h))
+        .ok_or("the plot pane has no pixels")?;
+    let data = part.pixels().iter().flat_map(|c| c.to_array()).collect();
+    let pixmap =
+        tiny_skia::Pixmap::from_vec(data, size).ok_or("the screenshot has the wrong size")?;
+    pixmap.encode_png().map_err(|error| error.to_string())
 }

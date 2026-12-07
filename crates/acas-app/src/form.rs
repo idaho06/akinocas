@@ -29,22 +29,6 @@ pub(crate) fn is_choice(kind: &FieldKind) -> bool {
     matches!(kind, FieldKind::Arg(ArgKind::Choice { .. }))
 }
 
-/// The label of the option `step` places (−1 or +1) from the current one of the choice field
-/// `field`, wrapping around; `None` when `field` is not a choice or has no options (P8.1e).
-pub(crate) fn stepped_option(field: &acas_commands::FormField, step: i32) -> Option<String> {
-    let FieldKind::Arg(ArgKind::Choice { options, .. }) = &field.kind else {
-        return None;
-    };
-    let len = i32::try_from(options.len()).ok().filter(|&n| n > 0)?;
-    let current = options
-        .iter()
-        .position(|o| o.label == field.text)
-        .and_then(|i| i32::try_from(i).ok())
-        .unwrap_or(0);
-    let next = usize::try_from((current + step).rem_euclid(len)).ok()?;
-    Some(options[next].label.clone())
-}
-
 /// The form panel's per-frame state (P6.2c): the last (command, focused index) seen, so a
 /// field that just became focused gets its whole text selected once — typing then replaces
 /// the default, as Derive's prompts overwrite (P).

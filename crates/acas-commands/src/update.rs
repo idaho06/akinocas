@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
-use acas_expr::{Expr, ParseError, Path, print_canonical, print_latex};
+use acas_expr::print::mathml::MathTheme;
+use acas_expr::{Expr, ParseError, Path, print_canonical, print_latex, print_mathml};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
@@ -92,6 +93,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::FormFocus(index) => {
             form::focus_field(state, index);
+            Vec::new()
+        }
+        Action::FormStep(index, step) => {
+            form::step_choice(state, index, step);
             Vec::new()
         }
         Action::PaletteEdit(text) => {
@@ -201,7 +206,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical),
         "entry.copy_latex" => return copy_entry(state, print_latex),
-        "entry.copy_mathml" => return clipboard::copy_mathml(state),
+        "entry.copy_mathml" => {
+            return copy_entry(state, |expr| {
+                print_mathml(expr, None, &MathTheme::default())
+            });
+        }
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
         "edit.undo" => undo_redo(state, true),
@@ -226,7 +235,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.open"
         | "session.open_recent"
         | "session.save"
-        | "session.save_as" => return files::run(state, id.as_str()).unwrap_or_default(),
+        | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
         "view.zoom_in" => zoom(state, 1),
         "view.zoom_out" => zoom(state, -1),
@@ -423,23 +432,20 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 /// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
 /// handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
-    if spec.id.as_str() == "app.preferences" {
-        return prefs_form::submit(state, spec, form);
+    match spec.id.as_str() {
+        "app.preferences" => prefs_form::submit(state, spec, form),
+        "app.reset_preferences" => prefs_form::submit_reset(state, &form),
+        id @ ("session.new" | "session.open" | "session.open_recent" | "app.quit") => {
+            files::submit(state, id, &form)
+        }
+        "plot.options" => plot::submit_options(state, spec, form),
+        "plot.add" => plot::submit_range(state, spec, form),
+        _ => {
+            not_available(state, &spec.name);
+            form::close(state);
+            Vec::new()
+        }
     }
-    if spec.id.as_str() == "app.reset_preferences" {
-        return prefs_form::submit_reset(state, &form);
-    }
-    if (spec.id.as_str().starts_with("session.") || spec.id.as_str() == "app.quit")
-        && let Some(effects) = files::submit(state, spec, &form)
-    {
-        return effects;
-    }
-    if let Some(effects) = plot::submit(state, spec, form) {
-        return effects;
-    }
-    not_available(state, &spec.name);
-    form::close(state);
-    Vec::new()
 }
 
 // ---------------------------------------------------------------- applicability
@@ -807,7 +813,7 @@ fn about(state: &mut AppState) {
 /// kept. The applicability check above already refused it with
 /// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is
 /// highlighted.
-fn copy_entry(state: &AppState, print: fn(&Expr) -> String) -> Vec<Effect> {
+fn copy_entry(state: &AppState, print: impl Fn(&Expr) -> String) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };

@@ -37,7 +37,7 @@ use acas_expr::print_latex;
 use acas_session::{Body, PanePlace, Session};
 
 use crate::effect::Effect;
-use crate::files::{FilePurpose, FileRequest};
+use crate::files::{FilePurpose, FileRequest, with_default_extension};
 use crate::state::AppState;
 
 /// The session as a LaTeX document (see the module docs).
@@ -62,13 +62,33 @@ pub fn latex_document(session: &Session) -> String {
 
 /// `export.latex`: asks for the file to write (see the module docs).
 pub(crate) fn run(state: &mut AppState) -> Vec<Effect> {
-    if state.session.entries().is_empty() {
-        state.error("Export LaTeX: the session is empty");
+    let empty = state.session.entries().is_empty();
+    choose_export(
+        state,
+        FilePurpose::ExportLatex,
+        empty,
+        "the session is empty",
+    )
+}
+
+/// Asks for the file of the export `purpose`, suggesting the session's file with the purpose's
+/// extension — or, when `empty`, refuses with `<label>: <refusal>`.
+fn choose_export(
+    state: &mut AppState,
+    purpose: FilePurpose,
+    empty: bool,
+    refusal: &str,
+) -> Vec<Effect> {
+    if empty {
+        state.error(format!("{}: {refusal}", purpose.label()));
         return Vec::new();
     }
     vec![Effect::ChooseFile(FileRequest {
-        purpose: FilePurpose::ExportLatex,
-        suggested: state.file.as_ref().map(|file| file.with_extension("tex")),
+        purpose,
+        suggested: state
+            .file
+            .as_ref()
+            .map(|file| file.with_extension(purpose.extension())),
     })]
 }
 
@@ -114,26 +134,20 @@ pub enum PlotFormat {
 /// hidden. Then [`Effect::ExportPlot`] asks the app to write it; `FileWritten(ExportPlot)` says
 /// `Exported <name>`, `FileFailed` says `Export plot: <message>`.
 pub(crate) fn run_plot(state: &mut AppState) -> Vec<Effect> {
-    if state.session.curves().is_empty() {
-        state.error("Export plot: nothing to export");
-        return Vec::new();
-    }
-    vec![Effect::ChooseFile(FileRequest {
-        purpose: FilePurpose::ExportPlot,
-        suggested: state.file.as_ref().map(|file| file.with_extension("svg")),
-    })]
+    let empty = state.session.curves().is_empty();
+    choose_export(state, FilePurpose::ExportPlot, empty, "nothing to export")
 }
 
 /// `FileChosen(ExportPlot, path)` (see [`run_plot`]).
 pub(crate) fn plot_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    let path = with_default_extension(path, FilePurpose::ExportPlot);
     let extension = path
         .extension()
         .map(|extension| extension.to_string_lossy().to_lowercase());
-    let (path, format) = match extension.as_deref() {
-        Some("png") => (path, PlotFormat::Png),
-        Some("svg") => (path, PlotFormat::Svg),
-        None => (path.with_extension("svg"), PlotFormat::Svg),
-        Some(_) => {
+    let format = match extension.as_deref() {
+        Some("png") => PlotFormat::Png,
+        Some("svg") => PlotFormat::Svg,
+        _ => {
             state.error("Export plot: use .svg or .png");
             return Vec::new();
         }

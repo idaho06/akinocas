@@ -16,9 +16,8 @@ use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
 use crate::env::env_from;
-use crate::form::FormState;
 use crate::select;
-use crate::spec::{CommandSpec, Mode};
+use crate::spec::Mode;
 use crate::state::AppState;
 use crate::update::{highlighted_expr_ref, refuse_if_busy};
 
@@ -88,21 +87,6 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
         _ => return None,
     }
     Some(Vec::new())
-}
-
-/// `form.submit` of a plot form (ADR 0028 §12): `plot.options` and `plot.add` hand their form to
-/// their handler, which either finishes — closing the form back to the mode it was opened from —
-/// or puts it back open with the errors on the fields; `None` when `spec` is not a plot command.
-pub(crate) fn submit(
-    state: &mut AppState,
-    spec: &CommandSpec,
-    form: FormState,
-) -> Option<Vec<Effect>> {
-    match spec.id.as_str() {
-        "plot.options" => Some(submit_options(state, spec, form)),
-        "plot.add" => Some(submit_range(state, spec, form)),
-        _ => None,
-    }
 }
 
 /// `plot.add` (P; the Plot menu's Plot selection): the highlighted entry's expression — the

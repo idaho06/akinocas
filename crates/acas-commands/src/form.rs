@@ -158,13 +158,11 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         None => (sym("x"), None),
     };
     let mut defaults = default_args(spec, &target);
-    // The Approximate form's digits come from the preferences, not the registry's static
-    // default (P8.2a; ADR 0029 §9).
-    if spec.id.as_str() == "algebra.approximate" {
-        defaults.insert(
-            "digits".to_string(),
-            ArgValue::Int(state.prefs.approximate_digits),
-        );
+    // A preference sets a form's default over the registry's (ADR 0029 §10).
+    for arg in &spec.args {
+        if let Some(value) = state.prefs.arg_default(spec.id.as_str(), &arg.name) {
+            defaults.insert(arg.name.clone(), value);
+        }
     }
     let mut fields = Vec::with_capacity(spec.args.len() + 1);
     fields.push(field(
@@ -294,12 +292,75 @@ pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
     };
 }
 
+/// `Action::FormStep(index, step)` (P8.1e: `←`/`→` in a choice field): the choice field `index`
+/// takes the option `step` (−1 or +1) places from its current one, wrapping around; the focus
+/// does not move. A no-op without a form, out of range, or on a field that is not a choice.
+pub(crate) fn step_choice(state: &mut AppState, index: usize, step: i32) {
+    let Some(field) = state
+        .form
+        .as_mut()
+        .and_then(|form| form.fields.get_mut(index))
+    else {
+        return;
+    };
+    let FieldKind::Arg(ArgKind::Choice { options, .. }) = &field.kind else {
+        return;
+    };
+    let Ok(len) = i32::try_from(options.len()) else {
+        return;
+    };
+    if len == 0 {
+        return;
+    }
+    let current = options
+        .iter()
+        .position(|o| o.label == field.text)
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(0);
+    if let Ok(next) = usize::try_from((current + step).rem_euclid(len)) {
+        field.text = options[next].label.clone();
+        field.error = None;
+    }
+}
+
+/// The trimmed text of the field `name` of `form`, or empty when it has none.
+pub(crate) fn field_text(form: &FormState, name: &str) -> String {
+    form.fields
+        .iter()
+        .find(|f| f.name == name)
+        .map_or_else(String::new, |f| f.text.trim().to_string())
+}
+
+/// A choice field `name`/`label` with `options`, showing `default` (one of their labels).
+pub(crate) fn choice_field(
+    name: &str,
+    label: &str,
+    options: Vec<crate::spec::ChoiceOption>,
+    default: &str,
+) -> FormField {
+    field(
+        name,
+        label,
+        FieldKind::Arg(crate::registry::choice(options, default)),
+        default,
+    )
+}
+
+/// A No (n) / Yes (y) choice field `name`/`label`, showing `on` (plot options, preferences).
+pub(crate) fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
+    let options = vec![
+        crate::registry::opt("No", 'n', None),
+        crate::registry::opt("Yes", 'y', None),
+    ];
+    choice_field(name, label, options, if on { "Yes" } else { "No" })
+}
+
 /// `Action::FormEdit(index, text)`: sets the text of the field `index` of the open form and
 /// clears its error — a no-op without a form or when `index` is out of range. A choice field
-/// is special: `text` picks one of its options — by label, or by letter when it is a single
-/// character (case-insensitively) — and the field takes that option's label; a letter pick of
-/// the focused field also moves the focus to the next field, unless it is the last; any other
-/// text changes nothing.
+/// is special: when `text` is exactly one character equal (case-insensitively) to an option's
+/// letter, the field takes that option's label and, when `index` is the focused field and not
+/// the last, the focus moves to the next field; any other text changes nothing (the arrows step
+/// through the options with [`step_choice`]).
 pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     let Some(form) = state.form.as_mut() else {
         return;
@@ -312,17 +373,14 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     field.error = None;
     let advance = match &field.kind {
         FieldKind::Arg(ArgKind::Choice { options, .. }) => {
-            // One lookup: the option `text` picks — by label, or by letter when `text`
-            // is a single character (case-insensitively).
-            let letter = single_char(&text);
-            let pick = options.iter().find(|o| {
-                o.label == text || letter.is_some_and(|l| o.letter.eq_ignore_ascii_case(&l))
-            });
-            match pick {
+            match single_char(&text).and_then(|letter| {
+                options
+                    .iter()
+                    .find(|o| o.letter.eq_ignore_ascii_case(&letter))
+            }) {
                 Some(option) => {
-                    let by_letter = letter.is_some_and(|l| option.letter.eq_ignore_ascii_case(&l));
                     field.text = option.label.clone();
-                    by_letter && index + 1 < len
+                    index + 1 < len
                 }
                 None => false,
             }

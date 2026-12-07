@@ -8,9 +8,8 @@ use acas_plot::Angle;
 use acas_session::PlotView;
 
 use crate::effect::Effect;
-use crate::form::{self, FieldKind, FormState};
-use crate::registry::{choice, opt};
-use crate::spec::{ChoiceOption, CommandId, CommandSpec};
+use crate::form::{self, FormState};
+use crate::spec::{CommandId, CommandSpec};
 use crate::state::AppState;
 
 use super::{angle, finish_add};
@@ -23,15 +22,6 @@ pub(crate) fn options(state: &mut AppState) {
     let view = *state.session.plot_view();
     let bound =
         |name: &str, label: &str, value: f64| form::expr_field(name, label, format!("{value}"));
-    let yes_no = |name: &str, label: &str, on: bool| {
-        let text = if on { "Yes" } else { "No" };
-        form::field(
-            name,
-            label,
-            FieldKind::Arg(choice(yes_no_options(), text)),
-            text,
-        )
-    };
     form::open_fields(
         state,
         CommandId::new("plot.options"),
@@ -40,15 +30,10 @@ pub(crate) fn options(state: &mut AppState) {
             bound("xmax", "x max", view.x.1),
             bound("ymin", "y min", view.y.0),
             bound("ymax", "y max", view.y.1),
-            yes_no("lock", "Aspect lock", view.lock_aspect),
-            yes_no("grid", "Grid", view.grid),
+            form::yes_no_field("lock", "Aspect lock", view.lock_aspect),
+            form::yes_no_field("grid", "Grid", view.grid),
         ],
     );
-}
-
-/// The No/Yes options of the options form's choice fields, with the letters that pick them.
-fn yes_no_options() -> Vec<ChoiceOption> {
-    vec![opt("No", 'n', None), opt("Yes", 'y', None)]
 }
 
 /// `form.submit` of the `plot.options` form (ADR 0028 §12): each of the four bounds is parsed and

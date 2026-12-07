@@ -73,6 +73,8 @@ fn file_text(texts: &[&str]) -> String {
     s.to_json()
 }
 
+/// Picks `choice` (`Save`, `Discard`, `Cancel`) in the unsaved form by its letter, as a key
+/// press does, and submits the form.
 fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
     let form = state.form.as_ref().expect("the unsaved form is open");
     let index = form
@@ -80,7 +82,8 @@ fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
         .iter()
         .position(|f| f.name == "answer")
         .expect("an answer field");
-    act(state, Action::FormEdit(index, choice.to_string()));
+    let letter = choice[..1].to_lowercase();
+    act(state, Action::FormEdit(index, letter));
     run(state, "form.submit")
 }
 
@@ -665,10 +668,7 @@ fn open_recent_lists_the_files_and_opens_the_chosen_one() {
     };
     let letters: Vec<char> = options.iter().map(|o| o.letter).collect();
     assert_eq!(letters, ['1', '2']);
-    act(
-        &mut state,
-        Action::FormEdit(0, p("/w/a.acas").display().to_string()),
-    );
+    act(&mut state, Action::FormEdit(0, "2".to_string()));
     assert_eq!(
         run(&mut state, "form.submit"),
         [Effect::ReadFile(p("/w/a.acas"))]

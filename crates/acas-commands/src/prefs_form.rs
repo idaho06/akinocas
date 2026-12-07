@@ -26,10 +26,10 @@ use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
     ANGLE_UNITS, DIGITS_RANGE, DOMAINS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS, MATH_SIZE_RANGE,
-    Preferences, TIME_LIMIT_RANGE,
+    Preferences, TIME_LIMIT_RANGE, name_of,
 };
-use crate::registry::{choice, opt};
-use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec};
+use crate::registry::opt;
+use crate::spec::{ArgKind, CommandId, CommandSpec};
 use crate::state::AppState;
 
 /// `app.preferences`: opens the preferences form (see the module docs) — one field per
@@ -62,7 +62,7 @@ pub(crate) fn open(state: &mut AppState) {
             defaults.angle_unit,
         ),
         font_field(&prefs.math_font),
-        yes_no_field(
+        form::yes_no_field(
             "simplify_first",
             "Simplify before plotting",
             prefs.simplify_first,
@@ -112,10 +112,10 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     apply_choice(&mut defaults.domain, &DOMAINS, &form, "domain");
     apply_choice(&mut defaults.angle_unit, &ANGLE_UNITS, &form, "angle_unit");
     prefs.approximate_digits = digits;
-    prefs.math_font = field_text(&form, "math_font");
+    prefs.math_font = form::field_text(&form, "math_font");
     prefs.math_size = math_size;
     prefs.time_limit_seconds = time_limit;
-    prefs.simplify_first = field_text(&form, "simplify_first") == "Yes";
+    prefs.simplify_first = form::field_text(&form, "simplify_first") == "Yes";
     state.prefs = prefs.clone();
     form::close(state);
     state.info("Preferences saved");
@@ -123,17 +123,6 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
 }
 
 // ---------------------------------------------------------------- the fields
-
-/// One choice field of the form: `name`/`label`, the given `options`, showing `default` (one of
-/// their labels).
-fn choice_field(name: &str, label: &str, options: Vec<ChoiceOption>, default: &str) -> FormField {
-    form::field(
-        name,
-        label,
-        FieldKind::Arg(choice(options, default)),
-        default,
-    )
-}
 
 /// One choice field of the form for the preference table `table` (name, value) pairs, lettered
 /// `letters` in order, showing `current`'s label: one option per pair, labelled with the
@@ -151,7 +140,7 @@ fn table_field<T: Copy + PartialEq>(
         .zip(letters)
         .map(|((n, _), letter)| opt(&capitalized(n), letter, None))
         .collect();
-    choice_field(name, label, options, &current_label)
+    form::choice_field(name, label, options, &current_label)
 }
 
 /// The `math_font` choice field: one option per [`MATH_FONTS`] entry, lettered `1`, `2`, …, in
@@ -162,18 +151,7 @@ fn font_field(current: &str) -> FormField {
         .zip('1'..)
         .map(|(font, letter)| opt(font, letter, None))
         .collect();
-    choice_field("math_font", "Math font", options, current)
-}
-
-/// The No/Yes choice field `name`/`label` (letters `n`/`y`), showing `on` as Yes/No.
-fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
-    let text = if on { "Yes" } else { "No" };
-    choice_field(
-        name,
-        label,
-        vec![opt("No", 'n', None), opt("Yes", 'y', None)],
-        text,
-    )
+    form::choice_field("math_font", "Math font", options, current)
 }
 
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
@@ -192,14 +170,6 @@ fn int_field(name: &str, label: &str, value: i64, range: RangeInclusive<i64>) ->
 }
 
 // ---------------------------------------------------------------- reading the fields back
-
-/// The trimmed text of the field `name` of `form`, or empty when there is no such field.
-fn field_text(form: &FormState, name: &str) -> String {
-    form.fields
-        .iter()
-        .find(|f| f.name == name)
-        .map_or_else(String::new, |f| f.text.trim().to_string())
-}
 
 /// The integer the field `name` of `form` holds: its trimmed text parsed as `i64` and within its
 /// kind's range — `Some(value)` — or `None` with the field's error set to
@@ -233,10 +203,7 @@ fn capitalized(name: &str) -> String {
 
 /// The form label of `value` among `table`'s (name, value) pairs: its capitalized name.
 fn table_label<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> String {
-    table
-        .iter()
-        .find(|(_, v)| *v == value)
-        .map_or_else(String::new, |(name, _)| capitalized(name))
+    capitalized(name_of(table, value))
 }
 
 /// The value of the form label `label` among `table`'s (name, value) pairs, or `None` when no
@@ -255,7 +222,7 @@ fn apply_choice<T: Copy + PartialEq>(
     form: &FormState,
     name: &str,
 ) {
-    if let Some(value) = table_value(table, &field_text(form, name)) {
+    if let Some(value) = table_value(table, &form::field_text(form, name)) {
         *dest = value;
     }
 }
@@ -264,7 +231,7 @@ fn apply_choice<T: Copy + PartialEq>(
 /// with one choice field `answer`, labelled `Reset to the defaults`, with `Reset` (r) and
 /// `Cancel` (c), `Reset` by default.
 pub(crate) fn open_reset(state: &mut AppState) {
-    let answer = choice_field(
+    let answer = form::choice_field(
         "answer",
         "Reset to the defaults",
         vec![opt("Reset", 'r', None), opt("Cancel", 'c', None)],
@@ -277,7 +244,7 @@ pub(crate) fn open_reset(state: &mut AppState) {
 /// `Preferences reset` and returns [`Effect::SavePreferences`] of the defaults; `Cancel` closes
 /// the form and changes nothing. The session itself does not change (ADR 0019 §4).
 pub(crate) fn submit_reset(state: &mut AppState, form: &FormState) -> Vec<Effect> {
-    let reset = field_text(form, "answer") == "Reset";
+    let reset = form::field_text(form, "answer") == "Reset";
     form::close(state);
     if !reset {
         return Vec::new();

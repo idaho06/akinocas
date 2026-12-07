@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
-use acas_commands::{Action, AppState, FilePurpose, FormField, Menu, Mode, Preferences, Registry};
+use acas_commands::{
+    Action, AppState, Effect, FilePurpose, FormField, Menu, Mode, Preferences, Registry,
+};
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
 use acas_expr::{Expr, Path};
@@ -31,6 +33,7 @@ use crate::layout_cache::LayoutCache;
 use crate::menu::MenuBar;
 use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
 use crate::plot::PlotPane;
+use crate::runtime::write_answer;
 use crate::whichkey::WhichKey;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
@@ -40,11 +43,6 @@ pub const AUTHOR_ID: &str = "author";
 pub(crate) fn author_id() -> egui::Id {
     egui::Id::unique(AUTHOR_ID)
 }
-
-/// The em size formulas are typeset at in the UI (the preview and the entry list) at zoom
-/// step 0 when the preferences say nothing else: the default of the preferences'
-/// `math_size` (P8.2b).
-const FORMULA_SIZE: f32 = 22.0;
 
 /// How soon the next frame is asked for while an engine job runs (P6.7b): only so the status
 /// line's running time keeps counting in tenths of a second — the job's reply itself wakes the
@@ -110,22 +108,17 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The purpose of the file dialog currently open, if any (P8.1d): while one is open a
     /// second `ChooseFile` is ignored.
     dialog: Option<FilePurpose>,
-    /// The screenshot slot of a pending plot shot (implementation-plan P8.4b, P8.5; ADR 0029
-    /// §13–§14): [`Self::request_shot`]'s `request_screenshot` callback stores the image here;
-    /// the next frame's [`Self::show`] takes it and finishes the shot.
-    shot: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
-    /// What the pending screenshot is for — a PNG export to a path, or the clipboard; `None`
-    /// while no shot is pending, and while one is pending a second request is ignored.
-    shot_for: Option<ShotTarget>,
+    /// The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): what it
+    /// is for, and the slot [`Self::request_shot`]'s `request_screenshot` callback fills;
+    /// [`Self::finish_shot`] takes it on a later frame. While one is pending a second request
+    /// is ignored.
+    shot: Option<(ShotTarget, ShotSlot)>,
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
     /// unsaved changes are settled; P8.1d).
     quitting: bool,
     /// The window title last sent to the window (ADR 0029 §7), so it is sent only when it
     /// changes.
     sent_title: Option<String>,
-    /// The em size the math is typeset at at zoom step 0 (the preferences' `math_size`,
-    /// [`FORMULA_SIZE`] by default; P8.2b) — the base of [`Self::math_size`].
-    math_base: f32,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -208,11 +201,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
             config: crate::config::ConfigDir::none(),
             chooser: None,
             dialog: None,
-            shot: Arc::new(Mutex::new(None)),
-            shot_for: None,
+            shot: None,
             quitting: false,
             sent_title: None,
-            math_base: FORMULA_SIZE,
             engine: PhantomData,
         })
     }
@@ -230,7 +221,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.saved_revision = self.state.session.revision();
         self.state.recent = config.load_recent();
         self.keymap = keymap;
-        self.apply_appearance(&prefs, &mut issues);
+        self.apply_font(&prefs, &mut issues);
         if !issues.is_empty() {
             self.state.error(issues.join("; "));
         }
@@ -238,13 +229,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Applies the preferences' appearance — the math font and the math size (implementation-plan
-    /// P8.2b, P8.2c; ADR 0029 §9): the font switches through [`MathFont::by_name`] and
-    /// [`LoadedFont::new`] — an unknown name keeps the current font, and a load failure adds the
-    /// issue `preferences: math_font: <error>` to `issues` — and the layout cache and the author
-    /// preview start over when the font changes, since they assume the font never changes; the
-    /// math size becomes the base of [`Self::math_size`].
-    fn apply_appearance(&mut self, prefs: &Preferences, issues: &mut Vec<String>) {
+    /// Applies the preferences' math font (implementation-plan P8.2b, P8.2c; ADR 0029 §9): the
+    /// font switches through [`MathFont::by_name`] and [`LoadedFont::new`] — an unknown name
+    /// keeps the current font, and a load failure adds the issue `preferences: math_font:
+    /// <error>` to `issues` — and the layout cache and the author preview start over when the
+    /// font changes, since they assume the font never changes. The math size needs nothing
+    /// here: [`Self::math_size`] reads the preferences.
+    fn apply_font(&mut self, prefs: &Preferences, issues: &mut Vec<String>) {
         if let Some(font) = MathFont::by_name(&prefs.math_font) {
             match LoadedFont::new(font) {
                 Ok(loaded) => {
@@ -259,7 +250,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 Err(error) => issues.push(format!("preferences: math_font: {error}")),
             }
         }
-        self.math_base = prefs.math_size as f32;
     }
 
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
@@ -277,66 +267,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // without any input (P6.7b); cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
-        // The open file dialog's answer, if the chooser has one this frame (P8.1d): it goes
-        // back to `update()` as `FileChosen` with the request's purpose, and the dialog is free
-        // again for the next request.
-        let dialog_answer = match self.dialog {
-            Some(purpose) => self
-                .chooser
-                .as_mut()
-                .and_then(|chooser| chooser.poll().map(|answer| (purpose, answer))),
-            None => None,
-        };
-        if let Some((purpose, answer)) = dialog_answer {
-            self.dialog = None;
-            self.dispatch(&ctx, Action::FileChosen(purpose, answer));
-        }
-        // The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): once
-        // egui has delivered it, the shot has a target and the pane's rect is known, crop the
-        // image to the pane and finish the shot — encode it as a PNG and write it, answering
-        // `FileWritten`/`FileFailed` (purpose `ExportPlot`), or put it on the clipboard.
-        if self.shot_for.is_some()
-            && lock(&self.shot).is_some()
-            && let Some(rect) = self.plot.frame()
-        {
-            let (image, target) = (lock(&self.shot).take(), self.shot_for.take());
-            if let (Some(image), Some(target)) = (image, target) {
-                let ppp = ctx.pixels_per_point();
-                match target {
-                    ShotTarget::Png(path) => {
-                        let answer = match crate::export::png_of(&image, rect, ppp) {
-                            Ok(bytes) => match acas_session::write_atomic(&path, &bytes) {
-                                Ok(()) => Action::FileWritten(FilePurpose::ExportPlot, path),
-                                Err(error) => Action::FileFailed(
-                                    FilePurpose::ExportPlot,
-                                    path,
-                                    error.to_string(),
-                                ),
-                            },
-                            Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
-                        };
-                        self.dispatch(&ctx, answer);
-                    }
-                    ShotTarget::Clipboard => {
-                        ctx.copy_image(image.region(&rect, Some(ppp)));
-                        self.state.info("Copied the plot");
-                    }
-                }
-            }
-        }
-        // The window's close button (ADR 0029 §11): the close is cancelled here and routed
-        // through `CloseRequested`, so the unsaved form can settle it first; once the app is
-        // quitting, the close goes through.
-        if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.dispatch(&ctx, Action::CloseRequested);
-        }
-        // The window title follows the state (ADR 0029 §7); it is sent only when it changes.
-        let title = self.state.title();
-        if self.sent_title.as_ref() != Some(&title) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.sent_title = Some(title);
-        }
+        self.poll_dialog(&ctx);
+        self.finish_shot(&ctx);
+        self.intercept_close(&ctx);
+        self.sync_title(&ctx);
         // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
         // itself (the registry is static, so it cannot change mid-frame).
         let menus = self.menus.clone();
@@ -500,11 +434,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 } else if mode == Mode::Form
                     && let Some(step) = arrow_step(&event)
                     && let Some((focus, field)) = self.focused_field()
-                    && let Some(label) = crate::form::stepped_option(field, step)
+                    && is_choice(&field.kind)
                 {
                     // P8.1e (the owner's P8.1d live check): `←`/`→` step through the focused
-                    // choice's options, wrapping; a pick by label keeps the focus.
-                    self.dispatch(ctx, Action::FormEdit(focus, label));
+                    // choice's options, wrapping, keeping the focus.
+                    self.dispatch(ctx, Action::FormStep(focus, step));
                 } else {
                     kept.push(event);
                 }
@@ -546,45 +480,43 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if accept {
             self.mark_parse_error(ctx);
         }
-        // The dialogs answered as cancelled at once, because there is no chooser, and the plot
-        // files written at once (the SVG export): dispatched after the effect loop, so the
-        // answer does not recurse into this dispatch.
-        let mut cancelled = Vec::new();
-        let mut file_answers = Vec::new();
+        // Answers the app produces at once — a dialog cancelled because there is no chooser, an
+        // SVG written — dispatched after the effect loop, so they do not recurse into it.
+        let mut follow_ups = Vec::new();
         for effect in effects {
             match effect {
-                crate::runtime::AppEffect::InsertText(text) => self.insert_text(ctx, &text),
-                // Edit ▸ Copy as text / LaTeX (P6.4; ADR 0027 §4): the clipboard is the app's.
-                crate::runtime::AppEffect::CopyText(text) => ctx.copy_text(text),
+                Effect::InsertText(text) => self.insert_text(ctx, &text),
+                // Edit ▸ Copy as text / LaTeX / MathML (P6.4, P8.5): the clipboard is the app's.
+                Effect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.
-                crate::runtime::AppEffect::Quit => {
+                Effect::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close)
                 }
                 // P8.1d: start the chooser's dialog for the request; while a dialog is open a
                 // second request is ignored, and with no chooser the dialog is cancelled.
-                crate::runtime::AppEffect::ChooseFile(request) => {
+                Effect::ChooseFile(request) => {
                     if self.dialog.is_none() {
                         if let Some(chooser) = self.chooser.as_mut() {
                             chooser.start(&request, ctx);
                             self.dialog = Some(request.purpose);
                         } else {
-                            cancelled.push(request);
+                            follow_ups.push(Action::FileChosen(request.purpose, None));
                         }
                     }
                 }
                 // P8.2b: store the recent-file list in the config directory.
-                crate::runtime::AppEffect::SaveRecent(recent) => {
+                Effect::SaveRecent(recent) => {
                     if let Err(error) = self.config.save_recent(&recent) {
                         self.state.error(format!("recent files: {error}"));
                     }
                 }
-                // P8.2c: apply the new math font and size at once, then write
-                // `preferences.toml`; a failed write shows on the status line
-                // (`preferences: …`) but the appearance stays applied.
-                crate::runtime::AppEffect::SavePreferences(prefs) => {
+                // P8.2c: apply the new math font at once, then write `preferences.toml`; a
+                // failed write shows on the status line (`preferences: …`) but the appearance
+                // stays applied.
+                Effect::SavePreferences(prefs) => {
                     let mut issues = Vec::new();
-                    self.apply_appearance(&prefs, &mut issues);
+                    self.apply_font(&prefs, &mut issues);
                     if let Err(error) = self.config.save_preferences(&prefs) {
                         issues.push(format!("preferences: {error}"));
                     }
@@ -592,33 +524,30 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         self.state.error(issues.join("; "));
                     }
                 }
-                // P8.4b, P8.5 (ADR 0029 §13–§14): the plot's pictures are the app's — a
-                // screenshot needs a real window. The SVG is built from the pane's curves and
-                // written at once; the PNG and the clipboard copy start a screenshot, finished
-                // on a later frame in `show`.
-                crate::runtime::AppEffect::ExportPlot { path, format } => match format {
+                // P8.4b, P8.5 (ADR 0029 §13–§14): the SVG is built from the pane's curves and
+                // written at once; the PNG and the clipboard copy need a screenshot, finished
+                // on a later frame ([`Self::finish_shot`]).
+                Effect::ExportPlot { path, format } => match format {
                     PlotFormat::Svg => {
                         let svg = crate::plot::svg_of(&self.state, &mut self.plot);
-                        let answer = match acas_session::write_atomic(&path, svg.as_bytes()) {
-                            Ok(()) => Action::FileWritten(FilePurpose::ExportPlot, path),
-                            Err(error) => {
-                                Action::FileFailed(FilePurpose::ExportPlot, path, error.to_string())
-                            }
-                        };
-                        file_answers.push(answer);
+                        follow_ups.push(write_answer(
+                            FilePurpose::ExportPlot,
+                            path,
+                            svg.as_bytes(),
+                        ));
                     }
                     PlotFormat::Png => self.request_shot(ctx, ShotTarget::Png(path)),
                 },
-                crate::runtime::AppEffect::CopyPlotImage => {
-                    self.request_shot(ctx, ShotTarget::Clipboard)
-                }
+                Effect::CopyPlotImage => self.request_shot(ctx, ShotTarget::Clipboard),
+                // Run by the runtime itself, never returned.
+                Effect::RunEngine(..)
+                | Effect::CancelEngine(_)
+                | Effect::WriteFile { .. }
+                | Effect::ReadFile(_) => {}
             }
         }
-        for answer in file_answers {
-            self.dispatch(ctx, answer);
-        }
-        for request in cancelled {
-            self.dispatch(ctx, Action::FileChosen(request.purpose, None));
+        for action in follow_ups {
+            self.dispatch(ctx, action);
         }
     }
 
@@ -627,17 +556,80 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// image in [`Self::shot`] and asks for a repaint, so the next frame's [`Self::show`]
     /// finishes the shot. While a shot is pending a second request is ignored.
     fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
-        if self.shot_for.is_some() {
+        if self.shot.is_some() {
             return;
         }
-        self.shot_for = Some(target);
-        let slot = Arc::clone(&self.shot);
+        let slot = Arc::new(Mutex::new(None));
+        let filled = Arc::clone(&slot);
         let repaint = ctx.clone();
         ctx.request_screenshot(move |image| {
-            *lock(&slot) = Some(image);
+            *lock(&filled) = Some(image);
             repaint.request_repaint();
         });
+        self.shot = Some((target, slot));
         ctx.request_repaint();
+    }
+
+    /// Finishes a pending plot screenshot once egui delivered it and the pane's rect is known
+    /// (P8.4b, P8.5; ADR 0029 §13–§14): the image is cropped to the pane, then encoded and
+    /// written as a PNG — answered `FileWritten`/`FileFailed` (purpose `ExportPlot`) — or put on
+    /// the clipboard.
+    fn finish_shot(&mut self, ctx: &egui::Context) {
+        let Some(rect) = self.plot.frame() else {
+            return;
+        };
+        let Some(image) = self.shot.as_ref().and_then(|(_, slot)| lock(slot).take()) else {
+            return;
+        };
+        let Some((target, _)) = self.shot.take() else {
+            return;
+        };
+        let ppp = ctx.pixels_per_point();
+        match target {
+            ShotTarget::Png(path) => {
+                let answer = match crate::export::png_of(&image, rect, ppp) {
+                    Ok(bytes) => write_answer(FilePurpose::ExportPlot, path, &bytes),
+                    Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
+                };
+                self.dispatch(ctx, answer);
+            }
+            ShotTarget::Clipboard => {
+                ctx.copy_image(image.region(&rect, Some(ppp)));
+                self.state.info("Copied the plot");
+            }
+        }
+    }
+
+    /// The open file dialog's answer, if the chooser has one this frame (P8.1d): it goes back to
+    /// `update()` as `FileChosen` with the request's purpose, and the dialog is free again.
+    fn poll_dialog(&mut self, ctx: &egui::Context) {
+        let Some(purpose) = self.dialog else {
+            return;
+        };
+        let Some(answer) = self.chooser.as_mut().and_then(|chooser| chooser.poll()) else {
+            return;
+        };
+        self.dialog = None;
+        self.dispatch(ctx, Action::FileChosen(purpose, answer));
+    }
+
+    /// The window's close button (ADR 0029 §3): the close is cancelled and routed through
+    /// `CloseRequested`, so the unsaved form can settle it first; once the app is quitting, the
+    /// close goes through.
+    fn intercept_close(&mut self, ctx: &egui::Context) {
+        if !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.dispatch(ctx, Action::CloseRequested);
+        }
+    }
+
+    /// The window title follows the state (ADR 0029 §7); it is sent only when it changes.
+    fn sync_title(&mut self, ctx: &egui::Context) {
+        let title = self.state.title();
+        if self.sent_title.as_ref() != Some(&title) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.sent_title = Some(title);
+        }
     }
 
     /// P6.8 error display: when an accept of the author line (`author.accept` /
@@ -764,10 +756,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.font.font().name
     }
 
-    /// The math size in points at the current zoom step (P8.2b; P6.4 loop c3): the base size
-    /// (the preferences' `math_size`, [`FORMULA_SIZE`] by default) scaled by 1.1 per step.
+    /// The math size in points at the current zoom step (P8.2b; P6.4 loop c3): the preferences'
+    /// `math_size` (22 by default) scaled by 1.1 per step.
     pub fn math_size(&self) -> f32 {
-        self.math_base * 1.1_f32.powi(self.state.zoom)
+        self.state.prefs.math_size as f32 * 1.1_f32.powi(self.state.zoom)
     }
 
     /// The session (the entries).
@@ -921,8 +913,11 @@ impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
     }
 }
 
+/// The slot a `request_screenshot` callback fills with the window's picture (P8.4b, P8.5).
+type ShotSlot = Arc<Mutex<Option<Arc<egui::ColorImage>>>>;
+
 /// What a pending plot screenshot is for (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14):
-/// see [`AkinoApp::shot_for`].
+/// see [`AkinoApp::request_shot`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ShotTarget {
     /// Encode the cropped screenshot as a PNG and write it to this path, answering
@@ -932,16 +927,17 @@ pub(crate) enum ShotTarget {
     Clipboard,
 }
 
-/// Locks `mutex`, treating a poisoned lock as unlocked: the screenshot slot is written from the
-/// `request_screenshot` callback and read each frame, and neither cares about the other's
-/// panic (as [`crate::files`]' `FakeChooser` does not either).
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+/// Locks `mutex`, treating a poisoned lock as unlocked: the screenshot slot and the fake
+/// chooser's queue are shared with a callback or a test, and neither cares about the other's
+/// panic.
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The step of a pressed `←` (−1) or `→` (+1) with no modifier, else `None` (P8.1e).
+/// The step of a pressed `←` (−1) or `→` (+1) with plain modifiers (as the menu bar's arrows),
+/// else `None` (P8.1e).
 fn arrow_step(event: &egui::Event) -> Option<i32> {
     match event {
         egui::Event::Key {
@@ -949,7 +945,7 @@ fn arrow_step(event: &egui::Event) -> Option<i32> {
             pressed: true,
             modifiers,
             ..
-        } if modifiers.is_none() => match key {
+        } if crate::menu::is_plain(modifiers) => match key {
             egui::Key::ArrowLeft => Some(-1),
             egui::Key::ArrowRight => Some(1),
             _ => None,

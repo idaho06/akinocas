@@ -120,9 +120,7 @@ impl FakeChooser {
 
     /// Locks the chooser's shared state, recovering it when a panicking thread poisoned it.
     fn lock(&self) -> std::sync::MutexGuard<'_, FakeInner> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        crate::app::lock(&self.inner)
     }
 }
 

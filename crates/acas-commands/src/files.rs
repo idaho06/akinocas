@@ -45,10 +45,10 @@ use acas_session::Session;
 
 use crate::effect::Effect;
 use crate::export;
-use crate::form::{self, FieldKind, FormState};
+use crate::form::{self, FormState};
 use crate::plot::PlotState;
-use crate::registry::{choice, opt};
-use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec, Mode};
+use crate::registry::opt;
+use crate::spec::{ChoiceOption, CommandId, Mode};
 use crate::state::AppState;
 use crate::update::refuse_if_busy;
 
@@ -79,6 +79,28 @@ pub enum FilePurpose {
     ExportLatex,
     /// Exporting the plot as SVG or PNG (P8.4b).
     ExportPlot,
+}
+
+impl FilePurpose {
+    /// The purpose's name in messages: `Save: …`, `Open: …`, `Export LaTeX: …`, `Export plot: …`.
+    pub fn label(self) -> &'static str {
+        match self {
+            FilePurpose::Save => "Save",
+            FilePurpose::Open => "Open",
+            FilePurpose::ExportLatex => "Export LaTeX",
+            FilePurpose::ExportPlot => "Export plot",
+        }
+    }
+
+    /// The extension a chosen path with none gets, and that a suggestion uses: `acas`, `tex` or
+    /// `svg` (a plot export's default).
+    pub fn extension(self) -> &'static str {
+        match self {
+            FilePurpose::Open | FilePurpose::Save => "acas",
+            FilePurpose::ExportLatex => "tex",
+            FilePurpose::ExportPlot => "svg",
+        }
+    }
 }
 
 /// A request to choose a file in a native dialog (ADR 0029 §1).
@@ -121,13 +143,12 @@ pub(crate) fn file_name(path: &Path) -> String {
 }
 
 /// Runs a file command (`session.new`, `.open`, `.open_recent`, `.save`, `.save_as`,
-/// `app.quit`); `None` for any other id.
-pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
+/// `app.quit`); `update.rs` routes only these ids here.
+pub(crate) fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     match id {
-        SAVE => Some(save(state)),
-        SAVE_AS => Some(save_as(state)),
-        NEW | OPEN | OPEN_RECENT | QUIT => Some(run_protected(state, id)),
-        _ => None,
+        SAVE => save(state),
+        SAVE_AS => save_as(state),
+        _ => run_protected(state, id),
     }
 }
 
@@ -143,10 +164,10 @@ pub(crate) fn chosen(
         return Vec::new();
     };
     match purpose {
-        FilePurpose::Save => write_session(state, with_default_extension(path, "acas")),
+        FilePurpose::Save => write_session(state, with_default_extension(path, purpose)),
         FilePurpose::Open => vec![Effect::ReadFile(path)],
         FilePurpose::ExportLatex => vec![Effect::WriteFile {
-            path: with_default_extension(path, "tex"),
+            path: with_default_extension(path, purpose),
             text: export::latex_document(&state.session),
             purpose: FilePurpose::ExportLatex,
         }],
@@ -155,28 +176,25 @@ pub(crate) fn chosen(
 }
 
 /// `Action::FileWritten(purpose, path)`.
+/// A session save marks the written revision saved and continues a waiting command; an export
+/// only says `Exported <name>` (nothing is ever written for `Open`).
 pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf) -> Vec<Effect> {
-    match purpose {
-        FilePurpose::Save => {
-            state.file = Some(path.clone());
-            state.saved_revision = state
-                .writing
-                .take()
-                .unwrap_or_else(|| state.session.revision());
-            remember(&mut state.recent, &path);
-            state.info(format!("Saved {}", file_name(&path)));
-            let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
-            if let Some(cont) = state.after_save.take() {
-                effects.extend(continue_with(state, cont));
-            }
-            effects
-        }
-        FilePurpose::ExportLatex | FilePurpose::ExportPlot => {
-            state.info(format!("Exported {}", file_name(&path)));
-            Vec::new()
-        }
-        _ => Vec::new(),
+    if purpose != FilePurpose::Save {
+        state.info(format!("Exported {}", file_name(&path)));
+        return Vec::new();
     }
+    state.file = Some(path.clone());
+    state.saved_revision = state
+        .writing
+        .take()
+        .unwrap_or_else(|| state.session.revision());
+    remember(&mut state.recent, &path);
+    state.info(format!("Saved {}", file_name(&path)));
+    let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
+    if let Some(cont) = state.after_save.take() {
+        effects.extend(continue_with(state, cont));
+    }
+    effects
 }
 
 /// `Action::FileRead(path, text)`.
@@ -206,13 +224,7 @@ pub(crate) fn failed(
     path: PathBuf,
     message: &str,
 ) -> Vec<Effect> {
-    let label = match purpose {
-        FilePurpose::Save => "Save",
-        FilePurpose::Open => "Open",
-        FilePurpose::ExportLatex => "Export LaTeX",
-        FilePurpose::ExportPlot => "Export plot",
-    };
-    state.error(format!("{label}: {message}"));
+    state.error(format!("{}: {message}", purpose.label()));
     match purpose {
         FilePurpose::Save => {
             state.after_save = None;
@@ -235,22 +247,15 @@ pub(crate) fn close_requested(state: &mut AppState) -> Vec<Effect> {
     run_protected(state, QUIT)
 }
 
-/// `form.submit` of the unsaved form or the recent form; `None` when `form` is neither.
-pub(crate) fn submit(
-    state: &mut AppState,
-    spec: &CommandSpec,
-    form: &FormState,
-) -> Option<Vec<Effect>> {
-    let id = spec.id.as_str();
-    if !matches!(id, NEW | OPEN | OPEN_RECENT | QUIT) {
-        return None;
-    }
+/// `form.submit` of the unsaved form or the recent form of the command `id` (`session.new`,
+/// `.open`, `.open_recent` or `app.quit`; `update.rs` routes only these here).
+pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
     // `session.open_recent` opens two forms: the unsaved one (an `answer` field) and the recent
     // list (a `file` field).
     if id == OPEN_RECENT && form.fields.iter().any(|field| field.name == "file") {
-        return Some(submit_recent(state, form));
+        return submit_recent(state, form);
     }
-    Some(submit_unsaved(state, id, form))
+    submit_unsaved(state, id, form)
 }
 
 // ---------------------------------------------------------------- the commands
@@ -337,12 +342,12 @@ fn write_session(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     }]
 }
 
-/// A path with no extension gets `extension` (`.acas` for a session, `.tex` for a LaTeX export).
-fn with_default_extension(path: PathBuf, extension: &str) -> PathBuf {
+/// A path with no extension gets the purpose's ([`FilePurpose::extension`]).
+pub(crate) fn with_default_extension(path: PathBuf, purpose: FilePurpose) -> PathBuf {
     if path.extension().is_some() {
         path
     } else {
-        path.with_extension(extension)
+        path.with_extension(purpose.extension())
     }
 }
 
@@ -356,16 +361,8 @@ fn unsaved_form(state: &mut AppState, command: &str) {
         opt("Discard", 'd', None),
         opt("Cancel", 'c', None),
     ];
-    form::open_fields(
-        state,
-        CommandId::new(command),
-        vec![form::field(
-            "answer",
-            "Unsaved changes",
-            FieldKind::Arg(choice(options, "Save")),
-            "Save",
-        )],
-    );
+    let answer = form::choice_field("answer", "Unsaved changes", options, "Save");
+    form::open_fields(state, CommandId::new(command), vec![answer]);
 }
 
 /// Opens the recent-files form: one choice field `file`, labelled `File`, one option per recent
@@ -384,16 +381,8 @@ fn open_recent(state: &mut AppState) -> Vec<Effect> {
         .map(|(index, path)| opt(&path.display().to_string(), option_letter(index), None))
         .collect();
     let text = state.recent[0].display().to_string();
-    form::open_fields(
-        state,
-        CommandId::new(OPEN_RECENT),
-        vec![form::field(
-            "file",
-            "File",
-            FieldKind::Arg(choice(options, &text)),
-            text,
-        )],
-    );
+    let file = form::choice_field("file", "File", options, &text);
+    form::open_fields(state, CommandId::new(OPEN_RECENT), vec![file]);
     Vec::new()
 }
 
@@ -409,15 +398,10 @@ fn option_letter(index: usize) -> char {
 /// `form.submit` of the unsaved form: `Discard` continues at once, `Cancel` does nothing, `Save`
 /// saves as [`save`] does and the command continues after the write ([`written`]).
 fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
-    let answer = form
-        .fields
-        .iter()
-        .find(|field| field.name == "answer")
-        .map(|field| field.text.as_str())
-        .unwrap_or_default();
+    let answer = form::field_text(form, "answer");
     let cont = continuation_of(id);
     form::close(state);
-    match answer {
+    match answer.as_str() {
         "Discard" => continue_with(state, cont),
         "Save" => {
             state.after_save = Some(cont);
@@ -429,13 +413,12 @@ fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effec
 
 /// `form.submit` of the recent form: reads the chosen path and asks to read it.
 fn submit_recent(state: &mut AppState, form: &FormState) -> Vec<Effect> {
-    let mut chosen = None;
-    if let Some(field) = form.fields.first()
-        && let FieldKind::Arg(ArgKind::Choice { options, .. }) = &field.kind
-        && let Some(index) = options.iter().position(|option| option.label == field.text)
-    {
-        chosen = state.recent.get(index).cloned();
-    }
+    let text = form::field_text(form, "file");
+    let chosen = state
+        .recent
+        .iter()
+        .find(|path| path.display().to_string() == text)
+        .cloned();
     form::close(state);
     chosen.map_or_else(Vec::new, |path| vec![Effect::ReadFile(path)])
 }

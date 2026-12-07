@@ -167,6 +167,18 @@ impl Preferences {
         )
     }
 
+    /// The default this preference gives the argument `arg` of the command `command`'s form, if
+    /// any (ADR 0029 §10): over the registry's static default, which stays Derive's. Today only
+    /// Approximate's digits.
+    pub fn arg_default(&self, command: &str, arg: &str) -> Option<acas_session::ArgValue> {
+        match (command, arg) {
+            ("algebra.approximate", "digits") => {
+                Some(acas_session::ArgValue::Int(self.approximate_digits))
+            }
+            _ => None,
+        }
+    }
+
     /// The engine time limit in milliseconds.
     pub fn time_limit_ms(&self) -> u64 {
         self.time_limit_seconds.max(0) as u64 * 1000
@@ -303,7 +315,10 @@ fn flag(table: &toml::Table, key: &str, issues: &mut Vec<String>) -> Option<bool
 // ---------------------------------------------------------------- writing helpers
 
 /// The name of `value` among `options`' (name, value) pairs, as the files spell it.
-fn name_of<T: Copy + PartialEq>(options: &[(&'static str, T)], value: T) -> &'static str {
+pub(crate) fn name_of<T: Copy + PartialEq>(
+    options: &[(&'static str, T)],
+    value: T,
+) -> &'static str {
     options
         .iter()
         .find(|(_, v)| *v == value)

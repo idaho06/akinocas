@@ -27,6 +27,9 @@ pub enum Action {
     /// A click on the open form's field `index` (implementation-plan P8.2d): it becomes the
     /// focused field.
     FormFocus(usize),
+    /// `←`/`→` in the open form's choice field `index` (implementation-plan P8.1e): the option
+    /// `step` (−1 or +1) places on, wrapping around, keeping the focus.
+    FormStep(usize, i32),
     /// Edit the command palette's query (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
     /// §16): the open palette's text field was edited to `String` — its query becomes the
     /// text and the first row is chosen again. A no-op without an open palette.

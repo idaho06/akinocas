@@ -149,10 +149,7 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 /// [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
     let session_view = *state.session.plot_view();
-    let view = View {
-        x: session_view.x,
-        y: session_view.y,
-    };
+    let view = stored_view(state);
     // Sampled across the bounds drawn last frame for this view (the aspect lock widens one
     // axis), else across the view itself.
     let sample_view = match pane.drawn {
@@ -186,7 +183,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             [view.x.1, view.y.1],
         ));
         for (i, (entry, points)) in entries.iter().zip(polylines).enumerate() {
-            let color = PALETTE[i % PALETTE.len()];
+            let color = colour(i);
             for polyline in points {
                 plot_ui.line(
                     // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
@@ -330,6 +327,21 @@ fn sync_compiled(pane: &mut PlotPane, state: &AppState) {
     }
 }
 
+/// The session's stored view as acas-plot's [`View`] (not the aspect-widened one egui_plot
+/// draws).
+fn stored_view(state: &AppState) -> View {
+    let view = state.session.plot_view();
+    View {
+        x: view.x,
+        y: view.y,
+    }
+}
+
+/// The colour of curve `i`: the fixed palette, in curve order (ADR 0028 §4).
+fn colour(i: usize) -> egui::Color32 {
+    PALETTE[i % PALETTE.len()]
+}
+
 /// The plot as an SVG document (implementation-plan P8.4b; ADR 0029 §13): the session's curves —
 /// from the pane's compiled cache, brought up to date first — each sampled at the picture's size
 /// over the session's stored view (not the aspect-widened one the pane draws), then drawn by
@@ -339,11 +351,7 @@ fn sync_compiled(pane: &mut PlotPane, state: &AppState) {
 pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     let size = pane.frame().map(pixel_size).unwrap_or(FALLBACK_SIZE);
     sync_compiled(pane, state);
-    let plot_view = *state.session.plot_view();
-    let view = View {
-        x: plot_view.x,
-        y: plot_view.y,
-    };
+    let view = stored_view(state);
     let entries = match &pane.compiled {
         Some(cache) => cache.entries.as_slice(),
         None => &[],
@@ -352,7 +360,7 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
         .iter()
         .enumerate()
         .map(|(i, entry)| {
-            let colour = PALETTE[i % PALETTE.len()];
+            let colour = colour(i);
             SvgCurve {
                 polylines: entry.curve.sample(entry.range, &view, size),
                 rgb: [colour.r(), colour.g(), colour.b()],
@@ -360,7 +368,7 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
             }
         })
         .collect::<Vec<_>>();
-    acas_plot::svg::render(&curves, &view, size, plot_view.grid)
+    acas_plot::svg::render(&curves, &view, size, state.session.plot_view().grid)
 }
 
 /// Compiles the session's `curves` in `angle` into a cache keyed by them. A curve that fails to
