@@ -2000,6 +2000,31 @@ does work that grows with the session.
 - **A greyed palette row looks available when chosen**: the selection fill hides the greyed
   text (P6.5 live check). Draw the chosen greyed row greyed too.
 
+### Phase 6 follow-ups (Claude's /simplify review of Phase 6, 2026-12-07)
+- **Status:** open. The review's behaviour-preserving fixes were applied (`1f16b48`, `2429719`,
+  `010e645`, `2ba669a`); these were left, as too deep for a cleanup
+  pass, risky, or needing test changes.
+- **The menu keys bypass the key machine.** `acas-app/src/menu.rs` handles `Alt` alone, `F10`,
+  `Alt+letter`, `Esc` and the mnemonics before the machine, so the machine's Alt-alone rule,
+  the registry's `menu.open` (`F10`) and `menu.close` (`Esc`) bindings never fire and cannot be
+  rebound, and the menu layer keeps its own swallow and text rule. Route these keys through the
+  machine (Menu mode consuming unbound keys like Home; `Alt+letter` as bindings; Esc one level
+  back as the effect of `menu.close`), leaving the app only the egui popup plumbing.
+- **The author line is parsed twice on a failed accept.** `update()` drops the parse error and
+  the app parses the line again to mark it (`app.rs` `mark_parse_error`, matched by command
+  id). Keep the error in the state, or return it as an effect.
+- **A choice field's letters are routed in the key adapter** (`app.rs` `feed_key`): let the
+  form panel's choice row take its own text, as the text fields do.
+- **Registry flags instead of id lists:** the palette's candidates (`EXCLUDED_PREFIXES`) and the
+  engine commands (`ENGINE_COMMANDS`, plus `entry.reevaluate` refused while busy) could be
+  `CommandSpec` fields.
+- **Per-frame caches:** the status line, the entry rows' geometry (every entry is walked each
+  frame) and the palette's matches are recomputed every frame; cache them with care for
+  invalidation. `EntryRows`' box cache could live in `LayoutCache` next to the list.
+- **Test-only state in the app:** `EngineHost` keeps every request for `AkinoApp::requests`,
+  growing for the app's life; `AkinoApp<E>`'s type parameter only feeds `PhantomData` now.
+  Both need test-helper changes.
+
 ### P6.10 *Exploring Derive* scenarios
 - **Status:** done (2026-12-07): 10 scenarios (`5aa7ef8`), all green with the real symplex
   engine on the first run, so no fix loop. The Factor-on-a-part recipe below was wrong: a typed
