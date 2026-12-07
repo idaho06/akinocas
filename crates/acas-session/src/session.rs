@@ -24,9 +24,10 @@ pub(crate) struct Document {
 }
 
 /// The open document with its derived state: the definitions it makes, the id counter, an
-/// undo history of at most [`crate::UNDO_LIMIT`] steps, and the plot's view and the pane's
-/// place (saved with the session but not undone, ADR 0028 §7). Two sessions are equal when
-/// their documents are; the history, the id counter, the view and the pane are not compared.
+/// undo history of at most [`crate::UNDO_LIMIT`] steps, the plot's view and the pane's
+/// place (saved with the session but not undone, ADR 0028 §7), and the revision counter
+/// (ADR 0029 §6). Two sessions are equal when their documents are; the history, the id
+/// counter, the view, the pane and the revision are not compared.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
     doc: Document,
@@ -39,6 +40,8 @@ pub struct Session {
     plot_view: PlotView,
     /// Where the plot pane is shown; saved but not undone.
     pane: PanePlace,
+    /// How many changes have been recorded; see [`Session::revision`].
+    revision: u64,
 }
 
 impl PartialEq for Session {
@@ -67,6 +70,7 @@ impl Session {
             history: UndoStack::default(),
             plot_view: PlotView::default(),
             pane: PanePlace::default(),
+            revision: 0,
         }
     }
 
@@ -167,18 +171,27 @@ impl Session {
         self.last_id = self.last_id.max(other.last_id);
         self.plot_view = other.plot_view;
         self.pane = other.pane;
+        self.revision += 1;
     }
 
     /// Undoes the last change. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
-        let previous = self.history.undo(self.doc.clone());
-        previous.map(|doc| self.restore(doc)).is_some()
+        let Some(previous) = self.history.undo(self.doc.clone()) else {
+            return false;
+        };
+        self.restore(previous);
+        self.revision += 1;
+        true
     }
 
     /// Redoes the last undone change. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
-        let next = self.history.redo(self.doc.clone());
-        next.map(|doc| self.restore(doc)).is_some()
+        let Some(next) = self.history.redo(self.doc.clone()) else {
+            return false;
+        };
+        self.restore(next);
+        self.revision += 1;
+        true
     }
 
     /// The revision: a counter that goes up on every recorded change — an edit, a settings
@@ -186,7 +199,7 @@ impl Session {
     /// pane place — and never on a read or a refused edit. The app compares it with the
     /// revision it last saved or opened to know whether the session is dirty (ADR 0029 §6).
     pub fn revision(&self) -> u64 {
-        todo!("P8.1a")
+        self.revision
     }
 
     /// Whether there is a change to undo.
@@ -206,6 +219,7 @@ impl Session {
         self.history.record(self.doc.clone());
         edit(&mut self.doc);
         self.rebuild_definitions();
+        self.revision += 1;
     }
 
     /// Inserts a new entry at `index` (0-based, already checked) with the next id.
@@ -408,9 +422,13 @@ impl Session {
         &self.plot_view
     }
 
-    /// Replaces the plot's view; saved but not undone (ADR 0028 §7).
+    /// Replaces the plot's view; saved but not undone (ADR 0028 §7). Setting the view the
+    /// plot already has changes nothing.
     pub fn set_plot_view(&mut self, view: PlotView) {
-        self.plot_view = view;
+        if self.plot_view != view {
+            self.plot_view = view;
+            self.revision += 1;
+        }
     }
 
     /// Where the plot pane is shown.
@@ -418,9 +436,13 @@ impl Session {
         self.pane
     }
 
-    /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7).
+    /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7). Setting the
+    /// place the pane is already in changes nothing.
     pub fn set_pane(&mut self, pane: PanePlace) {
-        self.pane = pane;
+        if self.pane != pane {
+            self.pane = pane;
+            self.revision += 1;
+        }
     }
 }
 
