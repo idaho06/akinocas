@@ -2213,7 +2213,9 @@ Detailed at the Phase 7 mini-gate on 2026-12-07. The owner's decisions are in
 `acas-commands` gains a dependency on `acas-plot`. Four loops, each with test and feat commits.
 - **Scope:** `src/{registry,menu,update,state,action,form,status}.rs`, new `src/plot.rs`,
   `tests/update_plot.rs`, `tests/{update_form,status,registry,menus}.rs`.
-- **a. `plot.add`, `plot.clear`, `view.plot_pane`, `plot.exit`:** out of `LATER_PHASES`. `P` takes
+- **a. `plot.add`, `plot.clear`, `view.plot_pane`, `plot.exit`:** (tests written: 17 in
+  `tests/update_plot.rs`; `P`, the pane toggle and Clear plot also work in Plot mode, P; `P`
+  clears the selection; plotting is not refused while a job runs) out of `LATER_PHASES`. `P` takes
   the target (`select::command_target`), expands it (`env_from(defs).expand`), checks it with
   `classify` and `compile` in the session's angle unit, adds the curve (a parametric one on
   −π..π until loop c), shows the pane Beside if it is hidden and enters `Mode::Plot`. Errors read

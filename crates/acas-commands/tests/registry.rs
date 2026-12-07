@@ -13,7 +13,7 @@ use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 
 use CommandKind::{App, Build, Rewrite};
-use Mode::{Author, Form, Home, Menu, Palette, Select};
+use Mode::{Author, Form, Home, Menu, Palette, Plot, Select};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -67,7 +67,8 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("matrix.transpose", Build, &["M T"], &[Home, Select]),
     ("matrix.eigen", Build, &["M E"], &[Home, Select]),
     ("matrix.rref", Build, &["M R"], &[Home, Select]),
-    ("plot.add", App, &["P"], &[Home, Select]),
+    // P7.9 (ADR 0028): P also plots from Plot mode, as in Derive's plot window.
+    ("plot.add", App, &["P"], &[Home, Select, Plot]),
     ("entry.reevaluate", App, &["R"], &[Home]),
     ("entry.delete", App, &["Delete"], &[Home]),
     ("entry.copy_latex", App, &["Ctrl+C"], &[Home, Select]),
@@ -103,12 +104,12 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("app.preferences", App, &[], &[Home, Select]),
     ("app.quit", App, &["Ctrl+Q"], &[Home, Select]),
     ("entry.copy_text", App, &[], &[Home, Select]),
-    ("view.plot_pane", App, &[], &[Home, Select]),
+    ("view.plot_pane", App, &[], &[Home, Select, Plot]),
     ("view.zoom_in", App, &[], &[Home, Select]),
     ("view.zoom_out", App, &[], &[Home, Select]),
     ("view.theme", App, &[], &[Home, Select]),
     ("plot.options", App, &[], &[Home, Select]),
-    ("plot.clear", App, &[], &[Home, Select]),
+    ("plot.clear", App, &[], &[Home, Select, Plot]),
     ("session.input_mode", App, &[], &[Home, Select]),
     ("session.multiplication", App, &[], &[Home, Select]),
     ("session.domain", App, &[], &[Home, Select]),
@@ -122,6 +123,8 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("palette.prev", App, &["Up"], &[Palette]),
     ("palette.run", App, &["Enter"], &[Palette]),
     ("palette.close", App, &["Esc"], &[Palette]),
+    // Plot mode (implementation-plan P7.9; ADR 0028; interaction.md §3).
+    ("plot.exit", App, &["Esc"], &[Plot]),
 ];
 
 #[test]
