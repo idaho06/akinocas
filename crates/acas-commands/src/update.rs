@@ -87,6 +87,14 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             set_setting(state, setting);
             Vec::new()
         }
+        Action::Notice(kind, text) => {
+            let _ = (kind, text);
+            todo!("R10")
+        }
+        Action::AuthorEdit(text) => {
+            let _ = text;
+            todo!("R10")
+        }
         Action::FormEdit(field, text) => {
             form::edit_field(state, field, text);
             Vec::new()

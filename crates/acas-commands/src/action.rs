@@ -86,4 +86,12 @@ pub enum Action {
     FileFailed(FilePurpose, PathBuf, String),
     /// The window's close button was pressed (ADR 0029 §3): handled as `app.quit`.
     CloseRequested,
+    /// A status-line message from the app's runtime (ADR 0030 §4; implementation-plan R10): a
+    /// failed write of the recent list or the preferences, a font issue, `Copied the plot`.
+    /// Sets the message; changes nothing else.
+    Notice(crate::MessageKind, String),
+    /// The author line's text field was edited to `String` (ADR 0030 §4), as
+    /// [`Action::PaletteEdit`] is for the palette: in Author mode the author text becomes it;
+    /// a no-op in any other mode.
+    AuthorEdit(String),
 }
