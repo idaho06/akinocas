@@ -102,13 +102,3 @@ pub(crate) fn letter_of(key: egui::Key) -> Option<char> {
 pub(crate) fn is_modifier_key(key: egui::Key) -> bool {
     matches!(to_key(key), Key::Modifier | Key::AltLeft)
 }
-
-/// Whether a press of `key` can produce an `Event::Text`: letters, digits, space and
-/// punctuation (arriving as [`Key::Other`]) do; F-keys, the navigation and editing keys and the
-/// modifiers do not (ADR 0017 §5: a key that ran a command swallows only its own text).
-pub(crate) fn produces_text(key: Key) -> bool {
-    matches!(
-        key,
-        Key::Letter(_) | Key::Digit(_) | Key::Space | Key::Other
-    )
-}

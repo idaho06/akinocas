@@ -332,19 +332,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let mode = self.state.mode;
         match self.machine.feed(mode, &self.keymap, &key_event) {
             KeyOutcome::Command(id) => {
-                // A command key that cannot produce text (an F-key, Enter, Tab,
-                // Esc, an arrow, …) has no text of its own to swallow, so the
-                // swallow it armed is ended here — else it would eat the next
-                // typed character, which arrives without its key press (ADR 0017
-                // §5; tests type bare `Text` events). A chord with Ctrl (Ctrl+P,
-                // Ctrl+S, …) produces no `Text` event either, so its swallow is
-                // ended the same way — else it would eat the first letter typed
-                // into the palette (implementation-plan P6.5 loop c).
-                if let KeyEvent::Press { key, mods, .. } = &key_event
-                    && (!crate::input::produces_text(*key) || mods.ctrl)
-                {
-                    self.machine.reset();
-                }
                 self.dispatch(ctx, Action::Run(id));
             }
             KeyOutcome::Pending | KeyOutcome::Consumed => {}

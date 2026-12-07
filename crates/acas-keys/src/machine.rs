@@ -38,7 +38,8 @@ impl KeyMachine {
 
     /// Handles one event in `mode` with the bindings of `map`. The rules:
     ///
-    /// 1. **Text swallow (S5 #2):** after an event gave [`KeyOutcome::Command`] or
+    /// 1. **Text swallow (S5 #2):** after a press that can produce text itself (see
+    ///    [`crate::Key::produces_text`]) and holds no Ctrl gave [`KeyOutcome::Command`] or
     ///    [`KeyOutcome::Pending`], the next [`KeyEvent::Text`] is [`KeyOutcome::Consumed`],
     ///    even a frame later. Any press of a key other than [`crate::Key::Modifier`] and
     ///    [`crate::Key::AltLeft`] ends the swallow first.
@@ -87,7 +88,9 @@ impl KeyMachine {
     }
 
     /// A press (rule 2–5): `AltLeft` arms Alt alone, any other press disarms it; a press of a
-    /// real key ends the text swallow; then the chord is looked up after the pending prefix.
+    /// real key ends the text swallow; then the chord is looked up after the pending prefix,
+    /// arming the swallow again only when the press can produce text itself and holds no
+    /// Ctrl (rule 1).
     fn feed_press(
         &mut self,
         mode: Mode,
@@ -120,9 +123,14 @@ impl KeyMachine {
         } else {
             self.lookup_with(map, mode, &chord)
         };
+        // Rule 1: only a press that can produce a text event of its own arms the swallow — a
+        // key that cannot produce text (an F-key, Enter, Tab, an arrow, …) never gets one, and
+        // neither does a Ctrl chord (ADR 0017 §5).
+        let arm_swallow = key.produces_text() && !mods.ctrl;
         self.apply_lookup(
             lookup,
             repeat,
+            arm_swallow,
             unbound_outcome(mode, class, key == Key::Tab),
         )
     }
@@ -152,9 +160,12 @@ impl KeyMachine {
             trigger: Trigger::Text(text.to_string()),
         };
         let lookup = self.lookup_with(map, mode, &chord);
+        // A text trigger arms the swallow as before: its own text is the event itself, so a
+        // following text is the next one to swallow (rule 1).
         self.apply_lookup(
             lookup,
             false,
+            true,
             unbound_outcome(mode, ChordClass::Plain, false),
         )
     }
@@ -162,22 +173,28 @@ impl KeyMachine {
     /// Applies the lookup of the pending prefix plus one more chord (rules 3–4): a command
     /// clears the pending prefix and, unless `repeat` holds a key whose command does not
     /// [`repeats`] (a held key runs a non-navigation command only once, rule 3, S5 #9),
-    /// swallows the next text; a prefix keeps the chord on the pending prefix and swallows
-    /// the next text; nothing with a prefix pending cancels the prefix. `unbound` is the rule 4
-    /// outcome when the lookup found nothing and nothing is pending.
-    fn apply_lookup(&mut self, lookup: Lookup, repeat: bool, unbound: KeyOutcome) -> KeyOutcome {
+    /// arms the text swallow when `arm` is set; a prefix keeps the chord on the pending prefix
+    /// and arms the swallow the same way; nothing with a prefix pending cancels the prefix.
+    /// `unbound` is the rule 4 outcome when the lookup found nothing and nothing is pending.
+    fn apply_lookup(
+        &mut self,
+        lookup: Lookup,
+        repeat: bool,
+        arm: bool,
+        unbound: KeyOutcome,
+    ) -> KeyOutcome {
         match lookup {
             Lookup::Command(id) => {
                 self.pending.clear();
                 if repeat && !repeats(id.as_str()) {
                     KeyOutcome::Consumed
                 } else {
-                    self.swallow_text = true;
+                    self.swallow_text = arm;
                     KeyOutcome::Command(id)
                 }
             }
             Lookup::Prefix => {
-                self.swallow_text = true;
+                self.swallow_text = arm;
                 KeyOutcome::Pending
             }
             Lookup::None => {

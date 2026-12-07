@@ -51,6 +51,19 @@ pub enum Key {
     Other,
 }
 
+impl Key {
+    /// Whether a press of this key can produce a [`KeyEvent::Text`]: letters, digits, space
+    /// and punctuation (arriving as [`Key::Other`]) do; F-keys, the navigation and editing
+    /// keys and the modifiers do not (ADR 0017 §5: a key that ran a command swallows only
+    /// its own text).
+    pub fn produces_text(self) -> bool {
+        matches!(
+            self,
+            Key::Letter(_) | Key::Digit(_) | Key::Space | Key::Other
+        )
+    }
+}
+
 /// The modifiers held with a key. Ctrl includes the platform command key.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Mods {
