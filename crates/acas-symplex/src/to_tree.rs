@@ -1,7 +1,7 @@
 //! Our AST → `symplex::tree::ExprTree` (implementation-plan P2.3; S1 §1–§3).
 
 use acas_expr::{Decimal, Expr, Head, Name};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
@@ -21,13 +21,19 @@ pub enum ConvertError {
 /// one cap, not `u32::MAX` nested `Derivative` nodes.
 pub(crate) const MAX_DIFF_ORDER: u32 = 1000;
 
+/// The refusal message for a derivative order above [`MAX_DIFF_ORDER`] (ADR 0030 §3): the same
+/// whether the order just misses the cap or does not fit a `u32` at all.
+pub(crate) fn order_above_cap_message() -> String {
+    format!("derivative order above {MAX_DIFF_ORDER}")
+}
+
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     match expr {
         Expr::Int(n) => Ok(num(n, 1)),
         Expr::Rational(q) => Ok(rational_tree(q)),
         Expr::Decimal(d) => {
-            let value = decimal_value(d).ok_or_else(|| {
+            let value = d.value().ok_or_else(|| {
                 ConvertError::Unsupported(format!(
                     "number too large: the power of ten is limited to ±{}",
                     Decimal::MAX_EXP10
@@ -51,13 +57,6 @@ fn num(numer: impl ToString, denom: impl ToString) -> ExprTree {
 /// A `Num` node from an exact rational (already in lowest terms, denominator > 0).
 fn rational_tree(q: &BigRational) -> ExprTree {
     num(q.numer(), q.denom())
-}
-
-/// The exact value of a decimal `mantissa · 10^exp10` as a rational in lowest terms, when the
-/// power of ten is within the cap [`Decimal::MAX_EXP10`]; `None` past it (ADR 0030 §3), so no
-/// gigantic rational is ever built.
-pub(crate) fn decimal_value(d: &Decimal) -> Option<BigRational> {
-    d.value()
 }
 
 /// A constant or a plain symbol.
@@ -264,12 +263,14 @@ fn derivative(children: &[Expr]) -> Result<ExprTree, ConvertError> {
     // A non-negative order that fits in u32; anything else (symbolic, negative, huge) is refused
     // instead of nesting without bound.
     let order = match order {
-        Expr::Int(n) if n.sign() == num_bigint::Sign::Minus => {
-            return Err(ConvertError::Unsupported(format!(
-                "Diff: derivative order {n} is negative"
-            )));
+        Expr::Int(n) => {
+            if n.sign() == Sign::Minus {
+                return Err(ConvertError::Unsupported(format!(
+                    "Diff: derivative order {n} is negative"
+                )));
+            }
+            u32::try_from(n).map_err(|_| order_above_cap())?
         }
-        Expr::Int(n) => u32::try_from(n).map_err(|_| order_above_cap())?,
         other => {
             return Err(ConvertError::Unsupported(format!(
                 "Diff: derivative order must be an integer, got {other:?}"
@@ -288,10 +289,9 @@ fn derivative(children: &[Expr]) -> Result<ExprTree, ConvertError> {
     Ok(body)
 }
 
-/// The refusal of a derivative order above [`MAX_DIFF_ORDER`] (ADR 0030 §3): same message
-/// whether the order just misses the cap or does not fit a `u32` at all.
+/// The refusal of a derivative order above [`MAX_DIFF_ORDER`], named with the head.
 fn order_above_cap() -> ConvertError {
-    ConvertError::Unsupported(format!("Diff: derivative order above {MAX_DIFF_ORDER}"))
+    ConvertError::Unsupported(format!("Diff: {}", order_above_cap_message()))
 }
 
 /// `Integral [f, x]` or `[f, x, a, b]`.

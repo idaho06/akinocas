@@ -10,7 +10,6 @@ use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::context::{all_names, declare, declared_context, from_ex, math, new_context, to_ex};
-use crate::to_tree::decimal_value;
 use crate::{present, to_tree};
 
 /// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
@@ -261,13 +260,13 @@ fn has_symbol(expr: &Expr) -> bool {
 
 /// The exact value of a literal number: an `Int`, `Rational` or `Decimal`, or a `Neg`, `Mul` or
 /// `Div` of those (`-8`, `-1/8`, `1/3` as typed). A decimal past the power-of-ten cap has no
-/// exact value here ([`decimal_value`]), so it is not a numeric literal for the branch rewrite;
-/// the conversion of the whole expression refuses it later.
+/// exact value here ([`acas_expr::Decimal::value`]), so it is not a numeric literal for the
+/// branch rewrite; the conversion of the whole expression refuses it later.
 fn numeric_value(expr: &Expr) -> Option<BigRational> {
     match expr {
         Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
         Expr::Rational(q) => Some(q.clone()),
-        Expr::Decimal(d) => decimal_value(d),
+        Expr::Decimal(d) => d.value(),
         Expr::Node(Head::Neg, children) => match children.as_slice() {
             [inner] => numeric_value(inner).map(|v| -v),
             _ => None,

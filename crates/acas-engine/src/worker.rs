@@ -131,6 +131,10 @@ fn run_job<E: Engine>(
 /// job thread's stack.
 pub const MAX_RESULT_DEPTH: usize = 1_000;
 
+/// The `TooLarge` message of a result that nests too deeply: deeper than [`MAX_RESULT_DEPTH`],
+/// or with a canonical text `parse_canonical` refuses.
+const NESTS_TOO_DEEPLY: &str = "result nests too deeply";
+
 /// Caps an `Ok` result: each result may nest at most [`MAX_RESULT_DEPTH`] levels — checked
 /// first, before printing, because printing recurses once per level and a deeper tree could
 /// overflow the job thread's stack — its canonical text may have at most `max_chars`
@@ -141,7 +145,7 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
     };
     for expr in &output.results {
         if expr.depth() > MAX_RESULT_DEPTH {
-            return Err(EngineError::TooLarge("result nests too deeply".into()));
+            return Err(EngineError::TooLarge(NESTS_TOO_DEEPLY.into()));
         }
         let text = print_canonical(expr);
         let chars = text.chars().count();
@@ -151,7 +155,7 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
             )));
         }
         if parse_canonical(&text).is_err() {
-            return Err(EngineError::TooLarge("result nests too deeply".into()));
+            return Err(EngineError::TooLarge(NESTS_TOO_DEEPLY.into()));
         }
     }
     Ok(output)

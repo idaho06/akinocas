@@ -105,24 +105,28 @@ fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> E
     if env.defs.is_empty() {
         return Ok(output);
     }
-    let mut results = Vec::with_capacity(output.results.len());
-    for result in &output.results {
-        let again = env.expand(result)?;
-        let expanded = if again == *result {
+    let EngineOutput { results, note } = output;
+    let mut expanded = Vec::with_capacity(results.len());
+    for result in results {
+        let again = env.expand(&result)?;
+        let result = if again == result {
             again
         } else {
             match ops::simplify::run(&again, &SimplifyOptions::default(), settings) {
-                Ok(simplified) => match simplified.results.as_slice() {
-                    [only] => only.clone(),
-                    _ => again,
-                },
+                Ok(simplified) => {
+                    let mut iter = simplified.results.into_iter();
+                    match (iter.next(), iter.next()) {
+                        (Some(only), None) => only,
+                        _ => again,
+                    }
+                }
                 Err(_) => again,
             }
         };
-        results.push(expanded);
+        expanded.push(result);
     }
     Ok(EngineOutput {
-        results,
-        note: output.note,
+        results: expanded,
+        note,
     })
 }

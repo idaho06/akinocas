@@ -267,7 +267,7 @@ fn order_factors(
     let mut content: Vec<Expr> = Vec::new();
     let mut var_powers: Vec<(BigInt, Expr)> = Vec::new();
     let mut linear: Vec<(Option<Complex64>, Expr)> = Vec::new();
-    let mut higher: Vec<(BigInt, usize, Option<Complex64>, Expr)> = Vec::new();
+    let mut higher: Vec<HigherFactor> = Vec::new();
     let mut rest: Vec<Expr> = Vec::new();
     for factor in factors.drain(..) {
         if free_names(&factor).is_empty() {
@@ -285,12 +285,12 @@ fn order_factors(
             } else if k == BigInt::ONE && d == 1 {
                 linear.push((numeric_key(ctx, settings, &coeffs[0]), factor));
             } else {
-                higher.push((
-                    k * BigInt::from(d),
-                    d,
-                    numeric_key(ctx, settings, &coeffs[d - 1]),
+                higher.push(HigherFactor {
+                    total: k * BigInt::from(d),
+                    degree: d,
+                    key: numeric_key(ctx, settings, &coeffs[d - 1]),
                     factor,
-                ));
+                });
             }
         } else {
             // Not a polynomial in the variable: symplex's order, at the end.
@@ -300,16 +300,29 @@ fn order_factors(
     var_powers.sort_by(|(a, _), (b, _)| a.cmp(b));
     // A stable sort: factors whose constant does not evaluate keep symplex's order.
     linear.sort_by(|(ka, _), (kb, _)| cmp_keys_desc(ka, kb));
-    higher.sort_by(|(ta, da, ka, _), (tb, db, kb, _)| {
-        ta.cmp(tb)
-            .then_with(|| da.cmp(db))
-            .then_with(|| cmp_keys_desc(ka, kb))
+    higher.sort_by(|a, b| {
+        a.total
+            .cmp(&b.total)
+            .then_with(|| a.degree.cmp(&b.degree))
+            .then_with(|| cmp_keys_desc(&a.key, &b.key))
     });
     factors.extend(content);
     factors.extend(var_powers.into_iter().map(|(_, f)| f));
     factors.extend(linear.into_iter().map(|(_, f)| f));
-    factors.extend(higher.into_iter().map(|(_, _, _, f)| f));
+    factors.extend(higher.into_iter().map(|h| h.factor));
     factors.extend(rest);
+}
+
+/// One higher-degree polynomial factor with its sort key (see [`order_factors`]).
+struct HigherFactor {
+    /// The total degree `k·d`.
+    total: BigInt,
+    /// The base's degree `d`.
+    degree: usize,
+    /// The base's next-to-leading coefficient, numerically.
+    key: Option<Complex64>,
+    /// The factor itself.
+    factor: Expr,
 }
 
 /// The base's coefficients and the power of one polynomial factor: `Pow(base, Int k)` with
@@ -317,12 +330,13 @@ fn order_factors(
 /// §7); any other factor gives `(poly_coeffs(factor), 1)`. `None` when the base is not a
 /// polynomial in `var`.
 fn poly_factor(factor: &Expr, var: &str) -> Option<(Vec<Expr>, BigInt)> {
-    let (base, k) = match factor {
-        Expr::Node(Head::Pow, args) => match args.as_slice() {
-            [base, Expr::Int(k)] if *k >= BigInt::from(1) => (base, k.clone()),
-            _ => (factor, BigInt::from(1)),
-        },
-        _ => (factor, BigInt::from(1)),
+    let (base, k) = if let Expr::Node(Head::Pow, args) = factor
+        && let [base, Expr::Int(k)] = args.as_slice()
+        && *k >= BigInt::ONE
+    {
+        (base, k.clone())
+    } else {
+        (factor, BigInt::ONE)
     };
     Some((poly_coeffs(base, var)?, k))
 }
@@ -379,7 +393,7 @@ fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
         _ if !contains_sym(e, var) => Some(vec![e.clone()]),
         Expr::Sym(name) if name.as_str() == var => Some(vec![int(0), int(1)]),
         Expr::Node(Head::Pow, args) => match args.as_slice() {
-            [base, Expr::Int(k)] if *k >= BigInt::from(1) => {
+            [base, Expr::Int(k)] if *k >= BigInt::ONE => {
                 // Powers above 64 are not expanded, and neither is a non-monomial base.
                 let m = u32::try_from(k).ok().filter(|&m| m <= 64)?;
                 let p = poly_coeffs(base, var)?;
@@ -484,8 +498,8 @@ fn is_one_or_neg_one(e: &Expr) -> bool {
 /// Whether `e` is the literal one (a `Neg` of [`is_neg_one`] counts too, so `−(−1)` is one).
 fn is_one(e: &Expr) -> bool {
     match e {
-        Expr::Int(n) => *n == BigInt::from(1),
-        Expr::Rational(q) => *q.numer() == BigInt::from(1) && *q.denom() == BigInt::from(1),
+        Expr::Int(n) => *n == BigInt::ONE,
+        Expr::Rational(q) => *q.numer() == BigInt::ONE && *q.denom() == BigInt::ONE,
         Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_neg_one(inner)),
         _ => false,
     }
@@ -496,7 +510,7 @@ fn is_one(e: &Expr) -> bool {
 fn is_neg_one(e: &Expr) -> bool {
     match e {
         Expr::Int(n) => *n == BigInt::from(-1),
-        Expr::Rational(q) => *q.numer() == BigInt::from(-1) && *q.denom() == BigInt::from(1),
+        Expr::Rational(q) => *q.numer() == BigInt::from(-1) && *q.denom() == BigInt::ONE,
         Expr::Node(Head::Neg, args) => matches!(args.as_slice(), [inner] if is_one(inner)),
         _ => false,
     }

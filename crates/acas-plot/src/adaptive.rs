@@ -51,7 +51,7 @@ pub(crate) fn sample_curve(
         cur: Vec::new(),
         cur_t: f64::NEG_INFINITY,
     };
-    let mut prev: Option<(f64, [f64; 2])> = None;
+    let mut prev: Option<End> = None;
     for i in 0..=intervals {
         let t = grid_point(t0, t1, i, intervals);
         let p = point(t);
@@ -61,7 +61,7 @@ pub(crate) fn sample_curve(
             // The curve leaves the defined region: end the polyline at the gap's boundary.
             (Some((pt, pp)), false) if finite(pp) => {
                 let end = s.approach_gap((pt, pp), t);
-                s.push(end.0, end.1);
+                s.push(end);
                 s.close_line();
             }
             // The curve re-enters the defined region: restart a polyline at the boundary.
@@ -70,7 +70,7 @@ pub(crate) fn sample_curve(
                 s.restart(start, (t, p), 0, true);
             }
             // The first seed point opens the first polyline.
-            (None, true) => s.begin(t, p),
+            (None, true) => s.begin((t, p)),
             // Still outside the defined region.
             _ => {}
         }
@@ -146,7 +146,7 @@ struct Sampler<'a> {
 impl Sampler<'_> {
     /// Appends the point `p` at parameter `t` to the current polyline, when it is finite,
     /// within the budget and strictly after the previous point.
-    fn push(&mut self, t: f64, p: [f64; 2]) {
+    fn push(&mut self, (t, p): End) {
         if !finite(p) || self.used >= self.budget {
             return;
         }
@@ -159,10 +159,10 @@ impl Sampler<'_> {
     }
 
     /// Starts a new polyline at the point `(t, p)`.
-    fn begin(&mut self, t: f64, p: [f64; 2]) {
+    fn begin(&mut self, (t, p): End) {
         self.cur.clear();
         self.cur_t = f64::NEG_INFINITY;
-        self.push(t, p);
+        self.push((t, p));
     }
 
     /// Closes the current polyline, keeping it when it has at least two points.
@@ -182,11 +182,11 @@ impl Sampler<'_> {
 
     /// Starts a new polyline at `start` and refines from it toward `b`.
     fn restart(&mut self, start: End, b: End, depth: u32, allow_cut: bool) {
-        self.begin(start.0, start.1);
+        self.begin(start);
         if start.0 < b.0 {
             self.interval(start, b, depth, allow_cut);
         } else {
-            self.push(b.0, b.1);
+            self.push(b);
         }
     }
 
@@ -197,7 +197,7 @@ impl Sampler<'_> {
     /// right edge `left` is not re-detected there.
     fn cut(&mut self, a: End, left: End, right: End, b: End, depth: u32, allow_cut: bool) {
         self.interval(a, left, depth, false);
-        self.push(left.0, left.1);
+        self.push(left);
         self.close_line();
         self.restart(right, b, depth, allow_cut);
     }
@@ -214,7 +214,7 @@ impl Sampler<'_> {
     fn interval(&mut self, a: End, b: End, depth: u32, allow_cut: bool) {
         let m = 0.5 * (a.0 + b.0);
         if !(m > a.0 && m < b.0) {
-            self.push(b.0, b.1);
+            self.push(b);
             return;
         }
         let pm = self.at(m);
@@ -224,16 +224,16 @@ impl Sampler<'_> {
         }
         if allow_cut
             && let Some(axis) = self.pole_suspected(a.1, b.1)
-            && self.cut_at_pole(a, b, axis, depth, allow_cut)
+            && self.cut_at_pole(a, b, (m, pm), axis, depth, allow_cut)
         {
             return;
         }
         if off_screen(&self.view, a.1, pm, b.1) {
-            self.push(b.0, b.1);
+            self.push(b);
             return;
         }
         if depth >= MAX_DEPTH || self.used >= self.budget || self.smooth(a.1, pm, b.1) {
-            self.push(b.0, b.1);
+            self.push(b);
             return;
         }
         let mid = (m, pm);
@@ -252,19 +252,32 @@ impl Sampler<'_> {
 
     /// Cuts at a suspected pole inside `[a, b]`: bisects on the coordinate `axis` that
     /// jumped, toward the point of unbounded growth, and does not join the two sides of it.
-    /// Returns false when the bisection ends with both its ends on one side of the suspected
-    /// pole (no sign change between them, and no gap): the jump was steepness next to an
-    /// edge, not a pole inside, so nothing is cut and the caller refines `[a, b]` as usual.
-    fn cut_at_pole(&mut self, a: End, b: End, axis: usize, depth: u32, allow_cut: bool) -> bool {
+    /// `mid` is the midpoint of `[a, b]`, already evaluated by the caller. Returns false when
+    /// the bisection ends with both its ends on one side of the suspected pole (no sign change
+    /// between them, and no gap): the jump was steepness next to an edge, not a pole inside,
+    /// so nothing is cut and the caller refines `[a, b]` as usual.
+    fn cut_at_pole(
+        &mut self,
+        a: End,
+        b: End,
+        mid: End,
+        axis: usize,
+        depth: u32,
+        allow_cut: bool,
+    ) -> bool {
         let mut lo = a;
         let mut hi = b;
         let mut gap_at = None;
-        for _ in 0..POLE_STEPS {
-            let m = 0.5 * (lo.0 + hi.0);
-            if !(m > lo.0 && m < hi.0) {
-                break;
+        // The first bisection step is the midpoint the caller already evaluated.
+        let (mut m, mut pm) = (mid.0, mid.1);
+        for i in 0..POLE_STEPS {
+            if i > 0 {
+                m = 0.5 * (lo.0 + hi.0);
+                if !(m > lo.0 && m < hi.0) {
+                    break;
+                }
+                pm = self.at(m);
             }
-            let pm = self.at(m);
             if !finite(pm) {
                 gap_at = Some(m);
                 break;
@@ -294,7 +307,7 @@ impl Sampler<'_> {
 
     /// Bisects between the finite point `defined` and the non-finite parameter `undefined`
     /// toward the boundary of the defined region; returns the finite point nearest it.
-    fn approach_gap(&self, mut defined: (f64, [f64; 2]), mut undefined: f64) -> (f64, [f64; 2]) {
+    fn approach_gap(&self, mut defined: End, mut undefined: f64) -> End {
         for _ in 0..GAP_STEPS {
             let m = 0.5 * (defined.0 + undefined);
             if !(m > defined.0.min(undefined) && m < defined.0.max(undefined)) {

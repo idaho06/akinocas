@@ -76,12 +76,14 @@ fn multiples(lo: f64, hi: f64, step: f64, max: usize) -> Option<Vec<f64>> {
     if !(1.0..=max as f64).contains(&count) {
         return None;
     }
-    let mut out = Vec::with_capacity((count as usize).min(4096));
-    for i in 0..count as usize {
+    let count = count as usize;
+    let range = lo.abs().max(hi.abs());
+    let mut out = Vec::with_capacity(count.min(4096));
+    for i in 0..count {
         let n = n_lo + i as f64;
         let raw = n * step;
         let mut v = if raw == 0.0 { 0.0 } else { raw };
-        let slack = tol + 8.0 * f64::EPSILON * lo.abs().max(hi.abs()).max(v.abs());
+        let slack = tol + 8.0 * f64::EPSILON * range.max(v.abs());
         if v < lo {
             if lo - v > slack {
                 continue;
