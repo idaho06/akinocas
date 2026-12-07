@@ -155,7 +155,7 @@ pub(crate) fn free_names(expr: &Expr) -> BTreeSet<&str> {
 /// Whether `expr` has a free variable ([`free_names`]: bound variables and a limit's direction
 /// do not count), so `sum(k, k, 1, 3)` is a number.
 pub(crate) fn has_free_variable(expr: &Expr) -> bool {
-    !free_variable_names(expr).is_empty()
+    acas_expr::has_free_variable(expr)
 }
 
 /// The variables an operation targets: the given `vars` when there are any, else the free names

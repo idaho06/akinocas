@@ -16,33 +16,52 @@ pub fn free_variables(expr: &Expr) -> BTreeSet<Name> {
 /// [`free_variables`], borrowed from `expr`: one walk, no copies.
 pub fn free_variable_names(expr: &Expr) -> BTreeSet<&Name> {
     let mut free = BTreeSet::new();
-    collect(expr, &mut Vec::new(), &mut free);
+    walk(expr, &mut Vec::new(), &mut |name| {
+        free.insert(name);
+        false
+    });
     free
 }
 
-/// Adds the free variables of `expr` to `free`; `bound` holds the variables bound by the
-/// binders around `expr`.
-fn collect<'a>(expr: &'a Expr, bound: &mut Vec<&'a Name>, free: &mut BTreeSet<&'a Name>) {
+/// Whether `expr` has a free variable — the same notion of free as [`free_variable_names`]
+/// (the constants, the bound variable inside its binder's body, and a limit's direction
+/// excluded) — but returns `true` at the first free symbol instead of building the set.
+pub fn has_free_variable(expr: &Expr) -> bool {
+    walk(expr, &mut Vec::new(), &mut |_| true)
+}
+
+/// Walks `expr` visiting each free variable, with the same binder logic as
+/// [`free_variable_names`]; `bound` holds the variables bound by the binders around `expr`.
+/// `visit` returns whether to stop the walk early; the return value says whether it did.
+fn walk<'a, V>(expr: &'a Expr, bound: &mut Vec<&'a Name>, visit: &mut V) -> bool
+where
+    V: FnMut(&'a Name) -> bool,
+{
     match expr {
         Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) && !bound.contains(&name) => {
-            free.insert(name);
+            visit(name)
         }
         Expr::Node(_, children) => {
             for (i, child) in children.iter().enumerate() {
-                match expr.binder_role(i) {
-                    Some(BinderRole::BoundVariable | BinderRole::Direction) => {}
+                let stop = match expr.binder_role(i) {
+                    Some(BinderRole::BoundVariable | BinderRole::Direction) => false,
                     Some(BinderRole::Body) => match expr.bound_variable() {
                         Some(var) => {
                             bound.push(var);
-                            collect(child, bound, free);
+                            let stop = walk(child, bound, visit);
                             bound.pop();
+                            stop
                         }
-                        None => collect(child, bound, free),
+                        None => walk(child, bound, visit),
                     },
-                    Some(BinderRole::Outside) | None => collect(child, bound, free),
+                    Some(BinderRole::Outside) | None => walk(child, bound, visit),
+                };
+                if stop {
+                    return true;
                 }
             }
+            false
         }
-        _ => {}
+        _ => false,
     }
 }
