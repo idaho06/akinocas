@@ -157,16 +157,13 @@ impl Contourer<'_> {
             (3, 2, (fa, fb + 1, false)),
             (0, 3, (fa, fb, true)),
         ];
-        let cross: Vec<Option<Edge>> = edges
-            .iter()
-            .map(|&(u, w, id)| {
-                if (v[u] < 0.0) != (v[w] < 0.0) {
-                    Some(self.crossing(id, p[u], v[u], p[w], v[w]))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let cross: [Option<Edge>; 4] = edges.map(|(u, w, id)| {
+            if (v[u] < 0.0) != (v[w] < 0.0) {
+                Some(self.crossing(id, p[u], v[u], p[w], v[w]))
+            } else {
+                None
+            }
+        });
         // The pairs of crossed edges to join, by case. The two saddles (5 and 10) are decided by
         // the sign at the centre of the sub-cell; a non-finite centre counts as positive.
         let centre_neg = match idx {

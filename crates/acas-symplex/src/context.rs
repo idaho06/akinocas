@@ -9,7 +9,7 @@ use acas_expr::Head;
 use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
 use acas_expr::free_variable_names;
-use acas_expr::names::CONSTANTS;
+use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS};
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
@@ -54,9 +54,6 @@ pub(crate) fn from_ex(ex: &Ex) -> Result<Expr, EngineError> {
 pub(crate) fn math(e: SymplexError) -> EngineError {
     EngineError::Math(e.to_string())
 }
-
-/// The functions whose single argument is an angle.
-const ANGLE_FNS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];
 
 /// Declares every free variable of `expr` in `ctx` (implementation-plan P4.8; S6 §2): each
 /// distinct `Sym` name except the constants `pi`, `e`, `i`, `inf` is declared with the request's
@@ -212,7 +209,7 @@ fn var_domain(domain: VarDomain) -> Vec<Assumption> {
 /// Rebuilds `expr` bottom-up with every angle argument in radians.
 fn in_radians(expr: &Expr) -> Expr {
     match expr {
-        Expr::Node(Head::Fn(name), children) if ANGLE_FNS.contains(&name.as_str()) => {
+        Expr::Node(Head::Fn(name), children) if ANGLE_FUNCTIONS.contains(&name.as_str()) => {
             let children: Vec<Expr> = children.iter().map(in_radians).collect();
             let children = match children.as_slice() {
                 [a] => vec![mul(vec![a.clone(), div(sym("pi"), int(180))])],

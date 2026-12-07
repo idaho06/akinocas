@@ -4,6 +4,7 @@
 
 mod adaptive;
 mod classify;
+mod curve;
 mod error;
 mod eval;
 mod explicit;
@@ -12,8 +13,9 @@ mod parametric;
 mod view;
 
 pub use classify::{CurveKind, classify};
+pub use curve::{CompiledCurve, compile_curve};
 pub use error::PlotError;
-pub use eval::{Angle, Compiled, compile};
+pub use eval::{Angle, Compiled, compile, eval_const, param_range};
 pub use explicit::sample_explicit;
 pub use implicit::sample_implicit;
 pub use parametric::sample_parametric;

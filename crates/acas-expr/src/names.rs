@@ -33,6 +33,10 @@ pub const MATRIX_FUNCTIONS: &[&str] = &[
 /// Reserved constant names (input-syntax.md N5).
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
 
+/// The six trigonometric functions whose single argument is an angle, so the angle unit
+/// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
+pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];
+
 /// All lowercase Greek letter names; every one is recognised in word mode (N6).
 pub const GREEK_NAMES: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",

@@ -42,18 +42,18 @@ pub enum CurveKind {
 pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
     if let Expr::Node(head, children) = expr {
         match head {
-            Head::Define => return Err(unsupported("a definition")),
+            Head::Define => return Err(PlotError::unsupported("a definition")),
             Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
-                return Err(unsupported("an inequality"));
+                return Err(PlotError::unsupported("an inequality"));
             }
-            Head::Matrix => return Err(unsupported("a matrix")),
+            Head::Matrix => return Err(PlotError::unsupported("a matrix")),
             Head::Vector => return classify_vector(children),
             _ => {}
         }
     }
     let vars = free_variables(expr);
     if vars.len() > 2 {
-        return Err(unsupported("three or more variables"));
+        return Err(PlotError::unsupported("three or more variables"));
     }
     if let Expr::Node(Head::Eq, sides) = expr
         && let [u, v] = sides.as_slice()
@@ -65,13 +65,8 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
             f: expr.clone(),
             var: first_variable(&vars),
         }),
-        _ => Err(unsupported("a surface")),
+        _ => Err(PlotError::unsupported("a surface")),
     }
-}
-
-/// `cannot plot {what}`.
-fn unsupported(what: &str) -> PlotError {
-    PlotError::Unsupported(what.to_string())
 }
 
 /// The first variable of `vars` in name order, or `x` when there is none.
@@ -86,17 +81,17 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
 /// vector.
 fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
     if children.len() != 2 {
-        return Err(unsupported("a vector"));
+        return Err(PlotError::unsupported("a vector"));
     }
     let vars: BTreeSet<Name> = children.iter().flat_map(free_variables).collect();
     match vars.len() {
-        0 => Err(unsupported("a point")),
+        0 => Err(PlotError::unsupported("a point")),
         1 => Ok(CurveKind::Parametric {
             x: children[0].clone(),
             y: children[1].clone(),
             param: first_variable(&vars),
         }),
-        _ => Err(unsupported("a vector")),
+        _ => Err(PlotError::unsupported("a vector")),
     }
 }
 

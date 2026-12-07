@@ -13,4 +13,14 @@ pub enum PlotError {
     /// variable`.
     #[error("cannot plot: {0} is not a plot variable")]
     FreeVariable(String),
+    /// A constant expression whose value is not finite: `not a finite constant`.
+    #[error("not a finite constant")]
+    NotFinite,
+}
+
+impl PlotError {
+    /// `cannot plot {what}`.
+    pub fn unsupported(what: &str) -> PlotError {
+        PlotError::Unsupported(what.to_string())
+    }
 }

@@ -51,9 +51,28 @@ impl Compiled {
     }
 }
 
-/// `cannot plot {what}`.
-fn unsupported(what: &str) -> PlotError {
-    PlotError::Unsupported(what.to_string())
+/// The value of `expr` as a constant, compiled with no variables and evaluated in `angle`;
+/// [`PlotError::NotFinite`] when the value is not finite.
+pub fn eval_const(expr: &Expr, angle: Angle) -> Result<f64, PlotError> {
+    let value = compile(expr, &[], angle)?.eval(&[]);
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(PlotError::NotFinite)
+    }
+}
+
+/// A parametric curve's parameter range `(min, max)`: each side of `range` evaluated as a
+/// constant in `angle`, falling back to −π (the minimum) or π (the maximum) on any error;
+/// `(−π, π)` when `range` is absent.
+pub fn param_range(range: Option<&(Expr, Expr)>, angle: Angle) -> (f64, f64) {
+    match range {
+        None => (-PI, PI),
+        Some((lo, hi)) => (
+            eval_const(lo, angle).unwrap_or(-PI),
+            eval_const(hi, angle).unwrap_or(PI),
+        ),
+    }
 }
 
 /// Lowers the AST to an [`Op`] tree: numbers become constants, names become argument indices,
@@ -64,15 +83,17 @@ struct Compiler<'a> {
 }
 
 impl Compiler<'_> {
-    /// Compiles one expression.
+    /// Compiles one expression, folding a node whose children all compiled to constants into a
+    /// single constant.
     fn expr(&self, expr: &Expr) -> Result<Op, PlotError> {
-        match expr {
-            Expr::Int(n) => Ok(Op::Const(bigint_to_f64(n))),
-            Expr::Rational(r) => Ok(Op::Const(rational_to_f64(r))),
-            Expr::Decimal(d) => Ok(Op::Const(decimal_to_f64(d))),
-            Expr::Sym(name) => self.sym(name),
-            Expr::Node(head, children) => self.node(head, children),
-        }
+        let op = match expr {
+            Expr::Int(n) => Op::Const(bigint_to_f64(n)),
+            Expr::Rational(r) => Op::Const(rational_to_f64(r)),
+            Expr::Decimal(d) => Op::Const(decimal_to_f64(d)),
+            Expr::Sym(name) => self.sym(name)?,
+            Expr::Node(head, children) => self.node(head, children)?,
+        };
+        Ok(fold(op))
     }
 
     /// Compiles a name: `pi` and `e` are constants, a plot variable reads its argument, the other
@@ -84,7 +105,7 @@ impl Compiler<'_> {
             "e" => Ok(Op::Const(E)),
             _ => match self.vars.get(text) {
                 Some(&i) => Ok(Op::Var(i)),
-                None if names::CONSTANTS.contains(&text) => Err(unsupported(text)),
+                None if names::CONSTANTS.contains(&text) => Err(PlotError::unsupported(text)),
                 None => Err(PlotError::FreeVariable(text.to_string())),
             },
         }
@@ -104,6 +125,11 @@ impl Compiler<'_> {
             Head::Pow => {
                 let (base, exponent) = self.two(children)?;
                 let base = self.expr(base)?;
+                // A constant integer exponent that fits an i32 becomes an integer power, which
+                // takes precedence over the odd root of an integer exponent (q = 1).
+                if let Some(n) = integer_exponent(exponent) {
+                    return Ok(Op::PowI(Box::new(base), n));
+                }
                 // A constant rational exponent with an odd denominator becomes the real odd
                 // root and is never compiled as an exponent.
                 let exp = match odd_root(exponent) {
@@ -114,18 +140,18 @@ impl Compiler<'_> {
             }
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
             Head::Fn(name) => self.fn_call(name, children),
-            Head::Call(name) => Err(unsupported(name.as_str())),
-            Head::Vector => Err(unsupported("a vector")),
-            Head::Matrix => Err(unsupported("a matrix")),
-            Head::Opaque(text) => Err(unsupported(text)),
-            Head::Diff => Err(unsupported("diff")),
-            Head::Integral => Err(unsupported("int")),
-            Head::Limit => Err(unsupported("lim")),
-            Head::Sum => Err(unsupported("sum")),
-            Head::Product => Err(unsupported("prod")),
-            Head::Taylor => Err(unsupported("taylor")),
+            Head::Call(name) => Err(PlotError::unsupported(name.as_str())),
+            Head::Vector => Err(PlotError::unsupported("a vector")),
+            Head::Matrix => Err(PlotError::unsupported("a matrix")),
+            Head::Opaque(text) => Err(PlotError::unsupported(text)),
+            Head::Diff => Err(PlotError::unsupported("diff")),
+            Head::Integral => Err(PlotError::unsupported("int")),
+            Head::Limit => Err(PlotError::unsupported("lim")),
+            Head::Sum => Err(PlotError::unsupported("sum")),
+            Head::Product => Err(PlotError::unsupported("prod")),
+            Head::Taylor => Err(PlotError::unsupported("taylor")),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
-                Err(unsupported("a relation"))
+                Err(PlotError::unsupported("a relation"))
             }
         }
     }
@@ -133,11 +159,11 @@ impl Compiler<'_> {
     /// Compiles `Fn(name)[children…]`: an evaluable built-in function, or `cannot plot {name}`.
     fn fn_call(&self, name: &Name, children: &[Expr]) -> Result<Op, PlotError> {
         let text = name.as_str();
-        let kind = fn_kind(text, children.len()).ok_or_else(|| unsupported(text))?;
+        let kind = fn_kind(text, children.len()).ok_or_else(|| PlotError::unsupported(text))?;
         let mut ops = self.all(children)?;
         if self.angle == Angle::Degree && is_angle_fn(text) && ops.len() == 1 {
             let arg = ops.remove(0);
-            ops.push(Op::Mul(vec![arg, Op::Const(DEG_TO_RAD)]));
+            ops.push(fold(Op::Mul(vec![arg, Op::Const(DEG_TO_RAD)])));
         }
         Ok(Op::Fn(kind, ops))
     }
@@ -151,7 +177,7 @@ impl Compiler<'_> {
     fn one(&self, children: &[Expr]) -> Result<Op, PlotError> {
         match children {
             [child] => self.expr(child),
-            _ => Err(unsupported("a malformed node")),
+            _ => Err(PlotError::unsupported("a malformed node")),
         }
     }
 
@@ -159,7 +185,7 @@ impl Compiler<'_> {
     fn two<'e>(&self, children: &'e [Expr]) -> Result<(&'e Expr, &'e Expr), PlotError> {
         match children {
             [a, b] => Ok((a, b)),
-            _ => Err(unsupported("a malformed node")),
+            _ => Err(PlotError::unsupported("a malformed node")),
         }
     }
 }
@@ -182,6 +208,8 @@ enum Op {
     Div(Box<Op>, Box<Op>),
     /// Power with its exponent.
     Pow(Box<Op>, PowExp),
+    /// Power with a constant integer exponent.
+    PowI(Box<Op>, i32),
     /// Factorial.
     Factorial(Box<Op>),
     /// A built-in function over its arguments.
@@ -202,6 +230,7 @@ impl Op {
                 PowExp::Exp(exp) => base.eval(args).powf(exp.eval(args)),
                 PowExp::Root(root) => root.pow(base.eval(args)),
             },
+            Op::PowI(base, n) => base.eval(args).powi(*n),
             Op::Factorial(op) => factorial(op.eval(args)),
             Op::Fn(kind, ops) => kind.eval(ops, args),
         }
@@ -236,6 +265,39 @@ impl OddRoot {
             if self.neg { -m } else { m }
         }
     }
+}
+
+/// Whether `op` is a constant.
+fn is_const(op: &Op) -> bool {
+    matches!(op, Op::Const(_))
+}
+
+/// Folds `op` to a constant when all its children are constants: the node is evaluated once,
+/// here at compile time, with the same [`Op::eval`] the runtime uses. A leaf is returned as it
+/// is — a variable has no value without its arguments.
+fn fold(op: Op) -> Op {
+    let children_const = match &op {
+        Op::Const(_) | Op::Var(_) => return op,
+        Op::Add(ops) | Op::Mul(ops) | Op::Fn(_, ops) => ops.iter().all(is_const),
+        Op::Neg(a) | Op::Factorial(a) => is_const(a),
+        Op::Div(a, b) => is_const(a) && is_const(b),
+        Op::Pow(a, PowExp::Exp(b)) => is_const(a) && is_const(b),
+        Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => is_const(a),
+    };
+    if children_const {
+        Op::Const(op.eval(&[]))
+    } else {
+        op
+    }
+}
+
+/// The exponent of a `Pow` as an `i32`, when it is a constant integer that fits in one.
+fn integer_exponent(exponent: &Expr) -> Option<i32> {
+    let r = rational_value(exponent)?;
+    if !r.is_integer() {
+        return None;
+    }
+    i32::try_from(r.numer()).ok()
 }
 
 /// The exponent of a `Pow` as an exact rational, when it is constant: an `Int`, a `Rational`,
@@ -327,7 +389,7 @@ fn min_nan(a: f64, b: f64) -> f64 {
 
 /// The six trigonometric functions whose argument the angle unit scales.
 fn is_angle_fn(name: &str) -> bool {
-    matches!(name, "sin" | "cos" | "tan" | "cot" | "sec" | "csc")
+    names::ANGLE_FUNCTIONS.contains(&name)
 }
 
 /// The evaluable built-in function `name` called with `arity` arguments, if any. The arity is
