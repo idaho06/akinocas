@@ -27,33 +27,53 @@ const UNDERLINE_WIDTH: f32 = 1.5;
 /// set (P6.8), and below it the preview of the current text when it is not blank — from
 /// `preview`'s cache while the text, the session's entry count and the math size are
 /// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
+///
+/// The text field edits a copy of `author`: the edited text is returned, when it changed, for
+/// the caller to dispatch as `Action::AuthorEdit` (ADR 0030 §4), so the author line changes only
+/// through `update()`, as the palette's query does.
 pub(crate) fn show(
-    author: &mut String,
+    author: &str,
+    session: &Session,
+    preview: &mut Option<Preview>,
+    mark: &mut Option<ErrorMark>,
+    painter: &mut FormulaPainter<'_>,
+    ui: &mut egui::Ui,
+) -> Option<String> {
+    let mut text = author.to_string();
+    let output = egui::TextEdit::singleline(&mut text)
+        .id(author_id())
+        .desired_width(f32::INFINITY)
+        .hint_text("Enter: append · Esc: cancel")
+        .show(ui);
+    show_mark_and_preview(&text, &output, session, preview, mark, painter, ui);
+    (text != author).then_some(text)
+}
+
+/// The rest of [`show`] for the line's current `author` text: the error underline and the
+/// preview.
+fn show_mark_and_preview(
+    author: &str,
+    output: &egui::text_edit::TextEditOutput,
     session: &Session,
     preview: &mut Option<Preview>,
     mark: &mut Option<ErrorMark>,
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
 ) {
-    let output = egui::TextEdit::singleline(author)
-        .id(author_id())
-        .desired_width(f32::INFINITY)
-        .hint_text("Enter: append · Esc: cancel")
-        .show(ui);
     // P6.8: the underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
-    *mark = mark.take().filter(|m| m.text == *author);
+    *mark = mark.take().filter(|m| m.text == author);
     if let Some(mark) = mark.as_ref() {
-        underline_span(ui, &output, &mark.span);
+        underline_span(ui, output, &mark.span);
     }
     if author.trim().is_empty() {
         return;
     }
     let entries = session.entries().len();
     if preview.as_ref().is_none_or(|cached| {
-        cached.text != *author || cached.entries != entries || cached.size != painter.size_bits()
+        cached.text != author || cached.entries != entries || cached.size != painter.size_bits()
     }) {
-        *preview = Some(Preview::build(author.as_str(), entries, session, painter));
+        *preview = Some(Preview::build(author, entries, session, painter));
     }
     let Some(cached) = preview.as_ref() else {
         return;

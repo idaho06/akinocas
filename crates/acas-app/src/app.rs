@@ -227,6 +227,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.recent = config.load_recent();
         self.keymap = keymap;
         self.apply_font(&prefs, &mut issues);
+        // At construction, before any frame: the one status message set directly, not
+        // through `update()` (ADR 0030 §4).
         if !issues.is_empty() {
             self.state.error(issues.join("; "));
         }
@@ -315,16 +317,20 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // Declared before the author panel so the status line is the lowest panel.
         let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
-        egui::Panel::bottom("author").show(ui, |ui| {
-            crate::author::show(
-                &mut self.state.author,
-                &self.state.session,
-                &mut self.preview,
-                &mut self.error_mark,
-                &mut painter,
-                ui,
-            )
-        });
+        // The author line edits a copy of the text; an edit goes back through `update()` as
+        // `Action::AuthorEdit` after the panels (ADR 0030 §4), as the palette's query does.
+        let author_edit = egui::Panel::bottom("author")
+            .show(ui, |ui| {
+                crate::author::show(
+                    &self.state.author,
+                    &self.state.session,
+                    &mut self.preview,
+                    &mut self.error_mark,
+                    &mut painter,
+                    ui,
+                )
+            })
+            .inner;
         // The form panel (P6.2c; ADR 0027 §19): declared after the author panel, so it sits
         // just above the author line — a bottom panel, not a popup or a modal. Its edits are
         // collected while drawing and dispatched after the panels, so the state is not
@@ -356,6 +362,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
         for action in form_actions {
             self.dispatch(&ctx, action);
+        }
+        if let Some(text) = author_edit {
+            self.dispatch(&ctx, Action::AuthorEdit(text));
         }
         // The which-key popup floats above everything, just above the status line (P6.6;
         // ADR 0027 §19).
@@ -524,7 +533,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 // P8.2b: store the recent-file list in the config directory.
                 Effect::SaveRecent(recent) => {
                     if let Err(error) = self.config.save_recent(&recent) {
-                        self.state.error(format!("recent files: {error}"));
+                        follow_ups.push(Action::Notice(
+                            MessageKind::Error,
+                            format!("recent files: {error}"),
+                        ));
                     }
                 }
                 // P8.2c: apply the new math font at once, then write `preferences.toml`; a
@@ -537,7 +549,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         issues.push(format!("preferences: {error}"));
                     }
                     if !issues.is_empty() {
-                        self.state.error(issues.join("; "));
+                        follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
                     }
                 }
                 // P8.4b, P8.5 (ADR 0029 §13–§14): the SVG is built from the pane's curves and
@@ -626,7 +638,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
             }
             ShotTarget::Clipboard => {
                 ctx.copy_image(image.region(&rect, Some(ppp)));
-                self.state.info("Copied the plot");
+                self.dispatch(
+                    ctx,
+                    Action::Notice(MessageKind::Info, "Copied the plot".into()),
+                );
             }
         }
     }
@@ -711,7 +726,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let new_text = crate::form::insert_at_caret(ctx, id, current, text);
         match field {
             Some(focus) => self.dispatch(ctx, Action::FormEdit(focus, new_text)),
-            None => self.state.author = new_text,
+            None => self.dispatch(ctx, Action::AuthorEdit(new_text)),
         }
     }
 
