@@ -1,9 +1,10 @@
 //! The session: settings and entries in display order (document-model.md §1; ADR 0021 §4).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use acas_expr::Expr;
 use acas_expr::parser::{EntryLookup, ParseContext};
+use acas_expr::{Expr, Head};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
@@ -285,10 +286,45 @@ impl Session {
 
     /// The per-variable assumptions the engine gets (implementation-plan P9.8a; ADR 0031 §7;
     /// derive-reference checks 45–47), in the session settings' spelling (`x > 0`,
-    /// `n integer`): the settings' own `assumptions` first, then those of each name's latest
-    /// declaration entry, in the order of those entries.
+    /// `n integer`): the settings' own `assumptions` first, unchanged, then those of each
+    /// name's latest declaration entry, in the order of those entries. A later declaration
+    /// of a name wins (check 45); a deleted entry no longer exists, so an earlier declaration
+    /// of the name counts again (the owner's rule, check 47). Reading the current entries
+    /// makes undo and redo come out right. Each declaration spells its domain first —
+    /// `n integer`, `z complex`, and `x real` for Real with All — and then, when its
+    /// interval is not All, the interval's sign: `x > 0`, `x < 0`, `x >= 0`, `x <= 0`.
     pub fn assumptions(&self) -> Vec<String> {
-        todo!("P9.8a: assumptions from the declaration entries")
+        let mut assumptions = self.doc.settings.assumptions.clone();
+        // The latest declaration of each name: walking the entries backwards, the first
+        // declaration seen for a name is its latest; reversing restores display order.
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut latest: Vec<(&str, &str, &str)> = Vec::new();
+        for entry in self.doc.entries.iter().rev() {
+            if let Some((name, domain, interval)) = entry.expr().and_then(declaration_of)
+                && seen.insert(name)
+            {
+                latest.push((name, domain, interval));
+            }
+        }
+        latest.reverse();
+        for (name, domain, interval) in latest {
+            match domain {
+                "integer" => assumptions.push(format!("{name} integer")),
+                "complex" => assumptions.push(format!("{name} complex")),
+                "real" if interval == "all" => assumptions.push(format!("{name} real")),
+                _ => {}
+            }
+            if interval != "all" {
+                match interval {
+                    "positive" => assumptions.push(format!("{name} > 0")),
+                    "negative" => assumptions.push(format!("{name} < 0")),
+                    "nonnegative" => assumptions.push(format!("{name} >= 0")),
+                    "nonpositive" => assumptions.push(format!("{name} <= 0")),
+                    _ => {}
+                }
+            }
+        }
+        assumptions
     }
 
     /// All entries in display order (`#1` first).
@@ -463,6 +499,19 @@ impl Session {
             self.revision += 1;
         }
     }
+}
+
+/// The declaration an expression holds, if it is one (implementation-plan P9.8a; ADR 0031
+/// §7): a `Declare` node's `[Sym(name), Sym(domain), Sym(interval)]` children as text.
+/// Any other expression — or a `Declare` node of another shape — holds no declaration.
+fn declaration_of(expr: &Expr) -> Option<(&str, &str, &str)> {
+    let Expr::Node(Head::Declare, children) = expr else {
+        return None;
+    };
+    let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children.as_slice() else {
+        return None;
+    };
+    Some((name.as_str(), domain.as_str(), interval.as_str()))
 }
 
 /// `#n` on the author line (S4): the expression at position `n`. Comments count as positions but

@@ -28,7 +28,8 @@ pub enum EntryKind {
     Equation,
     /// A top-level definition (`:=`).
     Definition,
-    /// A declaration `x :∈ Real (0, ∞)` (implementation-plan P9.8a; ADR 0031 §7).
+    /// A declaration `x :∈ Real (0, ∞)` (implementation-plan P9.8a; ADR 0031 §7;
+    /// derive-reference checks 45–47).
     Declaration,
     /// A comment.
     Comment,
@@ -63,6 +64,7 @@ impl Entry {
             None => EntryKind::Comment,
             Some(Expr::Node(head, _)) if head.is_relation() => EntryKind::Equation,
             Some(Expr::Node(Head::Define, _)) => EntryKind::Definition,
+            Some(Expr::Node(Head::Declare, _)) => EntryKind::Declaration,
             Some(_) => EntryKind::Expression,
         }
     }
