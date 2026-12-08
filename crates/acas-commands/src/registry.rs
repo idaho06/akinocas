@@ -113,12 +113,11 @@ const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 const HELP: &[Mode] = &[Help];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// the theme (P9.2) and Declare variable (P9.8, ADR 0029 §5); the help pages are available since
-/// P9.1a. The file commands are available since P8.1c. The palette is available since P6.5.
-/// [`Registry::restricted_to`] keeps the flag.
+/// Declare variable (P9.8, ADR 0029 §5); the theme is available since P9.2a, the help pages
+/// since P9.1a. The file commands are available since P8.1c. The palette is available since
+/// P6.5. [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
-    "view.theme",
     "session.declare",
 ];
 

@@ -8,6 +8,7 @@
 //! - `domain` — `Domain` — Real (r) / Complex (c);
 //! - `angle_unit` — `Angles` — Radian (r) / Degree (d);
 //! - `math_font` — `Math font` — one option per [`crate::prefs::MATH_FONTS`], letters `1`, `2`, …;
+//! - `theme` — `Theme` — System (s) / Light (l) / Dark (d);
 //! - `simplify_first` — `Simplify before plotting` — No (n) / Yes (y);
 //! - `approximate_digits` — `Digits` — an integer in [`crate::prefs::DIGITS_RANGE`];
 //! - `math_size` — `Math size` — an integer in [`crate::prefs::MATH_SIZE_RANGE`];
@@ -26,7 +27,7 @@ use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
     ANGLE_UNITS, DIGITS_RANGE, DOMAINS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS, MATH_SIZE_RANGE,
-    Preferences, TIME_LIMIT_RANGE, name_of,
+    Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
 };
 use crate::registry::opt;
 use crate::spec::{ArgKind, CommandId, CommandSpec};
@@ -62,6 +63,7 @@ pub(crate) fn open(state: &mut AppState) {
             defaults.angle_unit,
         ),
         font_field(&prefs.math_font),
+        table_field("theme", "Theme", THEMES, ['s', 'l', 'd'], prefs.theme),
         form::yes_no_field(
             "simplify_first",
             "Simplify before plotting",
@@ -113,6 +115,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     apply_choice(&mut defaults.angle_unit, &ANGLE_UNITS, &form, "angle_unit");
     prefs.approximate_digits = digits;
     prefs.math_font = form::field_text(&form, "math_font");
+    apply_choice(&mut prefs.theme, &THEMES, &form, "theme");
     prefs.math_size = math_size;
     prefs.time_limit_seconds = time_limit;
     prefs.simplify_first = form::field_text(&form, "simplify_first") == "Yes";
@@ -124,14 +127,14 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
 
 // ---------------------------------------------------------------- the fields
 
-/// One choice field of the form for the preference table `table` (name, value) pairs, lettered
+/// One choice field of the form for the preference table `table`'s (name, value) pairs, lettered
 /// `letters` in order, showing `current`'s label: one option per pair, labelled with the
 /// capitalized name (`character` → `Character`) and lettered `letters[i]`.
-fn table_field<T: Copy + PartialEq>(
+fn table_field<T: Copy + PartialEq, const N: usize>(
     name: &str,
     label: &str,
-    table: [(&'static str, T); 2],
-    letters: [char; 2],
+    table: [(&'static str, T); N],
+    letters: [char; N],
     current: T,
 ) -> FormField {
     let current_label = table_label(&table, current);

@@ -92,7 +92,8 @@ fn a_changed_preference_is_used_by_new_and_by_approximate() {
     alt_letter(&mut h, 'f');
     letter(&mut h, 'r');
     letter(&mut h, 'w');
-    for _ in 0..5 {
+    // Past the session settings, Math font, Theme (P9.2a) and Simplify before plotting.
+    for _ in 0..6 {
         press(&mut h, Key::Tab);
     }
     type_text(&mut h, "10");

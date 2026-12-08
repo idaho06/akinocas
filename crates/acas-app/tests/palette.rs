@@ -117,10 +117,13 @@ fn esc_closes_the_palette() {
 fn a_greyed_row_is_refused_and_the_palette_stays_open() {
     let mut h = app();
     open_palette(&mut h);
-    type_text(&mut h, "theme");
+    type_text(&mut h, "declare");
     press(&mut h, Key::Enter);
     assert_eq!(h.state().mode(), Mode::Palette);
-    assert_eq!(h.state().status_text(), "Theme: not available yet");
+    assert_eq!(
+        h.state().status_text(),
+        "Declare variable: not available yet"
+    );
 }
 
 #[test]

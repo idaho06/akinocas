@@ -207,7 +207,8 @@ fn change_font_and_size(h: &mut App) {
         press(h, Key::Tab);
     }
     letter(h, '2');
-    for _ in 0..2 {
+    // Past Theme (P9.2a) and Simplify before plotting.
+    for _ in 0..3 {
         press(h, Key::Tab);
     }
     type_text(h, "30");

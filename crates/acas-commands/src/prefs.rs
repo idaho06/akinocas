@@ -1,6 +1,7 @@
-//! The preferences (implementation-plan P8.2a; ADR 0029 §9–§10; document-model.md §5): the
-//! defaults for new sessions and for command options, the math font and size, the engine's time
-//! limit and the plot's simplify-first flag, read from and written to `preferences.toml`.
+//! The preferences (implementation-plan P8.2a, P9.2a; ADR 0029 §9–§10, ADR 0031 §6;
+//! document-model.md §5): the defaults for new sessions and for command options, the math font
+//! and size, the colour theme, the engine's time limit and the plot's simplify-first flag, read
+//! from and written to `preferences.toml`.
 
 use std::ops::RangeInclusive;
 
@@ -56,8 +57,28 @@ pub enum Theme {
     Dark,
 }
 
+impl Theme {
+    /// The theme's display name: `System`, `Light`, `Dark` — View ▸ Theme's status message and
+    /// the preferences form's label.
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::System => "System",
+            Theme::Light => "Light",
+            Theme::Dark => "Dark",
+        }
+    }
+}
+
+/// The `theme` values as `preferences.toml` spells them; the preferences form offers them
+/// capitalized as labels ([`Theme::name`]).
+pub(crate) const THEMES: [(&str, Theme); 3] = [
+    ("system", Theme::System),
+    ("light", Theme::Light),
+    ("dark", Theme::Dark),
+];
+
 /// The user's preferences. [`Default`] gives Derive's values and the app's own: the default
-/// session settings, 6 digits, STIX Two Math at 22, 30 s, simplify-first off.
+/// session settings, 6 digits, STIX Two Math at 22, the system theme, 30 s, simplify-first off.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
     /// The settings of a new session (`[session_defaults]`); `assumptions` is always empty.
@@ -132,6 +153,9 @@ impl Preferences {
             if let Some(value) = bounded_int(table, "math_size", &MATH_SIZE_RANGE, &mut issues) {
                 prefs.math_size = value;
             }
+            if let Some(value) = choice(table, "theme", &THEMES, &mut issues) {
+                prefs.theme = value;
+            }
         }
         if let Some(table) = sub_table(&table, "engine", &mut issues)
             && let Some(value) =
@@ -165,6 +189,7 @@ impl Preferences {
              [appearance]\n\
              math_font = {}\n\
              math_size = {}\n\
+             theme = {:?}\n\
              \n\
              [engine]\n\
              time_limit_seconds = {}\n\
@@ -178,6 +203,7 @@ impl Preferences {
             self.approximate_digits,
             toml::Value::String(self.math_font.clone()),
             self.math_size,
+            name_of(&THEMES, self.theme),
             self.time_limit_seconds,
             self.simplify_first,
         )

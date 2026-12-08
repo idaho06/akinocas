@@ -19,6 +19,7 @@ use crate::help::{self, HelpKind, HelpScroll};
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
+use crate::prefs::Theme;
 use crate::prefs_form;
 use crate::registry::Registry;
 use crate::run;
@@ -64,7 +65,7 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   opens its form ([`form::open`], ADR 0027 §5) — busy and applicability are checked at
 ///   submit — and an App command goes to its helper below (the author line, navigation,
 ///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands of
-///   P6.4: the Session settings, zoom, Quit, About, the copies);
+///   P6.4: the Session settings, zoom, the theme, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's setting
 ///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
@@ -174,8 +175,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
 /// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
-/// P6.4 — the Session settings and their cycling, zoom, Quit, About, the copies, Insert entry
-/// from Home — and the plot commands (ADR 0028), or is refused with [`not_available`].
+/// P6.4 — the Session settings and their cycling, zoom, the theme, Quit, About, the copies,
+/// Insert entry from Home — and the plot commands (ADR 0028), or is refused with
+/// [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -292,6 +294,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "help.page_down" => return vec![Effect::ScrollHelp(HelpScroll::PageDown)],
         "view.zoom_in" => zoom(state, 1),
         "view.zoom_out" => zoom(state, -1),
+        "view.theme" => return cycle_theme(state),
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
@@ -848,6 +851,20 @@ fn cycle_setting(state: &mut AppState, id: &str) {
 /// [`ZOOM_MIN`]..=[`ZOOM_MAX`]; not an undo step. The app maps a step to the math size.
 fn zoom(state: &mut AppState, delta: i32) {
     state.zoom = (state.zoom + delta).clamp(ZOOM_MIN, ZOOM_MAX);
+}
+
+/// `view.theme` (View ▸ Theme; implementation-plan P9.2a; ADR 0031 §6): cycles the theme
+/// preference System → Light → Dark → System, says `Theme: <Name>` on the status line and
+/// returns [`Effect::SavePreferences`] for the app to save and apply the preferences. Not an
+/// undo step (ADR 0019 §4): the session, its revision and the mode do not change.
+fn cycle_theme(state: &mut AppState) -> Vec<Effect> {
+    state.prefs.theme = match state.prefs.theme {
+        Theme::System => Theme::Light,
+        Theme::Light => Theme::Dark,
+        Theme::Dark => Theme::System,
+    };
+    state.info(format!("Theme: {}", state.prefs.theme.name()));
+    vec![Effect::SavePreferences(state.prefs.clone())]
 }
 
 /// `help.about` (Help menu; implementation-plan P6.4 loop b; ADR 0027 §4; interaction.md §4):
