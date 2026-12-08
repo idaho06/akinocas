@@ -590,6 +590,53 @@ names, then Simplify runs on the last entry.
     Derive reorders a product that is already factored. Ours returns it as typed, a difference
     recorded as a follow-up.
 
+## 2h. Checks for Phase 9 (Claude, 2026-12-08, with `just derive` and its `-n` screenshots; Unverified until a test pins each)
+
+Declare Variable, Help and the highlight after a command on a part (implementation-plan P9.0).
+Each run starts from a file holding `ABS(x)` as `#1`.
+
+44. **Declare Variable is three prompts.** `D V` opens it.
+    1. `DECLARE VARIABLE name:` with the hint `Enter name or type "default"`.
+    2. `Select value or domain of x`: `Value Integer Real Complex Nonscalar`. Real is
+       highlighted.
+    3. For Integer and Real, `Select interval of x`:
+       `All Positive Negative nonpoSitive nonneGative Interval`. All is highlighted.
+       - Interval asks `Bounds: -∞ (<)≤ x (<)≤ ∞`, starting with `Enter left bound`.
+       - Value asks `DECLARE VARIABLE value:` and appends a definition: `5` gives `x := 5`.
+44a. **The entry it appends** is shown as `x :∈ Real (0, ∞)` and saved in linear syntax as
+     `x:epsilonReal (0, inf)`.
+     - Negative gives `x :∈ Real (-∞, 0)`, and nonpoSitive gives `(-∞, 0]`.
+     - Integer with All gives `x :∈ Integer`, and Real with All gives `x :∈ Real`: All shows no
+       interval.
+     - The new entry is highlighted, as after any command.
+45. **The declaration takes effect.**
+    - With `x` declared Positive, Simplify of `|x|` gives `x`.
+    - Declaring `x` Negative afterwards appends a second entry and keeps the first. Simplify of
+      `|x|` then gives `-x`, so the later declaration wins.
+46. **The form starts from the current declaration.** After `x` is declared Positive, the
+    interval prompt highlights Positive, not All. So `D V x Enter Enter Enter` appends
+    `x :∈ Real (0, ∞)` again.
+47. **Removing the entry does not undo the declaration.** Declare `x` Positive, Remove that
+    entry, then Simplify `|x|`: the result is still `x`.
+    - The declaration is state of the session, and the entry only records the command.
+    - On a file load the declarations come back from the entries. A removed one is then gone.
+    - **AkinoCAS differs (owner, 2026-12-08, ADR 0031 §7):** the declaration entries are the
+      only source, so deleting the entry drops the declaration, as a reload would.
+48. **A declaration can be typed.** A `.MTH` file line `x:epsilonReal (0, inf)` loads as the same
+    entry, and makes Simplify of `|x|` give `x`. A loaded line is read as Author reads it.
+49. **Help is a full-screen menu by subject.**
+    - The subjects are line Editing, Functions and constants, Algebra window, 2D-plot,
+      3D-plot, Utility file functions and current State.
+    - It has its own menu line: `HELP: Editing Functions Algebra 2D-plot 3D-plot Utility State
+      Resume`.
+    - It replaces the algebra window until Resume.
+    - `F1` in Author (`Enter expression (press F1 for help)`) opens the same menu, not a page
+      for the prompt. Derive 3.14 has no context help beyond that.
+50. **After a command on a part, the whole new entry is highlighted.** For example, Simplify on
+    the first operand of `2+3+(x^2-1)/(x-1)`, with `right S Enter`, gives `Simp(#1')` and
+    highlights all of `#2`. This is what ADR 0021 §1 says and what AkinoCAS does. So P9.7's
+    "the highlight leaves the part" follows Derive, and needs no change.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

@@ -3051,6 +3051,8 @@ Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are i
 - **Commit:** `docs: detail phase 9`.
 
 ### P9.0 Derive checks for Declare and Help
+- **Status:** done (2026-12-08): checks 44–50 in derive-reference §2h. The owner chose that
+  deleting a declaration entry drops the declaration (Derive keeps it until a reload, check 47).
 - **Executor:** Claude, with `just derive`. What AUTOTYPE cannot show comes from the owner's
   screenshots. The results go into derive-reference as §2h, checks 44 and up, each Unverified
   until a test pins it.
@@ -3099,27 +3101,36 @@ Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are i
   - the owner's live check of both themes, the plot and a PNG export included.
 
 ### P9.8 Session ▸ Declare variable… (the visible entry)
-The details follow P9.0. The baseline (P):
+Follows derive-reference checks 44–48 and ADR 0031 §7.
 - **P9.8a `acas-session`:**
   - `EntryKind::Declaration`, with a body that holds a name, a domain (Real, Integer, Complex)
-    and an interval (All, Positive, Negative, non-negative, non-positive);
-  - `Session::assumptions()` comes from the declaration entries, and a later one wins for the
-    same name;
-  - the file form, either version 1 under its tolerance rules or version 2 with a migration
-    (P, decided in the test commit);
+    and an interval (All, Positive, Negative, non-positive, non-negative);
+  - `Session::assumptions()` comes from the declaration entries only:
+    - a later declaration wins for the same name;
+    - a deleted entry no longer counts;
+  - the file form: version 1 under its tolerance rules, or version 2 with a migration (P,
+    decided in the test commit);
   - a version-1 file without declarations still loads;
   - fixtures, and the round-trip property.
 - **P9.8b `acas-expr`:**
-  - a declaration prints in canonical text, LaTeX and MathML, in Derive's form;
-  - it is parsed only if P9.0 shows that Derive accepts it typed.
+  - a declaration parses as `x :∈ Real (0, ∞)`, with `:epsilon` as the ASCII spelling, and `inf`
+    or `∞` for the bound;
+  - it prints in canonical text, LaTeX and MathML in Derive's form. All shows no interval.
 - **P9.8c `acas-commands`:**
-  - the `session.declare` form: the name, then the domain, then the interval, as Derive's form;
+  - the `session.declare` form: the name, then Value/Integer/Real/Complex (Real first), then the
+    interval (All first);
+  - the form starts from the name's current declaration;
+  - Value appends a definition `x := …`;
+  - Nonscalar and Interval with bounds are not offered;
   - the form appends the entry as one undo step;
   - `EvalSettings::assumptions` comes from `Session::assumptions()`;
   - `LATER_PHASES` is removed, and the tests that assert greyed items change.
 - **P9.8d `acas-app`:**
   - the row shows the declaration;
-  - a scenario: declare `x` Positive, then Simplify `|x|` gives `x`;
+  - the scenarios:
+    - declare `x` Positive, then Simplify `|x|` gives `x`;
+    - declare it Negative, and it gives `-x`;
+    - delete both declarations, and it stays `|x|`;
   - the owner's live check.
 
 ### P9.6 `acas-expr` + `acas-symplex`: Phase 4 follow-ups 4 and 5
@@ -3143,7 +3154,8 @@ One sub-step per item, each with a red test first where a test can show it.
   - a visible multiplication between word variables (Word input mode);
   - Edit ▸ Author expression (`A`);
   - the author line's hint shows only in Author mode;
-  - the highlight after a command on a part, following P9.0;
+  - ~~the highlight after a command on a part~~: Derive highlights the whole new entry, as
+    AkinoCAS does (derive-reference check 50), so this needs no change;
   - idle CPU: measure the frame cost first (as in `tests/frame_cost.rs`), then fix what asks for
     a repaint when idle;
   - the palette scrolls to keep the chosen row visible;

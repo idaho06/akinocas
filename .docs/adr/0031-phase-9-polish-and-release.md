@@ -83,14 +83,27 @@ The code before Phase 9:
    - A theme switch resets the entry rows and the layout cache, as a font switch does.
    - PNG export and Copy plot are screenshots (ADR 0029 §14), so a dark pane gives a dark
      picture.
-7. **The declaration entry (P; the details follow the P9.0 Derive checks):**
-   - `EntryKind::Declaration`: a name, a domain (Real, Integer or Complex) and an interval (All,
-     Positive, Negative, non-negative or non-positive);
-   - a later declaration of the same name wins;
-   - deleting the entry drops it;
-   - the form appends the entry as one undo step;
-   - the session file either stays at version 1 under its tolerance rules or moves to version 2
-     with a migration (decided in P9.8a's test commit).
+7. **The declaration entry** (derive-reference checks 44–48; the owner decided the delete rule
+   on 2026-12-08, and the rest is (P)):
+   - `EntryKind::Declaration` holds a name, a domain (Real, Integer or Complex) and an interval
+     (All, Positive, Negative, non-positive or non-negative). It prints as Derive's
+     `x :∈ Real (0, ∞)`, and All shows no interval (`x :∈ Integer`).
+   - **The form follows Derive:**
+     - it asks for the name, then the value or domain, then the interval;
+     - it starts from the name's current declaration;
+     - Value appends a definition `x := …`.
+
+     Nonscalar and Interval with bounds are not offered in 0.1.0, because the engine has no
+     such assumptions.
+   - The form appends the entry as one undo step.
+   - A later declaration of the same name wins (check 45).
+   - **The entries are the only source of declarations, so deleting the entry drops the
+     declaration** (owner). Derive keeps it until the file is loaded again (check 47), and a
+     reload drops it anyway.
+   - A declaration can be typed in Author as `x :∈ Real (0, ∞)`, with `:epsilon` as the ASCII
+     spelling, because Derive reads its own linear form back (check 48).
+   - The session file stays at version 1 under its tolerance rules, or moves to version 2 with
+     a migration. This is decided in P9.8a's test commit.
 8. **The Windows exe uses the GUI subsystem (P).** The spike checks that the `--engine-worker`
    child still gets its piped stdio.
 9. **Release mechanics (P):**
