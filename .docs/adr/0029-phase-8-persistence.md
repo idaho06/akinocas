@@ -41,7 +41,7 @@ The code before Phase 8:
    - Edit ▸ Copy session as text;
    - Edit ▸ Copy plot as image;
    - tests that pin how a paste into the author line and the form fields behaves.
-5. **Declare variable moves to Phase 9** (P9.7). `session.declare` stays greyed.
+5. **Declare variable moves to Phase 9** (P9.8; corrected from P9.7 at the Phase 9 mini-gate). `session.declare` stays greyed.
 6. **The dirty flag is a revision counter (P).**
    - `Session::revision()` goes up on every recorded change: undo, redo, the plot view and the
      pane's place.

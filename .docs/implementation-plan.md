@@ -6,7 +6,8 @@
 > its mini-gate on 2026-12-04 (ADR 0024), Phase 5 at its mini-gate on 2026-12-05 (ADR 0026), and
 > Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
 > (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
-> 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) were done on 2026-12-08.
+> 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) were done on 2026-12-08. Phase 9 was detailed at its
+> mini-gate on 2026-12-08 (ADR 0031).
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -1642,7 +1643,7 @@ Phase 5 replaces the Phase 2 key layer in `acas-app` (`keys.rs`, the hard-wired 
 ## Phases 6–9
 
 Each phase starts with a **mini-gate**: Claude details its steps to the Phase 2–5 level, the owner
-approves, then `docs: detail phase N`. Phases 6–8 are detailed; Phase 9 is named steps.
+approves, then `docs: detail phase N`. Phases 6–9 are detailed.
 
 ## Phase 6: app UX
 
@@ -2999,21 +3000,241 @@ decisions are in [ADR 0030](adr/0030-code-review-fixes.md).
     owner.
 
 ## Phase 9: polish and release 0.1.0 (milestone M3)
-- **Scope:** `crates/acas-app` (help, themes), packaging files, `README.md`, `justfile` (release recipes).
-- **Acceptance:** `just ci` on both OSes; a packaged build installs and runs on Windows; the owner's
-  final check.
-- **P9.1** Help: `F1`, `?`, syntax reference.
-- **P9.2** Themes.
-- **P9.3** Windows packaging (tool to be decided at the mini-gate).
-- **P9.4** README and screenshots.
-- **P9.5** Tag `v0.1.0`.
-- **P9.6** Phase 4 follow-ups 4 (`Head::Transpose`) and 5 (presentation rule 7 as a stable
-  partition), moved here at the Phase 6 mini-gate (ADR 0027 §3). Before P9.5.
-- **P9.7** The open Phase 6 follow-ups (clicks, Ctrl+wheel zoom, the word-variable product sign,
-  Edit ▸ Author, the author hint, the highlight after a part, idle CPU, the palette rows, the
-  simplify-review items), moved here at the Phase 7 mini-gate (ADR 0028). Before P9.5.
-- **P9.8** Session ▸ Declare variable… (`session.declare`), moved here from P8.2 at the Phase 8
-  mini-gate (ADR 0029 §5). Before P9.5.
+
+Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are in
+[ADR 0031](adr/0031-phase-9-polish-and-release.md):
+
+- before the tag, fix the user-visible Phase 6 follow-ups, Phase 4 follow-ups 4–5 and the small
+  bugs; the refactors move to "After 0.1.0" below;
+- Declare variable makes a visible entry, as in Derive;
+- a Windows installer only, its tool chosen by a spike;
+- help in a side pane with its own Help mode.
+
+- **Scope:**
+  - `crates/acas-expr` and `crates/acas-symplex` (P9.6, declarations);
+  - `crates/acas-session` (the declaration entry, `write_atomic`);
+  - `crates/acas-keys` (Help mode);
+  - `crates/acas-commands` (help pages, theme, declare, follow-ups);
+  - `crates/acas-plot` (small bugs);
+  - `crates/acas-app` (help pane, theme, GUI subsystem);
+  - `packaging/`, `justfile` and the root `README.md`.
+- **Acceptance:** `just ci` on Linux and on the Windows VM; the installer installs and runs on a
+  Windows without Build Tools; the owner's final check. → **M3**
+- **Executor (every step):** Claude writes the tests and `todo!()` stubs for new signatures, vibe
+  implements, then vibe runs `simplify`, unless the step says otherwise. Each vibe job stays in
+  one crate.
+- **Commits (every step):** `test(<crate>): specify …`, then `feat(<crate>): …` (or `fix(…)`),
+  then optionally `refactor(<crate>): …`. A step with parts in two crates has these per part.
+- **Acceptance per step:** `just test <crate>` for each crate the step touches, plus `just lint`.
+  GUI steps end with the owner's live check, with screenshots in `.screenshots/p9.N-*.png`.
+- **Waves** (parts joined by ∥ touch different crates or files):
+  1. P9.00, then P9.0 ∥ P9.3a;
+  2. P9.6 ∥ P9.1a;
+  3. P9.1b, then P9.2a, then P9.2b (P9.1a and P9.2a both edit `registry.rs` and the menu and
+     gating tests);
+  4. P9.8a ∥ P9.8b, then P9.8c, then P9.8d;
+  5. P9.7: the acas-plot and acas-session bugs ∥ the acas-commands and acas-app items (in
+     series);
+  6. P9.3b, then P9.3c;
+  7. P9.4;
+  8. P9.9, then P9.5.
+- **(P)** marks a detail Claude proposes and the owner confirms in the step's test commit.
+
+### P9.00 Detail Phase 9
+- **Status:** done (2026-12-08).
+- **Executor:** Claude.
+- **Spec:**
+  - ADR 0031;
+  - this section, and the "After 0.1.0" list;
+  - ADR 0029 §5 corrected (Declare variable is P9.8);
+  - the README rows.
+- **Commit:** `docs: detail phase 9`.
+
+### P9.0 Derive checks for Declare and Help
+- **Executor:** Claude, with `just derive`. What AUTOTYPE cannot show comes from the owner's
+  screenshots. The results go into derive-reference as §2h, checks 44 and up, each Unverified
+  until a test pins it.
+- **Spec:**
+  - Declare Variable:
+    - the form's fields and defaults;
+    - the inserted entry's text;
+    - whether a later declaration of the same name replaces the earlier one;
+    - what deleting the entry does;
+  - whether `x :∈ …` can be typed into Author;
+  - Derive's Help screens and what F1 shows;
+  - where the highlight goes after a command on a part (P9.7).
+- **Commit:** `docs: derive checks for declare and help`.
+
+### P9.1 Help
+- **P9.1a `acas-keys` + `acas-commands`:**
+  - **Help mode:** a `Mode::Help`. `Esc` and `F1` close it, and `↑`/`↓` and `PgUp`/`PgDn`
+    scroll.
+  - **The commands:** `help.context`, `help.keys` and `help.syntax` leave `LATER_PHASES` and open
+    the pane through an effect.
+  - **The page model:** a pure `help::page(kind, &Registry, &KeyMap, mode) -> HelpPage`.
+    - The context page shows the current mode's bindings with each command's description.
+    - The key page shows every command, grouped by mode.
+    - The syntax page is static text (P).
+  - **Tests:**
+    - the pages list the effective key map's keys, and a `keymap.toml` rebind shows;
+    - every rule id that the syntax page names exists in `input-syntax.md`;
+    - Help mode's keys.
+- **P9.1b `acas-app`:**
+  - the help pane, placed Beside or Under like the plot pane;
+  - `tests/help.rs` (kittest): F1 from Home and from Author, `?`, Esc back to the mode it came
+    from;
+  - the owner's live check (`.screenshots/p9.1-*.png`).
+
+### P9.2 Themes
+- **P9.2a `acas-commands`:**
+  - `[appearance] theme = "system" | "light" | "dark"` in `Preferences`, with `system` the
+    default. An unknown value gives `system` and a message;
+  - `view.theme` cycles the theme and saves the preference;
+  - the preferences form gains a theme field.
+- **P9.2b `acas-app`:**
+  - the theme is applied with egui's theme setting;
+  - the entry rows and the layout cache are reset, as after a font switch (R11a);
+  - the math ink, the highlight and the plot follow the visuals;
+  - **Tests:** the glyph colours after a switch;
+  - the owner's live check of both themes, the plot and a PNG export included.
+
+### P9.8 Session ▸ Declare variable… (the visible entry)
+The details follow P9.0. The baseline (P):
+- **P9.8a `acas-session`:**
+  - `EntryKind::Declaration`, with a body that holds a name, a domain (Real, Integer, Complex)
+    and an interval (All, Positive, Negative, non-negative, non-positive);
+  - `Session::assumptions()` comes from the declaration entries, and a later one wins for the
+    same name;
+  - the file form, either version 1 under its tolerance rules or version 2 with a migration
+    (P, decided in the test commit);
+  - a version-1 file without declarations still loads;
+  - fixtures, and the round-trip property.
+- **P9.8b `acas-expr`:**
+  - a declaration prints in canonical text, LaTeX and MathML, in Derive's form;
+  - it is parsed only if P9.0 shows that Derive accepts it typed.
+- **P9.8c `acas-commands`:**
+  - the `session.declare` form: the name, then the domain, then the interval, as Derive's form;
+  - the form appends the entry as one undo step;
+  - `EvalSettings::assumptions` comes from `Session::assumptions()`;
+  - `LATER_PHASES` is removed, and the tests that assert greyed items change.
+- **P9.8d `acas-app`:**
+  - the row shows the declaration;
+  - a scenario: declare `x` Positive, then Simplify `|x|` gives `x`;
+  - the owner's live check.
+
+### P9.6 `acas-expr` + `acas-symplex`: Phase 4 follow-ups 4 and 5
+- **Spec:**
+  - `Head::Transpose` replaces the function name `transpose` everywhere it is special-cased:
+    the parser, the three printers, `level_of` and the matrix pass;
+  - presentation rule 7 becomes a stable partition (numbers first, then names among the simple
+    factors), and Factor's own "numbers first with several variables" branch goes.
+- **Acceptance:**
+  - no golden row changes;
+  - the saved-file text of a transpose is unchanged;
+  - `just test acas-expr` and `just test acas-symplex`.
+- **Commits:** a `refactor(…)` for each item, after any test commit that pins today's output.
+
+### P9.7 Follow-ups before the tag
+One sub-step per item, each with a red test first where a test can show it.
+- **The Phase 6 user-visible items (acas-commands, acas-app, in series):**
+  - a click on an entry highlights it;
+  - a click on the author line enters Author mode;
+  - `Ctrl` + mouse wheel zooms the math;
+  - a visible multiplication between word variables (Word input mode);
+  - Edit ▸ Author expression (`A`);
+  - the author line's hint shows only in Author mode;
+  - the highlight after a command on a part, following P9.0;
+  - idle CPU: measure the frame cost first (as in `tests/frame_cost.rs`), then fix what asks for
+    a repaint when idle;
+  - the palette scrolls to keep the chosen row visible;
+  - a chosen greyed palette row is drawn greyed.
+- **The small bugs:**
+  - `acas-plot`: `rational_to_f64` uses `BigRational::to_f64`;
+  - `acas-commands`:
+    - parametric curves are deduplicated in `finish_add`, comparing the expression and the
+      range;
+    - `restrict()` does not keep a default it removed;
+  - `acas-engine`/`acas-symplex`: `solve.rs` checks the lengths before it zips;
+  - `acas-session`: `write_atomic` creates its temporary file exclusively, syncs the directory
+    after the rename on Unix and keeps the original file's permissions.
+
+### P9.3 Windows packaging
+- **P9.3a Spike `spikes/s9-package`** (Claude on the Windows VM):
+  - **The candidates:** an MSI (WiX, `cargo-wix`), an Inno Setup `.exe`, and others found in
+    current documentation. Use the docs at the time, not memory.
+  - **Checks:**
+    - the C runtime: a static CRT or the VC redistributable;
+    - `#![windows_subsystem = "windows"]`, with the `--engine-worker` child still getting its
+      piped stdio;
+    - a Start menu shortcut, the `.acas` file association (P), and a clean uninstall;
+    - the licence notices in the package.
+  - **Results:** `research/spike-s9-package.md`, and the chosen tool in ADR 0031.
+  - **Commit:** `docs: spike s9 windows packaging`.
+- **P9.3b:**
+  - `packaging/windows/`;
+  - `#![windows_subsystem = "windows"]` in `main.rs`;
+  - the `just release` and `just package` recipes, one command per line, both shells;
+  - the workspace version goes to `0.1.0`;
+  - the licence files (GPL-3, the font licences) go in the package.
+- **P9.3c:** the owner installs the package on a Windows **without Build Tools**, runs it,
+  opens a `.acas` file and uninstalls.
+
+### P9.4 README and screenshots
+- **Executor:** Claude writes; the owner takes the screenshots. This comes after every behaviour
+  change.
+- **Spec:**
+  - The root `README.md`:
+    - what AkinoCAS is, and its Derive heritage;
+    - the features of 0.1.0;
+    - how to install (the Windows installer) and how to build (`just`);
+    - the first keys, pointing to `F1` and `?`;
+    - the licence;
+    - the status.
+  - The screenshots, in both themes, go in `docs/screenshots/` (P; `.screenshots/` is
+    git-ignored).
+- **Commit:** `docs: readme and screenshots`.
+
+### P9.9 Phase check
+- **Executor:** Claude, with the owner for the live test.
+- **Spec:**
+  - `just ci` and `just test-slow` on Linux and on the Windows VM;
+  - the owner's final live check, on Linux and on Windows from the installed package. It also
+    covers the items left pending earlier:
+    - Derive check 33 (plot) and check 38 (Quit and Load);
+    - the plot GUI on Windows;
+  - update the README status row, this section's statuses, ADR 0031 and **M3**.
+- **Commit:** `docs: record phase 9 done`.
+
+### P9.5 Tag `v0.1.0`
+- **Executor:** the owner, after P9.9: `git tag -a v0.1.0`.
+
+### After 0.1.0 (moved at the Phase 9 mini-gate, ADR 0031 §1)
+- **From Phase 6:**
+  - the menu keys through the key machine;
+  - the author line parsed twice on a failed accept;
+  - a choice field's letters routed in the key adapter;
+  - registry flags instead of id lists;
+  - per-frame caches;
+  - test-only state in the app.
+- **From Phase 7:**
+  - one place for the aspect-locked bounds (the cross step and Centre under the lock);
+  - the stale legend `#n`;
+  - implicit contouring misses small ovals and touching curves;
+  - colours follow the curve's index;
+  - the range form's pending curve;
+  - `remove_curve`'s return;
+  - key repeat by id prefix.
+- **From Phase 8:**
+  - SVG points near a pole;
+  - SVG ticks differ from the pane's;
+  - `FormPurpose`;
+  - one spelling of the session settings;
+  - background file I/O;
+  - `Session::save_to`/`load_from` used by tests only.
+- **From the code review:**
+  - the god files;
+  - public-API discipline;
+  - Factor reorders an already-factored product.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.
