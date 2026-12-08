@@ -298,6 +298,34 @@ fn running_a_greyed_command_says_so() {
 }
 
 #[test]
+fn restricting_every_option_away_leaves_no_stale_default() {
+    // P9.7 (code-review follow-up): with no capabilities every option that needs one is left
+    // out; a choice left with no option must not keep a default it no longer offers.
+    let restricted = registry().restricted_to(&acas_engine::Capabilities::default());
+    for spec in restricted.iter() {
+        for arg in &spec.args {
+            if let acas_commands::ArgKind::Choice { options, default } = &arg.kind {
+                if options.is_empty() {
+                    assert!(
+                        default.is_empty(),
+                        "{} {}: {default}",
+                        spec.id.as_str(),
+                        arg.name
+                    );
+                } else {
+                    assert!(
+                        options.iter().any(|o| o.label == *default),
+                        "{} {}: {default}",
+                        spec.id.as_str(),
+                        arg.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn restricting_the_registry_keeps_availability() {
     let caps = acas_engine::Capabilities::default();
     let restricted = later_registry().restricted_to(&caps);

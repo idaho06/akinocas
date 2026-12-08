@@ -45,6 +45,46 @@ fn write_atomic_replaces_an_existing_file() {
     assert_eq!(names(dir.path()), ["a.txt"]);
 }
 
+#[cfg(unix)]
+#[test]
+fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
+    // P9.7 (code-review follow-up): the new file used to get the default mode, so a private
+    // session (0600) became readable by others after a save.
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.acas");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    write_atomic(&path, b"new").unwrap();
+    let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+}
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_does_not_follow_a_symlink_where_its_temporary_file_goes() {
+    // P9.7 (code-review follow-up): the temporary file is created exclusively, so a symlink
+    // planted at a temporary name is not written through. Every candidate name of this process
+    // is not knowable, so the test plants links at the names the next writes would use and
+    // checks that their targets are untouched and the write still succeeds.
+    let dir = tempfile::tempdir().unwrap();
+    let victim = dir.path().join("victim.txt");
+    fs::write(&victim, b"keep").unwrap();
+    let path = dir.path().join("a.txt");
+    // The temporary names are `.a.txt.<pid>.<n>.tmp` for a process-wide counter `n`: plant a
+    // link for a range of `n` ahead.
+    for n in 0..4096 {
+        let temp = dir
+            .path()
+            .join(format!(".a.txt.{}.{n}.tmp", std::process::id()));
+        std::os::unix::fs::symlink(&victim, temp).unwrap();
+    }
+    write_atomic(&path, b"new").unwrap();
+    assert_eq!(fs::read(&victim).unwrap(), b"keep");
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+}
+
 #[test]
 fn write_atomic_into_a_missing_directory_fails_and_leaves_nothing() {
     let dir = tempfile::tempdir().unwrap();

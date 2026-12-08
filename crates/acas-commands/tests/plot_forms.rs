@@ -231,6 +231,25 @@ fn enter_plots_it_on_the_range_as_typed() {
 }
 
 #[test]
+fn the_same_parametric_curve_on_the_same_range_is_not_added_twice() {
+    // P9.7 (Phase 7 simplify review): `P` again with the same range makes the curve current
+    // instead of adding a copy, as for the other kinds (P7.12).
+    let mut state = with_entries(&["[cos(t), sin(t)]"]);
+    for _ in 0..2 {
+        quiet(&mut state, "plot.add");
+        quiet(&mut state, "form.submit");
+        quiet(&mut state, "plot.exit");
+    }
+    assert_eq!(state.session.curves().len(), 1);
+    // Another range is another curve.
+    quiet(&mut state, "plot.add");
+    edit(&mut state, 0, "0");
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.session.curves().len(), 2);
+    assert_eq!(state.plot.current, 1);
+}
+
+#[test]
 fn esc_plots_nothing() {
     let mut state = with_entries(&["[cos(t), sin(t)]"]);
     quiet(&mut state, "plot.add");

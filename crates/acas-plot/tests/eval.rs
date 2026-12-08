@@ -213,6 +213,22 @@ fn functions_without_an_f64_value_are_refused() {
 }
 
 #[test]
+fn a_huge_rational_keeps_its_value() {
+    // P9.7 (Phase 7 simplify review): numerator and denominator past f64's range each became
+    // inf, and inf/inf is NaN. The engine returns such rationals; the value is 10.
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+    // (10^400 + 1) / 10^399 does not reduce, and both parts overflow an f64.
+    let big = BigInt::from(10).pow(400);
+    let r = Expr::Rational(BigRational::new(big + 1, BigInt::from(10).pow(399)));
+    let f = compile(&r, &names(&[]), Angle::Radian).expect("compiles");
+    assert!(close(f.eval(&[]), 10.0), "{}", f.eval(&[]));
+    let tiny = Expr::Rational(BigRational::new(BigInt::from(1), BigInt::from(10).pow(400)));
+    let f = compile(&tiny, &names(&[]), Angle::Radian).expect("compiles");
+    assert_eq!(f.eval(&[]), 0.0);
+}
+
+#[test]
 fn complex_and_infinite_constants_are_refused() {
     assert_refused("x + i", &["x"], unsupported("i"));
     assert_refused("x + inf", &["x"], unsupported("inf"));
