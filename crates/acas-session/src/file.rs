@@ -275,6 +275,7 @@ fn kind_str(kind: EntryKind) -> &'static str {
         EntryKind::Equation => "equation",
         EntryKind::Definition => "definition",
         EntryKind::Comment => "comment",
+        EntryKind::Declaration => todo!("P9.8a: \"declaration\""),
     }
 }
 

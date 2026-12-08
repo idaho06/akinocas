@@ -283,6 +283,14 @@ impl Session {
         &self.definitions
     }
 
+    /// The per-variable assumptions the engine gets (implementation-plan P9.8a; ADR 0031 §7;
+    /// derive-reference checks 45–47), in the session settings' spelling (`x > 0`,
+    /// `n integer`): the settings' own `assumptions` first, then those of each name's latest
+    /// declaration entry, in the order of those entries.
+    pub fn assumptions(&self) -> Vec<String> {
+        todo!("P9.8a: assumptions from the declaration entries")
+    }
+
     /// All entries in display order (`#1` first).
     pub fn entries(&self) -> &[Arc<Entry>] {
         &self.doc.entries

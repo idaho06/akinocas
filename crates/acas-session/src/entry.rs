@@ -28,6 +28,8 @@ pub enum EntryKind {
     Equation,
     /// A top-level definition (`:=`).
     Definition,
+    /// A declaration `x :∈ Real (0, ∞)` (implementation-plan P9.8a; ADR 0031 §7).
+    Declaration,
     /// A comment.
     Comment,
 }
