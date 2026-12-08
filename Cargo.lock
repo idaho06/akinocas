@@ -20,7 +20,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
 name = "acas-app"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-commands",
  "acas-engine",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "acas-commands"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-engine",
  "acas-expr",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "acas-engine"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-expr",
  "serde",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "acas-expr"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "insta",
  "num-bigint",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "acas-keys"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-commands",
  "thiserror 2.0.21",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "acas-plot"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-expr",
  "num-bigint",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "acas-render"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-expr",
  "formulary",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "acas-session"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-expr",
  "num-bigint",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "acas-symplex"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "acas-engine",
  "acas-expr",
