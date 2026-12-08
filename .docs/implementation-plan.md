@@ -3318,11 +3318,13 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Commits:** `test(symplex): …`, `feat(symplex): …`, then a vibe simplify pass.
 
 ### P9.11 Solve tries like Derive: xᵏ substitution, complete answers, echo
-- **Status:** P9.11a done (2026-12-08): the owner's decisions are in
+- **Status:** done (2026-12-08). P9.11a: the owner's decisions are in
   [ADR 0033](adr/0033-solve-echo-and-completeness.md) — echo when every strategy fails, but keep
   symplex's `RootOf` roots when they exist (a numeric quintic); distrust a successful symplex
   answer when it has fewer distinct roots than the sum of the degrees of the distinct
-  irreducible factors. P9.11b–d are Proposed.
+  irreducible factors. P9.11b (`f92a1fe`, xᵏ substitution), P9.11c (`2fc3064`, root-count rule,
+  `x^6+p*x^3+q` gets 6 roots, `x^8+p*x^4+q` 8), P9.11d (`be60b6a`, the echo in Derive's shape),
+  refactor `e1beea9` (shared `distinct_by_tree`).
 - **Why:** P9.10 solves every factor of degree ≤ 4, but `x^6 + p*x^2 + q` is still refused,
   `x^6 + p*x^3 + q` gets only 2 of its 6 roots (symplex reports success, so the P9.10 fallback never
   runs), and an unsolvable equation is an error where Derive echoes it (derive-reference §2i
