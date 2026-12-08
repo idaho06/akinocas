@@ -1,20 +1,29 @@
 //! The help pages that list keys (implementation-plan P9.1a; ADR 0031 §5): built from the
 //! registry and the effective key map, so a `keymap.toml` rebind shows.
 
-use acas_commands::{HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, syntax_page};
+use acas_commands::{
+    HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, syntax_page,
+};
 
 use crate::keymap::KeyMap;
 
-/// The page of `kind`: for [`HelpKind::Context`] the keys of that mode, for
+/// The page of `kind`: for [`HelpKind::Context`] the keys of that mode — in AUTHOR mode
+/// followed by [`author_sections`], the reserved names and how to define and declare — for
 /// [`HelpKind::Keys`] every mode's keys, for [`HelpKind::Syntax`]
 /// [`acas_commands::syntax_page`].
 pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
     match kind {
         HelpKind::Syntax => syntax_page(),
-        HelpKind::Context(mode) => HelpPage {
-            title: format!("Keys in {} mode", mode.name()),
-            sections: vec![mode_section(mode, registry, keymap)],
-        },
+        HelpKind::Context(mode) => {
+            let mut sections = vec![mode_section(mode, registry, keymap)];
+            if mode == Mode::Author {
+                sections.extend(author_sections());
+            }
+            HelpPage {
+                title: format!("Keys in {} mode", mode.name()),
+                sections,
+            }
+        }
         HelpKind::Keys => HelpPage {
             title: "Keys".to_string(),
             sections: Mode::ALL
