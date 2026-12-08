@@ -1,7 +1,7 @@
-//! Files on disk (implementation-plan P8.1a; ADR 0029 §16; document-model.md §4): every file
-//! the app writes goes through [`write_atomic`].
+//! Files on disk (implementation-plan P8.1a, P9.7; ADR 0029 §16; document-model.md §4): every
+//! file the app writes goes through [`write_atomic`].
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,23 +12,75 @@ use crate::session::Session;
 /// Makes every temporary file's name unique within the process.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Writes `bytes` to `path` atomically: a temporary file in the same directory is written,
-/// flushed to disk and renamed over `path`, so `path` holds either its old contents or the new
-/// ones, never a part. The rename replaces an existing file, on Windows too. On any error the
-/// temporary file is removed and `path` is left as it was.
+/// How many temporary names to try before giving up (implementation-plan P9.7: the name is
+/// created exclusively, so a taken name — a leftover, or a symlink planted at it — is skipped,
+/// not followed).
+const MAX_TEMP_ATTEMPTS: u32 = 100_000;
+
+/// Writes `bytes` to `path` atomically: a temporary file in the same directory is created
+/// exclusively, written, flushed to disk and renamed over `path`, so `path` holds either its
+/// old contents or the new ones, never a part. The rename replaces an existing file, on
+/// Windows too, and keeps its permissions (P9.7, code-review follow-up; ADR 0029 §16). The
+/// temporary name is tried again when it is already taken, so a symlink planted where the
+/// temporary file would go is never written through. On Unix the directory is synced after
+/// the rename so the rename itself is durable. On any error the temporary file is removed
+/// and `path` is left as it was.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path.parent().unwrap_or(path);
     let name = path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    let unique = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let temp = dir.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-    let mut file = File::create(&temp)?;
-    let result = write_and_sync(&mut file, bytes).and_then(|()| std::fs::rename(&temp, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
+    // The permissions of the file being replaced, so the rename keeps them (P9.7): a private
+    // session file stays private after a save.
+    let permissions = std::fs::metadata(path)
+        .ok()
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.permissions());
+    let mut last_err = None;
+    for _ in 0..MAX_TEMP_ATTEMPTS {
+        let unique = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp = dir.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
+        // `create_new` fails with `AlreadyExists` instead of following a symlink or
+        // truncating whatever is at `temp`; take the next name and try again.
+        let mut file = match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                last_err = Some(err);
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+        let result = write_and_sync(&mut file, bytes)
+            .and_then(|()| match &permissions {
+                Some(permissions) => std::fs::set_permissions(&temp, permissions.clone()),
+                None => Ok(()),
+            })
+            .and_then(|()| std::fs::rename(&temp, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        #[cfg(unix)]
+        if result.is_ok() {
+            sync_dir(dir);
+        }
+        return result;
     }
-    result
+    Err(last_err.unwrap_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "no free temporary file name in the target directory",
+        )
+    }))
+}
+
+/// Syncs the directory holding `path` so a rename into it is durable (implementation-plan
+/// P9.7; ADR 0029 §16). Some filesystems refuse to sync a directory, so an error is ignored:
+/// the write itself already succeeded.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) {
+    if let Ok(dir) = File::open(dir) {
+        let _ = dir.sync_all();
+    }
 }
 
 /// Writes `bytes` to the temporary file and flushes it to disk.
