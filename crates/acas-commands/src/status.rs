@@ -57,7 +57,7 @@ pub(crate) fn mode_name(mode: Mode) -> &'static str {
         Mode::Form => "FORM",
         Mode::Menu => "MENU",
         Mode::Palette => "PALETTE",
-        Mode::Help => todo!("P9.1a: HELP"),
+        Mode::Help => "HELP",
     }
 }
 
@@ -86,7 +86,8 @@ fn settings_text(settings: &SessionSettings) -> String {
 /// What the status line shows (P6.3; interaction.md §1), apart from the app's own time part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
-    /// The mode, upper case: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`, `PALETTE`.
+    /// The mode, upper case: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`, `PALETTE`,
+    /// `HELP`.
     pub mode: String,
     /// The parse-relevant settings: `char · normal · real · rad`.
     pub settings: String,

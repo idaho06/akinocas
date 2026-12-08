@@ -10,7 +10,7 @@ use crate::spec::{
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Home, Menu, Palette, Plot, Select},
+    Mode::{self, Author, Form, Help, Home, Menu, Palette, Plot, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -106,18 +106,20 @@ const PLOT: &[Mode] = &[Plot];
 /// Keys that work in Home, Select and the plot pane (implementation-plan P7.9; ADR 0028 §3:
 /// `P` and `O` work from Derive's plot window too).
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
+/// Keys that work in Home, Select, the author line and the plot pane (implementation-plan P9.1a;
+/// ADR 0031 §4: F1 works in Plot too, as in Derive's plot window).
+const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
+/// Keys that work in the help pane (implementation-plan P9.1a; ADR 0031 §4–§5).
+const HELP: &[Mode] = &[Help];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// the theme and the help pages (Phase 9), and Declare variable (P9.8,
-/// ADR 0029 §5). The file commands are available since P8.1c.
-/// The palette is available since P6.5. [`Registry::restricted_to`] keeps the flag.
+/// the theme (P9.2) and Declare variable (P9.8, ADR 0029 §5); the help pages are available since
+/// P9.1a. The file commands are available since P8.1c. The palette is available since P6.5.
+/// [`Registry::restricted_to`] keeps the flag.
 #[rustfmt::skip]
 const LATER_PHASES: &[&str] = &[
     "view.theme",
     "session.declare",
-    "help.keys",
-    "help.syntax",
-    "help.context",
 ];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
@@ -256,10 +258,11 @@ const COMMANDS: &[Row] = &[
     ("palette.open", "Command palette", "Open the command palette.",
         App, &["Ctrl+P"], HOME_SELECT_PLOT, Always, no_args),
     ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
+    // P9.1a (ADR 0031 §4): F1 works in Plot too, as in Derive's plot window.
     ("help.context", "Context help", "Help for the current mode.",
-        App, &["F1"], &[Home, Select, Author], Always, no_args),
+        App, &["F1"], HOME_SELECT_AUTHOR_PLOT, Always, no_args),
     ("help.keys", "Key bindings", "List the key bindings.",
-        App, &["?"], HOME_SELECT, Always, no_args),
+        App, &["?"], HOME_SELECT_PLOT, Always, no_args),
     // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
     // no default key. ADR 0030 §2: the File, View and copy items also work in Plot mode.
     ("session.open_recent", "Open recent", "Open a recently used session.",
@@ -351,7 +354,7 @@ const COMMANDS: &[Row] = &[
     ("session.declare", "Declare variable", "Declare the properties of a variable.",
         App, &[], HOME_SELECT, Always, no_args),
     ("help.syntax", "Input syntax", "Show the input syntax reference.",
-        App, &[], HOME_SELECT, Always, no_args),
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
     // Esc in the menu bar closes it (ADR 0027 §9, §12).
@@ -367,6 +370,18 @@ const COMMANDS: &[Row] = &[
         App, &["Enter"], PALETTE, Always, no_args),
     ("palette.close", "Close palette", "Close the palette without running anything.",
         App, &["Esc"], PALETTE, Always, no_args),
+    // The help pane's keys (implementation-plan P9.1a; ADR 0031 §4–§5): Esc or F1 closes it,
+    // the arrows and PgUp/PgDn scroll it.
+    ("help.close", "Close help", "Close the help pane.",
+        App, &["Esc", "F1"], HELP, Always, no_args),
+    ("help.line_up", "Scroll up", "Scroll the help up one line.",
+        App, &["Up"], HELP, Always, no_args),
+    ("help.line_down", "Scroll down", "Scroll the help down one line.",
+        App, &["Down"], HELP, Always, no_args),
+    ("help.page_up", "Page up", "Scroll the help up one page.",
+        App, &["PageUp"], HELP, Always, no_args),
+    ("help.page_down", "Page down", "Scroll the help down one page.",
+        App, &["PageDown"], HELP, Always, no_args),
 ];
 
 /// One row of the command table as a spec: the menu path comes from the menu table

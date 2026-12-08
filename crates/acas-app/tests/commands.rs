@@ -290,10 +290,13 @@ fn a_trailing_equals_stores_the_value() {
 }
 
 #[test]
-fn a_command_of_a_later_phase_is_not_available_yet() {
+fn f1_opens_the_help_and_esc_closes_it() {
+    // P9.1a: F1 was a later-phase command until the help pane came.
     let mut h = app(vec![]);
     press_mods(&mut h, Key::F1, Modifiers::NONE);
-    assert_eq!(h.state().status_text(), "Context help: not available yet");
+    assert_eq!(h.state().mode(), Mode::Help);
+    press_mods(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(h.state().mode(), Mode::Home);
 }
 
 // ---------------------------------------------------------------- the real engine
