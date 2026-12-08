@@ -9,11 +9,17 @@
 //! heights and widths come from those cached values, and only the rows intersecting the
 //! viewport are painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with
 //! the session beyond the row bookkeeping.
+//!
+//! The mouse (implementation-plan P9.7, the owner's P6.4 live check): a primary click anywhere
+//! on a row highlights that entry (`Action::Highlight`), and `Ctrl`/`Cmd` + the mouse wheel
+//! over the list steps the math zoom (`view.zoom_in`/`view.zoom_out`, one command per wheel
+//! event). Both are collected while drawing and returned as actions, so the caller dispatches
+//! them after the panels.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use acas_commands::{AppState, Mode};
+use acas_commands::{Action, AppState, CommandId, Mode};
 use acas_expr::{Expr, Path, print_canonical};
 use acas_render::DisplayList;
 use acas_session::{Body, Entry, EntryId};
@@ -221,13 +227,17 @@ impl EntryRows {
 /// Draws the entry list into `ui` from the app `state`, painting only the rows the viewport
 /// shows. The highlighted entry's formula is laid out at the state's selection (every other
 /// entry's at none), so in Select mode the selected part carries the selection background.
+/// Returns the mouse actions collected while drawing (implementation-plan P9.7): a primary
+/// click on a row as `Action::Highlight(n)`, and a `Ctrl`/`Cmd` + wheel step over the list as
+/// `view.zoom_in`/`view.zoom_out` — for the caller to dispatch after the panels, so the state
+/// is not mutated while the list borrows it.
 pub(crate) fn show(
     state: &AppState,
     scrolled_to: &mut ScrolledTo,
     rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
-) {
+) -> Vec<Action> {
     let entries = state.session.entries();
     let highlight = state.highlighted_position();
     let select_mode = state.mode == Mode::Select;
@@ -247,7 +257,9 @@ pub(crate) fn show(
         y += spacing.y;
     }
     let total = (y - spacing.y).max(0.0);
-    egui::ScrollArea::both()
+    // P9.7: the row the pointer clicked this frame, if any.
+    let mut clicked: Option<usize> = None;
+    let area = egui::ScrollArea::both()
         .auto_shrink(false)
         .show_viewport(ui, |ui, viewport| {
             // Allocate the whole list, so the scrollbars are right, then paint the visible rows.
@@ -274,6 +286,18 @@ pub(crate) fn show(
                 if style.highlighted {
                     part_rect = painted.inner;
                 }
+                // P9.7: the whole row responds to a primary click — its `#n:` label or its
+                // formula alike. `Sense::CLICK` alone (not `Sense::click()`, which is
+                // focusable) so the row never steals the keyboard focus, and it senses no
+                // drag, so the scroll area's background keeps the drags.
+                let response = ui.interact(
+                    rect,
+                    egui::Id::unique(("entry-row", style.n)),
+                    egui::Sense::CLICK,
+                );
+                if response.clicked() {
+                    clicked = Some(style.n);
+                }
             }
             // Scroll the highlighted row into view when the highlight changes, and the selected
             // part when the selection changes — each only once, in one scroll request.
@@ -288,6 +312,47 @@ pub(crate) fn show(
                 ui.scroll_to_rect(rect, None);
             }
         });
+    let mut actions = Vec::new();
+    if let Some(n) = clicked {
+        actions.push(Action::Highlight(n));
+    }
+    actions.extend(ctrl_wheel_zoom(area.inner_rect, ui.ctx()));
+    actions
+}
+
+/// The `Ctrl`/`Cmd` + mouse wheel over the entry list `rect`, as zoom commands
+/// (implementation-plan P9.7, the owner's P6.4 live check): one command per wheel event with a
+/// non-zero vertical delta — up/away (`delta.y > 0`) zooms the math in, down/towards out — read
+/// from the raw `MouseWheel` events with the command modifier, not from egui's smoothed scroll
+/// delta (as the plot pane reads its wheel). egui 0.38's own UI zoom does not react to the
+/// wheel — `Options::zoom_with_keyboard` only handles the Cmd+Plus/Minus/0 keys, and nothing
+/// applies `zoom_delta()` to the whole UI — so no built-in behaviour needs turning off here.
+fn ctrl_wheel_zoom(rect: egui::Rect, ctx: &egui::Context) -> Vec<Action> {
+    let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return Vec::new();
+    };
+    if !rect.contains(pointer) {
+        return Vec::new();
+    }
+    let mut actions = Vec::new();
+    ctx.input(|i| {
+        for event in &i.events {
+            if let egui::Event::MouseWheel {
+                delta, modifiers, ..
+            } = event
+                && modifiers.matches_any(egui::Modifiers::COMMAND)
+                && delta.y != 0.0
+            {
+                let id = if delta.y > 0.0 {
+                    "view.zoom_in"
+                } else {
+                    "view.zoom_out"
+                };
+                actions.push(Action::Run(CommandId::new(id)));
+            }
+        }
+    });
+    actions
 }
 
 /// The selection the row at position `n` is laid out with: the app's selection on the

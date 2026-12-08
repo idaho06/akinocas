@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, Effect, FilePurpose, FormField, Menu, MessageKind, Mode, Preferences,
-    Registry, Theme,
+    Action, AppState, CommandId, Effect, FilePurpose, FormField, Menu, MessageKind, Mode,
+    Preferences, Registry, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -75,6 +75,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The entry list's scroll memory: the highlight and the selected part it last scrolled
     /// to, so they scroll only when they change and the mouse wheel stays free otherwise.
     scrolled_to: ScrolledTo,
+    /// The palette's scroll memory (implementation-plan P9.7, the owner's P6.4 live check):
+    /// the chosen row the palette last scrolled into view, so it scrolls only when the
+    /// selection changes and a mouse-wheel scroll of the list is not fought every frame.
+    palette_scrolled: Option<usize>,
     /// The layout cache (P6.9): every entry's formula laid out at most once per selection, plus
     /// the counter [`Self::layouts`] reports.
     cache: LayoutCache,
@@ -199,6 +203,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             machine: KeyMachine::new(),
             from_keys: false,
             scrolled_to: ScrolledTo::new(),
+            palette_scrolled: None,
             cache: LayoutCache::new(),
             preview: None,
             error_mark: None,
@@ -335,11 +340,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
         // The author line edits a copy of the text; an edit goes back through `update()` as
         // `Action::AuthorEdit` after the panels (ADR 0030 §4), as the palette's query does.
-        let author_edit = egui::Panel::bottom("author")
+        // A click on the line is reported too (implementation-plan P9.7, the owner's P6.4
+        // live check), for the author-mode entry below; the hint is set only in Author mode.
+        let author_out = egui::Panel::bottom("author")
             .show(ui, |ui| {
                 crate::author::show(
                     &self.state.author,
                     &self.state.session,
+                    self.state.mode,
                     &mut self.preview,
                     &mut self.error_mark,
                     &mut painter,
@@ -380,23 +388,48 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else {
             crate::plot::show(&self.state, &mut self.plot, ui)
         };
-        egui::CentralPanel::default().show(ui, |ui| {
-            crate::entries::show(
-                &self.state,
-                &mut self.scrolled_to,
-                &mut self.rows,
-                &mut painter,
-                ui,
-            )
-        });
+        // The entry list (the CentralPanel): its mouse actions — a click on a row's
+        // `Action::Highlight(n)`, a `Ctrl`/`Cmd` + wheel zoom step over the list — are
+        // collected while drawing and dispatched after the panels (implementation-plan P9.7,
+        // the owner's P6.4 live check), so the state is not mutated while the list borrows it.
+        let entry_actions = egui::CentralPanel::default()
+            .show(ui, |ui| {
+                crate::entries::show(
+                    &self.state,
+                    &mut self.scrolled_to,
+                    &mut self.rows,
+                    &mut painter,
+                    ui,
+                )
+            })
+            .inner;
+        for action in entry_actions {
+            self.dispatch(&ctx, action);
+        }
         for action in plot_actions {
             self.dispatch(&ctx, action);
         }
         for action in form_actions {
             self.dispatch(&ctx, action);
         }
-        if let Some(text) = author_edit {
+        if let Some(text) = author_out.edit {
             self.dispatch(&ctx, Action::AuthorEdit(text));
+        }
+        // P9.7 (the owner's P6.4 live check): a click on the author line while the mode is not
+        // Author enters Author mode — from Home or Select `author.start` runs at once (from
+        // Select the mode gating leaves Select first); from Plot `plot.exit` runs first, then
+        // `author.start`; in the other modes (Form, Menu, Palette, Help) a click does nothing.
+        if author_out.clicked && self.state.mode != Mode::Author {
+            match self.state.mode {
+                Mode::Home | Mode::Select => {
+                    self.dispatch(&ctx, Action::Run(CommandId::new("author.start")));
+                }
+                Mode::Plot => {
+                    self.dispatch(&ctx, Action::Run(CommandId::new("plot.exit")));
+                    self.dispatch(&ctx, Action::Run(CommandId::new("author.start")));
+                }
+                Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help => {}
+            }
         }
         // The which-key popup floats above everything, just above the status line (P6.6;
         // ADR 0027 §19).
@@ -416,6 +449,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             &self.state,
             &self.registry,
             &self.keymap,
+            &mut self.palette_scrolled,
             &ctx,
             menu_panel.response.rect.height(),
         );

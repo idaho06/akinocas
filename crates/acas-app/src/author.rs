@@ -3,11 +3,16 @@
 //! not. Error display (P6.8): a failed accept underlines the error span in the error colour
 //! (see [`ErrorMark`]). Per-frame cost (P6.9): the preview is parsed and laid out once per edit,
 //! keyed by the author text, the session's entry count and the math size.
+//!
+//! Implementation-plan P9.7 (the owner's P6.4 live check): the field's hint
+//! (`Enter: append · Esc: cancel`) is the Author mode's — it is set only while the mode is
+//! Author — and a click on the field is reported to the caller (see [`Output`]), which enters
+//! Author mode from it.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use acas_commands::CommandId;
+use acas_commands::{CommandId, Mode};
 use acas_expr::parser::parse;
 use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
@@ -22,29 +27,58 @@ use crate::paint::PaintColors;
 /// The stroke width of the error underline, in points (P6.8).
 const UNDERLINE_WIDTH: f32 = 1.5;
 
+/// The author line's hint text, set only while the mode is Author (implementation-plan P9.7,
+/// the owner's P6.4 live check).
+const HINT: &str = "Enter: append · Esc: cancel";
+
+/// What the author line's field reported this frame (implementation-plan P9.7): the edited
+/// text, when the field changed it, and whether the field was clicked — the caller dispatches
+/// the edit as `Action::AuthorEdit` and enters Author mode from the click (see
+/// `AkinoApp::show`).
+pub(crate) struct Output {
+    /// The edited text, when the field changed it.
+    pub(crate) edit: Option<String>,
+    /// The field was clicked (or gained focus by a click) this frame.
+    pub(crate) clicked: bool,
+}
+
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// [`author_id`] in Author mode), the error underline under it when `mark` is
 /// set (P6.8), and below it the preview of the current text when it is not blank — from
 /// `preview`'s cache while the text, the session's entry count and the math size are
 /// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
 ///
-/// The text field edits a copy of `author`: the edited text is returned, when the field changed
-/// it, for the caller to dispatch as `Action::AuthorEdit` (ADR 0030 §4), so the author line
-/// changes only through `update()`, as the palette's query does.
+/// The text field edits a copy of `author`: the edited text and the click are returned in the
+/// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels (ADR 0030
+/// §4) and to enter Author mode from (implementation-plan P9.7), so the author line changes
+/// only through `update()`, as the palette's query does. The field's hint is set only while
+/// `mode` is Author (P9.7).
 pub(crate) fn show(
     author: &str,
     session: &Session,
+    mode: Mode,
     preview: &mut Option<Preview>,
     mark: &mut Option<ErrorMark>,
     painter: &mut FormulaPainter<'_>,
     ui: &mut egui::Ui,
-) -> Option<String> {
+) -> Output {
     let mut text = author.to_string();
-    let output = egui::TextEdit::singleline(&mut text)
+    let mut field = egui::TextEdit::singleline(&mut text)
         .id(author_id())
-        .desired_width(f32::INFINITY)
-        .hint_text("Enter: append · Esc: cancel")
-        .show(ui);
+        .desired_width(f32::INFINITY);
+    // P9.7: the hint shows only in Author mode.
+    if mode == Mode::Author {
+        field = field.hint_text(HINT);
+    }
+    let output = field.show(ui);
+    if mode != Mode::Author {
+        // P9.7: outside Author mode the hint is not painted, but the field keeps an
+        // accessible name in the accessibility tree (in Author mode the hint is what names
+        // it, as its placeholder).
+        ui.ctx().accesskit_node_builder(author_id(), |builder| {
+            builder.set_label("Author line");
+        });
+    }
     // P6.8: the underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
     *mark = mark.take().filter(|m| m.text == text);
@@ -81,7 +115,10 @@ pub(crate) fn show(
             }
         }
     }
-    output.response.changed().then_some(text)
+    Output {
+        edit: output.response.changed().then_some(text),
+        clicked: output.response.clicked(),
+    }
 }
 
 /// The author line's error mark (P6.8): the text and the error span of the last accept
