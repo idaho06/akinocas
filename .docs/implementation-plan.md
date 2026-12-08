@@ -3317,7 +3317,12 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Executor:** vibe (implementation), Claude (tests, review).
 - **Commits:** `test(symplex): …`, `feat(symplex): …`, then a vibe simplify pass.
 
-### P9.11 Solve tries like Derive: xᵏ substitution, complete answers, echo (Proposed)
+### P9.11 Solve tries like Derive: xᵏ substitution, complete answers, echo
+- **Status:** P9.11a done (2026-12-08): the owner's decisions are in
+  [ADR 0033](adr/0033-solve-echo-and-completeness.md) — echo when every strategy fails, but keep
+  symplex's `RootOf` roots when they exist (a numeric quintic); distrust a successful symplex
+  answer when it has fewer distinct roots than the sum of the degrees of the distinct
+  irreducible factors. P9.11b–d are Proposed.
 - **Why:** P9.10 solves every factor of degree ≤ 4, but `x^6 + p*x^2 + q` is still refused,
   `x^6 + p*x^3 + q` gets only 2 of its 6 roots (symplex reports success, so the P9.10 fallback never
   runs), and an unsolvable equation is an error where Derive echoes it (derive-reference §2i
@@ -3325,10 +3330,11 @@ One sub-step per item, each with a red test first where a test can show it.
   in radicals (Abel–Ruffini). Derive "always tries" by a chain of strategies and an echo.
 - **Scope:** `crates/acas-symplex/src/ops/poly_roots.rs`, `ops/solve.rs`, new tests in
   `crates/acas-symplex/tests/solve_symbolic.rs`; P9.11d also the app's display of the echo.
-- **P9.11a Owner decisions (ADR 0033, to draft):**
-  - echo instead of error (P9.11d), in Derive's shape;
-  - keep symplex's `RootOf` roots for a numeric quintic (`x^5 - x - 1`), where Derive echoes;
-  - when to distrust a successful symplex answer (P9.11c).
+- **P9.11a Owner decisions:** done, ADR 0033:
+  - echo instead of error (P9.11d), in Derive's shape — **but** keep symplex's `RootOf` roots
+    for a numeric quintic (`x^5 - x - 1`), where Derive echoes;
+  - distrust a successful symplex answer (P9.11c) when its distinct root count is below the sum
+    of the degrees of the distinct irreducible factors.
 - **P9.11b xᵏ substitution (Executor: Claude tests, vibe implementation):** in
   `symbolic_poly_roots`, a factor whose exponents with non-zero coefficients have a gcd k > 1 is
   solved for y = xᵏ (coefficients `c[0], c[k], c[2k], …`, recursively: factor, formulas up to
