@@ -199,9 +199,18 @@ From lowest to highest:
   name applied to distinct parameter names; otherwise error.
 - **S3a (P)** Details implemented in P1.7: on the right side of `:=`, the defined name and the
   parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
-  `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `inf` cannot
-  be defined or used as parameters (`i` can, because it is a variable in the real domain, N5);
-  the right side may be a relation (`eq := x^2 = 4`).
+  `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `i`, `inf`
+  cannot be defined or used as parameters; the right side may be a relation (`eq := x^2 = 4`).
+  `i` is reserved too, although it is an ordinary variable in the real domain (N5), as Derive
+  refuses to redefine its constants `pi` and `î`. Decided by the owner on 2026-12-08 for 0.1.0;
+  using `i` as an index outside the complex domain is for a later version.
+- **S5 (D)** Declarations (Derive's Declare Variable; ADR 0031 §7; derive-reference checks 44–48):
+  `x :∈ Real (0, ∞)`, also typed `x :epsilon Real (0, inf)` or Derive's `x:epsilonReal (0, inf)`.
+  Only the whole input. The left side is one name, read in word mode as for `:=`, and not a
+  reserved name. The domain is Real, Integer or Complex, in any case. The interval is one of
+  Derive's four, `(0, inf)`, `[0, inf)`, `(-inf, 0)`, `(-inf, 0]` (`∞` for `inf`), or absent
+  (All); Complex takes none. Anything else is the error `BadDeclaration`. Canonical text:
+  `x :∈ Real (0, inf)`. Decided by the owner on 2026-12-08.
 - **S4 (D)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 

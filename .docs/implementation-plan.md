@@ -3122,6 +3122,20 @@ Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are i
   - the owner's live check of both themes, the plot and a PNG export included.
 
 ### P9.8 Session ▸ Declare variable… (the visible entry)
+- **Status:** done (2026-12-08). The owner's live check passed on Linux.
+  - **P9.8b** (acas-expr): `82d1c6a` (tests), `443e18d` (feat), `56b0203` (a space before the
+    interval, found in the live check).
+    - A declaration is an expression node, `Head::Declare`, not a separate session body: the
+      session already takes an entry's kind from its expression, so the file stays at
+      version 1.
+    - The owner chose to reserve `i` with the other constants for `:=` and `:∈`
+      (input-syntax S3a); using `i` as an index is for after 0.1.0.
+  - **P9.8a** (acas-session): `d9dfe56` (tests), `af03183` (feat).
+  - **P9.8c** (acas-commands): `57c1c95` (tests), `fb84bd1` (feat).
+    - The owner chose to keep the greying mechanism with an empty `LATER_PHASES`;
+      `Registry::with_unavailable` greys a command for the tests.
+    - The name is parsed in word mode.
+  - **P9.8d** (acas-app): `c9e80d9` (scenarios).
 Follows derive-reference checks 44–48 and ADR 0031 §7.
 - **P9.8a `acas-session`:**
   - `EntryKind::Declaration`, with a body that holds a name, a domain (Real, Integer, Complex)
@@ -3281,6 +3295,9 @@ One sub-step per item, each with a red test first where a test can show it.
   - the god files;
   - public-API discipline;
   - Factor reorders an already-factored product.
+- **From Phase 9 (owner, 2026-12-08):**
+  - `i` as an ordinary name (an index) outside the complex domain: reserved in 0.1.0
+    (input-syntax S3a).
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0.

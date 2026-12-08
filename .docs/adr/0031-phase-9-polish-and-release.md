@@ -124,6 +124,16 @@ The code before Phase 9:
 10. **README screenshots are committed** under `docs/screenshots/` (P), because `.screenshots/`
     is git-ignored.
 
+## Amendments
+
+- **2026-12-08 (P9.8):**
+  - A declaration is an expression node, `Head::Declare`, instead of a separate session body:
+    the session derives an entry's kind from its expression, so the file stays at version 1.
+  - The owner reserved `i` with `pi`, `e` and `inf` for `:=` and `:∈`, for 0.1.0
+    (input-syntax S3a).
+  - The owner kept the greying mechanism with an empty `LATER_PHASES`;
+    `Registry::with_unavailable` greys a command for tests and later features.
+
 ## Consequences
 
 - **`acas-keys` and `acas-commands`:**
