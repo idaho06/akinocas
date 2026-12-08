@@ -124,3 +124,71 @@ fn the_help_pane_takes_the_plot_panes_place_while_open() {
     assert_eq!(h.state().help_rect(), None);
     assert!(h.state().plot_rect().is_some());
 }
+
+// ---------------------------------------------------------------- layout (owner's P9.1b check)
+
+/// Drags the pointer from `from` to `to` with the primary button held.
+fn drag(h: &mut App, from: eframe::egui::Pos2, to: eframe::egui::Pos2) {
+    use eframe::egui::{Event, PointerButton};
+    h.event(Event::PointerMoved(from));
+    h.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(2);
+    for i in 1..=10 {
+        h.event(Event::PointerMoved(from + (to - from) * (i as f32 / 10.0)));
+        h.run_steps(1);
+    }
+    h.event(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn a_description_wraps_at_words_under_its_command() {
+    // Owner's P9.1b check: the description column was squeezed to a few letters a line.
+    let mut h = app();
+    f1(&mut h);
+    let name = h.get_by_label("Insert entry").rect();
+    let description = h
+        .get_by_label("Insert the highlighted entry into the author line.")
+        .rect();
+    assert!(description.width() > 200.0, "{description:?}");
+    // Under the name, starting where it starts.
+    assert!(
+        description.min.y >= name.max.y - 1.0,
+        "{name:?} {description:?}"
+    );
+    assert!(
+        (description.min.x - name.min.x).abs() < 1.0,
+        "{name:?} {description:?}"
+    );
+}
+
+#[test]
+fn dragging_the_edge_resizes_the_pane() {
+    // Owner's P9.1b check: the pane kept its width when its edge was dragged.
+    let mut h = app();
+    f1(&mut h);
+    let before = h.state().help_rect().expect("shown");
+    let edge = eframe::egui::pos2(before.min.x, before.center().y);
+    drag(&mut h, edge, edge - eframe::egui::vec2(200.0, 0.0));
+    let after = h.state().help_rect().expect("shown");
+    assert!(after.min.x < before.min.x - 150.0, "{before:?} {after:?}");
+    assert!(after.max.x > 850.0, "{after:?}");
+    // The content follows: a description now wraps to the wider pane.
+    let description = h
+        .get_by_label("Insert the highlighted entry into the author line.")
+        .rect();
+    assert!(
+        description.max.x > after.min.x + 300.0,
+        "{after:?} {description:?}"
+    );
+}

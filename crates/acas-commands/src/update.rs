@@ -191,11 +191,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     // leaves Select ([`select::leave_if_select`], interaction.md §2: any command → back to
     // Home); a command registered for Select itself keeps the selection.
     if !spec.runs_in(state.mode) {
-        state.error(format!(
-            "{}: not in {} mode",
-            spec.name,
-            state.mode.name()
-        ));
+        state.error(format!("{}: not in {} mode", spec.name, state.mode.name()));
         return Vec::new();
     }
     if state.mode == Mode::Select && !spec.modes.contains(&Mode::Select) {

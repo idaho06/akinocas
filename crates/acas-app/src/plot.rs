@@ -20,8 +20,9 @@ use egui_plot::{
     HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, VLine,
 };
 
-/// The fraction of the window the pane takes by default: half of it (ADR 0028 §3).
-const PANE_FRACTION: f32 = 0.5;
+/// The fraction of the window the pane takes by default: half of it (ADR 0028 §3) — the help
+/// pane takes the same fraction of it (implementation-plan P9.1b; ADR 0031 §4).
+pub(crate) const PANE_FRACTION: f32 = 0.5;
 
 /// The picture size of an SVG export while the pane is hidden: 800×600 (implementation-plan
 /// P8.4b).
@@ -80,6 +81,13 @@ impl PlotPane {
     /// How many curves were sampled since the app started.
     pub(crate) fn samples(&self) -> u64 {
         self.samples
+    }
+
+    /// Hides the pane: the frame becomes `None`, as while the session's pane is Hidden — the
+    /// help pane takes the plot pane's place while it is open (implementation-plan P9.1b;
+    /// ADR 0031 §4).
+    pub(crate) fn hide(&mut self) {
+        self.frame = None;
     }
 }
 

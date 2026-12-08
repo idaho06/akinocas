@@ -16,6 +16,7 @@ mod author;
 mod engine_host;
 mod entries;
 mod form;
+mod help;
 mod input;
 mod layout_cache;
 mod menu;

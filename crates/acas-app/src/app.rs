@@ -30,6 +30,7 @@ use crate::author::{ErrorMark, Preview, is_accept_command};
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
+use crate::help::HelpPane;
 use crate::layout_cache::LayoutCache;
 use crate::menu::MenuBar;
 use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
@@ -102,6 +103,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The plot pane's app-side state (implementation-plan P7.10; ADR 0028 §14): the data rect as
     /// last drawn and the sample cache with its counter — see [`crate::plot`].
     plot: PlotPane,
+    /// The help pane's app-side state (implementation-plan P9.1b; ADR 0031 §4): the panel's
+    /// rect and the scroll offset as last drawn, and the pending scroll steps — see
+    /// [`crate::help`].
+    help: HelpPane,
     /// The config directory (implementation-plan P8.2b; ADR 0029 §8, §9, §12): read at start-up
     /// by [`Self::with_config`], and where `SaveRecent` writes `recent.toml`; `None` keeps
     /// nothing.
@@ -203,6 +208,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             form: Form::new(),
             menu: MenuBar::new(),
             plot: PlotPane::new(),
+            help: HelpPane::new(),
             config: crate::config::ConfigDir::none(),
             chooser: None,
             dialog: None,
@@ -344,10 +350,26 @@ impl<E: Engine + 'static> AkinoApp<E> {
         };
         // The plot pane (implementation-plan P7.10; ADR 0028 §3, §14; spike S7): declared before
         // the CentralPanel, so the entry list takes what is left — right of it when the pane is
-        // Beside, below it when Under, nothing when Hidden. Its actions (the pane's size and the
-        // mouse's) are collected while drawing and dispatched after the panels, as the form
-        // panel's are, so the state is not mutated while they borrow it.
-        let plot_actions = crate::plot::show(&self.state, &mut self.plot, ui);
+        // Beside, below it when Under, nothing when Hidden. While the help pane is open
+        // (implementation-plan P9.1b; ADR 0031 §4) it takes the plot pane's place instead —
+        // declared just as early, and the plot pane reports no frame. The help pane's `show`
+        // runs every frame, also while it is closed, so it can reset its rect and offset then.
+        // The actions (the pane's size and the mouse's) are collected while drawing and
+        // dispatched after the panels, as the form panel's are, so the state is not mutated
+        // while they borrow it.
+        crate::help::show(
+            &self.state,
+            &self.registry,
+            &self.keymap,
+            &mut self.help,
+            ui,
+        );
+        let plot_actions = if self.state.help.is_some() {
+            self.plot.hide();
+            Vec::new()
+        } else {
+            crate::plot::show(&self.state, &mut self.plot, ui)
+        };
         egui::CentralPanel::default().show(ui, |ui| {
             crate::entries::show(
                 &self.state,
@@ -511,7 +533,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         for effect in effects {
             match effect {
                 Effect::InsertText(text) => self.insert_text(ctx, &text),
-                Effect::ScrollHelp(_) => todo!("P9.1b: scroll the help pane"),
+                // P9.1b: the help pane scrolls on the next draw (ADR 0031 §4).
+                Effect::ScrollHelp(step) => self.help.scroll(step),
                 // Edit ▸ Copy as text / LaTeX / MathML (P6.4, P8.5): the clipboard is the app's.
                 Effect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.
@@ -860,15 +883,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The help pane's rect in screen points, as last drawn; `None` while it is closed
-    /// (implementation-plan P9.1b; for tests).
+    /// (implementation-plan P9.1b; ADR 0031 §4; for tests).
     pub fn help_rect(&self) -> Option<egui::Rect> {
-        todo!("P9.1b: the help pane's rect")
+        self.help.rect()
     }
 
     /// The help pane's vertical scroll offset in points, as last drawn; 0 when closed
-    /// (implementation-plan P9.1b; for tests).
+    /// (implementation-plan P9.1b; ADR 0031 §4; for tests).
     pub fn help_offset(&self) -> f32 {
-        todo!("P9.1b: the help pane's scroll offset")
+        self.help.offset()
     }
 
     /// How many times a curve was sampled since the app started: a repaint that changes neither
