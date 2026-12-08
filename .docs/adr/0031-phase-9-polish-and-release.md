@@ -64,8 +64,12 @@ The code before Phase 9:
    derive-reference §6).
    - It is a new entry kind, so the session file changes.
    - The declaration entries are where the engine's assumptions come from.
-3. **Packaging: a Windows installer only.** Linux users build from source. The installer tool is
-   chosen by a spike on the Windows VM (P9.3a), from current documentation, and recorded here.
+3. **Packaging: a Windows installer only**, built with **Inno Setup 7** (owner, 2026-12-08,
+   after spike S9, [research/spike-s9-package.md](../research/spike-s9-package.md)). Linux users
+   build from source.
+   - The installer installs per user by default, without admin rights, and lets the user choose
+     all users.
+   - It adds a Start menu entry and the `.acas` association, and its uninstaller removes them.
 4. **Help shows in a side pane**, placed like the plot pane, with its own Help mode. `Esc` (and
    `F1`) closes it. `F1` shows the current mode's keys, `?` every key, and Help ▸ Input syntax
    the syntax page.
@@ -104,12 +108,17 @@ The code before Phase 9:
      spelling, because Derive reads its own linear form back (check 48).
    - The session file stays at version 1 under its tolerance rules, or moves to version 2 with
      a migration. This is decided in P9.8a's test commit.
-8. **The Windows exe uses the GUI subsystem (P).** The spike checks that the `--engine-worker`
-   child still gets its piped stdio.
+8. **The Windows exe uses the GUI subsystem and a static C runtime** (spike S9).
+   - The `--engine-worker` child still gets its piped stdio, and a panic in it does not hang the
+     app.
+   - `+crt-static` drops the `vcruntime140.dll` import, so the installer needs no VC++
+     redistributable.
+   - `akinocas.exe file.acas` opens the file, so the association works (P).
 9. **Release mechanics (P):**
    - the workspace version goes to `0.1.0`;
    - `just release` and `just package` run in both shells;
-   - the package carries the licence notices (GPL-3 and the font licences);
+   - the package carries the licence notices: GPL-3, the font licences, and generated
+     third-party notices for the Rust dependencies (P; the tool is chosen in P9.3b);
    - the installer is checked on a Windows without Build Tools;
    - the owner makes the `v0.1.0` tag.
 10. **README screenshots are committed** under `docs/screenshots/` (P), because `.screenshots/`

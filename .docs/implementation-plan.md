@@ -3172,6 +3172,11 @@ One sub-step per item, each with a red test first where a test can show it.
 
 ### P9.3 Windows packaging
 - **P9.3a Spike `spikes/s9-package`** (Claude on the Windows VM):
+  - **Status:** done (2026-12-08), in `research/spike-s9-package.md`:
+    - the owner chose Inno Setup 7;
+    - the GUI subsystem keeps the worker's pipes;
+    - `+crt-static` drops `vcruntime140.dll`;
+    - a silent per-user install and uninstall are clean.
   - **The candidates:** an MSI (WiX, `cargo-wix`), an Inno Setup `.exe`, and others found in
     current documentation. Use the docs at the time, not memory.
   - **Checks:**
@@ -3183,7 +3188,13 @@ One sub-step per item, each with a red test first where a test can show it.
   - **Results:** `research/spike-s9-package.md`, and the chosen tool in ADR 0031.
   - **Commit:** `docs: spike s9 windows packaging`.
 - **P9.3b:**
-  - `packaging/windows/`;
+  - `packaging/windows/akinocas.iss`, from the spike's script, with the version taken from the
+    workspace and an app icon;
+  - `akinocas.exe file.acas` opens the file, so the `.acas` association works. This is in
+    `acas-app`, test first;
+  - `+crt-static` for the MSVC target;
+  - generated third-party notices for the Rust dependencies, with the tool chosen here
+    (`cargo-about`, for example);
   - `#![windows_subsystem = "windows"]` in `main.rs`;
   - the `just release` and `just package` recipes, one command per line, both shells;
   - the workspace version goes to `0.1.0`;
