@@ -4,7 +4,7 @@ A free, keyboard-first **computer algebra system** for Linux and Windows, inspir
 MS-DOS CAS of the 1990s. Type an expression, press one key for what to do with it, and read the
 answer typeset as in a book.
 
-![AkinoCAS in the light theme: entries, a selected part and a plot](docs/screenshots/light.png)
+![AkinoCAS in the light theme: a definition, its use, and a plot of the highlighted entry](docs/screenshots/light.png)
 
 ## What it does (0.1.0)
 
@@ -47,7 +47,7 @@ Each command opens a form with its options; `Enter` runs it with Derive's defaul
 syntax lists what you can type: implicit multiplication (`2x`), `sin x`, `x²`, `#3` for entry 3,
 and more.
 
-![AkinoCAS in the dark theme, with the help pane](docs/screenshots/dark.png)
+![AkinoCAS in the dark theme, with the F1 help pane](docs/screenshots/dark.png)
 
 ## Install
 
