@@ -3183,6 +3183,24 @@ Follows derive-reference checks 44–48 and ADR 0031 §7.
 - **Commits:** a `refactor(…)` for each item, after any test commit that pins today's output.
 
 ### P9.7 Follow-ups before the tag
+- **Status:** done (2026-12-08). The owner's live check passed on Linux.
+  - **Small bugs:** `dc83dac` (tests), then:
+    - `359e44c`: huge rationals keep their value;
+    - `38c1c87`: Solve checks the value count;
+    - `0746639`: `write_atomic` creates its temporary file exclusively and keeps the
+      permissions;
+    - `0bbd6e9`: no duplicate parametric curve, no stale default.
+  - **User-visible items:** `7d4033f` (tests), then:
+    - `62066c9`: a `·` between word variables;
+    - `04ae15a`: `Action::Highlight` and Edit ▸ Author expression;
+    - `168db6d`: clicks, Ctrl+wheel zoom, the author hint only in Author mode, palette
+      scrolling and greyed chosen rows.
+  - **Idle CPU:** measured, and nothing repaints when idle. Every mode settles after one
+    frame, a pointer move after three, and a frame costs about 0.4 ms of CPU in release. The
+    CPU seen while the mouse moves is egui's repaint per pointer move. `7ccf908` pins it.
+    - The same test found the form's text fields had no accessible name; fixed in
+      `7cc50d3`.
+  - Refactor `1ac080e`.
 One sub-step per item, each with a red test first where a test can show it.
 - **The Phase 6 user-visible items (acas-commands, acas-app, in series):**
   - a click on an entry highlights it;
@@ -3225,6 +3243,13 @@ One sub-step per item, each with a red test first where a test can show it.
   - **Results:** `research/spike-s9-package.md`, and the chosen tool in ADR 0031.
   - **Commit:** `docs: spike s9 windows packaging`.
 - **P9.3b:**
+  - **Status:** in progress (2026-12-08).
+    - The owner chose clap for the command line, cargo-about for the third-party notices,
+      and a simple placeholder icon.
+    - Done: the installer script, the `icon`, `notices`, `release` and `package` recipes,
+      the static C runtime (`621f19e`), and version 0.1.0 (`d34cad0`).
+    - Left: the command line and opening a file on start (tests `69717fd`), the window
+      icon, and building the installer on the VM.
   - `packaging/windows/akinocas.iss`, from the spike's script, with the version taken from the
     workspace and an app icon;
   - `akinocas.exe file.acas` opens the file, so the `.acas` association works. This is in
@@ -3296,6 +3321,7 @@ One sub-step per item, each with a red test first where a test can show it.
   - public-API discipline;
   - Factor reorders an already-factored product.
 - **From Phase 9 (owner, 2026-12-08):**
+  - a designed app icon: the 0.1.0 one (`packaging/icon/akinocas.svg`) is a placeholder;
   - `i` as an ordinary name (an index) outside the complex domain: reserved in 0.1.0
     (input-syntax S3a).
 
