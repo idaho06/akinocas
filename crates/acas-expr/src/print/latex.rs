@@ -3,7 +3,7 @@
 
 use super::{
     Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of as base_level_of,
-    neg_operand, write_decimal_point,
+    neg_operand, word_product_dot, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first};
@@ -227,8 +227,9 @@ fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
 
 /// Appends a `Mul` (T6): the first factor at product level (a leading `Neg` stays bare), the
 /// rest at power level, separated by one space — or ` \cdot ` before a factor that starts with a
-/// digit or is a `Neg`, and before a `\frac` that directly follows a numeric factor. Levels as
-/// in [`factor_level`].
+/// digit or is a `Neg`, before a `\frac` that directly follows a numeric factor, and between two
+/// word names (implementation-plan P9.7, the owner's P6.4 live check; see [`word_product_dot`]).
+/// Levels as in [`factor_level`].
 fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
     let mut prev_numeric = false;
     for (i, factor) in factors.iter().enumerate() {
@@ -242,7 +243,10 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
         let numeric = text.starts_with(|c: char| c.is_ascii_digit());
         if i > 0 {
             let neg = matches!(factor, Expr::Node(Head::Neg, _));
-            let cdot = neg || numeric || (is_frac(factor) && !in_exp && prev_numeric);
+            let cdot = neg
+                || numeric
+                || (is_frac(factor) && !in_exp && prev_numeric)
+                || word_product_dot(&factors[i - 1], factor);
             out.push_str(if cdot { " \\cdot " } else { " " });
         }
         prev_numeric = numeric;

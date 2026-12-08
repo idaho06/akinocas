@@ -3,7 +3,7 @@
 
 use super::{
     Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of as base_level_of,
-    neg_operand, write_decimal_point,
+    neg_operand, word_product_dot, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first};
@@ -407,8 +407,9 @@ impl Printer<'_> {
 
     /// Appends a `Mul` (ML6): the first factor at product level, the rest at power level,
     /// separated by invisible times — or by `<mo>·</mo>` before a factor that starts with a
-    /// number, a `Neg`, and before a fraction right after a numeric factor. Levels as in
-    /// [`factor_level`].
+    /// number, a `Neg`, a fraction right after a numeric factor, and between two word names
+    /// (implementation-plan P9.7, the owner's P6.4 live check; see [`word_product_dot`]). Levels
+    /// as in [`factor_level`].
     fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
@@ -426,7 +427,10 @@ impl Printer<'_> {
             let numeric = self.starts_with_number_at(start);
             if i > 0 {
                 let neg = matches!(factor, Expr::Node(Head::Neg, _));
-                let cdot = neg || numeric || (is_frac(factor) && !in_exp && prev_numeric);
+                let cdot = neg
+                    || numeric
+                    || (is_frac(factor) && !in_exp && prev_numeric)
+                    || word_product_dot(&factors[i - 1], factor);
                 self.out.insert_str(
                     start,
                     if cdot {

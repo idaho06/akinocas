@@ -1,6 +1,7 @@
 //! Printers: expression tree → text, plus the small helpers both printers share.
 
 use crate::ast::{Expr, Head};
+use crate::names::{CONSTANTS, GREEK_NAMES};
 use num_bigint::BigInt;
 
 pub mod canonical;
@@ -81,6 +82,44 @@ pub(crate) fn neg_operand(term: &Expr) -> Option<&Expr> {
 /// Whether `e` is the integer 1 (the default order of `diff`).
 pub(crate) fn is_int_one(e: &Expr) -> bool {
     matches!(e, Expr::Int(n) if *n == BigInt::from(1))
+}
+
+/// The name of a `Mul` factor that is a name factor (implementation-plan P9.7, the owner's P6.4
+/// live check): an `Expr::Sym` that is not a constant, or a `Pow` whose base is such a `Sym`
+/// (`t^2`). `None` for numbers, calls, sums and everything else.
+fn name_factor_name(expr: &Expr) -> Option<&str> {
+    let base = match expr {
+        Expr::Sym(name) => name,
+        Expr::Node(Head::Pow, children) => match children.as_slice() {
+            [Expr::Sym(name), _] => name,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let name = base.as_str();
+    (!CONSTANTS.contains(&name)).then_some(name)
+}
+
+/// Whether a name shows as more than one letter (implementation-plan P9.7): its base — the part
+/// before the first `_` — is longer than one character and is not a Greek letter name, so `alpha`
+/// shows as the one letter `α`.
+fn shows_as_word(name: &str) -> bool {
+    let base = name.split('_').next().unwrap_or(name);
+    base.chars().count() > 1 && !GREEK_NAMES.contains(&base)
+}
+
+/// Whether the separator between two adjacent factors of a `Mul` is a visible multiplication
+/// sign — `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX (implementation-plan P9.7, the owner's P6.4
+/// live check: in Word input mode `mass*acceleration` printed as `massacceleration`, which reads
+/// as one name): both factors are name factors (see [`name_factor_name`]) and at least one of the
+/// two names shows as more than one letter (see [`shows_as_word`]). Single letters keep the
+/// invisible times (`x y`), a Greek name shows as one letter (`α x`), and a number before a name
+/// keeps no sign (`2 mass`).
+pub(crate) fn word_product_dot(prev: &Expr, next: &Expr) -> bool {
+    match (name_factor_name(prev), name_factor_name(next)) {
+        (Some(a), Some(b)) => shows_as_word(a) || shows_as_word(b),
+        _ => false,
+    }
 }
 
 /// One of Derive's four declaration intervals (implementation-plan P9.8b; derive-reference
