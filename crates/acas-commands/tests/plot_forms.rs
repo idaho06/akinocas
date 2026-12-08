@@ -93,7 +93,7 @@ fn o_opens_the_options_form_with_the_view_and_no_expression_field() {
         labels(&state),
         ["x min", "x max", "y min", "y max", "Aspect lock", "Grid"]
     );
-    assert_eq!(texts(&state), ["-5", "5", "-5", "5", "No", "Yes"]);
+    assert_eq!(texts(&state), ["-5", "5", "-5", "5", "Yes", "Yes"]);
     assert!(
         form(&state)
             .fields

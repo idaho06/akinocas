@@ -68,7 +68,7 @@ fn a_new_session_has_no_curves_the_default_view_and_no_pane() {
         PlotView {
             x: (-5.0, 5.0),
             y: (-5.0, 5.0),
-            lock_aspect: false,
+            lock_aspect: true,
             grid: true,
         }
     );
