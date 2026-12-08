@@ -3192,7 +3192,8 @@ Follows derive-reference checks 44–48 and ADR 0031 §7.
     - `0bbd6e9`: no duplicate parametric curve, no stale default;
     - owner-reported 2026-12-08: a menu clicked open from Help (or Palette or a form) clobbered
       the single `return_mode`, so Esc, Esc left the app stuck in Help with the menus greyed;
-      `enter_mode`/`leave_mode` now keep a stack (`saved_return_modes`).
+      `enter_mode`/`leave_mode` now keep a stack (`saved_return_modes`). `2640fe1` (tests),
+      `aa4f6de` (fix); the owner's live check of F1 → menu click → Esc → Esc passed 2026-12-08.
   - **User-visible items:** `7d4033f` (tests), then:
     - `62066c9`: a `·` between word variables;
     - `04ae15a`: `Action::Highlight` and Edit ▸ Author expression;
