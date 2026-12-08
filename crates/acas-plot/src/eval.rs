@@ -139,8 +139,8 @@ impl Compiler<'_> {
                 Ok(Op::Pow(Box::new(base), exp))
             }
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
-            // A transpose has no f64 value: refused like the unknown function `transpose`.
-            Head::Transpose => Err(PlotError::unsupported("transpose")),
+            // A transpose has no f64 value: refused under its function name.
+            Head::Transpose => Err(PlotError::unsupported(names::TRANSPOSE_FUNCTION)),
             Head::Fn(name) => self.fn_call(name, children),
             Head::Call(name) => Err(PlotError::unsupported(name.as_str())),
             Head::Vector => Err(PlotError::unsupported("a vector")),

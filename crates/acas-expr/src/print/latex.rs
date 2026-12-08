@@ -2,8 +2,7 @@
 //! export.
 
 use super::{
-    Level, factor_level, is_int_one, is_transpose, level_of as base_level_of, neg_operand,
-    write_decimal_point,
+    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::GREEK_NAMES;
@@ -254,7 +253,7 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
     if subscripted {
         out.push('{');
     }
-    if is_transpose(expr) {
+    if matches!(expr, Expr::Node(Head::Transpose, _)) {
         write_wrapped(expr, in_exp, out);
     } else {
         write_base(expr, in_exp, out);

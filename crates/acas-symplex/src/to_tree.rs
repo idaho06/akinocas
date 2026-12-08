@@ -1,5 +1,6 @@
 //! Our AST → `symplex::tree::ExprTree` (implementation-plan P2.3; S1 §1–§3).
 
+use acas_expr::names::TRANSPOSE_FUNCTION;
 use acas_expr::{Decimal, Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -157,9 +158,9 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
             "definitions have no symplex tree".to_owned(),
         )),
         Head::Fn(name) => fn_node(name, children),
-        // The transpose has its own head; the engine carries it as an application of the
-        // `transpose` name, exactly as an `Fn("transpose")` was carried before.
-        Head::Transpose => fn_node(&Name::new("transpose"), children),
+        // The transpose has its own head; the engine carries it as an application of
+        // [`TRANSPOSE_FUNCTION`], exactly as an `Fn` of that name was carried before.
+        Head::Transpose => fn_node(&Name::new(TRANSPOSE_FUNCTION), children),
         Head::Call(name) => Ok(ExprTree::Apply {
             name: name.as_str().to_owned(),
             args: children_trees(children)?,

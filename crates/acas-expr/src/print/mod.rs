@@ -54,12 +54,6 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
-/// Whether `expr` is a transpose ``a` `` ([`Head::Transpose`]): it prints postfix — ``a` `` in
-/// canonical text, a superscript T in LaTeX and MathML.
-pub(crate) fn is_transpose(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Transpose, _))
-}
-
 /// The level a factor of a `Mul` is written at (C7, ADR 0023): the first factor at product
 /// level — unless it is itself a `Mul`, a nested group, which stays parenthesised at power
 /// level — and every later factor at power level.

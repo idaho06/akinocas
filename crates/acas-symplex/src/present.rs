@@ -572,9 +572,8 @@ fn sort_factors(factors: &mut [Expr]) {
 /// variable ([`is_numeric_coefficient`], `i` excepted).
 fn is_number_factor(factor: &Expr) -> bool {
     match factor {
-        Expr::Node(Head::Neg, children) => {
-            matches!(children.as_slice(), [inner] if is_number_literal(inner))
-        }
+        // `is_number_literal` recurses into a `Neg` itself, so this is its own negation case.
+        Expr::Node(Head::Neg, _) => is_number_literal(factor),
         other => is_numeric_coefficient(other),
     }
 }
