@@ -12,6 +12,8 @@ use symplex::polysys::solve_system_ex;
 use crate::context::{declare_except, from_ex, math, new_context, single_var, target_vars, to_ex};
 use crate::present;
 
+use super::poly_roots;
+
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
@@ -31,7 +33,10 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// unknown is declared complex in either domain (derive-reference §2b check 4), so its
 /// complex roots are found in the real domain too. Inequalities and `≠` are refused. Every
 /// root gives one `unknown = root` result, in symplex's order; no solution gives an empty
-/// result with a note.
+/// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
+/// quartic with symbolic coefficients, ADR 0032), the polynomial is factored and each factor
+/// solved (see [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the
+/// original error stands.
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let unknown = unknown_of(expr, vars)?;
     // The sides are decided before the context is created (error precedence): an inequality
@@ -41,7 +46,17 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     declare_except(&ctx, expr, settings, &[unknown])?;
     let equation = equation.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
-    let roots = or_no_solution(|| equation.solve(&var))?;
+    let roots = match equation.solve(&var) {
+        Ok(roots) => roots,
+        Err(SymplexError::NoSolution { .. }) => Vec::new(),
+        Err(e @ SymplexError::ComputationFailed { .. }) => {
+            match poly_roots::symbolic_poly_roots(&equation, &var) {
+                Some(roots) => roots,
+                None => return Err(math(e)),
+            }
+        }
+        Err(e) => return Err(math(e)),
+    };
     if roots.is_empty() {
         return no_solutions();
     }
