@@ -197,6 +197,13 @@ fn mathml_shows_the_name_the_domain_and_the_interval() {
     for part in ["<mi>x</mi>", ":∈", ">Real<", "[", "∞", ")"] {
         assert!(ml.contains(part), "{part} in {ml}");
     }
+    // A space between the domain and the interval, as Derive shows `Real (0, ∞)` (owner's P9.8
+    // live check).
+    assert!(
+        ml.contains("Real</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
+        "{ml}"
+    );
     let all = print_mathml(&declare("n", "integer", "all"), None, &MathTheme::default());
     assert!(!all.contains('∞'), "{all}");
+    assert!(!all.contains("mspace"), "{all}");
 }

@@ -344,7 +344,7 @@ impl Printer<'_> {
     /// Appends a declaration (implementation-plan P9.8b; derive-reference checks 44–48): the
     /// name through the child-0 path, so a selection on it still works (ML2), then
     /// `<mo>:∈</mo>`, `<mi mathvariant="normal">Domain</mi>` with the domain capitalised,
-    /// and for one of the four intervals the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
+    /// and for one of the four intervals a space (`<mspace width="0.333em"/>`), the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
     /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative.
     /// `all` shows no interval.
     fn write_declare(&mut self, children: &[Expr], in_exp: bool) {
@@ -358,6 +358,9 @@ impl Printer<'_> {
                 self.escape(&domain);
                 self.out.push_str("</mi>");
                 if let Some(shape) = interval_shape(interval.as_str()) {
+                    // A space before the interval, as Derive shows it (`Real (0, ∞)`,
+                    // derive-reference check 44a) and LaTeX's `\ ` (owner's P9.8 live check).
+                    self.out.push_str("<mspace width=\"0.333em\"/>");
                     self.out.push_str("<mo>");
                     self.out.push(shape.open);
                     self.out.push_str("</mo>");
