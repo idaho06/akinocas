@@ -58,6 +58,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0029](adr/0029-phase-8-persistence.md) | Phase 8 mini-gate: native file dialog, whole-session LaTeX export, Save/Discard/Cancel on unsaved changes, more clipboard commands, Declare variable moved to Phase 9 | Decided (step details Proposed) |
 | [0030](adr/0030-code-review-fixes.md) | Code-review fixes before Phase 9: mode gating in `update()`, caps on exponents, names and derivative orders, F10 through the key map, app state through actions | Decided (step details Proposed) |
 | [0031](adr/0031-phase-9-polish-and-release.md) | Phase 9 mini-gate: user-visible follow-ups and small bugs before the tag (refactors after 0.1.0), Declare variable as a visible entry, Windows installer only, help in a side pane, Light/Dark/System themes | Decided (step details Proposed) |
+| [0032](adr/0032-symbolic-cubic-quartic-solve.md) | Solve cubics and quartics with symbolic coefficients: when symplex refuses, factor and solve each degree-3/4 factor with symplex's parametric Cardano/Ferrari (via the companion matrix's eigenvalues); symplex's form, not Derive's, which is wrong under our branch conventions | Decided (helper details Proposed) |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

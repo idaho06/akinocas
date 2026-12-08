@@ -685,11 +685,32 @@ rational coefficients only. Derive answers instead. Each run solves the last ent
     `Simplifying expression #1...` after 600 s, at 300000 cycles, with memory use rising
     (`Free:81%`). It neither failed nor said it gave up. The complex-variable run was not tried.
     What Derive would answer, and whether Esc interrupts it, is not known.
-54. **Consequence for AkinoCAS (Proposed):** soLve must try where Derive tries. symplex's refusal
+54. **Consequence for AkinoCAS (superseded by check 55 and ADR 0032):** soLve must try where Derive tries. symplex's refusal
     of a symbolic cubic (`ComputationFailed`) is a gap to fill in the adapter: build check 51's
     roots in the Real domain and check 52's in the Complex domain. A symbolic quartic should be
     attempted too (its form is open, because Derive gave none), inside the cancellable engine
     job, so a long attempt is interrupted, not refused.
+55. **Spike: whose formula is right under AkinoCAS's branch conventions** (Claude, 2026-12-08, a
+    throwaway test through our own Approximate; ADR 0032). Every root, with numbers substituted, was
+    put back into the equation and approximated.
+    - Check 51's Real formula, built with symplex: wrong for 5 of 9 real cubics, namely every case
+      with b² − 3ac > 0 and one real root: `x³ − 3x ± 3`, `−x³ + 3x + 3`, `2x³ + x² − 5x + 4`,
+      `x³ − 6x² + 11x − 13/2` (residuals ±6, 9.7, −1; the roots are those of the mirrored cubic).
+    - Check 52's Complex formula: right for `(1 + i)x³ + 2x² − ix + 3` and `2x³ + ix² + x + 1 − i`.
+    - symplex's parametric Cardano, as `eigenvalues` of the companion matrix: right for all of the
+      above, 0.4 s for the symbolic roots. Its Ferrari: right for 3 of 4 quartics, 1.5 s, a root of
+      about 7700 characters; `x⁴ − 5x² + 4` gives 0/0 (a degenerate point of the formula).
+56. **Derive's form follows from what it can decide about the coefficients.**
+    - `x³ + p·x + q` gives check 51's shape with a = 1, b = 0 (`SQRT(-p)`, `ATAN`).
+    - `x³ + x + π` (one real root) gives Cardano with real cube roots:
+      `x=432^(1/6)*((SQRT(27*pi^2+4)-3*SQRT(3)*pi)^(1/3)-(SQRT(27*pi^2+4)+3*SQRT(3)*pi)^(1/3))/6`
+      and two complex roots.
+    - `x³ − 3x + ln 2` (three real roots) gives `x=-2*COS(ASIN(SQRT(4-LN(2)^2)/2)/3)`,
+      `x=2*SIN(ASIN(…)/3+pi/6)` and `x=2*COS(ASIN(…)/3+pi/3)`.
+57. **Factor with several variables asks for them first:** `FACTOR variable 1:` (`Return for all
+    or select 1: x,p,q`), then `FACTOR variable 2:` (`Return for no more`), then the amount menu
+    (`Trivial Squarefree Rational raDical Complex`, Rational highlighted). The result of raDical
+    for `x³ + p·x + q` in `x` is not recorded yet.
 
 ## 3. Provenance: annotations (M 3.12)
 

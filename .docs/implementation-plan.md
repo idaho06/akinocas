@@ -3288,6 +3288,27 @@ One sub-step per item, each with a red test first where a test can show it.
     git-ignored).
 - **Commit:** `docs: readme and screenshots`.
 
+### P9.10 Solve cubics and quartics with symbolic coefficients (ADR 0032)
+- **Why:** `a·x³ + b·x² + c·x + d = 0` is refused; Derive answers (derive-reference §2i).
+- **Scope:** `crates/acas-symplex/src/ops/solve.rs` (or a new `ops/solve/` submodule) and
+  `crates/acas-symplex/tests/solve_symbolic.rs`.
+- **Spec (Proposed):**
+  - Only for a single equation, and only when symplex's `solve` returns `ComputationFailed` and
+    the expression is a polynomial in the unknown (`degree(&var)` is `Some`). Never match on the
+    error text.
+  - Factor in the unknown (`factor_list`). Each factor of degree ≤ 2 goes to symplex's `solve`;
+    each factor of degree 3 or 4 goes to `eigenvalues` of its companion matrix, built from
+    `coeffs(&var)` divided by the leading coefficient. The roots are the union, each distinct root
+    once, in factor order.
+  - If any factor of degree ≥ 5 is left, or any step fails, return the original error.
+  - Numeric cubics and every equation symplex already solves keep today's answers.
+- **Tests (Claude, first):** every root of `x³ + p·x + q`, the general cubic (Real and Complex
+  domain), `x³ + x + π`, `x⁴ + p·x + q`, the general quartic and `(x − a)·(x³ + x + a)` is checked by
+  substituting numbers, including the cases with b² − 3ac > 0 and one real root, and approximating
+  the residual to 0. `x = a` is among the roots of the product. A symbolic quintic is still refused.
+- **Executor:** vibe (implementation), Claude (tests, review).
+- **Commits:** `test(symplex): …`, `feat(symplex): …`, then a vibe simplify pass.
+
 ### P9.9 Phase check
 - **Executor:** Claude, with the owner for the live test.
 - **Spec:**
