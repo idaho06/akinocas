@@ -249,7 +249,8 @@ fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &Eva
 /// numerically, descending. The key of a power `base^k` is computed from the base alone, never
 /// by expanding the power, so `(x + 1)^30` costs one `x + 1`, not 2^30 nodes (ADR 0030 §7).
 /// Factors that are not polynomials in the variable keep symplex's order at the end. With
-/// several variables only the numbers move to the front.
+/// several variables nothing moves here: rule 7 of the presentation pass (see [`present`])
+/// puts the numbers first.
 fn order_factors(
     factors: &mut Vec<Expr>,
     var: Option<&str>,
@@ -257,11 +258,8 @@ fn order_factors(
     settings: &EvalSettings,
 ) {
     let Some(var) = var else {
-        // Several variables: only the number moves to the front.
-        let (numbers, rest): (Vec<Expr>, Vec<Expr>) =
-            factors.drain(..).partition(is_number_literal);
-        factors.extend(numbers);
-        factors.extend(rest);
+        // Several variables: the factors keep symplex's order; the presentation pass puts the
+        // numbers first (rule 7).
         return;
     };
     let mut content: Vec<Expr> = Vec::new();

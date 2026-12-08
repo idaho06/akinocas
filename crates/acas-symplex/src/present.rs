@@ -30,7 +30,9 @@ use crate::context::has_free_variable;
 ///    irrational ones (`π`, `√2`, `√33/2`) come before the plain numbers (6e); and a two-term
 ///    sum `−a + b` reads `b − a` (6c);
 /// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
-///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`, check 10);
+///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`, check 10). When
+///    every factor is simple (a number, a symbol, a power of one) they sort that way; otherwise
+///    a stable partition moves the numbers to the front and every other factor keeps its order;
 /// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
 ///    Rule 8b (derive-reference §2b, check 11): a non-integer rational coefficient of a
 ///    product without quotient factors becomes a quotient with an integer denominator:
@@ -548,14 +550,32 @@ fn negative_fractions_as_typed(expr: Expr, first: bool) -> Expr {
 
 // ---------------------------------------------------------------- rule 7: factor order of a product
 
-/// Rule 7: stable-sorts a factor list when every factor is simple — a number literal (a
+/// Rule 7: orders a factor list. When every factor is simple — a number literal (a
 /// `Neg(number)` counts as a number, so it stays in front for rule 4b), a non-constant `Sym`,
 /// a `Pow(Sym, Int ≥ 1)` of a non-constant name, or any factor with no free variable (a
-/// numeric coefficient such as `sqrt(2)`, check 10, `i` excepted): numbers first, then by the
-/// symbol's name (check 1: `2·a·b`, `sqrt(2)·x`). Any other factor keeps the list's order.
+/// numeric coefficient such as `sqrt(2)`, check 10, `i` excepted) — they sort by
+/// [`factor_key`]: numbers first, then by the symbol's name (check 1: `2·a·b`, `sqrt(2)·x`).
+/// Otherwise a stable partition (see [`is_number_factor`]) moves the number factors to the
+/// front in their original order; every other factor keeps its relative order.
 fn sort_factors(factors: &mut [Expr]) {
     if factors.iter().all(is_simple_factor) {
         factors.sort_by(|a, b| factor_key(a).cmp(&factor_key(b)));
+    } else {
+        // A stable sort by "is a number": the numbers move to the front, the rest keeps its
+        // relative order.
+        factors.sort_by_key(|f| !is_number_factor(f));
+    }
+}
+
+/// Rule 7: whether `factor` is a number for the stable partition of [`sort_factors`] — a
+/// `Neg` of a number literal (so it stays in front for rule 4b) or any factor with no free
+/// variable ([`is_numeric_coefficient`], `i` excepted).
+fn is_number_factor(factor: &Expr) -> bool {
+    match factor {
+        Expr::Node(Head::Neg, children) => {
+            matches!(children.as_slice(), [inner] if is_number_literal(inner))
+        }
+        other => is_numeric_coefficient(other),
     }
 }
 
