@@ -1,0 +1,15 @@
+<!-- AkinoCAS icon, a provisional placeholder for 0.1.0 (owner, 2026-12-08); GPL-3.0-or-later like the app. Regenerate the .ico and the window icon with `just icon`. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E6BD6"/>
+      <stop offset="1" stop-color="#1A3F8F"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+  <!-- An integral sign drawn as one stroke: a tall S-curve with round ends. -->
+  <path d="M 168 52 C 150 36, 124 44, 122 76 L 134 180 C 136 212, 110 222, 90 206"
+        fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+  <circle cx="171" cy="56" r="13" fill="#FFFFFF"/>
+  <circle cx="87" cy="202" r="13" fill="#FFFFFF"/>
+</svg>

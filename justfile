@@ -91,6 +91,32 @@ spike-clean name:
 derive *args:
     tools/derive/derive.sh "$@"
 
+# ---------------------------------------------------------------- release (P9.3b, ADR 0031 §9)
+
+# The workspace version, from Cargo (`akinocas 0.1.0` → `0.1.0`)
+app_version := replace_regex(`cargo pkgid -p acas-app`, '^.*[#@]', '')
+
+# Inno Setup 7's compiler; winget installs it per user (`winget install JRSoftware.InnoSetup.7`)
+iscc := env_var_or_default("ISCC", env_var_or_default("LOCALAPPDATA", "") + '\Programs\Inno Setup 7\ISCC.exe')
+
+# Regenerate the icon's .ico and the window icon from packaging/icon/akinocas.svg (needs ImageMagick)
+icon:
+    magick -background none packaging/icon/akinocas.svg -define icon:auto-resize=256,64,48,32,24,16 packaging/windows/akinocas.ico
+    magick -background none packaging/icon/akinocas.svg -resize 64x64 -depth 8 rgba:crates/acas-app/assets/icon/akinocas-64.rgba
+
+# Third-party notices of the shipped crates (needs cargo-about: `cargo install cargo-about --locked --features cli`)
+notices:
+    cargo about generate -c packaging/about.toml -m crates/acas-app/Cargo.toml packaging/about.hbs -o target/THIRD-PARTY-NOTICES.html
+
+# Release build of the app (on Windows with a static C runtime, .cargo/config.toml)
+release:
+    cargo build --release -p acas-app
+
+# The Windows installer, target/package/akinocas-<version>-setup.exe (Windows; needs Inno Setup 7 and cargo-about)
+[windows]
+package: release notices
+    & "{{iscc}}" /Q "/DAppVersion={{app_version}}" "/DSrc={{justfile_directory()}}" packaging/windows/akinocas.iss
+
 # Remove build output
 clean:
     cargo clean
