@@ -104,3 +104,9 @@ The open Phase 6 follow-ups move to Phase 9, except the `F10` part of item 10.
 - `acas-keys` parses `+` and repeats the cross and zoom commands.
 - `acas-app` adds the plot pane, a sample cache keyed by curves, view and pane size, and `F10` in
   Plot mode.
+
+## Amendments
+
+- **2026-12-09 (owner):** the default plot view locks the aspect — `PlotView::default()` has
+  `lock_aspect: true`, so the Plot options form opens with Aspect lock `Yes` in a new session.
+  Files that stored the view explicitly keep their value.
