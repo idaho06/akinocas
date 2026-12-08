@@ -379,6 +379,67 @@ fn a_math_command_from_the_menu_opens_its_form_and_esc_goes_back_where_the_menu_
     assert_eq!(state.mode, Mode::Select);
 }
 
+// ------------------------------------------------------- nested overlay modes (P9.7)
+
+/// A click on the menu bar (`Action::OpenMenu`, not gated by mode) while another overlay is
+/// open: `F1` in Home, then the menu, `Esc`, `Esc`.
+fn open_menu_by_click(state: &mut AppState) {
+    let effects = update(state, &registry(), Action::OpenMenu);
+    assert!(effects.is_empty(), "{effects:?}");
+}
+
+#[test]
+fn a_menu_opened_from_help_returns_to_help_and_help_then_returns_home() {
+    let mut state = with_entry("x");
+    run(&mut state, "help.context");
+    assert_eq!(state.mode, Mode::Help);
+    assert_eq!(state.return_mode, Mode::Home);
+    open_menu_by_click(&mut state);
+    assert_eq!(state.mode, Mode::Menu);
+    assert_eq!(state.return_mode, Mode::Help);
+    run(&mut state, "menu.close");
+    assert_eq!(state.mode, Mode::Help);
+    assert_eq!(
+        state.return_mode,
+        Mode::Home,
+        "the menu must not clobber Help's return"
+    );
+    run(&mut state, "help.close");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.help, None);
+}
+
+#[test]
+fn a_menu_opened_from_the_palette_returns_to_the_palette() {
+    let mut state = with_entry("x");
+    run(&mut state, "palette.open");
+    assert_eq!(state.mode, Mode::Palette);
+    open_menu_by_click(&mut state);
+    assert_eq!(state.mode, Mode::Menu);
+    assert_eq!(state.return_mode, Mode::Palette);
+    run(&mut state, "menu.close");
+    assert_eq!(state.mode, Mode::Palette);
+    assert_eq!(state.return_mode, Mode::Home);
+    run(&mut state, "palette.close");
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn a_menu_opened_from_a_form_returns_to_the_form() {
+    let mut state = with_entry("a+b");
+    run(&mut state, "algebra.simplify");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(state.return_mode, Mode::Home);
+    open_menu_by_click(&mut state);
+    assert_eq!(state.mode, Mode::Menu);
+    assert_eq!(state.return_mode, Mode::Form);
+    run(&mut state, "menu.close");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(state.return_mode, Mode::Home);
+    run(&mut state, "form.cancel");
+    assert_eq!(state.mode, Mode::Home);
+}
+
 // ---------------------------------------------------------------- mnemonics (P6.4 loop c1)
 
 /// A menu's letter is its title's first; an item's is its command's own key letter when the
