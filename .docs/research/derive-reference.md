@@ -637,6 +637,60 @@ Each run starts from a file holding `ABS(x)` as `#1`.
     highlights all of `#2`. This is what ADR 0021 §1 says and what AkinoCAS does. So P9.7's
     "the highlight leaves the part" follows Derive, and needs no change.
 
+## 2i. Checks for soLve with symbolic coefficients (Claude, 2026-12-08, with `just derive` and screenshots; Unverified until a test pins each)
+
+AkinoCAS refuses `a·x³ + b·x² + c·x + d = 0`: symplex 0.60.1 solves symbolic coefficients only up
+to degree 2 (and `a·xⁿ + b`, and polynomials that factor), and its Cardano and Ferrari take
+rational coefficients only. Derive answers instead. Each run solves the last entry for `x`
+(`l enter x enter`).
+
+51. **The general cubic, real variables** (the default). soLve gives three entries, each
+    annotated `Solve(#1)`. With P = b² − 3ac, Q = 27a²d − 9abc + 2b³ and
+    R = 27a²d² + 2ac(2c² − 9bd) + b²(4bd − c²), which is minus the discriminant:
+
+    ```
+    x=2*SQRT(b^2-3*a*c)*SIN(ATAN(SQRT(3)*(27*a^2*d-9*a*b*c+2*b^3)/(9*a*(b^2-3*a*c)^(3/2)*SQRT((27*a^2*d^2+2*a*c*(2*c^2-9*b*d)+b^2*(4*b*d-c^2))/(3*a*c-b^2)^3)))/3)/(3*ABS(a))-b/(3*a)
+    x=-2*SQRT(b^2-3*a*c)*SIN(ATAN(…)/3+pi/3)/(3*ABS(a))-b/(3*a)
+    x=2*SQRT(b^2-3*a*c)*COS(ATAN(…)/3+pi/6)/(3*ABS(a))-b/(3*a)
+    ```
+
+    The `ATAN(…)` is the same in all three. So θ = ATAN(√3·Q / (9a·P^(3/2)·√(R/(3ac − b²)³)))/3,
+    k = 2√P/(3|a|), and the roots are k·sin θ − b/(3a), −k·sin(θ + π/3) − b/(3a) and
+    k·cos(θ + π/6) − b/(3a).
+    - It divides by zero when a = 0, P = 0 or R = 0 (a double root). Derive does not check.
+    - Numeric check (Python, principal branches, 4000 random real cubics): the roots are right in
+      every case only when `atan(iy)` for |y| > 1 has real part sign(y)·π/2. With another
+      convention, 20–40 % of the cubics with P > 0 and one real root get wrong roots; there the
+      ATAN argument is purely imaginary, on the branch cut. With the other sign, x³ − 3x + 3
+      gets the roots of x³ − 3x − 3.
+    - Derive's own `atan(2î)` approximates to `−π/2 + 0.549·î` (and `atan(−2î)` to
+      `π/2 − 0.549·î`), not that convention. Yet Derive, with `a:=1, b:=0, c:=-3, d:=3`, approximates
+      the first two roots to `1.05190 − 0.565235·î` and `−2.10380`, which are right. So the branches
+      work out only as a whole, and AkinoCAS must check its own roots numerically.
+52. **The general cubic, complex variables** (`a:epsilonComplex` … `d:epsilonComplex` before the
+    equation). soLve gives three entries of another shape. |a| is gone, and the ATAN argument
+    is rearranged:
+
+    ```
+    x=2*SQRT((b^2-3*a*c)/a^2)*SIN(ATAN(SQRT(3)*(3*a*c-b^2)*(27*a^2*d-9*a*b*c+2*b^3)*SQRT((b^2-3*a*c)/a^2)*SQRT(a^2*(27*a^2*d^2+2*a*c*(2*c^2-9*b*d)+b^2*(4*b*d-c^2))/(3*a*c-b^2)^3)/(9*a*(27*a^2*d^2+2*a*c*(2*c^2-9*b*d)+b^2*(4*b*d-c^2))))/3)/3-b/(3*a)
+    x=-2*SQRT((b^2-3*a*c)/a^2)*SIN(ATAN(…)/3+pi/3)/3-b/(3*a)
+    x=2*SQRT((b^2-3*a*c)/a^2)*COS(ATAN(…)/3+pi/6)/3-b/(3*a)
+    ```
+
+    - Numeric check: right for all of 4000 random complex cubics, wrong for about 25 % of random
+      real ones (the branch cut again). So the formula depends on the declared domain, and the
+      two formulas are not interchangeable.
+53. **The general quartic does not finish, but Derive keeps trying.** For
+    `a*x^4+b*x^3+c*x^2+d*x+f=0` (`f`, because `e` is Euler's number), Derive still showed
+    `Simplifying expression #1...` after 600 s, at 300000 cycles, with memory use rising
+    (`Free:81%`). It neither failed nor said it gave up. The complex-variable run was not tried.
+    What Derive would answer, and whether Esc interrupts it, is not known.
+54. **Consequence for AkinoCAS (Proposed):** soLve must try where Derive tries. symplex's refusal
+    of a symbolic cubic (`ComputationFailed`) is a gap to fill in the adapter: build check 51's
+    roots in the Real domain and check 52's in the Complex domain. A symbolic quartic should be
+    attempted too (its form is open, because Derive gave none), inside the cancellable engine
+    job, so a long attempt is interrupted, not refused.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
