@@ -280,8 +280,46 @@ fn x6_plus_p_x2_plus_q_has_six_roots() {
     );
 }
 
-// x^8 + p*x^4 + q (8 roots) is specified with P9.11c: symplex succeeds there with only 4
-// roots, so it needs the root-count distrust rule, not just the xᵏ path.
+// --- P9.11c: complete answers (ADR 0033 Decision 2; derive-reference §2i check 59) ---
+// When symplex SUCCEEDS with fewer distinct roots than the sum of the degrees of the
+// polynomial's distinct irreducible factors, the answer is distrusted and redone with
+// symbolic_poly_roots.
+
+#[test]
+fn x6_plus_p_x3_plus_q_has_six_roots() {
+    // symplex reports success with only 2 of the 6 roots; Derive gives 6 (check 59).
+    assert_roots(
+        real(),
+        "x^6 + p*x^3 + q = 0",
+        &["p", "q"],
+        &[&["-3", "2"], &["0", "1"], &["1", "1"]],
+        6,
+    );
+}
+
+#[test]
+fn x8_plus_p_x4_plus_q_has_eight_roots() {
+    // symplex succeeds with 4 of the 8 roots (a quadratic in x^4).
+    assert_roots(
+        real(),
+        "x^8 + p*x^4 + q = 0",
+        &["p", "q"],
+        &[&["-5", "4"], &["0", "1"]],
+        8,
+    );
+}
+
+#[test]
+fn a_numeric_quintic_keeps_its_rootof_roots() {
+    // ADR 0033 Decision 1: Derive echoes x^5-x-1=0 as x^5-x=1; AkinoCAS keeps symplex's
+    // RootOf roots instead. The root-count rule must not fire: the coefficients are numeric.
+    let roots = roots(real(), "x^5 - x - 1 = 0");
+    assert!(!roots.is_empty(), "no roots");
+    for root in &roots {
+        let text = print_canonical(root);
+        assert!(text.contains("RootOf"), "not a RootOf root: {text}");
+    }
+}
 
 #[test]
 fn a_biquadratic_stays_with_symplex() {
