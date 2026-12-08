@@ -135,6 +135,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                 write_loose(b, Level::Relation, true, out);
                 out.push('}');
             }),
+            Head::Transpose => todo!("P9.6: superscript T"),
             Head::Factorial => write_unary(children, in_exp, out, |a, out| {
                 write_base(a, in_exp, out);
                 out.push('!');

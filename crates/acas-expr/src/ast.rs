@@ -116,6 +116,9 @@ pub enum Head {
     Pow,
     /// Factorial `n!`, unary.
     Factorial,
+    /// Transpose ``A` ``, unary: Derive's postfix backquote; a typed one-argument
+    /// `transpose(A)` is the same node (implementation-plan P9.6, Phase 4 follow-up 4).
+    Transpose,
     /// Equation `a = b`.
     Eq,
     /// `a ≠ b`.
@@ -311,6 +314,11 @@ pub mod build {
     /// `Factorial(a)`.
     pub fn fact(a: Expr) -> Expr {
         node(Head::Factorial, vec![a])
+    }
+
+    /// `Transpose(a)`: ``a` ``.
+    pub fn transpose(a: Expr) -> Expr {
+        node(Head::Transpose, vec![a])
     }
 
     /// `Eq(a, b)`.

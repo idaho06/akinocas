@@ -157,6 +157,7 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
             "definitions have no symplex tree".to_owned(),
         )),
         Head::Fn(name) => fn_node(name, children),
+        Head::Transpose => todo!("P9.6: as Fn(transpose) today"),
         Head::Call(name) => Ok(ExprTree::Apply {
             name: name.as_str().to_owned(),
             args: children_trees(children)?,

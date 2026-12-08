@@ -70,6 +70,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                 out.push('^');
                 write_expr(b, Level::Neg, out);
             }),
+            Head::Transpose => todo!("P9.6: postfix backquote"),
             Head::Factorial => write_unary(children, out, |a, out| {
                 write_expr(a, Level::Postfix, out);
                 out.push('!');

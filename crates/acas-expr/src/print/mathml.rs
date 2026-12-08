@@ -259,6 +259,7 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
+                    Head::Transpose => todo!("P9.6: superscript T"),
                     Head::Factorial => match children {
                         [a] => {
                             self.out.push_str("<mrow>");

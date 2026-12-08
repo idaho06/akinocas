@@ -42,6 +42,7 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         | Head::Define => children.len() == 2,
         // Rule 4: unary heads.
         Head::Neg | Head::Factorial => children.len() == 1,
+        Head::Transpose => todo!("P9.6: one child"),
         // Rule 4: functions take any number of arguments.
         Head::Fn(_) | Head::Call(_) => true,
         Head::Vector => !children.is_empty(),

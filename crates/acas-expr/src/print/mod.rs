@@ -38,6 +38,7 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Neg => Level::Neg,
             Head::Pow => Level::Power,
             Head::Factorial => Level::Postfix,
+            Head::Transpose => todo!("P9.6: postfix level"),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }
