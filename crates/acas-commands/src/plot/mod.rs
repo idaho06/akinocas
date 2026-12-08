@@ -185,10 +185,6 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
             range: None,
         });
         open_range_form(state, param);
-    } else if let Some(index) = plotted_index(state, &expanded) {
-        // Already plotted: `P` again makes it current instead of adding a copy, whose colour
-        // would differ and whose legend entry would merge with the first.
-        show_curve(state, index);
     } else {
         finish_add(
             state,
@@ -201,13 +197,14 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
     }
 }
 
-/// The index of the curve that plots `expr` with no parameter range, if one does.
-fn plotted_index(state: &AppState, expr: &Expr) -> Option<usize> {
+/// The index of the curve that plots `expr` with the parameter range `range` — `None` for no
+/// range — if one does (implementation-plan P9.7, Phase 7 simplify review).
+fn plotted_index(state: &AppState, expr: &Expr, range: Option<&(Expr, Expr)>) -> Option<usize> {
     state
         .session
         .curves()
         .iter()
-        .position(|curve| curve.expr == *expr && curve.range.is_none())
+        .position(|curve| curve.expr == *expr && curve.range.as_ref() == range)
 }
 
 /// The target `target` with the session's definitions expanded and classified with
@@ -223,10 +220,16 @@ fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind),
     Ok((expanded, kind))
 }
 
-/// The rest of `plot.add` once its curve is decided (ADR 0028 §3, §11): the curve is added and
-/// becomes the current one, the pane opens Beside when it is Hidden, the selection is cleared
-/// and the mode becomes Plot.
+/// The rest of `plot.add` once its curve is decided (ADR 0028 §3, §11): a curve already plotted
+/// with the same expression and range is made current instead of added again — a copy would get
+/// another colour and merge with the first in the legend (implementation-plan P9.7, Phase 7
+/// simplify review) — and otherwise the curve is added and becomes the current one, the pane
+/// opens Beside when it is Hidden, the selection is cleared and the mode becomes Plot.
 fn finish_add(state: &mut AppState, curve: Curve) {
+    if let Some(index) = plotted_index(state, &curve.expr, curve.range.as_ref()) {
+        show_curve(state, index);
+        return;
+    }
     state.session.add_curve(curve);
     show_curve(state, state.session.curves().len() - 1);
 }

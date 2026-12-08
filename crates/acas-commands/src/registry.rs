@@ -74,7 +74,8 @@ impl Registry {
     }
 
     /// The registry with every choice option the engine does not support left out (ADR 0019).
-    /// A default that is left out falls back to the first option still offered.
+    /// A default that is left out falls back to the first option still offered — or to the
+    /// empty string when no option is left (implementation-plan P9.7, code-review follow-up).
     pub fn restricted_to(&self, caps: &Capabilities) -> Self {
         Self {
             commands: self.commands.iter().map(|c| restrict(c, caps)).collect(),
@@ -83,7 +84,8 @@ impl Registry {
 }
 
 /// `spec` with every choice option `caps` does not support left out; a default that is left
-/// out falls back to the first option still offered.
+/// out falls back to the first option still offered — or to the empty string when no option is
+/// left, so no stale default remains (implementation-plan P9.7, code-review follow-up).
 fn restrict(spec: &CommandSpec, caps: &Capabilities) -> CommandSpec {
     let mut spec = spec.clone();
     for arg in &mut spec.args {
@@ -91,10 +93,10 @@ fn restrict(spec: &CommandSpec, caps: &Capabilities) -> CommandSpec {
             continue;
         };
         options.retain(|o| o.needs.as_ref().is_none_or(|c| caps.supports(c)));
-        if !options.iter().any(|o| o.label.as_str() == default.as_str())
-            && let Some(first) = options.first()
-        {
-            *default = first.label.clone();
+        if !options.iter().any(|o| o.label.as_str() == default.as_str()) {
+            *default = options
+                .first()
+                .map_or_else(String::new, |first| first.label.clone());
         }
     }
     spec
