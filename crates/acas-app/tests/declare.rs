@@ -1,6 +1,6 @@
 //! Session ▸ Declare variable… in the whole app with the real symplex engine (implementation-plan
 //! P9.8d; ADR 0031 §7; derive-reference checks 44–47): declared Positive, `|x|` simplifies to
-//! `x`; declared Negative, to `-x`; with every declaration deleted it stays `|x|`.
+//! `x`; declared Negative, to `-x`; with every declaration deleted it stays `abs(x)`.
 
 mod common;
 use common::*;
@@ -76,5 +76,5 @@ fn deleting_the_declaration_drops_it() {
     h.run_steps(3);
     assert_eq!(entries(&h), 1);
     simplify_first(&mut h);
-    assert_eq!(last(&h), "|x|");
+    assert_eq!(last(&h), "abs(x)");
 }

@@ -5,6 +5,7 @@ pub mod action;
 mod args;
 mod build;
 mod clipboard;
+mod declare_form;
 pub mod defaults;
 pub mod effect;
 pub mod env;
@@ -38,7 +39,7 @@ pub use palette::PaletteState;
 pub use plot::PlotState;
 pub use prefs::{Preferences, Theme};
 pub use registry::Registry;
-pub use settings::{eval_settings, plot_angle};
+pub use settings::{AssumptionSource, eval_settings, plot_angle};
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };

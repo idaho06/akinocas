@@ -199,6 +199,14 @@ fn derives_letters_pick_the_interval() {
 }
 
 #[test]
+fn a_multi_letter_name_is_one_name_in_character_mode() {
+    // As on the left of `:=` (N7) and in a typed declaration.
+    let mut state = AppState::new();
+    declare_via_form(&mut state, "rate", "r", "p");
+    assert_eq!(last_expr(&state), declare("rate", "real", "positive"));
+}
+
+#[test]
 fn value_appends_a_definition() {
     // derive-reference check 44: Value appends `x := 5`.
     let mut state = AppState::new();

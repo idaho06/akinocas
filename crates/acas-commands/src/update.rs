@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
-use acas_expr::{Expr, ParseError, Path, print_canonical, print_latex, print_mathml};
+use acas_expr::{Expr, Head, ParseError, Path, print_canonical, print_latex, print_mathml};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
 use crate::args::default_args;
 use crate::build;
 use crate::clipboard;
+use crate::declare_form;
 use crate::effect::Effect;
 use crate::export;
 use crate::files;
@@ -110,6 +111,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::FormEdit(field, text) => {
             form::edit_field(state, field, text);
+            // The Declare form's name field re-reads the name's current declaration
+            // (implementation-plan P9.8c; derive-reference check 46).
+            declare_form::edit_name(state, field);
             Vec::new()
         }
         Action::FormFocus(index) => {
@@ -174,9 +178,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
 /// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
-/// P6.4 — the Session settings and their cycling, zoom, the theme, Quit, About, the copies,
-/// Insert entry from Home — and the plot commands (ADR 0028), or is refused with
-/// [`not_available`].
+/// P6.4 — the Session settings and their cycling, Declare variable (P9.8c; ADR 0031 §7), zoom,
+/// the theme, Quit, About, the copies, Insert entry from Home — and the plot commands
+/// (ADR 0028), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -297,6 +301,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
+        // Session ▸ Declare variable… (implementation-plan P9.8c; ADR 0031 §7).
+        "session.declare" => declare_form::open(state),
         _ => not_available(state, &spec.name),
     }
     Vec::new()
@@ -490,6 +496,7 @@ fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -
     match spec.id.as_str() {
         "app.preferences" => prefs_form::submit(state, spec, form),
         "app.reset_preferences" => prefs_form::submit_reset(state, &form),
+        "session.declare" => declare_form::submit(state, spec, form),
         id @ ("session.new" | "session.open" | "session.open_recent" | "app.quit") => {
             files::submit(state, id, &form)
         }
@@ -536,8 +543,10 @@ fn target_refusal(
 /// to a run with the source entry `has_entry` (the entry exists) and the expression `expr` the
 /// command would run on, or `None` when it does (`Always` commands apply to anything):
 /// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
-/// entry is a comment` when there is an entry but no expression, and `<Name>: not a relation`
-/// when a relation is needed but `expr` is not an `Expr::Node(head, _)` with `head.is_relation()`.
+/// entry is a comment` when there is an entry but no expression, `<Name>: a declaration has no
+/// value` when the expression's root is a `Head::Declare` (implementation-plan P9.8c; ADR 0031
+/// §7), and `<Name>: not a relation` when a relation is needed but `expr` is not an
+/// `Expr::Node(head, _)` with `head.is_relation()`.
 fn refusal_message(
     name: &str,
     applies_to: Applicability,
@@ -556,6 +565,9 @@ fn refusal_message(
     let Some(expr) = expr else {
         return Some(format!("{name}: the entry is a comment"));
     };
+    if matches!(expr, Expr::Node(Head::Declare, _)) {
+        return Some(format!("{name}: a declaration has no value"));
+    }
     if applies_to == Applicability::NeedsRelation
         && !matches!(expr, Expr::Node(head, _) if head.is_relation())
     {

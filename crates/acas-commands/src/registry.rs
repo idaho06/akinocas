@@ -59,8 +59,18 @@ impl Registry {
     /// `<Name>: not available yet` (ADR 0027 §4; ADR 0031, owner 2026-12-08: the greying is kept
     /// for features after 0.1.0, and tests grey a command with this).
     pub fn with_unavailable(self, ids: &[&str]) -> Self {
-        let _ = ids;
-        todo!("P9.8c: grey the given commands")
+        Self {
+            commands: self
+                .commands
+                .into_iter()
+                .map(|mut spec| {
+                    if ids.contains(&spec.id.as_str()) {
+                        spec.available = false;
+                    }
+                    spec
+                })
+                .collect(),
+        }
     }
 
     /// The registry with every choice option the engine does not support left out (ADR 0019).
@@ -122,13 +132,10 @@ const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 const HELP: &[Mode] = &[Help];
 
 /// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// Declare variable (P9.8, ADR 0029 §5); the theme is available since P9.2a, the help pages
-/// since P9.1a. The file commands are available since P8.1c. The palette is available since
-/// P6.5. [`Registry::restricted_to`] keeps the flag.
-#[rustfmt::skip]
-const LATER_PHASES: &[&str] = &[
-    "session.declare",
-];
+/// none in 0.1.0 — Declare variable (P9.8c; ADR 0031 §7) was the last one. The mechanism is
+/// kept for later features (ADR 0031, owner 2026-12-08): the tests grey a command with
+/// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
+const LATER_PHASES: &[&str] = &[];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
 /// form fields)`.
