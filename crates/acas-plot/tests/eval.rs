@@ -208,6 +208,8 @@ fn functions_without_an_f64_value_are_refused() {
     assert_refused("lcm(x, 2)", &["x"], unsupported("lcm"));
     // A transpose has no f64 value either (P9.6: its own head, refused as before).
     assert_refused("x`", &["x"], unsupported("transpose"));
+    // A declaration (P9.8b) has no value.
+    assert_refused("x :∈ Real", &["x"], unsupported("a declaration"));
 }
 
 #[test]

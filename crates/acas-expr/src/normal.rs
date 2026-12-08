@@ -40,6 +40,7 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         | Head::Gt
         | Head::Ge
         | Head::Define => children.len() == 2,
+        Head::Declare => todo!("P9.8b: name, domain and interval"),
         // Rule 4: unary heads.
         Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,
         // Rule 4: functions take any number of arguments.

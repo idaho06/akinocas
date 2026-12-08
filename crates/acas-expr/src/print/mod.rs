@@ -36,6 +36,7 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Pow => Level::Power,
             // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
             Head::Factorial | Head::Transpose => Level::Postfix,
+            Head::Declare => todo!("P9.8b: relation level"),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }

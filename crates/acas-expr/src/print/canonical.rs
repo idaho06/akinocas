@@ -88,6 +88,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                     None => write_list(children, out),
                 }
             }
+            Head::Declare => todo!("P9.8b: x :∈ Real (0, inf)"),
             Head::Define => write_binary(children, out, |target, rhs, out| {
                 write_expr(target, Level::Sum, out);
                 out.push_str(" := ");

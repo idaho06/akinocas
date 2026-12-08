@@ -141,6 +141,7 @@ impl Compiler<'_> {
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
             // A transpose has no f64 value: refused under its function name.
             Head::Transpose => Err(PlotError::unsupported(names::TRANSPOSE_FUNCTION)),
+            Head::Declare => todo!("P9.8b: a declaration is not plottable"),
             Head::Fn(name) => self.fn_call(name, children),
             Head::Call(name) => Err(PlotError::unsupported(name.as_str())),
             Head::Vector => Err(PlotError::unsupported("a vector")),

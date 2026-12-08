@@ -133,6 +133,11 @@ pub enum Head {
     Ge,
     /// Definition `a := b` or `f(x) := b`.
     Define,
+    /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable; implementation-plan P9.8;
+    /// derive-reference checks 44–48): `[Sym(name), Sym(domain), Sym(interval)]`, the domain
+    /// `real`, `integer` or `complex` and the interval `all`, `positive`, `negative`,
+    /// `nonnegative` or `nonpositive`. Only at the top level.
+    Declare,
     /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity.
     Fn(Name),
     /// A user-defined function application `f(x)`.
@@ -324,6 +329,19 @@ pub mod build {
     /// `Eq(a, b)`.
     pub fn eq(a: Expr, b: Expr) -> Expr {
         node(Head::Eq, vec![a, b])
+    }
+
+    /// `Declare[Sym(name), Sym(domain), Sym(interval)]`: `declare("x", "real", "positive")` is
+    /// `x :∈ Real (0, ∞)`.
+    pub fn declare(name: &str, domain: &str, interval: &str) -> Expr {
+        node(
+            Head::Declare,
+            vec![
+                Expr::Sym(Name::new(name)),
+                Expr::Sym(Name::new(domain)),
+                Expr::Sym(Name::new(interval)),
+            ],
+        )
     }
 
     /// `Define(a, b)`.

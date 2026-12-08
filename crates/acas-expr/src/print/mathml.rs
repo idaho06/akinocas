@@ -295,6 +295,7 @@ impl Printer<'_> {
                             None => self.write_list(children, in_exp),
                         }
                     }
+                    Head::Declare => todo!("P9.8b: MathML declaration"),
                     Head::Define => match children {
                         [lhs, rhs] => {
                             self.out.push_str("<mrow>");

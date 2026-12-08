@@ -501,6 +501,12 @@ fn definitions_are_unsupported() {
 }
 
 #[test]
+fn declarations_are_unsupported() {
+    // P9.8b: a declaration feeds the assumptions; it has no value to compute.
+    unsupported(&declare("x", "real", "positive"));
+}
+
+#[test]
 fn vectors_and_matrices_are_unsupported() {
     // Matrices are a separate symplex type; they arrive with the matrix commands (Phase 4).
     unsupported(&vector(vec![int(1), int(2)]));

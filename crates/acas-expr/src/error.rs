@@ -78,6 +78,14 @@ pub enum ParseErrorKind {
     /// `:=`.
     #[error("`:=` is only allowed once, at the top level")]
     DefineNotTopLevel,
+    /// A declaration that is not `name :∈ Real`, `Integer` or `Complex`, optionally followed
+    /// by `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]` (Complex takes none), or one that
+    /// is not the whole input (implementation-plan P9.8b; derive-reference check 44). Span: the
+    /// whole declaration, or the `:∈` when it is not at the top level.
+    #[error(
+        "a declaration is name :∈ Real, Integer or Complex, optionally with (0, inf), [0, inf), (-inf, 0) or (-inf, 0]"
+    )]
+    BadDeclaration,
     /// The left side of `:=` is not a name or a name applied to parameter names: `a + 1 := 3`,
     /// `f(2) := 1` (S3). Span: the left side (the `:=` itself when the left side is empty).
     #[error("the left side of `:=` must be a name or f(x, …)")]
