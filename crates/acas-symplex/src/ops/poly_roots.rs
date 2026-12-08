@@ -32,17 +32,25 @@ pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
         factors.push(poly.clone());
     }
     let mut roots: Vec<Ex> = Vec::new();
-    let mut seen: Vec<ExprTree> = Vec::new();
     for factor in &factors {
-        for root in factor_roots(factor, var)? {
-            let tree = root.to_tree();
-            if !seen.contains(&tree) {
-                seen.push(tree);
-                roots.push(root);
-            }
+        roots.extend(factor_roots(factor, var)?);
+    }
+    Some(distinct_by_tree(roots))
+}
+
+/// The items whose `to_tree()` was not seen before, keeping the first occurrence and its
+/// order.
+fn distinct_by_tree(items: Vec<Ex>) -> Vec<Ex> {
+    let mut seen: Vec<ExprTree> = Vec::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let tree = item.to_tree();
+        if !seen.contains(&tree) {
+            seen.push(tree);
+            out.push(item);
         }
     }
-    Some(roots)
+    out
 }
 
 /// The roots to use when symplex's own `solve` succeeded with `symplex_roots` for `equation = 0`
@@ -71,25 +79,12 @@ pub(crate) fn complete_roots(equation: &Ex, var: &Ex, symplex_roots: &[Ex]) -> O
     }
     let (_content, factors) = equation.factor_list(var);
     let mut factor_degree_sum = 0;
-    let mut seen_factors: Vec<ExprTree> = Vec::new();
-    for (factor, _multiplicity) in &factors {
-        let tree = factor.to_tree();
-        if seen_factors.contains(&tree) {
-            continue;
-        }
-        seen_factors.push(tree);
+    for factor in distinct_by_tree(factors.into_iter().map(|(factor, _)| factor).collect()) {
         if let Some(degree) = factor.degree(var) {
             factor_degree_sum += degree;
         }
     }
-    let mut seen_roots: Vec<ExprTree> = Vec::new();
-    for root in symplex_roots {
-        let tree = root.to_tree();
-        if !seen_roots.contains(&tree) {
-            seen_roots.push(tree);
-        }
-    }
-    if factor_degree_sum > seen_roots.len() {
+    if factor_degree_sum > distinct_by_tree(symplex_roots.to_vec()).len() {
         return symbolic_poly_roots(equation, var);
     }
     None
