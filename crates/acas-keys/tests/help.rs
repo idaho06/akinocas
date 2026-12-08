@@ -3,9 +3,10 @@
 //! the command has in that mode, joined by `, ` in binding order (`F9, +`), with the command's
 //! name and description; a command with no key in the mode, or not available, is left out (P).
 //! The `?` page has one section per mode that has keys, in the order Home, Select, Author,
-//! Plot, Form, Menu, Palette, Help (P).
+//! Plot, Form, Menu, Palette, Help (P). The AUTHOR context page (`F1` on the author line)
+//! follows its key rows with the reserved names and the define/declare examples.
 
-use acas_commands::{HelpKind, HelpPage, HelpRow, Mode, Registry, syntax_page};
+use acas_commands::{HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, syntax_page};
 use acas_keys::KeyMap;
 use acas_keys::help::page;
 
@@ -106,4 +107,32 @@ fn the_syntax_kind_is_the_syntax_page() {
         page(HelpKind::Syntax, &registry(), &defaults()),
         syntax_page()
     );
+}
+
+#[test]
+fn f1_in_author_lists_the_keys_then_the_reserved_names_and_how_to_define() {
+    let page = page(HelpKind::Context(Mode::Author), &registry(), &defaults());
+    assert_eq!(page.title, "Keys in AUTHOR mode");
+    // The mode's key rows come first, under the mode's heading.
+    assert_eq!(page.sections[0].heading, "AUTHOR");
+    assert_eq!(row(&page, "Accept").keys, "Enter");
+    // Then the reserved names and the define/declare examples.
+    assert_eq!(page.sections[1..], author_sections());
+    let text: String = page
+        .sections
+        .iter()
+        .flat_map(|s| s.rows.iter().map(|r| format!("{} {} ", r.keys, r.label)))
+        .collect();
+    for needle in ["pi, e, i, inf", "sin", "a := 2", "f(x) := x^2", "x :∈ Real"] {
+        assert!(text.contains(needle), "{needle} missing from {text}");
+    }
+}
+
+#[test]
+fn the_other_context_pages_have_only_their_key_section() {
+    for mode in [Mode::Home, Mode::Select, Mode::Plot, Mode::Form] {
+        let page = page(HelpKind::Context(mode), &registry(), &defaults());
+        assert_eq!(page.sections.len(), 1, "{mode:?}");
+        assert_eq!(page.sections[0].heading, mode.name(), "{mode:?}");
+    }
 }
