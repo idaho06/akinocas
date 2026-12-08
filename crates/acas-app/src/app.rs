@@ -14,7 +14,7 @@ use std::time::Duration;
 use acas_commands::export::PlotFormat;
 use acas_commands::{
     Action, AppState, Effect, FilePurpose, FormField, Menu, MessageKind, Mode, Preferences,
-    Registry,
+    Registry, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -286,6 +286,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.finish_shot(&ctx);
         self.intercept_close(&ctx);
         self.sync_title(&ctx);
+        sync_theme(&self.state.prefs, &ctx);
         // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
         // itself (the registry is static, so it cannot change mid-frame).
         let menus = self.menus.clone();
@@ -1033,5 +1034,21 @@ fn arrow_step(event: &egui::Event) -> Option<i32> {
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Applies the theme preference to egui (implementation-plan P9.2b; ADR 0031 §6), once each
+/// time it differs from egui's: at the first frame (the preferences are read before there is a
+/// context) and after View ▸ Theme or the preferences form changed it. The math ink and the
+/// highlight are read from the visuals every frame ([`PaintColors::from_visuals`]), so nothing
+/// cached needs to start over.
+fn sync_theme(prefs: &Preferences, ctx: &egui::Context) {
+    let wanted = match prefs.theme {
+        Theme::System => egui::ThemePreference::System,
+        Theme::Light => egui::ThemePreference::Light,
+        Theme::Dark => egui::ThemePreference::Dark,
+    };
+    if ctx.options(|o| o.theme_preference) != wanted {
+        ctx.set_theme(wanted);
     }
 }
