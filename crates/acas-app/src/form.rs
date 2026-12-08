@@ -67,12 +67,12 @@ impl Form {
                 // The focused field's label is marked (owner's P6.2c live check): a choice row
                 // has no caret, so without it nothing shows which field takes the keys.
                 let label = egui::RichText::new(&field.label);
-                if index == form.focus {
+                let label_id = if index == form.focus {
                     let color = ui.visuals().selection.stroke.color;
-                    ui.label(label.strong().color(color));
+                    ui.label(label.strong().color(color)).id
                 } else {
-                    ui.label(label);
-                }
+                    ui.label(label).id
+                };
                 match &field.kind {
                     FieldKind::Arg(ArgKind::Choice { options, .. }) => {
                         for option in options {
@@ -86,11 +86,15 @@ impl Form {
                     }
                     FieldKind::Target | FieldKind::Arg(_) => {
                         let mut text = field.text.clone();
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut text)
-                                .id(field_id(index))
-                                .desired_width(FIELD_WIDTH),
-                        );
+                        // The field is named by its label for screen readers (P9.7: kittest's
+                        // accessibility check found the fields unnamed).
+                        let response = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut text)
+                                    .id(field_id(index))
+                                    .desired_width(FIELD_WIDTH),
+                            )
+                            .labelled_by(label_id);
                         if response.changed() {
                             actions.push(Action::FormEdit(index, text));
                         }
