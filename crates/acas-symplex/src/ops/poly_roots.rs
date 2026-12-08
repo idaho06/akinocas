@@ -9,7 +9,9 @@
 //! P9.11b; ADR 0033 Decision 3): each root `r` of the reduced polynomial gives the k roots
 //! `r^(1/k)·e^(2πi·j/k)`, so `x^6 + p*x^2 + q` gets all 6 roots while `x^10 + p*x^2 + q` stays
 //! unsolved (a quintic in `y`). One factor that stays unsolved gives no roots at all, not a
-//! partial list.
+//! partial list. symplex's own answer is distrusted when it comes back incomplete — fewer
+//! distinct roots than the distinct irreducible factors add up to in degree — and redone here
+//! (implementation-plan P9.11c; ADR 0033 Decision 2; see [`complete_roots`]).
 
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
@@ -41,6 +43,56 @@ pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
         }
     }
     Some(roots)
+}
+
+/// The roots to use when symplex's own `solve` succeeded with `symplex_roots` for `equation = 0`
+/// in `var`: our [`symbolic_poly_roots`] answer when symplex's is incomplete, else `None` to
+/// keep symplex's (implementation-plan P9.11c; ADR 0033 Decision 2). The answer is distrusted
+/// only for a polynomial with symbolic coefficients — `equation` a non-constant polynomial in
+/// `var` whose free symbols include one other than `var` itself, so a numeric polynomial such
+/// as `x^5 - x - 1` keeps symplex's `RootOf` roots — and only when the sum of the degrees of
+/// the distinct irreducible factors of `factor_list(var)` exceeds the number of distinct
+/// `symplex_roots`: symplex then reported success with fewer roots than the polynomial has,
+/// as for `x^6 + p*x^3 + q` (2 of 6). Factors and roots are told apart by `to_tree()`, and a
+/// factor whose degree in `var` is not found adds nothing to the sum. When the rule fires but
+/// [`symbolic_poly_roots`] finds no roots, `None` is returned as well, so the caller keeps
+/// symplex's answer — never a worse one.
+pub(crate) fn complete_roots(equation: &Ex, var: &Ex, symplex_roots: &[Ex]) -> Option<Vec<Ex>> {
+    if matches!(equation.degree(var), None | Some(0)) {
+        return None;
+    }
+    let var_tree = var.to_tree();
+    let symbolic_coefficients = equation
+        .free_symbols()
+        .iter()
+        .any(|symbol| symbol.to_tree() != var_tree);
+    if !symbolic_coefficients {
+        return None;
+    }
+    let (_content, factors) = equation.factor_list(var);
+    let mut factor_degree_sum = 0;
+    let mut seen_factors: Vec<ExprTree> = Vec::new();
+    for (factor, _multiplicity) in &factors {
+        let tree = factor.to_tree();
+        if seen_factors.contains(&tree) {
+            continue;
+        }
+        seen_factors.push(tree);
+        if let Some(degree) = factor.degree(var) {
+            factor_degree_sum += degree;
+        }
+    }
+    let mut seen_roots: Vec<ExprTree> = Vec::new();
+    for root in symplex_roots {
+        let tree = root.to_tree();
+        if !seen_roots.contains(&tree) {
+            seen_roots.push(tree);
+        }
+    }
+    if factor_degree_sum > seen_roots.len() {
+        return symbolic_poly_roots(equation, var);
+    }
+    None
 }
 
 /// The roots of one factor of a polynomial (see [`symbolic_poly_roots`]). When the exponents

@@ -36,7 +36,10 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
 /// quartic with symbolic coefficients, ADR 0032), the polynomial is factored and each factor
 /// solved (see [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the
-/// original error stands.
+/// original error stands. When symplex succeeds with an incomplete answer — fewer distinct
+/// roots than the polynomial's distinct irreducible factors add up to in degree — it is
+/// distrusted and redone the same way (see [`poly_roots::complete_roots`]; ADR 0033 Decision
+/// 2); when that finds no roots, symplex's own answer stands.
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let unknown = unknown_of(expr, vars)?;
     // The sides are decided before the context is created (error precedence): an inequality
@@ -50,7 +53,8 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         Err(e @ SymplexError::ComputationFailed { .. }) => {
             poly_roots::symbolic_poly_roots(&equation, &var).ok_or(e)
         }
-        result => result,
+        Ok(roots) => Ok(poly_roots::complete_roots(&equation, &var, &roots).unwrap_or(roots)),
+        Err(e) => Err(e),
     })?;
     if roots.is_empty() {
         return no_solutions();
