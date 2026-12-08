@@ -859,6 +859,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.plot.frame()
     }
 
+    /// The help pane's rect in screen points, as last drawn; `None` while it is closed
+    /// (implementation-plan P9.1b; for tests).
+    pub fn help_rect(&self) -> Option<egui::Rect> {
+        todo!("P9.1b: the help pane's rect")
+    }
+
+    /// The help pane's vertical scroll offset in points, as last drawn; 0 when closed
+    /// (implementation-plan P9.1b; for tests).
+    pub fn help_offset(&self) -> f32 {
+        todo!("P9.1b: the help pane's scroll offset")
+    }
+
     /// How many times a curve was sampled since the app started: a repaint that changes neither
     /// the curves, the view nor the pane's size samples none (implementation-plan P7.10, as
     /// [`Self::layouts`] for P6.9).
