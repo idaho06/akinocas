@@ -155,7 +155,8 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Reset preferences", "app.reset_preferences", &[]),
         ("Quit", "app.quit", &[]),
     ]),
-    // Edit (interaction.md §4).
+    // Edit (interaction.md §4; P9.7 Phase 6 follow-up: the menu offers the way into the
+    // author line too).
     ("Edit", &[
         ("Undo", "edit.undo", &[]),
         ("Redo", "edit.redo", &[]),
@@ -166,6 +167,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Copy plot as image", "plot.copy_image", &[]),
         ("Delete entry", "entry.delete", &[]),
         ("Insert entry into author line", "author.insert_entry", &[]),
+        ("Author expression", "author.start", &[]),
     ]),
     // View (interaction.md §4): the plot pane is Phase 7, the theme Phase 9.
     ("View", &[

@@ -86,8 +86,8 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             run::engine_unavailable(state, registry, job, &reason)
         }
         Action::Highlight(n) => {
-            let _ = n;
-            todo!("P9.7: highlight the clicked entry")
+            highlight_entry(state, n);
+            Vec::new()
         }
         Action::Run(id) => {
             state.message = None;
@@ -815,6 +815,25 @@ fn navigate(state: &mut AppState, nav: Nav) {
     let current = state.highlighted_position().unwrap_or(len);
     let target = nav.target(current, len);
     state.highlight = state.session.by_position(target).map(|entry| entry.id);
+}
+
+/// `Action::Highlight(n)` — a click on the entry at 1-based position `n` of the entry list
+/// (implementation-plan P9.7, Phase 6 follow-up): only in Home, Select and Plot, and only when
+/// position `n` has an entry — the entry is highlighted as the arrows would, the app goes back
+/// to Home first from Select (the selection cleared, as [`select::leave_if_select`]) or Plot,
+/// and the status message is cleared as a navigation key does. In any other mode, or for a
+/// position with no entry, nothing changes.
+fn highlight_entry(state: &mut AppState, n: usize) {
+    if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
+        return;
+    }
+    let Some(id) = state.session.by_position(n).map(|entry| entry.id) else {
+        return;
+    };
+    select::leave_if_select(state);
+    state.highlight = Some(id);
+    state.mode = Mode::Home;
+    state.message = None;
 }
 
 // ---------------------------------------------------------------- the overlay modes
