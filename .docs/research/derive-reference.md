@@ -715,6 +715,18 @@ rational coefficients only. Derive answers instead. Each run solves the last ent
       (screenshot only: the keys `f 1 enter x enter enter d enter` ran Factor, then the save keys
       went out of step and were typed as a new entry). AkinoCAS returns the polynomial unchanged
       (ADR 0032 Decision 3).
+58. **An unsolvable equation is echoed, not refused.** soLve gives one entry, annotated
+    `Solve(#1)`, holding the equation rearranged:
+    - a polynomial in the unknown: the terms with the unknown on the left, the others on the right,
+      descending powers: `x^5+p*x+q=0` → `x^5+p*x=-q`; `x^5+3*x^2=p-x+1` → `x^5+3*x^2+x=p+1`;
+      `x^5-x-1=0` → `x^5-x=1` (a numeric quintic too: no `RootOf`);
+    - anything else: `left − right = 0`: `x=COS(x)` → `COS(x)-x=0`; `EXP(x)+x=0` → `#e^x+x=0`.
+59. **A polynomial in xᵏ is solved through y = xᵏ.** `x^6+p*x^3+q=0` gives 6 entries
+    (`x=-2^(2/3)*(SQRT(p^2-4*q)+p)^(1/3)/2`, `x=2^(2/3)*(SQRT(p^2-4*q)-p)^(1/3)/2`, …);
+    `x^6+p*x^2+q=0` gives roots built from check 56's cubic (`x=108^(1/4)*(-p)^(1/4)*SQRT(SIN(ATAN(…)/3))/3`, …);
+    `x^8+p*x^4+q=0` is solved (`x=2^(3/4)*(SQRT(p^2-4*q)-p)^(1/4)/2`, …; the count was not read).
+    `x^10+p*x^2+q=0` is echoed as `x^10+p*x^2=-q`: in y = x² it is a quintic.
+60. **`SIN(x)^3+a*SIN(x)+1=0`** had no answer after 120 s at 300000 cycles (not read further).
 
 ## 3. Provenance: annotations (M 3.12)
 

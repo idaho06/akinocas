@@ -3290,7 +3290,8 @@ One sub-step per item, each with a red test first where a test can show it.
 
 ### P9.10 Solve cubics and quartics with symbolic coefficients (ADR 0032)
 - **Status:** done 2026-12-08 (`6719d96` tests, `59f884e` feat, `674a1cd` simplify). The owner's
-  live check of the long roots in the app is pending. Factor raDical of a symbolic cubic is not
+  live check passed for the general cubic (three roots, drawn cleanly, 0.1 s); the quartic was not
+  tried. Factor raDical of a symbolic cubic is not
   covered (derive-reference §2i check 57; ADR 0032 Decision 3).
 - **Why:** `a·x³ + b·x² + c·x + d = 0` is refused; Derive answers (derive-reference §2i).
 - **Scope:** `crates/acas-symplex/src/ops/solve.rs` (or a new `ops/solve/` submodule) and
@@ -3311,6 +3312,40 @@ One sub-step per item, each with a red test first where a test can show it.
   the residual to 0. `x = a` is among the roots of the product. A symbolic quintic is still refused.
 - **Executor:** vibe (implementation), Claude (tests, review).
 - **Commits:** `test(symplex): …`, `feat(symplex): …`, then a vibe simplify pass.
+
+### P9.11 Solve tries like Derive: xᵏ substitution, complete answers, echo (Proposed)
+- **Why:** P9.10 solves every factor of degree ≤ 4, but `x^6 + p*x^2 + q` is still refused,
+  `x^6 + p*x^3 + q` gets only 2 of its 6 roots (symplex reports success, so the P9.10 fallback never
+  runs), and an unsolvable equation is an error where Derive echoes it (derive-reference §2i
+  checks 58–60). No method solves every polynomial: from degree 5 there is in general no formula
+  in radicals (Abel–Ruffini). Derive "always tries" by a chain of strategies and an echo.
+- **Scope:** `crates/acas-symplex/src/ops/poly_roots.rs`, `ops/solve.rs`, new tests in
+  `crates/acas-symplex/tests/solve_symbolic.rs`; P9.11d also the app's display of the echo.
+- **P9.11a Owner decisions (ADR 0033, to draft):**
+  - echo instead of error (P9.11d), in Derive's shape;
+  - keep symplex's `RootOf` roots for a numeric quintic (`x^5 - x - 1`), where Derive echoes;
+  - when to distrust a successful symplex answer (P9.11c).
+- **P9.11b xᵏ substitution (Executor: Claude tests, vibe implementation):** in
+  `symbolic_poly_roots`, a factor whose exponents with non-zero coefficients have a gcd k > 1 is
+  solved for y = xᵏ (coefficients `c[0], c[k], c[2k], …`, recursively: factor, formulas up to
+  degree 4, xᵏ again); each root r of the reduced polynomial gives the k roots
+  `r^(1/k)·ωʲ`, ω = e^(2πi/k), j = 0…k−1. Tests (numeric residuals, as P9.10):
+  `x^6 + p*x^2 + q` (6 roots), `x^8 + p*x^4 + q` (8), `x^4 + p*x^2 + q` unchanged (symplex solves
+  it), `x^10 + p*x^2 + q` still unsolved (degree 5 in y).
+- **P9.11c Complete answers (Executor: Claude tests, vibe implementation):** for a polynomial
+  with symbolic coefficients, when symplex succeeds with fewer distinct roots than the sum of the
+  degrees of its distinct irreducible factors (`factor_list`), use `symbolic_poly_roots` instead.
+  Test: `x^6 + p*x^3 + q` has 6 roots, each with residual 0 (Derive gives 6, check 59).
+- **P9.11d Echo (after ADR 0033; Executor: Claude tests, vibe implementation):** when every
+  strategy fails, Solve returns the equation instead of an error, annotated `Solve(#n)` like a
+  solution: a polynomial in the unknown as (terms with the unknown) = −(the other terms), in the
+  unknown's descending powers (`x^5 + p*x = -q`, `x^5 + 3*x^2 + x = p + 1`); anything else as
+  `left − right = 0` (`cos(x) - x = 0`). First check how the app shows a Solve result today and
+  where the error text goes (status line). Golden rows from checks 58–60.
+- **Out of scope:** equations that become a cubic after `t = sin x` or `t = eˣ` inside symplex
+  (Derive's answer is unknown, check 60); functional decomposition beyond xᵏ.
+- **Commits:** per substep, `test(symplex): …`, `feat(symplex): …`, then a vibe simplify pass;
+  ADR 0033 as `docs: …` first.
 
 ### P9.9 Phase check
 - **Executor:** Claude, with the owner for the live test.
