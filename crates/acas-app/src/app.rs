@@ -354,9 +354,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // (implementation-plan P9.1b; ADR 0031 §4) it takes the plot pane's place instead —
         // declared just as early, and the plot pane reports no frame. The help pane's `show`
         // runs every frame, also while it is closed, so it can reset its rect and offset then.
-        // The actions (the pane's size and the mouse's) are collected while drawing and
-        // dispatched after the panels, as the form panel's are, so the state is not mutated
-        // while they borrow it.
         crate::help::show(
             &self.state,
             &self.registry,
@@ -364,6 +361,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
             &mut self.help,
             ui,
         );
+        // The plot pane's actions (the pane's size and the mouse's) are collected while drawing
+        // and dispatched after the panels, as the form panel's are, so the state is not mutated
+        // while they borrow it.
         let plot_actions = if self.state.help.is_some() {
             self.plot.hide();
             Vec::new()

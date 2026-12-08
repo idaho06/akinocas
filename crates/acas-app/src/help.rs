@@ -3,14 +3,16 @@
 //! the session's pane is Beside or Hidden, `Panel::bottom` when Under — declared before the
 //! CentralPanel by the caller, so the entry list takes what is left, and taking the plot
 //! pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws the page
-//! [`acas_keys::help::page`] builds from the registry and the effective key map, so a
-//! `keymap.toml` rebind shows: the title, then per section a heading and one row per binding —
-//! the keys in monospace in a fixed-width column, then the command's name with its description
-//! under it in the weak text colour, wrapping at words. The scroll area fills the panel, so the
-//! panel keeps the width its edge is dragged to. The arrows and PgUp/PgDn scroll it: the `Effect::ScrollHelp` steps are collected in
-//! [`HelpPane::pending`] and applied to the scroll offset on the next draw.
+//! [`acas_keys::help::page`] builds from the registry and the effective key map — cached by the
+//! page's kind, the key map being fixed at construction, so a `keymap.toml` rebind shows: the
+//! title, then per section a heading and one row per binding — the keys in monospace in a
+//! fixed-width column, then the command's name with its description under it in the weak text
+//! colour, wrapping at words. The scroll area fills the panel, so the panel keeps the width its
+//! edge is dragged to. The arrows and PgUp/PgDn scroll it: the
+//! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
+//! offset on the next draw.
 
-use acas_commands::{AppState, HelpKind, HelpScroll, Registry};
+use acas_commands::{AppState, HelpKind, HelpPage, HelpScroll, Registry};
 use acas_keys::KeyMap;
 use acas_session::PanePlace;
 use eframe::egui;
@@ -23,24 +25,27 @@ const DEFAULT_VISIBLE: f32 = 300.0;
 
 /// The help pane's app-side state (implementation-plan P9.1b; ADR 0031 §4): the panel's rect
 /// and the scroll offset as last drawn (for [`crate::app::AkinoApp::help_rect`] and
-/// [`crate::app::AkinoApp::help_offset`]), the scroll steps asked for since the last draw, and
-/// the scroll area's measurements of the last frame, which the next frame's page step and
-/// clamp use.
+/// [`crate::app::AkinoApp::help_offset`]), the scroll steps asked for since the last draw, the
+/// scroll area's measurements of the last frame (which the next frame's page step and clamp
+/// use), and the page of the kind last drawn.
 pub(crate) struct HelpPane {
     /// The panel's rect in screen points, as last drawn; `None` while the pane is closed.
     rect: Option<egui::Rect>,
-    /// The vertical scroll offset in points, as last drawn; 0 while closed.
-    offset: f32,
+    /// The vertical scroll offset in points, as last drawn; 0 while closed. Kept in f64 so that
+    /// opposite steps cancel exactly: a page up after a page down lands on the offset the page
+    /// down started from.
+    offset: f64,
     /// The scroll steps asked for through `Effect::ScrollHelp` since the last draw, applied on
     /// the next draw.
     pending: Vec<HelpScroll>,
-    /// The offset the applied steps produced, kept in f64 so that opposite steps cancel
-    /// exactly: a page up after a page down lands on the offset the page down started from.
-    applied: f64,
     /// The scroll area's content height as last drawn, for the next frame's clamp.
     content: f32,
     /// The scroll area's visible height as last drawn, for the next frame's page step.
     visible: f32,
+    /// The page of the kind last drawn: the registry is static and the key map is fixed at
+    /// construction ([`crate::app::AkinoApp::with_config`]), so the page is rebuilt only when
+    /// the kind changes.
+    page: Option<(HelpKind, HelpPage)>,
 }
 
 impl HelpPane {
@@ -50,9 +55,9 @@ impl HelpPane {
             rect: None,
             offset: 0.0,
             pending: Vec::new(),
-            applied: 0.0,
             content: 0.0,
             visible: DEFAULT_VISIBLE,
+            page: None,
         }
     }
 
@@ -63,7 +68,7 @@ impl HelpPane {
 
     /// The vertical scroll offset in points, as last drawn; 0 while closed.
     pub(crate) fn offset(&self) -> f32 {
-        self.offset
+        self.offset as f32
     }
 
     /// Records a scroll step asked for through `Effect::ScrollHelp`, applied on the next draw.
@@ -86,7 +91,6 @@ pub(crate) fn show(
     let Some(kind) = state.help else {
         pane.rect = None;
         pane.offset = 0.0;
-        pane.applied = 0.0;
         pane.pending.clear();
         return;
     };
@@ -107,9 +111,9 @@ pub(crate) fn show(
 
 /// Draws the page of `kind` into the pane's `ui`: the scroll steps asked for since the last
 /// draw become the new offset first — one line, or one of the scroll area's visible height
-/// from the last frame, per step, clamped to the content — then the page in a vertical scroll
-/// area, the title followed by each section's heading and grid of rows. Records the scroll
-/// offset and the scroll area's measurements on `pane` for the next frame
+/// from the last frame, per step, clamped to the content — then the cached page in a vertical
+/// scroll area, the title followed by each section's heading and grid of rows. Records the
+/// scroll offset and the scroll area's measurements on `pane` for the next frame
 /// (implementation-plan P9.1b; ADR 0031 §4).
 fn draw(
     kind: HelpKind,
@@ -126,7 +130,7 @@ fn draw(
     // mouse-wheel scroll of any other frame is kept.
     let mut passed = None;
     if !pane.pending.is_empty() {
-        let mut offset = pane.applied;
+        let mut offset = pane.offset;
         for step in pane.pending.drain(..) {
             match step {
                 HelpScroll::LineUp => offset -= line,
@@ -135,10 +139,18 @@ fn draw(
                 HelpScroll::PageDown => offset += page_height,
             }
         }
-        pane.applied = offset.clamp(0.0, max);
-        passed = Some(pane.applied as f32);
+        pane.offset = offset.clamp(0.0, max);
+        passed = Some(pane.offset as f32);
         ui.ctx().request_repaint();
     }
+    // The page of `kind`, rebuilt only when the kind changed: the registry is static and the key
+    // map is fixed at construction, so nothing else can change it.
+    if pane.page.as_ref().is_none_or(|(cached, _)| *cached != kind) {
+        pane.page = Some((kind, acas_keys::help::page(kind, registry, keymap)));
+    }
+    let Some((_, page)) = pane.page.as_ref() else {
+        return;
+    };
     // The scroll area fills the panel and does not shrink to its content, so the panel keeps
     // the width its edge is dragged to (owner's P9.1b check).
     let mut area = egui::ScrollArea::vertical()
@@ -148,7 +160,6 @@ fn draw(
         area = area.vertical_scroll_offset(offset);
     }
     let output = area.show(ui, |ui| {
-        let page = acas_keys::help::page(kind, registry, keymap);
         ui.label(egui::RichText::new(&page.title).heading());
         for section in &page.sections {
             ui.add_space(ui.spacing().item_spacing.y);
@@ -158,11 +169,11 @@ fn draw(
             }
         }
     });
-    pane.offset = output.state.unclamped_offset().y;
     // A step applied this frame keeps its exact offset unless egui clamped it; without a step
     // the offset egui reports — a mouse-wheel scroll included — is the new base.
-    if passed != Some(pane.offset) {
-        pane.applied = f64::from(pane.offset);
+    let reported = output.state.unclamped_offset().y;
+    if passed != Some(reported) {
+        pane.offset = f64::from(reported);
     }
     pane.content = output.content_size.y;
     pane.visible = output.inner_rect.height();
