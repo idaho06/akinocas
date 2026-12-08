@@ -125,13 +125,15 @@ pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
     }
 }
 
-/// `word` with its first char uppercased (the declaration domains are lowercase ASCII):
-/// `real` → `Real` (P9.8b).
-pub(crate) fn capitalize_first(word: &str) -> String {
-    let mut chars = word.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
+/// A `Declare` node's children as `(name, domain, interval)` when they have the declared
+/// shape `[Sym(name), Sym(domain), Sym(interval)]` (P9.8b); `None` for any other shape, which
+/// the printers fall back to writing as a list.
+pub(crate) fn declaration_parts(children: &[Expr]) -> Option<(&Expr, &str, &str)> {
+    match children {
+        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+            Some((name, domain.as_str(), interval.as_str()))
+        }
+        _ => None,
     }
 }
 

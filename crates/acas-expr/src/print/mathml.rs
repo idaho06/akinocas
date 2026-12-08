@@ -2,11 +2,11 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of as base_level_of,
+    Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of as base_level_of,
     neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::GREEK_LETTERS;
+use crate::names::{GREEK_LETTERS, capitalize_first};
 
 /// Colours of printed math (ML13). Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -348,16 +348,16 @@ impl Printer<'_> {
     /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative.
     /// `all` shows no interval.
     fn write_declare(&mut self, children: &[Expr], in_exp: bool) {
-        match children {
-            [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+        match declaration_parts(children) {
+            Some((name, domain, interval)) => {
                 self.out.push_str("<mrow>");
                 self.write_child(0, name, Level::Sum, in_exp);
                 self.token("mo", ":∈");
-                let domain = capitalize_first(domain.as_str());
+                let domain = capitalize_first(domain);
                 self.out.push_str("<mi mathvariant=\"normal\">");
                 self.escape(&domain);
                 self.out.push_str("</mi>");
-                if let Some(shape) = interval_shape(interval.as_str()) {
+                if let Some(shape) = interval_shape(interval) {
                     // A space before the interval, as Derive shows it (`Real (0, ∞)`,
                     // derive-reference check 44a) and LaTeX's `\ ` (owner's P9.8 live check).
                     self.out.push_str("<mspace width=\"0.333em\"/>");
@@ -376,7 +376,7 @@ impl Printer<'_> {
                 }
                 self.out.push_str("</mrow>");
             }
-            _ => self.write_list(children, in_exp),
+            None => self.write_list(children, in_exp),
         }
     }
 

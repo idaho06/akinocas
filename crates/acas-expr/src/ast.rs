@@ -257,6 +257,30 @@ impl Expr {
             _ => None,
         }
     }
+
+    /// The declaration this expression is, if it is one: a `Declare` node's
+    /// `[Sym(name), Sym(domain), Sym(interval)]` children as `(name, domain, interval)`, the
+    /// domain and interval as stored, lowercase. Any other expression — or a `Declare` node of
+    /// another shape — is not a declaration.
+    ///
+    /// ```
+    /// use acas_expr::{Expr, build};
+    ///
+    /// let decl = build::declare("x", "real", "positive");
+    /// let (name, domain, interval) = decl.declaration().expect("a declaration");
+    /// assert_eq!(name.as_str(), "x");
+    /// assert_eq!((domain, interval), ("real", "positive"));
+    /// assert_eq!(Expr::Sym(acas_expr::Name::new("x")).declaration(), None);
+    /// ```
+    pub fn declaration(&self) -> Option<(&Name, &str, &str)> {
+        let Expr::Node(Head::Declare, children) = self else {
+            return None;
+        };
+        let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children.as_slice() else {
+            return None;
+        };
+        Some((name, domain.as_str(), interval.as_str()))
+    }
 }
 
 /// Child indices from the root to a subexpression; empty = the whole expression.

@@ -249,16 +249,19 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Consumes the next `word.len()` chars iff they are exactly `word`, char for char, and
-    /// returns whether it did (nothing is consumed when they are not). Used for the ASCII
-    /// `:epsilon` spelling of `:∈` (P9.8b), which takes exactly the 7 lowercase letters,
-    /// whatever follows them.
+    /// Consumes `word` iff the input from the cursor on starts with it, and returns whether
+    /// it did (nothing is consumed when it does not). Used for the ASCII `:epsilon` spelling
+    /// of `:∈` (P9.8b), which takes exactly the 7 lowercase letters `epsilon`, whatever
+    /// follows them.
     fn eat_word(&mut self, word: &str) -> bool {
-        let chars: Vec<char> = word.chars().collect();
-        if (0..chars.len()).any(|i| self.peek_nth(i) != Some(chars[i])) {
+        if !self
+            .input
+            .get(self.pos..)
+            .is_some_and(|rest| rest.starts_with(word))
+        {
             return false;
         }
-        for _ in 0..chars.len() {
+        for _ in word.chars() {
             self.bump();
         }
         true

@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use acas_expr::Expr;
 use acas_expr::parser::{EntryLookup, ParseContext};
-use acas_expr::{Expr, Head};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
@@ -300,10 +300,10 @@ impl Session {
         let mut seen: HashSet<&str> = HashSet::new();
         let mut latest: Vec<(&str, &str, &str)> = Vec::new();
         for entry in self.doc.entries.iter().rev() {
-            if let Some((name, domain, interval)) = entry.expr().and_then(declaration_of)
-                && seen.insert(name)
+            if let Some((name, domain, interval)) = entry.expr().and_then(Expr::declaration)
+                && seen.insert(name.as_str())
             {
-                latest.push((name, domain, interval));
+                latest.push((name.as_str(), domain, interval));
             }
         }
         latest.reverse();
@@ -314,17 +314,28 @@ impl Session {
                 "real" if interval == "all" => assumptions.push(format!("{name} real")),
                 _ => {}
             }
-            if interval != "all" {
-                match interval {
-                    "positive" => assumptions.push(format!("{name} > 0")),
-                    "negative" => assumptions.push(format!("{name} < 0")),
-                    "nonnegative" => assumptions.push(format!("{name} >= 0")),
-                    "nonpositive" => assumptions.push(format!("{name} <= 0")),
-                    _ => {}
-                }
-            }
+            let sign = match interval {
+                "positive" => ">",
+                "negative" => "<",
+                "nonnegative" => ">=",
+                "nonpositive" => "<=",
+                _ => continue,
+            };
+            assumptions.push(format!("{name} {sign} 0"));
         }
         assumptions
+    }
+
+    /// The latest declaration of `name` among the entries, if any: walking the entries
+    /// backwards, the first declaration of `name` — a later declaration of the name wins
+    /// (derive-reference check 45), and a deleted entry no longer exists, so an earlier
+    /// declaration of the name counts again (check 47). The `(domain, interval)` as stored,
+    /// lowercase.
+    pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
+        self.doc.entries.iter().rev().find_map(|entry| {
+            let (declared, domain, interval) = entry.expr()?.declaration()?;
+            (declared.as_str() == name).then_some((domain, interval))
+        })
     }
 
     /// All entries in display order (`#1` first).
@@ -499,19 +510,6 @@ impl Session {
             self.revision += 1;
         }
     }
-}
-
-/// The declaration an expression holds, if it is one (implementation-plan P9.8a; ADR 0031
-/// §7): a `Declare` node's `[Sym(name), Sym(domain), Sym(interval)]` children as text.
-/// Any other expression — or a `Declare` node of another shape — holds no declaration.
-fn declaration_of(expr: &Expr) -> Option<(&str, &str, &str)> {
-    let Expr::Node(Head::Declare, children) = expr else {
-        return None;
-    };
-    let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children.as_slice() else {
-        return None;
-    };
-    Some((name.as_str(), domain.as_str(), interval.as_str()))
 }
 
 /// `#n` on the author line (S4): the expression at position `n`. Comments count as positions but

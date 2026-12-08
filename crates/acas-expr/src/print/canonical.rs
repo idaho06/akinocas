@@ -7,11 +7,12 @@
 //! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
 use super::{
-    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of, neg_operand,
+    Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of, neg_operand,
     write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
+use crate::names::capitalize_first;
 
 /// Prints `expr` as canonical text (C1, C5, C6).
 pub fn print_canonical(expr: &Expr) -> String {
@@ -130,12 +131,12 @@ fn write_bare(expr: &Expr, out: &mut String) {
 /// Domain` with the domain capitalised, then the interval — ` (0, inf)`, ` [0, inf)`,
 /// ` (-inf, 0)` or ` (-inf, 0]` — and nothing for `all`.
 fn write_declare(children: &[Expr], out: &mut String) {
-    match children {
-        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+    match declaration_parts(children) {
+        Some((name, domain, interval)) => {
             write_expr(name, Level::Sum, out);
             out.push_str(" :∈ ");
-            out.push_str(&capitalize_first(domain.as_str()));
-            if let Some(shape) = interval_shape(interval.as_str()) {
+            out.push_str(&capitalize_first(domain));
+            if let Some(shape) = interval_shape(interval) {
                 out.push(' ');
                 out.push(shape.open);
                 if shape.negative {
@@ -146,7 +147,7 @@ fn write_declare(children: &[Expr], out: &mut String) {
                 out.push(shape.close);
             }
         }
-        _ => write_list(children, out),
+        None => write_list(children, out),
     }
 }
 

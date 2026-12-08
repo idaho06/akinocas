@@ -417,10 +417,14 @@ fn start(
 /// assumptions, so the declarations reach the engine (implementation-plan P9.8c; ADR 0031 §7) —
 /// and the preferred time limit. An assumption that does not parse is an error.
 fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError> {
+    // The session's assumptions — the settings' own plus each declaration entry's — go with
+    // the request, so the declarations reach the engine.
+    let mut settings = state.session.settings().clone();
+    settings.assumptions = state.session.assumptions();
     Ok(EngineRequest {
         op,
         env: env_from(state.session.definitions()),
-        settings: eval_settings(&state.session)?,
+        settings: eval_settings(&settings)?,
         time_limit_ms: state.prefs.time_limit_ms(),
     })
 }

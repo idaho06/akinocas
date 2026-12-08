@@ -39,7 +39,7 @@ pub use palette::PaletteState;
 pub use plot::PlotState;
 pub use prefs::{Preferences, Theme};
 pub use registry::Registry;
-pub use settings::{AssumptionSource, eval_settings, plot_angle};
+pub use settings::{eval_settings, plot_angle};
 pub use spec::{
     Applicability, ArgKind, ArgSpec, ChoiceOption, CommandId, CommandKind, CommandSpec, Mode,
 };

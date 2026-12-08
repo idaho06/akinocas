@@ -2,11 +2,11 @@
 //! export.
 
 use super::{
-    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of as base_level_of,
+    Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of as base_level_of,
     neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::GREEK_NAMES;
+use crate::names::{GREEK_NAMES, capitalize_first};
 
 /// Prints `expr` as math-mode LaTeX (rendering.md §3a). Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -188,13 +188,13 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
 /// `\mathrm{Domain}` with the domain capitalised, then the interval — `\ (0, \infty)`,
 /// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` — and nothing for `all`.
 fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
-    match children {
-        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+    match declaration_parts(children) {
+        Some((name, domain, interval)) => {
             write_loose(name, Level::Sum, in_exp, out);
             out.push_str(" \\mathrel{:\\in} \\mathrm{");
-            out.push_str(&capitalize_first(domain.as_str()));
+            out.push_str(&capitalize_first(domain));
             out.push('}');
-            if let Some(shape) = interval_shape(interval.as_str()) {
+            if let Some(shape) = interval_shape(interval) {
                 out.push_str("\\ ");
                 out.push(shape.open);
                 if shape.negative {
@@ -205,7 +205,7 @@ fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
                 out.push(shape.close);
             }
         }
-        _ => write_list(children, in_exp, out),
+        None => write_list(children, in_exp, out),
     }
 }
 

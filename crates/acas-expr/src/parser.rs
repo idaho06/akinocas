@@ -184,14 +184,13 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
     // A `:∈` switches to declaration parsing (P9.8b): a declaration is only the whole input.
     // Without one, a `:=` switches to definition parsing (S3); without either the tokens are
     // read as a plain expression.
-    let declares: Vec<(usize, Range<usize>)> = tokens
+    let declare = tokens
         .iter()
         .enumerate()
-        .filter(|(_, tok)| tok.kind == TokenKind::Declare)
-        .map(|(i, tok)| (i, tok.span.clone()))
-        .collect();
-    if !declares.is_empty() {
-        return parse_declaration(&tokens, &declares, input);
+        .find(|(_, tok)| tok.kind == TokenKind::Declare)
+        .map(|(d, tok)| (d, tok.span.clone()));
+    if let Some((d, declare_span)) = declare {
+        return parse_declaration(&tokens, d, declare_span, input);
     }
     let define = tokens
         .iter()
@@ -255,15 +254,7 @@ fn parse_definition(
     canonical: bool,
 ) -> Result<Expr, ParseError> {
     // `:=` must sit at the top level: not inside brackets.
-    let mut depth: i64 = 0;
-    for tok in tokens.iter().take(d) {
-        match tok.kind {
-            TokenKind::LParen | TokenKind::LBracket => depth += 1,
-            TokenKind::RParen | TokenKind::RBracket => depth -= 1,
-            _ => {}
-        }
-    }
-    if depth != 0 {
+    if !at_top_level(&tokens, d) {
         return Err(define_not_top_level(define_span));
     }
     // Only one `:=` per input; a second one is not at the top level either.
@@ -323,47 +314,54 @@ fn parse_definition(
     parser.build(Head::Define, vec![(target, target_span), (rhs, rhs_span)])
 }
 
-/// Parses a declaration (implementation-plan P9.8b; derive-reference checks 44–48):
-/// `declares` are the `:∈` tokens of the input as `(index, span)` pairs. A declaration is
-/// only the whole input: the tokens before the first `:∈` must be exactly one name token
-/// (read in word mode, never split, N7 — `rate :∈ Real` declares `rate`), after it one
-/// domain name and optionally one of Derive's four intervals, read as raw tokens before any
-/// character-mode splitting. A `:∈` that is not alone, sits inside brackets or comes with
-/// a `:=` is `BadDeclaration` spanning that `:∈`; any other bad shape (a bad left side, an
-/// unknown or missing domain, a bad interval, extra tokens, an interval on Complex) spans
-/// the whole input.
-fn parse_declaration(
-    tokens: &[Token],
-    declares: &[(usize, Range<usize>)],
-    input: &str,
-) -> Result<Expr, ParseError> {
-    let (d, declare_span) = &declares[0];
-    // More than one `:∈`: the second one is refused on its own span.
-    if let Some((_, second)) = declares.get(1) {
-        return Err(bad_declaration(second.clone()));
-    }
-    // A `:=` anywhere in the input: the declaration is not the whole input.
-    if tokens.iter().any(|tok| tok.kind == TokenKind::Define) {
-        return Err(bad_declaration(declare_span.clone()));
-    }
-    // The `:∈` must sit at the top level: not inside parentheses or brackets.
+/// Whether the token at index `d` sits at the top level: the brackets before it balance.
+fn at_top_level(tokens: &[Token], d: usize) -> bool {
     let mut depth: i64 = 0;
-    for tok in tokens.iter().take(*d) {
+    for tok in tokens.iter().take(d) {
         match tok.kind {
             TokenKind::LParen | TokenKind::LBracket => depth += 1,
             TokenKind::RParen | TokenKind::RBracket => depth -= 1,
             _ => {}
         }
     }
-    if depth != 0 {
+    depth == 0
+}
+
+/// Parses a declaration (implementation-plan P9.8b; derive-reference checks 44–48):
+/// `tokens[d]` is the `:∈` of span `declare_span`. A declaration is only the whole input:
+/// the tokens before the `:∈` must be exactly one name token (read in word mode, never split,
+/// N7 — `rate :∈ Real` declares `rate`), after it one domain name and optionally one of
+/// Derive's four intervals, read as raw tokens before any character-mode splitting. A `:∈`
+/// that is not alone, sits inside brackets or comes with a `:=` is `BadDeclaration` spanning
+/// that `:∈`; any other bad shape (a bad left side, an unknown or missing domain, a bad
+/// interval, extra tokens, an interval on Complex) spans the whole input.
+fn parse_declaration(
+    tokens: &[Token],
+    d: usize,
+    declare_span: Range<usize>,
+    input: &str,
+) -> Result<Expr, ParseError> {
+    // More than one `:∈`: the second one is refused on its own span.
+    if let Some(second) = tokens
+        .iter()
+        .skip(d + 1)
+        .find(|tok| tok.kind == TokenKind::Declare)
+    {
+        return Err(bad_declaration(second.span.clone()));
+    }
+    // A `:=` anywhere in the input: the declaration is not the whole input.
+    if tokens.iter().any(|tok| tok.kind == TokenKind::Define) {
+        return Err(bad_declaration(declare_span.clone()));
+    }
+    // The `:∈` must sit at the top level: not inside parentheses or brackets.
+    if !at_top_level(tokens, d) {
         return Err(bad_declaration(declare_span.clone()));
     }
     let whole = || 0..input.len();
     // The left side: exactly one name token, read in word mode (N7). A reserved name is
     // `ReservedName` on that token, as on the left of `:=`.
-    let lhs: Vec<&Token> = tokens.iter().take(*d).collect();
-    let name = match lhs.as_slice() {
-        [tok] => match &tok.kind {
+    let name = match tokens.get(..d) {
+        Some([tok]) => match &tok.kind {
             TokenKind::Name(raw) => {
                 let name = normalize_name(raw);
                 check_reserved(&name, &tok.span)?;
@@ -374,7 +372,7 @@ fn parse_declaration(
         _ => return Err(bad_declaration(whole())),
     };
     // The domain: one name token, matched case-insensitively against Real/Integer/Complex.
-    let rest = &tokens[*d + 1..];
+    let rest = &tokens[d + 1..];
     let domain = match rest.first() {
         Some(tok) => match &tok.kind {
             TokenKind::Name(raw) => {
@@ -385,10 +383,7 @@ fn parse_declaration(
         None => return Err(bad_declaration(whole())),
     };
     // The interval: nothing (all), or exactly one of Derive's four; Complex takes none.
-    let interval = match declaration_interval(&rest[1..]) {
-        Some(interval) => interval,
-        None => return Err(bad_declaration(whole())),
-    };
+    let interval = declaration_interval(&rest[1..]).ok_or_else(|| bad_declaration(whole()))?;
     if domain == "complex" && interval != "all" {
         return Err(bad_declaration(whole()));
     }
@@ -420,46 +415,35 @@ fn declaration_domain(word: &str) -> Option<&'static str> {
 /// `inf` for `∞` (which lexes as the name `inf`), or nothing for `all`. `None` for anything
 /// else — another interval, extra tokens, a bound that is not `0` or `inf`.
 fn declaration_interval(tokens: &[Token]) -> Option<&'static str> {
-    match tokens {
-        [] => Some("all"),
-        [open, zero, comma, bound, close]
-            if open.kind == TokenKind::LParen
-                && is_zero(zero)
-                && comma.kind == TokenKind::Comma
-                && is_inf(bound)
-                && close.kind == TokenKind::RParen =>
-        {
-            Some("positive")
-        }
-        [open, zero, comma, bound, close]
-            if open.kind == TokenKind::LBracket
-                && is_zero(zero)
-                && comma.kind == TokenKind::Comma
-                && is_inf(bound)
-                && close.kind == TokenKind::RParen =>
-        {
-            Some("nonnegative")
-        }
-        [open, minus, bound, comma, zero, close]
-            if open.kind == TokenKind::LParen
-                && minus.kind == TokenKind::Minus
-                && is_inf(bound)
-                && comma.kind == TokenKind::Comma
-                && is_zero(zero)
-                && close.kind == TokenKind::RParen =>
-        {
-            Some("negative")
-        }
-        [open, minus, bound, comma, zero, close]
-            if open.kind == TokenKind::LParen
-                && minus.kind == TokenKind::Minus
-                && is_inf(bound)
-                && comma.kind == TokenKind::Comma
-                && is_zero(zero)
-                && close.kind == TokenKind::RBracket =>
-        {
-            Some("nonpositive")
-        }
+    // Nothing after the domain: All. Otherwise exactly `open bound, bound close`, with an
+    // optional minus on the first bound (`-inf` lexes as `-` + the name `inf`).
+    let [open, rest @ .., close] = tokens else {
+        return tokens.is_empty().then_some("all");
+    };
+    let (negative, bounds) = match rest {
+        [minus, rest @ ..] if minus.kind == TokenKind::Minus => (true, rest),
+        _ => (false, rest),
+    };
+    let [a, comma, b] = bounds else {
+        return None;
+    };
+    if comma.kind != TokenKind::Comma {
+        return None;
+    }
+    // The bounds are `0` and `inf`, `0` first unless the interval is negative.
+    let bounds_ok = if negative {
+        is_inf(a) && is_zero(b)
+    } else {
+        is_zero(a) && is_inf(b)
+    };
+    if !bounds_ok {
+        return None;
+    }
+    match (&open.kind, &close.kind, negative) {
+        (TokenKind::LParen, TokenKind::RParen, false) => Some("positive"),
+        (TokenKind::LBracket, TokenKind::RParen, false) => Some("nonnegative"),
+        (TokenKind::LParen, TokenKind::RParen, true) => Some("negative"),
+        (TokenKind::LParen, TokenKind::RBracket, true) => Some("nonpositive"),
         _ => None,
     }
 }

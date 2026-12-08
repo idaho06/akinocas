@@ -21,9 +21,9 @@
 //! the form closes back to the mode it came from.
 
 use acas_expr::build::{declare, define, sym};
-use acas_expr::names::CONSTANTS;
+use acas_expr::names::{CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first};
 use acas_expr::parser::parse;
-use acas_expr::{Expr, Head, print_canonical};
+use acas_expr::{Expr, print_canonical};
 use acas_session::Provenance;
 
 use crate::defaults::preferred_variable;
@@ -113,7 +113,11 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
             set_error(&mut form, "interval", "Complex takes no interval");
             return form::refuse_submit(state, spec, form);
         }
-        declare(&name, domain_word(&domain), interval_word(&interval))
+        declare(
+            &name,
+            word_of(&domain, DECLARATION_DOMAINS, "real"),
+            word_of(&interval, DECLARATION_INTERVALS, "all"),
+        )
     };
     let id = state.session.append(
         expr.clone(),
@@ -150,6 +154,7 @@ fn domain_options() -> Vec<ChoiceOption> {
 
 /// The Interval choice's options, in the form's order: All, Positive, Negative, Nonpositive,
 /// Nonnegative (check 44: All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`).
+/// Each label is its stored word capitalized (`All` is `all`).
 fn interval_options() -> Vec<ChoiceOption> {
     vec![
         opt("All", 'a', None),
@@ -160,24 +165,23 @@ fn interval_options() -> Vec<ChoiceOption> {
     ]
 }
 
-/// The Domain choice's label stored in a `Declare` node, lowercase: `Real` → `real`.
-fn domain_word(label: &str) -> &str {
-    match label {
-        "Integer" => "integer",
-        "Complex" => "complex",
-        _ => "real",
-    }
+/// The stored declaration word of a choice `label`: the known `words` entry whose capitalized
+/// form is the label (`Real` → `real`), or `fallback` for any other label.
+fn word_of(label: &str, words: &[&'static str], fallback: &'static str) -> &'static str {
+    words
+        .iter()
+        .find(|word| capitalize_first(word) == label)
+        .copied()
+        .unwrap_or(fallback)
 }
 
-/// The Interval choice's label stored in a `Declare` node, lowercase: `Nonpositive` →
-/// `nonpositive`.
-fn interval_word(label: &str) -> &str {
-    match label {
-        "Positive" => "positive",
-        "Negative" => "negative",
-        "Nonpositive" => "nonpositive",
-        "Nonnegative" => "nonnegative",
-        _ => "all",
+/// The choice label of a stored declaration `word`: the word capitalized (`real` → `Real`), or
+/// `fallback` for a word that is not one of `words`.
+fn label_of(word: &str, words: &[&str], fallback: &str) -> String {
+    if words.contains(&word) {
+        capitalize_first(word)
+    } else {
+        fallback.to_string()
     }
 }
 
@@ -188,52 +192,16 @@ fn interval_word(label: &str) -> &str {
 /// none — or when `name` does not parse to a variable.
 fn current_declaration(state: &AppState, name: &str) -> (String, String) {
     let declared = match parse_name(state, name) {
-        Ok(Expr::Sym(name)) => latest_declaration(state, name.as_str()),
+        Ok(Expr::Sym(name)) => state.session.declaration_of(name.as_str()),
         _ => None,
     };
     match declared {
-        Some((domain, interval)) => (domain_label(domain), interval_label(interval)),
+        Some((domain, interval)) => (
+            label_of(domain, DECLARATION_DOMAINS, "Real"),
+            label_of(interval, DECLARATION_INTERVALS, "All"),
+        ),
         None => ("Real".to_string(), "All".to_string()),
     }
-}
-
-/// The latest declaration of `name` among the session's entries: walking the entries backwards,
-/// the first `Declare` node whose child 0 is `name` — its `(domain, interval)` as stored,
-/// lowercase (a later declaration of the same name wins, check 45).
-fn latest_declaration<'a>(state: &'a AppState, name: &str) -> Option<(&'a str, &'a str)> {
-    state.session.entries().iter().rev().find_map(|entry| {
-        let Expr::Node(Head::Declare, children) = entry.expr()? else {
-            return None;
-        };
-        let [Expr::Sym(declared), Expr::Sym(domain), Expr::Sym(interval)] = children.as_slice()
-        else {
-            return None;
-        };
-        (declared.as_str() == name).then(|| (domain.as_str(), interval.as_str()))
-    })
-}
-
-/// The Domain choice's label of a `Declare` node's stored domain, lowercase: `real` → `Real`.
-fn domain_label(domain: &str) -> String {
-    match domain {
-        "integer" => "Integer",
-        "complex" => "Complex",
-        _ => "Real",
-    }
-    .to_string()
-}
-
-/// The Interval choice's label of a `Declare` node's stored interval, lowercase: `positive` →
-/// `Positive`.
-fn interval_label(interval: &str) -> String {
-    match interval {
-        "positive" => "Positive",
-        "negative" => "Negative",
-        "nonpositive" => "Nonpositive",
-        "nonnegative" => "Nonnegative",
-        _ => "All",
-    }
-    .to_string()
 }
 
 // ---------------------------------------------------------------- setting the fields back

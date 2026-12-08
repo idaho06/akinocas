@@ -35,7 +35,8 @@ pub struct SessionSettings {
     pub domain: Domain,
     /// The unit of trigonometric arguments.
     pub angle_unit: AngleUnit,
-    /// Per-variable declarations as typed, for example `x > 0` or `n integer`. Kept but not
-    /// used until the engine maps them to assumptions (Phase 4, P4.4).
+    /// Per-variable assumptions as typed, for example `x > 0` or `n integer`. The engine
+    /// parses them, and [`Session::assumptions`](crate::Session::assumptions) lists these
+    /// first, followed by each declaration entry's.
     pub assumptions: Vec<String>,
 }

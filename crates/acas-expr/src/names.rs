@@ -49,6 +49,17 @@ pub const DECLARATION_DOMAINS: &[&str] = &["real", "integer", "complex"];
 pub const DECLARATION_INTERVALS: &[&str] =
     &["all", "positive", "negative", "nonnegative", "nonpositive"];
 
+/// `word` with its first char uppercased — the displayed label of a declaration domain or
+/// interval word (P9.8b): `real` → `Real`, `nonpositive` → `Nonpositive`. The printers use it
+/// for the domain, and the Declare form's choices are these labels.
+pub fn capitalize_first(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
 /// The six trigonometric functions whose single argument is an angle, so the angle unit
 /// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
 pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];

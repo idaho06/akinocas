@@ -39,35 +39,26 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
     };
     // A binding head with a `Sym` in child 1 binds that variable in its body (child 0).
     let bound_var = expr.bound_variable();
-    let children: Vec<Expr> = if *head == Head::Declare {
-        // A declaration's child 0 is the declared variable; its domain and interval
-        // (children 1 and 2) are words and are never substituted (implementation-plan
-        // P9.8b; derive-reference checks 44–48).
-        children
-            .iter()
-            .enumerate()
-            .map(|(i, child)| {
-                if i == 0 {
-                    subst(child, pairs)
-                } else {
-                    child.clone()
-                }
-            })
-            .collect()
-    } else {
-        children
-            .iter()
-            .enumerate()
-            .map(|(i, child)| match (bound_var, expr.binder_role(i)) {
+    let children: Vec<Expr> = children
+        .iter()
+        .enumerate()
+        .map(|(i, child)| {
+            // A declaration's domain and interval (children 1 and 2) are words, never
+            // substituted; only the declared name (child 0) is (implementation-plan P9.8b;
+            // derive-reference checks 44–48).
+            if *head == Head::Declare && i > 0 {
+                return child.clone();
+            }
+            match (bound_var, expr.binder_role(i)) {
                 // The body: only patterns without the bound variable may match.
                 (Some(var), Some(BinderRole::Body)) => subst(child, &without_symbol(pairs, var)),
                 // The bound variable itself, and a limit's direction, are kept as is.
                 (Some(_), Some(BinderRole::BoundVariable | BinderRole::Direction)) => child.clone(),
                 // Bounds, point and order are outside the binding.
                 _ => subst(child, pairs),
-            })
-            .collect()
-    };
+            }
+        })
+        .collect();
     Expr::Node(head.clone(), children)
 }
 

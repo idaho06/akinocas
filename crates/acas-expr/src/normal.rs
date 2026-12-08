@@ -90,10 +90,7 @@ fn limit_ok(children: &[Expr]) -> bool {
 /// domain is one of [`DECLARATION_DOMAINS`], the interval one of [`DECLARATION_INTERVALS`],
 /// and `complex` only comes with `all`.
 fn declare_ok(children: &[Expr]) -> bool {
-    let [name, domain, interval] = children else {
-        return false;
-    };
-    let (Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)) = (name, domain, interval) else {
+    let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children else {
         return false;
     };
     !CONSTANTS.contains(&name.as_str())
