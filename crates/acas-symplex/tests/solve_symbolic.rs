@@ -1,0 +1,264 @@
+//! Solve cubics and quartics with symbolic coefficients (implementation-plan P9.10; ADR 0032;
+//! derive-reference §2i). symplex refuses them; the adapter factors the polynomial and solves
+//! each factor of degree 3 or 4 with symplex's parametric Cardano and Ferrari. The roots are
+//! long, so they are checked numerically: with numbers substituted, each root is put back into
+//! the equation and the residual must approximate to 0.
+
+mod common;
+use common::*;
+
+use acas_engine::{Domain, EngineError, EngineOp, EngineOutput, EvalSettings};
+use acas_expr::build::sym;
+use acas_expr::{Expr, Head, Name, print_canonical, substitute};
+
+fn real() -> EvalSettings {
+    EvalSettings::default()
+}
+
+fn complex() -> EvalSettings {
+    EvalSettings {
+        domain: Domain::Complex,
+        ..EvalSettings::default()
+    }
+}
+
+/// The roots of `equation` solved for `x`: the right-hand sides of the `x = root` results.
+/// Panics with the response when the solve fails.
+fn roots(settings: EvalSettings, equation: &str) -> Vec<Expr> {
+    let response = run(
+        EngineOp::Solve {
+            expr: typed(equation),
+            vars: vec![Name::new("x")],
+        },
+        settings,
+    );
+    let Ok(EngineOutput { results, .. }) = response else {
+        panic!("{equation}: {response:?}");
+    };
+    results
+        .iter()
+        .map(|result| match result {
+            Expr::Node(Head::Eq, sides) if sides.len() == 2 && sides[0] == sym("x") => {
+                sides[1].clone()
+            }
+            other => panic!("{equation}: not `x = root`: {}", print_canonical(other)),
+        })
+        .collect()
+}
+
+/// `expr` approximated to 8 digits, as canonical text.
+fn approx(settings: EvalSettings, expr: Expr) -> String {
+    match run(EngineOp::Approximate { expr, digits: 8 }, settings) {
+        Ok(EngineOutput { results, .. }) => results.iter().map(print_canonical).collect(),
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+/// Checks every root of `equation` (in `x`, parameters `names`) at each row of `values`: the
+/// residual `lhs - rhs` with the parameters and the root substituted approximates to 0, and the
+/// approximated roots are distinct. Returns the failures, one line each.
+fn residual_failures(
+    settings: EvalSettings,
+    equation: &str,
+    names: &[&str],
+    values: &[&[&str]],
+    expected_count: usize,
+) -> Vec<String> {
+    let roots = roots(settings.clone(), equation);
+    let mut failures = Vec::new();
+    if roots.len() != expected_count {
+        failures.push(format!(
+            "{equation}: {} roots, expected {expected_count}",
+            roots.len()
+        ));
+    }
+    let Expr::Node(Head::Eq, sides) = typed(equation) else {
+        panic!("{equation}: not an equation");
+    };
+    let residual = Expr::Node(
+        Head::Add,
+        vec![
+            sides[0].clone(),
+            Expr::Node(Head::Neg, vec![sides[1].clone()]),
+        ],
+    );
+    for row in values {
+        let params: Vec<(Expr, Expr)> = names
+            .iter()
+            .zip(row.iter())
+            .map(|(name, value)| (sym(name), typed(value)))
+            .collect();
+        let mut seen = Vec::new();
+        for root in &roots {
+            let root_at = substitute(root, &params);
+            let mut pairs = params.clone();
+            pairs.push((sym("x"), root_at.clone()));
+            let value = approx(settings.clone(), root_at);
+            let res = approx(settings.clone(), substitute(&residual, &pairs));
+            if res != "0" {
+                failures.push(format!("{equation} at {row:?}: root {value} leaves {res}"));
+            }
+            seen.push(value);
+        }
+        let mut distinct = seen.clone();
+        distinct.sort();
+        distinct.dedup();
+        if distinct.len() != seen.len() {
+            failures.push(format!("{equation} at {row:?}: repeated roots {seen:?}"));
+        }
+    }
+    failures
+}
+
+fn assert_roots(
+    settings: EvalSettings,
+    equation: &str,
+    names: &[&str],
+    values: &[&[&str]],
+    expected_count: usize,
+) {
+    let failures = residual_failures(settings, equation, names, values, expected_count);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const GENERAL_CUBIC: &str = "a*x^3 + b*x^2 + c*x + d = 0";
+const ABCD: &[&str] = &["a", "b", "c", "d"];
+
+#[test]
+fn the_general_cubic_has_three_roots_in_the_real_domain() {
+    // derive-reference §2i check 55: the rows with b^2 - 3ac > 0 and one real root
+    // (1, 0, -3, ±3), (-1, 0, 3, 3), (2, 1, -5, 4), (1, -6, 11, -13/2) are the ones Derive's
+    // formula gets wrong under our branch conventions.
+    assert_roots(
+        real(),
+        GENERAL_CUBIC,
+        ABCD,
+        &[
+            &["1", "0", "-3", "1"],
+            &["1", "0", "-3", "3"],
+            &["1", "0", "-3", "-3"],
+            &["-1", "0", "3", "3"],
+            &["2", "1", "-5", "4"],
+            &["1", "0", "1", "1"],
+            &["-2", "0", "7", "3"],
+            &["1", "-6", "11", "-13/2"],
+            &["3", "-1", "4", "-2"],
+        ],
+        3,
+    );
+}
+
+#[test]
+fn the_general_cubic_has_three_roots_in_the_complex_domain() {
+    assert_roots(
+        complex(),
+        GENERAL_CUBIC,
+        ABCD,
+        &[&["1 + i", "2", "-i", "3"], &["2", "i", "1", "1 - i"]],
+        3,
+    );
+}
+
+#[test]
+fn a_depressed_cubic_with_parameters_has_three_roots() {
+    assert_roots(
+        real(),
+        "x^3 + p*x + q = 0",
+        &["p", "q"],
+        &[&["-3", "1"], &["-3", "3"], &["1", "1"], &["2", "-5"]],
+        3,
+    );
+}
+
+#[test]
+fn a_cubic_with_a_constant_outside_the_number_fields_has_three_roots() {
+    // pi is not in Q(sqrt(p)..., i): symplex refused it (ADR 0032, Context).
+    assert_roots(real(), "x^3 + x + pi = 0", &[], &[&[]], 3);
+    assert_roots(real(), "x^3 - 3*x + ln(2) = 0", &[], &[&[]], 3);
+}
+
+#[test]
+fn a_quartic_with_parameters_has_four_roots() {
+    assert_roots(
+        real(),
+        "x^4 + p*x + q = 0",
+        &["p", "q"],
+        &[&["1", "1"], &["2", "-3"], &["-1", "5"]],
+        4,
+    );
+}
+
+#[test]
+fn the_general_quartic_has_four_roots() {
+    assert_roots(
+        real(),
+        "a*x^4 + b*x^3 + c*x^2 + d*x + f = 0",
+        &["a", "b", "c", "d", "f"],
+        &[
+            &["1", "0", "0", "1", "1"],
+            &["1", "2", "-3", "1", "5"],
+            &["-2", "1", "0", "-4", "3"],
+        ],
+        4,
+    );
+}
+
+#[test]
+fn a_product_is_solved_factor_by_factor() {
+    // symplex refused the whole product, losing even x = a (ADR 0032, Context).
+    let all = roots(real(), "(x - a)*(x^3 + x + a) = 0");
+    assert!(
+        all.contains(&sym("a")),
+        "x = a is missing: {:?}",
+        all.iter().map(print_canonical).collect::<Vec<_>>()
+    );
+    assert_roots(
+        real(),
+        "(x - a)*(x^3 + x + a) = 0",
+        &["a"],
+        &[&["1"], &["-2"], &["1/2"]],
+        4,
+    );
+}
+
+#[test]
+fn a_quintic_with_parameters_is_still_refused() {
+    // Degree 5 has no general formula: the original error stands, with no partial roots.
+    let response = run(
+        EngineOp::Solve {
+            expr: typed("x^5 + p*x + q = 0"),
+            vars: vec![Name::new("x")],
+        },
+        real(),
+    );
+    assert!(
+        matches!(response, Err(EngineError::Math(_))),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn a_product_with_an_unsolvable_factor_gives_no_partial_roots() {
+    // x = a alone would be a partial answer: the quintic factor keeps the error.
+    let response = run(
+        EngineOp::Solve {
+            expr: typed("(x - a)*(x^5 + p*x + q) = 0"),
+            vars: vec![Name::new("x")],
+        },
+        real(),
+    );
+    assert!(
+        matches!(response, Err(EngineError::Math(_))),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn a_numeric_cubic_keeps_its_closed_form() {
+    // symplex solves it already; the fallback must not change it.
+    let got: Vec<String> = roots(real(), "x^3 - 6*x^2 + 11*x - 6 = 0")
+        .iter()
+        .map(print_canonical)
+        .collect();
+    assert_eq!(got, ["3", "2", "1"]);
+}
