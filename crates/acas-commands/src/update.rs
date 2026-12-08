@@ -840,17 +840,26 @@ fn highlight_entry(state: &mut AppState, n: usize) {
 
 /// Enters the overlay `mode` (the menu bar, the palette), remembering the current mode as the
 /// one to return to (`return_mode`, ADR 0027 §9) unless already in it; the selection is kept.
+/// When another overlay is open (the menu bar can be clicked in Help, Palette or Form mode),
+/// its `return_mode` is pushed on `saved_return_modes` first, so closing this overlay restores
+/// it (P9.7).
 pub(crate) fn enter_mode(state: &mut AppState, mode: Mode) {
     if state.mode != mode {
+        state.saved_return_modes.push(state.return_mode);
         state.return_mode = state.mode;
     }
     state.mode = mode;
 }
 
 /// Leaves the current overlay mode, back to the mode it was opened from (`return_mode`,
-/// ADR 0027 §9).
+/// ADR 0027 §9), restoring the enclosing overlay's own `return_mode` from
+/// `saved_return_modes` when one was open (P9.7); with an empty stack the `return_mode` is
+/// kept, as before.
 pub(crate) fn leave_mode(state: &mut AppState) {
     state.mode = state.return_mode;
+    if let Some(outer) = state.saved_return_modes.pop() {
+        state.return_mode = outer;
+    }
 }
 
 // ---------------------------------------------------------------- the menu items' App commands

@@ -34,9 +34,15 @@ pub struct AppState {
     pub mode: Mode,
     /// The open command form, if any (ADR 0027 §5): while one is open the mode is Form.
     pub form: Option<FormState>,
-    /// The mode a form was opened from (ADR 0027 §9): `form.cancel` and a successful submit
-    /// return to it; `Default` gives Home.
+    /// The mode the current overlay was opened from (ADR 0027 §9): `form.cancel` and a
+    /// successful submit, `menu.close`, `palette.close` and `help.close` return to it;
+    /// `Default` gives Home.
     pub return_mode: Mode,
+    /// The `return_mode`s of the enclosing overlays, outermost first (P9.7): `enter_mode`
+    /// pushes the current one when an overlay opens from another overlay (the menu bar can be
+    /// clicked in Help, Palette or Form mode), `leave_mode` pops it back, so a nested overlay
+    /// cannot clobber the outer one's return target.
+    pub(crate) saved_return_modes: Vec<Mode>,
     /// The open command palette, if any (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
     /// §16): while one is open the mode is Palette; `None` outside Palette mode.
     pub palette: Option<PaletteState>,
