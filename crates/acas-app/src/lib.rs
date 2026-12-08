@@ -8,6 +8,7 @@ pub mod config;
 pub mod export;
 pub mod files;
 pub mod fonts;
+pub mod icon;
 pub mod paint;
 pub mod raster;
 pub mod snap;
