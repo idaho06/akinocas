@@ -41,8 +41,9 @@ Approximate:
    the cube roots of unity, not Derive's `sin(atan(…))`. A Derive form that is wrong under our
    branch conventions is not mimicked (ADR 0020 asks for Derive's behaviour, and correct roots come
    first). One form for both domains keeps one shape per equation.
-3. **Factor is unchanged.** Factor raDical of `x³ + p·x + q` and Solve are separate; this decision
-   is about Solve.
+3. **Factor is unchanged for now.** This decision is about Solve. Derive's Factor raDical does
+   split `x³ + p·x + q` in `x` into linear factors (derive-reference §2i check 57); AkinoCAS
+   returns it unchanged. Using these roots in Factor is a separate step.
 4. **Out of scope:** equations that symplex turns into a cubic internally (`sin(x)³ + a·sin(x) + 1`,
    `e^(3x) + a·eˣ + 1`), `x⁶ + p·x³ + q` (symplex returns 2 of its 6 roots) and the `RootSum` that
    symplex returns for `∫ 1/(x³ + x + a) dx`. Each needs a symplex change (an upstream report,

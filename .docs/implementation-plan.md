@@ -3289,6 +3289,9 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Commit:** `docs: readme and screenshots`.
 
 ### P9.10 Solve cubics and quartics with symbolic coefficients (ADR 0032)
+- **Status:** done 2026-12-08 (`6719d96` tests, `59f884e` feat, `674a1cd` simplify). The owner's
+  live check of the long roots in the app is pending. Factor raDical of a symbolic cubic is not
+  covered (derive-reference §2i check 57; ADR 0032 Decision 3).
 - **Why:** `a·x³ + b·x² + c·x + d = 0` is refused; Derive answers (derive-reference §2i).
 - **Scope:** `crates/acas-symplex/src/ops/solve.rs` (or a new `ops/solve/` submodule) and
   `crates/acas-symplex/tests/solve_symbolic.rs`.

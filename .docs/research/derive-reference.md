@@ -709,8 +709,12 @@ rational coefficients only. Derive answers instead. Each run solves the last ent
       `x=2*SIN(ASIN(…)/3+pi/6)` and `x=2*COS(ASIN(…)/3+pi/3)`.
 57. **Factor with several variables asks for them first:** `FACTOR variable 1:` (`Return for all
     or select 1: x,p,q`), then `FACTOR variable 2:` (`Return for no more`), then the amount menu
-    (`Trivial Squarefree Rational raDical Complex`, Rational highlighted). The result of raDical
-    for `x³ + p·x + q` in `x` is not recorded yet.
+    (`Trivial Squarefree Rational raDical Complex`, Rational highlighted).
+    - **raDical splits `x³ + p·x + q` in `x` into linear factors** built from check 56's roots:
+      `#2` starts `(x − 2·√3·√(−p)·SIN(ATAN(3·√3·q/((−p)^(3/2)·√((4p³ + 27q²)/p³)))/3)/3)·(x + …`
+      (screenshot only: the keys `f 1 enter x enter enter d enter` ran Factor, then the save keys
+      went out of step and were typed as a new entry). AkinoCAS returns the polynomial unchanged
+      (ADR 0032 Decision 3).
 
 ## 3. Provenance: annotations (M 3.12)
 
