@@ -236,3 +236,54 @@ fn the_message_lasts_until_the_next_command() {
     run(&mut state, "nav.first");
     assert_eq!(status(&state), "typed");
 }
+
+// ---------------------------------------------------------------- a click on an entry (P9.7)
+
+fn click(state: &mut AppState, n: usize) {
+    let effects = update(state, &Registry::builtin(), Action::Highlight(n));
+    assert!(effects.is_empty(), "{effects:?}");
+}
+
+#[test]
+fn a_click_highlights_the_entry() {
+    let mut state = with_entries(&["1", "2", "3"]);
+    click(&mut state, 1);
+    assert_eq!(state.highlighted_position(), Some(1));
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn a_click_from_select_or_plot_goes_home() {
+    let mut state = with_entries(&["x + 1", "2"]);
+    run(&mut state, "select.start");
+    assert_eq!(state.mode, Mode::Select);
+    click(&mut state, 1);
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.selection, None);
+    assert_eq!(state.highlighted_position(), Some(1));
+
+    state.mode = Mode::Plot;
+    click(&mut state, 2);
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.highlighted_position(), Some(2));
+}
+
+#[test]
+fn a_click_is_ignored_in_the_other_modes_and_past_the_last_entry() {
+    let mut state = with_entries(&["1", "2"]);
+    for mode in [
+        Mode::Author,
+        Mode::Form,
+        Mode::Menu,
+        Mode::Palette,
+        Mode::Help,
+    ] {
+        state.mode = mode;
+        click(&mut state, 1);
+        assert_eq!(state.highlighted_position(), Some(2), "{mode:?}");
+        assert_eq!(state.mode, mode);
+    }
+    state.mode = Mode::Home;
+    click(&mut state, 9);
+    assert_eq!(state.highlighted_position(), Some(2));
+}

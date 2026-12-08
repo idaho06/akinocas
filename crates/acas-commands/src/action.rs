@@ -16,6 +16,10 @@ pub enum Action {
     /// Run a command: an App command runs at once; a math command opens its form (ADR 0027
     /// §5), which `form.submit` then runs with the form's values.
     Run(CommandId),
+    /// A click on the entry at position `n` (1-based) of the entry list (implementation-plan
+    /// P9.7, Phase 6 follow-up): it is highlighted, as the arrows would; from Select or Plot the
+    /// app goes back to Home first. Ignored in the other modes and for a position with no entry.
+    Highlight(usize),
     /// Set one of the session's settings to a value picked in a Session submenu (a Session
     /// menu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4): one undo step,
     /// unless the value is already the current one.

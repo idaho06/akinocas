@@ -59,6 +59,8 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Copy plot as image", "plot.copy_image"),
             ("Delete entry", "entry.delete"),
             ("Insert entry into author line", "author.insert_entry"),
+            // P9.7 (Phase 6 follow-up): the menu offers the way into the author line too.
+            ("Author expression", "author.start"),
         ],
     ),
     (
@@ -423,7 +425,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Algebra"), "sefluxk");
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
-    assert_eq!(letters("Edit"), "urcopyldi");
+    assert_eq!(letters("Edit"), "urcopyldia");
     assert_eq!(letters("File"), "nopsaexrtq");
     assert_eq!(letters("View"), "szot");
     assert_eq!(letters("Session"), "imdae");

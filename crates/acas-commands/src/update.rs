@@ -85,6 +85,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::EngineUnavailable(job, reason) => {
             run::engine_unavailable(state, registry, job, &reason)
         }
+        Action::Highlight(n) => {
+            let _ = n;
+            todo!("P9.7: highlight the clicked entry")
+        }
         Action::Run(id) => {
             state.message = None;
             run_id(state, registry, &id)
