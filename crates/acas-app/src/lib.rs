@@ -2,6 +2,7 @@
 //! the entry list and painter B, which draws `acas-render` display lists from a glyph atlas.
 
 pub mod app;
+pub mod args;
 pub mod atlas;
 pub mod config;
 pub mod export;

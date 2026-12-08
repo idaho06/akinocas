@@ -281,6 +281,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
+    /// The app that opens the session file `path` on its first frame, as File ▸ Open would —
+    /// the title, the status line and the recent files follow — or says why it could not
+    /// (implementation-plan P9.3b: `akinocas file.acas`, the `.acas` file association).
+    pub fn with_open(self, path: std::path::PathBuf) -> Self {
+        let _ = path;
+        todo!("P9.3b: open a file on the first frame")
+    }
+
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
     /// is answered as cancelled.
     pub fn with_chooser(mut self, chooser: impl crate::files::FileChooser + 'static) -> Self {
