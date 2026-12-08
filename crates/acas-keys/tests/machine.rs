@@ -209,6 +209,20 @@ fn home_lets_no_plain_key_or_text_through() {
 }
 
 #[test]
+fn help_lets_no_plain_key_or_text_through_and_esc_closes_it() {
+    // P9.1a: the help pane has no text field, so like Home it keeps every plain key.
+    let mut k = Keys::new();
+    assert_eq!(k.typed(Mode::Help, 'q'), [Consumed, Consumed, Consumed]);
+    assert_eq!(k.feed(Mode::Help, text("ñ")), Consumed);
+    assert_eq!(
+        k.feed(Mode::Help, press(Key::Escape)),
+        command("help.close")
+    );
+    assert_eq!(k.feed(Mode::Help, release(Key::Escape)), Consumed);
+    assert_eq!(k.feed(Mode::Help, press(Key::F(1))), command("help.close"));
+}
+
+#[test]
 fn a_released_ctrl_chord_passes_in_home() {
     let mut k = Keys::new();
     assert_eq!(

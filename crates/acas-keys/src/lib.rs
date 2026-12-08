@@ -4,6 +4,7 @@
 
 pub mod chord;
 pub mod event;
+pub mod help;
 pub mod keymap;
 pub mod machine;
 pub mod overrides;
