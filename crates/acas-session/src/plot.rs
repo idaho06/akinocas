@@ -54,12 +54,12 @@ fn usable_range((min, max): (f64, f64)) -> bool {
 }
 
 impl Default for PlotView {
-    /// −5..5 on both axes, no aspect lock, with a grid (Proposed).
+    /// −5..5 on both axes, with the aspect lock and a grid (Decided, owner 2026-12-09).
     fn default() -> Self {
         Self {
             x: (-5.0, 5.0),
             y: (-5.0, 5.0),
-            lock_aspect: false,
+            lock_aspect: true,
             grid: true,
         }
     }
