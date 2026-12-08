@@ -46,39 +46,33 @@ fn factor_roots(factor: &Ex, var: &Ex) -> Option<Vec<Ex>> {
     match factor.degree(var)? {
         0 => Some(Vec::new()),
         1 | 2 => factor.solve(var).ok(),
-        3 | 4 => companion_roots(factor, var),
+        n @ (3 | 4) => companion_roots(factor, var, n),
         _ => None,
     }
 }
 
-/// The roots of a degree-3 or degree-4 factor as the eigenvalues of its companion matrix
+/// The roots of a factor of degree `n` (3 or 4) as the eigenvalues of its companion matrix
 /// (implementation-plan P9.10; ADR 0032 Decision 1): symplex's parametric Cardano and Ferrari
 /// are private, but `Matrix::eigenvals_with_multiplicity` reaches them for a matrix with symbolic
 /// entries. With `c` the factor's ascending coefficients and `lead` its leading coefficient, the
 /// monic coefficients are `m_i = -(c_i / lead)`; the n×n companion matrix has 1 on the
 /// subdiagonal and `m_0 … m_{n-1}` down the last column — `[[0, 0, m0], [1, 0, m1], [0, 1, m2]]`
 /// for n = 3. `None` when the matrix or its eigenvalues fail, or come back empty.
-fn companion_roots(factor: &Ex, var: &Ex) -> Option<Vec<Ex>> {
-    let n = factor.degree(var)?;
+fn companion_roots(factor: &Ex, var: &Ex, n: usize) -> Option<Vec<Ex>> {
     let c = factor.coeffs(var)?;
     let ctx = factor.context();
     let zero = ctx.int(0);
     let one = ctx.int(1);
     let lead = c.get(n)?;
-    // The monic coefficients m_i = -(c_i / lead); a coefficient past the vector reads as 0.
-    let m: Vec<Ex> = (0..n)
-        .map(|i| {
-            let ci = c.get(i).cloned().unwrap_or_else(|| zero.clone());
-            -(&ci / lead)
-        })
-        .collect();
+    // Row i has 1 on the subdiagonal (column i - 1) and the monic coefficient
+    // m_i = -(c_i / lead) in the last column; a coefficient past the vector reads as 0.
     let mut rows: Vec<Vec<Ex>> = Vec::with_capacity(n);
-    for (i, mi) in m.iter().enumerate() {
+    for i in 0..n {
         let mut row = vec![zero.clone(); n];
         if i > 0 {
             row[i - 1] = one.clone();
         }
-        row[n - 1] = mi.clone();
+        row[n - 1] = -(c.get(i).unwrap_or(&zero) / lead);
         rows.push(row);
     }
     let values: Vec<Ex> = Matrix::new(rows)

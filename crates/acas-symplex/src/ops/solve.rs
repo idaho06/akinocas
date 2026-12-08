@@ -46,17 +46,12 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     declare_except(&ctx, expr, settings, &[unknown])?;
     let equation = equation.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
-    let roots = match equation.solve(&var) {
-        Ok(roots) => roots,
-        Err(SymplexError::NoSolution { .. }) => Vec::new(),
+    let roots = or_no_solution(|| match equation.solve(&var) {
         Err(e @ SymplexError::ComputationFailed { .. }) => {
-            match poly_roots::symbolic_poly_roots(&equation, &var) {
-                Some(roots) => roots,
-                None => return Err(math(e)),
-            }
+            poly_roots::symbolic_poly_roots(&equation, &var).ok_or(e)
         }
-        Err(e) => return Err(math(e)),
-    };
+        result => result,
+    })?;
     if roots.is_empty() {
         return no_solutions();
     }
