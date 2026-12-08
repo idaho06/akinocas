@@ -152,17 +152,17 @@ fn enter_on_an_app_command_runs_it_at_once() {
 
 #[test]
 fn enter_on_a_greyed_command_is_refused_and_the_palette_stays_open() {
-    let mut state = with_entry("x");
-    run(&mut state, "palette.open");
-    type_query(&mut state, "declare");
-    assert_eq!(chosen(&state), "session.declare");
-    assert!(run(&mut state, "palette.run").is_empty());
+    // Check greyed as a later phase's command would be (ADR 0027 §4).
+    let registry = registry().with_unavailable(&["algebra.check"]);
+    let mut state = with_entry("x = 1");
+    let act = |state: &mut AppState, action| update(state, &registry, action);
+    act(&mut state, Action::Run(CommandId::new("palette.open")));
+    act(&mut state, Action::PaletteEdit("check".to_string()));
+    assert_eq!(chosen(&state), "algebra.check");
+    assert!(act(&mut state, Action::Run(CommandId::new("palette.run"))).is_empty());
     assert_eq!(state.mode, Mode::Palette);
     assert!(state.palette.is_some());
-    assert_eq!(
-        state.status_text(&registry()),
-        "Declare variable: not available yet"
-    );
+    assert_eq!(state.status_text(&registry), "Check: not available yet");
 }
 
 #[test]

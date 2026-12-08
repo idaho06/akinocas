@@ -267,6 +267,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
+    /// The app with the commands `ids` greyed, as a later phase's commands are (ADR 0027 §4;
+    /// ADR 0031, owner 2026-12-08: no command is greyed in 0.1.0, and tests grey one with this):
+    /// the registry and the menus built from it.
+    pub fn with_unavailable(self, ids: &[&str]) -> Self {
+        let _ = ids;
+        todo!("P9.8c: grey commands in the app's registry and menus")
+    }
+
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
     /// is answered as cancelled.
     pub fn with_chooser(mut self, chooser: impl crate::files::FileChooser + 'static) -> Self {

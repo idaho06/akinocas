@@ -251,14 +251,23 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): Declare variable (P9.8, ADR 0029 §5); the
-/// palette is available since P6.5, the file commands since P8.1c, the help pages since P9.1a
-/// and the theme since P9.2a.
-const LATER: &[&str] = &["session.declare"];
+/// The commands of later phases (ADR 0027 §4): none since Declare variable (P9.8c). The
+/// greying is kept for features after 0.1.0 (ADR 0031, owner 2026-12-08); the tests below grey
+/// Check with [`Registry::with_unavailable`].
+const LATER: &[&str] = &["algebra.check"];
+
+fn later_registry() -> Registry {
+    registry().with_unavailable(LATER)
+}
 
 #[test]
-fn commands_of_later_phases_are_not_available() {
-    let registry = registry();
+fn every_command_is_available_in_0_1_0() {
+    assert!(registry().iter().all(|spec| spec.available));
+}
+
+#[test]
+fn greyed_commands_are_not_available() {
+    let registry = later_registry();
     for spec in registry.iter() {
         let id = spec.id.as_str();
         let later = LATER.contains(&id);
@@ -273,13 +282,15 @@ fn an_unknown_command_is_not_available() {
 }
 
 #[test]
-fn running_a_command_of_a_later_phase_says_so() {
+fn running_a_greyed_command_says_so() {
+    let registry = later_registry();
     for id in LATER {
-        let mut state = with_entry("x");
-        let name = registry().display_name(id).to_string();
-        assert!(run(&mut state, id).is_empty(), "{id}");
+        let mut state = with_entry("x = 1");
+        let name = registry.display_name(id).to_string();
+        let effects = update(&mut state, &registry, Action::Run(CommandId::new(*id)));
+        assert!(effects.is_empty(), "{id}");
         assert_eq!(
-            state.status_text(&registry()),
+            state.status_text(&registry),
             format!("{name}: not available yet"),
             "{id}"
         );
@@ -289,8 +300,8 @@ fn running_a_command_of_a_later_phase_says_so() {
 #[test]
 fn restricting_the_registry_keeps_availability() {
     let caps = acas_engine::Capabilities::default();
-    let restricted = registry().restricted_to(&caps);
-    assert!(!restricted.is_available("session.declare"));
+    let restricted = later_registry().restricted_to(&caps);
+    assert!(!restricted.is_available("algebra.check"));
     assert!(restricted.is_available("algebra.simplify"));
 }
 

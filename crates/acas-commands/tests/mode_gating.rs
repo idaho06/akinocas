@@ -238,8 +238,9 @@ fn a_menu_enables_an_item_by_availability_and_mode() {
     assert!(registry.is_enabled("algebra.simplify", Mode::Home));
     assert!(!registry.is_enabled("algebra.simplify", Mode::Plot));
     assert!(registry.is_enabled("session.save", Mode::Plot));
-    // A later-phase command stays greyed in every mode.
-    assert!(!registry.is_enabled("session.declare", Mode::Home));
+    // A greyed command (a later phase's, ADR 0027 §4) stays greyed in every mode.
+    let greyed = Registry::builtin().with_unavailable(&["algebra.check"]);
+    assert!(!greyed.is_enabled("algebra.check", Mode::Home));
 }
 
 #[test]

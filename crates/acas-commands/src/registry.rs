@@ -54,6 +54,15 @@ impl Registry {
             .is_some_and(|spec| spec.available && spec.runs_in(mode))
     }
 
+    /// This registry with the commands `ids` not available, as a later phase's commands are
+    /// ([`LATER_PHASES`]): greyed in the menus and the palette, and refused with
+    /// `<Name>: not available yet` (ADR 0027 §4; ADR 0031, owner 2026-12-08: the greying is kept
+    /// for features after 0.1.0, and tests grey a command with this).
+    pub fn with_unavailable(self, ids: &[&str]) -> Self {
+        let _ = ids;
+        todo!("P9.8c: grey the given commands")
+    }
+
     /// The registry with every choice option the engine does not support left out (ADR 0019).
     /// A default that is left out falls back to the first option still offered.
     pub fn restricted_to(&self, caps: &Capabilities) -> Self {

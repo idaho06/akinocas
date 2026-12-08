@@ -8,6 +8,7 @@
 mod common;
 use common::*;
 
+use acas_app::app::AkinoApp;
 use acas_commands::Mode;
 use eframe::egui::{Key, Modifiers, Shape};
 use egui_kittest::kittest::Queryable;
@@ -115,15 +116,18 @@ fn esc_closes_the_palette() {
 
 #[test]
 fn a_greyed_row_is_refused_and_the_palette_stays_open() {
-    let mut h = app();
+    // Check greyed as a later phase's command would be (ADR 0027 §4).
+    let mut h = harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_unavailable(&["algebra.check"]),
+    );
+    author(&mut h, "x = 1");
     open_palette(&mut h);
-    type_text(&mut h, "declare");
+    type_text(&mut h, "check");
     press(&mut h, Key::Enter);
     assert_eq!(h.state().mode(), Mode::Palette);
-    assert_eq!(
-        h.state().status_text(),
-        "Declare variable: not available yet"
-    );
+    assert_eq!(h.state().status_text(), "Check: not available yet");
 }
 
 #[test]

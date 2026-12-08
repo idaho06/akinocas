@@ -7,6 +7,7 @@
 mod common;
 use common::*;
 
+use acas_app::app::AkinoApp;
 use acas_commands::Mode;
 use acas_session::{AngleUnit, Domain};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2};
@@ -181,13 +182,17 @@ fn an_app_command_from_the_menu_runs_at_once() {
 
 #[test]
 fn a_greyed_item_does_nothing() {
-    // Session ▸ Declare variable belongs to P9.8: its mnemonic does nothing and the menu
-    // stays open.
-    let mut h = app();
-    author(&mut h, "x");
-    alt_letter(&mut h, 's');
-    letter(&mut h, 'e');
-    assert_eq!(open_menu(&h), Some(SESSION));
+    // Algebra ▸ Check greyed as a later phase's command would be (ADR 0027 §4): its mnemonic
+    // does nothing and the menu stays open.
+    let mut h = harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_unavailable(&["algebra.check"]),
+    );
+    author(&mut h, "x = 1");
+    alt_letter(&mut h, 'a');
+    letter(&mut h, 'k');
+    assert_eq!(open_menu(&h), Some(ALGEBRA));
     assert_eq!(h.state().mode(), Mode::Menu);
     assert_eq!(h.state().session().entries().len(), 1);
 }
