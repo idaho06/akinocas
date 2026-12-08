@@ -39,6 +39,16 @@ pub const MATRIX_FUNCTIONS: &[&str] = &[
 /// Reserved constant names (input-syntax.md N5).
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
 
+/// The declaration domains as stored in child 1 of a `Declare` node, lowercase
+/// (implementation-plan P9.8b; derive-reference checks 44–48): `real`, `integer`, `complex`.
+pub const DECLARATION_DOMAINS: &[&str] = &["real", "integer", "complex"];
+
+/// The declaration intervals as stored in child 2 of a `Declare` node, lowercase
+/// (implementation-plan P9.8b; derive-reference checks 44–48): `all`, `positive`, `negative`,
+/// `nonnegative`, `nonpositive`.
+pub const DECLARATION_INTERVALS: &[&str] =
+    &["all", "positive", "negative", "nonnegative", "nonpositive"];
+
 /// The six trigonometric functions whose single argument is an angle, so the angle unit
 /// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
 pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];

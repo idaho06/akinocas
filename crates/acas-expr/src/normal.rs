@@ -1,7 +1,7 @@
 //! The normal-form check (architecture.md §4.1, input-syntax.md C3).
 
 use crate::ast::{Expr, Head};
-use crate::names::LIMIT_DIRECTIONS;
+use crate::names::{CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, LIMIT_DIRECTIONS};
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -40,7 +40,7 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         | Head::Gt
         | Head::Ge
         | Head::Define => children.len() == 2,
-        Head::Declare => todo!("P9.8b: name, domain and interval"),
+        Head::Declare => declare_ok(children),
         // Rule 4: unary heads.
         Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,
         // Rule 4: functions take any number of arguments.
@@ -83,4 +83,21 @@ fn limit_ok(children: &[Expr]) -> bool {
         ),
         _ => false,
     }
+}
+
+/// Rule 4 for `Declare` (implementation-plan P9.8b; derive-reference checks 44–48): exactly
+/// `[Sym(name), Sym(domain), Sym(interval)]`, where the name is not a reserved constant, the
+/// domain is one of [`DECLARATION_DOMAINS`], the interval one of [`DECLARATION_INTERVALS`],
+/// and `complex` only comes with `all`.
+fn declare_ok(children: &[Expr]) -> bool {
+    let [name, domain, interval] = children else {
+        return false;
+    };
+    let (Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)) = (name, domain, interval) else {
+        return false;
+    };
+    !CONSTANTS.contains(&name.as_str())
+        && DECLARATION_DOMAINS.contains(&domain.as_str())
+        && DECLARATION_INTERVALS.contains(&interval.as_str())
+        && (domain.as_str() != "complex" || interval.as_str() == "all")
 }

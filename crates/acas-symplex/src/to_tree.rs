@@ -157,7 +157,11 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         Head::Define => Err(ConvertError::Unsupported(
             "definitions have no symplex tree".to_owned(),
         )),
-        Head::Declare => todo!("P9.8b: declarations have no symplex tree"),
+        // A declaration (P9.8b; derive-reference checks 44–48) feeds the assumptions; it has
+        // no value to compute, so it has no symplex tree.
+        Head::Declare => Err(ConvertError::Unsupported(
+            "declarations have no symplex tree".to_owned(),
+        )),
         Head::Fn(name) => fn_node(name, children),
         // The transpose has its own head; the engine carries it as an application of
         // [`TRANSPOSE_FUNCTION`], exactly as an `Fn` of that name was carried before.

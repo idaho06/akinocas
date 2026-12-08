@@ -2,7 +2,8 @@
 //! export.
 
 use super::{
-    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
+    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of as base_level_of,
+    neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::GREEK_NAMES;
@@ -154,7 +155,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                     None => write_list(children, in_exp, out),
                 }
             }
-            Head::Declare => todo!("P9.8b: LaTeX declaration"),
+            Head::Declare => write_declare(children, in_exp, out),
             Head::Define => write_binary(children, in_exp, out, |lhs, rhs, out| {
                 write_loose(lhs, Level::Sum, in_exp, out);
                 out.push_str(" := ");
@@ -179,6 +180,32 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                 write_paren_args(children, in_exp, out);
             }
         },
+    }
+}
+
+/// Appends a declaration (implementation-plan P9.8b; derive-reference check 44a): the name
+/// written like any other symbol (T2, Greek and subscripts included), `\mathrel{:\in}`,
+/// `\mathrm{Domain}` with the domain capitalised, then the interval — `\ (0, \infty)`,
+/// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` — and nothing for `all`.
+fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
+    match children {
+        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+            write_loose(name, Level::Sum, in_exp, out);
+            out.push_str(" \\mathrel{:\\in} \\mathrm{");
+            out.push_str(&capitalize_first(domain.as_str()));
+            out.push('}');
+            if let Some(shape) = interval_shape(interval.as_str()) {
+                out.push_str("\\ ");
+                out.push(shape.open);
+                if shape.negative {
+                    out.push_str("-\\infty, 0");
+                } else {
+                    out.push_str("0, \\infty");
+                }
+                out.push(shape.close);
+            }
+        }
+        _ => write_list(children, in_exp, out),
     }
 }
 

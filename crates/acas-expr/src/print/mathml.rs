@@ -2,7 +2,8 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, factor_level, is_int_one, level_of as base_level_of, neg_operand, write_decimal_point,
+    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of as base_level_of,
+    neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::GREEK_LETTERS;
@@ -295,7 +296,7 @@ impl Printer<'_> {
                             None => self.write_list(children, in_exp),
                         }
                     }
-                    Head::Declare => todo!("P9.8b: MathML declaration"),
+                    Head::Declare => self.write_declare(children, in_exp),
                     Head::Define => match children {
                         [lhs, rhs] => {
                             self.out.push_str("<mrow>");
@@ -337,6 +338,42 @@ impl Printer<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// Appends a declaration (implementation-plan P9.8b; derive-reference checks 44–48): the
+    /// name through the child-0 path, so a selection on it still works (ML2), then
+    /// `<mo>:∈</mo>`, `<mi mathvariant="normal">Domain</mi>` with the domain capitalised,
+    /// and for one of the four intervals the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
+    /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative.
+    /// `all` shows no interval.
+    fn write_declare(&mut self, children: &[Expr], in_exp: bool) {
+        match children {
+            [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+                self.out.push_str("<mrow>");
+                self.write_child(0, name, Level::Sum, in_exp);
+                self.token("mo", ":∈");
+                let domain = capitalize_first(domain.as_str());
+                self.out.push_str("<mi mathvariant=\"normal\">");
+                self.escape(&domain);
+                self.out.push_str("</mi>");
+                if let Some(shape) = interval_shape(interval.as_str()) {
+                    self.out.push_str("<mo>");
+                    self.out.push(shape.open);
+                    self.out.push_str("</mo>");
+                    if shape.negative {
+                        self.out
+                            .push_str("<mo>−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>");
+                    } else {
+                        self.out.push_str("<mn>0</mn><mo>,</mo><mi>∞</mi>");
+                    }
+                    self.out.push_str("<mo>");
+                    self.out.push(shape.close);
+                    self.out.push_str("</mo>");
+                }
+                self.out.push_str("</mrow>");
+            }
+            _ => self.write_list(children, in_exp),
         }
     }
 

@@ -102,6 +102,25 @@ fn a_reserved_name_cannot_be_declared() {
 }
 
 #[test]
+fn every_constant_is_reserved() {
+    // Derive refuses to redefine its constants `pi` and `î` (checked 2026-12-08). The owner
+    // chose to reserve all four of ours, `i` included, though in the real domain `i` is an
+    // ordinary variable (N5).
+    for name in ["pi", "e", "i", "inf"] {
+        assert_eq!(
+            err(&format!("{name} :∈ Real")),
+            ParseErrorKind::ReservedName,
+            "{name}"
+        );
+        assert_eq!(
+            err(&format!("{name} := 3")),
+            ParseErrorKind::ReservedName,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn a_lone_colon_is_still_a_lex_error() {
     assert!(matches!(err("x : 3"), ParseErrorKind::Lex(_)));
 }

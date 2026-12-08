@@ -36,7 +36,8 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Pow => Level::Power,
             // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
             Head::Factorial | Head::Transpose => Level::Postfix,
-            Head::Declare => todo!("P9.8b: relation level"),
+            // A declaration binds like a relation: `x :∈ Real (0, inf)` (P9.8b).
+            Head::Declare => Level::Relation,
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }
@@ -80,6 +81,58 @@ pub(crate) fn neg_operand(term: &Expr) -> Option<&Expr> {
 /// Whether `e` is the integer 1 (the default order of `diff`).
 pub(crate) fn is_int_one(e: &Expr) -> bool {
     matches!(e, Expr::Int(n) if *n == BigInt::from(1))
+}
+
+/// One of Derive's four declaration intervals (implementation-plan P9.8b; derive-reference
+/// check 44a) as printed: the left and right delimiters, and whether the infinite bound is
+/// the negative one (`(-inf, 0…)`) or the positive one (`(0…, inf)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct IntervalShape {
+    /// The left delimiter: `(` or `[`.
+    pub open: char,
+    /// The right delimiter: `)` or `]`.
+    pub close: char,
+    /// Whether the interval is negative (`(-inf, 0…)`), so `inf` comes first with a minus.
+    pub negative: bool,
+}
+
+/// The printed shape of the declaration interval `interval`, or `None` for `all` (no
+/// interval) and unknown words (P9.8b): `positive` → `(0, inf)`, `nonnegative` →
+/// `[0, inf)`, `negative` → `(-inf, 0)`, `nonpositive` → `(-inf, 0]`.
+pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
+    match interval {
+        "positive" => Some(IntervalShape {
+            open: '(',
+            close: ')',
+            negative: false,
+        }),
+        "nonnegative" => Some(IntervalShape {
+            open: '[',
+            close: ')',
+            negative: false,
+        }),
+        "negative" => Some(IntervalShape {
+            open: '(',
+            close: ')',
+            negative: true,
+        }),
+        "nonpositive" => Some(IntervalShape {
+            open: '(',
+            close: ']',
+            negative: true,
+        }),
+        _ => None,
+    }
+}
+
+/// `word` with its first char uppercased (the declaration domains are lowercase ASCII):
+/// `real` → `Real` (P9.8b).
+pub(crate) fn capitalize_first(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
 }
 
 /// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10` (C5, T5): a

@@ -6,7 +6,10 @@
 //! tree the parser produces, and for normal-form trees with same-head groups (C7, ADR 0023),
 //! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
 
-use super::{Level, factor_level, is_int_one, level_of, neg_operand, write_decimal_point};
+use super::{
+    Level, capitalize_first, factor_level, interval_shape, is_int_one, level_of, neg_operand,
+    write_decimal_point,
+};
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
 
@@ -88,7 +91,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                     None => write_list(children, out),
                 }
             }
-            Head::Declare => todo!("P9.8b: x :∈ Real (0, inf)"),
+            Head::Declare => write_declare(children, out),
             Head::Define => write_binary(children, out, |target, rhs, out| {
                 write_expr(target, Level::Sum, out);
                 out.push_str(" := ");
@@ -120,6 +123,30 @@ fn write_bare(expr: &Expr, out: &mut String) {
             Head::Product => write_calculus("prod", children, out),
             Head::Taylor => write_calculus("taylor", children, out),
         },
+    }
+}
+
+/// Appends a declaration (implementation-plan P9.8b; derive-reference check 44a): `name :∈
+/// Domain` with the domain capitalised, then the interval — ` (0, inf)`, ` [0, inf)`,
+/// ` (-inf, 0)` or ` (-inf, 0]` — and nothing for `all`.
+fn write_declare(children: &[Expr], out: &mut String) {
+    match children {
+        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
+            write_expr(name, Level::Sum, out);
+            out.push_str(" :∈ ");
+            out.push_str(&capitalize_first(domain.as_str()));
+            if let Some(shape) = interval_shape(interval.as_str()) {
+                out.push(' ');
+                out.push(shape.open);
+                if shape.negative {
+                    out.push_str("-inf, 0");
+                } else {
+                    out.push_str("0, inf");
+                }
+                out.push(shape.close);
+            }
+        }
+        _ => write_list(children, out),
     }
 }
 

@@ -2,13 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use crate::ast::BinderRole;
+use crate::ast::{BinderRole, Head};
 use crate::names::CONSTANTS;
 use crate::{Expr, Name};
 
 /// The distinct free variables of `expr`, in name order: every `Sym` except the constants
-/// (`pi`, `e`, `i`, `inf`), the bound variable inside its binder's body, and a limit's
-/// direction. Bounds, points and orders are outside the binding.
+/// (`pi`, `e`, `i`, `inf`), the bound variable inside its binder's body, a limit's direction,
+/// and a declaration's domain and interval (only its declared name is a variable;
+/// implementation-plan P9.8b).
 pub fn free_variables(expr: &Expr) -> BTreeSet<Name> {
     free_variable_names(expr).into_iter().cloned().collect()
 }
@@ -41,7 +42,15 @@ where
         Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) && !bound.contains(&name) => {
             visit(name)
         }
-        Expr::Node(_, children) => {
+        Expr::Node(head, children) => {
+            // A declaration's child 0 is the declared variable; its domain and interval
+            // (children 1 and 2) are words, never free variables (implementation-plan
+            // P9.8b; derive-reference checks 44–48).
+            if *head == Head::Declare {
+                return children
+                    .first()
+                    .is_some_and(|child| walk(child, bound, visit));
+            }
             for (i, child) in children.iter().enumerate() {
                 let stop = match expr.binder_role(i) {
                     Some(BinderRole::BoundVariable | BinderRole::Direction) => false,

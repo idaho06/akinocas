@@ -93,8 +93,8 @@ pub enum ParseErrorKind {
     /// The same parameter name twice: `f(x, x) := 1` (S3). Span: the second occurrence.
     #[error("parameter names must be different")]
     DuplicateParameter,
-    /// A built-in function or reserved constant (`pi`, `e`, `inf`) defined or used as a
-    /// parameter: `sin := 3`, `f(pi) := 1`. Span: that name.
+    /// A built-in function or reserved constant (`pi`, `e`, `i`, `inf`) defined, used as a
+    /// parameter or declared: `sin := 3`, `f(pi) := 1`, `pi :∈ Real`. Span: that name.
     #[error("this name is reserved")]
     ReservedName,
     /// A matrix whose rows differ in length, or a bracket list mixing rows and plain items:

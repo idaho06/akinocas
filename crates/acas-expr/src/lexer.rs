@@ -70,6 +70,9 @@ pub enum TokenKind {
     Ge,
     /// `:=`
     Define,
+    /// `:∈` — or Derive's ASCII spelling `:epsilon`, which consumes exactly the 7 letters
+    /// `epsilon` (implementation-plan P9.8b; derive-reference checks 44, 44a, 48)
+    Declare,
 }
 
 /// A lexing error.
@@ -246,6 +249,21 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// Consumes the next `word.len()` chars iff they are exactly `word`, char for char, and
+    /// returns whether it did (nothing is consumed when they are not). Used for the ASCII
+    /// `:epsilon` spelling of `:∈` (P9.8b), which takes exactly the 7 lowercase letters,
+    /// whatever follows them.
+    fn eat_word(&mut self, word: &str) -> bool {
+        let chars: Vec<char> = word.chars().collect();
+        if (0..chars.len()).any(|i| self.peek_nth(i) != Some(chars[i])) {
+            return false;
+        }
+        for _ in 0..chars.len() {
+            self.bump();
+        }
+        true
+    }
+
     /// Byte offset just past the last consumed char.
     fn pos(&self) -> usize {
         self.pos
@@ -403,7 +421,8 @@ impl<'a> Lexer<'a> {
 
     /// Lexes the operator or punctuation starting with `c` at byte `start`. Two-char operators
     /// (`<=`, `>=`, `/=`, `:=`) win over their one-char prefixes; a `.` reaching here has no
-    /// digit after it.
+    /// digit after it. `∞` (U+221E) is a Unicode synonym of the name `inf`, like `π` is of
+    /// `pi` (P9.8b): it lexes as the single name token `inf`.
     fn operator(&mut self, start: usize, c: char) -> Result<TokenKind, LexError> {
         self.bump();
         let kind = match c {
@@ -430,6 +449,14 @@ impl<'a> Lexer<'a> {
             ':' => {
                 if self.eat('=') {
                     TokenKind::Define
+                } else if self.eat('\u{2208}') {
+                    // `:∈` — Derive's Declare Variable operator (P9.8b).
+                    TokenKind::Declare
+                } else if self.eat_word("epsilon") {
+                    // Derive's ASCII spelling `:epsilon` (derive-reference check 48): exactly
+                    // the 7 letters `epsilon` are consumed, whatever follows, so `Real` after
+                    // `:epsilonReal` lexes as its own name token.
+                    TokenKind::Declare
                 } else {
                     return Err(self.error(start, LexErrorKind::UnexpectedChar(c)));
                 }
@@ -451,6 +478,8 @@ impl<'a> Lexer<'a> {
             }
             '\u{2265}' => TokenKind::Ge,
             '.' => return Err(self.error(start, LexErrorKind::BadNumber)),
+            // `∞` (U+221E) is the name `inf` (P9.8b): the char is already consumed.
+            '\u{221E}' => TokenKind::Name("inf".to_string()),
             _ => return Err(self.error(start, LexErrorKind::UnexpectedChar(c))),
         };
         Ok(kind)

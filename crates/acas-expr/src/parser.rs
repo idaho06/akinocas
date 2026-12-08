@@ -3,19 +3,21 @@
 //! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6 (postfix
 //! `!` and the transpose backquote included), implicit multiplication in normal and tight mode
 //! (M1–M3, level 4b), character mode (N1–N7), function application (F1–F5), definitions with
-//! `:=` (S3), vectors and matrices (S1), and entry references `#n` (S4).
+//! `:=` (S3), declarations with `:∈` (P9.8b), vectors and matrices (S1), and entry references
+//! `#n` (S4).
 //! [`parse_canonical_text`] parses in the fixed canonical context (C2).
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
-    LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, greek_letter_name,
-    is_builtin_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
+    builtin_accepts, greek_letter_name, is_builtin_function, needs_parentheses,
+    split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -137,7 +139,10 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
         Some(tok) if tok.kind == TokenKind::Eq => tok.span.clone(),
         _ => return parse(input, ctx).map(Input::Expr),
     };
-    if tokens.iter().any(|tok| tok.kind == TokenKind::Define) {
+    if tokens
+        .iter()
+        .any(|tok| matches!(tok.kind, TokenKind::Define | TokenKind::Declare))
+    {
         return parse(input, ctx).map(Input::Expr);
     }
     let before = &input[..trailing_eq.start];
@@ -176,8 +181,18 @@ pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
 /// The body of [`parse`]; `canonical` switches on the fixed canonical context (C2).
 fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
     let tokens = lex(input)?;
-    // A `:=` switches to definition parsing (S3); without one the tokens are read as a plain
-    // expression.
+    // A `:∈` switches to declaration parsing (P9.8b): a declaration is only the whole input.
+    // Without one, a `:=` switches to definition parsing (S3); without either the tokens are
+    // read as a plain expression.
+    let declares: Vec<(usize, Range<usize>)> = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, tok)| tok.kind == TokenKind::Declare)
+        .map(|(i, tok)| (i, tok.span.clone()))
+        .collect();
+    if !declares.is_empty() {
+        return parse_declaration(&tokens, &declares, input);
+    }
     let define = tokens
         .iter()
         .enumerate()
@@ -308,10 +323,160 @@ fn parse_definition(
     parser.build(Head::Define, vec![(target, target_span), (rhs, rhs_span)])
 }
 
+/// Parses a declaration (implementation-plan P9.8b; derive-reference checks 44–48):
+/// `declares` are the `:∈` tokens of the input as `(index, span)` pairs. A declaration is
+/// only the whole input: the tokens before the first `:∈` must be exactly one name token
+/// (read in word mode, never split, N7 — `rate :∈ Real` declares `rate`), after it one
+/// domain name and optionally one of Derive's four intervals, read as raw tokens before any
+/// character-mode splitting. A `:∈` that is not alone, sits inside brackets or comes with
+/// a `:=` is `BadDeclaration` spanning that `:∈`; any other bad shape (a bad left side, an
+/// unknown or missing domain, a bad interval, extra tokens, an interval on Complex) spans
+/// the whole input.
+fn parse_declaration(
+    tokens: &[Token],
+    declares: &[(usize, Range<usize>)],
+    input: &str,
+) -> Result<Expr, ParseError> {
+    let (d, declare_span) = &declares[0];
+    // More than one `:∈`: the second one is refused on its own span.
+    if let Some((_, second)) = declares.get(1) {
+        return Err(bad_declaration(second.clone()));
+    }
+    // A `:=` anywhere in the input: the declaration is not the whole input.
+    if tokens.iter().any(|tok| tok.kind == TokenKind::Define) {
+        return Err(bad_declaration(declare_span.clone()));
+    }
+    // The `:∈` must sit at the top level: not inside parentheses or brackets.
+    let mut depth: i64 = 0;
+    for tok in tokens.iter().take(*d) {
+        match tok.kind {
+            TokenKind::LParen | TokenKind::LBracket => depth += 1,
+            TokenKind::RParen | TokenKind::RBracket => depth -= 1,
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(bad_declaration(declare_span.clone()));
+    }
+    let whole = || 0..input.len();
+    // The left side: exactly one name token, read in word mode (N7). A reserved name is
+    // `ReservedName` on that token, as on the left of `:=`.
+    let lhs: Vec<&Token> = tokens.iter().take(*d).collect();
+    let name = match lhs.as_slice() {
+        [tok] => match &tok.kind {
+            TokenKind::Name(raw) => {
+                let name = normalize_name(raw);
+                check_reserved(&name, &tok.span)?;
+                name
+            }
+            _ => return Err(bad_declaration(whole())),
+        },
+        _ => return Err(bad_declaration(whole())),
+    };
+    // The domain: one name token, matched case-insensitively against Real/Integer/Complex.
+    let rest = &tokens[*d + 1..];
+    let domain = match rest.first() {
+        Some(tok) => match &tok.kind {
+            TokenKind::Name(raw) => {
+                declaration_domain(raw).ok_or_else(|| bad_declaration(whole()))?
+            }
+            _ => return Err(bad_declaration(whole())),
+        },
+        None => return Err(bad_declaration(whole())),
+    };
+    // The interval: nothing (all), or exactly one of Derive's four; Complex takes none.
+    let interval = match declaration_interval(&rest[1..]) {
+        Some(interval) => interval,
+        None => return Err(bad_declaration(whole())),
+    };
+    if domain == "complex" && interval != "all" {
+        return Err(bad_declaration(whole()));
+    }
+    Ok(build::declare(&name, domain, interval))
+}
+
+/// A `BadDeclaration` error spanning `span` (P9.8b): the whole input for a bad shape, the
+/// `:∈` token itself when the declaration is not the whole input.
+fn bad_declaration(span: Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::BadDeclaration,
+        span,
+        hint: None,
+    }
+}
+
+/// The stored domain of a declaration for the domain word `word`, matched case-insensitively
+/// (P9.8b; derive-reference check 44): `Real` → `real`, `COMPLEX` → `complex`. `None` for any
+/// other word.
+fn declaration_domain(word: &str) -> Option<&'static str> {
+    DECLARATION_DOMAINS
+        .iter()
+        .find(|domain| word.eq_ignore_ascii_case(domain))
+        .copied()
+}
+
+/// The stored interval of a declaration for the raw tokens after the domain (P9.8b;
+/// derive-reference check 44a): `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]`, with
+/// `inf` for `∞` (which lexes as the name `inf`), or nothing for `all`. `None` for anything
+/// else — another interval, extra tokens, a bound that is not `0` or `inf`.
+fn declaration_interval(tokens: &[Token]) -> Option<&'static str> {
+    match tokens {
+        [] => Some("all"),
+        [open, zero, comma, bound, close]
+            if open.kind == TokenKind::LParen
+                && is_zero(zero)
+                && comma.kind == TokenKind::Comma
+                && is_inf(bound)
+                && close.kind == TokenKind::RParen =>
+        {
+            Some("positive")
+        }
+        [open, zero, comma, bound, close]
+            if open.kind == TokenKind::LBracket
+                && is_zero(zero)
+                && comma.kind == TokenKind::Comma
+                && is_inf(bound)
+                && close.kind == TokenKind::RParen =>
+        {
+            Some("nonnegative")
+        }
+        [open, minus, bound, comma, zero, close]
+            if open.kind == TokenKind::LParen
+                && minus.kind == TokenKind::Minus
+                && is_inf(bound)
+                && comma.kind == TokenKind::Comma
+                && is_zero(zero)
+                && close.kind == TokenKind::RParen =>
+        {
+            Some("negative")
+        }
+        [open, minus, bound, comma, zero, close]
+            if open.kind == TokenKind::LParen
+                && minus.kind == TokenKind::Minus
+                && is_inf(bound)
+                && comma.kind == TokenKind::Comma
+                && is_zero(zero)
+                && close.kind == TokenKind::RBracket =>
+        {
+            Some("nonpositive")
+        }
+        _ => None,
+    }
+}
+
+/// Whether `tok` is the integer `0`.
+fn is_zero(tok: &Token) -> bool {
+    matches!(&tok.kind, TokenKind::Int(n) if n.sign() == Sign::NoSign)
+}
+
+/// Whether `tok` is the name `inf` — the `∞` char lexes as this name (P9.8b).
+fn is_inf(tok: &Token) -> bool {
+    matches!(&tok.kind, TokenKind::Name(name) if name == "inf")
+}
+
 /// A normalized left-side name of a definition with its token span: the defined name or one
 /// parameter of `f(x, …)`.
 type DefName = (String, Range<usize>);
-
 /// The left side of `:=` with its names as lexed, before they are normalized and checked (S3).
 struct DefinitionTarget {
     /// The defined name (a Greek letter not yet stored by its name).
@@ -401,10 +566,12 @@ fn normalize_name(name: impl Into<String>) -> String {
     }
 }
 
-/// A built-in function or a reserved constant (`pi`, `e`, `inf`) may not be defined or used as
-/// a parameter (S3): `ReservedName` spanning that name's token.
+/// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`) may not
+/// be defined, used as a parameter (S3) or declared (P9.8b): `ReservedName` spanning that
+/// name's token. `i` is reserved too, though it is an ordinary variable in the real domain
+/// (N5), as Derive refuses to redefine its constants `pi` and `î` (owner, 2026-12-08).
 fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
-    if is_builtin_function(name) || matches!(name, "pi" | "e" | "inf") {
+    if is_builtin_function(name) || CONSTANTS.contains(&name) {
         return Err(ParseError {
             kind: ParseErrorKind::ReservedName,
             span: span.clone(),
