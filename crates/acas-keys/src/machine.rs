@@ -244,5 +244,6 @@ fn unbound_outcome(mode: Mode, class: ChordClass, tab: bool) -> KeyOutcome {
             }
         }
         Mode::Form | Mode::Menu | Mode::Palette => KeyOutcome::Pass,
+        Mode::Help => todo!("P9.1a: consumed like Home"),
     }
 }

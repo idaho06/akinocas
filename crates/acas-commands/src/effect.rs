@@ -54,6 +54,10 @@ pub enum Effect {
     /// Put the plot pane's picture on the clipboard (Edit ▸ Copy plot as image;
     /// implementation-plan P8.5; ADR 0029 §4, §14).
     CopyPlotImage,
+    /// Scroll the help pane (implementation-plan P9.1a): `help.line_up`/`help.line_down`
+    /// (`↑`/`↓`) and `help.page_up`/`help.page_down` (`PgUp`/`PgDn`). The app's scroll area
+    /// owns the scroll offset.
+    ScrollHelp(crate::help::HelpScroll),
     /// Write the plot to `path` in `format` (see below).
     ExportPlot {
         /// The file to write.

@@ -13,7 +13,7 @@ use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 
 use CommandKind::{App, Build, Rewrite};
-use Mode::{Author, Form, Home, Menu, Palette, Plot, Select};
+use Mode::{Author, Form, Help, Home, Menu, Palette, Plot, Select};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -103,8 +103,9 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("edit.redo", App, &["Ctrl+Y"], &[Home, Select, Plot]),
     ("palette.open", App, &["Ctrl+P"], &[Home, Select, Plot]),
     ("menu.open", App, &["F10"], &[Home, Select]),
-    ("help.context", App, &["F1"], &[Home, Select, Author]),
-    ("help.keys", App, &["?"], &[Home, Select]),
+    // P9.1a (ADR 0031 §4): F1 also works in Plot; `?` too, as there it is unbound.
+    ("help.context", App, &["F1"], &[Home, Select, Author, Plot]),
+    ("help.keys", App, &["?"], &[Home, Select, Plot]),
     // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
     // no default key (P).
     ("session.open_recent", App, &[], &[Home, Select, Plot]),
@@ -129,7 +130,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("session.domain", App, &[], &[Home, Select]),
     ("session.angles", App, &[], &[Home, Select]),
     ("session.declare", App, &[], &[Home, Select]),
-    ("help.syntax", App, &[], &[Home, Select]),
+    ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
     // Esc in the menu bar closes it (ADR 0027 §9, §12).
     ("menu.close", App, &["Esc"], &[Menu]),
@@ -137,6 +138,13 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("palette.prev", App, &["Up"], &[Palette]),
     ("palette.run", App, &["Enter"], &[Palette]),
     ("palette.close", App, &["Esc"], &[Palette]),
+    // The help pane (P9.1a; ADR 0031 §4): Esc or F1 closes it, the arrows and PgUp/PgDn
+    // scroll it.
+    ("help.close", App, &["Esc", "F1"], &[Help]),
+    ("help.line_up", App, &["Up"], &[Help]),
+    ("help.line_down", App, &["Down"], &[Help]),
+    ("help.page_up", App, &["PageUp"], &[Help]),
+    ("help.page_down", App, &["PageDown"], &[Help]),
     // Plot mode (implementation-plan P7.9; ADR 0028; interaction.md §3).
     ("plot.exit", App, &["Esc"], &[Plot]),
     ("plot.cross_left", App, &["Left"], &[Plot]),

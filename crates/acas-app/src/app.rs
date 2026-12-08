@@ -511,6 +511,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         for effect in effects {
             match effect {
                 Effect::InsertText(text) => self.insert_text(ctx, &text),
+                Effect::ScrollHelp(_) => todo!("P9.1b: scroll the help pane"),
                 // Edit ▸ Copy as text / LaTeX / MathML (P6.4, P8.5): the clipboard is the app's.
                 Effect::CopyText(text) => ctx.copy_text(text),
                 // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.

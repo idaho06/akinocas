@@ -40,6 +40,9 @@ pub struct AppState {
     /// The open command palette, if any (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
     /// §16): while one is open the mode is Palette; `None` outside Palette mode.
     pub palette: Option<PaletteState>,
+    /// The page the help pane shows (implementation-plan P9.1a; ADR 0031 §4): while it is
+    /// `Some` the mode is Help; `None` outside Help mode.
+    pub help: Option<crate::help::HelpKind>,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
     /// The selected part of the highlighted entry in Select mode (`Path::root()` = the whole

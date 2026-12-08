@@ -60,6 +60,9 @@ pub enum Mode {
     Menu,
     /// The command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
     Palette,
+    /// The help pane (implementation-plan P9.1; ADR 0031 §4–§5): `F1`, `?` or Help ▸ Input
+    /// syntax open it, `Esc` or `F1` closes it, back to the mode it was opened from.
+    Help,
 }
 
 impl Mode {

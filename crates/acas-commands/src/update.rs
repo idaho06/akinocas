@@ -15,6 +15,7 @@ use crate::effect::Effect;
 use crate::export;
 use crate::files;
 use crate::form;
+use crate::help::{self, HelpKind, HelpScroll};
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
@@ -284,6 +285,15 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.save"
         | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
+        // The help pane (implementation-plan P9.1a; ADR 0031 §4–§5).
+        "help.context" => help::open(state, HelpKind::Context(state.mode)),
+        "help.keys" => help::open(state, HelpKind::Keys),
+        "help.syntax" => help::open(state, HelpKind::Syntax),
+        "help.close" => help::close(state),
+        "help.line_up" => return vec![Effect::ScrollHelp(HelpScroll::LineUp)],
+        "help.line_down" => return vec![Effect::ScrollHelp(HelpScroll::LineDown)],
+        "help.page_up" => return vec![Effect::ScrollHelp(HelpScroll::PageUp)],
+        "help.page_down" => return vec![Effect::ScrollHelp(HelpScroll::PageDown)],
         "view.zoom_in" => zoom(state, 1),
         "view.zoom_out" => zoom(state, -1),
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {

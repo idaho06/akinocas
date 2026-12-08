@@ -251,16 +251,10 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): exports and preferences (Phase 8), themes and
-/// help pages (Phase 9), and Declare variable (P9.8, ADR 0029 §5); the palette is available
-/// since P6.5 and the file commands since P8.1c.
-const LATER: &[&str] = &[
-    "view.theme",
-    "session.declare",
-    "help.keys",
-    "help.syntax",
-    "help.context",
-];
+/// The commands of later phases (ADR 0027 §4): the theme (P9.2) and Declare variable (P9.8,
+/// ADR 0029 §5); the palette is available since P6.5, the file commands since P8.1c and the
+/// help pages since P9.1a.
+const LATER: &[&str] = &["view.theme", "session.declare"];
 
 #[test]
 fn commands_of_later_phases_are_not_available() {

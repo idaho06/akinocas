@@ -57,6 +57,7 @@ pub(crate) fn mode_name(mode: Mode) -> &'static str {
         Mode::Form => "FORM",
         Mode::Menu => "MENU",
         Mode::Palette => "PALETTE",
+        Mode::Help => todo!("P9.1a: HELP"),
     }
 }
 
