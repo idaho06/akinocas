@@ -35,7 +35,7 @@ use crate::layout_cache::LayoutCache;
 use crate::menu::MenuBar;
 use crate::paint::{AtlasTextures, FormulaBox, PaintColors, paint_list};
 use crate::plot::PlotPane;
-use crate::runtime::write_answer;
+use crate::runtime::{read_answer, write_answer};
 use crate::whichkey::WhichKey;
 
 /// The id source of the author line's text field (`egui::Id::unique(AUTHOR_ID)`).
@@ -121,6 +121,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The purpose of the file dialog currently open, if any (P8.1d): while one is open a
     /// second `ChooseFile` is ignored.
     dialog: Option<FilePurpose>,
+    /// The session file given on the command line, opened on the first frame of
+    /// [`Self::show`] (implementation-plan P9.3b; ADR 0031 §8): `akinocas file.acas`, the
+    /// `.acas` file association of the Windows installer.
+    open_on_start: Option<PathBuf>,
     /// The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): what it
     /// is for, and the slot [`Self::request_shot`]'s `request_screenshot` callback fills;
     /// [`Self::finish_shot`] takes it on a later frame. While one is pending a second request
@@ -217,6 +221,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             config: crate::config::ConfigDir::none(),
             chooser: None,
             dialog: None,
+            open_on_start: None,
             shot: None,
             quitting: false,
             sent_title: None,
@@ -283,10 +288,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// The app that opens the session file `path` on its first frame, as File ▸ Open would —
     /// the title, the status line and the recent files follow — or says why it could not
-    /// (implementation-plan P9.3b: `akinocas file.acas`, the `.acas` file association).
-    pub fn with_open(self, path: std::path::PathBuf) -> Self {
-        let _ = path;
-        todo!("P9.3b: open a file on the first frame")
+    /// (implementation-plan P9.3b; ADR 0031 §8: `akinocas file.acas`, the `.acas` file
+    /// association).
+    pub fn with_open(mut self, path: std::path::PathBuf) -> Self {
+        self.open_on_start = Some(path);
+        self
     }
 
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
@@ -296,10 +302,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Draws the whole window into `ui`, after draining the engine host's replies and running
-    /// the key machine on this frame's events.
+    /// Draws the whole window into `ui`, after opening the session file given on the command
+    /// line, if any, draining the engine host's replies and running the key machine on this
+    /// frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // P9.3b (ADR 0031 §8): a session file given on the command line opens on the first
+        // frame, before anything else reads the state — read exactly as the runtime answers
+        // `Effect::ReadFile` ([`read_answer`]) and the answer dispatched, so every effect (the
+        // title, the status line, the recent files) follows as for File ▸ Open.
+        if let Some(path) = self.open_on_start.take() {
+            let answer = read_answer(path);
+            self.dispatch(&ctx, answer);
+        }
         // Let the engine thread wake this context when it sends a reply, so the answer shows
         // without any input (P6.7b); cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());

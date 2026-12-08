@@ -32,7 +32,6 @@ impl Cli {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
-        let _ = args.into_iter();
-        todo!("P9.3b: parse with clap")
+        Cli::try_parse_from(args)
     }
 }

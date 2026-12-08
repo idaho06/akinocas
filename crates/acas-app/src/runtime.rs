@@ -24,7 +24,7 @@ use crate::engine_host::EngineHost;
 /// the host is gone, the job is answered [`Action::EngineUnavailable`] at once. Each
 /// [`Effect::CancelEngine`] sets that job's cancel token on the host. Each
 /// [`Effect::WriteFile`] is written atomically and answered at once ([`write_answer`]), each
-/// [`Effect::ReadFile`] read and answered with [`Action::FileRead`] or [`Action::FileFailed`].
+/// [`Effect::ReadFile`] read and answered at once ([`read_answer`]).
 /// Every other effect is returned, in order, for the app itself to run: the caret, the
 /// clipboard, the window, the file dialog, the config directory and the plot's pictures are the
 /// app's (P6.2c, P6.4, P8.1d, P8.2c, P8.4b, P8.5; ADR 0029; interaction.md §4, §5).
@@ -57,10 +57,7 @@ pub(crate) fn dispatch(
                 queue.extend(update(state, registry, answer));
             }
             Effect::ReadFile(path) => {
-                let answer = match std::fs::read_to_string(&path) {
-                    Ok(text) => Action::FileRead(path, text),
-                    Err(error) => Action::FileFailed(FilePurpose::Open, path, error.to_string()),
-                };
+                let answer = read_answer(path);
                 queue.extend(update(state, registry, answer));
             }
             other => app_effects.push(other),
@@ -75,5 +72,16 @@ pub(crate) fn write_answer(purpose: FilePurpose, path: PathBuf, bytes: &[u8]) ->
     match acas_session::write_atomic(&path, bytes) {
         Ok(()) => Action::FileWritten(purpose, path),
         Err(error) => Action::FileFailed(purpose, path, error.to_string()),
+    }
+}
+
+/// Reads `path` as text and returns the answer for `update()`: [`Action::FileRead`], or
+/// [`Action::FileFailed`] with purpose [`FilePurpose::Open`] and the error's message — how
+/// [`Effect::ReadFile`] is answered here, and how a session file given on the command line is
+/// read on the app's first frame (implementation-plan P9.3b; ADR 0031 §8).
+pub(crate) fn read_answer(path: PathBuf) -> Action {
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Action::FileRead(path, text),
+        Err(error) => Action::FileFailed(FilePurpose::Open, path, error.to_string()),
     }
 }

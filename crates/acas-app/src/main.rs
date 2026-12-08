@@ -1,13 +1,22 @@
 //! The AkinoCAS executable: a thin wrapper around the `acas_app` library.
 
+// A GUI-subsystem program on Windows: the app opens no console window (spike S9: the engine
+// worker child keeps its piped stdio, and a panic in it does not hang the app).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use acas_app::app::AkinoApp;
+use acas_app::args::Cli;
 use acas_app::config::ConfigDir;
 use acas_app::files::RfdChooser;
 use acas_app::fonts::install_fonts;
 use eframe::egui;
 
 fn main() -> eframe::Result {
-    if acas_app::worker::requested(std::env::args()) {
+    // The command line first (implementation-plan P9.3b; ADR 0031 §8): `--version`, `--help`
+    // and a bad argument are clap's errors, printed with their exit code; the hidden
+    // `--engine-worker` (P4.4) runs the engine worker instead of opening a window.
+    let cli = Cli::from_args(std::env::args_os()).unwrap_or_else(|e| e.exit());
+    if cli.engine_worker {
         std::process::exit(acas_app::worker::run());
     }
     let mut options = eframe::NativeOptions {
@@ -22,11 +31,15 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(
-                AkinoApp::with_worker()?
-                    .with_config(ConfigDir::platform())
-                    .with_chooser(RfdChooser::default()),
-            ))
+            let app = AkinoApp::with_worker()?
+                .with_config(ConfigDir::platform())
+                .with_chooser(RfdChooser::default());
+            // P9.3b (ADR 0031 §8): `akinocas file.acas` opens the file on the first frame.
+            let app = match cli.file {
+                Some(path) => app.with_open(path),
+                None => app,
+            };
+            Ok(Box::new(app))
         }),
     )
 }
