@@ -6,6 +6,7 @@ use std::f64::consts::{E, PI};
 use acas_expr::{Expr, Head, Name, names};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
+use num_traits::ToPrimitive;
 
 use crate::PlotError;
 
@@ -342,9 +343,12 @@ fn bigint_to_f64(n: &BigInt) -> f64 {
     n.to_string().parse::<f64>().unwrap_or(f64::NAN)
 }
 
-/// A rational as f64.
+/// A rational as f64, via [`ToPrimitive::to_f64`] on the `BigRational` itself: num-rational
+/// scales numerator and denominator to a common magnitude before dividing, so a ratio whose
+/// parts each overflow an f64 — `(10^400 + 1) / 10^399` — keeps its value instead of becoming
+/// `inf / inf = NaN`. `NaN` only when the conversion truly fails.
 fn rational_to_f64(r: &BigRational) -> f64 {
-    bigint_to_f64(r.numer()) / bigint_to_f64(r.denom())
+    r.to_f64().unwrap_or(f64::NAN)
 }
 
 /// `n!` for a non-negative integer `n` (exact to f64, `inf` from 171! on); `NaN` otherwise.

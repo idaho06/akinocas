@@ -95,6 +95,7 @@ dependencies = [
  "acas-expr",
  "num-bigint",
  "num-rational",
+ "num-traits",
  "thiserror 2.0.21",
 ]
 
