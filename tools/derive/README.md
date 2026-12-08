@@ -10,8 +10,12 @@ Use it to check Derive's behaviour before writing a golden row (ADR 0020, "mimic
 every finding in `.docs/research/derive-reference.md` §2b as a numbered check.
 
 ```bash
-just derive [-k KEYS] [-s shot.png] [-w SECONDS] input.mth
+just derive [-k KEYS] [-s shot.png] [-w SECONDS] [-n] input.mth
 ```
+
+- **`-n` (no save):** types only KEYS, waits SECONDS (default 60) and takes the `-s` screenshot.
+  Use it to see a prompt or a form in the middle of a command, for example
+  `just derive -n -w 12 -k "d v x enter" -s shot.png in.mth`.
 
 - **Input:** `input.mth` holds one Derive expression per line, in Derive's linear syntax: `SQRT(x)`,
   `INT(x^2,x)`, `TAYLOR(SIN(x),x,0,5)`, `[[1,2],[3,4]]`. Entries are numbered `#1`, `#2`, … in file

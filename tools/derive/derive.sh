@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run Derive 3.14 headless in DOSBox-X (flatpak) and capture its results.
 #
-# Usage: derive.sh [-k KEYS] [-s SHOT.png] [-w SECONDS] INPUT.MTH
+# Usage: derive.sh [-k KEYS] [-s SHOT.png] [-w SECONDS] [-n] INPUT.MTH
 #
 #   INPUT.MTH  expressions to load (Derive .MTH syntax, one per line); loaded as IN.MTH
 #   -k KEYS    DOSBox-X AUTOTYPE key names typed after loading (default: "s enter",
@@ -9,6 +9,8 @@
 #              a..z 0..9 enter esc space tab up down left right period comma minus.
 #   -s SHOT    also save a screenshot (PNG, trimmed) of the final screen
 #   -w SECONDS timeout waiting for Derive's output (default 60)
+#   -n         no save: type only KEYS, wait SECONDS (-w, default 60) and take the -s
+#              screenshot, to see a prompt or form in the middle of a command
 #
 # After KEYS the script types Transfer Save Derive OUT.MTH and prints that file (the
 # whole algebra window, linear syntax, with ;Simp(#n)-style annotations) to stdout.
@@ -20,16 +22,18 @@ set -euo pipefail
 keys="s enter"
 shot=""
 timeout=60
-while getopts "k:s:w:" opt; do
+save="t s d o u t period m t h enter"
+while getopts "k:s:w:n" opt; do
   case $opt in
     k) keys=$OPTARG ;;
     s) shot=$OPTARG ;;
     w) timeout=$OPTARG ;;
-    *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+    n) save="" ;;
+    *) sed -n '2,22p' "$0" >&2; exit 2 ;;
   esac
 done
 shift $((OPTIND - 1))
-[[ $# -eq 1 ]] || { sed -n '2,20p' "$0" >&2; exit 2; }
+[[ $# -eq 1 ]] || { sed -n '2,22p' "$0" >&2; exit 2; }
 input=$1
 derive_dir=${DERIVE_DIR:-$HOME/tmp/dosbox/DERIV314}
 [[ -f $derive_dir/DERIVE.EXE ]] || { echo "DERIVE.EXE not found in $derive_dir" >&2; exit 1; }
@@ -53,7 +57,7 @@ cycles=max
 mount c "$work/c"
 c:
 cd DERIVE
-autotype -w 3 -p 0.15 $keys t s d o u t period m t h enter
+autotype -w 3 -p 0.15 $keys $save
 DERIVE IN.MTH
 EOF
 
@@ -75,6 +79,10 @@ WORK=$work OUT=$out TIMEOUT=$timeout env -u WAYLAND_DISPLAY \
 
 if [[ -n $shot && -f $work/shot.png ]]; then
   magick "$work/shot.png" -trim +repage "$shot"
+fi
+if [[ -z $save ]]; then
+  [[ -n $shot ]] && echo "screenshot: $shot"
+  exit 0
 fi
 if [[ ! -s $out ]]; then
   echo "Derive produced no OUT.MTH within ${timeout}s (keys: $keys)" >&2
