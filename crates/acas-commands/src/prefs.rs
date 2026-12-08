@@ -67,6 +67,15 @@ impl Theme {
             Theme::Dark => "Dark",
         }
     }
+
+    /// The next theme of View ▸ Theme's cycle: System → Light → Dark → System.
+    pub fn next(self) -> Self {
+        match self {
+            Theme::System => Theme::Light,
+            Theme::Light => Theme::Dark,
+            Theme::Dark => Theme::System,
+        }
+    }
 }
 
 /// The `theme` values as `preferences.toml` spells them; the preferences form offers them

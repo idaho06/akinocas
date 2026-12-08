@@ -19,7 +19,6 @@ use crate::help::{self, HelpKind, HelpScroll};
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
-use crate::prefs::Theme;
 use crate::prefs_form;
 use crate::registry::Registry;
 use crate::run;
@@ -858,11 +857,7 @@ fn zoom(state: &mut AppState, delta: i32) {
 /// returns [`Effect::SavePreferences`] for the app to save and apply the preferences. Not an
 /// undo step (ADR 0019 §4): the session, its revision and the mode do not change.
 fn cycle_theme(state: &mut AppState) -> Vec<Effect> {
-    state.prefs.theme = match state.prefs.theme {
-        Theme::System => Theme::Light,
-        Theme::Light => Theme::Dark,
-        Theme::Dark => Theme::System,
-    };
+    state.prefs.theme = state.prefs.theme.next();
     state.info(format!("Theme: {}", state.prefs.theme.name()));
     vec![Effect::SavePreferences(state.prefs.clone())]
 }
