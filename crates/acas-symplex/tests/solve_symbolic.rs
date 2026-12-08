@@ -262,3 +262,53 @@ fn a_numeric_cubic_keeps_its_closed_form() {
         .collect();
     assert_eq!(got, ["3", "2", "1"]);
 }
+
+// --- P9.11b: xᵏ substitution (ADR 0033 Decision 3; derive-reference §2i check 59) ---
+// A factor whose exponents with non-zero coefficients have a gcd k > 1 is solved for y = xᵏ;
+// each root r of the reduced polynomial gives the k roots r^(1/k)·ωʲ, ω = e^(2πi/k).
+
+#[test]
+fn x6_plus_p_x2_plus_q_has_six_roots() {
+    // y = x^2: y^3 + p*y + q. The rows avoid repeated or zero roots of the cubic, so the six
+    // roots ±sqrt(r) are distinct.
+    assert_roots(
+        real(),
+        "x^6 + p*x^2 + q = 0",
+        &["p", "q"],
+        &[&["-7", "6"], &["0", "1"], &["1", "-1"]],
+        6,
+    );
+}
+
+// x^8 + p*x^4 + q (8 roots) is specified with P9.11c: symplex succeeds there with only 4
+// roots, so it needs the root-count distrust rule, not just the xᵏ path.
+
+#[test]
+fn a_biquadratic_stays_with_symplex() {
+    // x^4 + p*x^2 + q is solved by symplex itself (check 59's `x^4+p*x^2+q` is unchanged);
+    // the xᵏ path must not alter it.
+    assert_roots(
+        real(),
+        "x^4 + p*x^2 + q = 0",
+        &["p", "q"],
+        &[&["-5", "4"], &["-2", "-3"]],
+        4,
+    );
+}
+
+#[test]
+fn x10_plus_p_x2_plus_q_is_still_unsolved() {
+    // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). P9.11d (ADR 0033) turns
+    // this error into Derive's echo; until then the error stands.
+    let response = run(
+        EngineOp::Solve {
+            expr: typed("x^10 + p*x^2 + q = 0"),
+            vars: vec![Name::new("x")],
+        },
+        real(),
+    );
+    assert!(
+        matches!(response, Err(EngineError::Math(_))),
+        "{response:?}"
+    );
+}
