@@ -2,7 +2,10 @@
 //! derive-reference checks 49): which page the pane shows, how it scrolls, and the pages as
 //! data the app draws. The key pages are built by `acas_keys::help::page` from the registry and
 //! the effective key map, so a `keymap.toml` rebind shows; the syntax page is static text,
-//! [`syntax_page`], whose rule ids are those of `input-syntax.md`.
+//! [`syntax_page`], whose rule ids are those of `input-syntax.md`. The `Keys in AUTHOR mode`
+//! page appends [`author_sections`]: the reserved names and how to define and declare.
+
+use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
 
 use crate::spec::Mode;
 use crate::update::{enter_mode, leave_mode};
@@ -151,6 +154,68 @@ pub fn syntax_page() -> HelpPage {
             })
             .collect(),
     }
+}
+
+/// The extra sections of the `Keys in AUTHOR mode` page, after the mode's key rows: the reserved
+/// names the author line refuses, and how to define and declare. The name lists come from
+/// `acas_expr::names`, so they cannot drift from the parser. The rows are `(example as typed,
+/// what it means, a plain-language explanation)` — unlike [`syntax_page`], no rule id shows.
+pub fn author_sections() -> Vec<HelpSection> {
+    let functions: Vec<&str> = BUILTIN_FUNCTIONS
+        .iter()
+        .chain(MATRIX_FUNCTIONS.iter())
+        .copied()
+        .collect();
+    vec![
+        HelpSection {
+            heading: "Reserved names".to_string(),
+            rows: vec![
+                HelpRow {
+                    keys: CONSTANTS.join(", "),
+                    label: "Reserved constants: they cannot be defined, declared or used as \
+                            parameters."
+                        .to_string(),
+                    detail: "`pi := 3` or `pi :∈ Real` give the error `this name is \
+                             reserved`."
+                        .to_string(),
+                },
+                HelpRow {
+                    keys: functions.join(", "),
+                    label: "Reserved built-in function words, refused the same way.".to_string(),
+                    detail: "`sin := 3` or `f(sin) := 1` give the error `this name is \
+                             reserved`."
+                        .to_string(),
+                },
+            ],
+        },
+        HelpSection {
+            heading: "Define and declare".to_string(),
+            rows: vec![
+                HelpRow {
+                    keys: "a := 2".to_string(),
+                    label: "Define a variable: a stands for 2.".to_string(),
+                    detail: "The left side is one whole name: `ab := 2` defines `ab`, not a·b. \
+                             The right side may be a relation: `eq := x^2 = 4`."
+                        .to_string(),
+                },
+                HelpRow {
+                    keys: "f(x) := x^2".to_string(),
+                    label: "Define a function: f(3) is 9.".to_string(),
+                    detail: "More parameters are comma-separated: `g(x, y) := x y`; the \
+                             parameter names must be distinct and not reserved."
+                        .to_string(),
+                },
+                HelpRow {
+                    keys: "x :∈ Real".to_string(),
+                    label: "Declare a variable's domain.".to_string(),
+                    detail: "Real, Integer or Complex, with an optional interval: \
+                             `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
+                             `x :epsilon Real (0, inf)`."
+                        .to_string(),
+                },
+            ],
+        },
+    ]
 }
 
 /// `help.context` / `help.keys` / `help.syntax`: enters Help mode (remembering the mode it was

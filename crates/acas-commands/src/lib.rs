@@ -33,7 +33,9 @@ pub use effect::{Effect, JobId};
 pub use env::env_from;
 pub use files::{FilePurpose, FileRequest, RECENT_LIMIT, remember};
 pub use form::{FieldKind, FormField, FormState};
-pub use help::{HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, syntax_page};
+pub use help::{
+    HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, syntax_page,
+};
 pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
