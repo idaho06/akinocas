@@ -34,6 +34,24 @@ fn f1_shows_the_home_keys_beside_the_entries() {
 }
 
 #[test]
+fn f1_in_author_mode_also_lists_the_reserved_names_and_how_to_define() {
+    let mut h = app();
+    letter(&mut h, 'a');
+    h.run_steps(2);
+    assert_eq!(h.state().mode(), Mode::Author);
+    f1(&mut h);
+    assert!(h.query_by_label("Keys in AUTHOR mode").is_some());
+    // The key rows first, then the reserved names and the define/declare examples.
+    assert!(h.query_by_label("Accept").is_some());
+    assert!(h.query_by_label("pi, e, i, inf").is_some());
+    // Both reserved rows say so: the constants and the built-in function words.
+    assert!(h.query_all_by_label_contains("reserved").count() >= 2);
+    assert!(h.query_by_label("a := 2").is_some());
+    assert!(h.query_by_label("f(x) := x^2").is_some());
+    assert!(h.query_by_label("x :∈ Real").is_some());
+}
+
+#[test]
 fn esc_closes_the_pane() {
     let mut h = app();
     f1(&mut h);
