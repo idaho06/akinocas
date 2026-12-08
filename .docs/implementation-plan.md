@@ -3068,6 +3068,21 @@ Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are i
 - **Commit:** `docs: derive checks for declare and help`.
 
 ### P9.1 Help
+- **Status:** done (2026-12-08).
+  - **P9.1a:** `dd6c264` and `6941bba` (tests), `fa844e4` (feat), refactor `c905d81` (one
+    `Mode::name`).
+    - The registry adds `help.close`, `help.line_up/down` and `help.page_up/down`.
+    - F1 and `?` also work in Plot.
+    - The syntax page has 38 examples, each with its rule id.
+  - **P9.1b:** `5133da0` (tests), `7bad7a8` (feat), refactor `2f19e0d`.
+    - The pane takes the plot pane's place while it is open.
+  - **The owner's live check (Linux) found two layout faults,** both fixed before the feat
+    commit, with a test each:
+    - a three-column grid squeezed the descriptions to a few letters a line, so a row is now
+      the keys, then the name with its description wrapping under it;
+    - the pane could not be resized, because the scroll area shrank to its content.
+
+    The check then passed.
 - **P9.1a `acas-keys` + `acas-commands`:**
   - **Help mode:** a `Mode::Help`. `Esc` and `F1` close it, and `↑`/`↓` and `PgUp`/`PgDn`
     scroll.
@@ -3088,6 +3103,12 @@ Phase 9 was detailed at its mini-gate on 2026-12-08. The owner's decisions are i
   - the owner's live check (`.screenshots/p9.1-*.png`).
 
 ### P9.2 Themes
+- **Status:** done (2026-12-08). The owner's live check passed on Linux.
+  - **P9.2a:** `8ee2593` (tests), `ad4c499` (feat). Declare variable is the last greyed
+    command.
+  - **P9.2b:** `40c6665` (tests), `adc9cb6` (feat).
+    - `sync_theme` sets egui's theme preference only when it differs.
+    - The colours are read from the visuals every frame, so no cache needs resetting.
 - **P9.2a `acas-commands`:**
   - `[appearance] theme = "system" | "light" | "dark"` in `Preferences`, with `system` the
     default. An unknown value gives `system` and a message;
@@ -3134,6 +3155,8 @@ Follows derive-reference checks 44–48 and ADR 0031 §7.
   - the owner's live check.
 
 ### P9.6 `acas-expr` + `acas-symplex`: Phase 4 follow-ups 4 and 5
+- **Status:** done (2026-12-08): `9cd1255` (tests), `2baa5ef` (feat), `45f28e8` (rule 7),
+  refactor `bde6fac`. No golden row and no saved-file text changed.
 - **Spec:**
   - `Head::Transpose` replaces the function name `transpose` everywhere it is special-cased:
     the parser, the three printers, `level_of` and the matrix pass;
