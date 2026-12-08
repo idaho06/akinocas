@@ -2,7 +2,7 @@
 //! derive-reference §2a, §2b check 4, §7, §2b check 12).
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::build::{eq, sym, vector};
+use acas_expr::build::{add, eq, int, mul, neg, sym, vector};
 use acas_expr::{Expr, Head, Name};
 use symplex::context::Context;
 use symplex::errors::SymplexError;
@@ -39,23 +39,46 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// original error stands. When symplex succeeds with an incomplete answer — fewer distinct
 /// roots than the polynomial's distinct irreducible factors add up to in degree — it is
 /// distrusted and redone the same way (see [`poly_roots::complete_roots`]; ADR 0033 Decision
-/// 2); when that finds no roots, symplex's own answer stands.
+/// 2); when that finds no roots, symplex's own answer stands. When symplex refuses the
+/// equation and [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives
+/// them (degree above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the
+/// equation itself is echoed as one result entry instead of an error (implementation-plan
+/// P9.11d; ADR 0033 Decision 1; see [`echo_entry`]).
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let unknown = unknown_of(expr, vars)?;
     // The sides are decided before the context is created (error precedence): an inequality
     // is refused even when declaring the unknown would fail.
-    let equation = equation(expr)?;
+    let equation_ast = equation(expr)?;
     let ctx = new_context();
     declare_except(&ctx, expr, settings, &[unknown])?;
-    let equation = equation.to_ex(&ctx, settings)?;
+    let equation_ex = equation_ast.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
-    let roots = or_no_solution(|| match equation.solve(&var) {
+    // Set when symplex refuses the equation and our own polynomial roots find none either:
+    // the echo is returned instead of the error (see [`echo_entry`]).
+    let mut echo_on_failure = false;
+    let roots = match or_no_solution(|| match equation_ex.solve(&var) {
         Err(e @ SymplexError::ComputationFailed { .. }) => {
-            poly_roots::symbolic_poly_roots(&equation, &var).ok_or(e)
+            match poly_roots::symbolic_poly_roots(&equation_ex, &var) {
+                Some(roots) => Ok(roots),
+                None => {
+                    echo_on_failure = true;
+                    Err(e)
+                }
+            }
         }
-        Ok(roots) => Ok(poly_roots::complete_roots(&equation, &var, &roots).unwrap_or(roots)),
+        Ok(roots) => Ok(poly_roots::complete_roots(&equation_ex, &var, &roots).unwrap_or(roots)),
         Err(e) => Err(e),
-    })?;
+    }) {
+        Ok(roots) => roots,
+        Err(EngineError::Math(_)) if echo_on_failure => {
+            let entry = echo_entry(&equation_ast, &equation_ex, &var)?;
+            return Ok(EngineOutput {
+                results: vec![entry],
+                note: None,
+            });
+        }
+        Err(e) => return Err(e),
+    };
     if roots.is_empty() {
         return no_solutions();
     }
@@ -187,6 +210,85 @@ impl Equation<'_> {
 /// One solution entry `name = value`, presented.
 fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
     Ok(eq(sym(name), present(from_ex(value)?)))
+}
+
+/// The echo of an unsolvable equation (implementation-plan P9.11d; ADR 0033 Decision 1;
+/// derive-reference §2i check 58): the equation rearranged as one result entry, not an error.
+/// A polynomial in the unknown echoes as (terms with the unknown) = −(the other terms), in
+/// the unknown's descending powers (see [`polynomial_echo`]); anything else as
+/// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left moved
+/// to the right as in Derive (check 58) — and a bare expression as `e = 0`.
+fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Expr, EngineError> {
+    if let Some(echo) = polynomial_echo(equation_ex, var)? {
+        return Ok(echo);
+    }
+    match equation_ast {
+        Equation::Sides(l, r) => {
+            let (l, r) = (*l, *r);
+            let diff = if *r == int(0) {
+                // A zero right side drops out: `e = 0` echoes as `e = 0`.
+                l.clone()
+            } else if matches!(l, Expr::Sym(_)) {
+                // A bare unknown on the left moves to the right (check 58: `x = COS(x)`
+                // echoes `COS(x) - x = 0`).
+                add(vec![r.clone(), neg(l.clone())])
+            } else {
+                add(vec![l.clone(), neg(r.clone())])
+            };
+            Ok(eq(present(diff), int(0)))
+        }
+        Equation::Whole(e) => Ok(eq(present((*e).clone()), int(0))),
+    }
+}
+
+/// The polynomial echo of `equation_ex = 0` in `var` (see [`echo_entry`]): `Some` of the entry
+/// "(terms with `var`) = −(the constant term)", the terms in `var`'s descending powers, when
+/// `equation_ex` is a polynomial in `var` of degree at least 1; `None` when it is not. The
+/// coefficients come from [`Ex::coeffs`], so `x^5 + p*x + q = 0` echoes as `x^5 + p*x = -q` and
+/// `(x - a)*(x^5 + p*x + q) = 0` as `x^6 - a*x^5 + p*x^2 + (q - a*p)*x = a*q`.
+fn polynomial_echo(equation_ex: &Ex, var: &Ex) -> Result<Option<Expr>, EngineError> {
+    let Some(n) = equation_ex.degree(var) else {
+        return Ok(None);
+    };
+    if n == 0 {
+        return Ok(None);
+    }
+    let Some(coeffs) = equation_ex.coeffs(var) else {
+        return Ok(None);
+    };
+    let ctx = var.context();
+    let mut terms: Vec<Expr> = Vec::new();
+    // Descending powers of the unknown; a zero coefficient (or one past the vector) drops out.
+    for e in (1..=n).rev() {
+        let Some(coeff) = coeffs.get(e) else {
+            continue;
+        };
+        if coeff.is_zero_structural() {
+            continue;
+        }
+        let power = present(from_ex(&var.pow(&ctx.int(e as i64)))?);
+        let coeff = present(from_ex(coeff)?);
+        let term = match coeff {
+            // A coefficient of −1 negates the bare power, any other negated coefficient
+            // negates the product.
+            Expr::Node(Head::Neg, inner) => match inner.as_slice() {
+                [only] if *only == int(1) => neg(power),
+                [only] => neg(present(mul(vec![only.clone(), power]))),
+                _ => mul(vec![Expr::Node(Head::Neg, inner), power]),
+            },
+            // A coefficient of one is the bare power.
+            ref one if *one == int(1) => power,
+            other => mul(vec![other, power]),
+        };
+        terms.push(term);
+    }
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    let zero = ctx.int(0);
+    let constant = coeffs.first().unwrap_or(&zero);
+    let right = present(from_ex(&(-constant.clone()))?);
+    Ok(Some(eq(add(terms), right)))
 }
 
 /// Runs a symplex solve, mapping `NoSolution` to an empty list; any other error is a math

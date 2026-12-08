@@ -358,7 +358,10 @@ fn x10_plus_p_x2_plus_q_is_echoed() {
 #[test]
 fn a_transcendental_equation_is_echoed_as_left_minus_right() {
     // x = cos(x): not a polynomial in x, so the echo is left − right = 0 (check 58).
-    assert_eq!(result_texts("x = cos(x)"), vec![canonical("cos(x) - x = 0")]);
+    assert_eq!(
+        result_texts("x = cos(x)"),
+        vec![canonical("cos(x) - x = 0")]
+    );
     // A bare expression is solved as e = 0 and echoed the same way.
     assert_eq!(
         result_texts("sin(x)^3 + a*sin(x) + 1 = 0"),
