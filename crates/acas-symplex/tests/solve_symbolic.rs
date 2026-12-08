@@ -7,7 +7,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{Domain, EngineError, EngineOp, EngineOutput, EvalSettings};
+use acas_engine::{Domain, EngineOp, EngineOutput, EvalSettings};
 use acas_expr::build::sym;
 use acas_expr::{Expr, Head, Name, print_canonical, substitute};
 
@@ -221,35 +221,46 @@ fn a_product_is_solved_factor_by_factor() {
     );
 }
 
-#[test]
-fn a_quintic_with_parameters_is_still_refused() {
-    // Degree 5 has no general formula: the original error stands, with no partial roots.
+/// The canonical texts of the Solve results for `equation` (panics on an Err response).
+fn result_texts(equation: &str) -> Vec<String> {
     let response = run(
         EngineOp::Solve {
-            expr: typed("x^5 + p*x + q = 0"),
+            expr: typed(equation),
             vars: vec![Name::new("x")],
         },
         real(),
     );
-    assert!(
-        matches!(response, Err(EngineError::Math(_))),
-        "{response:?}"
+    let Ok(EngineOutput { results, .. }) = response else {
+        panic!("{equation}: {response:?}");
+    };
+    results.iter().map(print_canonical).collect()
+}
+
+/// `text` parsed and printed canonically, so comparison is in normal form on both sides.
+fn canonical(text: &str) -> String {
+    print_canonical(&typed(text))
+}
+
+// --- P9.11d: the echo (ADR 0033 Decision 1; derive-reference §2i checks 58–60) ---
+// When every strategy fails, Solve returns the equation rearranged as one entry annotated
+// Solve(#n), not an error: a polynomial in the unknown as (terms with the unknown) = −(the
+// other terms), descending powers; anything else as left − right = 0.
+
+#[test]
+fn a_quintic_with_parameters_is_echoed() {
+    // Degree 5 has no general formula (Abel–Ruffini); Derive echoes it (check 58).
+    assert_eq!(
+        result_texts("x^5 + p*x + q = 0"),
+        vec![canonical("x^5 + p*x = -q")]
     );
 }
 
 #[test]
-fn a_product_with_an_unsolvable_factor_gives_no_partial_roots() {
-    // x = a alone would be a partial answer: the quintic factor keeps the error.
-    let response = run(
-        EngineOp::Solve {
-            expr: typed("(x - a)*(x^5 + p*x + q) = 0"),
-            vars: vec![Name::new("x")],
-        },
-        real(),
-    );
-    assert!(
-        matches!(response, Err(EngineError::Math(_))),
-        "{response:?}"
+fn a_product_with_an_unsolvable_factor_is_echoed_not_partial() {
+    // x = a alone would be a partial answer; the echo is the whole rearranged product.
+    assert_eq!(
+        result_texts("(x - a)*(x^5 + p*x + q) = 0"),
+        vec![canonical("x^6 - a*x^5 + p*x^2 + (q - a*p)*x = a*q")]
     );
 }
 
@@ -335,18 +346,31 @@ fn a_biquadratic_stays_with_symplex() {
 }
 
 #[test]
-fn x10_plus_p_x2_plus_q_is_still_unsolved() {
-    // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). P9.11d (ADR 0033) turns
-    // this error into Derive's echo; until then the error stands.
-    let response = run(
-        EngineOp::Solve {
-            expr: typed("x^10 + p*x^2 + q = 0"),
-            vars: vec![Name::new("x")],
-        },
-        real(),
+fn x10_plus_p_x2_plus_q_is_echoed() {
+    // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). Derive echoes it as
+    // x^10+p*x^2=-q (check 59).
+    assert_eq!(
+        result_texts("x^10 + p*x^2 + q = 0"),
+        vec![canonical("x^10 + p*x^2 = -q")]
     );
-    assert!(
-        matches!(response, Err(EngineError::Math(_))),
-        "{response:?}"
+}
+
+#[test]
+fn a_transcendental_equation_is_echoed_as_left_minus_right() {
+    // x = cos(x): not a polynomial in x, so the echo is left − right = 0 (check 58).
+    assert_eq!(result_texts("x = cos(x)"), vec![canonical("cos(x) - x = 0")]);
+    // A bare expression is solved as e = 0 and echoed the same way.
+    assert_eq!(
+        result_texts("sin(x)^3 + a*sin(x) + 1 = 0"),
+        vec![canonical("sin(x)^3 + a*sin(x) + 1 = 0")]
     );
+}
+
+#[test]
+fn a_successful_symplex_answer_is_not_echoed() {
+    // exp(x) + x = 0: symplex succeeds (a LambertW root); Derive echoes it, we keep the root
+    // (ADR 0033: only failures echo).
+    let texts = result_texts("exp(x) + x = 0");
+    assert_eq!(texts.len(), 1);
+    assert!(texts[0].contains("Lambert"), "{}", texts[0]);
 }
