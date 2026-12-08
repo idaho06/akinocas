@@ -89,10 +89,9 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     let results = solutions
         .iter()
         .map(|solution| {
-            let entries = unknowns
-                .iter()
-                .zip(solution)
-                .map(|(&name, value)| solution_entry(name, value))
+            let entries = pair_solution(&unknowns, solution)?
+                .into_iter()
+                .map(|(name, value)| solution_entry(name, value))
                 .collect::<Result<Vec<_>, EngineError>>()?;
             Ok(vector(entries))
         })
@@ -101,6 +100,28 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         results,
         note: None,
     })
+}
+
+/// Pairs each unknown with its value in one solution, in order (implementation-plan P9.7
+/// code-review follow-up: `solve.rs` zipped without a length check). symplex returns one
+/// value per unknown; a mismatch is an engine inconsistency, so it is an internal error
+/// rather than a silent truncation.
+fn pair_solution<'a>(
+    unknowns: &[&'a str],
+    solution: &'a [Ex],
+) -> Result<Vec<(&'a str, &'a Ex)>, EngineError> {
+    if solution.len() != unknowns.len() {
+        return Err(EngineError::Internal(format!(
+            "solve: {} values for {} unknowns",
+            solution.len(),
+            unknowns.len()
+        )));
+    }
+    Ok(unknowns
+        .iter()
+        .zip(solution)
+        .map(|(&name, value)| (name, value))
+        .collect())
 }
 
 /// The variable to solve for: the one name of `vars`, else the expression's only free
@@ -172,4 +193,46 @@ fn no_solutions() -> EngineResponse {
         results: Vec::new(),
         note: Some("No solutions found".into()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairs_equal_lengths_in_order() {
+        let ctx = new_context();
+        let unknowns = ["x", "y"];
+        let solution = [ctx.int(1), ctx.int(2)];
+        let pairs = pair_solution(&unknowns, &solution).unwrap();
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].0, "x");
+        assert_eq!(pairs[0].1, &ctx.int(1));
+        assert_eq!(pairs[1].0, "y");
+        assert_eq!(pairs[1].1, &ctx.int(2));
+    }
+
+    #[test]
+    fn rejects_a_shorter_solution() {
+        let ctx = new_context();
+        let unknowns = ["x", "y", "z"];
+        let solution = [ctx.int(1), ctx.int(2)];
+        let err = pair_solution(&unknowns, &solution).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Internal("solve: 2 values for 3 unknowns".into())
+        );
+    }
+
+    #[test]
+    fn rejects_a_longer_solution() {
+        let ctx = new_context();
+        let unknowns = ["x", "y"];
+        let solution = [ctx.int(1), ctx.int(2), ctx.int(3)];
+        let err = pair_solution(&unknowns, &solution).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Internal("solve: 3 values for 2 unknowns".into())
+        );
+    }
 }
