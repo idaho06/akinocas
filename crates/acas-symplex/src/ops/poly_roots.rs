@@ -4,17 +4,22 @@
 //! with `ComputationFailed`. Here the polynomial is factored in the variable and each factor is
 //! solved on its own: degree 1 and 2 by symplex's `solve`, degree 3 and 4 as the eigenvalues of
 //! the factor's companion matrix — the public route to symplex's parametric Cardano and Ferrari.
-//! One factor that stays unsolved gives no roots at all, not a partial list.
+//! A factor whose non-zero coefficients sit at exponents with a gcd k > 1 is a polynomial in
+//! `var^k` and is solved by the substitution `y = var^k`, recursively (implementation-plan
+//! P9.11b; ADR 0033 Decision 3): each root `r` of the reduced polynomial gives the k roots
+//! `r^(1/k)·e^(2πi·j/k)`, so `x^6 + p*x^2 + q` gets all 6 roots while `x^10 + p*x^2 + q` stays
+//! unsolved (a quintic in `y`). One factor that stays unsolved gives no roots at all, not a
+//! partial list.
 
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 use symplex::tree::ExprTree;
 
 /// The distinct roots of `poly = 0` in `var`, or `None` when they cannot all be given: `poly`
-/// not a non-constant polynomial in `var`, a factor of degree above 4 (no general formula), or
-/// any factor whose roots are not found. The factors are solved in `factor_list`'s order, and a
-/// root whose tree equals one already collected is skipped, so a factor's repeated root appears
-/// once.
+/// not a non-constant polynomial in `var`, a factor whose roots no formula gives (degree above
+/// 4 once it is reduced by the xᵏ substitution), or any factor whose roots are not found. The
+/// factors are solved in `factor_list`'s order, and a root whose tree equals one already
+/// collected is skipped, so a factor's repeated root appears once.
 pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
     if matches!(poly.degree(var), None | Some(0)) {
         return None;
@@ -38,17 +43,74 @@ pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
     Some(roots)
 }
 
-/// The roots of one factor of a polynomial (see [`symbolic_poly_roots`]): degree 1 and 2 by
-/// symplex's `solve`, degree 3 and 4 by the companion matrix's eigenvalues (see
+/// The roots of one factor of a polynomial (see [`symbolic_poly_roots`]). When the exponents
+/// whose coefficients are non-zero have a gcd k > 1, the factor is a polynomial in `var^k` and
+/// is solved by the substitution `y = var^k` (see [`substituted_roots`]); otherwise degree 1
+/// and 2 go to symplex's `solve`, degree 3 and 4 to the companion matrix's eigenvalues (see
 /// [`companion_roots`]). Any other degree — or a failed solve — gives `None`, so the whole
 /// polynomial gets no partial answer.
 fn factor_roots(factor: &Ex, var: &Ex) -> Option<Vec<Ex>> {
+    let c = factor.coeffs(var)?;
+    let k = exponent_gcd(&c);
+    if k > 1 {
+        return substituted_roots(var, &c, k);
+    }
     match factor.degree(var)? {
         0 => Some(Vec::new()),
         1 | 2 => factor.solve(var).ok(),
         n @ (3 | 4) => companion_roots(factor, var, n),
         _ => None,
     }
+}
+
+/// The gcd of the exponents `e` in `c` whose coefficient `c[e]` is not zero, at least 1: the
+/// largest `k` with the polynomial in `var^k`. `gcd(0, e) = e`, so the constant exponent 0
+/// never changes the gcd, and a factor with only a constant term (or no coefficients at all)
+/// gets 1.
+fn exponent_gcd(c: &[Ex]) -> usize {
+    c.iter()
+        .enumerate()
+        .filter(|(_, coeff)| !coeff.is_zero_structural())
+        .fold(0, |g, (e, _)| gcd(g, e))
+        .max(1)
+}
+
+/// The gcd of `a` and `b`; `gcd(0, b) = b`.
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// The roots of a factor that is a polynomial in `var^k`, k > 1, by the substitution
+/// `y = var^k` (implementation-plan P9.11b; ADR 0033 Decision 3): the reduced polynomial in a
+/// fresh internal symbol `y` — a name with `$`, which no user can type, so it cannot collide
+/// with a parameter — is built from the coefficients `c[0], c[k], c[2k], …` and solved
+/// recursively through [`symbolic_poly_roots`], so it is re-factored and the formulas up to
+/// degree 4 and the substitution itself apply again. Each root `r` of the reduced polynomial
+/// then gives the k roots of `var^k = r`: `r^(1/k) · e^(2πi·j/k)` for `j = 0..k` (j = 0 gives
+/// the factor 1 via `e^0`). `None` when the reduced polynomial's roots are not found — degree
+/// above 4 in `y`, as `x^10 + p*x^2 + q` (Abel–Ruffini) — or come back empty.
+fn substituted_roots(var: &Ex, c: &[Ex], k: usize) -> Option<Vec<Ex>> {
+    let ctx = var.context();
+    let y = ctx.symbol("$x^k_y");
+    let mut reduced = ctx.int(0);
+    for (e, coeff) in c.iter().enumerate() {
+        if e % k == 0 && !coeff.is_zero_structural() {
+            reduced += coeff * y.pow(&ctx.int((e / k) as i64));
+        }
+    }
+    let reduced_roots = symbolic_poly_roots(&reduced, &y)?;
+    if reduced_roots.is_empty() {
+        return None;
+    }
+    let mut roots = Vec::with_capacity(reduced_roots.len() * k);
+    for r in &reduced_roots {
+        let base = r.pow(&ctx.rational(1, k as i64));
+        for j in 0..k {
+            let turn = ctx.pi() * ctx.int(2) * ctx.i_unit() * ctx.int(j as i64) / ctx.int(k as i64);
+            roots.push(&base * &turn.exp());
+        }
+    }
+    Some(roots)
 }
 
 /// The roots of a factor of degree `n` (3 or 4) as the eigenvalues of its companion matrix
