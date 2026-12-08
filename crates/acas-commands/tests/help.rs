@@ -7,8 +7,10 @@
 use std::collections::BTreeSet;
 
 use acas_commands::{
-    Action, AppState, CommandId, Effect, HelpKind, HelpScroll, Mode, Registry, syntax_page, update,
+    Action, AppState, CommandId, Effect, HelpKind, HelpRow, HelpScroll, Mode, Registry,
+    author_sections, syntax_page, update,
 };
+use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -182,5 +184,89 @@ fn the_syntax_page_covers_the_main_topics() {
         .collect();
     for needle in [":=", "#", "sqrt", "pi", "`", "=", "[", "^"] {
         assert!(text.contains(needle), "{needle} missing");
+    }
+}
+
+// ---------------------------------------------------------------- the AUTHOR mode's extra sections
+
+/// All rows of the AUTHOR mode's extra sections, flattened.
+fn author_rows() -> Vec<HelpRow> {
+    author_sections().into_iter().flat_map(|s| s.rows).collect()
+}
+
+#[test]
+fn the_author_sections_list_every_reserved_constant_and_function_word() {
+    let rows = author_rows();
+    // One row lists the reserved constants, exactly as the parser knows them (N5).
+    let constants = CONSTANTS.join(", ");
+    let row = rows
+        .iter()
+        .find(|r| r.keys == constants)
+        .unwrap_or_else(|| panic!("no row listing {constants} in {rows:?}"));
+    assert!(row.label.to_lowercase().contains("reserved"), "{row:?}");
+    assert!(row.detail.contains("this name is reserved"), "{row:?}");
+    // One row lists every built-in function name (F5), constants included in MATRIX_FUNCTIONS.
+    let functions: Vec<&str> = BUILTIN_FUNCTIONS
+        .iter()
+        .chain(MATRIX_FUNCTIONS.iter())
+        .copied()
+        .collect();
+    let functions = functions.join(", ");
+    let row = rows
+        .iter()
+        .find(|r| r.keys == functions)
+        .unwrap_or_else(|| panic!("no row listing the built-in function names in {rows:?}"));
+    assert!(row.label.to_lowercase().contains("reserved"), "{row:?}");
+    assert!(row.detail.contains("this name is reserved"), "{row:?}");
+}
+
+#[test]
+fn the_author_sections_show_how_to_define_a_variable_and_a_function_and_declare() {
+    let rows = author_rows();
+    let define_variable = rows
+        .iter()
+        .find(|r| r.keys == "a := 2")
+        .unwrap_or_else(|| panic!("no `a := 2` row in {rows:?}"));
+    assert!(
+        define_variable.detail.contains("ab := 2"),
+        "{define_variable:?}"
+    );
+    let define_function = rows
+        .iter()
+        .find(|r| r.keys == "f(x) := x^2")
+        .unwrap_or_else(|| panic!("no `f(x) := x^2` row in {rows:?}"));
+    assert!(
+        define_function.detail.contains("g(x, y)"),
+        "{define_function:?}"
+    );
+    let declare = rows
+        .iter()
+        .find(|r| r.keys.starts_with("x :∈ Real"))
+        .unwrap_or_else(|| panic!("no `x :∈ Real` declaration row in {rows:?}"));
+    assert!(declare.detail.contains("(0, inf)"), "{declare:?}");
+    assert!(declare.detail.contains(":epsilon"), "{declare:?}");
+}
+
+#[test]
+fn no_rule_id_shows_in_the_author_sections_only_plain_explanations() {
+    for row in author_rows() {
+        assert!(!row.detail.is_empty(), "no explanation: {row:?}");
+        assert!(
+            !is_rule_id(&row.detail),
+            "a bare rule id shows instead of an explanation: {row:?}"
+        );
+    }
+}
+
+#[test]
+fn the_author_sections_do_not_mention_derive() {
+    // User-facing help names the app's own behaviour, not the inspiration.
+    for section in author_sections() {
+        assert!(!section.heading.contains("Derive"), "{}", section.heading);
+        for row in &section.rows {
+            for text in [&row.keys, &row.label, &row.detail] {
+                assert!(!text.contains("Derive"), "{text} mentions Derive: {row:?}");
+            }
+        }
     }
 }
