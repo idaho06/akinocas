@@ -35,6 +35,9 @@ eframe = { version = "=0.38.0", default-features = false, features = [
 skrifa = "=0.49.0"
 # The native file dialog (ADR 0029 §1; spike S8): XDG portal by default on Linux, no GTK.
 rfd = "0.18.0"
+# The command line (implementation-plan P9.3b; the owner's choice, 2026-12-08): `akinocas
+# file.acas`, `--version`, `--help`, and the worker's hidden `--engine-worker`.
+clap = { version = "4.6.10", features = ["derive"] }
 # The config directory (ADR 0009; spike S8).
 directories = "6.0.0"
 toml = "1.2.3"

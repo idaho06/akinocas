@@ -9,32 +9,56 @@ use std::fs;
 use std::path::PathBuf;
 
 use acas_app::app::AkinoApp;
-use acas_app::args::file_argument;
+use acas_app::args::Cli;
 use acas_app::config::ConfigDir;
 use acas_expr::build::*;
 use acas_session::{Provenance, Session};
+use clap::error::ErrorKind;
 
-fn args(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
+fn parse(list: &[&str]) -> Result<Cli, clap::Error> {
+    Cli::from_args(list.iter().copied())
 }
 
 #[test]
-fn the_first_plain_argument_is_the_file() {
-    assert_eq!(file_argument(args(&["akinocas"])), None);
+fn no_argument_opens_nothing() {
     assert_eq!(
-        file_argument(args(&["akinocas", "a.acas"])),
-        Some(PathBuf::from("a.acas"))
+        parse(&["akinocas"]).expect("parses"),
+        Cli {
+            file: None,
+            engine_worker: false
+        }
     );
-    assert_eq!(file_argument(args(&["akinocas", "--engine-worker"])), None);
+}
+
+#[test]
+fn one_argument_is_the_file() {
+    let cli = parse(&["akinocas", "a.acas"]).expect("parses");
+    assert_eq!(cli.file, Some(PathBuf::from("a.acas")));
+    let cli = parse(&["akinocas", "C:\\My Files\\b.acas"]).expect("parses");
+    assert_eq!(cli.file, Some(PathBuf::from("C:\\My Files\\b.acas")));
+}
+
+#[test]
+fn the_worker_flag_is_accepted_and_hidden() {
+    let cli = parse(&["akinocas", "--engine-worker"]).expect("parses");
+    assert!(cli.engine_worker);
+    assert_eq!(cli.file, None);
+    let help = parse(&["akinocas", "--help"]).unwrap_err();
+    assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+    assert!(!help.to_string().contains("engine-worker"), "{help}");
+}
+
+#[test]
+fn version_and_bad_arguments_are_clap_errors() {
     assert_eq!(
-        file_argument(args(&[
-            "akinocas",
-            "--flag",
-            "C:\\Users\\me\\b.acas",
-            "c.acas"
-        ])),
-        Some(PathBuf::from("C:\\Users\\me\\b.acas"))
+        parse(&["akinocas", "--version"]).unwrap_err().kind(),
+        ErrorKind::DisplayVersion
     );
+    assert_eq!(
+        parse(&["akinocas", "--bogus"]).unwrap_err().kind(),
+        ErrorKind::UnknownArgument
+    );
+    assert!(parse(&["akinocas", "a.acas", "b.acas"]).is_err());
 }
 
 #[test]
