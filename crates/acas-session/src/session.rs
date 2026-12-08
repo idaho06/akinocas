@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use acas_expr::Expr;
 use acas_expr::parser::{EntryLookup, ParseContext};
+use acas_expr::{Expr, Name};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
@@ -295,14 +295,12 @@ impl Session {
     /// interval is not All, the interval's sign: `x > 0`, `x < 0`, `x >= 0`, `x <= 0`.
     pub fn assumptions(&self) -> Vec<String> {
         let mut assumptions = self.doc.settings.assumptions.clone();
-        // The latest declaration of each name: walking the entries backwards, the first
-        // declaration seen for a name is its latest; reversing restores display order.
+        // The latest declaration of each name: the first declaration seen for a name walking
+        // backwards is its latest; reversing restores display order.
         let mut seen: HashSet<&str> = HashSet::new();
         let mut latest: Vec<(&str, &str, &str)> = Vec::new();
-        for entry in self.doc.entries.iter().rev() {
-            if let Some((name, domain, interval)) = entry.expr().and_then(Expr::declaration)
-                && seen.insert(name.as_str())
-            {
+        for (name, domain, interval) in self.declarations_rev() {
+            if seen.insert(name.as_str()) {
                 latest.push((name.as_str(), domain, interval));
             }
         }
@@ -326,16 +324,26 @@ impl Session {
         assumptions
     }
 
-    /// The latest declaration of `name` among the entries, if any: walking the entries
-    /// backwards, the first declaration of `name` — a later declaration of the name wins
-    /// (derive-reference check 45), and a deleted entry no longer exists, so an earlier
-    /// declaration of the name counts again (check 47). The `(domain, interval)` as stored,
-    /// lowercase.
+    /// The latest declaration of `name` among the entries, if any: the first declaration of
+    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
+    /// declaration of the name wins (derive-reference check 45), and a deleted entry no longer
+    /// exists, so an earlier declaration of the name counts again (check 47). The
+    /// `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
-        self.doc.entries.iter().rev().find_map(|entry| {
-            let (declared, domain, interval) = entry.expr()?.declaration()?;
-            (declared.as_str() == name).then_some((domain, interval))
-        })
+        self.declarations_rev()
+            .find(|(declared, _, _)| declared.as_str() == name)
+            .map(|(_, domain, interval)| (domain, interval))
+    }
+
+    /// The declaration entries among the entries, latest first: walking the entries backwards,
+    /// the first declaration of a name is its latest (derive-reference check 45), and a deleted
+    /// entry no longer exists, so an earlier declaration of the name counts again (check 47).
+    fn declarations_rev(&self) -> impl Iterator<Item = (&Name, &str, &str)> {
+        self.doc
+            .entries
+            .iter()
+            .rev()
+            .filter_map(|entry| entry.expr()?.declaration())
     }
 
     /// All entries in display order (`#1` first).

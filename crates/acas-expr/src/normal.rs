@@ -1,6 +1,6 @@
 //! The normal-form check (architecture.md §4.1, input-syntax.md C3).
 
-use crate::ast::{Expr, Head};
+use crate::ast::{Expr, Head, declare_parts};
 use crate::names::{CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, LIMIT_DIRECTIONS};
 use num_bigint::Sign;
 
@@ -90,11 +90,11 @@ fn limit_ok(children: &[Expr]) -> bool {
 /// domain is one of [`DECLARATION_DOMAINS`], the interval one of [`DECLARATION_INTERVALS`],
 /// and `complex` only comes with `all`.
 fn declare_ok(children: &[Expr]) -> bool {
-    let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children else {
+    let Some((_, name, domain, interval)) = declare_parts(children) else {
         return false;
     };
     !CONSTANTS.contains(&name.as_str())
-        && DECLARATION_DOMAINS.contains(&domain.as_str())
-        && DECLARATION_INTERVALS.contains(&interval.as_str())
-        && (domain.as_str() != "complex" || interval.as_str() == "all")
+        && DECLARATION_DOMAINS.contains(&domain)
+        && DECLARATION_INTERVALS.contains(&interval)
+        && (domain != "complex" || interval == "all")
 }

@@ -176,7 +176,8 @@ pub(crate) fn cycle_pane(state: &mut AppState) {
 /// Adds the expanded target `expanded` of kind `kind` as a new curve of the plot from the source
 /// entry `source` (ADR 0028 §1, §12): a parametric curve first opens its parameter-range form —
 /// nothing is added yet, the form's submit finishes the job through [`PlotState::pending`] and
-/// [`open_range_form`] — and anything else is added at once through [`finish_add`].
+/// [`open_range_form`] — and anything else goes through [`finish_add`], which adds the curve or
+/// makes an already plotted one current.
 fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source: Option<EntryId>) {
     if let CurveKind::Parametric { param, .. } = &kind {
         state.plot.pending = Some(Curve {

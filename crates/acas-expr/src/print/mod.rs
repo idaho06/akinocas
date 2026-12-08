@@ -164,16 +164,34 @@ pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
     }
 }
 
+/// Whether `expr` prints as a fraction — a rational or a `Div` — self-delimiting, so it never
+/// needs parentheses around it (T3, T6, ML6, ML7).
+pub(crate) fn is_frac(expr: &Expr) -> bool {
+    matches!(expr, Expr::Rational(_) | Expr::Node(Head::Div, _))
+}
+
+/// Whether the separator before `factor` in a `Mul` is a visible multiplication sign —
+/// `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX — rather than an invisible one: before a `Neg`,
+/// before a factor that prints starting with a digit (`numeric`), before a fraction that
+/// directly follows a numeric factor, and between two word names (see [`word_product_dot`]).
+pub(crate) fn product_needs_dot(
+    prev: &Expr,
+    factor: &Expr,
+    numeric: bool,
+    prev_numeric: bool,
+    in_exp: bool,
+) -> bool {
+    matches!(factor, Expr::Node(Head::Neg, _))
+        || numeric
+        || (is_frac(factor) && !in_exp && prev_numeric)
+        || word_product_dot(prev, factor)
+}
+
 /// A `Declare` node's children as `(name, domain, interval)` when they have the declared
-/// shape `[Sym(name), Sym(domain), Sym(interval)]` (P9.8b); `None` for any other shape, which
-/// the printers fall back to writing as a list.
+/// shape (see [`crate::ast::declare_parts`]); `None` for any other shape, which the printers
+/// fall back to writing as a list.
 pub(crate) fn declaration_parts(children: &[Expr]) -> Option<(&Expr, &str, &str)> {
-    match children {
-        [name, Expr::Sym(domain), Expr::Sym(interval)] => {
-            Some((name, domain.as_str(), interval.as_str()))
-        }
-        _ => None,
-    }
+    crate::ast::declare_parts(children).map(|(name, _, domain, interval)| (name, domain, interval))
 }
 
 /// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10` (C5, T5): a

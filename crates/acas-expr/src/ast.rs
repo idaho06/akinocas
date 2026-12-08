@@ -276,10 +276,21 @@ impl Expr {
         let Expr::Node(Head::Declare, children) = self else {
             return None;
         };
-        let [Expr::Sym(name), Expr::Sym(domain), Expr::Sym(interval)] = children.as_slice() else {
-            return None;
-        };
-        Some((name, domain.as_str(), interval.as_str()))
+        declare_parts(children).map(|(_, name, domain, interval)| (name, domain, interval))
+    }
+}
+
+/// A `Declare` node's children in the declared shape — `[Sym(name), Sym(domain), Sym(interval)]`
+/// — as `(name expression, name, domain, interval)`, the domain and interval as stored,
+/// lowercase; `None` for any other shape.
+pub(crate) fn declare_parts(children: &[Expr]) -> Option<(&Expr, &Name, &str, &str)> {
+    match children {
+        [
+            name @ Expr::Sym(sym),
+            Expr::Sym(domain),
+            Expr::Sym(interval),
+        ] => Some((name, sym, domain.as_str(), interval.as_str())),
+        _ => None,
     }
 }
 

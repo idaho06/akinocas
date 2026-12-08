@@ -2,8 +2,8 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of as base_level_of,
-    neg_operand, word_product_dot, write_decimal_point,
+    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
+    level_of as base_level_of, neg_operand, product_needs_dot, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first};
@@ -59,12 +59,6 @@ fn level_of(expr: &Expr) -> Level {
 /// Whether `expr` is the built-in `mod(a, b)` (ML10).
 fn is_mod(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
-}
-
-/// Whether `expr` prints as a fraction — self-delimiting outside exponents, so it never needs
-/// parentheses around it (ML6, ML7).
-fn is_frac(expr: &Expr) -> bool {
-    matches!(expr, Expr::Rational(_) | Expr::Node(Head::Div, _))
 }
 
 /// Whether a power base or factorial operand prints without parentheses (ML8): a name, an
@@ -406,10 +400,9 @@ impl Printer<'_> {
     }
 
     /// Appends a `Mul` (ML6): the first factor at product level, the rest at power level,
-    /// separated by invisible times — or by `<mo>·</mo>` before a factor that starts with a
-    /// number, a `Neg`, a fraction right after a numeric factor, and between two word names
-    /// (implementation-plan P9.7, the owner's P6.4 live check; see [`word_product_dot`]). Levels
-    /// as in [`factor_level`].
+    /// separated by invisible times — or by `<mo>·</mo>` when [`product_needs_dot`] says the
+    /// separator is a visible one (implementation-plan P9.7, the owner's P6.4 live check).
+    /// Levels as in [`factor_level`].
     fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
@@ -426,11 +419,8 @@ impl Printer<'_> {
             }
             let numeric = self.starts_with_number_at(start);
             if i > 0 {
-                let neg = matches!(factor, Expr::Node(Head::Neg, _));
-                let cdot = neg
-                    || numeric
-                    || (is_frac(factor) && !in_exp && prev_numeric)
-                    || word_product_dot(&factors[i - 1], factor);
+                let cdot =
+                    product_needs_dot(&factors[i - 1], factor, numeric, prev_numeric, in_exp);
                 self.out.insert_str(
                     start,
                     if cdot {

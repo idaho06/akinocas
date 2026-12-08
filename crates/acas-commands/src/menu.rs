@@ -155,8 +155,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Reset preferences", "app.reset_preferences", &[]),
         ("Quit", "app.quit", &[]),
     ]),
-    // Edit (interaction.md §4; P9.7 Phase 6 follow-up: the menu offers the way into the
-    // author line too).
+    // Edit (interaction.md §4).
     ("Edit", &[
         ("Undo", "edit.undo", &[]),
         ("Redo", "edit.redo", &[]),

@@ -84,11 +84,16 @@ pub(crate) fn show(
                 actions.push(Action::PaletteEdit(query.clone()));
             }
             // P9.7: every match in a vertical scroll area whose height fits MAX_ROWS rows (a
-            // row is a button plus the item spacing, so one row pitch is the interact height,
-            // the button's vertical padding twice and the item spacing).
+            // row is a button plus the item spacing, so one row pitch is the button's height —
+            // at least the interact height, but the body text's when that is taller — the
+            // button's vertical padding twice, and the item spacing).
             let spacing = ui.spacing();
-            let row_height =
-                spacing.interact_size.y + 2.0 * spacing.button_padding.y + spacing.item_spacing.y;
+            let row_height = spacing
+                .interact_size
+                .y
+                .max(ui.text_style_height(&egui::TextStyle::Body))
+                + 2.0 * spacing.button_padding.y
+                + spacing.item_spacing.y;
             egui::ScrollArea::vertical()
                 .max_height(MAX_ROWS as f32 * row_height)
                 .show(ui, |ui| {

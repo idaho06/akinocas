@@ -411,32 +411,22 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 )
             })
             .inner;
-        for action in entry_actions {
-            self.dispatch(&ctx, action);
-        }
-        for action in plot_actions {
-            self.dispatch(&ctx, action);
-        }
-        for action in form_actions {
+        for action in entry_actions
+            .into_iter()
+            .chain(plot_actions)
+            .chain(form_actions)
+        {
             self.dispatch(&ctx, action);
         }
         if let Some(text) = author_out.edit {
             self.dispatch(&ctx, Action::AuthorEdit(text));
         }
         // P9.7 (the owner's P6.4 live check): a click on the author line while the mode is not
-        // Author enters Author mode — from Home or Select `author.start` runs at once (from
-        // Select the mode gating leaves Select first); from Plot `plot.exit` runs first, then
-        // `author.start`; in the other modes (Form, Menu, Palette, Help) a click does nothing.
+        // Author enters Author mode, running the commands [`author_click_commands`] lists for
+        // the mode; in the other modes a click does nothing.
         if author_out.clicked && self.state.mode != Mode::Author {
-            match self.state.mode {
-                Mode::Home | Mode::Select => {
-                    self.dispatch(&ctx, Action::Run(CommandId::new("author.start")));
-                }
-                Mode::Plot => {
-                    self.dispatch(&ctx, Action::Run(CommandId::new("plot.exit")));
-                    self.dispatch(&ctx, Action::Run(CommandId::new("author.start")));
-                }
-                Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help => {}
+            for &id in author_click_commands(self.state.mode) {
+                self.dispatch(&ctx, Action::Run(CommandId::new(id)));
             }
         }
         // The which-key popup floats above everything, just above the status line (P6.6;
@@ -1101,5 +1091,18 @@ fn sync_theme(prefs: &Preferences, ctx: &egui::Context) {
     };
     if ctx.options(|o| o.theme_preference) != wanted {
         ctx.set_theme(wanted);
+    }
+}
+
+/// The commands a click on the author line runs to enter Author mode from `mode`
+/// (implementation-plan P9.7, the owner's P6.4 live check): from Home or Select `author.start`
+/// runs at once (from Select the mode gating leaves Select first); from Plot `plot.exit` runs
+/// first, then `author.start`; in any other mode (Author, Form, Menu, Palette, Help) a click
+/// does nothing.
+fn author_click_commands(mode: Mode) -> &'static [&'static str] {
+    match mode {
+        Mode::Home | Mode::Select => &["author.start"],
+        Mode::Plot => &["plot.exit", "author.start"],
+        Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help => &[],
     }
 }

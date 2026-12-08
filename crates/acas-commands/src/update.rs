@@ -818,11 +818,11 @@ fn navigate(state: &mut AppState, nav: Nav) {
 }
 
 /// `Action::Highlight(n)` — a click on the entry at 1-based position `n` of the entry list
-/// (implementation-plan P9.7, Phase 6 follow-up): only in Home, Select and Plot, and only when
-/// position `n` has an entry — the entry is highlighted as the arrows would, the app goes back
-/// to Home first from Select (the selection cleared, as [`select::leave_if_select`]) or Plot,
-/// and the status message is cleared as a navigation key does. In any other mode, or for a
-/// position with no entry, nothing changes.
+/// (implementation-plan P9.7): only in Home, Select and Plot, and only when position `n` has an
+/// entry — the entry is highlighted as the arrows would, the app goes back to Home first from
+/// Select (the selection cleared, as [`select::leave_if_select`]) or Plot, and the status
+/// message is cleared as a navigation key does. In any other mode, or for a position with no
+/// entry, nothing changes.
 fn highlight_entry(state: &mut AppState, n: usize) {
     if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
         return;

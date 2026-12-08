@@ -23,6 +23,8 @@
 
 use std::ops::RangeInclusive;
 
+use acas_expr::names::capitalize_first;
+
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
@@ -141,7 +143,7 @@ fn table_field<T: Copy + PartialEq, const N: usize>(
     let options = table
         .iter()
         .zip(letters)
-        .map(|((n, _), letter)| opt(&capitalized(n), letter, None))
+        .map(|((n, _), letter)| opt(&capitalize_first(n), letter, None))
         .collect();
     form::choice_field(name, label, options, &current_label)
 }
@@ -194,19 +196,9 @@ fn int_value(form: &mut FormState, name: &str) -> Option<i64> {
     }
 }
 
-/// `name` with its first letter capitalized, as the form labels a preference's value:
-/// `character` → `Character`.
-fn capitalized(name: &str) -> String {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
-}
-
 /// The form label of `value` among `table`'s (name, value) pairs: its capitalized name.
 fn table_label<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> String {
-    capitalized(name_of(table, value))
+    capitalize_first(name_of(table, value))
 }
 
 /// The value of the form label `label` among `table`'s (name, value) pairs, or `None` when no
@@ -214,7 +206,7 @@ fn table_label<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> St
 fn table_value<T: Copy + PartialEq>(table: &[(&'static str, T)], label: &str) -> Option<T> {
     table
         .iter()
-        .find(|(name, _)| capitalized(name) == label)
+        .find(|(name, _)| capitalize_first(name) == label)
         .map(|(_, value)| *value)
 }
 

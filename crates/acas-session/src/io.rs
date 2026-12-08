@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::file::FileError;
@@ -36,34 +36,37 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .ok()
         .filter(|meta| meta.is_file())
         .map(|meta| meta.permissions());
+    let (temp, mut file) = create_temp_exclusive(dir, &name)?;
+    let result = write_and_sync(&mut file, bytes)
+        .and_then(|()| match &permissions {
+            Some(permissions) => std::fs::set_permissions(&temp, permissions.clone()),
+            None => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    #[cfg(unix)]
+    if result.is_ok() {
+        sync_dir(dir);
+    }
+    result
+}
+
+/// Creates the temporary file for `name` in `dir` exclusively, and returns its path and open
+/// file: `create_new` fails with `AlreadyExists` instead of following a symlink or truncating
+/// whatever is at the name, so a taken name — a leftover, or a symlink planted at it — is
+/// skipped, not followed, and another name is tried.
+fn create_temp_exclusive(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
     let mut last_err = None;
     for _ in 0..MAX_TEMP_ATTEMPTS {
         let unique = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let temp = dir.join(format!(".{name}.{}.{unique}.tmp", std::process::id()));
-        // `create_new` fails with `AlreadyExists` instead of following a symlink or
-        // truncating whatever is at `temp`; take the next name and try again.
-        let mut file = match OpenOptions::new().write(true).create_new(true).open(&temp) {
-            Ok(file) => file,
-            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
-                last_err = Some(err);
-                continue;
-            }
+        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => return Ok((temp, file)),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => last_err = Some(err),
             Err(err) => return Err(err),
-        };
-        let result = write_and_sync(&mut file, bytes)
-            .and_then(|()| match &permissions {
-                Some(permissions) => std::fs::set_permissions(&temp, permissions.clone()),
-                None => Ok(()),
-            })
-            .and_then(|()| std::fs::rename(&temp, path));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temp);
         }
-        #[cfg(unix)]
-        if result.is_ok() {
-            sync_dir(dir);
-        }
-        return result;
     }
     Err(last_err.unwrap_or_else(|| {
         io::Error::new(
@@ -73,9 +76,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }))
 }
 
-/// Syncs the directory holding `path` so a rename into it is durable (implementation-plan
-/// P9.7; ADR 0029 §16). Some filesystems refuse to sync a directory, so an error is ignored:
-/// the write itself already succeeded.
+/// Syncs `dir` so a rename into it is durable (implementation-plan P9.7; ADR 0029 §16). Some
+/// filesystems refuse to sync a directory, so an error is ignored: the write itself already
+/// succeeded.
 #[cfg(unix)]
 fn sync_dir(dir: &Path) {
     if let Ok(dir) = File::open(dir) {
