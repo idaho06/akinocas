@@ -2,7 +2,7 @@
 //! `preferences.toml` read with per-key fallbacks and issues, written back, and fed into the
 //! engine's time limit, the Approximate form's default and a new session.
 
-use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, update};
+use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, Theme, update};
 use acas_engine::{EngineOp, EngineRequest};
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
 use acas_session::{AngleUnit, Domain, Provenance, SessionSettings};
@@ -20,6 +20,7 @@ approximate_digits = 10
 [appearance]
 math_font = "Latin Modern Math"
 math_size = 28
+theme = "dark"
 
 [engine]
 time_limit_seconds = 5
@@ -40,6 +41,7 @@ fn full() -> Preferences {
         approximate_digits: 10,
         math_font: "Latin Modern Math".into(),
         math_size: 28,
+        theme: Theme::Dark,
         time_limit_seconds: 5,
         simplify_first: true,
     }
@@ -54,6 +56,7 @@ fn the_defaults_are_derives_and_the_apps() {
     assert_eq!(p.approximate_digits, 6);
     assert_eq!(p.math_font, "STIX Two Math");
     assert_eq!(p.math_size, 22);
+    assert_eq!(p.theme, Theme::System);
     assert_eq!(p.time_limit_seconds, 30);
     assert!(!p.simplify_first);
 }
@@ -124,6 +127,8 @@ fn a_bad_value_keeps_that_keys_default_and_names_the_key() {
         ("[appearance]\nmath_font = 12\n", "math_font"),
         ("[appearance]\nmath_size = 9\n", "math_size"),
         ("[appearance]\nmath_size = 49\n", "math_size"),
+        ("[appearance]\ntheme = \"sepia\"\n", "theme"),
+        ("[appearance]\ntheme = 1\n", "theme"),
         ("[engine]\ntime_limit_seconds = 0\n", "time_limit_seconds"),
         (
             "[engine]\ntime_limit_seconds = 3601\n",
@@ -154,6 +159,19 @@ fn one_bad_value_does_not_spoil_the_others() {
             ..full()
         }
     );
+}
+
+#[test]
+fn every_theme_is_read() {
+    for (text, theme) in [
+        ("system", Theme::System),
+        ("light", Theme::Light),
+        ("dark", Theme::Dark),
+    ] {
+        let (p, issues) = Preferences::from_toml(&format!("[appearance]\ntheme = \"{text}\"\n"));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(p.theme, theme, "{text}");
+    }
 }
 
 #[test]
@@ -198,7 +216,7 @@ fn the_written_file_has_the_documented_tables_in_order() {
     assert!(text.contains("input_mode = \"character\""), "{text}");
     assert!(text.contains("approximate_digits = 6"), "{text}");
     assert!(text.contains("math_font = \"STIX Two Math\""), "{text}");
-    assert!(!text.contains("theme"), "no theme before P9.2");
+    assert!(text.contains("theme = \"system\""), "{text}");
     assert!(!text.contains('\r'), "\\n line endings only");
 }
 

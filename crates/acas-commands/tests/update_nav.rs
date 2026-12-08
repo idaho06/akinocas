@@ -231,14 +231,14 @@ fn an_unknown_command_says_so() {
 #[test]
 fn a_command_of_a_later_phase_is_not_available_yet() {
     let mut state = AppState::new();
-    run(&mut state, "view.theme");
-    assert_eq!(status(&state), "Theme: not available yet");
+    run(&mut state, "session.declare");
+    assert_eq!(status(&state), "Declare variable: not available yet");
 }
 
 #[test]
 fn the_message_lasts_until_the_next_command() {
     let mut state = with_entries(&["1"]);
-    run(&mut state, "view.theme");
+    run(&mut state, "session.declare");
     assert_ne!(status(&state), "typed");
     run(&mut state, "nav.first");
     assert_eq!(status(&state), "typed");

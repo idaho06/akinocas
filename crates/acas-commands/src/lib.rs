@@ -36,7 +36,7 @@ pub use help::{HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, syntax_page
 pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
-pub use prefs::Preferences;
+pub use prefs::{Preferences, Theme};
 pub use registry::Registry;
 pub use settings::{eval_settings, plot_angle};
 pub use spec::{

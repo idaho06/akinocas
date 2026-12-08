@@ -36,7 +36,7 @@ fn an_empty_query_lists_every_candidate_in_registry_order() {
         "author.insert_entry", // Edit ▸ Insert entry, though its keys are Author/Form keys
         "entry.reevaluate",
         "app.quit",
-        "view.theme", // greyed: listed, refused when run
+        "session.declare", // greyed: listed, refused when run
     ] {
         assert!(all.contains(&id.to_string()), "{id} in {all:?}");
     }

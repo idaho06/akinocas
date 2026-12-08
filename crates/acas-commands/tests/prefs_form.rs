@@ -4,7 +4,8 @@
 
 use acas_commands::prefs::MATH_FONTS;
 use acas_commands::{
-    Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Preferences, Registry, update,
+    Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Preferences, Registry, Theme,
+    update,
 };
 use acas_expr::parser::InputMode;
 use acas_session::AngleUnit;
@@ -73,6 +74,7 @@ fn the_form_shows_the_current_preferences() {
             s("domain", "Domain", "Real"),
             s("angle_unit", "Angles", "Radian"),
             s("math_font", "Math font", "STIX Two Math"),
+            s("theme", "Theme", "System"),
             s("simplify_first", "Simplify before plotting", "Yes"),
             s("approximate_digits", "Digits", "9"),
             s("math_size", "Math size", "22"),
@@ -114,6 +116,10 @@ fn the_choices_have_their_letters() {
         .map(|(f, c)| (f.to_string(), c))
         .collect();
     assert_eq!(options(&state, "math_font"), fonts);
+    assert_eq!(
+        options(&state, "theme"),
+        o(&[("System", 's'), ("Light", 'l'), ("Dark", 'd')])
+    );
 }
 
 #[test]
@@ -124,6 +130,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     edit(&mut state, "input_mode", "w");
     edit(&mut state, "angle_unit", "d");
     edit(&mut state, "math_font", "2");
+    edit(&mut state, "theme", "d");
     edit(&mut state, "simplify_first", "y");
     edit(&mut state, "approximate_digits", "12");
     edit(&mut state, "math_size", "30");
@@ -138,6 +145,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
         approximate_digits: 12,
         math_font: "Latin Modern Math".into(),
         math_size: 30,
+        theme: Theme::Dark,
         time_limit_seconds: 5,
         simplify_first: true,
     };

@@ -43,6 +43,19 @@ pub(crate) const DOMAINS: [(&str, Domain); 2] =
 pub(crate) const ANGLE_UNITS: [(&str, AngleUnit); 2] =
     [("radian", AngleUnit::Radian), ("degree", AngleUnit::Degree)];
 
+/// The colour theme (implementation-plan P9.2a; ADR 0031 §6): `[appearance] theme` in
+/// `preferences.toml`, cycled by View ▸ Theme.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Theme {
+    /// Follow the operating system's light or dark setting.
+    #[default]
+    System,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
 /// The user's preferences. [`Default`] gives Derive's values and the app's own: the default
 /// session settings, 6 digits, STIX Two Math at 22, 30 s, simplify-first off.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +69,8 @@ pub struct Preferences {
     pub math_font: String,
     /// The math size in points at zoom step 0 (`[appearance] math_size`).
     pub math_size: i64,
+    /// The colour theme (`[appearance] theme`; implementation-plan P9.2a).
+    pub theme: Theme,
     /// The engine's time limit in seconds (`[engine] time_limit_seconds`).
     pub time_limit_seconds: i64,
     /// Whether `P` simplifies with the engine before plotting (`[plot] simplify_first`; ADR
@@ -70,6 +85,7 @@ impl Default for Preferences {
             approximate_digits: 6,
             math_font: "STIX Two Math".to_string(),
             math_size: 22,
+            theme: Theme::System,
             time_limit_seconds: 30,
             simplify_first: false,
         }

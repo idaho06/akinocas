@@ -181,12 +181,13 @@ fn an_app_command_from_the_menu_runs_at_once() {
 
 #[test]
 fn a_greyed_item_does_nothing() {
-    // View ▸ Theme belongs to P9.2: its mnemonic does nothing and the menu stays open.
+    // Session ▸ Declare variable belongs to P9.8: its mnemonic does nothing and the menu
+    // stays open.
     let mut h = app();
     author(&mut h, "x");
-    alt_letter(&mut h, 'v');
-    letter(&mut h, 't');
-    assert_eq!(open_menu(&h), Some(VIEW));
+    alt_letter(&mut h, 's');
+    letter(&mut h, 'e');
+    assert_eq!(open_menu(&h), Some(SESSION));
     assert_eq!(h.state().mode(), Mode::Menu);
     assert_eq!(h.state().session().entries().len(), 1);
 }

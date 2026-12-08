@@ -251,10 +251,10 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): the theme (P9.2) and Declare variable (P9.8,
-/// ADR 0029 §5); the palette is available since P6.5, the file commands since P8.1c and the
-/// help pages since P9.1a.
-const LATER: &[&str] = &["view.theme", "session.declare"];
+/// The commands of later phases (ADR 0027 §4): Declare variable (P9.8, ADR 0029 §5); the
+/// palette is available since P6.5, the file commands since P8.1c, the help pages since P9.1a
+/// and the theme since P9.2a.
+const LATER: &[&str] = &["session.declare"];
 
 #[test]
 fn commands_of_later_phases_are_not_available() {
@@ -290,7 +290,7 @@ fn running_a_command_of_a_later_phase_says_so() {
 fn restricting_the_registry_keeps_availability() {
     let caps = acas_engine::Capabilities::default();
     let restricted = registry().restricted_to(&caps);
-    assert!(!restricted.is_available("view.theme"));
+    assert!(!restricted.is_available("session.declare"));
     assert!(restricted.is_available("algebra.simplify"));
 }
 
