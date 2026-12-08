@@ -12,38 +12,25 @@ pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
     match kind {
         HelpKind::Syntax => syntax_page(),
         HelpKind::Context(mode) => HelpPage {
-            title: format!("Keys in {} mode", mode_name(mode)),
-            sections: vec![HelpSection {
-                heading: mode_name(mode).to_string(),
-                rows: mode_rows(mode, registry, keymap),
-            }],
+            title: format!("Keys in {} mode", mode.name()),
+            sections: vec![mode_section(mode, registry, keymap)],
         },
         HelpKind::Keys => HelpPage {
             title: "Keys".to_string(),
-            sections: [
-                Mode::Home,
-                Mode::Select,
-                Mode::Author,
-                Mode::Plot,
-                Mode::Form,
-                Mode::Menu,
-                Mode::Palette,
-                Mode::Help,
-            ]
-            .into_iter()
-            .filter_map(|mode| {
-                let rows = mode_rows(mode, registry, keymap);
-                if rows.is_empty() {
-                    None
-                } else {
-                    Some(HelpSection {
-                        heading: mode_name(mode).to_string(),
-                        rows,
-                    })
-                }
-            })
-            .collect(),
+            sections: Mode::ALL
+                .into_iter()
+                .map(|mode| mode_section(mode, registry, keymap))
+                .filter(|section| !section.rows.is_empty())
+                .collect(),
         },
+    }
+}
+
+/// One mode's key section: the mode's upper-case name as the heading, its rows.
+fn mode_section(mode: Mode, registry: &Registry, keymap: &KeyMap) -> HelpSection {
+    HelpSection {
+        heading: mode.name().to_string(),
+        rows: mode_rows(mode, registry, keymap),
     }
 }
 
@@ -72,19 +59,4 @@ fn mode_rows(mode: Mode, registry: &Registry, keymap: &KeyMap) -> Vec<HelpRow> {
         });
     }
     rows
-}
-
-/// The mode's upper-case name, as the status line shows it: `HOME`, `SELECT`, `AUTHOR`,
-/// `PLOT`, `FORM`, `MENU`, `PALETTE`, `HELP`.
-fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Home => "HOME",
-        Mode::Select => "SELECT",
-        Mode::Author => "AUTHOR",
-        Mode::Plot => "PLOT",
-        Mode::Form => "FORM",
-        Mode::Menu => "MENU",
-        Mode::Palette => "PALETTE",
-        Mode::Help => "HELP",
-    }
 }

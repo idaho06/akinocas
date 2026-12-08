@@ -25,7 +25,7 @@ use crate::run;
 use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
-use crate::status::{MessageKind, mode_name};
+use crate::status::MessageKind;
 
 /// The default engine time limit in milliseconds (ADR 0024: 30 s): the default of the
 /// `time_limit_seconds` preference (P8.2a), which every request takes through
@@ -194,7 +194,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.error(format!(
             "{}: not in {} mode",
             spec.name,
-            mode_name(state.mode)
+            state.mode.name()
         ));
         return Vec::new();
     }

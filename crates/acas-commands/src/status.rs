@@ -6,7 +6,6 @@ use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
 use crate::registry::Registry;
-use crate::spec::Mode;
 use crate::state::AppState;
 
 /// A status-line message, set through [`AppState::error`] and [`AppState::info`].
@@ -35,7 +34,7 @@ impl AppState {
     /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`].
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
-            mode: mode_name(self.mode).into(),
+            mode: self.mode.name().into(),
             settings: settings_text(self.session.settings()),
             text: self.status_text(registry),
             error: self
@@ -43,21 +42,6 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|message| message.kind == MessageKind::Error),
         }
-    }
-}
-
-/// The mode's upper-case name for the status line (see [`StatusLine::mode`]) and the mode
-/// gating's refusal message in [`crate::update`] (`<Name>: not in <MODE> mode`, ADR 0030 §1).
-pub(crate) fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Home => "HOME",
-        Mode::Author => "AUTHOR",
-        Mode::Select => "SELECT",
-        Mode::Plot => "PLOT",
-        Mode::Form => "FORM",
-        Mode::Menu => "MENU",
-        Mode::Palette => "PALETTE",
-        Mode::Help => "HELP",
     }
 }
 
@@ -86,8 +70,8 @@ fn settings_text(settings: &SessionSettings) -> String {
 /// What the status line shows (P6.3; interaction.md §1), apart from the app's own time part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
-    /// The mode, upper case: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`, `PALETTE`,
-    /// `HELP`.
+    /// The mode, upper case (see [`crate::Mode::name`]): `HOME`, `AUTHOR`, `SELECT`, `PLOT`,
+    /// `FORM`, `MENU`, `PALETTE`, `HELP`.
     pub mode: String,
     /// The parse-relevant settings: `char · normal · real · rad`.
     pub settings: String,

@@ -66,6 +66,36 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Every mode, in the order the key pages list them: Home, Select, Author, Plot, Form,
+    /// Menu, Palette, Help.
+    pub const ALL: [Mode; 8] = [
+        Mode::Home,
+        Mode::Select,
+        Mode::Author,
+        Mode::Plot,
+        Mode::Form,
+        Mode::Menu,
+        Mode::Palette,
+        Mode::Help,
+    ];
+
+    /// The mode's upper-case name: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`,
+    /// `PALETTE`, `HELP` — the status line's mode ([`crate::StatusLine`]), the mode gating's
+    /// refusal message in [`crate::update`] (`<Name>: not in <MODE> mode`, ADR 0030 §1) and
+    /// the help pages' titles and headings.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Home => "HOME",
+            Mode::Author => "AUTHOR",
+            Mode::Select => "SELECT",
+            Mode::Plot => "PLOT",
+            Mode::Form => "FORM",
+            Mode::Menu => "MENU",
+            Mode::Palette => "PALETTE",
+            Mode::Help => "HELP",
+        }
+    }
+
     /// Whether the mode is an overlay on the algebra window — a form, the menu bar or the
     /// palette — whose text field or list takes the keys and clicks the base modes keep.
     pub fn is_overlay(self) -> bool {
