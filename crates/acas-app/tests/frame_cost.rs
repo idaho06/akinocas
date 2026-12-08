@@ -102,3 +102,42 @@ fn going_to_the_first_entry_draws_it() {
     assert_eq!(h.state().highlighted(), Some(1));
     assert!(inked, "the highlighted row #1 is not drawn");
 }
+
+// ---------------------------------------------------------------- idle (P9.7)
+
+/// Runs frames until egui asks for no more repaints; panics if it keeps asking.
+fn settles(h: &mut App, what: &str) {
+    let steps = h
+        .try_run()
+        .unwrap_or_else(|e| panic!("{what}: keeps repainting ({e})"));
+    assert!(steps <= 3, "{what}: {steps} frames to settle");
+}
+
+#[test]
+fn an_idle_app_stops_repainting_in_every_mode() {
+    // P9.7 (the owner's 2026-12-07 note: CPU rose while the mouse moved): nothing asks for a
+    // repaint every frame. Measured 2026-12-08: every mode settles after one frame, a pointer
+    // move after three (egui's hover), and a frame costs ~0.4 ms of CPU in a release build.
+    use eframe::egui::Key;
+    let mut h = app();
+    settles(&mut h, "Home");
+    author(&mut h, "x^2");
+    settles(&mut h, "Home with an entry");
+    letter(&mut h, 'a');
+    settles(&mut h, "Author");
+    press(&mut h, Key::Escape);
+    letter(&mut h, 'p');
+    settles(&mut h, "Plot");
+    press(&mut h, Key::Escape);
+    settles(&mut h, "Home with the plot pane");
+    press(&mut h, Key::F1);
+    settles(&mut h, "Help");
+    press(&mut h, Key::Escape);
+    letter(&mut h, 's');
+    settles(&mut h, "the Simplify form");
+    press(&mut h, Key::Escape);
+    h.event(eframe::egui::Event::PointerMoved(eframe::egui::pos2(
+        100.0, 100.0,
+    )));
+    settles(&mut h, "a pointer move");
+}
