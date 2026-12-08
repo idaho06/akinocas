@@ -30,7 +30,7 @@ pub(crate) struct RelationError {
 ///   factor. For an inequality or `≠` the factor must be a non-zero number (a numeric literal,
 ///   its negation, or products and quotients of those); a negative number flips an inequality.
 /// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`.
-/// - A one-argument function of a relation: only for `=`.
+/// - A one-argument function of a relation, and the transpose of one: only for `=`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
@@ -151,8 +151,9 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 }
             },
         },
-        Head::Fn(_) | Head::Call(_) => match <[Expr; 1]>::try_from(children) {
-            // A one-argument function of a relation: only for `=`. The argument is at fault.
+        // A one-argument function or the transpose of a relation: only for `=`. The argument
+        // is at fault.
+        Head::Fn(_) | Head::Call(_) | Head::Transpose => match <[Expr; 1]>::try_from(children) {
             Ok([only]) => match into_relation_parts(only) {
                 Ok((Head::Eq, l, r)) => Ok(build::eq(
                     build::node(head.clone(), vec![l]),

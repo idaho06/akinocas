@@ -5,10 +5,11 @@
 //! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
 //! factor, the matrix operands multiply left to right in the typed order), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
-//! and the one-argument matrix functions `det`, `transpose` (the postfix backquote),
-//! `row_reduce` and `eigenvalues` (derive-reference §2b checks 3 and 12). Everything else is
-//! returned unchanged. A vector is one row by default, but as the right operand of a matrix
-//! product it is a column, and `vector * vector` is the dot product, a scalar.
+//! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, and the
+//! transpose ``M` `` (`Head::Transpose`, Derive's postfix backquote) (derive-reference §2b
+//! checks 3 and 12). Everything else is returned unchanged. A vector is one row by default,
+//! but as the right operand of a matrix product it is a column, and `vector * vector` is the
+//! dot product, a scalar.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{eq, matrix as matrix_node, pow, sym, vector as vector_node};
@@ -38,6 +39,9 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
             eval_pow(&children[0], &children[1], settings)
+        }
+        Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
+            eval_transpose(&children[0], settings)
         }
         Expr::Node(Head::Fn(name), children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_fn(&expr, name, &children[0], settings)
@@ -225,10 +229,10 @@ fn eval_pow(base: &Expr, exp: &Expr, settings: &EvalSettings) -> Result<Expr, En
 
 // ---------------------------------------------------------------- matrix functions
 
-/// A one-argument `Fn` whose argument is a vector or matrix node: `det`, `transpose` (the
-/// postfix backquote), `row_reduce` and `eigenvalues` are evaluated; any other function of a
-/// vector or matrix, and any of these four with a non-matrix argument (a symbol: `det(A)`),
-/// stays unchanged.
+/// A one-argument `Fn` whose argument is a vector or matrix node: `det`, `row_reduce` and
+/// `eigenvalues` are evaluated; any other function of a vector or matrix, and any of these
+/// with a non-matrix argument (a symbol: `det(A)`), stays unchanged. (The transpose has its own
+/// head and is dispatched in [`eval`].)
 fn eval_fn(
     node: &Expr,
     name: &Name,
@@ -237,7 +241,6 @@ fn eval_fn(
 ) -> Result<Expr, EngineError> {
     match name.as_str() {
         "det" => eval_det(arg, settings),
-        "transpose" => eval_transpose(arg, settings),
         "row_reduce" => eval_row_reduce(arg, settings),
         "eigenvalues" => eval_eigenvalues(arg, settings),
         _ => Ok(node.clone()),
@@ -252,8 +255,8 @@ fn eval_det(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     from_ex(&det)
 }
 
-/// ``M` `` (`transpose(M)`): the transpose of a matrix. A vector transposes to itself, so it
-/// comes back unchanged.
+/// ``M` `` (a `Head::Transpose` of `M`): the transpose of a matrix. A vector transposes to
+/// itself, so it comes back unchanged.
 fn eval_transpose(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     if let Expr::Node(Head::Vector, _) = arg {
         return Ok(arg.clone());

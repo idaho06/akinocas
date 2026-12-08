@@ -67,12 +67,15 @@ fn is_frac(expr: &Expr) -> bool {
 }
 
 /// Whether a power base or factorial operand prints without parentheses (ML8): a name, an
-/// integer, a point decimal, or a call that is not `mod`.
+/// integer, a point decimal, or a call that is not `mod` — the transpose included, like the
+/// one-argument functions.
 fn base_is_bare(expr: &Expr) -> bool {
     match expr {
         Expr::Sym(_) | Expr::Int(_) => true,
         Expr::Decimal(d) => d.exp10 < 0,
-        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_), _) => !is_mod(expr),
+        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _) => {
+            !is_mod(expr)
+        }
         Expr::Node(_, _) | Expr::Rational(_) => false,
     }
 }
@@ -259,7 +262,16 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
-                    Head::Transpose => todo!("P9.6: superscript T"),
+                    // Derive's postfix transpose: the operand with a superscript sans-serif T.
+                    Head::Transpose => match children {
+                        [a] => {
+                            self.out.push_str("<mrow><msup>");
+                            self.write_base(0, a, in_exp);
+                            self.out.push_str("<mi mathvariant=\"sans-serif\">T</mi>");
+                            self.out.push_str("</msup></mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
                     Head::Factorial => match children {
                         [a] => {
                             self.out.push_str("<mrow>");
@@ -530,13 +542,6 @@ impl Printer<'_> {
                     .push_str("<mrow><mi>Γ</mi><mo>&#x2061;</mo><mrow><mo>(</mo>");
                 self.write_child(0, a, Level::Sum, in_exp);
                 self.out.push_str("<mo>)</mo></mrow></mrow>");
-            }
-            // Derive's postfix transpose: the operand with a superscript sans-serif T.
-            ("transpose", [a]) => {
-                self.out.push_str("<mrow><msup>");
-                self.write_base(0, a, in_exp);
-                self.out.push_str("<mi mathvariant=\"sans-serif\">T</mi>");
-                self.out.push_str("</msup></mrow>");
             }
             ("mod", [a, b]) => {
                 self.out.push_str("<mrow>");

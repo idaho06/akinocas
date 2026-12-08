@@ -29,16 +29,13 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
         Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
         // A rational prints as a quotient, so it binds like a `Div`.
         Expr::Rational(_) => Level::Product,
-        // A one-argument `transpose` prints postfix (``A` ``, a superscript T), so it binds at
-        // postfix level like `!`.
-        _ if is_transpose(expr) => Level::Postfix,
         Expr::Node(head, _) => match head {
             Head::Add => Level::Sum,
             Head::Mul | Head::Div => Level::Product,
             Head::Neg => Level::Neg,
             Head::Pow => Level::Power,
-            Head::Factorial => Level::Postfix,
-            Head::Transpose => todo!("P9.6: postfix level"),
+            // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
+            Head::Factorial | Head::Transpose => Level::Postfix,
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }
@@ -57,11 +54,10 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
-/// Whether `expr` is a one-argument `transpose(a)` — Derive's postfix transpose, stored as
-/// `transpose(a)`: it prints as ``a` `` in canonical text and as a superscript T in LaTeX and
-/// MathML.
+/// Whether `expr` is a transpose ``a` `` ([`Head::Transpose`]): it prints postfix — ``a` `` in
+/// canonical text, a superscript T in LaTeX and MathML.
 pub(crate) fn is_transpose(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "transpose" && children.len() == 1)
+    matches!(expr, Expr::Node(Head::Transpose, _))
 }
 
 /// The level a factor of a `Mul` is written at (C7, ADR 0023): the first factor at product

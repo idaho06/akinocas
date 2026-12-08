@@ -10,8 +10,8 @@ use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
-    LIMIT_DIRECTIONS, UserName, UserNames, builtin_accepts, greek_letter_name, is_builtin_function,
-    needs_parentheses, split_character_mode,
+    LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, greek_letter_name,
+    is_builtin_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -815,7 +815,7 @@ impl<'a> Parser<'a> {
     }
 
     /// postfix := primary (('!' | '`')*) — each '!' wraps `Factorial`, each '`' wraps
-    /// `Fn("transpose")` (Derive's postfix transpose; a typed `transpose(A)` is the same node).
+    /// `Head::Transpose` (Derive's postfix transpose; a typed `transpose(A)` is the same node).
     fn postfix(&mut self) -> Result<Expr, ParseError> {
         let start = self.pos;
         let expr = self.primary()?;
@@ -825,7 +825,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The run of postfix tokens after a primary of span `span`: each '!' wraps the operand on
-    /// its left in `Factorial`, each '`' in `Fn("transpose")` (R4 applies to the operand), the
+    /// its left in `Factorial`, each '`' in `Head::Transpose` (R4 applies to the operand), the
     /// tokens applying in the order they appear — `A!` is `Factorial(A)` and ``A!` `` is
     /// `transpose(Factorial(A))`. Every consumed token adds a nesting level (E3) that stays
     /// counted until the run ends, so the 101st token of a run is `TooDeep` on its own span.
@@ -840,7 +840,7 @@ impl<'a> Parser<'a> {
         };
         let head = match tok.kind {
             TokenKind::Bang => Head::Factorial,
-            TokenKind::Backquote => Head::Fn(Name::new("transpose")),
+            TokenKind::Backquote => Head::Transpose,
             _ => return Ok((expr, span)),
         };
         let op = tok.span.clone();
@@ -1004,6 +1004,9 @@ impl<'a> Parser<'a> {
             "sum" => Head::Sum,
             "prod" => Head::Product,
             "taylor" => Head::Taylor,
+            // A typed one-argument `transpose(A)` is the postfix transpose's own head; the
+            // arity was checked above (`transpose` takes exactly one argument).
+            TRANSPOSE_FUNCTION => Head::Transpose,
             _ if is_builtin_function(&name) => Head::Fn(Name::new(&name)),
             _ => Head::Call(Name::new(&name)),
         };
@@ -1083,7 +1086,13 @@ impl<'a> Parser<'a> {
                 });
             }
         }
-        self.build(Head::Fn(Name::new(name)), vec![(arg, arg_span)])
+        // A simple `transpose A` is the postfix transpose's own head, like `transpose(A)`.
+        let head = if name == TRANSPOSE_FUNCTION {
+            Head::Transpose
+        } else {
+            Head::Fn(Name::new(name))
+        };
+        self.build(head, vec![(arg, arg_span)])
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the

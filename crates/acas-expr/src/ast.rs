@@ -5,8 +5,8 @@
 //! 1. No negative literals: `Int` and `Decimal` mantissas are ≥ 0; a negative value is `Neg(x)`.
 //! 2. `Add` and `Mul` have ≥ 2 children, and no child has the same head as its parent (flat).
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
-//! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg` and `Factorial` are unary;
-//!    `Vector` has ≥ 1 child; `Matrix` has ≥ 1 child, all `Vector`s of equal length.
+//! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial` and `Transpose`
+//!    are unary; `Vector` has ≥ 1 child; `Matrix` has ≥ 1 child, all `Vector`s of equal length.
 //! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
 //! 6. No `Rational` and no `Opaque` (these come only from the engine).
@@ -117,7 +117,7 @@ pub enum Head {
     /// Factorial `n!`, unary.
     Factorial,
     /// Transpose ``A` ``, unary: Derive's postfix backquote; a typed one-argument
-    /// `transpose(A)` is the same node (implementation-plan P9.6, Phase 4 follow-up 4).
+    /// `transpose(A)` parses to the same node.
     Transpose,
     /// Equation `a = b`.
     Eq,

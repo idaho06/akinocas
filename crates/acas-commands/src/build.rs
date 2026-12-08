@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use acas_expr::build::{func, int, neg, node, pow, sym};
+use acas_expr::build::{func, int, neg, node, pow, sym, transpose};
 use acas_expr::{Expr, Head, substitute};
 use acas_session::ArgValue;
 
@@ -42,7 +42,7 @@ pub(crate) fn build_expr(
         "calculus.product" => bounds(Head::Product, f, args)?,
         "matrix.det" => func("det", vec![f.take()?]),
         "matrix.inverse" => pow(f.take()?, neg(int(1))),
-        "matrix.transpose" => func("transpose", vec![f.take()?]),
+        "matrix.transpose" => transpose(f.take()?),
         "matrix.eigen" => func("eigenvalues", vec![f.take()?]),
         "matrix.rref" => func("row_reduce", vec![f.take()?]),
         SUBSTITUTE_ID => substitute_pairs(f, args)?,

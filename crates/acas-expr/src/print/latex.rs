@@ -135,7 +135,12 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                 write_loose(b, Level::Relation, true, out);
                 out.push('}');
             }),
-            Head::Transpose => todo!("P9.6: superscript T"),
+            // Derive's postfix transpose: a superscript sans-serif T, the operand parenthesised
+            // like a power's base.
+            Head::Transpose => write_unary(children, in_exp, out, |a, out| {
+                write_power_base(a, in_exp, out);
+                out.push_str("^{\\mathsf{T}}");
+            }),
             Head::Factorial => write_unary(children, in_exp, out, |a, out| {
                 write_base(a, in_exp, out);
                 out.push('!');
@@ -224,8 +229,13 @@ fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
     let bare = match expr {
         Expr::Sym(_) | Expr::Int(_) => true,
         Expr::Decimal(d) => d.exp10 < 0,
-        // T9: `a \bmod b` is not call-shaped, so it is parenthesised as a base.
-        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_), _) if !is_mod(expr) => true,
+        // T9: `a \bmod b` is not call-shaped, so it is parenthesised as a base; a transpose is
+        // call-shaped enough to stay bare as a factorial operand (`A^{\mathsf{T}}!`).
+        Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _)
+            if !is_mod(expr) =>
+        {
+            true
+        }
         Expr::Node(_, _) | Expr::Rational(_) => false,
     };
     if bare {
@@ -332,12 +342,6 @@ fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
         ("gamma", [a]) => {
             out.push_str("\\Gamma");
             write_paren_args(std::slice::from_ref(a), in_exp, out);
-        }
-        // Derive's postfix transpose: a superscript sans-serif T, the operand parenthesised
-        // like a power's base.
-        ("transpose", [a]) => {
-            write_power_base(a, in_exp, out);
-            out.push_str("^{\\mathsf{T}}");
         }
         ("mod", [a, b]) => {
             write_loose(a, Level::Power, in_exp, out);

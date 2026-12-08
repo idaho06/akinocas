@@ -19,6 +19,12 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "diff", "int", "lim", "sum", "prod", "taylor",
 ];
 
+/// The name of the transpose function (F5): Derive's postfix backquote ``A` ``, also accepted
+/// typed as a one-argument `transpose(A)`. Both parse to [`Head::Transpose`](crate::Head), not
+/// to an `Fn` of this name; the engine carries the node as an application of this name (see
+/// acas-symplex's `to_tree`/`from_tree`).
+pub const TRANSPOSE_FUNCTION: &str = "transpose";
+
 /// The matrix function names (F5; derive-reference §2b check 3): Derive's `det`, `row_reduce`,
 /// `eigenvalues` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
@@ -27,7 +33,7 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
-    "det", "row_reduce", "eigenvalues", "transpose",
+    "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
 ];
 
 /// Reserved constant names (input-syntax.md N5).

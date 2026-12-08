@@ -5,7 +5,7 @@
 //! cannot classify become `Opaque` nodes.
 
 use acas_expr::build::{func, node, sym};
-use acas_expr::names::is_builtin_function;
+use acas_expr::names::{TRANSPOSE_FUNCTION, is_builtin_function};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -223,8 +223,9 @@ fn root_of(
 }
 
 /// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
-/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a built-in
-/// name a function, anything else a call.
+/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a one-argument
+/// `transpose` application the transpose's own head, a built-in name a function, anything else a
+/// call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
@@ -234,6 +235,8 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
         let mut children = kids(args)?;
         children.push(sym(dir));
         Ok(node(Head::Limit, children))
+    } else if name == TRANSPOSE_FUNCTION && args.len() == 1 {
+        Ok(node(Head::Transpose, kids(args)?))
     } else if is_builtin_function(name) {
         Ok(func(name, kids(args)?))
     } else {
