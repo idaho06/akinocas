@@ -3243,13 +3243,21 @@ One sub-step per item, each with a red test first where a test can show it.
   - **Results:** `research/spike-s9-package.md`, and the chosen tool in ADR 0031.
   - **Commit:** `docs: spike s9 windows packaging`.
 - **P9.3b:**
-  - **Status:** in progress (2026-12-08).
+  - **Status:** done (2026-12-08).
     - The owner chose clap for the command line, cargo-about for the third-party notices,
       and a simple placeholder icon.
-    - Done: the installer script, the `icon`, `notices`, `release` and `package` recipes,
-      the static C runtime (`621f19e`), and version 0.1.0 (`d34cad0`).
-    - Left: the command line and opening a file on start (tests `69717fd`), the window
-      icon, and building the installer on the VM.
+    - Commits:
+      - `621f19e`: the installer script; the `icon`, `notices`, `release` and `package`
+        recipes; the static C runtime;
+      - `d34cad0`: version 0.1.0;
+      - `69717fd`, `4bcd05a`: the command line with clap, and opening a given file;
+      - `7169191`, `a1d1a73`: the window icon.
+    - On the VM at `a1d1a73`:
+      - `just ci` is green;
+      - `just package` builds `akinocas-0.1.0-setup.exe`, 12.5 MB, in about 10 minutes;
+      - the exe uses the GUI subsystem and has no `vcruntime140.dll` import;
+      - a silent per-user install puts the files, the shortcut, the `.acas` association and
+        its icon in place, and the uninstall removes them.
   - `packaging/windows/akinocas.iss`, from the spike's script, with the version taken from the
     workspace and an app icon;
   - `akinocas.exe file.acas` opens the file, so the `.acas` association works. This is in
@@ -3261,7 +3269,8 @@ One sub-step per item, each with a red test first where a test can show it.
   - the `just release` and `just package` recipes, one command per line, both shells;
   - the workspace version goes to `0.1.0`;
   - the licence files (GPL-3, the font licences) go in the package.
-- **P9.3c:** the owner installs the package on a Windows **without Build Tools**, runs it,
+- **P9.3c:** **Status:** done (2026-12-08): the owner's check on a clean Windows passed.
+  The owner installs the package on a Windows **without Build Tools**, runs it,
   opens a `.acas` file and uninstalls.
 
 ### P9.4 README and screenshots
