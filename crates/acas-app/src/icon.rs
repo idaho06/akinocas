@@ -7,7 +7,14 @@ use eframe::egui;
 /// The icon's side, in pixels.
 pub const SIZE: u32 = 64;
 
+/// The icon's pixels: `SIZE`×`SIZE` RGBA, row by row (`just icon` writes them).
+const RGBA: &[u8] = include_bytes!("../assets/icon/akinocas-64.rgba");
+
 /// The window icon: 64×64 RGBA.
 pub fn window_icon() -> egui::IconData {
-    todo!("P9.3b: the embedded window icon")
+    egui::IconData {
+        rgba: RGBA.to_vec(),
+        width: SIZE,
+        height: SIZE,
+    }
 }

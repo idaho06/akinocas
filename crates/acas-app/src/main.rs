@@ -22,7 +22,9 @@ fn main() -> eframe::Result {
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
-            .with_title("AkinoCAS"),
+            .with_title("AkinoCAS")
+            // The placeholder icon for the window and the taskbar (implementation-plan P9.3b).
+            .with_icon(acas_app::icon::window_icon()),
         ..Default::default()
     };
     prefer_dx12_on_windows(&mut options);
