@@ -52,7 +52,12 @@ output=surface
 machine=svga_s3
 memsize=16
 [cpu]
-cycles=max
+core=dynamic
+cycles=fixed 300000
+[mixer]
+nosound=true
+[speaker]
+pcspeaker=false
 [autoexec]
 mount c "$work/c"
 c:

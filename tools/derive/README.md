@@ -23,7 +23,10 @@ just derive [-k KEYS] [-s shot.png] [-w SECONDS] [-n] input.mth
 - **Output:** the whole algebra window, one entry per block. Each result has its annotation
   (`;Simp(#1)`, `;Fctr(#1)`, `;Expd(#1)`, `;Approx(#1)`) on the line before it. `î` prints as
   `#i`; a long line wraps with `~`.
-- **Timing:** about 12–15 s per run, most of it DOSBox start-up.
+- **Timing:** about 13 s per run, most of it DOSBox start-up. A long computation takes longer:
+  give it `-w`, e.g. `-w 600`. The emulator runs the dynamic core at a fixed 300000 cycles, with
+  sound off (no beeps). `cycles=max`, `turbo=true` and `background throttle=false` made headless
+  runs hang or crawl (2026-12-08).
 
 ## Key sequences that work (2026-12-05)
 
