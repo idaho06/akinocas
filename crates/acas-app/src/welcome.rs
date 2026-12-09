@@ -44,7 +44,7 @@ pub fn bundled_fonts() -> &'static [(&'static str, &'static str)] {
 }
 
 /// The copyright line.
-const COPYRIGHT: &str = "Copyright (C) 2026 César (Idaho06) Rodríguez Moreno";
+const COPYRIGHT: &str = "Copyright ©︎ 2026 César (Idaho06) Rodríguez Moreno";
 
 /// The GitHub repository, linked after the copyright line.
 const REPO: &str = "https://github.com/idaho06/akinocas";
@@ -57,7 +57,7 @@ const DEDICATION: &str = "To my lovely daughters, Raquel and Ester";
 
 /// The size of the library and font list entries, as a multiple of the math size: smaller than
 /// the body text.
-const LIST_SCALE: f32 = 0.75;
+const LIST_SCALE: f32 = 0.5;
 
 /// One line with `text` at `scale`.
 fn line(text: impl Into<String>, scale: f32) -> WelcomeLine {
