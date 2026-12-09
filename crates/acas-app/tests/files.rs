@@ -215,7 +215,8 @@ fn closing_a_clean_session_quits() {
 }
 
 #[test]
-fn closing_with_changes_asks_and_discard_quits() {
+fn closing_with_changes_asks_and_the_option_key_quits_at_once() {
+    // ADR 0035: the unsaved form has one choice field, so its option letter submits at once.
     let dir = tempfile::tempdir().unwrap();
     let mut h = app_with(&FakeChooser::new(), dir.path());
     author(&mut h, "x");
@@ -223,19 +224,17 @@ fn closing_with_changes_asks_and_discard_quits() {
     assert!(!h.state().quitting());
     assert_eq!(h.state().mode(), Mode::Form);
     letter(&mut h, 'd');
-    press(&mut h, Key::Enter);
     h.run_steps(3);
     assert!(h.state().quitting());
 }
 
 #[test]
-fn closing_with_changes_and_cancel_stays() {
+fn closing_with_changes_and_the_cancel_key_stays() {
     let dir = tempfile::tempdir().unwrap();
     let mut h = app_with(&FakeChooser::new(), dir.path());
     author(&mut h, "x");
     close_button(&mut h);
     letter(&mut h, 'c');
-    press(&mut h, Key::Enter);
     h.run_steps(3);
     assert!(!h.state().quitting());
     assert_eq!(h.state().mode(), Mode::Home);

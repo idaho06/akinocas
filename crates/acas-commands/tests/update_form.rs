@@ -913,6 +913,42 @@ fn f3_with_nothing_highlighted_inserts_nothing() {
     assert_eq!(state.mode, Mode::Author);
 }
 
+// ---------------------------------------------------------------- option letter submits (ADR 0035)
+
+#[test]
+fn an_option_letter_on_the_last_field_submits_the_form_at_once() {
+    // Simplify's form: expression, then Trigonometry, Logarithm, Branch — the last field is a
+    // choice, so its option letter accepts the form without Enter.
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "algebra.simplify");
+    assert_eq!(state.mode, Mode::Form);
+    let form = state.form.as_ref().expect("the form is open");
+    let last = form.fields.len() - 1;
+    assert!(
+        matches!(form.fields[last].kind, FieldKind::Arg(ArgKind::Choice { .. })),
+        "the last field is a choice: {:?}",
+        form.fields[last].kind
+    );
+    // The Branch option 'a' (Any), as a key press sends it.
+    let effects = edit(&mut state, last, "a");
+    assert!(state.form.is_none(), "the form is submitted and closed");
+    assert_eq!(state.mode, Mode::Home);
+    assert!(!effects.is_empty(), "the simplify job started: {effects:?}");
+}
+
+#[test]
+fn an_option_letter_on_a_non_last_field_only_picks_and_moves_on() {
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "algebra.simplify");
+    // Focus starts on the first option field (Trigonometry, index 1), which is not the last.
+    assert_eq!(state.form.as_ref().expect("form").focus, 1);
+    let effects = edit(&mut state, 1, "e"); // Trigonometry: Expand
+    assert!(effects.is_empty(), "no submit: {effects:?}");
+    let form = state.form.as_ref().expect("the form stays open");
+    assert_eq!(form.fields[1].text, "Expand");
+    assert_eq!(form.focus, 2, "the focus moved on");
+}
+
 // ---------------------------------------------------------------- Substitute (loop 4)
 
 /// `expr` with each `(variable, value)` of `pairs` substituted, unsimplified.

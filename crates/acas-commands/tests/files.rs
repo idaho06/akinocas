@@ -74,7 +74,7 @@ fn file_text(texts: &[&str]) -> String {
 }
 
 /// Picks `choice` (`Save`, `Discard`, `Cancel`) in the unsaved form by its letter, as a key
-/// press does, and submits the form.
+/// press does — which submits the single-field form at once (ADR 0035), so no Enter follows.
 fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
     let form = state.form.as_ref().expect("the unsaved form is open");
     let index = form
@@ -83,8 +83,7 @@ fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
         .position(|f| f.name == "answer")
         .expect("an answer field");
     let letter = choice[..1].to_lowercase();
-    act(state, Action::FormEdit(index, letter));
-    run(state, "form.submit")
+    act(state, Action::FormEdit(index, letter))
 }
 
 fn assert_unsaved_form(state: &AppState, command: &str) {
@@ -470,6 +469,18 @@ fn discard_quits() {
     author(&mut state, "y");
     run(&mut state, "app.quit");
     assert_eq!(answer(&mut state, "Discard"), [Effect::Quit]);
+}
+
+#[test]
+fn the_option_letter_alone_submits_and_closes_the_unsaved_form() {
+    // ADR 0035: the unsaved form has a single choice field, so the option letter accepts it.
+    let mut state = saved_state();
+    author(&mut state, "y");
+    run(&mut state, "app.quit");
+    assert_unsaved_form(&state, "app.quit");
+    assert_eq!(answer(&mut state, "Discard"), [Effect::Quit]);
+    assert!(state.form.is_none());
+    assert_eq!(state.mode, Mode::Home);
 }
 
 #[test]
