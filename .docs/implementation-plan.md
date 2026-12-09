@@ -3383,8 +3383,9 @@ One sub-step per item, each with a red test first where a test can show it.
   action (key, click, wheel) dismisses it and still runs; `akinocas file.acas` shows none.
 
 ### P10.2 Plot pane show/hide on F6, location switch separate (ADR 0037)
-- **Status:** done (2026-12-09): `1526ca8` (tests), `22b86f7` (feat). The owner's live check is
-  pending (GUI check, per the owner's rule).
+- **Status:** done (2026-12-09): `1526ca8` (tests), `22b86f7` (feat), docs `7e29743`. The owner's
+  live check passed (2026-12-09): `P` opens, `F6` closes in one step and reopens where the pane
+  was, View ▸ Plot pane location moves it right ↔ bottom, F1 lists F6.
 - **Spec:** View ▸ Show/hide plot pane (`F6`, in Home/Select/Plot) toggles the pane hidden and
   back to its last visible place (persisted as the optional `last_pane` in the session file,
   read as "beside" when absent); View ▸ Plot pane location switches Beside ↔ Under and never
