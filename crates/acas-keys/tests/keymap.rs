@@ -73,6 +73,19 @@ fn the_same_key_means_different_commands_in_different_modes() {
 }
 
 #[test]
+fn a_is_author_start_in_home_and_select_but_text_in_author() {
+    // ADR 0034: `A` enters Author mode from Select too (to carry a selected part into the
+    // author line); in Author mode it is unbound, so it types.
+    let map = map();
+    assert_eq!(map.lookup(Mode::Home, &chords("A")), command("author.start"));
+    assert_eq!(
+        map.lookup(Mode::Select, &chords("A")),
+        command("author.start")
+    );
+    assert_eq!(map.lookup(Mode::Author, &chords("A")), Lookup::None);
+}
+
+#[test]
 fn binds_says_whether_a_mode_has_a_command() {
     let map = map();
     assert!(map.binds(Mode::Home, "menu.open"));

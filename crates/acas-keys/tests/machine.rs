@@ -249,6 +249,16 @@ fn a_starts_the_author_line_without_typing_a() {
 }
 
 #[test]
+fn a_in_select_starts_the_author_line_without_typing_a() {
+    // ADR 0034: `A` is bound in Select too, so a selected part can be carried into the author
+    // line; once in Author mode the `a` is swallowed, as from Home.
+    let mut k = Keys::new();
+    assert_eq!(k.feed(Select, press(letter('A'))), command("author.start"));
+    assert_eq!(k.feed(Author, text("a")), Consumed);
+    assert_eq!(k.feed(Author, release(letter('A'))), Pass);
+}
+
+#[test]
 fn only_the_first_text_is_swallowed() {
     let mut k = Keys::new();
     k.feed(Home, press(letter('A')));

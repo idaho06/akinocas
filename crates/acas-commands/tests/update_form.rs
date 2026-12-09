@@ -879,6 +879,32 @@ fn f3_in_a_form_opened_from_select_inserts_the_selected_part() {
 }
 
 #[test]
+fn f3_in_select_opens_author_with_the_part_and_keeps_the_selection() {
+    // ADR 0034: F3 in Select starts the author line with the selected part inserted; the
+    // selection is kept, so F3 in the author line re-pastes the part.
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "select.start");
+    let selection = state.selection.clone();
+    let effects = run(&mut state, "author.insert_entry");
+    assert_eq!(effects, [Effect::InsertText(canonical("(a+b)^2"))]);
+    assert_eq!(state.mode, Mode::Author);
+    assert_eq!(state.selection, selection);
+}
+
+#[test]
+fn f4_in_select_wraps_the_selected_part_in_parentheses() {
+    let mut state = with_entries(&["(a+b)^2 + c"]);
+    run(&mut state, "select.start");
+    let effects = run(&mut state, "author.insert_entry_paren");
+    assert_eq!(
+        effects,
+        [Effect::InsertText(format!("({})", canonical("(a+b)^2")))]
+    );
+    assert_eq!(state.mode, Mode::Author);
+    assert!(state.selection.is_some());
+}
+
+#[test]
 fn f3_with_nothing_highlighted_inserts_nothing() {
     let mut state = AppState::new();
     run(&mut state, "author.start");

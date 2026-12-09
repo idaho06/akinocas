@@ -172,9 +172,24 @@ fn a_home_command_in_select_leaves_select_then_runs() {
     let mut state = with_entries(&["x^2 + y"]);
     run(&mut state, "select.start");
     assert_eq!(state.mode, Mode::Select);
-    run(&mut state, "author.start");
-    assert_eq!(state.mode, Mode::Author);
+    run(&mut state, "nav.next");
+    assert_eq!(state.mode, Mode::Home);
     assert_eq!(state.selection, None);
+}
+
+#[test]
+fn author_start_in_select_keeps_the_selection() {
+    // ADR 0034: `A` in Select enters Author mode with the part still selected, so F3/F4 paste
+    // the selected part into the author line.
+    let mut state = with_entries(&["x^2 + y"]);
+    run(&mut state, "select.start");
+    assert_eq!(state.mode, Mode::Select);
+    let selection = state.selection.clone();
+    assert!(selection.is_some());
+    let effects = run(&mut state, "author.start");
+    assert!(effects.is_empty());
+    assert_eq!(state.mode, Mode::Author);
+    assert_eq!(state.selection, selection);
 }
 
 #[test]

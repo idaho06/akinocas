@@ -2,7 +2,7 @@
 //! P5.3a; ADR 0026 §5, §11). Ported from what the Phase 2 app did. Each test: state S + action
 //! A ⇒ state S′ and effects [E].
 
-use acas_commands::{Action, AppState, CommandId, Mode, Registry, update};
+use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::Provenance;
 
@@ -111,6 +111,87 @@ fn cancel_clears_the_line_and_returns_home() {
     run(&mut state, "author.cancel");
     assert_eq!(state.mode, Mode::Home);
     assert_eq!(state.author, "");
+}
+
+// ---- Author mode entered from Select (ADR 0034): the selection is kept -----------------------
+
+/// Runs the command `id` and returns its effects.
+fn run_effects(state: &mut AppState, id: &str) -> Vec<Effect> {
+    update(state, &Registry::builtin(), Action::Run(CommandId::new(id)))
+}
+
+/// A state with `x + y` as the highlighted entry, in Select mode with its first operand (`x`)
+/// selected.
+fn in_select_with_part() -> AppState {
+    let mut state = with_entries(&["x + y"]);
+    run(&mut state, "select.start");
+    assert_eq!(state.mode, Mode::Select);
+    assert!(state.selection.is_some());
+    state
+}
+
+#[test]
+fn author_start_from_select_keeps_the_selection() {
+    let mut state = in_select_with_part();
+    let selection = state.selection.clone();
+    run(&mut state, "author.start");
+    assert_eq!(state.mode, Mode::Author);
+    assert_eq!(state.selection, selection);
+}
+
+#[test]
+fn f3_in_that_author_mode_pastes_the_selected_part() {
+    let mut state = in_select_with_part();
+    run(&mut state, "author.start");
+    let effects = run_effects(&mut state, "author.insert_entry");
+    assert_eq!(effects, [Effect::InsertText("x".to_string())]);
+    assert_eq!(state.mode, Mode::Author, "the mode does not change");
+    assert!(state.selection.is_some(), "the selection is kept");
+    // F3 again re-pastes the same part.
+    let effects = run_effects(&mut state, "author.insert_entry");
+    assert_eq!(effects, [Effect::InsertText("x".to_string())]);
+}
+
+#[test]
+fn f4_pastes_the_selected_part_in_parentheses() {
+    let mut state = in_select_with_part();
+    run(&mut state, "author.start");
+    let effects = run_effects(&mut state, "author.insert_entry_paren");
+    assert_eq!(effects, [Effect::InsertText("(x)".to_string())]);
+    assert_eq!(state.mode, Mode::Author);
+}
+
+#[test]
+fn esc_in_that_author_mode_returns_to_select_with_the_selection() {
+    let mut state = in_select_with_part();
+    let selection = state.selection.clone();
+    run(&mut state, "author.start");
+    state.author = "z".into();
+    run(&mut state, "author.cancel");
+    assert_eq!(state.mode, Mode::Select);
+    assert_eq!(state.selection, selection);
+    assert_eq!(state.author, "");
+}
+
+#[test]
+fn accept_in_that_author_mode_returns_home_and_clears_the_selection() {
+    let mut state = in_select_with_part();
+    run(&mut state, "author.start");
+    state.author = "z".into();
+    run(&mut state, "author.accept");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.selection, None);
+    assert_eq!(state.session.entries().len(), 2);
+}
+
+#[test]
+fn a_blank_accept_in_that_author_mode_also_clears_the_selection() {
+    let mut state = in_select_with_part();
+    run(&mut state, "author.start");
+    run(&mut state, "author.accept");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.selection, None);
+    assert_eq!(state.session.entries().len(), 1);
 }
 
 // ---------------------------------------------------------------- navigation

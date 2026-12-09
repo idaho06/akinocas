@@ -82,6 +82,58 @@ fn s_on_a_part_appends_the_rewritten_entry() {
     assert_eq!(h.state().mode(), Mode::Home);
 }
 
+// ---- Author mode from Select (ADR 0034): the selection is carried into the author line --------
+
+#[test]
+fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
+    let mut h = app();
+    author(&mut h, "a/b");
+    press(&mut h, Key::ArrowRight); // Select; the selection is the numerator `a`
+    assert_eq!(h.state().mode(), Mode::Select);
+    letter(&mut h, 'a'); // A: author.start, bound in Select too
+    assert_eq!(h.state().mode(), Mode::Author);
+    assert_eq!(h.state().author_text(), "", "no 'a' is typed");
+    press(&mut h, Key::F3);
+    assert_eq!(h.state().author_text(), "a");
+    // The selection highlight is still drawn on the entry while authoring.
+    let _part = the_selection_rect(&h);
+}
+
+#[test]
+fn f4_in_select_opens_author_with_the_part_in_parentheses() {
+    let mut h = app();
+    author(&mut h, "a/b");
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::F4);
+    assert_eq!(h.state().mode(), Mode::Author);
+    assert_eq!(h.state().author_text(), "(a)");
+}
+
+#[test]
+fn esc_from_that_author_mode_returns_to_select_with_the_part_highlighted() {
+    let mut h = app();
+    author(&mut h, "a/b");
+    press(&mut h, Key::ArrowRight);
+    letter(&mut h, 'a');
+    assert_eq!(h.state().mode(), Mode::Author);
+    press(&mut h, Key::Escape);
+    assert_eq!(h.state().mode(), Mode::Select);
+    let _part = the_selection_rect(&h);
+}
+
+#[test]
+fn accepting_that_author_line_returns_home_and_clears_the_selection_highlight() {
+    let mut h = app();
+    author(&mut h, "a/b");
+    press(&mut h, Key::ArrowRight);
+    letter(&mut h, 'a');
+    letter(&mut h, 'c'); // types into the author line
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().mode(), Mode::Home);
+    assert_eq!(h.state().session().entries().len(), 2);
+    assert!(selection_rects(&h).is_empty());
+}
+
 #[test]
 fn a_part_far_to_the_right_is_scrolled_into_view() {
     // Owner's P6.9 live check: a long entry could not be seen whole. The list scrolls sideways,

@@ -129,6 +129,13 @@ fn f1_in_author_lists_the_keys_then_the_reserved_names_and_how_to_define() {
 }
 
 #[test]
+fn the_select_context_page_lists_author_a() {
+    // ADR 0034: `A` is bound in Select mode, so the generated SELECT page shows it.
+    let page = page(HelpKind::Context(Mode::Select), &registry(), &defaults());
+    assert_eq!(row(&page, "Author").keys, "A");
+}
+
+#[test]
 fn the_other_context_pages_have_only_their_key_section() {
     for mode in [Mode::Home, Mode::Select, Mode::Plot, Mode::Form] {
         let page = page(HelpKind::Context(mode), &registry(), &defaults());

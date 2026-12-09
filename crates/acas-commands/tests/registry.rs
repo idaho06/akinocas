@@ -35,7 +35,8 @@ fn typed(text: &str) -> Expr {
 /// `(id, kind, default keys, modes)`: interaction.md §3 with ADR 0021 §6 (`L`, `X`, `K`) and
 /// ADR 0026 §10 (Author-mode keys are commands). Plot-mode commands arrive in Phase 7.
 const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
-    ("author.start", App, &["A"], &[Home]),
+    // ADR 0034: `A` works in Select too, so a selected part can be carried into the author line.
+    ("author.start", App, &["A"], &[Home, Select]),
     ("author.accept", App, &["Enter"], &[Author]),
     ("author.cancel", App, &["Esc"], &[Author]),
     // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).
