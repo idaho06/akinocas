@@ -44,6 +44,10 @@
   with `<Name>: not in <MODE> mode`.
 - In Select a Home command leaves Select first and then runs, which is the "any command" rule
   above.
+- Exception (ADR 0034): `author.start` (`A`) is registered for Select itself — it enters Author
+  mode and keeps the selection, so F3/F4 paste the selected part into the author line. `Esc`
+  there returns to Select with the part kept; accepting the line returns to Home and clears the
+  selection.
 - The palette lists only the commands that can run in the mode it returns to, and the menus grey
   the others.
 - File, View and the copy items also run in Plot mode. The math, author, entry and Select
@@ -102,6 +106,7 @@ fresh namespace, which is what fixes the original `A`-for-Author vs `A`-for-Alge
 | `↓` | narrow: select the first child |
 | `Home` / `End` | first / last sibling |
 | `Space` (P) | select the whole entry |
+| `A` | Author mode, keeping the selection so F3/F4 paste the part (ADR 0034) |
 | any command key | apply the command to the selection (then back to Home) |
 | `Esc` | back to Home |
 
@@ -111,8 +116,8 @@ kept (ADR 0027 §9).
 ### `Esc` (ADR 0027 §12)
 
 The first that applies wins: cancel a pending prefix; close the palette or the menu (one level);
-cancel a form; cancel the author line; cancel a running engine job (from Home or Select); leave
-Select.
+cancel a form; cancel the author line (back to Select when it was entered from Select, with the
+selection kept — ADR 0034); cancel a running engine job (from Home or Select); leave Select.
 
 Selection is a `Path` into **our** AST; it is drawn by a `mathbackground` on the selected node's
 own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ary sums is not in v1.
