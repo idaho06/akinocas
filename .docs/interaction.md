@@ -22,6 +22,9 @@
 
 - v1 uses plain egui panels (algebra left/center, optional plot pane right or bottom). Docking via
   `egui_dock`/`egui_tiles` later (they require egui 0.37 as of 2026-12-02; see research).
+- On a bare start (no session file on the command line) the algebra window shows the welcome
+  screen — name, version, copyright, repository, license, libraries, dedication — until the
+  first user action (ADR 0036); opening a file shows the entries instead.
 - The status bar always shows the current mode and the parse-relevant session settings.
 - **Provenance on the status bar (P).** As in Derive, the highlighted entry's origin is shown in the
   status bar: `typed`, `Simplify(#3)`, `Simplify(#3, part)`, `Substitute(#1)`, `Check(#5)`.

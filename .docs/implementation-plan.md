@@ -3373,6 +3373,15 @@ One sub-step per item, each with a red test first where a test can show it.
 ### P9.5 Tag `v0.1.0`
 - **Executor:** the owner, after P9.9: `git tag -a v0.1.0`.
 
+### P10.1 Welcome screen on a bare start (ADR 0036)
+- **Status:** done (2026-12-09): `9591aae` (tests), `544cbf8` (feat). The owner's live check of a
+  bare start is pending (GUI check, per the owner's rule).
+- **Spec:** a Derive-style welcome text in the entry list's space when the app starts without a
+  session file: name and version big and centered, copyright, the GitHub repository link, the
+  license, the main libraries with their licenses (symplex first, no versions), the bundled fonts
+  as a separate smaller list, and the dedication — all in the configured math font. Any first
+  action (key, click, wheel) dismisses it and still runs; `akinocas file.acas` shows none.
+
 ### After 0.1.0 (moved at the Phase 9 mini-gate, ADR 0031 §1)
 - **From Phase 6:**
   - the menu keys through the key machine;
