@@ -98,7 +98,10 @@ fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
     // While authoring, the part — not the whole row — carries the selection highlight
     // (ADR 0034): exactly one selection-coloured rect, on the `a`.
     let part = the_selection_rect(&h);
-    assert!(part.width() < 40.0, "the part {part:?} is not the numerator alone");
+    assert!(
+        part.width() < 40.0,
+        "the part {part:?} is not the numerator alone"
+    );
 }
 
 #[test]

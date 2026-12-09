@@ -123,8 +123,10 @@ struct RowStyle<'a> {
 
 impl<'a> RowStyle<'a> {
     /// The row at position `n`: highlighted when `n` is the highlight, laid out at the app's
-    /// selection only when highlighted. Outside Select mode the highlighted row is inked in the
-    /// selection's text colour (readable on the highlight fill).
+    /// selection only when highlighted. Without an active selection (`select_mode` false) the
+    /// highlighted row is filled and inked in the selection's colours (readable on the fill);
+    /// with one (Select mode, or Author mode entered from Select, ADR 0034) only the selected
+    /// part carries the highlight.
     fn new(
         visuals: &egui::Visuals,
         highlight: Option<usize>,
@@ -240,7 +242,9 @@ pub(crate) fn show(
 ) -> Vec<Action> {
     let entries = state.session.entries();
     let highlight = state.highlighted_position();
-    let select_mode = state.mode == Mode::Select;
+    // ADR 0034: in Author mode entered from Select the selection is kept, so the part — not
+    // the whole row — carries the highlight there too.
+    let select_mode = state.mode == Mode::Select || state.selection.is_some();
     let selection = state.selection.as_ref();
     // The rows' geometry and widths, from the cached layouts (every entry is laid out at most
     // once per selection, through the painter) and the cached label metrics.

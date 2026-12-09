@@ -30,8 +30,9 @@ did not exist.
 
 - `AppState.selection` is `Some` in Select **or** Author mode now (doc comment in
   `state.rs`); it is cleared on every return to Home from Author.
-- The entry list draws the selection highlight in Author mode too (`entries.rs` passes the
-  selection for the highlighted row in every mode; only the ink colour depends on Select mode).
+- The entry list draws the selection highlight in Author mode too, on the part only — the row
+  itself is not filled while a selection is active (`entries.rs`: `select_mode` is true when
+  Select mode or any selection, so the row fill and the part's `mathbackground` never compete).
 - The generated help and which-key pages list `A` under SELECT automatically (they are built
   from the registry and the key map).
 
