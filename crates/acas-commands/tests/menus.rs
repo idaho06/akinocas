@@ -489,7 +489,8 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Matrix"), "diter");
     assert_eq!(letters("Edit"), "urcopyldia");
     assert_eq!(letters("File"), "nopsaexrtq");
-    assert_eq!(letters("View"), "szot");
+    // ADR 0037: Plot pane location takes the free `p` after Show/hide's `s`.
+    assert_eq!(letters("View"), "spzot");
     assert_eq!(letters("Session"), "imdae");
     assert_eq!(letters("Help"), "kia");
 }
