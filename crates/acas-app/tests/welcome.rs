@@ -26,6 +26,19 @@ fn welcome_app() -> App {
     harness(AkinoApp::new().expect("app").with_welcome())
 }
 
+/// A 900×900 harness, so every welcome line is painted (the 900×600 one culls the last lines
+/// from the shapes).
+fn tall_welcome_app() -> App {
+    egui_kittest::Harness::builder()
+        .with_size([900.0, 900.0])
+        .with_max_steps(40)
+        .with_context_setup(acas_app::fonts::install_fonts)
+        .build_ui_state(
+            |ui, app: &mut AkinoApp| app.show(ui),
+            AkinoApp::new().expect("app").with_welcome(),
+        )
+}
+
 /// The galley of the text shape drawn with `text`, if any.
 fn galley_of(h: &App, text: &str) -> Option<std::sync::Arc<eframe::egui::text::Galley>> {
     shapes(h).into_iter().find_map(|s| match s {
@@ -60,14 +73,42 @@ fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
 }
 
 #[test]
+fn the_repository_link_sits_between_the_copyright_and_the_license() {
+    let lines = welcome::lines();
+    let position = |text: &str| lines.iter().position(|l| l.text == text);
+    let copyright =
+        position("Copyright (C) 2026 César (Idaho06) Rodríguez Moreno").expect("copyright");
+    let license = lines
+        .iter()
+        .position(|l| l.text.contains("GPL-3.0-or-later"))
+        .expect("license");
+    let link = lines
+        .iter()
+        .position(|l| l.url.as_deref() == Some("https://github.com/idaho06/akinocas"))
+        .expect("the repository link");
+    assert_eq!(lines[link].text, "https://github.com/idaho06/akinocas");
+    assert!(
+        copyright < link && link < license,
+        "copyright {copyright} < link {link} < license {license}"
+    );
+}
+
+#[test]
 fn symplex_is_the_first_library_and_every_library_names_its_license() {
     let libraries = welcome::libraries();
     assert!(
-        libraries.first().is_some_and(|(name, _)| name.starts_with("symplex")),
+        libraries
+            .first()
+            .is_some_and(|(name, _)| name.starts_with("symplex")),
         "symplex first: {libraries:?}"
     );
     for (name, license) in libraries {
         assert!(!license.is_empty(), "{name} has no license");
+        // The libraries are listed without versions; only the app's version is shown.
+        assert!(
+            !name.chars().any(|c| c.is_ascii_digit()),
+            "{name} carries a version"
+        );
     }
     // The owner's list: no rfd, clap, winit, toml or directories.
     for (name, _) in libraries {
@@ -88,9 +129,48 @@ fn symplex_is_the_first_library_and_every_library_names_its_license() {
 }
 
 #[test]
+fn the_bundled_fonts_are_a_separate_smaller_list_after_the_libraries() {
+    let lines = welcome::lines();
+    let fonts = welcome::bundled_fonts();
+    for (name, license) in fonts {
+        assert!(!license.is_empty(), "{name} has no license");
+        let line = lines
+            .iter()
+            .find(|l| l.text.contains(name) && l.text.contains(license))
+            .unwrap_or_else(|| panic!("no welcome line for {name} ({license})"));
+        assert!(
+            line.scale < 1.0,
+            "the font list is smaller than the body: {line:?}"
+        );
+    }
+    let last_library = lines
+        .iter()
+        .rposition(|l| welcome::libraries().iter().any(|(n, _)| l.text.contains(n)))
+        .expect("the libraries");
+    let fonts_heading = lines
+        .iter()
+        .position(|l| l.text == "Bundled fonts:")
+        .expect("the fonts heading");
+    assert!(
+        last_library + 2 == fonts_heading && lines[last_library + 1].text.is_empty(),
+        "a blank line separates the two lists: {lines:?}"
+    );
+    // The library entries are smaller than the body too.
+    let (name, _) = welcome::libraries()[0];
+    let entry = lines
+        .iter()
+        .find(|l| l.text.contains(name))
+        .expect("symplex");
+    assert!(entry.scale < 1.0, "the library list is smaller: {entry:?}");
+}
+
+#[test]
 fn the_name_is_the_biggest_line_and_the_version_comes_second() {
     let lines = welcome::lines();
-    let name = lines.iter().find(|l| l.text == "AkinoCAS").expect("the name");
+    let name = lines
+        .iter()
+        .find(|l| l.text == "AkinoCAS")
+        .expect("the name");
     let version = lines
         .iter()
         .find(|l| l.text.starts_with("Version "))
@@ -114,6 +194,11 @@ fn shown_on_start_in_the_entry_area() {
     h.run_steps(2);
     assert!(h.state().welcome());
     assert!(h.query_by_label("AkinoCAS").is_some());
+    assert!(
+        h.query_by_label("https://github.com/idaho06/akinocas")
+            .is_some(),
+        "the repository link"
+    );
     assert!(
         h.query_by_label_contains("To my lovely daughters, Raquel and Ester")
             .is_some()
@@ -225,7 +310,7 @@ fn a_session_file_on_the_command_line_shows_no_welcome() {
 
 #[test]
 fn the_text_is_in_the_configured_math_font_at_math_size_scales() {
-    let mut h = welcome_app();
+    let mut h = tall_welcome_app();
     h.run_steps(2);
     let title = galley_of(&h, "AkinoCAS").expect("the title is drawn");
     let format = &title.job.sections[0].format;
@@ -244,6 +329,13 @@ fn the_text_is_in_the_configured_math_font_at_math_size_scales() {
     assert!(
         (body.job.sections[0].format.font_id.size - 22.0).abs() < 0.01,
         "the body is one math size"
+    );
+    // The library list is smaller than the body.
+    let (name, license) = welcome::libraries()[0];
+    let entry = galley_of(&h, &format!("{name} — {license}")).expect("the first library");
+    assert!(
+        (entry.job.sections[0].format.font_id.size - 22.0 * 0.75).abs() < 0.01,
+        "the list is 0.75 math sizes"
     );
 }
 

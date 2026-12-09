@@ -125,6 +125,11 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// [`Self::show`] (implementation-plan P9.3b; ADR 0031 §8): `akinocas file.acas`, the
     /// `.acas` file association of the Windows installer.
     open_on_start: Option<PathBuf>,
+    /// The welcome screen (ADR 0036): while set, the entry list's central panel shows
+    /// [`crate::welcome`] instead of the entries, until the first user action — a key, a click
+    /// or a wheel step, seen in [`Self::keyboard`] — clears it. The executable sets it when
+    /// started without a session file ([`Self::with_welcome`]).
+    welcome: bool,
     /// The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): what it
     /// is for, and the slot [`Self::request_shot`]'s `request_screenshot` callback fills;
     /// [`Self::finish_shot`] takes it on a later frame. While one is pending a second request
@@ -222,6 +227,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             chooser: None,
             dialog: None,
             open_on_start: None,
+            welcome: false,
             shot: None,
             quitting: false,
             sent_title: None,
@@ -295,6 +301,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
+    /// The app that shows the welcome screen (ADR 0036): the executable sets this when it is
+    /// started without a session file, so a bare `akinocas` shows it in the entry list's space
+    /// until the first user action.
+    pub fn with_welcome(mut self) -> Self {
+        self.welcome = true;
+        self
+    }
+
+    /// Whether the welcome screen (ADR 0036) is still shown.
+    pub fn welcome(&self) -> bool {
+        self.welcome
+    }
+
     /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
     /// is answered as cancelled.
     pub fn with_chooser(mut self, chooser: impl crate::files::FileChooser + 'static) -> Self {
@@ -312,6 +331,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // `Effect::ReadFile` ([`read_answer`]) and the answer dispatched, so every effect (the
         // title, the status line, the recent files) follows as for File ▸ Open.
         if let Some(path) = self.open_on_start.take() {
+            // ADR 0036: a session file given on the command line replaces the welcome screen.
+            self.welcome = false;
             let answer = read_answer(path);
             self.dispatch(&ctx, answer);
         }
@@ -415,15 +436,25 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // `Action::Highlight(n)`, a `Ctrl`/`Cmd` + wheel zoom step over the list — are
         // collected while drawing and dispatched after the panels (implementation-plan P9.7,
         // the owner's P6.4 live check), so the state is not mutated while the list borrows it.
+        // ADR 0036: while the welcome screen is shown, it takes the entry list's space (the
+        // central panel); the menu bar, the author line and the status line stay.
+        let welcome = self.welcome;
+        let welcome_font = self.font.font().name;
+        let welcome_size = self.state.prefs.math_size as f32;
         let entry_actions = egui::CentralPanel::default()
             .show(ui, |ui| {
-                crate::entries::show(
-                    &self.state,
-                    &mut self.scrolled_to,
-                    &mut self.rows,
-                    &mut painter,
-                    ui,
-                )
+                if welcome {
+                    crate::welcome::show(ui, welcome_font, welcome_size);
+                    Vec::new()
+                } else {
+                    crate::entries::show(
+                        &self.state,
+                        &mut self.scrolled_to,
+                        &mut self.rows,
+                        &mut painter,
+                        ui,
+                    )
+                }
             })
             .inner;
         for action in entry_actions
@@ -482,6 +513,21 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// ↑/↓ navigation needs it.
     fn keyboard(&mut self, ctx: &egui::Context, menus: &[Menu]) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
+        // ADR 0036: the welcome screen disappears on any first action — a key, a click or a
+        // wheel step. The event itself is processed as usual, so the first key both dismisses
+        // the screen and runs its command. A pointer move is no action.
+        if self.welcome
+            && events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key { .. }
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::MouseWheel { .. }
+                )
+            })
+        {
+            self.welcome = false;
+        }
         let mut kept = Vec::with_capacity(events.len());
         let events = self.menu_keyboard(ctx, events, menus);
         for event in events {

@@ -12,6 +12,7 @@ pub mod icon;
 pub mod paint;
 pub mod raster;
 pub mod snap;
+pub mod welcome;
 pub mod worker;
 
 mod author;
