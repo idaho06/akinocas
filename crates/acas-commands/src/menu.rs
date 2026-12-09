@@ -168,9 +168,11 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Insert entry into author line", "author.insert_entry", &[]),
         ("Author expression", "author.start", &[]),
     ]),
-    // View (interaction.md §4): the plot pane is Phase 7, the theme Phase 9.
+    // View (interaction.md §4): the plot pane is Phase 7, the theme Phase 9. ADR 0037: the
+    // pane toggles on F6 and the location switches separately.
     ("View", &[
         ("Show/hide plot pane", "view.plot_pane", &[]),
+        ("Plot pane location", "view.plot_pane_location", &[]),
         ("Zoom math in", "view.zoom_in", &[]),
         ("Zoom math out", "view.zoom_out", &[]),
         ("Theme", "view.theme", &[]),

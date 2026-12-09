@@ -184,7 +184,7 @@ impl FileBodyV1 {
             }
             entries.push(Arc::new(entry.into_entry()?));
         }
-        let (curves, view, pane) = parse_plots(self.plots)?;
+        let (curves, view, pane, last_pane) = parse_plots(self.plots)?;
         let entry_max = entries
             .iter()
             .map(|entry| entry_max_id(entry))
@@ -208,6 +208,8 @@ impl FileBodyV1 {
         };
         let mut session = Session::from_document(doc, max_id);
         session.set_plot_view(view);
+        // The remembered place first: a visible `pane` then overrides it through `set_pane`.
+        session.set_last_pane(last_pane);
         session.set_pane(pane);
         Ok(session)
     }
@@ -300,34 +302,60 @@ struct PlotV1 {
     view: PlotView,
     #[serde(with = "PanePlaceDef", default)]
     pane: PanePlace,
+    /// Where the pane was last shown (ADR 0037): left out when Beside, and missing in files
+    /// written before it existed, so both read as Beside through `default_last_pane`.
+    #[serde(
+        with = "PanePlaceDef",
+        default = "default_last_pane",
+        skip_serializing_if = "is_beside"
+    )]
+    last_pane: PanePlace,
+}
+
+/// The default of [`PlotV1::last_pane`]: Beside (ADR 0037).
+fn default_last_pane() -> PanePlace {
+    PanePlace::Beside
+}
+
+/// Whether `place` is Beside, the default of [`PlotV1::last_pane`], which is left out of the
+/// file (ADR 0037).
+fn is_beside(place: &PanePlace) -> bool {
+    *place == PanePlace::Beside
 }
 
 impl PlotV1 {
-    /// The plot as the session holds it: the curves, the view and the pane's place.
-    fn into_plot(self) -> Result<(Vec<Curve>, PlotView, PanePlace), FileError> {
+    /// The plot as the session holds it: the curves, the view, the pane's place and the last
+    /// visible place.
+    fn into_plot(self) -> Result<(Vec<Curve>, PlotView, PanePlace, PanePlace), FileError> {
         let curves = self
             .curves
             .into_iter()
             .map(CurveV1::into_curve)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok((curves, self.view, self.pane))
+        Ok((curves, self.view, self.pane, self.last_pane))
     }
 }
 
 /// The `plots` field as written from the session: one array with the session's single plot,
-/// or `None` when the plot is the default (no curves, the default view, no pane shown), so
-/// the file has no `plots` field at all.
+/// or `None` when the plot is the default (no curves, the default view, no pane shown and no
+/// remembered place beyond Beside), so the file has no `plots` field at all.
 fn plot_file(session: &Session) -> Option<Vec<PlotV1>> {
     let curves = session.curves();
     let view = session.plot_view();
     let pane = session.pane();
-    if curves.is_empty() && *view == PlotView::default() && pane == PanePlace::Hidden {
+    let last_pane = session.last_pane();
+    if curves.is_empty()
+        && *view == PlotView::default()
+        && pane == PanePlace::Hidden
+        && last_pane == PanePlace::Beside
+    {
         return None;
     }
     Some(vec![PlotV1 {
         curves: curves.iter().map(CurveV1::from_curve).collect(),
         view: *view,
         pane,
+        last_pane,
     }])
 }
 
@@ -396,13 +424,22 @@ enum PanePlaceDef {
     Hidden,
 }
 
-/// Reads the raw `plots` field: the default plot (no curves, the default view, no pane) when
-/// the field is missing or an empty array, otherwise the first plot's curves, view and pane
-/// (one plot per session in v1, ADR 0028 §8). The first plot is deserialized as [`PlotV1`] —
-/// unknown fields inside it are ignored — and anything of the wrong shape is refused as
-/// [`FileError::Plot`].
-fn parse_plots(plots: Option<Value>) -> Result<(Vec<Curve>, PlotView, PanePlace), FileError> {
-    let default = || (Vec::new(), PlotView::default(), PanePlace::Hidden);
+/// Reads the raw `plots` field: the default plot (no curves, the default view, no pane, Beside
+/// remembered) when the field is missing or an empty array, otherwise the first plot's curves,
+/// view, pane and last visible place (one plot per session in v1, ADR 0028 §8). The first plot
+/// is deserialized as [`PlotV1`] — unknown fields inside it are ignored — and anything of the
+/// wrong shape is refused as [`FileError::Plot`].
+fn parse_plots(
+    plots: Option<Value>,
+) -> Result<(Vec<Curve>, PlotView, PanePlace, PanePlace), FileError> {
+    let default = || {
+        (
+            Vec::new(),
+            PlotView::default(),
+            PanePlace::Hidden,
+            PanePlace::Beside,
+        )
+    };
     let Some(plots) = plots else {
         return Ok(default());
     };

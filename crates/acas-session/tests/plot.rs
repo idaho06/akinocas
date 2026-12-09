@@ -84,7 +84,11 @@ fn a_visible_pane_is_remembered_and_hiding_keeps_it() {
     assert_eq!(s.last_pane(), PanePlace::Under);
     s.set_pane(PanePlace::Hidden);
     assert_eq!(s.pane(), PanePlace::Hidden);
-    assert_eq!(s.last_pane(), PanePlace::Under, "hiding keeps the last visible place");
+    assert_eq!(
+        s.last_pane(),
+        PanePlace::Under,
+        "hiding keeps the last visible place"
+    );
     s.set_pane(PanePlace::Beside);
     assert_eq!(s.last_pane(), PanePlace::Beside);
 }
@@ -251,7 +255,10 @@ fn the_last_pane_place_is_written_only_when_not_beside() {
     assert_eq!(v["plots"][0]["pane"], json!("hidden"));
     assert_eq!(v["plots"][0]["last_pane"], json!("under"));
     let v = saved(&plotted());
-    assert!(v["plots"][0].get("last_pane").is_none(), "beside is the default");
+    assert!(
+        v["plots"][0].get("last_pane").is_none(),
+        "beside is the default"
+    );
 }
 
 #[test]

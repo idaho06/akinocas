@@ -29,7 +29,7 @@ pub(crate) struct Document {
 /// place (saved with the session but not undone, ADR 0028 §7), and the revision counter
 /// (ADR 0029 §6). Two sessions are equal when their documents are; the history, the id
 /// counter, the view, the pane and the revision are not compared.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Session {
     doc: Document,
     /// The definitions the entries make, rebuilt on every change.
@@ -41,8 +41,28 @@ pub struct Session {
     plot_view: PlotView,
     /// Where the plot pane is shown; saved but not undone.
     pane: PanePlace,
+    /// Where the pane was last shown, Beside at first; saved but not undone (ADR 0037). Never
+    /// Hidden, so show/hide can reopen the pane where it was.
+    last_pane: PanePlace,
     /// How many changes have been recorded; see [`Session::revision`].
     revision: u64,
+}
+
+impl Default for Session {
+    /// The derived default would read `last_pane` as `PanePlace::default()` — Hidden — but the
+    /// remembered place is never hidden (ADR 0037), so it starts Beside.
+    fn default() -> Self {
+        Self {
+            doc: Document::default(),
+            definitions: Definitions::default(),
+            last_id: 0,
+            history: UndoStack::default(),
+            plot_view: PlotView::default(),
+            pane: PanePlace::default(),
+            last_pane: PanePlace::Beside,
+            revision: 0,
+        }
+    }
 }
 
 impl PartialEq for Session {
@@ -83,6 +103,7 @@ impl Session {
             history: UndoStack::default(),
             plot_view: PlotView::default(),
             pane: PanePlace::default(),
+            last_pane: PanePlace::Beside,
             revision: 0,
         }
     }
@@ -184,6 +205,7 @@ impl Session {
         self.last_id = self.last_id.max(other.last_id);
         self.plot_view = other.plot_view;
         self.pane = other.pane;
+        self.last_pane = other.last_pane;
         self.revision += 1;
     }
 
@@ -511,10 +533,33 @@ impl Session {
     }
 
     /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7). Setting the
-    /// place the pane is already in changes nothing.
+    /// place the pane is already in changes nothing. A visible place is also remembered as
+    /// [`Session::last_pane`], so show/hide reopens the pane there (ADR 0037); hiding keeps it.
     pub fn set_pane(&mut self, pane: PanePlace) {
+        if pane != PanePlace::Hidden && pane != self.last_pane {
+            self.last_pane = pane;
+            self.revision += 1;
+        }
         if self.pane != pane {
             self.pane = pane;
+            self.revision += 1;
+        }
+    }
+
+    /// Where the plot pane was last shown (ADR 0037); Beside in a new session.
+    pub fn last_pane(&self) -> PanePlace {
+        self.last_pane
+    }
+
+    /// Sets where the pane was last shown; saved but not undone (ADR 0037). `Hidden` reads as
+    /// Beside — the remembered place is never hidden. The file loader uses this.
+    pub fn set_last_pane(&mut self, place: PanePlace) {
+        let place = match place {
+            PanePlace::Hidden => PanePlace::Beside,
+            other => other,
+        };
+        if self.last_pane != place {
+            self.last_pane = place;
             self.revision += 1;
         }
     }

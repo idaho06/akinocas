@@ -1,6 +1,7 @@
 //! The plot commands (ADR 0028): `P` adds the highlighted entry — or the selected part — to the
 //! plot as written, with the session's definitions expanded and without the engine; the first
-//! `P` opens the pane Beside and enters Plot mode. Plot mode's keys and the pane's mouse actions
+//! `P` opens the pane at its last visible place (Beside at first, ADR 0037) and enters Plot
+//! mode. Plot mode's keys and the pane's mouse actions
 //! live in [`mode`]; the forms of `plot.options` and of a parametric `plot.add` live in
 //! [`forms`].
 
@@ -64,7 +65,8 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
         "plot.options" => options(state),
         "plot.exit" => exit(state),
         "plot.clear" => clear(state),
-        "view.plot_pane" => cycle_pane(state),
+        "view.plot_pane" => toggle_pane(state),
+        "view.plot_pane_location" => switch_pane_location(state),
         "plot.cross_left" => move_cross(state, Dir::Left, 1),
         "plot.cross_right" => move_cross(state, Dir::Right, 1),
         "plot.cross_up" => move_cross(state, Dir::Up, 1),
@@ -94,7 +96,8 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// new curve of the plot, then Plot mode with the selection cleared. The curve is the target
 /// with the definitions expanded, classified and compiled as acas-plot says (ADR 0028 §1, §5–6);
 /// anything that cannot be plotted is refused with `Plot: <reason>` and nothing changes — no
-/// curve, no pane, no mode. The pane opens Beside when it is Hidden (§3). A parametric curve
+/// curve, no pane, no mode. The pane opens where it was last visible when it is Hidden, Beside
+/// at first (§3; ADR 0037). A parametric curve
 /// first opens its parameter-range form (§12) and is added on the form's submit. Plotting needs
 /// no engine, so it is not refused while a job runs — unless `Preferences::simplify_first` is on:
 /// then `P` is refused with the busy message while a job runs, and otherwise sends ONE Simplify
@@ -158,19 +161,29 @@ pub(crate) fn clear(state: &mut AppState) {
     state.plot.trace = false;
 }
 
-/// `view.plot_pane` (View ▸ Show/hide plot pane): cycles the pane's place Hidden → Beside →
-/// Under → Hidden (ADR 0028 §3); when it becomes Hidden while the app is in Plot mode, the mode
-/// goes Home — there is no pane to plot on.
-pub(crate) fn cycle_pane(state: &mut AppState) {
+/// `view.plot_pane` (F6; View ▸ Show/hide plot pane): toggles the pane Hidden ↔ the place it
+/// was last visible at, Beside at first (ADR 0037); hiding while the app is in Plot mode
+/// leaves it — there is no pane to plot on. Showing the pane does not change the mode.
+pub(crate) fn toggle_pane(state: &mut AppState) {
+    if state.session.pane() == PanePlace::Hidden {
+        let place = state.session.last_pane();
+        state.session.set_pane(place);
+    } else {
+        state.session.set_pane(PanePlace::Hidden);
+        if state.mode == Mode::Plot {
+            state.mode = Mode::Home;
+        }
+    }
+}
+
+/// `view.plot_pane_location` (View ▸ Plot pane location): switches a shown pane Beside ↔ Under
+/// (ADR 0037); from Hidden it shows the pane Beside. It never hides the pane.
+pub(crate) fn switch_pane_location(state: &mut AppState) {
     let next = match state.session.pane() {
-        PanePlace::Hidden => PanePlace::Beside,
         PanePlace::Beside => PanePlace::Under,
-        PanePlace::Under => PanePlace::Hidden,
+        PanePlace::Under | PanePlace::Hidden => PanePlace::Beside,
     };
     state.session.set_pane(next);
-    if next == PanePlace::Hidden && state.mode == Mode::Plot {
-        state.mode = Mode::Home;
-    }
 }
 
 /// Adds the expanded target `expanded` of kind `kind` as a new curve of the plot from the source
@@ -235,12 +248,14 @@ fn finish_add(state: &mut AppState, curve: Curve) {
     show_curve(state, state.session.curves().len() - 1);
 }
 
-/// Makes the curve at `index` the current one and shows the plot: the pane opens Beside when it
-/// is Hidden, the selection is cleared and the mode becomes Plot (ADR 0028 §3, §11).
+/// Makes the curve at `index` the current one and shows the plot: the pane opens where it was
+/// last visible when it is Hidden, Beside at first (ADR 0037), the selection is cleared and
+/// the mode becomes Plot (ADR 0028 §3, §11).
 fn show_curve(state: &mut AppState, index: usize) {
     state.plot.current = index;
     if state.session.pane() == PanePlace::Hidden {
-        state.session.set_pane(PanePlace::Beside);
+        let place = state.session.last_pane();
+        state.session.set_pane(place);
     }
     state.selection = None;
     state.mode = Mode::Plot;

@@ -305,7 +305,10 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("plot.copy_image", "Copy plot as image", "Copy the plot pane as an image.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
+    // ADR 0037: F6 toggles the pane shown/hidden; the location switch has no key.
     ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
+        App, &["F6"], HOME_SELECT_PLOT, Always, no_args),
+    ("view.plot_pane_location", "Plot pane location", "Switch the plot pane between right and bottom.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("view.zoom_in", "Zoom in", "Make the math larger.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
