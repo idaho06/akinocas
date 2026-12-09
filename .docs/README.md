@@ -61,6 +61,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0032](adr/0032-symbolic-cubic-quartic-solve.md) | Solve cubics and quartics with symbolic coefficients: when symplex refuses, factor and solve each degree-3/4 factor with symplex's parametric Cardano/Ferrari (via the companion matrix's eigenvalues); symplex's form, not Derive's, which is wrong under our branch conventions | Decided (helper details Proposed) |
 | [0033](adr/0033-solve-echo-and-completeness.md) | Solve tries like Derive: xᵏ substitution, complete answers (root count vs. factor degrees), echo when every strategy fails but `RootOf` kept for a numeric quintic | Decided |
 | [0034](adr/0034-author-from-select.md) | Author mode from Select: `A` keeps the selection so F3/F4 paste the selected part into the author line | Decided |
+| [0035](adr/0035-choice-letter-on-last-field-submits.md) | An option letter on a form's last field submits the form at once (Quit's `D` discards and quits immediately) | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

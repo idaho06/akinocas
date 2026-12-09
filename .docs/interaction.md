@@ -202,8 +202,10 @@ Implemented in P6.4 (Proposed where marked P):
   Derive. Example: Integrate + `Ctrl+Enter` evaluates it at once instead of leaving the unevaluated
   integral.
 - **Option fields instead of global settings (ADR 0019).** Choices such as the Factor level or the
-  trig direction are fields with defaults. A choice field can be set by typing its first letter,
-  which also moves to the next field (Derive's selection fields).
+  trig direction are fields with defaults. A choice field can be set by typing its option letter,
+  which also moves to the next field (Derive's selection fields) — and on the **last** field the
+  letter accepts the form at once, so e.g. `D` in the Quit dialog discards and quits immediately
+  (ADR 0035). Clicking an option does the same.
 - **Picking from the document (P).** While a form field or the author line has focus, `F3`/`F4`
   insert the highlighted entry or selection. A later idea (Derive's F6) is a key to move the
   highlight in the algebra window without leaving the field.
