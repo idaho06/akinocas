@@ -67,6 +67,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
         "View",
         &[
             ("Show/hide plot pane", "view.plot_pane"),
+            ("Plot pane location", "view.plot_pane_location"),
             ("Zoom math in", "view.zoom_in"),
             ("Zoom math out", "view.zoom_out"),
             ("Theme", "view.theme"),

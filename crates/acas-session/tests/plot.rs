@@ -73,6 +73,20 @@ fn a_new_session_has_no_curves_the_default_view_and_no_pane() {
         }
     );
     assert_eq!(s.pane(), PanePlace::Hidden);
+    assert_eq!(s.last_pane(), PanePlace::Beside);
+}
+
+#[test]
+fn a_visible_pane_is_remembered_and_hiding_keeps_it() {
+    // ADR 0037: show/hide reopens the pane where it was last visible.
+    let mut s = Session::new();
+    s.set_pane(PanePlace::Under);
+    assert_eq!(s.last_pane(), PanePlace::Under);
+    s.set_pane(PanePlace::Hidden);
+    assert_eq!(s.pane(), PanePlace::Hidden);
+    assert_eq!(s.last_pane(), PanePlace::Under, "hiding keeps the last visible place");
+    s.set_pane(PanePlace::Beside);
+    assert_eq!(s.last_pane(), PanePlace::Beside);
 }
 
 #[test]
@@ -153,6 +167,7 @@ fn the_view_and_the_pane_are_not_undone() {
     assert!(s.curves().is_empty());
     assert_eq!(*s.plot_view(), wider);
     assert_eq!(s.pane(), PanePlace::Under);
+    assert_eq!(s.last_pane(), PanePlace::Under);
 }
 
 #[test]
@@ -174,6 +189,18 @@ fn replacing_the_session_brings_its_plot() {
     assert_eq!(s.curves().len(), 2);
     assert_eq!(*s.plot_view(), zoomed());
     assert_eq!(s.pane(), PanePlace::Beside);
+    assert_eq!(s.last_pane(), PanePlace::Beside);
+}
+
+#[test]
+fn replacing_the_session_brings_its_last_pane_place() {
+    let mut other = Session::new();
+    other.set_pane(PanePlace::Under);
+    other.set_pane(PanePlace::Hidden);
+    let mut s = Session::new();
+    s.replace_all(other);
+    assert_eq!(s.pane(), PanePlace::Hidden);
+    assert_eq!(s.last_pane(), PanePlace::Under);
 }
 
 // ---- the file ----
@@ -215,6 +242,45 @@ fn a_moved_view_or_a_shown_pane_alone_is_written() {
 }
 
 #[test]
+fn the_last_pane_place_is_written_only_when_not_beside() {
+    // ADR 0037: `last_pane` is left out when Beside, so the golden files stay unchanged.
+    let mut s = Session::new();
+    s.set_pane(PanePlace::Under);
+    s.set_pane(PanePlace::Hidden);
+    let v = saved(&s);
+    assert_eq!(v["plots"][0]["pane"], json!("hidden"));
+    assert_eq!(v["plots"][0]["last_pane"], json!("under"));
+    let v = saved(&plotted());
+    assert!(v["plots"][0].get("last_pane").is_none(), "beside is the default");
+}
+
+#[test]
+fn the_last_pane_place_reloads() {
+    let mut s = Session::new();
+    s.set_pane(PanePlace::Under);
+    s.set_pane(PanePlace::Hidden);
+    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    assert_eq!(loaded.pane(), PanePlace::Hidden);
+    assert_eq!(loaded.last_pane(), PanePlace::Under);
+}
+
+#[test]
+fn a_file_without_last_pane_reads_beside() {
+    // Old files have no `last_pane` field (ADR 0037).
+    let mut s = Session::new();
+    s.set_pane(PanePlace::Under);
+    s.set_pane(PanePlace::Hidden);
+    let mut v = saved(&s);
+    v["plots"][0]
+        .as_object_mut()
+        .expect("object")
+        .remove("last_pane");
+    let loaded = load(&v).expect("loads");
+    assert_eq!(loaded.pane(), PanePlace::Hidden);
+    assert_eq!(loaded.last_pane(), PanePlace::Beside);
+}
+
+#[test]
 fn the_plot_reloads() {
     let s = plotted();
     let loaded = Session::from_json(&s.to_json()).expect("loads");
@@ -233,6 +299,7 @@ fn a_file_without_plots_loads_the_default_plot() {
     assert!(s.curves().is_empty());
     assert_eq!(*s.plot_view(), PlotView::default());
     assert_eq!(s.pane(), PanePlace::Hidden);
+    assert_eq!(s.last_pane(), PanePlace::Beside);
 }
 
 #[test]

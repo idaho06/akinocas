@@ -1,7 +1,8 @@
 //! The plot pane (implementation-plan P7.10; ADR 0028 §3, §10, §14; spike S7): `P` shows the
 //! pane Beside with the curve, the Plot-mode keys reach the key machine (`F10` zooms instead of
-//! opening the menu bar), the mouse goes through our actions, the pane moves Under and hides,
-//! and a repaint that changes nothing samples nothing.
+//! opening the menu bar), the mouse goes through our actions, `F6` hides and shows the pane and
+//! the location command moves it Under and back (ADR 0037), and a repaint that changes nothing
+//! samples nothing.
 
 mod common;
 use common::*;
@@ -160,16 +161,45 @@ fn a_click_in_the_pane_places_the_cross_and_enters_plot_mode() {
 }
 
 #[test]
-fn the_pane_moves_under_and_hides() {
+fn the_location_command_moves_the_pane_under_and_back() {
+    // ADR 0037: View ▸ Plot pane location switches Beside ↔ Under and never hides.
     let mut h = plotted(&["x^2"]);
     press(&mut h, Key::Escape);
-    palette(&mut h, "plot pane");
+    palette(&mut h, "plot pane location");
     let r = rect(&h);
     // Under: the lower part of the window, most of its width.
     assert!(r.top() > 200.0, "{r:?}");
     assert!(r.width() > 500.0, "{r:?}");
-    palette(&mut h, "plot pane");
+    palette(&mut h, "plot pane location");
+    let r = rect(&h);
+    // Beside again: the right part of the window.
+    assert!(r.left() > 300.0, "{r:?}");
+}
+
+#[test]
+fn f6_hides_the_pane_and_shows_it_where_it_was() {
+    let mut h = plotted(&["x^2"]);
+    press(&mut h, Key::Escape);
+    palette(&mut h, "plot pane location"); // Beside -> Under
+    assert!(h.state().plot_rect().is_some());
+    press(&mut h, Key::F6);
+    h.run_steps(2);
+    assert_eq!(h.state().plot_rect(), None, "F6 hides the pane");
+    assert_eq!(h.state().mode(), Mode::Home);
+    press(&mut h, Key::F6);
+    h.run_steps(2);
+    let r = rect(&h);
+    assert!(r.top() > 200.0, "shown again at Under: {r:?}");
+}
+
+#[test]
+fn f6_in_plot_mode_hides_the_pane_and_goes_home() {
+    let mut h = plotted(&["x^2"]);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    press(&mut h, Key::F6);
+    h.run_steps(2);
     assert_eq!(h.state().plot_rect(), None);
+    assert_eq!(h.state().mode(), Mode::Home);
 }
 
 #[test]
@@ -198,7 +228,7 @@ fn with_the_aspect_lock_the_curve_fills_the_widened_axis() {
     // stop at ±5.
     let mut h = plotted(&["x/10"]);
     press(&mut h, Key::Escape);
-    palette(&mut h, "plot pane");
+    palette(&mut h, "plot pane location");
     letter(&mut h, 'o');
     for _ in 0..4 {
         press(&mut h, Key::Tab);

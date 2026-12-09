@@ -207,26 +207,71 @@ fn esc_in_plot_mode_goes_home_and_keeps_the_pane() {
 }
 
 #[test]
-fn the_pane_cycles_beside_under_hidden() {
+fn view_plot_pane_toggles_hidden_and_back_to_beside_by_default() {
+    // ADR 0037: F6 / View ▸ Show/hide plot pane is a pure toggle, not a cycle.
     let mut state = AppState::new();
-    let mut seen = Vec::new();
-    for _ in 0..4 {
-        quiet(&mut state, "view.plot_pane");
-        seen.push(state.session.pane());
-    }
-    use PanePlace::{Beside, Hidden, Under};
-    assert_eq!(seen, [Beside, Under, Hidden, Beside]);
+    quiet(&mut state, "view.plot_pane");
+    assert_eq!(state.session.pane(), PanePlace::Beside);
+    quiet(&mut state, "view.plot_pane");
+    assert_eq!(state.session.pane(), PanePlace::Hidden);
+    quiet(&mut state, "view.plot_pane");
+    assert_eq!(state.session.pane(), PanePlace::Beside);
+}
+
+#[test]
+fn view_plot_pane_reopens_the_pane_where_it_was_last_visible() {
+    let mut state = AppState::new();
+    quiet(&mut state, "view.plot_pane_location"); // Hidden -> Beside
+    quiet(&mut state, "view.plot_pane_location"); // Beside -> Under
+    assert_eq!(state.session.pane(), PanePlace::Under);
+    quiet(&mut state, "view.plot_pane"); // hide
+    assert_eq!(state.session.pane(), PanePlace::Hidden);
+    quiet(&mut state, "view.plot_pane"); // show again, at Under
+    assert_eq!(state.session.pane(), PanePlace::Under);
+}
+
+#[test]
+fn the_location_command_switches_beside_under_and_never_hides() {
+    // ADR 0037: View ▸ Plot pane location only moves a shown pane.
+    let mut state = AppState::new();
+    use PanePlace::{Beside, Under};
+    quiet(&mut state, "view.plot_pane_location");
+    assert_eq!(state.session.pane(), Beside, "from Hidden it shows Beside");
+    quiet(&mut state, "view.plot_pane_location");
+    assert_eq!(state.session.pane(), Under);
+    quiet(&mut state, "view.plot_pane_location");
+    assert_eq!(state.session.pane(), Beside);
+    quiet(&mut state, "view.plot_pane_location");
+    assert_eq!(state.session.pane(), Under);
 }
 
 #[test]
 fn hiding_the_pane_leaves_plot_mode() {
     let mut state = with_entries(&["x^2"]);
     quiet(&mut state, "plot.add");
-    quiet(&mut state, "view.plot_pane");
     assert_eq!(state.mode, Mode::Plot);
     quiet(&mut state, "view.plot_pane");
     assert_eq!(state.session.pane(), PanePlace::Hidden);
     assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn showing_the_pane_from_home_stays_in_home() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "view.plot_pane");
+    assert_eq!(state.session.pane(), PanePlace::Beside);
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn p_opens_the_pane_at_its_last_visible_place() {
+    let mut state = with_entries(&["x^2"]);
+    quiet(&mut state, "view.plot_pane"); // Beside
+    quiet(&mut state, "view.plot_pane_location"); // Under
+    quiet(&mut state, "view.plot_pane"); // Hidden, last visible Under
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.session.pane(), PanePlace::Under);
+    assert_eq!(state.mode, Mode::Plot);
 }
 
 #[test]

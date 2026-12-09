@@ -52,6 +52,34 @@ fn f1_in_author_mode_also_lists_the_reserved_names_and_how_to_define() {
 }
 
 #[test]
+fn f6_for_the_plot_pane_is_on_the_home_and_plot_key_pages() {
+    // ADR 0037: the help pages are built from the registry, so the new binding shows
+    // next to "Show/hide plot pane" in both modes.
+    let mut h = app();
+    f1(&mut h);
+    let row = h.get_by_label("Show/hide plot pane").rect();
+    let keys = h.get_by_label("F6").rect();
+    assert!(
+        (keys.center().y - row.center().y).abs() < 4.0,
+        "{keys:?} {row:?}"
+    );
+    press(&mut h, Key::Escape);
+    h.run_steps(2);
+    author(&mut h, "x^2");
+    letter(&mut h, 'p');
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    f1(&mut h);
+    assert!(h.query_by_label("Keys in PLOT mode").is_some());
+    let row = h.get_by_label("Show/hide plot pane").rect();
+    let keys = h.get_by_label("F6").rect();
+    assert!(
+        (keys.center().y - row.center().y).abs() < 4.0,
+        "{keys:?} {row:?}"
+    );
+}
+
+#[test]
 fn esc_closes_the_pane() {
     let mut h = app();
     f1(&mut h);

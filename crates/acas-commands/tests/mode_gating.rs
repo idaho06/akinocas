@@ -76,6 +76,7 @@ fn file_view_and_copy_commands_also_run_in_plot() {
         "app.reset_preferences",
         "app.quit",
         "view.plot_pane",
+        "view.plot_pane_location",
         "view.zoom_in",
         "view.zoom_out",
         "view.theme",

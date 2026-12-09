@@ -142,4 +142,5 @@ fn the_plot_survives_a_save() {
     assert_eq!(loaded.curves(), h.state().session().curves());
     assert_eq!(loaded.plot_view(), h.state().session().plot_view());
     assert_eq!(loaded.pane(), PanePlace::Beside);
+    assert_eq!(loaded.last_pane(), PanePlace::Beside);
 }

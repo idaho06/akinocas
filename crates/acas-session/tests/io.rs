@@ -116,6 +116,7 @@ fn save_then_load_gives_the_same_session() {
     let loaded = Session::load_from(&path).unwrap();
     assert_eq!(loaded, s);
     assert_eq!(loaded.pane(), PanePlace::Under);
+    assert_eq!(loaded.last_pane(), PanePlace::Under);
 }
 
 #[test]

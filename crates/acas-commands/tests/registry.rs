@@ -120,7 +120,9 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("entry.copy_mathml", App, &[], &[Home, Select]),
     ("session.copy_text", App, &[], &[Home, Select, Plot]),
     ("plot.copy_image", App, &[], &[Home, Select, Plot]),
-    ("view.plot_pane", App, &[], &[Home, Select, Plot]),
+    // ADR 0037: F6 toggles the pane; the location switch has no key.
+    ("view.plot_pane", App, &["F6"], &[Home, Select, Plot]),
+    ("view.plot_pane_location", App, &[], &[Home, Select, Plot]),
     ("view.zoom_in", App, &[], &[Home, Select, Plot]),
     ("view.zoom_out", App, &[], &[Home, Select, Plot]),
     ("view.theme", App, &[], &[Home, Select, Plot]),

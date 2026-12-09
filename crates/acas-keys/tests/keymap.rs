@@ -38,9 +38,15 @@ fn home_keys_run_their_commands() {
         ("Up", "nav.prev"),
         ("Ctrl+S", "session.save"),
         ("?", "help.keys"),
+        // ADR 0037: F6 toggles the plot pane from Home and from the plot.
+        ("F6", "view.plot_pane"),
     ] {
         assert_eq!(map.lookup(Mode::Home, &chords(keys)), command(id), "{keys}");
     }
+    assert_eq!(
+        map.lookup(Mode::Plot, &chords("F6")),
+        command("view.plot_pane")
+    );
 }
 
 #[test]
@@ -201,6 +207,7 @@ fn keys_of_a_command_are_its_first_binding_in_the_mode() {
     assert_eq!(keys("algebra.simplify").as_deref(), Some("S"));
     assert_eq!(keys("calculus.diff").as_deref(), Some("C D"));
     assert_eq!(keys("app.quit").as_deref(), Some("Ctrl+Q"));
+    assert_eq!(keys("view.plot_pane").as_deref(), Some("F6"));
     assert_eq!(
         keys("session.open_recent"),
         None,
