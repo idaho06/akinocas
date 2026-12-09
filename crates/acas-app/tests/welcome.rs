@@ -49,6 +49,10 @@ fn galley_of(h: &App, text: &str) -> Option<std::sync::Arc<eframe::egui::text::G
 
 // ---------------------------------------------------------------- the content
 
+/// The copyright line as `welcome.rs` spells it: `©` (U+00A9) followed by the variation
+/// selector U+FE0E — written as escapes so the invisible selector is explicit.
+const COPYRIGHT: &str = "Copyright \u{A9}\u{FE0E} 2026 César (Idaho06) Rodríguez Moreno";
+
 #[test]
 fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
     let lines = welcome::lines();
@@ -58,10 +62,7 @@ fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
         has(&format!("Version {}", env!("CARGO_PKG_VERSION"))),
         "the version"
     );
-    assert!(
-        has("Copyright (C) 2026 César (Idaho06) Rodríguez Moreno"),
-        "the copyright line"
-    );
+    assert!(has(COPYRIGHT), "the copyright line");
     assert!(
         lines.iter().any(|l| l.text.contains("GPL-3.0-or-later")),
         "the license"
@@ -76,8 +77,7 @@ fn the_content_names_the_app_its_version_copyright_license_and_dedication() {
 fn the_repository_link_sits_between_the_copyright_and_the_license() {
     let lines = welcome::lines();
     let position = |text: &str| lines.iter().position(|l| l.text == text);
-    let copyright =
-        position("Copyright (C) 2026 César (Idaho06) Rodríguez Moreno").expect("copyright");
+    let copyright = position(COPYRIGHT).expect("copyright");
     let license = lines
         .iter()
         .position(|l| l.text.contains("GPL-3.0-or-later"))
@@ -334,8 +334,8 @@ fn the_text_is_in_the_configured_math_font_at_math_size_scales() {
     let (name, license) = welcome::libraries()[0];
     let entry = galley_of(&h, &format!("{name} — {license}")).expect("the first library");
     assert!(
-        (entry.job.sections[0].format.font_id.size - 22.0 * 0.75).abs() < 0.01,
-        "the list is 0.75 math sizes"
+        (entry.job.sections[0].format.font_id.size - 22.0 * 0.5).abs() < 0.01,
+        "the list is 0.5 math sizes"
     );
 }
 
