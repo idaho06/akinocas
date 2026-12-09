@@ -95,11 +95,10 @@ fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
     assert_eq!(h.state().author_text(), "", "no 'a' is typed");
     press(&mut h, Key::F3);
     assert_eq!(h.state().author_text(), "a");
-    // The part's highlight is still drawn on the entry while authoring: two rects, the
-    // highlighted row's and the smaller part's inside it.
-    let rects = selection_rects(&h);
-    assert_eq!(rects.len(), 2, "{rects:?}");
-    assert!(rects[1].width() < rects[0].width(), "{rects:?}");
+    // While authoring, the part — not the whole row — carries the selection highlight
+    // (ADR 0034): exactly one selection-coloured rect, on the `a`.
+    let part = the_selection_rect(&h);
+    assert!(part.width() < 40.0, "the part {part:?} is not the numerator alone");
 }
 
 #[test]
