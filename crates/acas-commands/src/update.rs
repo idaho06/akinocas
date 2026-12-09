@@ -582,15 +582,18 @@ fn refusal_message(
 
 // ---------------------------------------------------------------- the author line
 
-/// `author.start`: enters Author mode.
+/// `author.start`: enters Author mode. From Select (the command is registered for Select too,
+/// ADR 0034) the selection is kept, so F3/F4 paste the selected part into the author line.
 fn start_author(state: &mut AppState) {
     state.mode = Mode::Author;
 }
 
 /// The author line to accept: its text when it is not blank. A blank line accepts nothing and
-/// just returns to Home (the whitespace stays on the line).
+/// just returns to Home (the whitespace stays on the line), clearing the selection as every
+/// return to Home does (ADR 0034).
 fn author_line(state: &mut AppState) -> Option<String> {
     if state.author.trim().is_empty() {
+        state.selection = None;
         state.mode = Mode::Home;
         None
     } else {
@@ -598,10 +601,11 @@ fn author_line(state: &mut AppState) -> Option<String> {
     }
 }
 
-/// Leaves Author mode: clears the author line and returns to Home (after an accepted line, or
-/// on `author.cancel`).
+/// Leaves Author mode: clears the author line and the selection, and returns to Home (after an
+/// accepted line; `author.cancel` goes back to Select instead when a selection is kept).
 fn leave_author(state: &mut AppState) {
     state.author.clear();
+    state.selection = None;
     state.mode = Mode::Home;
 }
 
@@ -731,9 +735,16 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     }
 }
 
-/// `author.cancel`: clears the line and returns to Home (see [`leave_author`]).
+/// `author.cancel`: clears the line and returns to Home (see [`leave_author`]) — or, when Author
+/// was entered from Select with a part selected (ADR 0034), back to Select with the selection
+/// kept.
 fn cancel_author(state: &mut AppState) {
-    leave_author(state);
+    if state.selection.is_some() {
+        state.author.clear();
+        state.mode = Mode::Select;
+    } else {
+        leave_author(state);
+    }
 }
 
 /// `author.insert_entry` (F3) and `author.insert_entry_paren` (F4): the highlighted entry's
@@ -744,8 +755,8 @@ fn cancel_author(state: &mut AppState) {
 /// In Author and Form the mode does not change. From Home or Select — the Edit menu's
 /// `Insert entry into author line` (implementation-plan P6.4 loop b; ADR 0027 §4;
 /// interaction.md §4) — the command also starts the author line: Author mode, the selection
-/// cleared as leaving Select does; the text is computed from the selection BEFORE that. The
-/// applicability check above already refused it with
+/// kept (ADR 0034), so a further F3/F4 re-pastes the same part; the text is computed from the
+/// selection BEFORE that. The applicability check above already refused it with
 /// `Insert entry: no entry highlighted` when nothing is highlighted.
 fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
@@ -755,9 +766,7 @@ fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let text = if paren { format!("({text})") } else { text };
     if state.mode != Mode::Author && state.mode != Mode::Form {
         // The Edit menu's item from Home or Select: start the author line with the entry's
-        // text (P6.4; ADR 0027 §4; interaction.md §4), clearing the selection as leaving
-        // Select does.
-        state.selection = None;
+        // text (P6.4; ADR 0027 §4; interaction.md §4), keeping the selection (ADR 0034).
         state.mode = Mode::Author;
     }
     vec![Effect::InsertText(text)]

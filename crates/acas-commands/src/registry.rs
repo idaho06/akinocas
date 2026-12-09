@@ -156,8 +156,9 @@ type Row = (
 /// the table alone.
 #[rustfmt::skip]
 const COMMANDS: &[Row] = &[
-    // Author-mode keys are commands (ADR 0026 §10).
-    ("author.start", "Author", "Start typing a new entry.", App, &["A"], HOME, Always, no_args),
+    // Author-mode keys are commands (ADR 0026 §10). `A` works in Select too (ADR 0034): the
+    // selection is kept, so F3/F4 paste the selected part into the author line.
+    ("author.start", "Author", "Start typing a new entry.", App, &["A"], HOME_SELECT, Always, no_args),
     ("author.accept", "Accept", "Insert the author line as a new entry.",
         App, &["Enter"], AUTHOR, Always, no_args),
     ("author.cancel", "Cancel", "Leave the author line without inserting.",

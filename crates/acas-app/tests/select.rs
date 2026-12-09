@@ -95,8 +95,11 @@ fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
     assert_eq!(h.state().author_text(), "", "no 'a' is typed");
     press(&mut h, Key::F3);
     assert_eq!(h.state().author_text(), "a");
-    // The selection highlight is still drawn on the entry while authoring.
-    let _part = the_selection_rect(&h);
+    // The part's highlight is still drawn on the entry while authoring: two rects, the
+    // highlighted row's and the smaller part's inside it.
+    let rects = selection_rects(&h);
+    assert_eq!(rects.len(), 2, "{rects:?}");
+    assert!(rects[1].width() < rects[0].width(), "{rects:?}");
 }
 
 #[test]
@@ -131,7 +134,8 @@ fn accepting_that_author_line_returns_home_and_clears_the_selection_highlight() 
     press(&mut h, Key::Enter);
     assert_eq!(h.state().mode(), Mode::Home);
     assert_eq!(h.state().session().entries().len(), 2);
-    assert!(selection_rects(&h).is_empty());
+    // Only the highlighted row's rect remains; the part highlight is gone.
+    assert_eq!(selection_rects(&h).len(), 1);
 }
 
 #[test]

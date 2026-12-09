@@ -51,8 +51,9 @@ pub struct AppState {
     pub help: Option<crate::help::HelpKind>,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
-    /// The selected part of the highlighted entry in Select mode (`Path::root()` = the whole
-    /// entry); `None` outside Select mode (P6.1b).
+    /// The selected part of the highlighted entry (`Path::root()` = the whole entry); `Some`
+    /// in Select mode (P6.1b) and in Author mode when entered from Select (ADR 0034), so that
+    /// F3/F4 paste the selected part into the author line; `None` in every other mode.
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
