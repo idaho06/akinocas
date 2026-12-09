@@ -3382,6 +3382,15 @@ One sub-step per item, each with a red test first where a test can show it.
   as a separate smaller list, and the dedication — all in the configured math font. Any first
   action (key, click, wheel) dismisses it and still runs; `akinocas file.acas` shows none.
 
+### P10.2 Plot pane show/hide on F6, location switch separate (ADR 0037)
+- **Status:** done (2026-12-09): `1526ca8` (tests), `22b86f7` (feat). The owner's live check is
+  pending (GUI check, per the owner's rule).
+- **Spec:** View ▸ Show/hide plot pane (`F6`, in Home/Select/Plot) toggles the pane hidden and
+  back to its last visible place (persisted as the optional `last_pane` in the session file,
+  read as "beside" when absent); View ▸ Plot pane location switches Beside ↔ Under and never
+  hides; `P` reopens the pane at the last visible place; `F6` shows in the help key pages and
+  next to the menu item.
+
 ### After 0.1.0 (moved at the Phase 9 mini-gate, ADR 0031 §1)
 - **From Phase 6:**
   - the menu keys through the key machine;

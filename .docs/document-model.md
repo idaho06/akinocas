@@ -106,7 +106,9 @@ Rules:
 - `plots` (ADR 0028 §2, §8–9): one plot in v1; each curve keeps a copy of its expression in
   canonical text, the source entry id (for the legend) and, for a parametric curve, `"range"`. The
   curve kind is classified again on load. The field is written only when the plot is not the
-  default, so the format stays at version 1.
+  default, so the format stays at version 1. The plot may also carry `"last_pane"`
+  (`"beside"`/`"under"`), where the plot pane was last shown (ADR 0037): it is left out when
+  `"beside"` and missing in older files, both read as `"beside"`.
 - `text` is the **canonical form** ([`input-syntax.md`](input-syntax.md) §8). `input` is optional.
 - Round trip (ADR 0023): an entry in normal form, or with nested groups, reloads exactly. An
   engine-only node reloads as its canonical text reads (C6: `Rational(3/4)` as `3/4`), so save →

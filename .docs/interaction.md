@@ -82,6 +82,7 @@ command the app is in Home with the whole new entry highlighted, also when it ra
 | `C` → `P` | `calculus.product` | product (form: variable, from, to) |
 | `M` → `D/I/T/E/R` | `matrix.det` / `.inverse` / `.transpose` / `.eigen` / `.rref` | matrix operations |
 | `P` | `plot.add` | plot the highlighted entry/selection (opens Plot mode) |
+| `F6` | `view.plot_pane` | show/hide the plot pane — reopens where it was last shown (ADR 0037) |
 | `R` | `entry.reevaluate` | re-evaluate the entry from its provenance |
 | `↑` / `↓` | `nav.prev` / `nav.next` | previous/next entry (Home) |
 | `Home` / `End` | `nav.first` / `nav.last` | first/last entry |
@@ -138,12 +139,12 @@ own MathML element (ADR 0004, rendering.md §3 ML2). Range selection inside n-ar
 | `R` | reset the view |
 | `O` | plot options form (ranges, aspect lock, grid, colors) |
 | `Del` | remove the current curve |
+| `F6` | show/hide the plot pane; hiding leaves Plot mode (ADR 0037) |
 | `Esc` | back to Home |
 
 The mouse pans (drag), zooms (wheel) and places the crosshair (click) in the plot. `+` is bindable
 and the cross and zoom keys repeat; `F10` always goes to the key machine, which opens the menu
-bar in Home and Select (`menu.open`) and zooms out in Plot (ADR 0028 §10; ADR 0030 §4). The first `P` opens the pane Beside; View ▸ Show/hide plot pane cycles Beside →
-Under → hidden (ADR 0028 §3).
+bar in Home and Select (`menu.open`) and zooms out in Plot (ADR 0028 §10; ADR 0030 §4). The first `P` opens the pane at its last visible place (Beside at first); `F6` or View ▸ Show/hide plot pane toggles it hidden and back, and View ▸ Plot pane location switches Beside ↔ Under (ADR 0037).
 
 ## 4. Menus (Decided, ADR 0027 §4)
 
@@ -151,7 +152,7 @@ Under → hidden (ADR 0028 §3).
 |---|---|
 | File | New, Open…, Open recent, Save, Save as…, Export LaTeX…, Export plot as SVG/PNG…, Preferences…, Reset preferences, Quit |
 | Edit | Undo, Redo, Copy as LaTeX, Copy as text, Copy as MathML, Copy session as text, Copy plot as image, Delete entry, Insert entry into author line |
-| View | Show/hide plot pane, Zoom math in/out, Theme |
+| View | Show/hide plot pane (`F6`), Plot pane location, Zoom math in/out, Theme (ADR 0037) |
 | Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate…, Check |
 | Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
 | Matrix | Determinant, Inverse, Transpose, Eigenvalues, Row reduce |
@@ -166,7 +167,7 @@ Items whose command belongs to a later phase (export, preferences, plot, themes,
 variable) are shown greyed and say "not available yet". The Session submenus pick a setting's value,
 with undo; their commands cycle the value from the keys or the palette. Every menu item is a command (ADR 0006); its key binding is shown next to it. New App
 commands for the items: `session.save_as`, `app.quit`, `entry.copy_text`, `view.plot_pane`,
-`view.zoom_in`, `view.zoom_out`, `view.theme`, `session.input_mode`, `session.multiplication`,
+`view.plot_pane_location`, `view.zoom_in`, `view.zoom_out`, `view.theme`, `session.input_mode`, `session.multiplication`,
 `session.domain`, `session.angles`, `session.declare`, `help.about`. Menus must be fully
 operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
 the bar (`Alt`; `F10` is the key map's `menu.open`, so `keymap.toml` can move it, ADR 0030 §4),
