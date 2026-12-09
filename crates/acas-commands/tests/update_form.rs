@@ -8,7 +8,7 @@ use acas_commands::{
     Action, AppState, ArgKind, CommandId, Effect, FieldKind, FormState, JobId, Mode, Registry,
     update,
 };
-use acas_engine::{EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount};
+use acas_engine::{Branch, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount};
 use acas_expr::build::*;
 use acas_expr::parser::parse;
 use acas_expr::{Expr, Path, parse_canonical};
@@ -262,15 +262,22 @@ fn a_letter_no_option_has_changes_nothing() {
 }
 
 #[test]
-fn a_choice_letter_in_the_last_field_keeps_the_focus_there() {
+fn a_choice_letter_on_the_last_field_submits_with_the_picked_option() {
+    // ADR 0035: the letter both picks the option and submits, so the picked value is used.
     let mut state = with_entries(&["x"]);
     run(&mut state, "algebra.simplify");
     run(&mut state, "form.prev");
     run(&mut state, "form.prev");
     assert_eq!(form(&state).focus, 3);
-    edit(&mut state, 3, "r");
-    assert_eq!(texts(&state)[3], "Real");
-    assert_eq!(form(&state).focus, 3);
+    let effects = edit(&mut state, 3, "r"); // Branch: Real
+    assert_eq!(state.form, None, "the form is submitted and closed");
+    let [Effect::RunEngine(_, request)] = effects.as_slice() else {
+        panic!("one engine job: {effects:?}");
+    };
+    let EngineOp::Simplify { options, .. } = &request.op else {
+        panic!("simplify: {request:?}");
+    };
+    assert_eq!(options.branch, Branch::Real);
 }
 
 // ---------------------------------------------------------------- cancelling
@@ -925,7 +932,10 @@ fn an_option_letter_on_the_last_field_submits_the_form_at_once() {
     let form = state.form.as_ref().expect("the form is open");
     let last = form.fields.len() - 1;
     assert!(
-        matches!(form.fields[last].kind, FieldKind::Arg(ArgKind::Choice { .. })),
+        matches!(
+            form.fields[last].kind,
+            FieldKind::Arg(ArgKind::Choice { .. })
+        ),
         "the last field is a choice: {:?}",
         form.fields[last].kind
     );

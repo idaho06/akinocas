@@ -679,9 +679,9 @@ fn open_recent_lists_the_files_and_opens_the_chosen_one() {
     };
     let letters: Vec<char> = options.iter().map(|o| o.letter).collect();
     assert_eq!(letters, ['1', '2']);
-    act(&mut state, Action::FormEdit(0, "2".to_string()));
+    // ADR 0035: the single-field recent form is submitted by the option letter itself.
     assert_eq!(
-        run(&mut state, "form.submit"),
+        act(&mut state, Action::FormEdit(0, "2".to_string())),
         [Effect::ReadFile(p("/w/a.acas"))]
     );
     assert_eq!(state.form, None);

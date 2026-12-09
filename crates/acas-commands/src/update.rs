@@ -69,6 +69,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's setting
 ///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
+///   when the edit picks a choice option on the last field, the form is submitted at once
+///   (ADR 0035);
 /// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
 ///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16);
 /// - `OpenMenu` — a click on the menu bar — enters Menu mode exactly as the `menu.open`
@@ -114,10 +116,15 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             Vec::new()
         }
         Action::FormEdit(field, text) => {
-            form::edit_field(state, field, text);
+            let submit_now = form::edit_field(state, field, text);
             // The Declare form's name field re-reads the name's current declaration
             // (implementation-plan P9.8c; derive-reference check 46).
             declare_form::edit_name(state, field);
+            // ADR 0035: an option letter picked on the form's last field accepts the form at
+            // once, exactly as `form.submit` (Enter) would.
+            if submit_now {
+                return submit(state, registry, false);
+            }
             Vec::new()
         }
         Action::FormFocus(index) => {

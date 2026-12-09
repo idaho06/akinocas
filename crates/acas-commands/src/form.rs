@@ -2,7 +2,8 @@
 //! interaction.md §5): every math command opens one instead of running at once — the first
 //! field is the expression (`#n`, another `#k`, or a typed expression), then one field per
 //! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
-//! field's option letter picks it and moves on, `Esc` closes the form back to the mode it was
+//! field's option letter picks it and moves on — on the last field the letter submits the form at
+//! once (ADR 0035), `Esc` closes the form back to the mode it was
 //! opened from, and `Enter` submits it (see [`submit`](crate::update)). A `Bindings` argument
 //! (Substitute) is expanded when the form opens into one field per free variable of the target,
 //! or one `value` field for a selected part (ADR 0027 §10). This module holds the form's state
@@ -360,17 +361,21 @@ pub(crate) fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
 /// is special: when `text` is exactly one character equal (case-insensitively) to an option's
 /// letter, the field takes that option's label and, when `index` is the focused field and not
 /// the last, the focus moves to the next field; any other text changes nothing (the arrows step
-/// through the options with [`step_choice`]).
-pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
+/// through the options with [`step_choice`]). Returns `true` when the letter picked an option
+/// on the **last** field: the pick then submits the form at once (ADR 0035), which the caller
+/// does.
+pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) -> bool {
     let Some(form) = state.form.as_mut() else {
-        return;
+        return false;
     };
     let len = form.fields.len();
     if index >= len {
-        return;
+        return false;
     }
     let field = &mut form.fields[index];
     field.error = None;
+    let last = index + 1 >= len;
+    let mut picked = false;
     let advance = match &field.kind {
         FieldKind::Arg(ArgKind::Choice { options, .. }) => {
             match single_char(&text).and_then(|letter| {
@@ -380,7 +385,8 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
             }) {
                 Some(option) => {
                     field.text = option.label.clone();
-                    index + 1 < len
+                    picked = true;
+                    !last
                 }
                 None => false,
             }
@@ -393,6 +399,7 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) {
     if advance && form.focus == index {
         form.focus = index + 1;
     }
+    picked && last
 }
 
 /// The only character of `text`, when it is exactly one character long.
