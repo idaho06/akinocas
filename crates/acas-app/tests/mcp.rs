@@ -100,7 +100,26 @@ fn the_app_binary_speaks_the_mcp_handshake() {
     assert!(info["capabilities"]["tools"].is_object(), "{info}");
     assert!(info["instructions"].as_str().is_some_and(|t| !t.is_empty()));
     let list = s.request(2, "tools/list", json!({}));
-    assert_eq!(list["result"]["tools"], json!([]), "{list}");
+    let mut names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .map(|t| t["name"].as_str().expect("a tool name"))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "approximate",
+            "check",
+            "expand",
+            "factor",
+            "simplify",
+            "solve",
+            "substitute"
+        ],
+        "{list}"
+    );
     let (code, _err) = s.finish();
     assert_eq!(code, Some(0));
 }

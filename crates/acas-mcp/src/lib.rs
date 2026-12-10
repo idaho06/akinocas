@@ -2,6 +2,7 @@
 //! stateful session per server process.
 
 mod server;
+pub(crate) mod tools;
 
 use std::path::PathBuf;
 
