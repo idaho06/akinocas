@@ -10,6 +10,7 @@ pub mod export;
 pub mod files;
 pub mod fonts;
 pub mod icon;
+pub mod mcp;
 pub mod paint;
 pub mod raster;
 pub mod snap;

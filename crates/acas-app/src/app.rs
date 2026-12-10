@@ -7,13 +7,14 @@
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FilePurpose, FormField, Menu, MessageKind, Mode,
-    Preferences, Registry, Theme,
+    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpRequest, Menu, MessageKind,
+    Mode, Preferences, Registry, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -140,6 +141,11 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The window title last sent to the window, so it is sent only when it
     /// changes.
     sent_title: Option<String>,
+    /// The app end of the windowed `--mcp` mode's request channel: the MCP server thread's
+    /// requests, drained each frame in [`Self::show`] and dispatched as [`Action::Mcp`], so
+    /// the server's engine jobs run on this app's engine host. `None` in the plain window
+    /// (and in the headless server, which has no window at all).
+    mcp_requests: Option<Receiver<McpRequest>>,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -228,6 +234,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             shot: None,
             quitting: false,
             sent_title: None,
+            mcp_requests: None,
             engine: PhantomData,
         })
     }
@@ -316,9 +323,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
+    /// The app with the app end of the windowed `--mcp` mode's request channel:
+    /// [`Self::show`] drains it each frame, dispatching every request as [`Action::Mcp`], so
+    /// the server's engine jobs run on this app's engine host and each reply leaves on the
+    /// request's own channel when its job answers.
+    pub fn with_mcp_requests(mut self, requests: Receiver<McpRequest>) -> Self {
+        self.mcp_requests = Some(requests);
+        self
+    }
+
     /// Draws the whole window into `ui`, after opening the session file given on the command
-    /// line, if any, draining the engine host's replies and running the key machine on this
-    /// frame's events.
+    /// line, if any, draining the engine host's replies and the MCP request channel, and
+    /// running the key machine on this frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         // A session file given on the command line opens on the first frame, before anything
@@ -335,6 +351,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // without any input; cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
+        // The windowed `--mcp` mode: drain the server thread's request channel, dispatching
+        // each request as `Action::Mcp` through the normal path — its engine jobs go to the
+        // host like any other command's, and the reply leaves on the request's channel when
+        // the job answers. A closed channel (the server is gone) just ends the loop.
+        loop {
+            let Some(request) = self.mcp_requests.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+                break;
+            };
+            self.dispatch(&ctx, Action::Mcp(request));
+        }
         self.poll_dialog(&ctx);
         self.finish_shot(&ctx);
         self.intercept_close(&ctx);

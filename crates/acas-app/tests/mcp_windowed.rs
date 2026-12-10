@@ -95,7 +95,10 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
     // The job went through the app's own engine host, with the request's time limit.
     let requests = h.state().requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
-    assert!(matches!(requests[0].op, EngineOp::Simplify { .. }), "{requests:?}");
+    assert!(
+        matches!(requests[0].op, EngineOp::Simplify { .. }),
+        "{requests:?}"
+    );
     assert_eq!(requests[0].time_limit_ms, 60_000, "{requests:?}");
     // A successful result lands as a session entry, as in the headless server.
     assert_eq!(h.state().session().entries().len(), 1, "the result landed");
@@ -142,6 +145,9 @@ fn display_detection_follows_the_environment() {
         Some(OsStr::new("wayland-0")),
         None
     ));
-    assert!(acas_app::mcp::display_available_in(None, Some(OsStr::new(":0"))));
+    assert!(acas_app::mcp::display_available_in(
+        None,
+        Some(OsStr::new(":0"))
+    ));
     assert!(!acas_app::mcp::display_available_in(None, None));
 }
