@@ -62,6 +62,8 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0033](adr/0033-solve-echo-and-completeness.md) | Solve tries like Derive: xᵏ substitution, complete answers (root count vs. factor degrees), echo when every strategy fails but `RootOf` kept for a numeric quintic | Decided |
 | [0034](adr/0034-author-from-select.md) | Author mode from Select: `A` keeps the selection so F3/F4 paste the selected part into the author line | Decided |
 | [0035](adr/0035-choice-letter-on-last-field-submits.md) | An option letter on a form's last field submits the form at once (Quit's `D` discards and quits immediately) | Decided |
+| [0036](adr/0036-welcome-screen-on-bare-start.md) | Welcome screen on a bare start: name, version, copyright, links, licenses, dedication; any first action dismisses it | Decided |
+| [0037](adr/0037-plot-pane-show-hide.md) | Show/hide the plot pane on F6, location switch separate | Decided |
 | [0038](adr/0038-mcp-server-and-eval.md) | LLM access: `akinocas --mcp` MCP server over stdio (rmcp) with one stateful session, live-window mirror, plot tool, 60 s limit; plus the `akinocas --eval` one-shot | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
