@@ -7,7 +7,8 @@
 > Phase 6 at its mini-gate on 2026-12-06 (ADR 0027), Phase 7 at its mini-gate on 2026-12-07
 > (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
 > 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) were done on 2026-12-08. Phase 9 was detailed at its
-> mini-gate on 2026-12-08 (ADR 0031).
+> mini-gate on 2026-12-08 (ADR 0031). Phase 10 (LLM access: the MCP server and `--eval`) was
+> decided on 2026-12-10 (ADR 0038); its steps below are Proposed until each step's test commit.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -3424,5 +3425,141 @@ One sub-step per item, each with a red test first where a test can show it.
   - `i` as an ordinary name (an index) outside the complex domain: reserved in 0.1.0
     (input-syntax S3a).
 
+---
+
+## Phase 10 — LLM access: the MCP server and `--eval` (post-0.1.0, ADR 0038)
+
+> P10.1/P10.2 above are the earlier post-0.1.0 follow-ups; this phase continues the numbering.
+> Decided at the brainstorm on 2026-12-10 (ADR 0038): rmcp SDK; one stateful `Session` per server
+> process; live-window mirror in scope; `plot` tool included (SVG); stdio-only transport; tool
+> names as listed there; `save`/`open` restricted to `*.acas` under the CWD; default engine time
+> limit 60 s; `akinocas --eval 'EXPR'` built first as a stepping stone. Steps below are Proposed
+> until each step's test commit.
+
+### P10.3 `akinocas --eval 'EXPR'` one-shot
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-app/src/args.rs`, `main.rs`, new `crates/acas-app/src/eval.rs` (or a small
+  egui-free module in `acas-commands`); `justfile` if a recipe helps.
+- **Spec:** new CLI flag `--eval <expr>`; when present, `main` does not start eframe: parse the
+  expression with `acas-expr`'s parser, run `EngineOp::Simplify` with default options through a
+  `ProcessRunner` on the hidden `--engine-worker` (same `WorkerCommand::current_exe` path the
+  app uses), print the result as canonical text on stdout, exit 0. Parse error → message on
+  stderr, exit 2; engine error/timeout (60 s) → stderr, exit 1. No window, no session file.
+- **Acceptance:** `just test` (golden tests: `akinocas --eval '2x+3x'` prints `5x`, an
+  unparseable expression exits 2, `--eval` combined with a file argument is a clap error);
+  manual: `just run -- --eval 'sin(x)^2+cos(x)^2'` prints `1`.
+- **Commits:** `test(app): --eval golden tests` → `feat(app): akinocas --eval one-shot`.
+
+### P10.4 `acas-mcp` crate skeleton: stdio MCP server with `initialize`/`ping`/`tools/list`
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** new `crates/acas-mcp/` (`Cargo.toml`, `src/lib.rs`, `src/server.rs`, tests), root
+  `Cargo.toml` members glob already covers it, `acas-app` depends on it, `Cargo.lock`,
+  `crates/acas-app/src/args.rs` + `main.rs` (`--mcp`, `--headless`, optional file argument).
+- **Spec:** add `rmcp` (pinned, features `server`, `macros`, `transport-io`) + `tokio`; the server
+  runs on a dedicated thread with its own runtime serving `(tokio::io::stdin(),
+  tokio::io::stdout())`; tracing subscriber writes to stderr only. Handler implements
+  `ServerHandler` via `#[tool_router]`; `initialize` returns `serverInfo` (akinocas, workspace
+  version) and `instructions` (placeholder text now, full manual at P10.11); capabilities
+  advertise tools (resources/prompts at P10.11). `main` branches `--mcp` before eframe; headless
+  when `--headless` or no display (`WAYLAND_DISPLAY`/`DISPLAY` on Linux; Windows always has one) —
+  at this step `--mcp` is always headless (window comes at P10.10).
+- **Acceptance:** `just ci` (includes `just deny`); integration test spawning the built binary,
+  sending `initialize`/`notifications/initialized`/`ping`/`tools/list` as newline-delimited JSON
+  over pipes and asserting the replies (insta snapshot of `tools/list`); stdout purity test (no
+  non-JSON line).
+- **Commits:** `test(mcp): scripted JSON-RPC handshake` → `feat(mcp): acas-mcp stdio skeleton` →
+  `feat(app): akinocas --mcp flag`.
+
+### P10.5 Headless stateful core: engine tools over one `Session`
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-mcp/src/` (state, tools, runtime), `acas-commands` only if a shared helper
+  is missing.
+- **Spec:** the MCP runtime owns an `AppState` (behind a state-task channel so concurrent tool
+  calls serialize) and runs `update(state, action)` plus a thin effect executor:
+  `Effect::EngineJob` → `ProcessRunner` on `spawn_blocking` with the request's `time_limit_ms`
+  (default 60 s, per-call override) → `Action::EngineDone`. Tools: `simplify`, `expand`,
+  `factor`, `approximate`, `solve`, `check` (mapping to `EngineOp`s, results as canonical text +
+  LaTeX), `substitute` (tree substitution in `acas-expr`). MCP `notifications/cancelled` sets the
+  job's `CancelToken`. Session tools come at P10.6; `append` behavior for engine results is decided
+  there, so here engine tools return the result in the tool response only.
+- **Acceptance:** `just test`; pipe-driven integration tests against the `FakeEngine`
+  (`acas-engine`'s fake) covering every tool, the time-limit plumbing and mid-call cancellation.
+- **Commits:** `test(mcp): tool calls over pipes with the fake engine` → `feat(mcp): stateful
+  headless core and engine tools`.
+
+### P10.6 Session tools: `define`, `declare`, `append`, `entries`, `entry`, `reset`
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-mcp/src/tools.rs`, `acas-commands` `Action::Mcp…` variant(s) if the GUI
+  mirror reuses them (P10.10).
+- **Spec:** one stateful `Session` per server: `define(lhs, rhs)` and `declare(name, domain)`
+  update the session's definitions/declarations; `append(expr)` parses and appends an entry (with
+  provenance), engine results land as entries so `#n` references work in later calls; `entries`
+  lists entries (position, input, result); `entry(n)` returns one entry's texts; `reset` clears
+  the session. Parse errors come back as tool errors with the parser's message.
+- **Acceptance:** `just test`; integration tests: define `f(x) := x^2`, then `simplify(f(3))` →
+  `9`; `append('38*42')` then `check('#1 = 1596')` → true; `entry(1)`, `entries`, `reset`.
+- **Commits:** `test(mcp): session tools` → `feat(mcp): define/declare/append/entries/entry/reset`.
+
+### P10.7 Calculus wrappers: `derivative`, `integrate`, `limit`, `taylor`
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-mcp/src/tools.rs`.
+- **Spec:** convenience tools that build the same expressions the UI's `C D`/`C I`/`C L`/`C T`
+  commands build (`derivative(expr, var, order?)`, `integrate(expr, var, lower?, upper?)`,
+  `limit(expr, var, at, side?)`, `taylor(expr, var, at, degree)`) and run them via Simplify, so
+  results match the GUI exactly.
+- **Acceptance:** `just test`; pipe tests: `derivative('x^3', 'x')` → `3x^2`,
+  `integrate('2x', 'x')` → `x^2`, `limit('sin x / x', 'x', 0)` → `1`.
+- **Commits:** `test(mcp): calculus wrappers` → `feat(mcp): derivative/integrate/limit/taylor`.
+
+### P10.8 `plot` tool: SVG out, curve into the session
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-mcp/src/plot_tool.rs` (uses `acas-plot`, egui-free).
+- **Spec:** `plot(expr, xmin?, xmax?, …)` samples the curve with `acas-plot`'s samplers, exports
+  SVG (existing export), returns it as an MCP content block; also `Session::add_curve` so the
+  mirrored window shows the plot.
+- **Acceptance:** `just test`; pipe test: `plot('x^2')` returns well-formed SVG containing a
+  polyline and the session's curve list grows.
+- **Commits:** `test(mcp): plot tool` → `feat(mcp): plot tool with SVG and session curve`.
+
+### P10.9 `save`/`open` restricted to `*.acas` under the CWD
+- **Executor:** Claude (tests) → vibe (impl).
+- **Scope:** `crates/acas-mcp/src/tools.rs`, `acas-session` file I/O.
+- **Spec:** `save(path)` / `open(path)` accept only relative or absolute paths that resolve
+  under the process CWD and end in `.acas`; anything else is a tool error. `open` replaces the
+  session (like loading a file in the GUI).
+- **Acceptance:** `just test`; pipe tests: save then open round-trips; `save('/tmp/x.acas')` and
+  `save('notes.txt')` are refused when outside the CWD / wrong extension.
+- **Commits:** `test(mcp): save/open path policy` → `feat(mcp): save/open under CWD only`.
+
+### P10.10 Live-window mirror: `--mcp` with a display
+- **Executor:** Claude (tests) → vibe (impl); owner live check.
+- **Scope:** `crates/acas-app/src/` (new `mcp_bridge.rs`, `main.rs`, `app.rs`, `runtime.rs`),
+  `crates/acas-commands/src/action.rs` + `update.rs` (the `Action::Mcp…` variant, handled
+  egui-free), `crates/acas-mcp` (bridge client side).
+- **Spec:** when `--mcp` runs with a display, eframe starts as today and owns the `AppState` on the
+  main thread; the MCP thread sends `Action::Mcp…` over an mpsc channel the app drains each frame
+  before rendering; engine effects flow through the existing `EngineHost`; a tool call parks its
+  JSON-RPC request id against the `JobId`, and the runtime routes the `Action::EngineDone` response
+  back to the waiting tool call; `EngineHost::set_waker` repaints so entries appear live. Display
+  detection: `WAYLAND_DISPLAY`/`DISPLAY` on Linux, always on Windows; `--headless` forces
+  headless. The human can keep typing in the window while the LLM works.
+- **Acceptance:** `just ci`; `acas-commands` unit tests of the `Action::Mcp…` handling and JobId
+  correlation; app-level test of the per-frame channel drain; the owner's live check: start
+  `akinocas --mcp` in a terminal with a display, connect an MCP client, run `append('x^2')` and
+  `derivative`, and watch the entries appear in the window.
+- **Commits:** `test(commands): Action::Mcp handling` → `feat(app): mcp bridge and window mirror`.
+
+### P10.11 Manual in `instructions`, resource, prompt, docs
+- **Executor:** Claude.
+- **Scope:** `crates/acas-mcp/src/server.rs` (instructions text), new resource/prompt handlers,
+  `README.md`, `.docs/architecture.md` crate table.
+- **Spec:** full usage text in `initialize`'s `instructions` (syntax cheat sheet, tool semantics,
+  session rules, examples, 60 s limit, cancellation); resource `acas://syntax` (the input-syntax
+  summary) and prompt `start_session`; README per-runner snippets (Claude Code
+  `claude mcp add akinocas -- akinocas --mcp`, VS Code `.vscode/mcp.json`, Pi, Hermes);
+  `architecture.md` gains the `acas-mcp` row.
+- **Acceptance:** `just ci`; snapshot of `initialize` result and `tools/list`; README renders.
+- **Commits:** `docs: MCP manual, runner snippets, architecture row`.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
-(Phase 8) · **M3** release 0.1.0.
+(Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

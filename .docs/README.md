@@ -62,6 +62,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0033](adr/0033-solve-echo-and-completeness.md) | Solve tries like Derive: xᵏ substitution, complete answers (root count vs. factor degrees), echo when every strategy fails but `RootOf` kept for a numeric quintic | Decided |
 | [0034](adr/0034-author-from-select.md) | Author mode from Select: `A` keeps the selection so F3/F4 paste the selected part into the author line | Decided |
 | [0035](adr/0035-choice-letter-on-last-field-submits.md) | An option letter on a form's last field submits the form at once (Quit's `D` discards and quits immediately) | Decided |
+| [0038](adr/0038-mcp-server-and-eval.md) | LLM access: `akinocas --mcp` MCP server over stdio (rmcp) with one stateful session, live-window mirror, plot tool, 60 s limit; plus the `akinocas --eval` one-shot | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
