@@ -192,7 +192,7 @@ pub(crate) fn command_op(
 
 /// The Simplify operation on `expr` with the default options (Auto, Auto, Principal) — the
 /// same operation [`command_op`] builds for [`SIMPLIFY_ID`] with empty arguments.
-fn simplify_op(expr: Expr) -> EngineOp {
+pub(crate) fn simplify_op(expr: Expr) -> EngineOp {
     EngineOp::Simplify {
         expr,
         options: SimplifyOptions::default(),
@@ -305,6 +305,45 @@ pub(crate) fn start_plot_simplify(
         ),
         Err(error) => {
             state.error(format!("Plot: {error}"));
+            Vec::new()
+        }
+    }
+}
+
+/// An MCP run request: starts the engine job for `op` with the request's own time limit
+/// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
+/// source entry; the answer goes to `reply` when the job finishes (see [`engine_done`]).
+/// Returns the one [`Effect::RunEngine`]; when the session's settings do not evaluate, sets
+/// `<command>: <error>`, replies the error on `reply` and returns no effects.
+pub(crate) fn start_mcp(
+    state: &mut AppState,
+    op: EngineOp,
+    command: &str,
+    time_limit_ms: u64,
+    reply: Sender<McpReply>,
+) -> Vec<Effect> {
+    match request(state, op) {
+        Ok(mut engine_request) => {
+            engine_request.time_limit_ms = time_limit_ms;
+            start_job(
+                state,
+                &CommandId::new(command),
+                JobTarget {
+                    source: None,
+                    selection: None,
+                    args: BTreeMap::new(),
+                },
+                PendingKind::Command {
+                    rewrite: false,
+                    then: Then::None,
+                },
+                engine_request,
+                Some(reply),
+            )
+        }
+        Err(error) => {
+            state.error(error_message(state, command, None, None, &error));
+            let _ = reply.send(McpReply::Text(Err(error.to_string())));
             Vec::new()
         }
     }
