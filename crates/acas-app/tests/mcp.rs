@@ -113,7 +113,7 @@ fn a_session_file_given_to_mcp_is_loaded() {
     let mut session = Session::new();
     session.append(sym("x"), None, Provenance::Authored);
     session.append(int(2), None, Provenance::Authored);
-    std::fs::write(&path, session.to_json()).unwrap();
+    session.save_to(&path).unwrap();
 
     let mut s = Server::spawn(&[path.to_str().expect("utf-8 path")]);
     let info = s.handshake();

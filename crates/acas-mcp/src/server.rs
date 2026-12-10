@@ -57,10 +57,7 @@ pub(crate) fn run(file: Option<PathBuf>) -> i32 {
     if let Some(path) = &file {
         // the session is validated up front so a bad file exits 1 before any protocol bytes are
         // written; diagnostics stay on stderr because stdout is the protocol channel
-        let loaded = std::fs::read_to_string(path)
-            .map_err(|err| acas_session::FileError::Io(err.to_string()))
-            .and_then(|text| Session::from_json(&text));
-        match loaded {
+        match Session::load_from(path) {
             Ok(session) => {
                 eprintln!(
                     "acas-mcp: loaded {} entries from {}",
