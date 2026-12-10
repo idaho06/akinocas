@@ -18,6 +18,26 @@ egui, for Linux and Windows, GPL-3. Design docs live in `.docs/` — start with 
   self-contained specs (template in `.docs/development-workflow.md` §5).
 - **GUI checks:** ask the owner explicitly for a live test / screenshots in a session with a display.
 
+## Comment and rustdoc rules (from the owner — mandatory)
+
+Applies to every comment and doc comment in the workspace: `crates/**/*.rs`, the `Cargo.toml`s,
+`.cargo/config.toml`, `justfile`, `packaging/`.
+
+- **Comments describe the code, never the project's development.** No references to plans, ADRs,
+  `.docs/`, research or spike files, rule/check IDs from docs (e.g. `P9.8b`, `ADR 0030 §3`, `§6`,
+  "check 44", "row 9"), dated decisions, "ported from", "replaces", or to repo files
+  (`LICENSES.md`, `preferences.toml`, `tests/foo.rs`). Links to documentation on the Internet are
+  fine, and so are code paths (`crate::x`, [`Item`]). Mentioning Derive, the external DOS CAS, is
+  fine.
+- **Present tense, current code only.** No "used to", "previously", "no longer", "before …",
+  "as before", "will", "for now", "So far", "Phase N". Rewrite as what the code does now, or delete
+  the sentence when the history was its only content.
+- **Why, not what.** Comment only when necessary and assume basic Rust knowledge: explain the
+  why (invariants, non-obvious rationale), not the what. Module `//!` docs state what the module
+  is plus its key invariants; `///` on public items stays concise and present-tense — every public
+  item keeps one (`missing_docs`) and intra-doc links must resolve (`just doc`). A test file's
+  `//!` header says what the file exercises; inline comments describe the scenario.
+
 ## Where things are
 
 - Vision and scope: `.docs/vision.md`, `.docs/adr/0012-v1-scope.md`
