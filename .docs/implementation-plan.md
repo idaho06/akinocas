@@ -3437,6 +3437,8 @@ One sub-step per item, each with a red test first where a test can show it.
 > limit 60 s; `akinocas --eval 'EXPR'` built first as a stepping stone. Approved by the owner on
 > 2026-12-10 on branch `phase-10-mcp`: numbering P10.3–P10.11 kept; `--eval` exit codes 0/1/2;
 > rmcp pinned to the newest 0.x at P10.4; new `just mcp-smoke` recipe (added with P10.4).
+> Done 2026-12-10 on branch `phase-10-mcp`: P10.3–P10.11 all landed, M4 complete; the only open
+> item is the owner's live check of the windowed `--mcp` mirror with a display.
 
 ### P10.3 `akinocas --eval 'EXPR'` one-shot
 - **Executor:** Claude (tests) → vibe (impl).
