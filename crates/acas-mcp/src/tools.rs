@@ -1,9 +1,10 @@
-//! The MCP tools: the seventeen `tools/call` entry points of the server — the six engine
+//! The MCP tools: the eighteen `tools/call` entry points of the server — the six engine
 //! operations, the four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`)
 //! that build the same unevaluated node the GUI's building commands build and run it as a
 //! Simplify; `substitute`, which runs in the expression tree and never touches the engine;
-//! and the six session tools (`append`, `entry`, `entries`, `define`, `declare`, `reset`)
-//! that read and edit the session itself.
+//! `plot`, which samples a curve with acas-plot, adds it to the session's plot and returns
+//! its SVG, also without an engine job; and the six session tools (`append`, `entry`,
+//! `entries`, `define`, `declare`, `reset`) that read and edit the session itself.
 //!
 //! Invariants: expression arguments parse with the server's session context (so `#n`
 //! references and defined names work), engine jobs run one at a time on a blocking thread with
@@ -24,7 +25,8 @@ use acas_expr::{
     names::LIMIT_DIRECTIONS,
     print_canonical, print_latex, substitute as substitute_expr,
 };
-use acas_session::{Body, Entry, Provenance, Session};
+use acas_plot::{CurveKind, View, svg::SvgCurve};
+use acas_session::{Body, Curve, Entry, Provenance, Session};
 use rmcp::{
     RoleServer,
     handler::server::wrapper::Parameters,
@@ -39,6 +41,24 @@ use crate::server::AkinoServer;
 
 /// The per-call time limit of an engine job when the caller does not override it.
 const DEFAULT_TIME_LIMIT_MS: u64 = 60_000;
+
+/// The `plot` tool's curve colours, in curve order: the app's fixed plot palette as RGB
+/// triples, so the returned SVG and a mirrored window's pane agree.
+const PLOT_PALETTE: [[u8; 3]; 7] = [
+    [0x42, 0x79, 0xE0],
+    [0xE0, 0x51, 0x2E],
+    [0x2C, 0xA0, 0x2C],
+    [0x94, 0x6B, 0xC8],
+    [0xE0, 0x9F, 0x3E],
+    [0x00, 0x9E, 0xD0],
+    [0xD5, 0x5E, 0x00],
+];
+
+/// One bound pair of the `plot` tool's default view: −10..10.
+const DEFAULT_VIEW_BOUND: f64 = 10.0;
+
+/// The `plot` tool's default picture size in pixels (width, height).
+const DEFAULT_SIZE: (u32, u32) = (600, 400);
 
 /// The arguments of the `simplify` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -211,6 +231,33 @@ struct SubstituteArgs {
     expr: String,
     /// The `[from, to]` pairs, substituted left to right.
     pairs: Vec<[String; 2]>,
+}
+
+/// The arguments of the `plot` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct PlotArgs {
+    /// The expression to plot, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The left edge of the view, in data coordinates (-10 by default).
+    #[serde(default)]
+    xmin: Option<f64>,
+    /// The right edge of the view, in data coordinates (10 by default).
+    #[serde(default)]
+    xmax: Option<f64>,
+    /// The bottom edge of the view, in data coordinates (-10 by default).
+    #[serde(default)]
+    ymin: Option<f64>,
+    /// The top edge of the view, in data coordinates (10 by default).
+    #[serde(default)]
+    ymax: Option<f64>,
+    /// The picture's width in pixels (600 by default).
+    #[serde(default)]
+    width: Option<u32>,
+    /// The picture's height in pixels (400 by default).
+    #[serde(default)]
+    height: Option<u32>,
 }
 
 /// The arguments of the `append` tool.
@@ -570,6 +617,79 @@ impl AkinoServer {
     }
 
     #[tool(
+        description = "Plot an expression over the given view: sample it with acas-plot, add it as a curve of the session's plot (so a mirrored window shows it) and return the curve's line and the SVG picture; no engine job runs."
+    )]
+    async fn plot(
+        &self,
+        Parameters(args): Parameters<PlotArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let expr = match parse_expr(&state.session, &args.expr) {
+            Ok(expr) => expr,
+            Err(result) => return Ok(result),
+        };
+        // Definitions expand first, so a defined name plots as its value; any failure is a
+        // tool error and adds no curve.
+        let expanded = match acas_commands::env_from(state.session.definitions()).expand(&expr) {
+            Ok(expanded) => expanded,
+            Err(err) => return Ok(tool_error(err.to_string())),
+        };
+        let kind = match acas_plot::classify(&expanded) {
+            Ok(kind) => kind,
+            Err(err) => return Ok(tool_error(err.to_string())),
+        };
+        // A parametric curve needs a parameter range the tool does not take, so it is refused
+        // rather than sampled over a made-up range.
+        if !matches!(kind, CurveKind::Explicit { .. }) {
+            return Ok(tool_error("parametric curves need a parameter range"));
+        }
+        let angle = acas_commands::plot_angle(state.session.settings().angle_unit);
+        let compiled = match acas_plot::compile_curve(&kind, angle) {
+            Ok(compiled) => compiled,
+            Err(err) => return Ok(tool_error(err.to_string())),
+        };
+        let view = View {
+            x: view_axis(args.xmin, args.xmax),
+            y: view_axis(args.ymin, args.ymax),
+        };
+        // A view needs min < max on both axes, so reversed or empty bounds are a tool error.
+        if view.x.0 >= view.x.1 || view.y.0 >= view.y.1 {
+            return Ok(tool_error("the view needs xmin < xmax and ymin < ymax"));
+        }
+        let size = (
+            args.width.unwrap_or(DEFAULT_SIZE.0),
+            args.height.unwrap_or(DEFAULT_SIZE.1),
+        );
+        // An explicit curve samples across the view's x range.
+        let polylines = compiled.sample(view.x, &view, size);
+        // The curve lands in the session before the response is built, so its reported
+        // position is the 1-based count of curves and its colour follows that position.
+        let index = state.session.curves().len();
+        state.session.add_curve(Curve {
+            expr: expanded,
+            source: None,
+            range: None,
+        });
+        let svg = acas_plot::svg::render(
+            &[SvgCurve {
+                polylines,
+                rgb: PLOT_PALETTE[index % PLOT_PALETTE.len()],
+                label: args.expr.clone(),
+            }],
+            &view,
+            size,
+            true,
+        );
+        Ok(CallToolResult::success(vec![
+            ContentBlock::text(format!("curve #{}: {}", index + 1, args.expr)),
+            ContentBlock::text(svg),
+        ]))
+    }
+
+    #[tool(
         description = "Append an expression as a new session entry and return its `#n` line; a parse error is a tool error and adds nothing."
     )]
     async fn append(
@@ -924,6 +1044,15 @@ fn entry_text(n: usize, entry: &Entry) -> String {
 fn parse_expr(session: &Session, source: &str) -> Result<Expr, CallToolResult> {
     acas_expr::parser::parse(source, &session.parse_context())
         .map_err(|err| tool_error(err.to_string()))
+}
+
+/// One axis of the `plot` tool's view from its optional bounds; each end defaults on its own,
+/// so giving only `xmin` still leaves `xmax` at the default.
+fn view_axis(lo: Option<f64>, hi: Option<f64>) -> (f64, f64) {
+    (
+        lo.unwrap_or(-DEFAULT_VIEW_BOUND),
+        hi.unwrap_or(DEFAULT_VIEW_BOUND),
+    )
 }
 
 /// The variable names given as strings, as the engine's names; `None` means all (empty).
