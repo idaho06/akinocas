@@ -1,5 +1,5 @@
-//! Export LaTeX (implementation-plan P8.3; ADR 0029 §2): the whole session as a compilable
-//! document, written through the file effects.
+//! Export LaTeX: the whole session as a compilable LaTeX document, written through the file
+//! effects.
 
 use std::path::PathBuf;
 

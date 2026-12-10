@@ -1,5 +1,5 @@
-//! Export plot (implementation-plan P8.4b; ADR 0029 §13–§14): File ▸ Export plot as SVG/PNG…
-//! asks for a file, picks the format by its extension and asks the app to write it.
+//! Export plot (File ▸ Export plot as SVG/PNG…): asks for a file, picks the format by its
+//! extension and asks the app to write it.
 
 use std::path::PathBuf;
 

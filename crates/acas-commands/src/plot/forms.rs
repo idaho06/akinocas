@@ -1,6 +1,6 @@
-//! The forms of the plot commands (ADR 0028 §12): `plot.options` (O) sets the view's bounds, the
+//! The forms of the plot commands: `plot.options` (O) sets the view's bounds, the
 //! aspect lock and the grid, and a parametric `plot.add` (P) asks for the parameter's range
-//! before the curve is added (derive-reference §8).
+//! before the curve is added.
 
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
@@ -14,7 +14,7 @@ use crate::state::AppState;
 
 use super::{angle, finish_add, store_view};
 
-/// `plot.options` (O; the Plot menu's Plot options…): opens the options form (ADR 0028 §12) —
+/// `plot.options` (O; the Plot menu's Plot options…): opens the options form —
 /// the view's four bounds as expression fields and the aspect lock and the grid as No/Yes
 /// choice fields, pre-filled with the current view. The form has no expression field (see
 /// [`form::open_fields`]).
@@ -36,13 +36,13 @@ pub(crate) fn options(state: &mut AppState) {
     );
 }
 
-/// `form.submit` of the `plot.options` form (ADR 0028 §12): each of the four bounds is parsed and
+/// `form.submit` of the `plot.options` form: each of the four bounds is parsed and
 /// evaluated as a constant — a parse error, a free variable or a non-finite value sets that
 /// field's error — and a min not below its max sets the max field's error (`must be more than
 /// x min`/`must be more than y min`), as does a range too narrow to draw (`the range is too
-/// narrow`; ADR 0030 §5); the form stays open and the view is unchanged. On success the view is
-/// stored through [`store_view`] — not undoable (ADR 0028 §7), and stored only when usable
-/// (ADR 0030 §5) — and the form closes back to the mode it was opened from (`return_mode`).
+/// narrow`); the form stays open and the view is unchanged. On success the view is stored
+/// through [`store_view`] — not undoable, and stored only when usable — and the form closes
+/// back to the mode it was opened from (`return_mode`).
 pub(crate) fn submit_options(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -58,7 +58,7 @@ pub(crate) fn submit_options(
         grid: form.fields[5].text == "Yes",
     };
     // Through [`store_view`]: a view that cannot be drawn or moved is not stored, and the form
-    // stays open (ADR 0030 §5).
+    // stays open.
     if !store_view(state, view) {
         return form::refuse_submit(state, spec, form);
     }
@@ -66,10 +66,10 @@ pub(crate) fn submit_options(
     Vec::new()
 }
 
-/// Opens `plot.add`'s parameter-range form for the parameter `param` (derive-reference §8;
-/// ADR 0028 §12): two expression fields `min`/`max`, labelled after the parameter (`t min`,
-/// `t max`) and defaulting to −π..π. Nothing is plotted yet — the pending add in
-/// [`super::PlotState::pending`] is finished by the submit.
+/// Opens `plot.add`'s parameter-range form for the parameter `param`: two expression fields
+/// `min`/`max`, labelled after the parameter (`t min`, `t max`) and defaulting to −π..π.
+/// Nothing is plotted yet — the pending add in [`super::PlotState::pending`] is finished by
+/// the submit.
 pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
     let bound = |name: &str, text: &str| {
         form::expr_field(name, &format!("{} {name}", param.as_str()), text)
@@ -81,14 +81,13 @@ pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
     );
 }
 
-/// `form.submit` of `plot.add`'s parameter-range form (ADR 0028 §12): each bound is parsed and
+/// `form.submit` of `plot.add`'s parameter-range form: each bound is parsed and
 /// evaluated as a constant — a failure sets that field's error — and a min not below its max
-/// sets the max field's error (`must be more than t min`), as does a range too narrow to draw
-/// (`the range is too narrow`; ADR 0030 §5); the form stays open and nothing is plotted. On
-/// success the pending curve is added with the range as typed, kept as the two parsed
-/// expressions, and the rest of `plot.add` follows ([`finish_add`]): the curve becomes the
-/// current one, the pane opens Beside when it is Hidden, the selection is cleared and the mode
-/// becomes Plot.
+/// sets the max field's error (`must be more than t min`), as does a range too narrow to draw;
+/// the form stays open and nothing is plotted. On success the pending curve is added with the
+/// range as typed, kept as the two parsed expressions, and the rest of `plot.add` follows
+/// ([`finish_add`]): the curve becomes the current one, the pane opens Beside when it is
+/// Hidden, the selection is cleared and the mode becomes Plot.
 pub(crate) fn submit_range(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -114,7 +113,7 @@ pub(crate) fn submit_range(
 /// each failing field's error, and checks each pair of adjacent bounds (min, max): a min not
 /// below its max sets the max field's error to `must be more than <the min field's label>`, and
 /// an ordered pair whose range is too narrow to draw ([`drawable_range`]) sets it to `the range
-/// is too narrow` (ADR 0030 §5). Returns the parsed `(expr, value)` bounds when every one of the
+/// is too narrow`. Returns the parsed `(expr, value)` bounds when every one of the
 /// `count` fields parsed and every pair is ordered and drawable — `None` otherwise, and the
 /// caller keeps the form open.
 fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<Vec<(Expr, f64)>> {
@@ -147,7 +146,7 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
 }
 
 /// Whether one axis's `(min, max)` range is drawable — [`PlotView::is_usable`] on a view whose
-/// both axes are the range (ADR 0030 §5): both bounds and the span finite, `min < max`, and the
+/// both axes are the range: both bounds and the span finite, `min < max`, and the
 /// span at least `1e-12` times the larger bound's size, so a pixel step is still a change in
 /// `f64`.
 fn drawable_range(range: (f64, f64)) -> bool {
@@ -161,7 +160,7 @@ fn drawable_range(range: (f64, f64)) -> bool {
 }
 
 /// The form field text `text` parsed with `ctx` into the expression as typed and evaluated as a
-/// constant in the angle unit `angle` (ADR 0028 §12): `Ok((expr, value))` when it parses, has no
+/// constant in the angle unit `angle`: `Ok((expr, value))` when it parses, has no
 /// free variable and evaluates to a finite number; `Err(message)` — the parse error's text or the
 /// plot error's text (`cannot plot: a is not a plot variable`, `not a finite constant`, …) — for
 /// the field's error.

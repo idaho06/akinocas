@@ -1,15 +1,14 @@
-//! The file commands (implementation-plan P8.1c; ADR 0029 §1, §3, §6–§8, §11): New, Open, Open
-//! recent, Save, Save as and Quit, with the unsaved-changes form and the recent-file list.
-//! `update()` stays pure: it asks the runtime to choose, write or read a file through effects,
-//! and the runtime answers with actions.
+//! The file commands: New, Open, Open recent, Save, Save as and Quit, with the unsaved-changes
+//! form and the recent-file list. `update()` stays pure: it asks the runtime to choose, write
+//! or read a file through effects, and the runtime answers with actions.
 //!
-//! Rules (each pinned in `tests/files.rs`):
+//! Rules:
 //! - **Dirty** ([`AppState::dirty`]): the session's revision differs from `saved_revision`, the
 //!   revision it had when it was last saved, opened or made by New. A fresh [`AppState`] is not
 //!   dirty.
-//! - **Busy** (ADR 0029 §11): New, Open, Open recent, Quit and `CloseRequested` are refused while
+//! - **Busy**: New, Open, Open recent, Quit and `CloseRequested` are refused while
 //!   an engine job runs, with the busy message; Save and Save as are not.
-//! - **Unsaved changes** (ADR 0029 §3): when the session is dirty, New, Open, Open recent, Quit
+//! - **Unsaved changes**: when the session is dirty, New, Open, Open recent, Quit
 //!   and `CloseRequested` open the unsaved form instead: one choice field `answer`, labelled
 //!   `Unsaved changes`, with the options `Save` (s), `Discard` (d) and `Cancel` (c), `Save`
 //!   by default. The form's command is the command that opened it (`app.quit` for
@@ -31,7 +30,7 @@
 //!   is remembered, `Opened <name>` is said and `SaveRecent` emitted; on a parse error
 //!   `Open: <error>` is said and nothing changes. A file whose plot view is not usable
 //!   ([`PlotView::is_usable`]) opens with the default view instead, and the message says
-//!   `Opened <name> (plot view reset)` (ADR 0030 §5).
+//!   `Opened <name> (plot view reset)`.
 //! - **Open recent** opens the recent form: one choice field `file`, labelled `File`, one
 //!   option per recent path (its full text, letters `1`–`9` then `0`), the first by default.
 //!   With no recent file it says `No recent files`. Its submit reads the chosen path.
@@ -40,7 +39,7 @@
 //!   recent list, removes it and emits `SaveRecent`. A cancelled dialog (`FileChosen(_, None)`)
 //!   changes nothing but drops a waiting continuation.
 //! - **Recent list** ([`remember`]): newest first, no duplicates, at most [`RECENT_LIMIT`].
-//! - **One dialog at a time** (ADR 0030 §9): every `ChooseFile` goes through [`choose_file`],
+//! - **One dialog at a time**: every `ChooseFile` goes through [`choose_file`],
 //!   which refuses a second request while a dialog is open ([`AppState::choosing`]) with
 //!   `A file dialog is already open`; the dialog's answer clears it ([`chosen`]), whatever the
 //!   answer, so a refused command never leaves a continuation behind.
@@ -71,7 +70,7 @@ const SAVE_AS: &str = "session.save_as";
 /// `app.quit`.
 const QUIT: &str = "app.quit";
 
-/// The most recent files kept (ADR 0029 §8).
+/// The most recent files kept.
 pub const RECENT_LIMIT: usize = 10;
 
 /// What a file is chosen, written or read for.
@@ -81,9 +80,9 @@ pub enum FilePurpose {
     Open,
     /// Saving the session (`*.acas`).
     Save,
-    /// Exporting the session as LaTeX (`*.tex`, P8.3).
+    /// Exporting the session as LaTeX (`*.tex`).
     ExportLatex,
-    /// Exporting the plot as SVG or PNG (P8.4b).
+    /// Exporting the plot as SVG or PNG.
     ExportPlot,
 }
 
@@ -109,19 +108,18 @@ impl FilePurpose {
     }
 }
 
-/// A request to choose a file in a native dialog (ADR 0029 §1).
+/// A request to choose a file in a native dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileRequest {
     /// What the file is for: the dialog's kind (open or save) and its filter.
     pub purpose: FilePurpose,
-    /// The file the dialog starts with, if any (Derive's prompt starts with the current file,
-    /// derive-reference check 35).
+    /// The file the dialog starts with, if any (Derive's prompt starts with the current file).
     pub suggested: Option<PathBuf>,
 }
 
 /// Asks the runtime to open a file dialog for `request`: returns [`Effect::ChooseFile`] and
-/// remembers the purpose in [`AppState::choosing`]. Only one dialog can be open at a time
-/// (ADR 0030 §9): while one is, a second request is refused with `A file dialog is already open`
+/// remembers the purpose in [`AppState::choosing`]. Only one dialog can be open at a time:
+/// while one is, a second request is refused with `A file dialog is already open`
 /// and no effect — so a refused command leaves nothing waiting for the open dialog's answer.
 pub(crate) fn choose_file(state: &mut AppState, request: FileRequest) -> Vec<Effect> {
     if state.choosing.is_some() {
@@ -134,7 +132,7 @@ pub(crate) fn choose_file(state: &mut AppState, request: FileRequest) -> Vec<Eff
 
 /// Asks for a file for `purpose`, suggesting the path the dialog starts with — the session's
 /// file for a save, with the purpose's extension for an export, none for an open — through
-/// [`choose_file`], so only one dialog is open at a time (ADR 0030 §9).
+/// [`choose_file`], so only one dialog is open at a time.
 pub(crate) fn choose(state: &mut AppState, purpose: FilePurpose) -> Vec<Effect> {
     let suggested = match purpose {
         FilePurpose::Open => None,
@@ -177,7 +175,7 @@ pub(crate) fn file_name(path: &Path) -> String {
 }
 
 /// Runs a file command (`session.new`, `.open`, `.open_recent`, `.save`, `.save_as`,
-/// `app.quit`); `update.rs` routes only these ids here.
+/// `app.quit`).
 pub(crate) fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     match id {
         SAVE => save(state),
@@ -187,7 +185,7 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
 }
 
 /// `Action::FileChosen(purpose, path)`: the dialog's answer; `None` when it was cancelled. The
-/// open dialog is closed first, whatever the answer (ADR 0030 §9): [`AppState::choosing`] is
+/// open dialog is closed first, whatever the answer: [`AppState::choosing`] is
 /// cleared, so the next command may open a dialog again.
 pub(crate) fn chosen(
     state: &mut AppState,
@@ -237,7 +235,7 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
 /// `Action::FileRead(path, text)`: the session's JSON parsed and replaced (`replace_all`,
 /// undoable). When the file's plot view is not usable ([`PlotView::is_usable`]), it is reset to
 /// the default view and the status line says `Opened <name> (plot view reset)` instead of
-/// `Opened <name>` (ADR 0030 §5).
+/// `Opened <name>`.
 pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effect> {
     match Session::from_json(text) {
         Ok(session) => {
@@ -295,7 +293,7 @@ pub(crate) fn close_requested(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// `form.submit` of the unsaved form or the recent form of the command `id` (`session.new`,
-/// `.open`, `.open_recent` or `app.quit`; `update.rs` routes only these here).
+/// `.open`, `.open_recent` or `app.quit`).
 pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
     // `session.open_recent` opens two forms: the unsaved one (an `answer` field) and the recent
     // list (a `file` field).
@@ -308,8 +306,8 @@ pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Ef
 // ---------------------------------------------------------------- the commands
 
 /// New, Open, Open recent and Quit (and `CloseRequested`, as `app.quit`): refused while a job
-/// runs (ADR 0029 §11), and while the session is dirty they open the unsaved form instead
-/// (ADR 0029 §3); otherwise the command continues at once.
+/// runs, and while the session is dirty they open the unsaved form instead; otherwise the
+/// command continues at once.
 fn run_protected(state: &mut AppState, id: &str) -> Vec<Effect> {
     if refuse_if_busy(state) {
         return Vec::new();
@@ -368,7 +366,7 @@ fn save(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// `session.save_as`: asks for a file, suggesting the current one (through [`choose`], so only
-/// one dialog is open at a time; ADR 0030 §9).
+/// one dialog is open at a time).
 fn save_as(state: &mut AppState) -> Vec<Effect> {
     choose(state, FilePurpose::Save)
 }
@@ -395,12 +393,12 @@ pub(crate) fn with_default_extension(path: PathBuf, purpose: FilePurpose) -> Pat
 
 // ---------------------------------------------------------------- the forms
 
-/// The unsaved form's answer labels (ADR 0029 §3): `Save`, `Discard`, `Cancel`.
+/// The unsaved form's answer labels: `Save`, `Discard`, `Cancel`.
 const ANSWER_SAVE: &str = "Save";
 const ANSWER_DISCARD: &str = "Discard";
 const ANSWER_CANCEL: &str = "Cancel";
 
-/// Opens the unsaved-changes form (ADR 0029 §3) for the command `command`: one choice field
+/// Opens the unsaved-changes form for the command `command`: one choice field
 /// `answer`, labelled `Unsaved changes`, with Save, Discard and Cancel, Save by default.
 fn unsaved_form(state: &mut AppState, command: &str) {
     let options = vec![
@@ -445,7 +443,7 @@ fn option_letter(index: usize) -> char {
 /// `form.submit` of the unsaved form: `Discard` continues at once, `Cancel` does nothing, `Save`
 /// saves as [`save`] does and the command continues after the write ([`written`]). On `Save` the
 /// continuation is remembered only when the save actually starts — written at once, or its
-/// dialog opened (ADR 0030 §9): a save refused because a dialog is already open leaves no
+/// dialog opened: a save refused because a dialog is already open leaves no
 /// continuation behind, so a later unrelated save cannot fire it.
 fn submit_unsaved(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
     let answer = form::field_text(form, "answer");

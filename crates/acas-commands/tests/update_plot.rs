@@ -1,6 +1,6 @@
-//! The plot commands (implementation-plan P7.9 loop a; ADR 0028 §1–3, §5): `P` adds the
-//! highlighted entry or the selection to the plot as written, with definitions expanded; the
-//! pane opens Beside; Plot mode; `Esc`; the pane's place; Clear plot.
+//! The plot commands: `P` adds the highlighted entry or the selection to the plot as written,
+//! with definitions expanded; the pane opens Beside; Plot mode; `Esc`; the pane's place; Clear
+//! plot.
 
 use acas_commands::{Action, AppState, CommandId, Effect, MessageKind, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
@@ -72,7 +72,7 @@ fn p_plots_the_highlighted_entry_opens_the_pane_and_enters_plot_mode() {
     let curve = &state.session.curves()[0];
     assert_eq!(curve.source, Some(id));
     assert_eq!(curve.range, None);
-    // ADR 0028 §3: the first P opens the pane Beside.
+    // The first P opens the pane Beside.
     assert_eq!(state.session.pane(), PanePlace::Beside);
     assert_eq!(state.mode, Mode::Plot);
     assert_eq!(state.message, None);
@@ -99,7 +99,7 @@ fn p_plots_the_selected_part() {
 
 #[test]
 fn p_plots_as_written_with_definitions_expanded() {
-    // ADR 0028 §1: no engine, no simplification; definitions expanded in the tree.
+    // No engine, no simplification; definitions expanded in the tree.
     let mut state = with_entries(&["f(x) := x^2", "a := 3", "f(x) + a*x"]);
     quiet(&mut state, "plot.add");
     assert_eq!(curve_exprs(&state), [typed("x^2 + 3*x")]);
@@ -107,7 +107,7 @@ fn p_plots_as_written_with_definitions_expanded() {
 
 #[test]
 fn the_curve_is_a_copy_of_the_expression_when_plotted() {
-    // ADR 0028 §2: a later definition change leaves the curve as it was.
+    // A later definition change leaves the curve as it was.
     let mut state = with_entries(&["a := 3", "a*x"]);
     quiet(&mut state, "plot.add");
     state
@@ -118,8 +118,7 @@ fn the_curve_is_a_copy_of_the_expression_when_plotted() {
 
 #[test]
 fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
-    // Derive's default range for a 2-vector (derive-reference §8): P opens the range form
-    // (loop c), and Enter takes −π..π.
+    // Derive's default range for a 2-vector: P opens the range form, and Enter takes −π..π.
     let mut state = with_entries(&["[cos(t), sin(t)]"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "form.submit");
@@ -129,8 +128,8 @@ fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
 
 #[test]
 fn p_works_in_plot_mode_and_does_not_add_a_copy() {
-    // Derive's plot window: P plots the highlighted algebra entry (derive-reference §8). The
-    // same entry again makes no copy (implementation-plan P7.12, the owner's live check).
+    // Derive's plot window: P plots the highlighted algebra entry. The same entry again makes
+    // no copy.
     let mut state = with_entries(&["x^2", "sin(x)"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "plot.add");
@@ -208,7 +207,7 @@ fn esc_in_plot_mode_goes_home_and_keeps_the_pane() {
 
 #[test]
 fn view_plot_pane_toggles_hidden_and_back_to_beside_by_default() {
-    // ADR 0037: F6 / View ▸ Show/hide plot pane is a pure toggle, not a cycle.
+    // F6 / View ▸ Show/hide plot pane is a pure toggle, not a cycle.
     let mut state = AppState::new();
     quiet(&mut state, "view.plot_pane");
     assert_eq!(state.session.pane(), PanePlace::Beside);
@@ -232,7 +231,7 @@ fn view_plot_pane_reopens_the_pane_where_it_was_last_visible() {
 
 #[test]
 fn the_location_command_switches_beside_under_and_never_hides() {
-    // ADR 0037: View ▸ Plot pane location only moves a shown pane.
+    // View ▸ Plot pane location only moves a shown pane.
     let mut state = AppState::new();
     use PanePlace::{Beside, Under};
     quiet(&mut state, "view.plot_pane_location");
@@ -292,7 +291,7 @@ fn clear_plot_removes_every_curve_undoably() {
 
 #[test]
 fn the_plot_commands_work_while_a_job_runs() {
-    // Plotting needs no engine (ADR 0028 §1), so it is not refused while busy.
+    // Plotting needs no engine, so it is not refused while busy.
     let mut state = with_entries(&["x^2"]);
     let effects = run(&mut state, "algebra.simplify");
     assert!(effects.is_empty());
@@ -305,8 +304,8 @@ fn the_plot_commands_work_while_a_job_runs() {
 
 #[test]
 fn p_on_an_expression_already_plotted_makes_it_current_instead_of_adding_it() {
-    // Owner's P7.11 live check: pressing P again on #1 added the parabola again, so its colour
-    // changed and the legend merged the copies (implementation-plan P7.12, P).
+    // Pressing P again on an already plotted entry makes it current: no copy, so no new colour
+    // and no legend merge.
     let mut state = with_entries(&["x^2", "sin(x)"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "plot.exit");

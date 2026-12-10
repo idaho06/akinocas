@@ -1,6 +1,6 @@
-//! The file commands (implementation-plan P8.1c; ADR 0029 §1, §3, §6–§8, §11): New, Open, Open
-//! recent, Save, Save as and Quit, the unsaved-changes form and the recent-file list. The
-//! runtime is played by hand: each test answers the effects with the actions the app would send.
+//! The file commands: New, Open, Open recent, Save, Save as and Quit, the unsaved-changes form
+//! and the recent-file list. The runtime is played by hand: each test answers the effects with
+//! the actions the app would send.
 
 use std::path::{Path, PathBuf};
 
@@ -74,7 +74,7 @@ fn file_text(texts: &[&str]) -> String {
 }
 
 /// Picks `choice` (`Save`, `Discard`, `Cancel`) in the unsaved form by its letter, as a key
-/// press does — which submits the single-field form at once (ADR 0035), so no Enter follows.
+/// press does — which submits the single-field form at once, so no Enter follows.
 fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
     let form = state.form.as_ref().expect("the unsaved form is open");
     let index = form
@@ -473,7 +473,7 @@ fn discard_quits() {
 
 #[test]
 fn the_option_letter_alone_submits_and_closes_the_unsaved_form() {
-    // ADR 0035: the unsaved form has a single choice field, so the option letter accepts it.
+    // The unsaved form has a single choice field, so the option letter accepts it.
     let mut state = saved_state();
     author(&mut state, "y");
     run(&mut state, "app.quit");
@@ -679,7 +679,7 @@ fn open_recent_lists_the_files_and_opens_the_chosen_one() {
     };
     let letters: Vec<char> = options.iter().map(|o| o.letter).collect();
     assert_eq!(letters, ['1', '2']);
-    // ADR 0035: the single-field recent form is submitted by the option letter itself.
+    // The single-field recent form is submitted by the option letter itself.
     assert_eq!(
         act(&mut state, Action::FormEdit(0, "2".to_string())),
         [Effect::ReadFile(p("/w/a.acas"))]
@@ -727,8 +727,7 @@ fn opening_moves_the_file_to_the_front() {
 
 #[test]
 fn a_file_with_an_unusable_plot_view_opens_with_the_default_view() {
-    // ADR 0030 §5 (implementation-plan R8): the entries load, the view is reset, and the status
-    // line says so.
+    // The entries load, the view is reset, and the status line says so.
     let mut s = Session::new();
     s.append(
         parse("x^2", &s.parse_context()).expect("parses"),
@@ -749,7 +748,7 @@ fn a_file_with_an_unusable_plot_view_opens_with_the_default_view() {
     assert_eq!(status(&state), "Opened v.acas (plot view reset)");
 }
 
-// ---------------------------------------------------------------- one dialog at a time (ADR 0030 §9; R9)
+// ---------------------------------------------------------------- one dialog at a time
 
 fn is_choose(effects: &[Effect]) -> bool {
     matches!(effects, [Effect::ChooseFile(_)])
@@ -781,8 +780,8 @@ fn open_is_refused_while_a_dialog_is_open() {
 
 #[test]
 fn save_in_the_unsaved_form_is_refused_while_a_dialog_is_open_and_never_quits_later() {
-    // The review's case: an export dialog is open, then Quit ▸ Save needs a dialog of its own.
-    // That save used to be dropped with its continuation kept, so a later save quit the app.
+    // An export dialog is open, then Quit ▸ Save needs a dialog of its own, so that save is
+    // refused and leaves no continuation behind.
     let mut state = AppState::new();
     author(&mut state, "x^2");
     assert!(is_choose(&run(&mut state, "export.latex")));

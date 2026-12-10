@@ -1,6 +1,5 @@
-//! Forms for App commands (implementation-plan P7.9 loop c; ADR 0028 §12): Plot options (`O`)
-//! and the parameter range of a parametric curve (Derive prompts for min and max, −π..π;
-//! derive-reference §8). These forms have no expression field.
+//! Forms for App commands: Plot options (`O`) and the parameter range of a parametric curve
+//! (Derive prompts for min and max, −π..π). These forms have no expression field.
 
 use std::f64::consts::PI;
 
@@ -232,8 +231,8 @@ fn enter_plots_it_on_the_range_as_typed() {
 
 #[test]
 fn the_same_parametric_curve_on_the_same_range_is_not_added_twice() {
-    // P9.7 (Phase 7 simplify review): `P` again with the same range makes the curve current
-    // instead of adding a copy, as for the other kinds (P7.12).
+    // `P` again with the same range makes the curve current instead of adding a copy, as for
+    // the other kinds.
     let mut state = with_entries(&["[cos(t), sin(t)]"]);
     for _ in 0..2 {
         quiet(&mut state, "plot.add");
@@ -286,8 +285,7 @@ fn other_curves_need_no_form() {
 
 #[test]
 fn a_range_too_narrow_to_draw_is_refused_on_the_maximum() {
-    // ADR 0030 §5 (implementation-plan R8): [1e16, 1e16 + 2] is below float spacing, so the
-    // ticks and the cross could not move in it.
+    // [1e16, 1e16 + 2] is below float spacing, so the ticks and the cross could not move in it.
     let mut state = with_entries(&["x^2"]);
     quiet(&mut state, "plot.options");
     edit(&mut state, 0, "1e16");

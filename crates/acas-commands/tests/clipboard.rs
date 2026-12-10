@@ -1,5 +1,4 @@
-//! The clipboard commands of P8.5 (ADR 0029 §4; interaction.md §4): Copy as MathML, Copy
-//! session as text and Copy plot as image.
+//! The clipboard commands: Copy as MathML, Copy session as text and Copy plot as image.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Registry, update};
 use acas_expr::parser::parse;

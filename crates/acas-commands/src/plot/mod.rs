@@ -1,9 +1,8 @@
-//! The plot commands (ADR 0028): `P` adds the highlighted entry — or the selected part — to the
-//! plot as written, with the session's definitions expanded and without the engine; the first
-//! `P` opens the pane at its last visible place (Beside at first, ADR 0037) and enters Plot
-//! mode. Plot mode's keys and the pane's mouse actions
-//! live in [`mode`]; the forms of `plot.options` and of a parametric `plot.add` live in
-//! [`forms`].
+//! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot as
+//! written, with the session's definitions expanded and without the engine; the first `P`
+//! opens the pane at its last visible place and enters Plot mode. Plot mode's keys and the
+//! pane's mouse actions live in [`mode`]; the forms of `plot.options` and of a parametric
+//! `plot.add` live in [`forms`].
 
 mod forms;
 mod mode;
@@ -22,7 +21,7 @@ use crate::spec::Mode;
 use crate::state::AppState;
 use crate::update::{highlighted_expr_ref, refuse_if_busy};
 
-/// The plot pane's interaction state (ADR 0028 §11, §13): the cross, the pane's size in pixels,
+/// The plot pane's interaction state: the cross, the pane's size in pixels,
 /// trace and the current curve. Not saved, not undone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlotState {
@@ -37,7 +36,7 @@ pub struct PlotState {
     pub current: usize,
     /// The parameter of the traced point on a parametric curve.
     pub trace_t: f64,
-    /// A parametric `plot.add` waiting for its range form's submit (ADR 0028 §12): the curve to
+    /// A parametric `plot.add` waiting for its range form's submit: the curve to
     /// add, with no range yet.
     pub(crate) pending: Option<Curve>,
 }
@@ -58,7 +57,7 @@ impl Default for PlotState {
 }
 
 /// `Run(id)` for the plot commands and `view.plot_pane`: applies `id` and returns its effects
-/// when it is one of them, else `None` — not a plot id (ADR 0028 §1–3, §10–13).
+/// when it is one of them, else `None` — not a plot id.
 pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
     match id {
         "plot.add" => return Some(add(state)),
@@ -94,15 +93,15 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// `plot.add` (P; the Plot menu's Plot selection): the highlighted entry's expression — the
 /// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as a
 /// new curve of the plot, then Plot mode with the selection cleared. The curve is the target
-/// with the definitions expanded, classified and compiled as acas-plot says (ADR 0028 §1, §5–6);
-/// anything that cannot be plotted is refused with `Plot: <reason>` and nothing changes — no
-/// curve, no pane, no mode. The pane opens where it was last visible when it is Hidden, Beside
-/// at first (§3; ADR 0037). A parametric curve
-/// first opens its parameter-range form (§12) and is added on the form's submit. Plotting needs
-/// no engine, so it is not refused while a job runs — unless `Preferences::simplify_first` is on:
-/// then `P` is refused with the busy message while a job runs, and otherwise sends ONE Simplify
-/// job on the expanded expression; the job's reply becomes the curve (see [`add_simplified`]).
-/// Returns the job's one [`Effect::RunEngine`], or no effects.
+/// with the definitions expanded, classified and compiled as acas-plot says; anything that
+/// cannot be plotted is refused with `Plot: <reason>` and nothing changes — no curve, no pane,
+/// no mode. The pane opens where it was last visible when it is Hidden, Beside at first. A
+/// parametric curve first opens its parameter-range form and is added on the form's submit.
+/// Plotting needs no engine, so it is not refused while a job runs — unless
+/// `Preferences::simplify_first` is on: then `P` is refused with the busy message while a job
+/// runs, and otherwise sends ONE Simplify job on the expanded expression; the job's reply
+/// becomes the curve (see [`add_simplified`]). Returns the job's one [`Effect::RunEngine`],
+/// or no effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if state.prefs.simplify_first && refuse_if_busy(state) {
         return Vec::new();
@@ -124,7 +123,7 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     Vec::new()
 }
 
-/// The reply of a `plot.add` simplify-first job (ADR 0028 §1): the engine's first result `expr`
+/// The reply of a `plot.add` simplify-first job: the engine's first result `expr`
 /// is expanded, classified and compiled again, exactly as [`add`] does with its target, and added
 /// as the curve of the source entry `source` — a parametric result through its range form. A
 /// result that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The
@@ -147,13 +146,13 @@ pub(crate) fn add_simplified(
 }
 
 /// `plot.exit` (Esc in Plot mode): back to the algebra window; the pane and the curves stay, the
-/// trace ends (ADR 0028 §3, §13).
+/// trace ends.
 pub(crate) fn exit(state: &mut AppState) {
     state.plot.trace = false;
     state.mode = Mode::Home;
 }
 
-/// `plot.clear` (the Plot menu's Clear plot): removes every curve, undoably (ADR 0028 §7); the
+/// `plot.clear` (the Plot menu's Clear plot): removes every curve, undoably; the
 /// pane and the mode stay; the current curve goes back to 0 and the trace ends.
 pub(crate) fn clear(state: &mut AppState) {
     state.session.clear_curves();
@@ -162,7 +161,7 @@ pub(crate) fn clear(state: &mut AppState) {
 }
 
 /// `view.plot_pane` (F6; View ▸ Show/hide plot pane): toggles the pane Hidden ↔ the place it
-/// was last visible at, Beside at first (ADR 0037); hiding while the app is in Plot mode
+/// was last visible at, Beside at first; hiding while the app is in Plot mode
 /// leaves it — there is no pane to plot on. Showing the pane does not change the mode.
 pub(crate) fn toggle_pane(state: &mut AppState) {
     if state.session.pane() == PanePlace::Hidden {
@@ -177,7 +176,7 @@ pub(crate) fn toggle_pane(state: &mut AppState) {
 }
 
 /// `view.plot_pane_location` (View ▸ Plot pane location): switches a shown pane Beside ↔ Under
-/// (ADR 0037); from Hidden it shows the pane Beside. It never hides the pane.
+///; from Hidden it shows the pane Beside. It never hides the pane.
 pub(crate) fn switch_pane_location(state: &mut AppState) {
     let next = match state.session.pane() {
         PanePlace::Beside => PanePlace::Under,
@@ -187,7 +186,7 @@ pub(crate) fn switch_pane_location(state: &mut AppState) {
 }
 
 /// Adds the expanded target `expanded` of kind `kind` as a new curve of the plot from the source
-/// entry `source` (ADR 0028 §1, §12): a parametric curve first opens its parameter-range form —
+/// entry `source`: a parametric curve first opens its parameter-range form —
 /// nothing is added yet, the form's submit finishes the job through [`PlotState::pending`] and
 /// [`open_range_form`] — and anything else goes through [`finish_add`], which adds the curve or
 /// makes an already plotted one current.
@@ -212,7 +211,7 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
 }
 
 /// The index of the curve that plots `expr` with the parameter range `range` — `None` for no
-/// range — if one does (implementation-plan P9.7, Phase 7 simplify review).
+/// range — if one does.
 fn plotted_index(state: &AppState, expr: &Expr, range: Option<&(Expr, Expr)>) -> Option<usize> {
     state
         .session
@@ -223,7 +222,7 @@ fn plotted_index(state: &AppState, expr: &Expr, range: Option<&(Expr, Expr)>) ->
 
 /// The target `target` with the session's definitions expanded and classified with
 /// [`acas_plot::classify`], validated by compiling every expression of the kind with
-/// [`compile_curve`] in the session's angle unit (ADR 0028 §1, §5–6) — or the first failure's
+/// [`compile_curve`] in the session's angle unit — or the first failure's
 /// message, for `Plot: <reason>` on the status line.
 fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind), String> {
     let expanded = env_from(state.session.definitions())
@@ -234,11 +233,11 @@ fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind),
     Ok((expanded, kind))
 }
 
-/// The rest of `plot.add` once its curve is decided (ADR 0028 §3, §11): a curve already plotted
-/// with the same expression and range is made current instead of added again — a copy would get
-/// another colour and merge with the first in the legend (implementation-plan P9.7, Phase 7
-/// simplify review) — and otherwise the curve is added and becomes the current one, the pane
-/// opens Beside when it is Hidden, the selection is cleared and the mode becomes Plot.
+/// The rest of `plot.add` once its curve is decided: a curve already plotted with the same
+/// expression and range is made current instead of added again — a copy would get another
+/// colour and merge with the first in the legend — and otherwise the curve is added and
+/// becomes the current one, the pane opens Beside when it is Hidden, the selection is cleared
+/// and the mode becomes Plot.
 fn finish_add(state: &mut AppState, curve: Curve) {
     if let Some(index) = plotted_index(state, &curve.expr, curve.range.as_ref()) {
         show_curve(state, index);
@@ -249,8 +248,8 @@ fn finish_add(state: &mut AppState, curve: Curve) {
 }
 
 /// Makes the curve at `index` the current one and shows the plot: the pane opens where it was
-/// last visible when it is Hidden, Beside at first (ADR 0037), the selection is cleared and
-/// the mode becomes Plot (ADR 0028 §3, §11).
+/// last visible when it is Hidden, Beside at first, the selection is cleared and
+/// the mode becomes Plot.
 fn show_curve(state: &mut AppState, index: usize) {
     state.plot.current = index;
     if state.session.pane() == PanePlace::Hidden {
@@ -262,7 +261,7 @@ fn show_curve(state: &mut AppState, index: usize) {
     state.message = None;
 }
 
-/// The plot evaluator's angle unit of the session's angle setting (ADR 0028 §6).
+/// The plot evaluator's angle unit of the session's angle setting.
 fn angle(state: &AppState) -> Angle {
     crate::settings::plot_angle(state.session.settings().angle_unit)
 }

@@ -1,6 +1,6 @@
-//! Simplify before plotting (implementation-plan P7.9 loop d; ADR 0028 §1): off by default, a
-//! curve plots the expression as written; with `Preferences::simplify_first` on, `P` sends a
-//! Simplify job on the expanded expression and the reply becomes the curve.
+//! Simplify before plotting: off by default, a curve plots the expression as written; with
+//! `Preferences::simplify_first` on, `P` sends a Simplify job on the expanded expression and
+//! the reply becomes the curve.
 
 use acas_commands::{Action, AppState, CommandId, Effect, JobId, Mode, Registry, update};
 use acas_engine::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};

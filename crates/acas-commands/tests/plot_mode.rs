@@ -1,6 +1,5 @@
-//! Plot mode (implementation-plan P7.9 loop b; ADR 0028 §10–13; interaction.md §3;
-//! derive-reference §2e): the cross, zoom, centre and reset, trace, the current curve, the mouse
-//! actions and the status line.
+//! Plot mode: the cross, zoom, centre and reset, trace, the current curve, the mouse actions
+//! and the status line.
 
 use acas_commands::{Action, AppState, CommandId, Effect, MessageKind, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
@@ -21,7 +20,7 @@ fn plotted(texts: &[&str]) -> AppState {
             .append(expr, Some(text.to_string()), Provenance::Authored);
         state.highlight = Some(id);
         quiet(&mut state, "plot.add");
-        // A 2-vector asks for its parameter range first (loop c); Enter takes −π..π.
+        // A 2-vector asks for its parameter range first; Enter takes −π..π.
         if state.mode == Mode::Form {
             quiet(&mut state, "form.submit");
         }
@@ -69,8 +68,7 @@ fn assert_cross(state: &AppState, x: f64, y: f64) {
 
 #[test]
 fn the_plot_keys_are_derive_s_with_our_aliases() {
-    // ADR 0021 §6, interaction.md §3; F9 zooms in and F10 out, as in Derive (derive-reference
-    // §2e).
+    // F9 zooms in and F10 out, as in Derive.
     let reg = registry();
     for (id, keys) in [
         ("plot.cross_left", &["Left"][..]),
@@ -104,7 +102,7 @@ fn the_plot_keys_are_derive_s_with_our_aliases() {
 
 #[test]
 fn the_cross_starts_at_one_one() {
-    // Derive's cross starts at (1, 1) (derive-reference §2e).
+    // Derive's cross starts at (1, 1).
     let state = plotted(&["x^2"]);
     assert_cross(&state, 1.0, 1.0);
 }
@@ -153,8 +151,7 @@ fn the_pixel_follows_the_pane_s_size() {
 
 #[test]
 fn f9_zooms_in_and_f10_out_around_the_view_s_centre() {
-    // Derive's F9 halves both ranges and F10 doubles them, keeping the centre
-    // (derive-reference §2e).
+    // Derive's F9 halves both ranges and F10 doubles them, keeping the centre.
     let mut state = plotted(&["x^2"]);
     quiet(&mut state, "plot.zoom_in");
     assert_eq!(view(&state), ([-2.5, 2.5], [-2.5, 2.5]));
@@ -177,7 +174,7 @@ fn zoom_can_take_one_axis() {
 
 #[test]
 fn the_view_does_not_go_into_the_undo_history() {
-    // ADR 0028 §7.
+    // The view is not undoable: undo removes the curve, the view stays.
     let mut state = plotted(&["x^2"]);
     quiet(&mut state, "plot.zoom_in");
     quiet(&mut state, "plot.exit");
@@ -289,7 +286,7 @@ fn while_tracing_the_arrows_move_along_the_curve() {
 
 #[test]
 fn up_and_down_change_the_traced_curve() {
-    // Derive: Up and Down switch curve while tracing (derive-reference §8).
+    // Derive: Up and Down switch curve while tracing.
     let mut state = plotted(&["x^2", "x^3"]);
     quiet(&mut state, "plot.trace");
     assert_eq!(state.plot.current, 1);
@@ -404,12 +401,11 @@ fn the_plot_keys_change_nothing_else() {
     assert_eq!(state.mode, Mode::Plot);
 }
 
-// ---------------------------------------------------------------- the owner's P7.11 live check
+// ---------------------------------------------------------------- clicks under overlays
 
 #[test]
 fn a_click_in_the_pane_leaves_an_open_form_alone() {
-    // A click entered Plot mode under the options form, so Esc then left the form open with no
-    // way to close it (implementation-plan P7.12).
+    // Under the options form a click changes nothing: no mode change, no cross move.
     let mut state = plotted(&["x^2"]);
     quiet(&mut state, "plot.options");
     assert_eq!(state.mode, Mode::Form);
@@ -423,8 +419,7 @@ fn a_click_in_the_pane_leaves_an_open_form_alone() {
 fn a_click_leaves_the_palette_and_the_menu_alone_too() {
     let mut state = plotted(&["x^2"]);
     for (open, mode) in [("palette.open", Mode::Palette), ("menu.open", Mode::Menu)] {
-        // A click on the menu bar opens it from Plot (ADR 0030 §1); `menu.open` (F10) is not
-        // a Plot-mode command.
+        // A click on the menu bar opens it from Plot; `menu.open` is not a Plot-mode command.
         if open == "menu.open" {
             act(&mut state, Action::OpenMenu);
         } else {
@@ -460,7 +455,7 @@ fn the_palette_undo_and_quit_work_in_plot_mode() {
     }
 }
 
-// ---------------------------------------------------------------- guards (ADR 0030 §5; R8)
+// ---------------------------------------------------------------- guards
 
 fn finite_cross(state: &AppState) -> bool {
     state.plot.cross.iter().all(|c| c.is_finite())

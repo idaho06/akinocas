@@ -1,4 +1,4 @@
-//! Export LaTeX (implementation-plan P8.3; ADR 0029 §2): the whole session as a compilable
+//! Export LaTeX: the whole session as a compilable
 //! LaTeX document, written through the file effects.
 //!
 //! The document ([`latex_document`]), with `\n` line endings only:
@@ -31,7 +31,7 @@
 //! `FileFailed` says `Export LaTeX: <message>`.
 //!
 //! The dialog is asked for through [`crate::files::choose`], so only one file dialog is open at
-//! a time (ADR 0030 §9): a second request while one is open is refused with
+//! a time: a second request while one is open is refused with
 //! `A file dialog is already open`.
 
 use std::fmt::Write as _;
@@ -77,7 +77,7 @@ pub(crate) fn run(state: &mut AppState) -> Vec<Effect> {
 
 /// Asks for the file of the export `purpose`, suggesting the session's file with the purpose's
 /// extension — or, when `empty`, refuses with `<label>: <refusal>`. The dialog goes through
-/// [`files::choose`], so only one file dialog is open at a time (ADR 0030 §9).
+/// [`files::choose`], so only one file dialog is open at a time.
 fn choose_export(
     state: &mut AppState,
     purpose: FilePurpose,
@@ -112,7 +112,7 @@ fn escape_comment(text: &str) -> String {
     escaped
 }
 
-/// The format of a plot export (implementation-plan P8.4b; ADR 0029 §13–§14).
+/// The format of a plot export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlotFormat {
     /// A vector picture, written by `acas_plot::svg`.
@@ -121,7 +121,7 @@ pub enum PlotFormat {
     Png,
 }
 
-/// `export.plot` (File ▸ Export plot as SVG/PNG…; implementation-plan P8.4b): refused with
+/// `export.plot`: refused with
 /// `Export plot: nothing to export` when the plot has no curve; else
 /// `ChooseFile(ExportPlot)`, suggesting the session's file with the extension `.svg` (none when
 /// the session has no file).
