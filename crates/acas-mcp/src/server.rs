@@ -3,6 +3,9 @@
 //! Invariant: stdout is the protocol channel, so only rmcp writes to it; diagnostics go to
 //! stderr through the subscriber [`crate::serve_stdio`] installs.
 
+use std::path::PathBuf;
+
+use acas_session::Session;
 use rmcp::{
     ServerHandler, ServiceExt,
     handler::server::router::tool::ToolRouter,
@@ -48,8 +51,29 @@ impl ServerHandler for AkinoServer {
 }
 
 /// Runs the server on a dedicated current-thread runtime until stdin reaches EOF, returning the
-/// process exit code: 0 on a clean quit, 1 on any error.
-pub(crate) fn run() -> i32 {
+/// process exit code: 0 on a clean quit, 1 on any error. `file`, when given, is validated and
+/// loaded before the runtime starts, so a bad path fails fast without touching stdio.
+pub(crate) fn run(file: Option<PathBuf>) -> i32 {
+    if let Some(path) = &file {
+        // the session is validated up front so a bad file exits 1 before any protocol bytes are
+        // written; diagnostics stay on stderr because stdout is the protocol channel
+        let loaded = std::fs::read_to_string(path)
+            .map_err(|err| acas_session::FileError::Io(err.to_string()))
+            .and_then(|text| Session::from_json(&text));
+        match loaded {
+            Ok(session) => {
+                eprintln!(
+                    "acas-mcp: loaded {} entries from {}",
+                    session.entries().len(),
+                    path.display()
+                );
+            }
+            Err(err) => {
+                eprintln!("acas-mcp: cannot load {}: {err}", path.display());
+                return 1;
+            }
+        }
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
