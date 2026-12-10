@@ -1,7 +1,9 @@
-//! The MCP tools: the thirteen `tools/call` entry points of the server — the six engine
-//! operations plus `substitute`, which runs in the expression tree and never touches the
-//! engine, and the six session tools (`append`, `entry`, `entries`, `define`, `declare`,
-//! `reset`) that read and edit the session itself.
+//! The MCP tools: the seventeen `tools/call` entry points of the server — the six engine
+//! operations, the four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`)
+//! that build the same unevaluated node the GUI's building commands build and run it as a
+//! Simplify; `substitute`, which runs in the expression tree and never touches the engine;
+//! and the six session tools (`append`, `entry`, `entries`, `define`, `declare`, `reset`)
+//! that read and edit the session itself.
 //!
 //! Invariants: expression arguments parse with the server's session context (so `#n`
 //! references and defined names work), engine jobs run one at a time on a blocking thread with
@@ -17,8 +19,10 @@ use acas_engine::{
     CancelToken, EngineError, EngineOp, EngineRequest, FactorAmount, SimplifyOptions,
 };
 use acas_expr::{
-    Expr, Name, build::declare as declare_expr, print_canonical, print_latex,
-    substitute as substitute_expr,
+    Expr, Head, Name,
+    build::{declare as declare_expr, int, node, sym},
+    names::LIMIT_DIRECTIONS,
+    print_canonical, print_latex, substitute as substitute_expr,
 };
 use acas_session::{Body, Entry, Provenance, Session};
 use rmcp::{
@@ -119,6 +123,80 @@ struct SolveArgs {
 struct CheckArgs {
     /// The relation to decide.
     expr: String,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+}
+
+/// The arguments of the `derivative` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DerivativeArgs {
+    /// The expression to differentiate, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to differentiate with respect to.
+    var: String,
+    /// How many times to differentiate (1 by default).
+    #[serde(default)]
+    order: Option<u32>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+}
+
+/// The arguments of the `integrate` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct IntegrateArgs {
+    /// The expression to integrate, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to integrate with respect to.
+    var: String,
+    /// The lower bound of a definite integral; give both bounds or neither.
+    #[serde(default)]
+    lower: Option<String>,
+    /// The upper bound of a definite integral; give both bounds or neither.
+    #[serde(default)]
+    upper: Option<String>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+}
+
+/// The arguments of the `limit` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct LimitArgs {
+    /// The expression whose limit to take, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to take the limit in.
+    var: String,
+    /// The point to approach, in the session's input syntax.
+    at: String,
+    /// The side to approach from: `left` or `right` (two-sided by default).
+    #[serde(default)]
+    side: Option<String>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+}
+
+/// The arguments of the `taylor` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct TaylorArgs {
+    /// The expression to expand, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to expand in.
+    var: String,
+    /// The point to expand at, in the session's input syntax.
+    at: String,
+    /// The degree of the Taylor polynomial.
+    degree: u32,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -308,6 +386,154 @@ impl AkinoServer {
     }
 
     #[tool(
+        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn derivative(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DerivativeArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let DerivativeArgs {
+            expr,
+            var,
+            order,
+            time_limit_ms,
+        } = args;
+        let order = u64::from(order.unwrap_or(1));
+        self.run_calculus(
+            &context,
+            "derivative",
+            move |session| {
+                let f = parse_expr(session, &expr)?;
+                Ok(node(Head::Diff, vec![f, sym(&var), int(order)]))
+            },
+            time_limit_ms,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn integrate(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<IntegrateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let IntegrateArgs {
+            expr,
+            var,
+            lower,
+            upper,
+            time_limit_ms,
+        } = args;
+        // A definite integral needs both bounds, so one bound alone is a tool error rather
+        // than a silently indefinite integral.
+        let bounds = match (lower, upper) {
+            (Some(lower), Some(upper)) => Some((lower, upper)),
+            (None, None) => None,
+            _ => {
+                return Ok(tool_error(
+                    "give both lower and upper, or neither for an indefinite integral",
+                ));
+            }
+        };
+        self.run_calculus(
+            &context,
+            "integrate",
+            move |session| {
+                let f = parse_expr(session, &expr)?;
+                let mut children = vec![f, sym(&var)];
+                if let Some((lower, upper)) = &bounds {
+                    children.push(parse_expr(session, lower)?);
+                    children.push(parse_expr(session, upper)?);
+                }
+                Ok(node(Head::Integral, children))
+            },
+            time_limit_ms,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn limit(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<LimitArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let LimitArgs {
+            expr,
+            var,
+            at,
+            side,
+            time_limit_ms,
+        } = args;
+        // Any side but left or right is a tool error, so a typo does not silently become a
+        // two-sided limit.
+        let side = match side {
+            Some(side) => match LIMIT_DIRECTIONS
+                .iter()
+                .find(|direction| side.eq_ignore_ascii_case(direction))
+            {
+                Some(direction) => Some(*direction),
+                None => {
+                    return Ok(tool_error(format!(
+                        "unknown side \"{side}\": expected left or right"
+                    )));
+                }
+            },
+            None => None,
+        };
+        self.run_calculus(
+            &context,
+            "limit",
+            move |session| {
+                let f = parse_expr(session, &expr)?;
+                let mut children = vec![f, sym(&var), parse_expr(session, &at)?];
+                if let Some(side) = side {
+                    children.push(sym(side));
+                }
+                Ok(node(Head::Limit, children))
+            },
+            time_limit_ms,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn taylor(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<TaylorArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let TaylorArgs {
+            expr,
+            var,
+            at,
+            degree,
+            time_limit_ms,
+        } = args;
+        let degree = u64::from(degree);
+        self.run_calculus(
+            &context,
+            "taylor",
+            move |session| {
+                let f = parse_expr(session, &expr)?;
+                Ok(node(
+                    Head::Taylor,
+                    vec![f, sym(&var), parse_expr(session, &at)?, int(degree)],
+                ))
+            },
+            time_limit_ms,
+        )
+        .await
+    }
+
+    #[tool(
         description = "Substitute [from, to] pairs in an expression, in the expression tree itself (no engine job); returns the canonical text and the LaTeX form."
     )]
     async fn substitute(
@@ -478,18 +704,31 @@ impl AkinoServer {
     }
 
     /// Builds the engine request for the operation `make` builds on `source` parsed with the
-    /// session's parse context: the session's definitions as the environment, and its settings
-    /// with its assumptions (an assumption that does not parse is a tool error). A parse error
-    /// is a tool error too, so no engine request is made. The time limit defaults to
-    /// [`DEFAULT_TIME_LIMIT_MS`].
+    /// session's parse context; see [`AkinoServer::build_request_op`].
     fn build_request(
         &self,
         source: &str,
         make: impl FnOnce(Expr) -> EngineOp,
         time_limit_ms: Option<u64>,
     ) -> Result<EngineRequest, CallToolResult> {
+        self.build_request_op(
+            |session| Ok(make(parse_expr(session, source)?)),
+            time_limit_ms,
+        )
+    }
+
+    /// Builds the engine request with `make` building the operation from the session itself —
+    /// for the tools that parse several arguments into one node: the session's definitions as
+    /// the environment, and its settings with its assumptions (an assumption that does not
+    /// parse is a tool error). A parse error in `make` is a tool error too, so no engine
+    /// request is made. The time limit defaults to [`DEFAULT_TIME_LIMIT_MS`].
+    fn build_request_op(
+        &self,
+        make: impl FnOnce(&Session) -> Result<EngineOp, CallToolResult>,
+        time_limit_ms: Option<u64>,
+    ) -> Result<EngineRequest, CallToolResult> {
         let state = self.locked_state()?;
-        let expr = parse_expr(&state.session, source)?;
+        let op = make(&state.session)?;
         // The session's assumptions — the settings' own plus each declaration entry's — go
         // with the request, so the declarations reach the engine.
         let mut settings = state.session.settings().clone();
@@ -499,7 +738,7 @@ impl AkinoServer {
             Err(err) => return Err(tool_error(err.to_string())),
         };
         Ok(EngineRequest {
-            op: make(expr),
+            op,
             env: acas_commands::env_from(state.session.definitions()),
             settings,
             time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
@@ -507,12 +746,7 @@ impl AkinoServer {
     }
 
     /// Runs one engine operation for the calling tool `tool_name`: builds the request from
-    /// `source` and the session, wires `notifications/cancelled` to the job's cancel token,
-    /// runs the job on a blocking thread with the engine slot locked, and maps the response to
-    /// the two-block tool result (canonical text, then LaTeX). A successful response's results
-    /// also land as session entries with the tool's command provenance, so a later `#n`
-    /// resolves to them — the state lock is taken again for that, because it is not held
-    /// during the blocking engine run. An engine error is a tool error, not a protocol error.
+    /// `source` and the session, then runs it with [`AkinoServer::run_request`].
     async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
@@ -525,6 +759,48 @@ impl AkinoServer {
             Ok(request) => request,
             Err(result) => return Ok(result),
         };
+        self.run_request(context, tool_name, request).await
+    }
+
+    /// Runs one of the calculus wrapper tools `tool_name`: `build` parses the tool's arguments
+    /// with the session's parse context and returns the unevaluated calculus node — the same
+    /// node the GUI's building commands append for a later Simplify — which runs here as a
+    /// [`EngineOp::Simplify`], then with [`AkinoServer::run_request`].
+    async fn run_calculus(
+        &self,
+        context: &RequestContext<RoleServer>,
+        tool_name: &str,
+        build: impl FnOnce(&Session) -> Result<Expr, CallToolResult>,
+        time_limit_ms: Option<u64>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let request = match self.build_request_op(
+            |session| {
+                Ok(EngineOp::Simplify {
+                    expr: build(session)?,
+                    options: SimplifyOptions::default(),
+                })
+            },
+            time_limit_ms,
+        ) {
+            Ok(request) => request,
+            Err(result) => return Ok(result),
+        };
+        self.run_request(context, tool_name, request).await
+    }
+
+    /// Runs the built engine `request` for the calling tool `tool_name`: wires
+    /// `notifications/cancelled` to the job's cancel token, runs the job on a blocking
+    /// thread with the engine slot locked, and maps the response to the two-block tool result
+    /// (canonical text, then LaTeX). A successful response's results also land as session
+    /// entries with the tool's command provenance, so a later `#n` resolves to them — the
+    /// state lock is taken again for that, because it is not held during the blocking engine
+    /// run. An engine error is a tool error, not a protocol error.
+    async fn run_request(
+        &self,
+        context: &RequestContext<RoleServer>,
+        tool_name: &str,
+        request: EngineRequest,
+    ) -> Result<CallToolResult, ErrorData> {
         // A cancelled request gets no reply (rmcp drops it), but the job must still stop, so
         // the request's cancellation token cancels the engine job from a detached task.
         let cancel = CancelToken::new();
