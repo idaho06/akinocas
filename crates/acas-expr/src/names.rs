@@ -1,10 +1,10 @@
 //! Known names: built-in functions, constants, Greek letter names, user-defined names
-//! (input-syntax.md N2–N6, F5), and character-mode splitting of a name into factors (N2–N4).
+//!, and character-mode splitting of a name into factors.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-/// Built-in function names in v1 (input-syntax.md F5).
+/// Built-in function names in v1.
 #[rustfmt::skip]
 pub const BUILTIN_FUNCTIONS: &[&str] = &[
     // elementary
@@ -15,42 +15,41 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "sinh", "cosh", "tanh", "coth", "asinh", "acosh", "atanh",
     // special
     "erf", "gamma", "comb", "max", "min", "mod", "gcd", "lcm",
-    // calculus (F4)
+    // calculus
     "diff", "int", "lim", "sum", "prod", "taylor",
 ];
 
-/// The name of the transpose function (F5): Derive's postfix backquote ``A` ``, also accepted
+/// The name of the transpose function: Derive's postfix backquote ``A` ``, also accepted
 /// typed as a one-argument `transpose(A)`. Both parse to [`Head::Transpose`](crate::Head), not
 /// to an `Fn` of this name; the engine carries the node as an application of this name (see
 /// acas-symplex's `to_tree`/`from_tree`).
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
-/// The matrix function names (F5; derive-reference §2b check 3): Derive's `det`, `row_reduce`,
+/// The matrix function names: Derive's `det`, `row_reduce`,
 /// `eigenvalues` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
-/// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split
-/// (N3).
+/// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
     "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
 ];
 
-/// Reserved constant names (input-syntax.md N5).
+/// Reserved constant names.
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
 
 /// The declaration domains as stored in child 1 of a `Declare` node, lowercase
-/// (implementation-plan P9.8b; derive-reference checks 44–48): `real`, `integer`, `complex`.
+/// `real`, `integer`, `complex`.
 pub const DECLARATION_DOMAINS: &[&str] = &["real", "integer", "complex"];
 
 /// The declaration intervals as stored in child 2 of a `Declare` node, lowercase
-/// (implementation-plan P9.8b; derive-reference checks 44–48): `all`, `positive`, `negative`,
+/// `all`, `positive`, `negative`,
 /// `nonnegative`, `nonpositive`.
 pub const DECLARATION_INTERVALS: &[&str] =
     &["all", "positive", "negative", "nonnegative", "nonpositive"];
 
 /// `word` with its first char uppercased — the displayed label of a declaration domain or
-/// interval word (P9.8b): `real` → `Real`, `nonpositive` → `Nonpositive`. The printers use it
+/// interval word: `real` → `Real`, `nonpositive` → `Nonpositive`. The printers use it
 /// for the domain, and the Declare form's choices are these labels.
 pub fn capitalize_first(word: &str) -> String {
     let mut chars = word.chars();
@@ -64,34 +63,34 @@ pub fn capitalize_first(word: &str) -> String {
 /// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
 pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];
 
-/// All lowercase Greek letter names; every one is recognised in word mode (N6).
+/// All lowercase Greek letter names; every one is recognised in word mode.
 pub const GREEK_NAMES: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
     "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi",
     "psi", "omega",
 ];
 
-/// The Greek names that are known names in character mode: Derive's 12 (N6).
+/// The Greek names that are known names in character mode: Derive's 12.
 pub const CHARACTER_MODE_GREEK: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "theta", "mu", "pi", "sigma", "tau", "phi",
     "omega",
 ];
 
-/// Whether `name` is a built-in function (F5): one of [`BUILTIN_FUNCTIONS`] or the matrix
+/// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`] or the matrix
 /// functions [`MATRIX_FUNCTIONS`].
 pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name) || MATRIX_FUNCTIONS.contains(&name)
 }
 
 /// Whether the built-in function `name` is a function only when `(` follows it, because it is
-/// also a Greek letter name: `gamma` alone is the variable γ, `gamma(x)` the function (F1, F5).
+/// also a Greek letter name: `gamma` alone is the variable γ, `gamma(x)` the function.
 pub(crate) fn needs_parentheses(name: &str) -> bool {
     is_builtin_function(name) && GREEK_NAMES.contains(&name)
 }
 
-/// Whether the built-in function `name` accepts `n` arguments (F4, F5). `false` for names that
+/// Whether the built-in function `name` accepts `n` arguments. `false` for names that
 /// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
-/// `lim(f, x, p, left|right)` (F4a).
+/// `lim(f, x, p, left|right)`.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -105,7 +104,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
     }
 }
 
-/// The lowercase Greek letters and their names (N6a: `α` is stored as `alpha`).
+/// The lowercase Greek letters and their names (`α` is stored as `alpha`).
 #[rustfmt::skip]
 pub const GREEK_LETTERS: &[(char, &str)] = &[
     ('α', "alpha"), ('β', "beta"), ('γ', "gamma"), ('δ', "delta"), ('ε', "epsilon"),
@@ -115,7 +114,7 @@ pub const GREEK_LETTERS: &[(char, &str)] = &[
     ('ψ', "psi"), ('ω', "omega"),
 ];
 
-/// The name of `word` if it is exactly one lowercase Greek letter (N6a): `"π"` → `"pi"`.
+/// The name of `word` if it is exactly one lowercase Greek letter: `"π"` → `"pi"`.
 pub fn greek_letter_name(word: &str) -> Option<&'static str> {
     let mut chars = word.chars();
     let (Some(c), None) = (chars.next(), chars.next()) else {
@@ -160,7 +159,7 @@ impl UserNames {
     }
 }
 
-/// Whether `name` is a known name in character mode (N2): a built-in function, a constant, one
+/// Whether `name` is a known name in character mode: a built-in function, a constant, one
 /// of the 12 character-mode Greek names, or a user-defined name.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
     is_builtin_function(name)
@@ -169,29 +168,29 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
         || user.get(name).is_some()
 }
 
-/// The directions of a one-sided limit, `lim(f, x, p, left)` (F4a); in character mode these
+/// The directions of a one-sided limit, `lim(f, x, p, left)`; in character mode these
 /// whole words are not split.
 pub const LIMIT_DIRECTIONS: [&str; 2] = ["left", "right"];
 
 /// Splits one name token (a letter followed by letters, ASCII digits or `_`) into the byte ranges
-/// of its parts in character mode (N2–N4):
+/// of its parts in character mode:
 ///
-/// - a name containing `_`, or exactly `left` or `right` (F4a), is never split (N3): one part;
+/// - a name containing `_`, or exactly `left` or `right`, is never split: one part;
 /// - otherwise, scanning left to right, the longest known name (see [`is_character_mode_name`])
-///   starting at the current position is one part (N2);
-/// - else a run of ASCII digits is one part, a number factor (N4: `x2` = `x·2`);
+///   starting at the current position is one part;
+/// - else a run of ASCII digits is one part, a number factor (`x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    // N3: a name containing `_` is never split; F4a: nor are the limit directions.
+    // A name containing `_` is never split; nor are the limit directions.
     if word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
         return std::iter::once(0..word.len()).collect();
     }
-    // No known name is longer than this, so longer prefixes can never match (N2).
+    // No known name is longer than this, so longer prefixes can never match.
     let max_len = longest_known_name_len(user);
     let mut parts: Vec<Range<usize>> = Vec::new();
     let mut p = 0;
     while p < word.len() {
-        // N2: the longest known name starting at `p` is one part.
+        // The longest known name starting at `p` is one part.
         if let Some(range) = longest_known_name(word, p, user, max_len) {
             p = range.end;
             parts.push(range);
@@ -199,7 +198,7 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
         }
         let rest = &word[p..];
         match rest.chars().next() {
-            // N4: the maximal run of ASCII digits starting at `p` is one part.
+            // The maximal run of ASCII digits starting at `p` is one part.
             Some(c) if c.is_ascii_digit() => {
                 let len = rest
                     .find(|ch: char| !ch.is_ascii_digit())
@@ -220,7 +219,7 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
     parts
 }
 
-/// The byte length of the longest known name in character mode (N2): the longest built-in
+/// The byte length of the longest known name in character mode: the longest built-in
 /// function (the matrix functions included), constant, character-mode Greek name, or
 /// user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
@@ -236,7 +235,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
 }
 
 /// The longest prefix of `word[p..]` that ends on a char boundary and is a known name in
-/// character mode, as the range `p..end`; `None` if there is no such prefix (N2). Only ends up
+/// character mode, as the range `p..end`; `None` if there is no such prefix. Only ends up
 /// to `max_len` (the longest known name, see [`longest_known_name_len`]) can match, so the walk
 /// stops there. Prefixes may contain digits (a user name like `x2`).
 fn longest_known_name(

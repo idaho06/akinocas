@@ -1,4 +1,4 @@
-//! Expression tree types (architecture.md §4.1).
+//! Expression tree types.
 //!
 //! The parser produces trees in **normal form**:
 //!
@@ -39,7 +39,7 @@ pub struct Decimal {
 }
 
 impl Decimal {
-    /// The largest `|exp10|` the lexer accepts (ADR 0030 §3). Past it a decimal costs too much
+    /// The largest `|exp10|` the lexer accepts. Past it a decimal costs too much
     /// to print or to make exact, so [`Decimal::value`] gives `None`.
     pub const MAX_EXP10: i32 = 100_000;
 
@@ -133,8 +133,8 @@ pub enum Head {
     Ge,
     /// Definition `a := b` or `f(x) := b`.
     Define,
-    /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable; implementation-plan P9.8;
-    /// derive-reference checks 44–48): `[Sym(name), Sym(domain), Sym(interval)]`, the domain
+    /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable):
+    /// `[Sym(name), Sym(domain), Sym(interval)]`, the domain
     /// `real`, `integer` or `complex` and the interval `all`, `positive`, `negative`,
     /// `nonnegative` or `nonpositive`. Only at the top level.
     Declare,
@@ -205,7 +205,7 @@ pub enum BinderRole {
 
 impl Expr {
     /// The number of levels in the tree: 1 for a leaf, 1 + the deepest child for a node
-    /// (ADR 0030 §8). Computed with an explicit stack, so any depth is safe to measure.
+    /// Computed with an explicit stack, so any depth is safe to measure.
     pub fn depth(&self) -> usize {
         let mut deepest = 0;
         let mut stack = vec![(self, 1)];

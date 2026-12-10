@@ -1,4 +1,4 @@
-//! Function application (input-syntax.md F1–F5, §5 table, N6a; implementation-plan P1.7).
+//! Function application.
 //! Character mode (the default) unless a test says otherwise.
 
 use acas_expr::build::*;
@@ -62,7 +62,7 @@ fn greek_letter_names() {
     assert_eq!(greek_letter_name("αβ"), None);
 }
 
-// ---- F1: name( is an application for built-in and user functions ----
+// ---- Name( is an application for built-in and user functions ----
 
 #[test]
 fn f1_builtin_with_parentheses() {
@@ -75,7 +75,6 @@ fn f1_builtin_with_parentheses() {
 
 #[test]
 fn f1_user_function() {
-    // §5 rows 1 and 2
     assert_eq!(c("f(x+1)"), mul(vec![sym("f"), add(vec![x(), int(1)])]));
     let ctx = ctx_with(&[f_fn()]);
     assert_eq!(
@@ -105,7 +104,6 @@ fn f1_multi_letter_user_function_in_character_mode() {
 
 #[test]
 fn f1_applications_are_operands() {
-    // §5 rows 4, 5 and §3 row 8
     assert_eq!(c("sin(x)cos(x)"), mul(vec![sin(x()), cos(x())]));
     assert_eq!(c("xsin(y)"), mul(vec![x(), sin(y())]));
     assert_eq!(c("sin(x)^2"), pow(sin(x()), int(2)));
@@ -118,11 +116,11 @@ fn f1_applications_are_operands() {
 
 #[test]
 fn f1_word_mode_row_8() {
-    // §3 row 8, word mode: {xsin}·(y)
+    // word mode: {xsin}·(y)
     assert_eq!(w("xsin(y)"), mul(vec![sym("xsin"), y()]));
 }
 
-// ---- F2: built-in with one simple argument, no parentheses ----
+// ---- Built-in with one simple argument, no parentheses ----
 
 #[test]
 fn f2_simple_argument() {
@@ -145,7 +143,7 @@ fn f2_application_then_other_operators() {
 
 #[test]
 fn f2_ambiguous_continuation_is_an_error() {
-    // row 9 and F2 examples
+    // ambiguous-continuation examples
     for (input, span) in [
         ("sin 2x", 0..6),
         ("sin x y", 0..7),
@@ -203,7 +201,7 @@ fn f2_needs_a_one_argument_function() {
     assert_eq!(e.span, 0..5);
 }
 
-// ---- F2b: a function name after the simple argument starts a new factor ----
+// ---- A function name after the simple argument starts a new factor ----
 
 #[test]
 fn f2b_function_after_simple_argument() {
@@ -212,7 +210,7 @@ fn f2b_function_after_simple_argument() {
     assert_eq!(c("sinxcosx"), mul(vec![sin(x()), cos(x())]));
 }
 
-// ---- F3: comma-separated arguments ----
+// ---- Comma-separated arguments ----
 
 #[test]
 fn f3_several_arguments() {
@@ -251,7 +249,7 @@ fn f3_comma_outside_a_call_is_an_error() {
     assert_eq!(err("sin(x,)").kind, ParseErrorKind::UnexpectedToken);
 }
 
-// ---- F4: calculus forms build calculus nodes ----
+// ---- Calculus forms build calculus nodes ----
 
 #[test]
 fn f4_diff() {
@@ -307,7 +305,7 @@ fn f4_lim_sum_prod_taylor() {
     );
 }
 
-// ---- F5: gamma ----
+// ---- Gamma ----
 
 #[test]
 fn f5_gamma_with_parenthesis_is_the_function() {
@@ -321,7 +319,7 @@ fn f5_gamma_without_parenthesis_is_the_variable() {
     assert_eq!(c("2gammax"), mul(vec![int(2), sym("gamma"), x()]));
 }
 
-// ---- N6a: Greek letters are stored by name ----
+// ---- Greek letters are stored by name ----
 
 #[test]
 fn n6a_greek_letters_are_stored_by_name() {
@@ -333,7 +331,7 @@ fn n6a_greek_letters_are_stored_by_name() {
     assert_eq!(w("πr"), sym("πr"));
 }
 
-// ---- F4a: one-sided limits ----
+// ---- One-sided limits ----
 
 #[test]
 fn f4a_one_sided_limit() {

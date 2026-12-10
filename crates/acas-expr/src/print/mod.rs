@@ -37,7 +37,7 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             Head::Pow => Level::Power,
             // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
             Head::Factorial | Head::Transpose => Level::Postfix,
-            // A declaration binds like a relation: `x :∈ Real (0, inf)` (P9.8b).
+            // A declaration binds like a relation: `x :∈ Real (0, inf)`.
             Head::Declare => Level::Relation,
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
@@ -57,7 +57,7 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
     }
 }
 
-/// The level a factor of a `Mul` is written at (C7, ADR 0023): the first factor at product
+/// The level a factor of a `Mul` is written at: the first factor at product
 /// level — unless it is itself a `Mul`, a nested group, which stays parenthesised at power
 /// level — and every later factor at power level.
 pub(crate) fn factor_level(i: usize, factor: &Expr) -> Level {
@@ -84,8 +84,8 @@ pub(crate) fn is_int_one(e: &Expr) -> bool {
     matches!(e, Expr::Int(n) if *n == BigInt::from(1))
 }
 
-/// The name of a `Mul` factor that is a name factor (implementation-plan P9.7, the owner's P6.4
-/// live check): an `Expr::Sym` that is not a constant, or a `Pow` whose base is such a `Sym`
+/// The name of a `Mul` factor that is a name factor: an `Expr::Sym` that is not a constant,
+/// or a `Pow` whose base is such a `Sym`
 /// (`t^2`). `None` for numbers, calls, sums and everything else.
 fn name_factor_name(expr: &Expr) -> Option<&str> {
     let base = match expr {
@@ -100,7 +100,7 @@ fn name_factor_name(expr: &Expr) -> Option<&str> {
     (!CONSTANTS.contains(&name)).then_some(name)
 }
 
-/// Whether a name shows as more than one letter (implementation-plan P9.7): its base — the part
+/// Whether a name shows as more than one letter: its base — the part
 /// before the first `_` — is longer than one character and is not a Greek letter name, so `alpha`
 /// shows as the one letter `α`.
 fn shows_as_word(name: &str) -> bool {
@@ -109,9 +109,8 @@ fn shows_as_word(name: &str) -> bool {
 }
 
 /// Whether the separator between two adjacent factors of a `Mul` is a visible multiplication
-/// sign — `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX (implementation-plan P9.7, the owner's P6.4
-/// live check: in Word input mode `mass*acceleration` printed as `massacceleration`, which reads
-/// as one name): both factors are name factors (see [`name_factor_name`]) and at least one of the
+/// sign — `<mo>·</mo>` in MathML, ` \cdot ` in LaTeX, so two word names do not read
+/// as one name — when both factors are name factors (see [`name_factor_name`]) and at least one of the
 /// two names shows as more than one letter (see [`shows_as_word`]). Single letters keep the
 /// invisible times (`x y`), a Greek name shows as one letter (`α x`), and a number before a name
 /// keeps no sign (`2 mass`).
@@ -122,8 +121,8 @@ pub(crate) fn word_product_dot(prev: &Expr, next: &Expr) -> bool {
     }
 }
 
-/// One of Derive's four declaration intervals (implementation-plan P9.8b; derive-reference
-/// check 44a) as printed: the left and right delimiters, and whether the infinite bound is
+/// One of Derive's four declaration intervals as printed: the left and right delimiters, and
+/// whether the infinite bound is
 /// the negative one (`(-inf, 0…)`) or the positive one (`(0…, inf)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct IntervalShape {
@@ -136,7 +135,7 @@ pub(crate) struct IntervalShape {
 }
 
 /// The printed shape of the declaration interval `interval`, or `None` for `all` (no
-/// interval) and unknown words (P9.8b): `positive` → `(0, inf)`, `nonnegative` →
+/// interval) and unknown words: `positive` → `(0, inf)`, `nonnegative` →
 /// `[0, inf)`, `negative` → `(-inf, 0)`, `nonpositive` → `(-inf, 0]`.
 pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
     match interval {
@@ -165,7 +164,7 @@ pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
 }
 
 /// Whether `expr` prints as a fraction — a rational or a `Div` — self-delimiting, so it never
-/// needs parentheses around it (T3, T6, ML6, ML7).
+/// needs parentheses around it.
 pub(crate) fn is_frac(expr: &Expr) -> bool {
     matches!(expr, Expr::Rational(_) | Expr::Node(Head::Div, _))
 }
@@ -194,7 +193,7 @@ pub(crate) fn declaration_parts(children: &[Expr]) -> Option<(&Expr, &str, &str)
     crate::ast::declare_parts(children).map(|(name, _, domain, interval)| (name, domain, interval))
 }
 
-/// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10` (C5, T5): a
+/// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10`: a
 /// decimal point inserted `|exp10|` digits from the right — zero-padded so at least one digit
 /// stays before the point (`1.50`, `0.0015`, `0.0`).
 pub(crate) fn write_decimal_point(out: &mut String, mantissa: &BigInt, exp10: i32) {

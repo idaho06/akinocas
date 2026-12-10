@@ -1,4 +1,4 @@
-//! `Expr::depth` (ADR 0030 §8; implementation-plan R1c): the number of levels, computed
+//! `Expr::depth`: the number of levels, computed
 //! without recursion so the engine can refuse a too-deep result before it prints it.
 
 use acas_expr::build::*;

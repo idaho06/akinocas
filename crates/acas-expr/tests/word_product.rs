@@ -1,10 +1,9 @@
-//! A visible multiplication sign between word variables (implementation-plan P9.7, the owner's
-//! P6.4 live check: in Word input mode `mass*acceleration` printed as `massacceleration`, which
-//! reads as one name). In MathML and LaTeX, two adjacent factors that are names — a name, or a
-//! power or subscript of one — get a `·` (`\cdot`) between them when either name shows as more
-//! than one letter; a Greek name shows as one letter (`alpha` is `α`). Single letters keep the
-//! invisible times (`x y`), and a number before a name keeps none (`2 mass`) (P). Canonical
-//! text is unchanged: it always writes `*`.
+//! A visible multiplication sign between word variables: two adjacent name factors would
+//! read as one name, so MathML and LaTeX put a `·` (`\cdot`) between them when either
+//! name shows as more than one letter — a name, or a power or subscript of one. A Greek name
+//! shows as one letter (`alpha` is `α`). Single letters keep the invisible times (`x y`), and
+//! a number before a name keeps none (`2 mass`). Canonical text is unchanged: it always
+//! writes `*`.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};

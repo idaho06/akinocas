@@ -1,5 +1,4 @@
-//! Tree substitution (implementation-plan P4.6; ADR 0018 item 5). Pure tree code: the result is
-//! not simplified. Phase 5's Substitute command and definition expansion (P4.7) use it.
+//! Tree substitution. Pure tree code: the result is not simplified.
 
 use crate::ast::{BinderRole, Expr, Head, Name};
 
@@ -17,10 +16,10 @@ use crate::ast::{BinderRole, Expr, Head, Name};
 ///   variable. It is never replaced, and inside the body (child 0) no pattern containing that
 ///   variable matches. The other children (bounds, point, order) are outside the binding and
 ///   are substituted. A limit's direction (`left`/`right`) is never replaced.
-/// - **Declarations** (P9.8b): in `Declare [name, domain, interval]` only the name (child 0)
+/// - **Declarations**: in `Declare [name, domain, interval]` only the name (child 0)
 ///   is substituted; the domain and interval are words, never replaced.
 /// - **Nesting kept:** an inserted value keeps its own node, so a sum inserted into a sum stays
-///   nested (ADR 0021 §2). The result need not be in normal form.
+///   nested. The result need not be in normal form.
 pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
     let refs: Vec<&(Expr, Expr)> = pairs.iter().collect();
     subst(expr, &refs)
@@ -44,8 +43,7 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
         .enumerate()
         .map(|(i, child)| {
             // A declaration's domain and interval (children 1 and 2) are words, never
-            // substituted; only the declared name (child 0) is (implementation-plan P9.8b;
-            // derive-reference checks 44–48).
+            // substituted; only the declared name (child 0) is.
             if *head == Head::Declare && i > 0 {
                 return child.clone();
             }

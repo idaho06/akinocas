@@ -1,5 +1,5 @@
-//! Presentation MathML with selection highlight (rendering.md §3, rules ML1–ML13;
-//! implementation-plan P1.11). Each table is an inline snapshot: canonical input on the left, the
+//! Presentation MathML with selection highlight. Each table is an inline snapshot: canonical
+//! input on the left, the
 //! MathML body (inside `<math display="block">`) on the right. Trees the canonical form cannot
 //! write directly are built by hand. The property test at the end checks that a selection only
 //! ever adds the `mathbackground` attribute.
@@ -16,7 +16,7 @@ use common::generate::top;
 
 const OPEN: &str = r#"<math display="block">"#;
 const CLOSE: &str = "</math>";
-/// The attribute the default theme adds to the selected node's element (ML2, ML13).
+/// The attribute the default theme adds to the selected node's element.
 const ATTR: &str = r##" mathbackground="#3a5f9f55""##;
 
 /// The MathML body of `expr` with nothing selected.
@@ -79,7 +79,7 @@ fn dec(mantissa: i64, exp10: i32) -> Expr {
     })
 }
 
-// ---- ML1: the document, entities and escaping ----
+// ---- The document, entities and escaping ----
 
 #[test]
 fn ml1_whole_document() {
@@ -103,7 +103,7 @@ fn ml1_escaping() {
     ");
 }
 
-// ---- ML2: one element per node; the highlight is one attribute ----
+// ---- One element per node; the highlight is one attribute ----
 
 #[test]
 fn ml2_select_root_and_leaf() {
@@ -259,7 +259,7 @@ fn ml2_path_not_in_the_tree_highlights_nothing() {
     assert_eq!(body_sel(&e, Some(&[0, 0])), body(&e));
 }
 
-// ---- ML3: names ----
+// ---- Names ----
 
 #[test]
 fn ml3_names() {
@@ -302,7 +302,7 @@ fn ml3_names() {
     ");
 }
 
-// ---- ML4: numbers ----
+// ---- Numbers ----
 
 #[test]
 fn ml4_numbers() {
@@ -329,7 +329,7 @@ fn ml4_numbers() {
     ");
 }
 
-// ---- ML5: sums and signs ----
+// ---- Sums and signs ----
 
 #[test]
 fn ml5_sums_and_signs() {
@@ -356,14 +356,14 @@ fn ml5_sums_and_signs() {
 
 #[test]
 fn ml5_negative_term_of_a_negation() {
-    // as T5 (`a - -b`): a negation binds tighter than a product, so it needs no parentheses
+    // `a - -b`: a negation binds tighter than a product, so it needs no parentheses
     assert_snapshot!(built(vec![(
         "a - (-b)",
         add(vec![sym("a"), neg(neg(sym("b")))]),
     )]), @r#"a - (-b)  =>  <mrow><mi>a</mi><mrow><mo form="infix">−</mo><mrow><mo>−</mo><mi>b</mi></mrow></mrow></mrow>"#);
 }
 
-// ---- ML6: products ----
+// ---- Products ----
 
 #[test]
 fn ml6_products() {
@@ -396,7 +396,7 @@ fn ml6_products() {
     ");
 }
 
-// ---- ML7: fractions, inline inside exponents ----
+// ---- Fractions, inline inside exponents ----
 
 #[test]
 fn ml7_fractions() {
@@ -423,7 +423,7 @@ fn ml7_fractions() {
     "#);
 }
 
-// ---- ML8: powers and factorials ----
+// ---- Powers and factorials ----
 
 #[test]
 fn ml8_powers() {
@@ -459,7 +459,7 @@ fn ml8_factorials() {
     ");
 }
 
-// ---- ML9: relations and definitions ----
+// ---- Relations and definitions ----
 
 #[test]
 fn ml9_relations() {
@@ -490,7 +490,7 @@ fn ml9_definitions() {
     ");
 }
 
-// ---- ML10: built-in and engine functions ----
+// ---- Built-in and engine functions ----
 
 #[test]
 fn ml10_function_names() {
@@ -553,7 +553,7 @@ fn ml10_engine_functions_and_opaque_nodes() {
     ");
 }
 
-// ---- ML11: calculus ----
+// ---- Calculus ----
 
 #[test]
 fn ml11_calculus() {
@@ -590,7 +590,7 @@ fn ml11_calculus() {
     "#);
 }
 
-// ---- ML12: vectors and matrices ----
+// ---- Vectors and matrices ----
 
 #[test]
 fn ml12_vectors_and_matrices() {
@@ -602,7 +602,7 @@ fn ml12_vectors_and_matrices() {
     ");
 }
 
-// ---- ML13: theme ----
+// ---- Theme ----
 
 #[test]
 fn ml13_default_and_custom_highlight() {
@@ -616,7 +616,7 @@ fn ml13_default_and_custom_highlight() {
     );
 }
 
-// ---- ML2 property: a selection only adds the attribute ----
+// ---- Property: a selection only adds the attribute ----
 
 /// Every path of `expr`, the root first.
 fn all_paths(expr: &Expr) -> Vec<Vec<usize>> {
@@ -632,7 +632,7 @@ fn all_paths(expr: &Expr) -> Vec<Vec<usize>> {
     out
 }
 
-/// How many elements carry the attribute when `path` is selected (ML2): one, except that the
+/// How many elements carry the attribute when `path` is selected: one, except that the
 /// order of a `Diff` is drawn twice (and not at all when it is 1), and a matrix row puts it on
 /// each of its cells.
 fn expected_count(root: &Expr, path: &[usize]) -> usize {
@@ -678,7 +678,7 @@ proptest! {
     }
 }
 
-// ---- C7: nested groups show their parentheses (ADR 0023) ----
+// ---- Nested groups show their parentheses ----
 
 #[test]
 fn c7_nested_groups() {

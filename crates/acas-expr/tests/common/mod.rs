@@ -28,7 +28,7 @@ pub fn parse_err(input: &str, ctx: &ParseContext) -> ParseError {
 }
 
 /// `value` borrowed for the rest of the test run, so a helper can return a [`ParseContext`]
-/// that borrows its names or entries (P3.4).
+/// that borrows its names or entries.
 pub fn leak<T>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }

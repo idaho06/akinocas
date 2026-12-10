@@ -1,4 +1,4 @@
-//! Declarations (implementation-plan P9.8b; ADR 0031 §7; derive-reference checks 44–48):
+//! Declarations:
 //! Derive's Declare Variable entry `x :∈ Real (0, ∞)` is its own head,
 //! `Declare[Sym(name), Sym(domain), Sym(interval)]`, typed with `:∈` or Derive's ASCII
 //! `:epsilon`, only as the whole input. The domain is Real, Integer or Complex (any case); the
@@ -31,7 +31,7 @@ fn a_declaration_parses_with_either_spelling() {
     let positive = declare("x", "real", "positive");
     assert_eq!(p("x :∈ Real (0, ∞)"), positive);
     assert_eq!(p("x :epsilon Real (0, inf)"), positive);
-    // Derive's own saved form, with no spaces (derive-reference check 44a).
+    // Derive's own saved form, with no spaces.
     assert_eq!(p("x:epsilonReal (0, inf)"), positive);
 }
 
@@ -61,7 +61,7 @@ fn the_three_domains_in_any_case() {
 
 #[test]
 fn a_multi_letter_name_is_one_name_in_character_mode() {
-    // As on the left of `:=` (N7), the declared name is read in word mode.
+    // As on the left of `:=`, the declared name is read in word mode.
     assert_eq!(
         p("rate :∈ Real (0, inf)"),
         declare("rate", "real", "positive")
@@ -103,9 +103,8 @@ fn a_reserved_name_cannot_be_declared() {
 
 #[test]
 fn every_constant_is_reserved() {
-    // Derive refuses to redefine its constants `pi` and `î` (checked 2026-12-08). The owner
-    // chose to reserve all four of ours, `i` included, though in the real domain `i` is an
-    // ordinary variable (N5).
+    // All four constants are reserved — as in Derive, which refuses to redefine `pi` and
+    // `î` even though `i` is an ordinary variable in the real domain.
     for name in ["pi", "e", "i", "inf"] {
         assert_eq!(
             err(&format!("{name} :∈ Real")),
@@ -197,8 +196,7 @@ fn mathml_shows_the_name_the_domain_and_the_interval() {
     for part in ["<mi>x</mi>", ":∈", ">Real<", "[", "∞", ")"] {
         assert!(ml.contains(part), "{part} in {ml}");
     }
-    // A space between the domain and the interval, as Derive shows `Real (0, ∞)` (owner's P9.8
-    // live check).
+    // A space between the domain and the interval, as Derive shows `Real (0, ∞)`.
     assert!(
         ml.contains("Real</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
         "{ml}"

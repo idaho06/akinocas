@@ -1,6 +1,6 @@
-//! Implicit multiplication in normal mode (input-syntax.md M1–M3, P3, §4, §6 column `normal`;
-//! implementation-plan P1.4). Word mode, so every name is one variable and no name is a function
-//! yet; character-mode splitting (P1.6) and function application (P1.7) come later.
+//! Implicit multiplication in normal mode. Word mode, so every name is one variable and no
+//! name is a function yet; character-mode splitting and function application are tested
+//! elsewhere.
 
 use acas_expr::build::*;
 use acas_expr::parser::{ImplicitMul, ParseContext, parse};
@@ -46,7 +46,7 @@ fn m1_name_then_number() {
 
 #[test]
 fn m1_operand_then_parenthesis() {
-    // §5 table rows 1, 3, 4 (no function defined)
+    // no function defined
     assert_eq!(p("f(x+1)"), mul(vec![sym("f"), add(vec![x(), int(1)])]));
     assert_eq!(p("x(x+1)"), mul(vec![x(), add(vec![x(), int(1)])]));
     assert_eq!(
@@ -100,7 +100,6 @@ fn m2_products_stay_flat() {
 
 #[test]
 fn m2_normal_mode_division_rows() {
-    // §6 table, column `normal`
     assert_eq!(p("1/2x"), mul(vec![div(int(1), int(2)), x()])); // row 1
     assert_eq!(p("1/2 x"), mul(vec![div(int(1), int(2)), x()])); // row 2
     assert_eq!(p("x/2y"), mul(vec![div(x(), int(2)), y()])); // row 8
@@ -109,7 +108,7 @@ fn m2_normal_mode_division_rows() {
 
 #[test]
 fn m2_juxtaposition_then_division() {
-    // C2 example: 2xy/3 (here word mode: 2 x y/3)
+    // 2xy/3 in word mode: 2 x y/3
     assert_eq!(p("2 x y/3"), div(mul(vec![int(2), x(), y()]), int(3)));
     assert_eq!(
         p("a b/c d"),

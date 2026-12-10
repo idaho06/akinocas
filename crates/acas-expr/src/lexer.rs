@@ -1,7 +1,7 @@
-//! Lexer: input text → tokens with byte spans (input-syntax.md L1–L5).
+//! Lexer: input text → tokens with byte spans.
 //!
 //! Names are lexed as maximal runs (`xy2` is one name token); splitting them into single-letter
-//! variables in character mode is the parser's job (N2, N4).
+//! variables in character mode is the parser's job.
 
 use crate::ast::Decimal;
 use num_bigint::BigInt;
@@ -24,7 +24,7 @@ pub struct Token {
 /// The kinds of token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokenKind {
-    /// An integer literal: `123` — or the second token a `²`/`³` lexes into (L3a).
+    /// An integer literal: `123` — or the second token a `²`/`³` lexes into.
     Int(BigInt),
     /// A decimal or scientific literal, kept as typed: `1.5`, `.5`, `2e3`, `1.5e-3`.
     Decimal(Decimal),
@@ -40,7 +40,7 @@ pub enum TokenKind {
     Star,
     /// `/`
     Slash,
-    /// `^` — or the first token a `²`/`³` lexes into (L3a).
+    /// `^` — or the first token a `²`/`³` lexes into.
     Caret,
     /// `!`
     Bang,
@@ -71,7 +71,7 @@ pub enum TokenKind {
     /// `:=`
     Define,
     /// `:∈` — or Derive's ASCII spelling `:epsilon`, which consumes exactly the 7 letters
-    /// `epsilon` (implementation-plan P9.8b; derive-reference checks 44, 44a, 48)
+    /// `epsilon`
     Declare,
 }
 
@@ -98,19 +98,19 @@ pub enum LexErrorKind {
     /// `#` not followed by digits.
     #[error("`#` must be followed by an entry number")]
     MissingEntryNumber,
-    /// `²` or `³` followed by another superscript, `^` or `!` (L3b): `x²³`, `x²^3`, `x²!`.
+    /// `²` or `³` followed by another superscript, `^` or `!`: `x²³`, `x²^3`, `x²!`.
     #[error("a superscript power cannot be followed by another power or `!`")]
     AmbiguousSuperscript,
-    /// A decimal whose power of ten is beyond [`Decimal::MAX_EXP10`] (ADR 0030 §3):
+    /// A decimal whose power of ten is beyond [`Decimal::MAX_EXP10`]:
     /// `1e100001`, `1e-100001`.
     #[error("number too large: the power of ten is limited to ±100000")]
     NumberTooLarge,
-    /// A name longer than [`MAX_NAME_LEN`] characters (ADR 0030 §3).
+    /// A name longer than [`MAX_NAME_LEN`] characters.
     #[error("name too long: at most 255 characters")]
     NameTooLong,
 }
 
-/// The longest name the lexer accepts, in characters (ADR 0030 §3). It bounds the depth of a
+/// The longest name the lexer accepts, in characters. It bounds the depth of a
 /// name's subscripts (`a_b_c`) for the printers and the layout.
 pub const MAX_NAME_LEN: usize = 255;
 
@@ -128,7 +128,7 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
         }
         let space_before = space && !tokens.is_empty();
         if let Some(n) = superscript_power(c) {
-            // L3a: `²`/`³` lex as the two tokens `Caret` and `Int(n)`, both spanning the
+            // `²`/`³` lex as the two tokens `Caret` and `Int(n)`, both spanning the
             // superscript char itself. Whitespace before it is allowed (`x ²`); the synthetic
             // `Int` directly follows the `Caret`, so it never has space before it.
             let span = lexer.superscript(start)?;
@@ -163,7 +163,7 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
     Ok(tokens)
 }
 
-/// The power a superscript char stands for (L3a): `²` → 2, `³` → 3, anything else `None`.
+/// The power a superscript char stands for: `²` → 2, `³` → 3, anything else `None`.
 fn superscript_power(c: char) -> Option<u32> {
     match c {
         '\u{00B2}' => Some(2),
@@ -172,13 +172,13 @@ fn superscript_power(c: char) -> Option<u32> {
     }
 }
 
-/// Whether `c` can start a name (L4): a letter, except the superscript/subscript and modifier
-/// letters, which are never name characters (L3) and fall through to `operator`.
+/// Whether `c` can start a name: a letter, except the superscript/subscript and modifier
+/// letters, which are never name characters and fall through to `operator`.
 fn is_name_start(c: char) -> bool {
     c.is_alphabetic() && !is_superscript_or_modifier(c)
 }
 
-/// Whether `c` can continue a name (L4): a name start, an ASCII digit or `_`.
+/// Whether `c` can continue a name: a name start, an ASCII digit or `_`.
 fn is_name_char(c: char) -> bool {
     is_name_start(c) || c.is_ascii_digit() || c == '_'
 }
@@ -186,7 +186,7 @@ fn is_name_char(c: char) -> bool {
 /// Whether `c` is a superscript, subscript or modifier letter: U+2070..=U+209F (superscripts
 /// and subscripts, incl. `⁰`, `⁴`, `ⁱ`, `ⁿ`), U+02B0..=U+02FF (spacing modifier letters) or
 /// U+1D2C..=U+1D6A (modifier letters, e.g. `ᵃ`). Unicode calls them letters, but they are not
-/// name characters (L3): `xⁿ` is `x` followed by an unexpected `ⁿ`, not the name `xⁿ`.
+/// name characters: `xⁿ` is `x` followed by an unexpected `ⁿ`, not the name `xⁿ`.
 fn is_superscript_or_modifier(c: char) -> bool {
     matches!(
         c,
@@ -251,7 +251,7 @@ impl<'a> Lexer<'a> {
 
     /// Consumes `word` iff the input from the cursor on starts with it, and returns whether
     /// it did (nothing is consumed when it does not). Used for the ASCII `:epsilon` spelling
-    /// of `:∈` (P9.8b), which takes exactly the 7 lowercase letters `epsilon`, whatever
+    /// of `:∈`, which takes exactly the 7 lowercase letters `epsilon`, whatever
     /// follows them.
     fn eat_word(&mut self, word: &str) -> bool {
         if !self
@@ -301,7 +301,7 @@ impl<'a> Lexer<'a> {
 
     /// Lexes the number starting at byte `start` with first char `first` (`0`-`9`, or `.`
     /// followed by a digit): integer, decimal or scientific literal. A decimal's power of ten
-    /// is capped at ±[`Decimal::MAX_EXP10`] (ADR 0030 §3): past it the literal is
+    /// is capped at ±[`Decimal::MAX_EXP10`]: past it the literal is
     /// [`LexErrorKind::NumberTooLarge`], spanning the whole literal.
     fn number(&mut self, start: usize, first: char) -> Result<TokenKind, LexError> {
         // All digits of the literal (integer part + fraction) as one integer.
@@ -353,7 +353,7 @@ impl<'a> Lexer<'a> {
             return Ok(TokenKind::Int(mantissa));
         }
         // exp10 = -(fraction digits) + exponent, checked against i32. Past ±MAX_EXP10 the
-        // literal is NumberTooLarge (ADR 0030 §3); the whole literal is already consumed, so
+        // literal is NumberTooLarge; the whole literal is already consumed, so
         // the error spans it. A value that does not fit an i64/i32 exponent stays BadNumber.
         let exp10 = (-frac_digits)
             .checked_add(exponent.unwrap_or(0))
@@ -367,9 +367,9 @@ impl<'a> Lexer<'a> {
         Ok(TokenKind::Decimal(Decimal { mantissa, exp10 }))
     }
 
-    /// Lexes a name: a maximal run of name characters (L4; the first char is a name start).
+    /// Lexes a name: a maximal run of name characters (the first char is a name start).
     /// More than [`MAX_NAME_LEN`] characters is [`LexErrorKind::NameTooLong`]; the whole run
-    /// is consumed first, so the error spans the full name (ADR 0030 §3).
+    /// is consumed first, so the error spans the full name.
     fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
         while self.peek_char().is_some_and(is_name_char) {
@@ -382,8 +382,8 @@ impl<'a> Lexer<'a> {
         Ok(TokenKind::Name(text.to_string()))
     }
 
-    /// Consumes the superscript power char at byte `start` (L3a) and returns its span; the two
-    /// tokens emitted for it both carry that span. L3b: when the next non-whitespace char after
+    /// Consumes the superscript power char at byte `start` and returns its span; the two
+    /// tokens emitted for it both carry that span. When the next non-whitespace char after
     /// it is another superscript power, `^` or `!`, the input is ambiguous — `x²³`, `x²^3` and
     /// `x²!` would otherwise read as `x^(2^3)`, `x^(2^3)` and `x^(2!)` — and the error spans
     /// from `start` to the end of that char.
@@ -425,7 +425,7 @@ impl<'a> Lexer<'a> {
     /// Lexes the operator or punctuation starting with `c` at byte `start`. Two-char operators
     /// (`<=`, `>=`, `/=`, `:=`) win over their one-char prefixes; a `.` reaching here has no
     /// digit after it. `∞` (U+221E) is a Unicode synonym of the name `inf`, like `π` is of
-    /// `pi` (P9.8b): it lexes as the single name token `inf`.
+    /// `pi`: it lexes as the single name token `inf`.
     fn operator(&mut self, start: usize, c: char) -> Result<TokenKind, LexError> {
         self.bump();
         let kind = match c {
@@ -453,10 +453,10 @@ impl<'a> Lexer<'a> {
                 if self.eat('=') {
                     TokenKind::Define
                 } else if self.eat('\u{2208}') {
-                    // `:∈` — Derive's Declare Variable operator (P9.8b).
+                    // `:∈` — Derive's Declare Variable operator.
                     TokenKind::Declare
                 } else if self.eat_word("epsilon") {
-                    // Derive's ASCII spelling `:epsilon` (derive-reference check 48): exactly
+                    // Derive's ASCII spelling `:epsilon`: exactly
                     // the 7 letters `epsilon` are consumed, whatever follows, so `Real` after
                     // `:epsilonReal` lexes as its own name token.
                     TokenKind::Declare
@@ -481,7 +481,7 @@ impl<'a> Lexer<'a> {
             }
             '\u{2265}' => TokenKind::Ge,
             '.' => return Err(self.error(start, LexErrorKind::BadNumber)),
-            // `∞` (U+221E) is the name `inf` (P9.8b): the char is already consumed.
+            // `∞` (U+221E) is the name `inf`: the char is already consumed.
             '\u{221E}' => TokenKind::Name("inf".to_string()),
             _ => return Err(self.error(start, LexErrorKind::UnexpectedChar(c))),
         };

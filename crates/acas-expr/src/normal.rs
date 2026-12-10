@@ -1,4 +1,4 @@
-//! The normal-form check (architecture.md §4.1, input-syntax.md C3).
+//! The normal-form check.
 
 use crate::ast::{Expr, Head, declare_parts};
 use crate::names::{CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, LIMIT_DIRECTIONS};
@@ -65,7 +65,7 @@ fn matrix_ok(children: &[Expr]) -> bool {
     vector_len(first).is_some_and(|len| rest.iter().all(|c| vector_len(c) == Some(len)))
 }
 
-/// The number of items of `expr` if it is a `Vector`, else `None` (a matrix row candidate, S1).
+/// The number of items of `expr` if it is a `Vector`, else `None` (a matrix row candidate).
 pub(crate) fn vector_len(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Node(Head::Vector, items) => Some(items.len()),
@@ -85,7 +85,7 @@ fn limit_ok(children: &[Expr]) -> bool {
     }
 }
 
-/// Rule 4 for `Declare` (implementation-plan P9.8b; derive-reference checks 44–48): exactly
+/// Rule 4 for `Declare`: exactly
 /// `[Sym(name), Sym(domain), Sym(interval)]`, where the name is not a reserved constant, the
 /// domain is one of [`DECLARATION_DOMAINS`], the interval one of [`DECLARATION_INTERVALS`],
 /// and `complex` only comes with `all`.

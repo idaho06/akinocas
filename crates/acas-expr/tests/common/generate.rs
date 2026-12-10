@@ -1,7 +1,7 @@
 //! A generator of random normal-form trees shaped like parser output, shared by the property
 //! tests of the printers (canonical round trip, MathML highlight). [`grouped`] also keeps
 //! same-head groups (an `Add` inside an `Add`, a `Mul` inside a `Mul`), as a rewriting command
-//! on a part leaves them (input-syntax C7, ADR 0023).
+//! on a part leaves them.
 
 use acas_expr::build::*;
 use acas_expr::{Decimal, Expr, Head};

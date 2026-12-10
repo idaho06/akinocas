@@ -1,6 +1,5 @@
-//! Tight implicit multiplication (input-syntax.md §6 level 4b, P3, table column `tight`;
-//! implementation-plan P1.5). Word mode; implicit multiplication, with or without a space, binds
-//! tighter than `*` and `/`.
+//! Tight implicit multiplication. Word mode; implicit multiplication, with or without a
+//! space, binds tighter than `*` and `/`.
 
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -27,7 +26,7 @@ fn n(input: &str) -> Expr {
         .unwrap_or_else(|err| panic!("parse({input:?}) failed: {err}"))
 }
 
-// ---- §6 table, column `tight` ----
+// ---- the tight column ----
 
 #[test]
 fn row1_one_over_2x() {

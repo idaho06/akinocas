@@ -1,4 +1,4 @@
-//! Superscript powers `²` and `³` (input-syntax.md L3a, L3b). Character mode (the default)
+//! Superscript powers `²` and `³`. Character mode (the default)
 //! unless a test says otherwise.
 
 use acas_expr::build::*;
@@ -22,7 +22,7 @@ fn sin(arg: Expr) -> Expr {
     func("sin", vec![arg])
 }
 
-// ---- L3a: the lexer reads `²` as `^` `2` ----
+// ---- The lexer reads `²` as `^` `2` ----
 
 #[test]
 fn l3a_lexer_expands_a_superscript_into_caret_and_digit() {
@@ -48,7 +48,7 @@ fn l3a_cube_lexes_as_three() {
     assert_eq!(tokens[2].span, 1..3);
 }
 
-// ---- L3a: every rule for `^` applies ----
+// ---- Every rule for `^` applies ----
 
 #[test]
 fn l3a_square_and_cube() {
@@ -105,7 +105,7 @@ fn l3a_power_after_simple_argument_is_the_f2a_error() {
 
 #[test]
 fn l3a_relation_operand_as_for_caret() {
-    // #4: x = 3. Squaring an equation works as with `^2` (R2); a `<` cannot be squared.
+    // #4: x = 3. Squaring an equation works as with `^2`; a `<` cannot be squared.
     let mut entries = Entries::new();
     entries.insert(4, eq(x(), int(3)));
     entries.insert(5, node(Head::Lt, vec![x(), int(4)]));

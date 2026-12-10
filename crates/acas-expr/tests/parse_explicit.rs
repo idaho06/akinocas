@@ -1,4 +1,4 @@
-//! Parser core with explicit operators (input-syntax.md §6, P1–P2; implementation-plan P1.3).
+//! Parser core with explicit operators.
 //! Word mode throughout; no implicit multiplication yet.
 
 use acas_expr::build::*;

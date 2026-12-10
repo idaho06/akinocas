@@ -1,4 +1,4 @@
-//! Lexer tokens and spans (input-syntax.md L1–L5; implementation-plan P1.2).
+//! Lexer tokens and spans.
 
 use acas_expr::lexer::{LexError, LexErrorKind, Token, TokenKind, lex};
 use num_bigint::BigInt;
@@ -35,7 +35,7 @@ fn err(input: &str) -> LexError {
     }
 }
 
-// ---- L1: whitespace ----
+// ---- Whitespace ----
 
 #[test]
 fn l1_empty_and_blank_input_give_no_tokens() {
@@ -57,7 +57,7 @@ fn l1_space_before_flag() {
     assert_eq!(flags, vec![false, false, true, false, false]);
 }
 
-// ---- L2: numbers ----
+// ---- Numbers ----
 
 #[test]
 fn l2_integers() {
@@ -121,7 +121,7 @@ fn l2_exponent_out_of_range_is_an_error() {
     assert_eq!(err("1e99999999999").kind, LexErrorKind::BadNumber);
 }
 
-// ADR 0030 §3 (implementation-plan R1a): the power of ten is at most ±100000.
+// The power of ten is at most ±100000.
 
 #[test]
 fn l2_power_of_ten_at_the_cap_lexes() {
@@ -153,7 +153,7 @@ fn l2_many_fraction_digits_count_against_the_cap() {
     assert_eq!(err(&past_cap).kind, LexErrorKind::NumberTooLarge);
 }
 
-// ---- L3: operators and punctuation ----
+// ---- Operators and punctuation ----
 
 #[test]
 fn l3_ascii_operators() {
@@ -197,7 +197,7 @@ fn l3_unknown_character_is_an_error_with_its_span() {
     assert_eq!(e.span, 4..5);
 }
 
-// ---- L4: names ----
+// ---- Names ----
 
 #[test]
 fn l4_names_are_maximal_runs() {
@@ -220,7 +220,7 @@ fn l4_underscore_cannot_start_a_name() {
     assert_eq!(err("_x").kind, LexErrorKind::UnexpectedChar('_'));
 }
 
-// ADR 0030 §3 (implementation-plan R1a): a name is at most 255 characters.
+// A name is at most 255 characters.
 
 #[test]
 fn l4_a_name_at_the_length_cap_lexes() {
@@ -253,7 +253,7 @@ fn l4_function_call_shape() {
     );
 }
 
-// ---- L5: entry references ----
+// ---- Entry references ----
 
 #[test]
 fn l5_entry_references() {

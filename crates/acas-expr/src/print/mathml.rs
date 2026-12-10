@@ -1,4 +1,4 @@
-//! Presentation MathML for the screen (rendering.md §3, rules ML1–ML13): laid out by formulary
+//! Presentation MathML for the screen: laid out by formulary
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
@@ -8,7 +8,7 @@ use super::{
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first};
 
-/// Colours of printed math (ML13). Kept free of any GUI type so this crate stays egui-free.
+/// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MathTheme {
     /// Background of the selected subexpression, RGBA; printed as `#rrggbbaa`.
@@ -16,7 +16,7 @@ pub struct MathTheme {
 }
 
 impl Default for MathTheme {
-    /// `#3a5f9f55`, the highlight of rendering.md §3.
+    /// `#3a5f9f55`, the default highlight colour.
     fn default() -> Self {
         Self {
             highlight: [0x3a, 0x5f, 0x9f, 0x55],
@@ -24,8 +24,8 @@ impl Default for MathTheme {
     }
 }
 
-/// Prints `expr` as a whole `<math display="block">` document (ML1–ML12). The node at
-/// `selection`, if it is in the tree, gets ` mathbackground="#rrggbbaa"` on its element (ML2);
+/// Prints `expr` as a whole `<math display="block">` document. The node at
+/// `selection`, if it is in the tree, gets ` mathbackground="#rrggbbaa"` on its element;
 /// nothing else depends on the selection.
 pub fn print_mathml(expr: &Expr, selection: Option<&Path>, theme: &MathTheme) -> String {
     let mut printer = Printer {
@@ -40,14 +40,14 @@ pub fn print_mathml(expr: &Expr, selection: Option<&Path>, theme: &MathTheme) ->
     printer.out
 }
 
-/// The ` mathbackground="#rrggbbaa"` attribute for the theme's highlight (ML13), lower case.
+/// The ` mathbackground="#rrggbbaa"` attribute for the theme's highlight, lower case.
 fn highlight_attr(theme: &MathTheme) -> String {
     let [r, g, b, a] = theme.highlight;
     format!(" mathbackground=\"#{r:02x}{g:02x}{b:02x}{a:02x}\"")
 }
 
 /// The level at which `expr` binds on its own in MathML, beyond the shared [`base_level_of`]:
-/// `25 · 10²` is a product (ML4), and `a mod b` binds like a product factor (ML10).
+/// `25 · 10²` is a product, and `a mod b` binds like a product factor.
 fn level_of(expr: &Expr) -> Level {
     match expr {
         Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
@@ -56,12 +56,12 @@ fn level_of(expr: &Expr) -> Level {
     }
 }
 
-/// Whether `expr` is the built-in `mod(a, b)` (ML10).
+/// Whether `expr` is the built-in `mod(a, b)`.
 fn is_mod(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
 }
 
-/// Whether a power base or factorial operand prints without parentheses (ML8): a name, an
+/// Whether a power base or factorial operand prints without parentheses: a name, an
 /// integer, a point decimal, or a call that is not `mod` — the transpose included, like the
 /// one-argument functions.
 fn base_is_bare(expr: &Expr) -> bool {
@@ -76,7 +76,7 @@ fn base_is_bare(expr: &Expr) -> bool {
 }
 
 /// The MathML printer: output text, the selection path, the path being printed and the
-/// highlight attribute (ML2).
+/// highlight attribute.
 struct Printer<'a> {
     /// The text printed so far.
     out: String,
@@ -87,7 +87,7 @@ struct Printer<'a> {
     /// The path of the node being printed.
     path: Vec<usize>,
     /// Set while printing the cells of a selected matrix row: the next element gets the
-    /// attribute even though its own path is not the selection (ML2).
+    /// attribute even though its own path is not the selection.
     force: bool,
 }
 
@@ -98,13 +98,13 @@ impl Printer<'_> {
     }
 
     /// Inserts the highlight attribute into the start tag that begins at `start`, right after
-    /// the tag name (ML2).
+    /// the tag name.
     fn insert_attr(&mut self, start: usize) {
         let end = tag_name_end(&self.out, start);
         self.out.insert_str(end, &self.attr);
     }
 
-    /// Appends `expr`, parenthesised (ML2) when its level is below `min`.
+    /// Appends `expr`, parenthesised when its level is below `min`.
     fn write_expr(&mut self, expr: &Expr, min: Level, in_exp: bool) {
         if level_of(expr) < min {
             self.write_wrapped(expr, in_exp);
@@ -114,7 +114,7 @@ impl Printer<'_> {
     }
 
     /// Like [`Printer::write_expr`], but outside exponents a fraction is never parenthesised:
-    /// `<mfrac>` delimits itself (ML6, ML7).
+    /// `<mfrac>` delimits itself.
     fn write_loose(&mut self, expr: &Expr, min: Level, in_exp: bool) {
         if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
             self.write_wrapped(expr, in_exp);
@@ -123,7 +123,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends `expr` inside the parentheses a parent adds (ML2): the `<mrow>` with the
+    /// Appends `expr` inside the parentheses a parent adds: the `<mrow>` with the
     /// parentheses goes outside the child's own element.
     fn write_wrapped(&mut self, expr: &Expr, in_exp: bool) {
         self.out.push_str("<mrow><mo>(</mo>");
@@ -132,13 +132,13 @@ impl Printer<'_> {
     }
 
     /// Appends the element of the node at the current path, carrying the highlight attribute
-    /// when that path is selected (ML2).
+    /// when that path is selected.
     fn write_node(&mut self, expr: &Expr, in_exp: bool) {
         self.element(|p| p.write_bare(expr, in_exp));
     }
 
     /// Appends one element, whatever `write` appends: the highlight attribute goes on its
-    /// start tag when the node at the current path is selected (ML2).
+    /// start tag when the node at the current path is selected.
     fn element(&mut self, write: impl FnOnce(&mut Self)) {
         let force = std::mem::take(&mut self.force);
         let start = self.out.len();
@@ -149,7 +149,7 @@ impl Printer<'_> {
     }
 
     /// Appends the child `child` at path `index`; outside exponents a fraction is never
-    /// parenthesised ([`Printer::write_loose`], ML6, ML7).
+    /// parenthesised (see [`Printer::write_loose`]).
     fn write_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool) {
         self.path.push(index);
         self.write_loose(child, min, in_exp);
@@ -157,14 +157,14 @@ impl Printer<'_> {
     }
 
     /// Like [`Printer::write_child`], but a fraction keeps its parentheses inside exponents
-    /// too (ML7).
+    /// too.
     fn write_strict_child(&mut self, index: usize, child: &Expr, min: Level, in_exp: bool) {
         self.path.push(index);
         self.write_expr(child, min, in_exp);
         self.path.pop();
     }
 
-    /// Appends a power base or factorial operand at path `index` (ML8).
+    /// Appends a power base or factorial operand at path `index`.
     fn write_base(&mut self, index: usize, expr: &Expr, in_exp: bool) {
         self.path.push(index);
         if base_is_bare(expr) {
@@ -176,7 +176,7 @@ impl Printer<'_> {
     }
 
     /// Appends a differentiation/integration variable or a sum index at path `index`: a name
-    /// by ML3, anything else at relation level (ML11).
+    /// printed as a name, anything else at relation level.
     fn write_variable(&mut self, index: usize, expr: &Expr, in_exp: bool) {
         self.path.push(index);
         match expr {
@@ -186,7 +186,7 @@ impl Printer<'_> {
         self.path.pop();
     }
 
-    /// Appends the order `n` of a `Diff` at path `index` (ML2, ML11): printed twice for n ≠ 1,
+    /// Appends the order `n` of a `Diff` at path `index`: printed twice for n ≠ 1,
     /// so a selection marks both copies.
     fn write_split(&mut self, index: usize, n: &Expr, in_exp: bool) {
         self.path.push(index);
@@ -203,7 +203,7 @@ impl Printer<'_> {
             Expr::Sym(name) => self.write_name(name.as_str()),
             Expr::Rational(r) => {
                 if in_exp {
-                    // ML4/ML7: inline inside an exponent.
+                    // Inline inside an exponent.
                     self.out.push_str("<mrow>");
                     self.token("mn", &r.numer().to_string());
                     self.out.push_str("<mo>/</mo>");
@@ -225,7 +225,7 @@ impl Printer<'_> {
                         [a, b] => {
                             self.out.push_str("<mrow>");
                             if in_exp {
-                                // ML7: inline `a/b`, left operand at product level, right tighter.
+                                // Inline `a/b`, left operand at product level, right tighter.
                                 self.write_strict_child(0, a, Level::Product, in_exp);
                                 self.out.push_str("<mo>/</mo>");
                                 self.write_strict_child(1, b, Level::Power, in_exp);
@@ -251,7 +251,7 @@ impl Printer<'_> {
                         [a, b] => {
                             self.out.push_str("<mrow><msup>");
                             self.write_base(0, a, in_exp);
-                            // ML8: the exponent is never parenthesised.
+                            // The exponent is never parenthesised.
                             self.write_strict_child(1, b, Level::Relation, true);
                             self.out.push_str("</msup></mrow>");
                         }
@@ -335,8 +335,8 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a declaration (implementation-plan P9.8b; derive-reference checks 44–48): the
-    /// name through the child-0 path, so a selection on it still works (ML2), then
+    /// Appends a declaration: the
+    /// name through the child-0 path, so a selection on it still works, then
     /// `<mo>:∈</mo>`, `<mi mathvariant="normal">Domain</mi>` with the domain capitalised,
     /// and for one of the four intervals a space (`<mspace width="0.333em"/>`), the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
     /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative.
@@ -352,8 +352,8 @@ impl Printer<'_> {
                 self.escape(&domain);
                 self.out.push_str("</mi>");
                 if let Some(shape) = interval_shape(interval) {
-                    // A space before the interval, as Derive shows it (`Real (0, ∞)`,
-                    // derive-reference check 44a) and LaTeX's `\ ` (owner's P9.8 live check).
+                    // A space before the interval, as Derive shows it (`Real (0, ∞)`) and in
+                    // LaTeX (`\ `).
                     self.out.push_str("<mspace width=\"0.333em\"/>");
                     self.out.push_str("<mo>");
                     self.out.push(shape.open);
@@ -374,7 +374,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends an `Add` (ML5): terms at product level joined by `<mo>+</mo>`; a `Neg` term
+    /// Appends an `Add`: terms at product level joined by `<mo>+</mo>`; a `Neg` term
     /// after the first is its own element, `<mrow><mo form="infix">−</mo>u</mrow>`.
     fn write_sum(&mut self, terms: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
@@ -399,9 +399,9 @@ impl Printer<'_> {
         self.out.push_str("</mrow>");
     }
 
-    /// Appends a `Mul` (ML6): the first factor at product level, the rest at power level,
+    /// Appends a `Mul`: the first factor at product level, the rest at power level,
     /// separated by invisible times — or by `<mo>·</mo>` when [`product_needs_dot`] says the
-    /// separator is a visible one (implementation-plan P9.7, the owner's P6.4 live check).
+    /// separator is a visible one.
     /// Levels as in [`factor_level`].
     fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
@@ -410,7 +410,7 @@ impl Printer<'_> {
             let min = factor_level(i, factor);
             let start = self.out.len();
             if in_exp && is_frac(factor) {
-                // ML7: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
+                // An inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
                 self.path.push(i);
                 self.write_wrapped(factor, in_exp);
                 self.path.pop();
@@ -435,7 +435,7 @@ impl Printer<'_> {
         self.out.push_str("</mrow>");
     }
 
-    /// Whether the element printed at `start` begins with a number token `<mn>` (ML6), looking
+    /// Whether the element printed at `start` begins with a number token `<mn>`, looking
     /// through the wrapping `<mrow>`/`<msup>` of a bare scientific decimal or power.
     fn starts_with_number_at(&self, start: usize) -> bool {
         let bytes = self.out.as_bytes();
@@ -459,7 +459,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a decimal (ML4): `<mn>1.50</mn>` for a negative `exp10`, otherwise
+    /// Appends a decimal: `<mn>1.50</mn>` for a negative `exp10`, otherwise
     /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`.
     fn write_decimal(&mut self, d: &Decimal) {
         if d.exp10 >= 0 {
@@ -476,7 +476,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a name (ML3): each `_` opens an `<msub>` whose script is the next part printed by
+    /// Appends a name: each `_` opens an `<msub>` whose script is the next part printed by
     /// the same rule, digits as `<mn>`, closed after the last part — in a loop, so a name with
     /// very many subscripts does not recurse once per `_`.
     fn write_name(&mut self, name: &str) {
@@ -492,7 +492,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends one `_`-free part of a name (ML3): digits as `<mn>`, one letter or a Greek name
+    /// Appends one `_`-free part of a name: digits as `<mn>`, one letter or a Greek name
     /// as `<mi>`, `inf` as ∞, anything else escaped in `<mi>`.
     fn write_name_part(&mut self, part: &str) {
         if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
@@ -510,7 +510,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends `<tag>text</tag>` with `text` XML-escaped (ML1).
+    /// Appends `<tag>text</tag>` with `text` XML-escaped.
     fn token(&mut self, tag: &str, text: &str) {
         self.out.push('<');
         self.out.push_str(tag);
@@ -521,7 +521,7 @@ impl Printer<'_> {
         self.out.push('>');
     }
 
-    /// Appends `text` XML-escaped (ML1): `&`, `<` and `>`.
+    /// Appends `text` XML-escaped: `&`, `<` and `>`.
     fn escape(&mut self, text: &str) {
         for c in text.chars() {
             match c {
@@ -533,7 +533,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a built-in function application (ML10): a special form, or
+    /// Appends a built-in function application: a special form, or
     /// `<mi>name</mi><mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>`.
     fn write_fn(&mut self, name: &str, args: &[Expr], in_exp: bool) {
         match (name, args) {
@@ -600,7 +600,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends `<mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>` (ML10): function
+    /// Appends `<mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>`: function
     /// application with the arguments at sum level.
     fn write_apply(&mut self, args: &[Expr], in_exp: bool) {
         self.out.push_str("<mo>&#x2061;</mo><mrow><mo>(</mo>");
@@ -631,8 +631,8 @@ impl Printer<'_> {
         self.out.push_str("<mo>)</mo></mrow>");
     }
 
-    /// Appends a matrix (ML12): `<mrow><mo>(</mo><mtable>…</mtable><mo>)</mo></mrow>`. A row has
-    /// no element of its own, so selecting it (ML2) marks each cell's element.
+    /// Appends a matrix: `<mrow><mo>(</mo><mtable>…</mtable><mo>)</mo></mrow>`. A row has
+    /// no element of its own, so selecting it marks each cell's element.
     fn write_matrix(&mut self, rows: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow><mo>(</mo><mtable>");
         for (i, row) in rows.iter().enumerate() {
@@ -663,7 +663,7 @@ impl Printer<'_> {
         self.out.push_str("</mtable><mo>)</mo></mrow>");
     }
 
-    /// Appends `diff(f, x, n)` (ML11): `<mfrac><mi>d</mi><mrow><mi>d</mi>x</mrow></mfrac>f`, or
+    /// Appends `diff(f, x, n)`: `<mfrac><mi>d</mi><mrow><mi>d</mi>x</mrow></mfrac>f`, or
     /// `msup(d, n)` over `d msup(x, n)` for order n ≠ 1.
     fn write_diff(&mut self, children: &[Expr], in_exp: bool) {
         match children {
@@ -689,7 +689,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends `int(f, x)` or `int(f, x, a, b)` (ML11).
+    /// Appends `int(f, x)` or `int(f, x, a, b)`.
     fn write_integral(&mut self, children: &[Expr], in_exp: bool) {
         match children {
             [f, x] => {
@@ -713,7 +713,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends `lim(f, x, p)` or `lim(f, x, p, dir)` (ML11); one-sided, `p` becomes
+    /// Appends `lim(f, x, p)` or `lim(f, x, p, dir)`; one-sided, `p` becomes
     /// `msup(p, <mrow><mo>−</mo></mrow>)` (left) or `+` (right).
     fn write_limit(&mut self, children: &[Expr], in_exp: bool) {
         match children {
@@ -740,7 +740,7 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends the direction child of a one-sided limit at path `index` (ML2): its element is
+    /// Appends the direction child of a one-sided limit at path `index`: its element is
     /// `<mrow><mo>−</mo></mrow>` (left) or `<mrow><mo>+</mo></mrow>` (right).
     fn write_direction(&mut self, index: usize, dir: &Expr) {
         self.path.push(index);
@@ -755,7 +755,7 @@ impl Printer<'_> {
         self.path.pop();
     }
 
-    /// Appends `sum(f, k, a, b)` / `prod(f, k, a, b)` (ML11) with the operator `op`:
+    /// Appends `sum(f, k, a, b)` / `prod(f, k, a, b)` with the operator `op`:
     /// `<munderover><mo>op</mo><mrow>k<mo>=</mo>a</mrow>b</munderover>f`.
     fn write_big_op(&mut self, op: &str, children: &[Expr], in_exp: bool) {
         match children {
@@ -788,7 +788,7 @@ fn tag_name_end(text: &str, lt: usize) -> usize {
     i
 }
 
-/// The operator text of a relation head (ML9); escaped when written, so `<` becomes `&lt;`.
+/// The operator text of a relation head; escaped when written, so `<` becomes `&lt;`.
 fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some("="),
@@ -801,7 +801,7 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     }
 }
 
-/// The Unicode letter of a lowercase Greek name (ML3): `alpha` → α, `omicron` → ο, `pi` → π.
+/// The Unicode letter of a lowercase Greek name: `alpha` → α, `omicron` → ο, `pi` → π.
 fn greek_letter(part: &str) -> Option<char> {
     GREEK_LETTERS
         .iter()

@@ -1,5 +1,5 @@
-//! Equation arithmetic: relations as operands (input-syntax.md R2–R4, R2 table; ADR 0018;
-//! implementation-plan P1.7b) and the spans of its errors (E4). Character mode (the default).
+//! Equation arithmetic: relations as operands, and the spans of its errors. Character mode
+//! (the default).
 //! Results are not simplified.
 
 use acas_expr::build::*;
@@ -37,7 +37,7 @@ fn p(input: &str) -> Expr {
     parse_ok(input, &ctx())
 }
 
-/// Parsing `input` fails with `kind`, underlining `span` (E4: the operand at fault).
+/// Parsing `input` fails with `kind`, underlining the operand at fault in `span`.
 fn assert_err(input: &str, kind: ParseErrorKind, span: std::ops::Range<usize>) {
     assert_err_in(input, &ctx(), kind, span);
 }
@@ -62,7 +62,7 @@ fn rel(head: Head, l: Expr, r: Expr) -> Expr {
     node(head, vec![l, r])
 }
 
-// ---- R2 table (#3 = 2x + 3 = 11) ----
+// ---- Table (#3 = 2x + 3 = 11) ----
 
 #[test]
 fn r2_row1_subtract() {
@@ -169,7 +169,7 @@ fn plain_relations_are_unchanged() {
     assert_eq!(p("#3"), eq(lhs3(), int(11)));
 }
 
-// ---- R3: inequalities (#5 = x < 4) ----
+// ---- Inequalities (#5 = x < 4) ----
 
 #[test]
 fn r3_plus_and_minus_keep_the_direction() {
@@ -282,7 +282,7 @@ fn r3_not_equal() {
     assert_err("k #6", ParseErrorKind::UnknownSign, 0..1);
 }
 
-// ---- R4: relations anywhere else ----
+// ---- Relations anywhere else ----
 
 #[test]
 fn r4_relation_in_other_places_is_an_error() {
@@ -293,7 +293,7 @@ fn r4_relation_in_other_places_is_an_error() {
     assert_err("(x = 1)!", ParseErrorKind::RelationOperand, 0..7);
 }
 
-// ---- E4: the span is the operand at fault, wherever the error is ----
+// ---- The span is the operand at fault, wherever the error is ----
 
 #[test]
 fn e4_error_inside_a_larger_input() {

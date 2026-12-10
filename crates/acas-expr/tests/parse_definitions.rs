@@ -1,4 +1,4 @@
-//! Definitions with `:=` (input-syntax.md S3, N7, §6 level 1; implementation-plan P1.7).
+//! Definitions with `:=`.
 //! Character mode (the default) unless a test says otherwise.
 
 use acas_expr::build::*;
@@ -24,7 +24,7 @@ fn assert_err(input: &str, kind: ParseErrorKind, span: std::ops::Range<usize>) {
     assert_eq!(e.span, span, "{input}");
 }
 
-// ---- S3: variable and function definitions ----
+// ---- Variable and function definitions ----
 
 #[test]
 fn s3_variable_definition() {
@@ -66,7 +66,7 @@ fn s3_word_mode() {
     );
 }
 
-// ---- N7: the left side is read in word mode ----
+// ---- The left side is read in word mode ----
 
 #[test]
 fn n7_multi_letter_names_on_the_left() {

@@ -1,10 +1,10 @@
-//! Canonical text, the storage format (input-syntax.md C1–C7).
+//! Canonical text, the storage format.
 //!
-//! [`print_canonical`] writes a tree in word mode with explicit `*`, the C5 layout and only the
+//! [`print_canonical`] writes a tree in word mode with explicit `*`, the  layout and only the
 //! parentheses the tree needs; [`parse_canonical`] reads it back in the fixed canonical context
-//! (C2): word mode, no implicit multiplication, every `name(` a function application. For every
-//! tree the parser produces, and for normal-form trees with same-head groups (C7, ADR 0023),
-//! `parse_canonical(&print_canonical(e)) == Ok(e)` (C3).
+//!: word mode, no implicit multiplication, every `name(` a function application. For every
+//! tree the parser produces, and for normal-form trees with same-head groups,
+//! `parse_canonical(&print_canonical(e)) == Ok(e)`.
 
 use super::{
     Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of, neg_operand,
@@ -14,14 +14,14 @@ use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
 use crate::names::capitalize_first;
 
-/// Prints `expr` as canonical text (C1, C5, C6).
+/// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
     let mut out = String::new();
     write_expr(expr, Level::Relation, &mut out);
     out
 }
 
-/// Parses canonical text in the fixed canonical context (C2): word mode, no implicit
+/// Parses canonical text in the fixed canonical context: word mode, no implicit
 /// multiplication (juxtaposition is `UnexpectedToken`), and every `name(` is an application —
 /// a built-in function, a calculus function, or else a user function call of any arity. No
 /// user names or entries are known.
@@ -47,7 +47,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
         Expr::Int(n) => out.push_str(&n.to_string()),
         Expr::Decimal(d) => write_decimal(d, out),
         Expr::Sym(name) => out.push_str(name.as_str()),
-        // C6: an exact fraction prints as a quotient.
+        // An exact fraction prints as a quotient.
         Expr::Rational(r) => {
             let num = Expr::Int(r.numer().clone());
             let den = Expr::Int(r.denom().clone());
@@ -101,7 +101,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {
-                // A vector may hold relations (R5), so its items print at relation level.
+                // A vector may hold relations, so its items print at relation level.
                 out.push('[');
                 write_items(children, Level::Relation, out);
                 out.push(']');
@@ -127,7 +127,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
     }
 }
 
-/// Appends a declaration (implementation-plan P9.8b; derive-reference check 44a): `name :∈
+/// Appends a declaration: `name :∈
 /// Domain` with the domain capitalised, then the interval — ` (0, inf)`, ` [0, inf)`,
 /// ` (-inf, 0)` or ` (-inf, 0]` — and nothing for `all`.
 fn write_declare(children: &[Expr], out: &mut String) {
@@ -151,7 +151,7 @@ fn write_declare(children: &[Expr], out: &mut String) {
     }
 }
 
-/// Appends the canonical text of `d` (C5): `{mantissa}e{exp10}` for a non-negative exponent,
+/// Appends the canonical text of `d`: `{mantissa}e{exp10}` for a non-negative exponent,
 /// decimal-point form for a negative one (`1.50`, `0.0015`, `0.0`).
 fn write_decimal(d: &Decimal, out: &mut String) {
     if d.exp10 >= 0 {
@@ -191,8 +191,8 @@ fn write_product(factors: &[Expr], out: &mut String) {
     }
 }
 
-/// Appends `name(args)` with the arguments at sum level (C5: no space before the `(`, `, `
-/// between the arguments).
+/// Appends `name(args)` with the arguments at sum level: no space before the `(`, `, `
+/// between the arguments.
 fn write_call(name: &str, args: &[Expr], out: &mut String) {
     out.push_str(name);
     out.push('(');
@@ -212,7 +212,7 @@ fn write_calculus(keyword: &str, children: &[Expr], out: &mut String) {
     write_call(keyword, args, out);
 }
 
-/// Appends `items` at level `min`, separated by `, ` (C5).
+/// Appends `items` at level `min`, separated by `, `.
 fn write_items(items: &[Expr], min: Level, out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
@@ -222,7 +222,7 @@ fn write_items(items: &[Expr], min: Level, out: &mut String) {
     }
 }
 
-/// The canonical text of the relation operator `head`, with one space on each side (C5).
+/// The canonical text of the relation operator `head`, with one space on each side.
 fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some(" = "),

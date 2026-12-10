@@ -1,4 +1,4 @@
-//! LaTeX export (rendering.md §3a, rules T1–T11; implementation-plan P1.10). Each test is an
+//! LaTeX export. Each test is an
 //! inline snapshot of a table: canonical input on the left, LaTeX on the right. Trees the
 //! canonical form cannot write directly are built by hand.
 
@@ -47,7 +47,7 @@ fn dec(mantissa: i64, exp10: i32) -> Expr {
     })
 }
 
-// ---- T1: parentheses grow only around tall content ----
+// ---- Parentheses grow only around tall content ----
 
 #[test]
 fn t1_parentheses() {
@@ -72,7 +72,7 @@ fn t1_parentheses() {
     ");
 }
 
-// ---- T2: names ----
+// ---- Names ----
 
 #[test]
 fn t2_names() {
@@ -107,7 +107,7 @@ fn t2_names() {
     ");
 }
 
-// ---- T3: fractions, inline inside exponents ----
+// ---- Fractions, inline inside exponents ----
 
 #[test]
 fn t3_fractions() {
@@ -153,7 +153,7 @@ fn t3_rationals() {
     ");
 }
 
-// ---- T4: constants and definitions ----
+// ---- Constants and definitions ----
 
 #[test]
 fn t4_constants_and_definitions() {
@@ -174,7 +174,7 @@ fn t4_constants_and_definitions() {
     ");
 }
 
-// ---- T5: sums, signs and decimals ----
+// ---- Sums, signs and decimals ----
 
 #[test]
 fn t5_sums_and_signs() {
@@ -228,7 +228,7 @@ fn t5_scientific_decimal_as_base_or_factor() {
     ");
 }
 
-// ---- T6: products ----
+// ---- Products ----
 
 #[test]
 fn t6_products() {
@@ -274,7 +274,7 @@ fn t6_negative_factor_after_the_first() {
     ");
 }
 
-// ---- T7: powers and factorials ----
+// ---- Powers and factorials ----
 
 #[test]
 fn t7_powers() {
@@ -325,7 +325,7 @@ fn t7_factorials() {
     ");
 }
 
-// ---- T8: relations ----
+// ---- Relations ----
 
 #[test]
 fn t8_relations() {
@@ -347,7 +347,7 @@ fn t8_relations() {
     ");
 }
 
-// ---- T9: built-in and engine functions ----
+// ---- Built-in and engine functions ----
 
 #[test]
 fn t9_operator_names() {
@@ -432,7 +432,7 @@ fn t9_engine_functions_and_opaque_nodes() {
     ");
 }
 
-// ---- T10: calculus ----
+// ---- Calculus ----
 
 #[test]
 fn t10_calculus() {
@@ -471,7 +471,7 @@ fn t10_calculus() {
     ");
 }
 
-// ---- T11: vectors and matrices ----
+// ---- Vectors and matrices ----
 
 #[test]
 fn t11_vectors_and_matrices() {
@@ -488,7 +488,7 @@ fn t11_vectors_and_matrices() {
     ");
 }
 
-// ---- C7: nested groups show their parentheses (ADR 0023) ----
+// ---- Nested groups show their parentheses ----
 
 #[test]
 fn c7_nested_groups() {

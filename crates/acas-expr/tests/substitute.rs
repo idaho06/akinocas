@@ -1,4 +1,4 @@
-//! Tree substitution (implementation-plan P4.6; ADR 0018 item 5). Results are compared as trees:
+//! Tree substitution. Results are compared as trees:
 //! substitution does not simplify and keeps inserted values as their own nodes.
 
 use acas_expr::build::*;

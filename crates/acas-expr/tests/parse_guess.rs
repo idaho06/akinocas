@@ -1,5 +1,4 @@
-//! Trailing `=` on the author line: `expr =` (input-syntax.md R1; ADR 0018 item 1;
-//! implementation-plan P1.7b). Character mode (the default).
+//! Trailing `=` on the author line: `expr =`. Character mode (the default).
 
 use acas_expr::build::*;
 use acas_expr::parser::{Entries, Input, ParseContext, parse, parse_input};
@@ -36,7 +35,7 @@ fn input_err(s: &str) -> ParseError {
     }
 }
 
-// ---- R1: trailing `=` ----
+// ---- Trailing `=` ----
 
 #[test]
 fn r1_trailing_equals_is_a_guess() {

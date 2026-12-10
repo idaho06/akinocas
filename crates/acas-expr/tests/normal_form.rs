@@ -1,4 +1,4 @@
-//! Normal form of the expression tree (architecture.md §4.1, rules 1–6).
+//! Normal form of the expression tree.
 
 use acas_expr::build::*;
 use acas_expr::{Decimal, Expr, Head, is_normal_form};

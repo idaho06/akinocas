@@ -1,5 +1,5 @@
-//! Parse errors: hints (input-syntax.md E1–E2) and the nesting limit (E3; implementation-plan
-//! P1.8). Character mode (the default). Error kinds and spans are tested with each feature; this
+//! Parse errors: hints and the nesting limit. Character mode (the default). Error kinds and
+//! spans are tested with each feature; this
 //! file tests the `hint` field and `TooDeep`.
 
 use acas_expr::parser::{Entries, MAX_DEPTH, ParseContext, parse, parse_input};
@@ -20,7 +20,7 @@ fn either(a: &str, b: &str) -> Option<Hint> {
     Some(Hint::WriteEither(a.to_string(), b.to_string()))
 }
 
-// ---- E2: ambiguous function argument (F2, F2a) ----
+// ---- Ambiguous function argument ----
 // The first reading puts everything from the argument to the end of the next factor in
 // parentheses, as typed; the second keeps the simple argument and multiplies by (or raises to)
 // the next factor. Both readings are valid input.
@@ -68,7 +68,7 @@ fn e2_hint_readings_parse() {
     }
 }
 
-// ---- E2: definitions and entries ----
+// ---- Definitions and entries ----
 
 #[test]
 fn e2_define_not_at_top_level() {
@@ -144,7 +144,7 @@ fn hint_display() {
     }
 }
 
-// ---- E3: nesting limit ----
+// ---- Nesting limit ----
 
 /// `n` levels of `open`, then `x`, then `close` `n` times.
 fn nested(open: &str, close: &str, n: usize) -> String {

@@ -1,4 +1,4 @@
-//! Path navigation and replacement (implementation-plan P1.1).
+//! Path navigation and replacement.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, Path, PathError, is_normal_form};
@@ -137,7 +137,7 @@ fn first_child_outside_the_tree_is_none() {
     assert_eq!(p(&[9]).first_child(&tree()), None);
 }
 
-// ---- last child, first and last sibling (P6.1a; derive-reference §2d checks 19) ----
+// ---- last child, first and last sibling ----
 
 #[test]
 fn last_child_goes_down_to_the_last_operand() {

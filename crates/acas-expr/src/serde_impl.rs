@@ -1,4 +1,4 @@
-//! `serde` support (feature `serde`): an [`Expr`] is stored as its canonical text (C1–C4), so
+//! `serde` support (feature `serde`): an [`Expr`] is stored as its canonical text, so
 //! saved files stay readable and independent of the tree's internal layout. A [`Name`] is stored
 //! as its text.
 

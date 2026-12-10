@@ -1,4 +1,4 @@
-//! LaTeX export (rendering.md §3a, rules T1–T11): math-mode LaTeX for "copy as LaTeX" and `.tex`
+//! LaTeX export: math-mode LaTeX for "copy as LaTeX" and `.tex`
 //! export.
 
 use super::{
@@ -8,7 +8,7 @@ use super::{
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first};
 
-/// Prints `expr` as math-mode LaTeX (rendering.md §3a). Needs no package beyond `amsmath`.
+/// Prints `expr` as math-mode LaTeX. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
     let mut out = String::new();
     write_expr(expr, Level::Relation, false, &mut out);
@@ -16,7 +16,7 @@ pub fn print_latex(expr: &Expr) -> String {
 }
 
 /// The level at which `expr` binds on its own in LaTeX, beyond the shared [`base_level_of`]:
-/// `25 \cdot 10^{2}` is a product (T5), and `a \bmod b` binds like a product factor (T9).
+/// `25 \cdot 10^{2}` is a product, and `a \bmod b` binds like a product factor.
 fn level_of(expr: &Expr) -> Level {
     match expr {
         Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
@@ -25,12 +25,12 @@ fn level_of(expr: &Expr) -> Level {
     }
 }
 
-/// Whether `expr` is the built-in `mod(a, b)` (T9).
+/// Whether `expr` is the built-in `mod(a, b)`.
 fn is_mod(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
 }
 
-/// Appends `expr` to `out`, parenthesised (T1) when its level is below `min`, the level the
+/// Appends `expr` to `out`, parenthesised when its level is below `min`, the level the
 /// surrounding position requires. `in_exp` is set for the whole subtree under a `^{…}`.
 fn write_expr(expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
     if level_of(expr) < min {
@@ -41,7 +41,7 @@ fn write_expr(expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
 }
 
 /// Like [`write_expr`], but outside exponents a fraction is never parenthesised: `\frac{a}{b}`
-/// delimits itself (T6: `x \frac{1}{3}`). An inline `a/b` in an exponent does not.
+/// delimits itself (`x \frac{1}{3}`). An inline `a/b` in an exponent does not.
 fn write_loose(expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
     if level_of(expr) < min && !(is_frac(expr) && !in_exp) {
         write_wrapped(expr, in_exp, out);
@@ -50,7 +50,7 @@ fn write_loose(expr: &Expr, min: Level, in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends `expr` to `out` inside T1 parentheses: `(`…`)` normally, `\left(`…`\right)` when the
+/// Appends `expr` to `out` inside  parentheses: `(`…`)` normally, `\left(`…`\right)` when the
 /// printed content is tall.
 fn write_wrapped(expr: &Expr, in_exp: bool, out: &mut String) {
     let mut inner = String::new();
@@ -59,7 +59,7 @@ fn write_wrapped(expr: &Expr, in_exp: bool, out: &mut String) {
 }
 
 /// Appends `inner` between `open` and `close`, growing to `\left`…`\right` when `inner` is tall
-/// (T1): it contains a `\frac` (not an inline `a/b` in an exponent), a `\sum`, `\prod`, `\int`
+/// It contains a `\frac` (not an inline `a/b` in an exponent), a `\sum`, `\prod`, `\int`
 /// or a matrix.
 fn emit_delimited(open: &str, close: &str, inner: &str, out: &mut String) {
     if is_tall(inner) {
@@ -75,7 +75,7 @@ fn emit_delimited(open: &str, close: &str, inner: &str, out: &mut String) {
     }
 }
 
-/// Whether the printed text `s` is tall (T1).
+/// Whether the printed text `s` is tall.
 fn is_tall(s: &str) -> bool {
     s.contains("\\frac")
         || s.contains("\\sum")
@@ -92,7 +92,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
         Expr::Sym(name) => write_name(name.as_str(), out),
         Expr::Rational(r) => {
             if in_exp {
-                // T3: inline inside an exponent.
+                // Inline inside an exponent.
                 out.push_str(&r.numer().to_string());
                 out.push('/');
                 out.push_str(&r.denom().to_string());
@@ -105,7 +105,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             Head::Mul => write_product(children, in_exp, out),
             Head::Div => write_binary(children, in_exp, out, |a, b, out| {
                 if in_exp {
-                    // T3: inline `a/b` with the canonical quotient rules — left operand at
+                    // Inline `a/b` with the canonical quotient rules — left operand at
                     // product level, right operand tighter than product.
                     write_expr(a, Level::Product, true, out);
                     out.push('/');
@@ -125,7 +125,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             Head::Pow => write_binary(children, in_exp, out, |a, b, out| {
                 write_power_base(a, in_exp, out);
                 out.push_str("^{");
-                // T7: the braces group the exponent, so it is never parenthesised.
+                // The braces group the exponent, so it is never parenthesised.
                 write_loose(b, Level::Relation, true, out);
                 out.push('}');
             }),
@@ -177,8 +177,8 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a declaration (implementation-plan P9.8b; derive-reference check 44a): the name
-/// written like any other symbol (T2, Greek and subscripts included), `\mathrel{:\in}`,
+/// Appends a declaration: the name
+/// written like any other symbol (Greek and subscripts included), `\mathrel{:\in}`,
 /// `\mathrm{Domain}` with the domain capitalised, then the interval — `\ (0, \infty)`,
 /// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` — and nothing for `all`.
 fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
@@ -203,7 +203,7 @@ fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends an `Add` (T5): terms at product level joined with ` + `; a `Neg` term after the first
+/// Appends an `Add`: terms at product level joined with ` + `; a `Neg` term after the first
 /// becomes ` - u`.
 fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
@@ -219,16 +219,16 @@ fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a `Mul` (T6): the first factor at product level (a leading `Neg` stays bare), the
+/// Appends a `Mul`: the first factor at product level (a leading `Neg` stays bare), the
 /// rest at power level, separated by one space — or `\cdot ` when [`product_needs_dot`] says
-/// the separator is a visible one (implementation-plan P9.7, the owner's P6.4 live check).
+/// the separator is a visible one.
 /// Levels as in [`factor_level`].
 fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
     let mut prev_numeric = false;
     for (i, factor) in factors.iter().enumerate() {
         let mut text = String::new();
         if in_exp && is_frac(factor) {
-            // T3: an inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
+            // An inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
             write_wrapped(factor, in_exp, &mut text);
         } else {
             write_loose(factor, factor_level(i, factor), in_exp, &mut text);
@@ -243,13 +243,13 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a power base or factorial operand (T7): parenthesised (T1) unless it is a name, a
+/// Appends a power base or factorial operand: parenthesised unless it is a name, a
 /// number or a function call.
 fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
     let bare = match expr {
         Expr::Sym(_) | Expr::Int(_) => true,
         Expr::Decimal(d) => d.exp10 < 0,
-        // T9: `a \bmod b` is not call-shaped, so it is parenthesised as a base; a transpose is
+        // `a \bmod b` is not call-shaped, so it is parenthesised as a base; a transpose is
         // call-shaped enough to stay bare as a factorial operand (`A^{\mathsf{T}}!`).
         Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _)
             if !is_mod(expr) =>
@@ -265,7 +265,7 @@ fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends the base of a power (T7): as [`write_base`], but a name with a subscript is braced,
+/// Appends the base of a power: as [`write_base`], but a name with a subscript is braced,
 /// `{x_{1}}^{2}`, so the power follows the subscript instead of stacking above it. A transpose
 /// prints as a superscript itself, so as a power's base it is parenthesised too:
 /// `(A^{\\mathsf{T}})^{2}`, not the double superscript `A^{\\mathsf{T}}^{2}`.
@@ -284,7 +284,7 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a name (T2, T4): one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
+/// Appends a name: one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
 /// as `\infty`, other multi-letter names as `\mathrm{…}`; each `_` opens a `_{…}` that the next
 /// part is printed into, closed after the last part — in a loop, so a name with very many
 /// subscripts does not recurse once per `_`.
@@ -301,7 +301,7 @@ fn write_name(name: &str, out: &mut String) {
     }
 }
 
-/// Appends one `_`-free part of a name (T2).
+/// Appends one `_`-free part of a name.
 fn write_name_part(part: &str, out: &mut String) {
     let mut chars = part.chars();
     if let (Some(c), None) = (chars.next(), chars.next()) {
@@ -322,7 +322,7 @@ fn write_name_part(part: &str, out: &mut String) {
     }
 }
 
-/// Appends a built-in function application (T9): a special form, a LaTeX operator, or
+/// Appends a built-in function application: a special form, a LaTeX operator, or
 /// `\operatorname{name}(args)`.
 fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     match (name, args) {
@@ -379,7 +379,7 @@ fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a user call or an opaque node (T2, T9): one letter as is, otherwise
+/// Appends a user call or an opaque node: one letter as is, otherwise
 /// `\operatorname{name}`, then the parenthesised arguments.
 fn write_call(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     if name.chars().count() == 1 {
@@ -390,14 +390,14 @@ fn write_call(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     write_paren_args(args, in_exp, out);
 }
 
-/// Appends `\operatorname{name}` (T9).
+/// Appends `\operatorname{name}`.
 fn write_operatorname(name: &str, out: &mut String) {
     out.push_str("\\operatorname{");
     out.push_str(name);
     out.push('}');
 }
 
-/// Appends `\frac{num}{den}` from two printed parts (T3).
+/// Appends `\frac{num}{den}` from two printed parts.
 fn write_frac(out: &mut String, num: &str, den: &str) {
     out.push_str("\\frac{");
     out.push_str(num);
@@ -406,7 +406,7 @@ fn write_frac(out: &mut String, num: &str, den: &str) {
     out.push('}');
 }
 
-/// Appends `args` at sum level, separated by `, `, inside T1 parentheses (the call's own
+/// Appends `args` at sum level, separated by `, `, inside  parentheses (the call's own
 /// brackets grow when an argument is tall).
 fn write_paren_args(args: &[Expr], in_exp: bool, out: &mut String) {
     let mut inner = String::new();
@@ -424,7 +424,7 @@ fn write_items(items: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a matrix (T11) as a `pmatrix` environment: rows separated by ` \\ `, cells by ` & `.
+/// Appends a matrix as a `pmatrix` environment: rows separated by ` \\ `, cells by ` & `.
 fn write_matrix(rows: &[Expr], in_exp: bool, out: &mut String) {
     out.push_str("\\begin{pmatrix} ");
     for (i, row) in rows.iter().enumerate() {
@@ -446,7 +446,7 @@ fn write_matrix(rows: &[Expr], in_exp: bool, out: &mut String) {
     out.push_str(" \\end{pmatrix}");
 }
 
-/// Appends `diff(f, x, n)` (T10): `\frac{d}{dx} f`, or `\frac{d^{n}}{dx^{n}} f` for order n ≠ 1.
+/// Appends `diff(f, x, n)`: `\frac{d}{dx} f`, or `\frac{d^{n}}{dx^{n}} f` for order n ≠ 1.
 fn write_diff(children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
         [f, x, n] => {
@@ -471,7 +471,7 @@ fn write_diff(children: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends `int(f, x)` or `int(f, x, a, b)` (T10): `\int f \, dx` / `\int_{a}^{b} f \, dx`.
+/// Appends `int(f, x)` or `int(f, x, a, b)`: `\int f \, dx` / `\int_{a}^{b} f \, dx`.
 fn write_integral(children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
         [f, x] => {
@@ -494,7 +494,7 @@ fn write_integral(children: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends `lim(f, x, p)` or `lim(f, x, p, dir)` (T10): `\lim_{x \to p} f`, with `p^{-}` / `p^{+}`
+/// Appends `lim(f, x, p)` or `lim(f, x, p, dir)`: `\lim_{x \to p} f`, with `p^{-}` / `p^{+}`
 /// for a one-sided limit.
 fn write_limit(children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
@@ -521,7 +521,7 @@ fn write_limit(children: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends `sum(f, k, a, b)` / `prod(f, k, a, b)` (T10) with the operator `op`:
+/// Appends `sum(f, k, a, b)` / `prod(f, k, a, b)` with the operator `op`:
 /// `\sum_{k=a}^{b} f`.
 fn write_big_op(op: &str, children: &[Expr], in_exp: bool, out: &mut String) {
     match children {
@@ -540,8 +540,8 @@ fn write_big_op(op: &str, children: &[Expr], in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a differentiation/integration variable or a sum index: a name by T2, anything else
-/// at relation level.
+/// Appends a differentiation/integration variable or a sum index: a name printed like any
+/// other symbol, anything else at relation level.
 fn write_variable(expr: &Expr, in_exp: bool, out: &mut String) {
     match expr {
         Expr::Sym(name) => write_name(name.as_str(), out),
@@ -549,7 +549,7 @@ fn write_variable(expr: &Expr, in_exp: bool, out: &mut String) {
     }
 }
 
-/// Appends a decimal (T5): the canonical digits for a negative `exp10` (`1.50`, `0.05`), and
+/// Appends a decimal: the canonical digits for a negative `exp10` (`1.50`, `0.05`), and
 /// `{mantissa} \cdot 10^{exp10}` for a non-negative one (`25 \cdot 10^{2}`).
 fn write_decimal(d: &Decimal, out: &mut String) {
     if d.exp10 >= 0 {
@@ -562,7 +562,7 @@ fn write_decimal(d: &Decimal, out: &mut String) {
     }
 }
 
-/// The LaTeX text of the relation operator `head`, with one space on each side (T8).
+/// The LaTeX text of the relation operator `head`, with one space on each side.
 fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some(" = "),
@@ -575,7 +575,7 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     }
 }
 
-/// The LaTeX operator for a built-in function that has one (T9); `None` for the rest, which
+/// The LaTeX operator for a built-in function that has one; `None` for the rest, which
 /// print as `\operatorname{name}`.
 fn latex_operator(name: &str) -> Option<&'static str> {
     match name {

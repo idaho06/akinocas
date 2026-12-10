@@ -1,4 +1,4 @@
-//! The value of a decimal literal (ADR 0030 §3, §4; implementation-plan R1a).
+//! The value of a decimal literal.
 
 use acas_expr::Decimal;
 use num_bigint::BigInt;

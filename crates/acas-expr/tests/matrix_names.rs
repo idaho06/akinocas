@@ -1,6 +1,5 @@
-//! Matrix function names and the transpose backquote (implementation-plan P4.18b-1;
-//! derive-reference §2b checks 3 and 12; input-syntax F5). Character mode (the default).
-//! Since P9.6 (Phase 4 follow-up 4) the transpose is its own head, `Head::Transpose`.
+//! Matrix function names and the transpose backquote. Character mode (the default).
+//! The transpose is its own head, `Head::Transpose`.
 
 use acas_expr::build::*;
 use acas_expr::parser::ParseContext;
@@ -114,7 +113,7 @@ fn transpose_has_exactly_one_child_in_normal_form() {
 
 #[test]
 fn transpose_takes_exactly_one_argument() {
-    // As before P9.6: `transpose` is a known one-argument name, so two arguments are refused.
+    // `transpose` is a known one-argument name, so two arguments are refused.
     let err = parse_err("transpose(A, B)", &ParseContext::default());
     assert_eq!(
         err.to_string(),

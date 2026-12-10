@@ -1,4 +1,4 @@
-//! Relations inside vectors (input-syntax.md R5; ADR 0025; implementation-plan P4.15b-1):
+//! Relations inside vectors:
 //! systems for Solve and `EIGENVALUES` results. Character mode (the default).
 
 use acas_expr::build::*;
@@ -51,7 +51,7 @@ fn inequalities_and_a_mixed_vector_are_allowed() {
 
 #[test]
 fn an_entry_reference_to_a_relation_is_allowed_in_a_vector() {
-    // `[#4, 1]` was an R4 error before ADR 0025.
+    // A relation is allowed in a vector: `[#4, 1]`.
     assert_eq!(p("[#4, 1]"), vector(vec![eq(x(), int(3)), int(1)]));
 }
 
@@ -63,7 +63,8 @@ fn matrix_rows_still_refuse_relations() {
 
 #[test]
 fn a_relation_in_a_vector_inside_arithmetic_is_still_refused() {
-    // R4 is unchanged outside the vector itself: `x = 1` as a term of a sum inside the vector.
+    // Outside the vector itself a relation is still refused: `x = 1` as a term of a sum
+    // inside the vector.
     let e = parse_err("[x = 1 + (y = 2), 3]", &ctx());
     assert_eq!(e.kind, ParseErrorKind::RelationOperand);
 }

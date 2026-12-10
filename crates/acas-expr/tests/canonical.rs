@@ -1,4 +1,4 @@
-//! Canonical text (input-syntax.md C1–C7; implementation-plan P1.9, P3.0b): layout examples, the
+//! Canonical text: layout examples, the
 //! canonical parse context, nested groups, engine-only nodes, and the round-trip property over
 //! generated parser-shaped trees, with and without nested groups.
 
@@ -42,7 +42,7 @@ fn dec(mantissa: i64, exp10: i32) -> Expr {
     })
 }
 
-// ---- C5: layout ----
+// ---- Layout ----
 
 #[test]
 fn c5_doc_examples() {
@@ -168,14 +168,14 @@ fn c5_numbers_and_names() {
     check(dec(2, 3), "2e3");
     check(dec(5, 0), "5e0");
     check(sym("alpha"), "alpha");
-    // `gamma` without `(` is the Greek variable (F1), also in canonical text
+    // `gamma` without `(` is the Greek variable, also in canonical text
     check(sym("gamma"), "gamma");
     check(func("gamma", vec![x()]), "gamma(x)");
     check(sym("x_1"), "x_1");
     check(mul(vec![int(2), sym("pi")]), "2*pi");
 }
 
-// ---- C2: the canonical context ----
+// ---- The canonical context ----
 
 #[test]
 fn c2_every_name_paren_is_an_application() {
@@ -206,7 +206,7 @@ fn c2_no_entries_or_guesses() {
     assert!(parse_canonical("x =").is_err());
 }
 
-// ---- C7: nested groups (ADR 0023) ----
+// ---- Nested groups ----
 
 #[test]
 fn c7_nested_sum_stays_nested() {
@@ -263,7 +263,7 @@ fn c7_typed_input_still_flattens() {
     assert_eq!(parse_ok("a*(b*c)", &ctx), mul(vec![a(), b(), c()]));
 }
 
-// ---- C6: engine-only nodes ----
+// ---- Engine-only nodes ----
 
 #[test]
 fn c6_rational_prints_as_a_quotient() {
@@ -283,7 +283,7 @@ fn c6_engine_functions_print_as_calls() {
     assert_eq!(parse_canonical("RootOf(x)"), Ok(call("RootOf", vec![x()])));
 }
 
-// ---- C3: round trip over parser-shaped trees ----
+// ---- Round trip over parser-shaped trees ----
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(10_000))]
@@ -304,7 +304,7 @@ proptest! {
 
 #[test]
 fn grouped_generator_produces_nested_groups() {
-    // guards the generator: the C7 property must see same-head groups, not only flat trees
+    // guards the generator: the round-trip property must see same-head groups, not only flat trees
     let mut runner = proptest::test_runner::TestRunner::default();
     let nested = (0..500)
         .map(|_| grouped().new_tree(&mut runner).expect("tree").current())

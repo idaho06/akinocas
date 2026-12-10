@@ -1,11 +1,10 @@
-//! Parser: input text → expression tree in normal form (input-syntax.md §4–§7).
+//! Parser: input text → expression tree in normal form.
 //!
-//! So far: numbers, names, parentheses, precedence levels 2–7 of input-syntax.md §6 (postfix
-//! `!` and the transpose backquote included), implicit multiplication in normal and tight mode
-//! (M1–M3, level 4b), character mode (N1–N7), function application (F1–F5), definitions with
-//! `:=` (S3), declarations with `:∈` (P9.8b), vectors and matrices (S1), and entry references
-//! `#n` (S4).
-//! [`parse_canonical_text`] parses in the fixed canonical context (C2).
+//! Numbers, names, parentheses, precedence levels 2–7 (postfix `!` and the transpose
+//! backquote included), implicit multiplication in normal and tight mode, character mode,
+//! function application, definitions with `:=`, declarations with `:∈`, vectors and
+//! matrices, and entry references `#n`.
+//! [`parse_canonical_text`] parses in the fixed canonical context.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
@@ -21,7 +20,7 @@ use num_bigint::{BigInt, Sign};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-/// How runs of letters are read (input-syntax.md N1, N2).
+/// How runs of letters are read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputMode {
     /// Every letter is a variable unless it starts a known name: `2xy` = 2·x·y.
@@ -31,7 +30,7 @@ pub enum InputMode {
     Word,
 }
 
-/// Precedence of implicit multiplication (input-syntax.md §6, levels 4 and 4b).
+/// Precedence of implicit multiplication.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImplicitMul {
     /// Implicit multiplication binds like `*`: `1/2x` = (1/2)·x.
@@ -41,7 +40,7 @@ pub enum ImplicitMul {
     Tight,
 }
 
-/// A source of entries for `#n` references (S4), looked up by position. The session implements
+/// A source of entries for `#n` references, looked up by position. The session implements
 /// it over its entries; [`Entries`] is the owned map the tests and canonical text use.
 pub trait EntryLookup: std::fmt::Debug {
     /// The expression shown as `#n` (1-based position), or `None` when there is no entry at
@@ -49,21 +48,21 @@ pub trait EntryLookup: std::fmt::Debug {
     fn entry(&self, n: usize) -> Option<&Expr>;
 
     /// The smallest and largest `n` that have a value, or `None` when there are none (for the
-    /// `UnknownEntry` hint, S4).
+    /// `UnknownEntry` hint).
     fn entry_range(&self) -> Option<(usize, usize)>;
 }
 
-/// Settings that affect parsing, borrowing the known names and the entries from their owner
-/// (a session): nothing is copied. Build it with `..Default::default()`.
+/// Settings that affect parsing, borrowing the known names and the entries from the session:
+/// nothing is copied. Build it with `..Default::default()`.
 #[derive(Clone, Debug)]
 pub struct ParseContext<'a> {
     /// Character or word mode.
     pub input_mode: InputMode,
     /// Precedence of implicit multiplication.
     pub implicit_mul: ImplicitMul,
-    /// The names the session's definitions introduce (known names in character mode, N2).
+    /// The names the session's definitions introduce (known names in character mode).
     pub user_names: &'a UserNames,
-    /// The entries, for `#n` references (S4).
+    /// The entries, for `#n` references.
     pub entries: &'a dyn EntryLookup,
 }
 
@@ -83,7 +82,7 @@ impl Default for ParseContext<'_> {
 }
 
 /// The expressions of the session's entries by entry number (1-based), for `#n` references
-/// (S4). A reference is replaced by a copy of the entry's expression at parse time.
+/// A reference is replaced by a copy of the entry's expression at parse time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entries(BTreeMap<usize, Expr>);
 
@@ -114,23 +113,23 @@ impl EntryLookup for Entries {
     }
 }
 
-/// The deepest nesting the parser accepts; deeper input is `TooDeep` (E3). It protects the stack:
+/// The deepest nesting the parser accepts; deeper input is `TooDeep`. It protects the stack:
 /// one level costs a few KiB in release and over 20 KiB in Windows debug builds, so 100 levels
 /// overflow a 2 MiB thread there. The app's main thread and the test threads get 8 MiB
 /// (`acas_app::MAIN_STACK_BYTES`, `.cargo/config.toml`).
 pub const MAX_DEPTH: usize = 100;
 
-/// What the author line asked for (R1).
+/// What the author line asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     /// An ordinary entry: an expression, relation or definition.
     Expr(Expr),
-    /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)` (R1). `expr` is not a
+    /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)`. `expr` is not a
     /// relation or a definition.
     Guess(Expr),
 }
 
-/// Parses an author-line input (R1): like [`parse`], but a trailing `=` with nothing after it
+/// Parses an author-line input: like [`parse`], but a trailing `=` with nothing after it
 /// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
 /// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
@@ -160,16 +159,16 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
 }
 
 /// Parses `input` into an expression tree in normal form. The input is lexed once; in character
-/// mode every `Name` token is first split into its parts (N2–N4) — except on the left side of a
-/// definition, which is read in word mode (N7, see [`parse_definition`]).
+/// mode every `Name` token is first split into its parts — except on the left side of a
+/// definition, which is read in word mode (see [`parse_definition`]).
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
     parse_inner(input, ctx, false)
 }
 
-/// Parses `input` in the fixed canonical context (C2): word mode, no implicit multiplication
+/// Parses `input` in the fixed canonical context: word mode, no implicit multiplication
 /// (juxtaposition is `UnexpectedToken`), every `name(` an application — a built-in function with
 /// its normal argument checks, otherwise a user function call of any arity — and no user names
-/// or entries. Nothing is spliced flat, so a parenthesised same-head group stays nested (C7).
+/// or entries. Nothing is spliced flat, so a parenthesised same-head group stays nested.
 pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
     let ctx = ParseContext {
         input_mode: InputMode::Word,
@@ -178,11 +177,11 @@ pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
     parse_inner(input, &ctx, true)
 }
 
-/// The body of [`parse`]; `canonical` switches on the fixed canonical context (C2).
+/// The body of [`parse`]; `canonical` switches on the fixed canonical context.
 fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
     let tokens = lex(input)?;
-    // A `:∈` switches to declaration parsing (P9.8b): a declaration is only the whole input.
-    // Without one, a `:=` switches to definition parsing (S3); without either the tokens are
+    // A `:∈` switches to declaration parsing: a declaration is only the whole input.
+    // Without one, a `:=` switches to definition parsing; without either the tokens are
     // read as a plain expression.
     let declare = tokens
         .iter()
@@ -218,8 +217,8 @@ fn is_tight(ctx: &ParseContext) -> bool {
     ctx.implicit_mul == ImplicitMul::Tight
 }
 
-/// In character mode (and outside the canonical context, C2) every `Name` token is split into
-/// its parts (N2–N4); otherwise the tokens are returned unchanged.
+/// In character mode (and outside the canonical context) every `Name` token is split into
+/// its parts; otherwise the tokens are returned unchanged.
 fn prepare_tokens(
     tokens: Vec<Token>,
     ctx: &ParseContext,
@@ -241,8 +240,8 @@ fn parse_relation(parser: &mut Parser<'_>) -> Result<Expr, ParseError> {
     Ok(expr)
 }
 
-/// Parses a definition (S3): `tokens[d]` is the first `:=`, of span `define_span`. The left
-/// side `tokens[..d]` is read in word mode (N7) and must be a name or `f(parameters)`; the
+/// Parses a definition: `tokens[d]` is the first `:=`, of span `define_span`. The left
+/// side `tokens[..d]` is read in word mode and must be a name or `f(parameters)`; the
 /// right side `tokens[d+1..]` is parsed as a full `relation` with the defined name and the
 /// parameters added to the known names, so they are read whole in character mode.
 fn parse_definition(
@@ -266,7 +265,7 @@ fn parse_definition(
         return Err(define_not_top_level(second.span.clone()));
     }
     let lhs: Vec<&Token> = tokens.iter().take(d).collect();
-    // The left side must be `Name` or `Name ( Name {, Name} )`, read in word mode (N7): the
+    // The left side must be `Name` or `Name ( Name {, Name} )`, read in word mode: the
     // tokens are never split. A bad shape spans the whole left side, an empty one the `:=`.
     let target_span = match (lhs.first(), lhs.last()) {
         (Some(first), Some(last)) => first.span.start..last.span.end,
@@ -327,10 +326,10 @@ fn at_top_level(tokens: &[Token], d: usize) -> bool {
     depth == 0
 }
 
-/// Parses a declaration (implementation-plan P9.8b; derive-reference checks 44–48):
+/// Parses a declaration:
 /// `tokens[d]` is the `:∈` of span `declare_span`. A declaration is only the whole input:
 /// the tokens before the `:∈` must be exactly one name token (read in word mode, never split,
-/// N7 — `rate :∈ Real` declares `rate`), after it one domain name and optionally one of
+/// so `rate :∈ Real` declares `rate`), after it one domain name and optionally one of
 /// Derive's four intervals, read as raw tokens before any character-mode splitting. A `:∈`
 /// that is not alone, sits inside brackets or comes with a `:=` is `BadDeclaration` spanning
 /// that `:∈`; any other bad shape (a bad left side, an unknown or missing domain, a bad
@@ -358,7 +357,7 @@ fn parse_declaration(
         return Err(bad_declaration(declare_span.clone()));
     }
     let whole = || 0..input.len();
-    // The left side: exactly one name token, read in word mode (N7). A reserved name is
+    // The left side: exactly one name token, read in word mode. A reserved name is
     // `ReservedName` on that token, as on the left of `:=`.
     let name = match tokens.get(..d) {
         Some([tok]) => match &tok.kind {
@@ -390,7 +389,7 @@ fn parse_declaration(
     Ok(build::declare(&name, domain, interval))
 }
 
-/// A `BadDeclaration` error spanning `span` (P9.8b): the whole input for a bad shape, the
+/// A `BadDeclaration` error spanning `span`: the whole input for a bad shape, the
 /// `:∈` token itself when the declaration is not the whole input.
 fn bad_declaration(span: Range<usize>) -> ParseError {
     ParseError {
@@ -401,7 +400,7 @@ fn bad_declaration(span: Range<usize>) -> ParseError {
 }
 
 /// The stored domain of a declaration for the domain word `word`, matched case-insensitively
-/// (P9.8b; derive-reference check 44): `Real` → `real`, `COMPLEX` → `complex`. `None` for any
+/// `Real` → `real`, `COMPLEX` → `complex`. `None` for any
 /// other word.
 fn declaration_domain(word: &str) -> Option<&'static str> {
     DECLARATION_DOMAINS
@@ -410,8 +409,8 @@ fn declaration_domain(word: &str) -> Option<&'static str> {
         .copied()
 }
 
-/// The stored interval of a declaration for the raw tokens after the domain (P9.8b;
-/// derive-reference check 44a): `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]`, with
+/// The stored interval of a declaration for the raw tokens after the domain:
+/// `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]`, with
 /// `inf` for `∞` (which lexes as the name `inf`), or nothing for `all`. `None` for anything
 /// else — another interval, extra tokens, a bound that is not `0` or `inf`.
 fn declaration_interval(tokens: &[Token]) -> Option<&'static str> {
@@ -453,7 +452,7 @@ fn is_zero(tok: &Token) -> bool {
     matches!(&tok.kind, TokenKind::Int(n) if n.sign() == Sign::NoSign)
 }
 
-/// Whether `tok` is the name `inf` — the `∞` char lexes as this name (P9.8b).
+/// Whether `tok` is the name `inf` — the `∞` char lexes as this name.
 fn is_inf(tok: &Token) -> bool {
     matches!(&tok.kind, TokenKind::Name(name) if name == "inf")
 }
@@ -461,7 +460,7 @@ fn is_inf(tok: &Token) -> bool {
 /// A normalized left-side name of a definition with its token span: the defined name or one
 /// parameter of `f(x, …)`.
 type DefName = (String, Range<usize>);
-/// The left side of `:=` with its names as lexed, before they are normalized and checked (S3).
+/// The left side of `:=` with its names as lexed, before they are normalized and checked.
 struct DefinitionTarget {
     /// The defined name (a Greek letter not yet stored by its name).
     name: String,
@@ -471,7 +470,7 @@ struct DefinitionTarget {
     params: Vec<DefName>,
 }
 
-/// A `DefineNotTopLevel` error spanning `span`, with its hint (S3).
+/// A `DefineNotTopLevel` error spanning `span`, with its hint.
 fn define_not_top_level(span: Range<usize>) -> ParseError {
     ParseError {
         kind: ParseErrorKind::DefineNotTopLevel,
@@ -519,8 +518,8 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     })
 }
 
-/// Normalizes the left-side names (N6a: a Greek letter is stored by its name) and checks them
-/// left to right (S3): a reserved name gives `ReservedName`, a parameter equal to an earlier
+/// Normalizes the left-side names (a Greek letter is stored by its name) and checks them
+/// left to right: a reserved name gives `ReservedName`, a parameter equal to an earlier
 /// parameter `DuplicateParameter`. The parameters come back with their token spans.
 fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
     let name = normalize_name(&target.name);
@@ -541,7 +540,7 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
     Ok((name, params))
 }
 
-/// `name` with a single Greek letter replaced by its name (N6a): `α` → `alpha`.
+/// `name` with a single Greek letter replaced by its name: `α` → `alpha`.
 fn normalize_name(name: impl Into<String>) -> String {
     let name = name.into();
     match greek_letter_name(&name) {
@@ -551,9 +550,9 @@ fn normalize_name(name: impl Into<String>) -> String {
 }
 
 /// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`) may not
-/// be defined, used as a parameter (S3) or declared (P9.8b): `ReservedName` spanning that
-/// name's token. `i` is reserved too, though it is an ordinary variable in the real domain
-/// (N5), as Derive refuses to redefine its constants `pi` and `î` (owner, 2026-12-08).
+/// be defined, used as a parameter or declared: `ReservedName` spanning that
+/// name's token. `i` is reserved too, though it is an ordinary variable in the real
+/// domain — Derive refuses to redefine its constants `pi` and `î`.
 fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_builtin_function(name) || CONSTANTS.contains(&name) {
         return Err(ParseError {
@@ -565,7 +564,7 @@ fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
     Ok(())
 }
 
-/// A recursive-descent parser over the token stream (input-syntax.md §6).
+/// A recursive-descent parser over the token stream.
 struct Parser<'a> {
     /// The tokens of the input.
     tokens: Vec<Token>,
@@ -574,15 +573,15 @@ struct Parser<'a> {
     /// The whole input text; token spans are byte offsets into it (also on the right side of a
     /// `:=`, whose token list is a sub-list but keeps the original spans).
     input: &'a str,
-    /// The current nesting depth (E3); [`MAX_DEPTH`] is the limit.
+    /// The current nesting depth; [`MAX_DEPTH`] is the limit.
     depth: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
-    /// The session's user-defined names (N2, F1): which names are user functions.
+    /// The session's user-defined names: which names are user functions.
     user_names: &'a UserNames,
-    /// The entries, for `#n` references (S4).
+    /// The entries, for `#n` references.
     entries: &'a dyn EntryLookup,
-    /// The fixed canonical context (C2): no implicit multiplication, every `name(` an
+    /// The fixed canonical context: no implicit multiplication, every `name(` an
     /// application, built-ins only with parentheses.
     canonical: bool,
 }
@@ -591,8 +590,8 @@ impl<'a> Parser<'a> {
     /// Builds a parser over an already prepared token list: `input` is the whole input text
     /// (its length gives the `UnexpectedEnd` spans and its slices the hints; token spans index
     /// it), `tight` the implicit-multiplication mode, `user_names` the known user-defined names
-    /// (N2, F1), `entries` the targets of `#n` (S4), `canonical` the fixed canonical context
-    /// (C2). Splitting `Name` tokens in character mode happens before, in
+    ///, `entries` the targets of `#n`, `canonical` the fixed canonical context
+    /// Splitting `Name` tokens in character mode happens before, in
     /// [`split_name_tokens`].
     fn from_tokens(
         tokens: Vec<Token>,
@@ -651,7 +650,7 @@ impl<'a> Parser<'a> {
 
     /// The span of the operand parsed between token index `start` and the cursor: from the
     /// operand's first token to its last token, so including surrounding parentheses, a leading
-    /// prefix sign and the `-` of a subtraction term (E4). An empty range at the end of the
+    /// prefix sign and the `-` of a subtraction term. An empty range at the end of the
     /// input when nothing was consumed.
     fn operand_span(&self, start: usize) -> Range<usize> {
         if start < self.pos {
@@ -663,8 +662,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `{',' parse_item}` after one item parsed by `parse_item`: the items of an argument list
-    /// ([`Self::sum`]) or of a bracket list ([`Self::relation`] — its items may be relations,
-    /// R5, ADR 0025). Each item comes with its span.
+    /// ([`Self::sum`]) or of a bracket list ([`Self::relation`] — its items may be relations). Each item comes
+    /// with its span.
     fn comma_list(
         &mut self,
         parse_item: fn(&mut Self) -> Result<Expr, ParseError>,
@@ -692,11 +691,11 @@ impl<'a> Parser<'a> {
     }
 
     /// Builds one node from its `operands` and applies equation arithmetic to it right away
-    /// (R2–R4), so a relation operand is distributed as soon as its node exists. A lone operand
+    ///, so a relation operand is distributed as soon as its node exists. A lone operand
     /// of an `Add`/`Mul` is returned unchanged (normal form: ≥ 2 children); otherwise the
     /// operands are spliced flat first, each spliced child keeping the span of the operand it
-    /// came from. The canonical context splices nothing (C7, ADR 0023): there a same-head
-    /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault (E4).
+    /// came from. The canonical context splices nothing: there a same-head
+    /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault.
     fn build(&self, head: Head, operands: Vec<(Expr, Range<usize>)>) -> Result<Expr, ParseError> {
         let mut flat = operands;
         if matches!(head, Head::Add | Head::Mul) {
@@ -730,7 +729,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Scans, without consuming anything, the end byte of the factor starting at token index
-    /// `i` (for the F2/F2a hints): one primary — a number, a name, `#n`, or a balanced
+    /// `i` (for the ambiguous-argument hints): one primary — a number, a name, `#n`, or a balanced
     /// `( … )` / `[ … ]` — followed by any postfix tokens (`!` or `` ` ``). `None` when token
     /// `i` cannot start a primary.
     fn factor_end(&self, i: usize) -> Option<usize> {
@@ -771,7 +770,7 @@ impl<'a> Parser<'a> {
         Some(end)
     }
 
-    /// Enters one nesting level (E3), returning `TooDeep` spanning `span` when the input would
+    /// Enters one nesting level, returning `TooDeep` spanning `span` when the input would
     /// nest deeper than [`MAX_DEPTH`]. The check happens before any further recursion; the
     /// level must be left with [`Parser::leave`] once its content is parsed.
     fn enter(&mut self, span: Range<usize>) -> Result<(), ParseError> {
@@ -791,7 +790,7 @@ impl<'a> Parser<'a> {
         self.depth -= 1;
     }
 
-    /// Parses `f` at one deeper nesting level (E3): the level is entered before `f` runs —
+    /// Parses `f` at one deeper nesting level: the level is entered before `f` runs —
     /// failing with `TooDeep` spanning `span` past [`MAX_DEPTH`] — and left again however `f`
     /// returns, so error paths unwind the depth too.
     fn nested<T>(
@@ -844,7 +843,7 @@ impl<'a> Parser<'a> {
                     terms.push((term, self.operand_span(start)));
                 }
                 Some(TokenKind::Minus) => {
-                    // The `-` belongs to the term's span (E4): `- #5` underlines the `-` too.
+                    // The `-` belongs to the term's span: `- #5` underlines the `-` too.
                     let start = self.pos;
                     self.bump();
                     let inner_start = self.pos;
@@ -878,7 +877,7 @@ impl<'a> Parser<'a> {
                     factors.push((factor, self.operand_span(factor_start)));
                 }
                 Some(kind) if starts_operand(kind) => {
-                    // C2: canonical text has an explicit `*` everywhere; a juxtaposed factor is
+                    // Canonical text has an explicit `*` everywhere; a juxtaposed factor is
                     // an `UnexpectedToken` at that token.
                     if self.canonical {
                         return Err(match self.peek() {
@@ -925,7 +924,7 @@ impl<'a> Parser<'a> {
     }
 
     /// unary := '-' unary | '+' unary | power — prefix `+` is dropped. A prefix sign adds a
-    /// nesting level (E3) for its operand.
+    /// nesting level for its operand.
     fn unary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek() else {
             return self.power();
@@ -946,7 +945,7 @@ impl<'a> Parser<'a> {
     }
 
     /// power := postfix ['^' unary] — right-associative, exponent may start with '-'. The
-    /// operand of `^` adds a nesting level (E3).
+    /// operand of `^` adds a nesting level.
     fn power(&mut self) -> Result<Expr, ParseError> {
         let base_start = self.pos;
         let base = self.postfix()?;
@@ -976,9 +975,10 @@ impl<'a> Parser<'a> {
     }
 
     /// The run of postfix tokens after a primary of span `span`: each '!' wraps the operand on
-    /// its left in `Factorial`, each '`' in `Head::Transpose` (R4 applies to the operand), the
+    /// its left in `Factorial`, each '`' in `Head::Transpose` (a relation as the operand is
+    /// refused), the
     /// tokens applying in the order they appear — `A!` is `Factorial(A)` and ``A!` `` is
-    /// `transpose(Factorial(A))`. Every consumed token adds a nesting level (E3) that stays
+    /// `transpose(Factorial(A))`. Every consumed token adds a nesting level that stays
     /// counted until the run ends, so the 101st token of a run is `TooDeep` on its own span.
     /// Returns the wrapped expression with the span it covers, the postfix tokens included.
     fn postfix_ops(
@@ -1027,7 +1027,7 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 let span = tok.span.clone();
                 self.bump();
-                // A `(` adds a nesting level (E3) covering the parenthesized relation.
+                // A `(` adds a nesting level covering the parenthesized relation.
                 self.nested(span, |p| {
                     let inner = p.relation()?;
                     p.expect(TokenKind::RParen)?;
@@ -1036,12 +1036,12 @@ impl<'a> Parser<'a> {
             }
             TokenKind::LBracket => {
                 let start = tok.span.start;
-                // A `[` adds a nesting level (E3) covering the bracket list.
+                // A `[` adds a nesting level covering the bracket list.
                 self.nested(tok.span, |p| p.bracket_list(start))
             }
             TokenKind::EntryRef(n) => {
                 self.bump();
-                // S4: a copy of the entry's expression, like a parenthesised expression.
+                // A copy of the entry's expression, like a parenthesised expression.
                 self.entries.entry(n).cloned().ok_or(ParseError {
                     kind: ParseErrorKind::UnknownEntry(n),
                     span: tok.span,
@@ -1057,9 +1057,9 @@ impl<'a> Parser<'a> {
         self.tokens.get(i).map(|tok| &tok.kind)
     }
 
-    /// Whether `name` is a function when the token after it is `next` (F1): a built-in always
-    /// is (F2 applies without parentheses), except one that is also a Greek name (`gamma`,
-    /// [`needs_parentheses`]); that one and a user-defined function only when `next` is `(`. In the canonical context (C2) only `next == (` makes
+    /// Whether `name` is a function when the token after it is `next`: a built-in always
+    /// is (with or without parentheses), except one that is also a Greek name (`gamma`,
+    /// [`needs_parentheses`]); that one and a user-defined function only when `next` is `(`. In the canonical context only `next == (` makes
     /// a name a function: every `name(` is an application.
     fn is_function(&self, name: &str, next: Option<&TokenKind>) -> bool {
         if self.canonical {
@@ -1072,14 +1072,14 @@ impl<'a> Parser<'a> {
             && matches!(next, Some(TokenKind::LParen))
     }
 
-    /// Handles a consumed `Name` token at `span` (F1, F2, N6a): a Greek letter is stored by its
+    /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its
     /// name; a function name becomes an application — with `(` a parenthesized call, without
     /// one a simple argument — and anything else a plain `Sym`.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let name = normalize_name(name);
         let paren = self.peek_kind() == Some(&TokenKind::LParen);
-        // C2: in canonical text a built-in function is only an application with parentheses;
-        // `gamma` without `(` is the Greek variable, as in ordinary input (F1).
+        // In canonical text a built-in function is only an application with parentheses;
+        // `gamma` without `(` is the Greek variable, as in ordinary input.
         if self.canonical && is_builtin_function(&name) && !needs_parentheses(&name) && !paren {
             return Err(missing_argument(&span));
         }
@@ -1093,8 +1093,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses the `(args…)` after a function name at `span` (F1, F3, F4). The `(` of the call
-    /// adds a nesting level (E3) covering the whole argument list.
+    /// Parses the `(args…)` after a function name at `span`. The `(` of the call
+    /// adds a nesting level covering the whole argument list.
     fn paren_call(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let Some(open_span) = self.peek().map(|tok| tok.span.clone()) else {
             return Err(self.end_error());
@@ -1103,7 +1103,7 @@ impl<'a> Parser<'a> {
         self.nested(open_span, |p| p.call_args(span, name))
     }
 
-    /// Parses the `args…)` of a parenthesized call whose `(` is already consumed (F1, F3, F4):
+    /// Parses the `args…)` of a parenthesized call whose `(` is already consumed:
     /// comma-separated arguments at the `sum` level, the argument count checked, then the node
     /// built.
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
@@ -1112,7 +1112,7 @@ impl<'a> Parser<'a> {
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
         } else if self.canonical {
-            // C2: every `name(` that is not a built-in is a user function call of any arity.
+            // Every `name(` that is not a built-in is a user function call of any arity.
             true
         } else {
             matches!(
@@ -1130,7 +1130,7 @@ impl<'a> Parser<'a> {
                 hint: None,
             });
         }
-        // F4a: the direction of a one-sided limit is `left` or `right`.
+        // The direction of a one-sided limit is `left` or `right`.
         if name == "lim"
             && let Some((dir, _)) = args.get(3)
             && !matches!(dir, Expr::Sym(d) if LIMIT_DIRECTIONS.contains(&d.as_str()))
@@ -1165,9 +1165,9 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses one simple argument without parentheses after a built-in name at `span`
-    /// (F2–F2b): a number literal or a name that is not itself a function. A `-` or a token
+    /// A number literal or a name that is not itself a function. A `-` or a token
     /// that cannot be an argument is an error, and so is a factor following the argument —
-    /// except another function name (F2b), which the product loop picks up as the next factor.
+    /// except another function name, which the product loop picks up as the next factor.
     fn simple_call(&mut self, span: Range<usize>, name: &str) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
             return Err(missing_argument(&span));
@@ -1191,7 +1191,7 @@ impl<'a> Parser<'a> {
                 Expr::Sym(Name::new(arg_name))
             }
             TokenKind::Minus => {
-                // F2a: the intended reading is `f(-…)`; scan the factor after the `-` for the
+                // The intended reading is `f(-…)`; scan the factor after the `-` for the
                 // hint without consuming anything.
                 let hint = self
                     .factor_end(self.pos + 1)
@@ -1247,7 +1247,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the
-    /// function at `span` (F2, F2a): `next` is the token at the cursor that makes the argument
+    /// function at `span`: `next` is the token at the cursor that makes the argument
     /// ambiguous. The two readings either put everything from the argument to the end of the
     /// next factor (or of the exponent after `^`) into the parentheses, or keep the simple
     /// argument and continue with the rest as a factor or exponent. `None` when the needed
@@ -1261,7 +1261,7 @@ impl<'a> Parser<'a> {
         let f = self.text(span.clone())?;
         let a = self.text(arg_span.clone())?;
         if next.kind == TokenKind::Caret {
-            // L3a: a `²`/`³` lexes as a `Caret` whose span text is the superscript char itself,
+            // A `²`/`³` lexes as a `Caret` whose span text is the superscript char itself,
             // so the hint keeps it verbatim: `sin x²` → `sin(x²)` or `sin(x)²`.
             if let Some(sup) = self.text(next.span.clone())
                 && (sup == "²" || sup == "³")
@@ -1291,7 +1291,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// The hint for an `UnknownEntry` error (S4): the range of entries that do exist, or
+    /// The hint for an `UnknownEntry` error: the range of entries that do exist, or
     /// `NoEntries` when there are none.
     fn entry_hint(&self) -> Hint {
         match self.entries.entry_range() {
@@ -1300,8 +1300,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses `[item, …]` after the `[` at byte `start` (S1): a vector — whose items may be
-    /// relations (R5, ADR 0025) — or a matrix when every item is a vector of the same length
+    /// Parses `[item, …]` after the `[` at byte `start`: a vector — whose items may be
+    /// relations — or a matrix when every item is a vector of the same length
     /// (the rows). Rows of different lengths, or rows mixed with plain items, are `BadMatrix`
     /// spanning the whole bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
@@ -1323,7 +1323,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// A `MissingArgument` error spanning the function name (F2).
+/// A `MissingArgument` error spanning the function name.
 fn missing_argument(span: &Range<usize>) -> ParseError {
     ParseError {
         kind: ParseErrorKind::MissingArgument,
@@ -1357,7 +1357,7 @@ fn starts_operand(kind: &TokenKind) -> bool {
 }
 
 /// In character mode, replaces every `Name` token by one token per part of
-/// [`split_character_mode`] (N2–N4). A part's span is its range shifted by the original token's
+/// [`split_character_mode`]. A part's span is its range shifted by the original token's
 /// span start, so spans index the original input; only the first part keeps the original token's
 /// `space_before`.
 fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
@@ -1385,7 +1385,7 @@ fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
 }
 
 /// The token kind for one part of a split name: an all-ASCII-digit part is an integer literal
-/// (N4: `x2` = `x·2`), anything else — a function name included — stays a name.
+/// (`x2` = `x·2`), anything else — a function name included — stays a name.
 fn part_kind(part: &str) -> TokenKind {
     if part.bytes().all(|b| b.is_ascii_digit())
         && let Ok(n) = part.parse::<BigInt>()

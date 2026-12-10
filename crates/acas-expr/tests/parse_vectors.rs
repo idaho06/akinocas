@@ -1,4 +1,4 @@
-//! Vectors and matrices (input-syntax.md S1, M1; implementation-plan P1.7).
+//! Vectors and matrices.
 //! Character mode (the default).
 
 use acas_expr::build::*;

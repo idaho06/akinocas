@@ -1,4 +1,4 @@
-//! Equation arithmetic (input-syntax.md R2–R4, ADR 0018): arithmetic on a relation operand is
+//! Equation arithmetic: arithmetic on a relation operand is
 //! applied to both sides, giving one relation. A purely syntactic rewrite of the parsed tree; the
 //! result is not simplified.
 
@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 /// A relation error with the child at fault: `child` is the index (in the `children` passed to
 /// [`distribute_node`]) of the operand the error is about — the relation that cannot be used
 /// there, the factor or divisor of unknown or zero sign, or the first relation term that cannot
-/// be combined. The caller turns it into the error span (E4).
+/// be combined. The caller turns it into the error span.
 pub(crate) struct RelationError {
     /// What went wrong.
     pub(crate) kind: ParseErrorKind,
@@ -18,8 +18,8 @@ pub(crate) struct RelationError {
     pub(crate) child: usize,
 }
 
-/// Rewrites one arithmetic node with a relation operand into one relation (R2, R3), and rejects
-/// relations anywhere else (R4). The parser calls it for every node it builds, so the children
+/// Rewrites one arithmetic node with a relation operand into one relation, and rejects
+/// relations anywhere else. The parser calls it for every node it builds, so the children
 /// are already rewritten: a relation child sits directly under `head`, and only the direct
 /// children are inspected. The input and output are in normal form.
 ///
@@ -36,7 +36,7 @@ pub(crate) struct RelationError {
 /// On error, the child at fault is reported in the [`RelationError`].
 pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
     if head.is_relation() {
-        // A relation whose side is itself a relation: `(a < b) = c`, `y = #4` (R4).
+        // A relation whose side is itself a relation: `(a < b) = c`, `y = #4`.
         return no_relation_child(head, children);
     }
     match head {
@@ -53,7 +53,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
             let h = match rels.as_slice() {
                 [] => return Ok(Expr::Node(Head::Add, children)),
                 // One relation, or several of the same kind (`=` with `=`, `<` with `<`, …;
-                // never `≠` with `≠`): the other terms go to both sides (R2).
+                // never `≠` with `≠`): the other terms go to both sides.
                 [(_, h)] => h.clone(),
                 [(_, first), rest @ ..] => {
                     // The term at fault is the first relation term that cannot be combined with
@@ -86,7 +86,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 }
             };
             // For `=` any factor is allowed; an inequality needs a non-zero numeric factor, and
-            // a negative one flips the direction (R3). The factor at fault is the first
+            // a negative one flips the direction. The factor at fault is the first
             // non-relation factor whose sign is unknown or zero.
             let h = scaled_head(h, factors_sign(&children)).map_err(|kind| RelationError {
                 kind,
@@ -99,7 +99,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
             Ok([a, b]) => match (into_relation_parts(a), into_relation_parts(b)) {
                 (Ok((h, l, r)), Err(b)) => {
                     // The divisor must have a known non-zero sign for an inequality or `≠`; a
-                    // negative one flips the direction (R3). The divisor is at fault.
+                    // negative one flips the direction. The divisor is at fault.
                     let h = scaled_head(h, number_sign(&b))
                         .map_err(|kind| RelationError { kind, child: 1 })?;
                     Ok(build::node(
@@ -169,9 +169,9 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         },
         // A relation on the right side of a definition is fine; the target is never a relation.
         Head::Define => Ok(Expr::Node(Head::Define, children)),
-        // A vector may hold relations: a system, an `EIGENVALUES` result (R5, ADR 0025).
+        // A vector may hold relations: a system, an `EIGENVALUES` result.
         Head::Vector => Ok(Expr::Node(Head::Vector, children)),
-        // A matrix row may not (R5): the first row holding a relation is at fault.
+        // A matrix row may not: the first row holding a relation is at fault.
         Head::Matrix => match children.iter().position(
             |row| matches!(row, Expr::Node(Head::Vector, items) if items.iter().any(is_relation)),
         ) {
@@ -229,7 +229,7 @@ fn relation_children(children: &[Expr]) -> Vec<(usize, Head)> {
 }
 
 /// Passes a non-relation node through unchanged, rejecting it when a direct child is a relation
-/// (R4); the first relation child is at fault.
+///; the first relation child is at fault.
 fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
     match relation_children(&children).first() {
         Some(&(i, _)) => Err(RelationError {
@@ -251,7 +251,7 @@ fn unknown_sign_child(factors: &[Expr]) -> usize {
 }
 
 /// The relation head after scaling both sides by a factor of sign `sign`: `=` allows any factor;
-/// an inequality or `≠` needs a known non-zero sign, and a negative one flips the direction (R3).
+/// an inequality or `≠` needs a known non-zero sign, and a negative one flips the direction.
 fn scaled_head(head: Head, sign: Option<Ordering>) -> Result<Head, ParseErrorKind> {
     if head == Head::Eq {
         return Ok(head);

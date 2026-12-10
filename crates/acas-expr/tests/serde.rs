@@ -1,5 +1,5 @@
 //! `serde` support: an `Expr` serializes as its canonical text and reads back with
-//! `parse_canonical` (implementation-plan P1.9). Needs the `serde` feature (`just test` enables
+//! `parse_canonical`. Needs the `serde` feature (`just test` enables
 //! all features).
 
 #![cfg(feature = "serde")]
@@ -84,7 +84,7 @@ fn error_message_names_the_parse_error() {
     assert!(err.contains("unexpected end of input"), "{err}");
 }
 
-// A `Name` serializes as its text (implementation-plan P4.1a).
+// A `Name` serializes as its text.
 
 #[test]
 fn name_serializes_as_its_text() {

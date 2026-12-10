@@ -1,7 +1,5 @@
-//! A name with very many subscripts prints without recursing once per `_` (ADR 0030;
-//! implementation-plan R1b). The lexer caps a typed name at 255 characters (L4a), but a tree can
-//! be built by hand with a longer one. Before R1b this aborted the test process with a stack
-//! overflow.
+//! A name with very many subscripts prints without recursing once per `_`. The lexer caps a
+//! typed name at 255 characters, but a tree can be built by hand with a longer one.
 
 use acas_expr::build::sym;
 use acas_expr::{MathTheme, print_latex, print_mathml};
@@ -32,7 +30,7 @@ fn mathml_prints_a_deeply_subscripted_name() {
 
 #[test]
 fn a_name_at_the_lexer_cap_prints_the_same_way() {
-    // 128 parts: 255 characters, the longest name the lexer accepts (L4a).
+    // 128 parts: 255 characters, the longest name the lexer accepts.
     let name = vec!["a"; 128].join("_");
     assert_eq!(name.chars().count(), 255);
     let expected = format!("{}a{}", "a_{".repeat(127), "}".repeat(127));

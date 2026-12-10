@@ -1,5 +1,5 @@
-//! Entry references `#n` (input-syntax.md S4, L5, M1; implementation-plan P1.7).
-//! Character mode (the default). Relations as operands (`#3 - 3` on an equation) are P1.7b.
+//! Entry references `#n`. Character mode (the default); relations as operands (`#3 - 3` on
+//! an equation) are tested here too.
 
 use acas_expr::build::*;
 use acas_expr::parser::{Entries, EntryLookup, ParseContext, parse};
@@ -80,7 +80,7 @@ fn no_entries_by_default() {
     assert_eq!(e.kind, ParseErrorKind::UnknownEntry(1));
 }
 
-/// A session-like lookup (P3.4): entries by position, where some positions hold no value (a
+/// A session-like lookup: entries by position, where some positions hold no value (a
 /// comment in the session).
 #[derive(Debug)]
 struct Rows(Vec<Option<Expr>>);

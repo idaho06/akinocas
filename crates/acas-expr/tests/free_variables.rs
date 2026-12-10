@@ -1,4 +1,4 @@
-//! Free variables that respect binders (implementation-plan P5.0a, Phase 4 follow-up 2): the
+//! Free variables that respect binders: the
 //! bound variable of `diff`, `int`, `lim`, `sum`, `prod` and `taylor` and a limit's direction
 //! are not free; bounds, points and orders are. Constants (`pi`, `e`, `i`, `inf`) are not
 //! variables.
