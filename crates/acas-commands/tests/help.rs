@@ -1,8 +1,7 @@
-//! The help pane's commands and the syntax page (implementation-plan P9.1a; ADR 0021 §9,
-//! ADR 0031 §4–§5; derive-reference check 49). `F1` opens the keys of the current mode, `?`
+//! The help pane's commands and the syntax page. `F1` opens the keys of the current mode, `?`
 //! every key and Help ▸ Input syntax the syntax reference, in Help mode; `Esc` or `F1` closes the
 //! pane, back to the mode it was opened from; the arrows and `PgUp`/`PgDn` scroll it through an
-//! effect, because the app's scroll area owns the offset (P).
+//! effect, because the app's scroll area owns the offset.
 
 use std::collections::BTreeSet;
 
@@ -116,7 +115,7 @@ fn a_math_command_is_refused_in_help_mode() {
 
 // ---------------------------------------------------------------- the syntax page
 
-/// The rule ids of `input-syntax.md`: every `**<id> (` that starts a rule, such as `**M1 (D)**`.
+/// The rule ids of the input-syntax reference: every `**<id> (` that starts a rule.
 fn syntax_rule_ids() -> BTreeSet<String> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.docs/input-syntax.md");
     let text = std::fs::read_to_string(path).expect("input-syntax.md");
@@ -127,7 +126,7 @@ fn syntax_rule_ids() -> BTreeSet<String> {
         .collect()
 }
 
-/// An upper-case letter or two, digits, then an optional lower-case letter: `M1`, `L2a`, `ML13`.
+/// An upper-case letter or two, digits, then an optional lower-case letter.
 fn is_rule_id(text: &str) -> bool {
     let letters = text.chars().take_while(char::is_ascii_uppercase).count();
     let rest = &text[letters..];
@@ -197,7 +196,7 @@ fn author_rows() -> Vec<HelpRow> {
 #[test]
 fn the_author_sections_list_every_reserved_constant_and_function_word() {
     let rows = author_rows();
-    // One row lists the reserved constants, exactly as the parser knows them (N5).
+    // One row lists the reserved constants, exactly as the parser knows them.
     let constants = CONSTANTS.join(", ");
     let row = rows
         .iter()
@@ -205,7 +204,7 @@ fn the_author_sections_list_every_reserved_constant_and_function_word() {
         .unwrap_or_else(|| panic!("no row listing {constants} in {rows:?}"));
     assert!(row.label.to_lowercase().contains("reserved"), "{row:?}");
     assert!(row.detail.contains("this name is reserved"), "{row:?}");
-    // One row lists every built-in function name (F5), constants included in MATRIX_FUNCTIONS.
+    // One row lists every built-in function name, constants included in MATRIX_FUNCTIONS.
     let functions: Vec<&str> = BUILTIN_FUNCTIONS
         .iter()
         .chain(MATRIX_FUNCTIONS.iter())

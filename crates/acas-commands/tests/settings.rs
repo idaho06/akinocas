@@ -1,5 +1,4 @@
-//! The engine's view of the session settings (moved with `eval_settings` from the app in P5.6;
-//! first written in P4.1b).
+//! The engine's view of the session settings.
 
 use acas_commands::eval_settings;
 use acas_engine::{

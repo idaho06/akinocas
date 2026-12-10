@@ -1,8 +1,7 @@
-//! The help pane's model (implementation-plan P9.1a; ADR 0021 §9, ADR 0031 §4–§5;
-//! derive-reference checks 49): which page the pane shows, how it scrolls, and the pages as
+//! The help pane's model: which page the pane shows, how it scrolls, and the pages as
 //! data the app draws. The key pages are built by `acas_keys::help::page` from the registry and
-//! the effective key map, so a `keymap.toml` rebind shows; the syntax page is static text,
-//! [`syntax_page`], whose rule ids are those of `input-syntax.md`. The `Keys in AUTHOR mode`
+//! the effective key map, so a keymap rebind shows; the syntax page is static text,
+//! [`syntax_page`], with a rule id per example. The `Keys in AUTHOR mode`
 //! page appends [`author_sections`]: the reserved names and how to define and declare.
 
 use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
@@ -53,8 +52,8 @@ pub struct HelpSection {
 }
 
 /// One row of a help section. On a key page: the keys (`S`, `F9, +`), the command's name and
-/// its description. On the syntax page: an input example, what it means, and the
-/// `input-syntax.md` rule id (`M1`), or an empty string.
+/// its description. On the syntax page: an input example, what it means, and its rule id,
+/// or an empty string.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelpRow {
     /// The keys, or the typed example.
@@ -65,17 +64,16 @@ pub struct HelpRow {
     pub detail: String,
 }
 
-/// One row of the syntax table: `(example as typed, what it means, the input-syntax.md rule id
-/// or an empty string)`.
+/// One row of the syntax table: `(example as typed, what it means, the rule id or an empty
+/// string)`.
 type SyntaxRow = (&'static str, &'static str, &'static str);
 
 /// One section of the syntax table: `(heading, rows)`.
 type SyntaxSection = (&'static str, &'static [SyntaxRow]);
 
-/// The syntax reference page (Help ▸ Input syntax; ADR 0021 §9, ADR 0031 §5): the rows are
-/// `(example as typed, what it means, the input-syntax.md rule id)` — the rule id `M1`, or an
-/// empty string when no rule of the document names the example. Every example parses in the
-/// default (character mode) context, a trailing `=` through `parse_input` (R1).
+/// The syntax reference page: each row is `(example as typed, what it means, the rule id)`,
+/// the rule id empty when no rule names the example. Every example parses in the default
+/// (character mode) context, a trailing `=` through `parse_input`.
 pub fn syntax_page() -> HelpPage {
     #[rustfmt::skip]
     const SECTIONS: &[SyntaxSection] = &[

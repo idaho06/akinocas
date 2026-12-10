@@ -1,5 +1,5 @@
-//! The Declare variable form (implementation-plan P9.8c; ADR 0031 §7; derive-reference checks
-//! 44–47): Session ▸ Declare variable… (`session.declare`) opens an App form with Derive's
+//! The Declare variable form: Session ▸ Declare variable… (`session.declare`) opens an App
+//! form with Derive's
 //! prompts, in order (name — label — kind):
 //! - `name` — `Variable` — an expression field, starting as the highlighted entry's preferred
 //!   variable (blank when nothing is highlighted);
@@ -8,13 +8,13 @@
 //!   Nonnegative (g);
 //! - `value` — `Value` — an expression field, blank; only for the Value domain.
 //!
-//! Nonscalar and Interval with bounds are not offered (ADR 0031 §7). The domain and interval
+//! Nonscalar and Interval with bounds are not offered. The domain and interval
 //! start at the name's current declaration — the latest `Declare` entry for that name, `Real`
-//! / `All` when there is none (check 46) — and are set again whenever the `name` field is
+//! / `All` when there is none — and are set again whenever the `name` field is
 //! edited. On submit the name must parse to one `Expr::Sym` that is not a reserved constant
 //! (`pi`, `e`, `i`, `inf`), else the `name` field gets the error `a variable name`. With the
 //! Value domain the `value` field must parse to an expression (else its error `an expression`)
-//! and the definition `name := value` is appended (check 44); Complex takes no interval (else
+//! and the definition `name := value` is appended; Complex takes no interval (else
 //! the `interval` field's error `Complex takes no interval`), otherwise the declaration
 //! `declare(name, domain, interval)` is appended. Either way the entry is appended with
 //! `Provenance::Authored` and its canonical text as input — one undo step — highlighted, and
@@ -54,7 +54,7 @@ pub(crate) fn open(state: &mut AppState) {
     form::open_fields(state, CommandId::new(DECLARE_ID), fields);
 }
 
-/// `Action::FormEdit` on the `name` field of the open Declare form (derive-reference check 46):
+/// `Action::FormEdit` on the `name` field of the open Declare form:
 /// the `domain` and `interval` fields are set again from the edited name's current declaration
 /// (`Real` / `All` when it has none). A no-op when the open form is not the Declare form or the
 /// edited field `index` is not `name`.
@@ -129,7 +129,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     Vec::new()
 }
 
-/// The name field's text parsed as a name: in word mode, as the left side of `:=` is (N7), so
+/// The name field's text parsed as a name: in word mode, as the left side of `:=` is, so
 /// `rate` is one name in character mode too.
 fn parse_name(state: &AppState, text: &str) -> Result<Expr, acas_expr::ParseError> {
     let ctx = acas_expr::parser::ParseContext {
@@ -141,8 +141,7 @@ fn parse_name(state: &AppState, text: &str) -> Result<Expr, acas_expr::ParseErro
 
 // ---------------------------------------------------------------- the fields
 
-/// The Domain choice's options, in the form's order: Value, Integer, Real, Complex (check 44:
-/// Real first among the domains).
+/// The Domain choice's options, in the form's order: Value, Integer, Real, Complex.
 fn domain_options() -> Vec<ChoiceOption> {
     vec![
         opt("Value", 'v', None),
@@ -153,7 +152,7 @@ fn domain_options() -> Vec<ChoiceOption> {
 }
 
 /// The Interval choice's options, in the form's order: All, Positive, Negative, Nonpositive,
-/// Nonnegative (check 44: All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`).
+/// Nonnegative (All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`).
 /// Each label is its stored word capitalized (`All` is `all`).
 fn interval_options() -> Vec<ChoiceOption> {
     vec![
@@ -187,7 +186,7 @@ fn label_of(word: &str, words: &[&str], fallback: &str) -> String {
 
 // ---------------------------------------------------------------- the current declaration
 
-/// The domain and interval labels of `name`'s current declaration (derive-reference check 46):
+/// The domain and interval labels of `name`'s current declaration:
 /// the latest `Declare` entry for that name in the session, `("Real", "All")` when there is
 /// none — or when `name` does not parse to a variable.
 fn current_declaration(state: &AppState, name: &str) -> (String, String) {

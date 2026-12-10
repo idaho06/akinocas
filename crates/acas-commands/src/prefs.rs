@@ -1,7 +1,6 @@
-//! The preferences (implementation-plan P8.2a, P9.2a; ADR 0029 §9–§10, ADR 0031 §6;
-//! document-model.md §5): the defaults for new sessions and for command options, the math font
+//! The preferences: the defaults for new sessions and for command options, the math font
 //! and size, the colour theme, the engine's time limit and the plot's simplify-first flag, read
-//! from and written to `preferences.toml`.
+//! from and written to the preferences file.
 
 use std::ops::RangeInclusive;
 
@@ -23,29 +22,29 @@ pub const MATH_FONTS: [&str; 3] = [
     "New Computer Modern Math",
 ];
 
-/// The `input_mode` values as `preferences.toml` and the session file spell them; the
+/// The `input_mode` values as the preferences file and the session file spell them; the
 /// preferences form offers them capitalized as labels (`character` → `Character`).
 pub(crate) const INPUT_MODES: [(&str, InputMode); 2] = [
     ("character", InputMode::Character),
     ("word", InputMode::Word),
 ];
-/// The `implicit_mul` values as `preferences.toml` and the session file spell them; the
+/// The `implicit_mul` values as the preferences file and the session file spell them; the
 /// preferences form offers them capitalized as labels.
 pub(crate) const IMPLICIT_MULS: [(&str, ImplicitMul); 2] = [
     ("normal", ImplicitMul::Normal),
     ("tight", ImplicitMul::Tight),
 ];
-/// The `domain` values as `preferences.toml` and the session file spell them; the preferences
+/// The `domain` values as the preferences file and the session file spell them; the preferences
 /// form offers them capitalized as labels.
 pub(crate) const DOMAINS: [(&str, Domain); 2] =
     [("real", Domain::Real), ("complex", Domain::Complex)];
-/// The `angle_unit` values as `preferences.toml` and the session file spell them; the
+/// The `angle_unit` values as the preferences file and the session file spell them; the
 /// preferences form offers them capitalized as labels.
 pub(crate) const ANGLE_UNITS: [(&str, AngleUnit); 2] =
     [("radian", AngleUnit::Radian), ("degree", AngleUnit::Degree)];
 
-/// The colour theme (implementation-plan P9.2a; ADR 0031 §6): `[appearance] theme` in
-/// `preferences.toml`, cycled by View ▸ Theme.
+/// The colour theme: the `[appearance] theme` key of the preferences file, cycled by
+/// View ▸ Theme.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
     /// Follow the operating system's light or dark setting.
@@ -78,7 +77,7 @@ impl Theme {
     }
 }
 
-/// The `theme` values as `preferences.toml` spells them; the preferences form offers them
+/// The `theme` values as the preferences file spells them; the preferences form offers them
 /// capitalized as labels ([`Theme::name`]).
 pub(crate) const THEMES: [(&str, Theme); 3] = [
     ("system", Theme::System),
@@ -99,12 +98,11 @@ pub struct Preferences {
     pub math_font: String,
     /// The math size in points at zoom step 0 (`[appearance] math_size`).
     pub math_size: i64,
-    /// The colour theme (`[appearance] theme`; implementation-plan P9.2a).
+    /// The colour theme.
     pub theme: Theme,
     /// The engine's time limit in seconds (`[engine] time_limit_seconds`).
     pub time_limit_seconds: i64,
-    /// Whether `P` simplifies with the engine before plotting (`[plot] simplify_first`; ADR
-    /// 0028 §1).
+    /// Whether `P` simplifies with the engine before plotting (`[plot] simplify_first`).
     pub simplify_first: bool,
 }
 
@@ -123,7 +121,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    /// Reads `preferences.toml`. Every key is optional: a missing key, table or file keeps its
+    /// Reads the preferences file. Every key is optional: a missing key, table or file keeps its
     /// default. A key whose value is the wrong type, an unknown name or out of its range keeps
     /// its default and adds one issue naming the key (`preferences: math_size: …`); text that
     /// is not TOML gives all the defaults and one issue. Unknown keys are ignored.
@@ -180,9 +178,8 @@ impl Preferences {
         (prefs, issues)
     }
 
-    /// Writes the preferences as `preferences.toml` text, every key in its table, in the order
-    /// of document-model.md §5; [`Preferences::from_toml`] reads it back unchanged, with no
-    /// issue.
+    /// Writes the preferences as TOML text, every key in its table;
+    /// [`Preferences::from_toml`] reads it back unchanged, with no issue.
     pub fn to_toml(&self) -> String {
         let defaults = &self.session_defaults;
         format!(
@@ -219,7 +216,7 @@ impl Preferences {
     }
 
     /// The default this preference gives the argument `arg` of the command `command`'s form, if
-    /// any (ADR 0029 §10): over the registry's static default, which stays Derive's. Today only
+    /// any: over the registry's static default, which stays Derive's. Today only
     /// Approximate's digits.
     pub fn arg_default(&self, command: &str, arg: &str) -> Option<acas_session::ArgValue> {
         match (command, arg) {

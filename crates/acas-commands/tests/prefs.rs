@@ -1,5 +1,5 @@
-//! The preferences (implementation-plan P8.2a; ADR 0029 §9–§10; document-model.md §5):
-//! `preferences.toml` read with per-key fallbacks and issues, written back, and fed into the
+//! The preferences:
+//! The preferences file: read with per-key fallbacks and issues, written back, and fed into the
 //! engine's time limit, the Approximate form's default and a new session.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, Theme, update};

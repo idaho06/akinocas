@@ -1,12 +1,11 @@
-//! A command's argument form (implementation-plan P6.2b loop 1; ADR 0027 §5–§9, §11, §13, §21;
-//! interaction.md §5): every math command opens one instead of running at once — the first
+//! A command's argument form: every math command opens one instead of running at once — the first
 //! field is the expression (`#n`, another `#k`, or a typed expression), then one field per
 //! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
 //! field's option letter picks it and moves on — on the last field the letter submits the form at
-//! once (ADR 0035), `Esc` closes the form back to the mode it was
+//! once, `Esc` closes the form back to the mode it was
 //! opened from, and `Enter` submits it (see [`submit`](crate::update)). A `Bindings` argument
 //! (Substitute) is expanded when the form opens into one field per free variable of the target,
-//! or one `value` field for a selected part (ADR 0027 §10). This module holds the form's state
+//! or one `value` field for a selected part. This module holds the form's state
 //! and its pure rules; the opening and submitting live with the other commands in
 //! [`crate::update`].
 
@@ -24,7 +23,7 @@ use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
-/// The open form (ADR 0027 §5, §9): the command it runs and its fields; `focus` is an index
+/// The open form: the command it runs and its fields; `focus` is an index
 /// into `fields`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormState {
@@ -58,14 +57,14 @@ pub struct FormField {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldKind {
     /// The first field: the expression the command runs on — `#n` of the highlighted entry,
-    /// another `#k`, or a typed expression (ADR 0027 §6, §21).
+    /// another `#k`, or a typed expression.
     Target,
     /// An argument field.
     Arg(ArgKind),
 }
 
-/// What a submitted form's expression field (field 0) resolves to (ADR 0027 §6, §13, §21;
-/// derive-reference check 25): the command's target, with what the results record.
+/// What a submitted form's expression field (field 0) resolves to: the command's target,
+/// with what the results record.
 #[derive(Clone, Debug)]
 pub(crate) enum FormTarget {
     /// Left as it is — blank, or `#n` of the highlighted entry: the highlighted entry `source`
@@ -88,7 +87,7 @@ pub(crate) enum FormTarget {
         expr: Option<Expr>,
     },
     /// A typed expression: no entry of its own, recorded as the argument `target` so
-    /// `entry.reevaluate` can replay it (ADR 0027 §21).
+    /// `entry.reevaluate` can replay it.
     Typed(Expr),
 }
 
@@ -108,10 +107,9 @@ impl FormTarget {
         }
     }
 
-    /// The whole expression of a run on a selected part (ADR 0027 §10; derive-reference check
-    /// 17): when the target is the highlighted entry running on a selected part, its whole
-    /// expression — [`Self::expr`] is that part; `None` when the command runs on a whole
-    /// expression already.
+    /// The whole expression of a run on a selected part: when the target is the highlighted
+    /// entry running on a selected part, its whole expression — [`Self::expr`] is that part;
+    /// `None` when the command runs on a whole expression already.
     pub(crate) fn whole_on_part(&self) -> Option<&Expr> {
         match self {
             FormTarget::Highlighted {
@@ -124,7 +122,7 @@ impl FormTarget {
     }
 
     /// The source entry the results record as their input: the highlighted entry or the `#k`
-    /// entry, and `None` for a typed expression (ADR 0027 §21).
+    /// entry, and `None` for a typed expression.
     pub(crate) fn source(&self) -> Option<EntryId> {
         match self {
             FormTarget::Highlighted { source, .. } => *source,
@@ -144,22 +142,22 @@ impl FormTarget {
     }
 }
 
-/// Opens `spec`'s form (ADR 0027 §5): the mode becomes Form (see [`enter_mode`]) and, unless a
+/// Opens `spec`'s form: the mode becomes Form (see [`enter_mode`]) and, unless a
 /// form is already open (it is replaced, keeping `return_mode`), `return_mode` becomes the
 /// current mode; the selection is kept. The first field is the expression, pre-filled with
 /// `#n` of the highlighted entry (empty when nothing is highlighted); each argument field holds
 /// its default on the command's target — the highlighted entry's expression, or its selected
 /// part (see [`select::command_target`]), or `x` when nothing is highlighted. An
-/// [`ArgKind::Bindings`] argument is expanded instead (see [`binding_fields`], ADR 0027 §10).
+/// [`ArgKind::Bindings`] argument is expanded instead.
 /// The focus starts on the first argument field, or on the expression field when there is
-/// none. No busy or applicability check happens here: both happen at submit (ADR 0027 §13).
+/// none. No busy or applicability check happens here: both happen at submit.
 pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
     let (target, selection) = match highlighted_expr_ref(state) {
         Some(expr) => select::command_target(expr, state.selection.as_ref()),
         None => (sym("x"), None),
     };
     let mut defaults = default_args(spec, &target);
-    // A preference sets a form's default over the registry's (ADR 0029 §10).
+    // A preference sets a form's default over the registry's.
     for arg in &spec.args {
         if let Some(value) = state.prefs.arg_default(spec.id.as_str(), &arg.name) {
             defaults.insert(arg.name.clone(), value);
@@ -196,7 +194,7 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
 }
 
 /// Opens a form whose fields are given explicitly, with no expression field — an App command's
-/// form (ADR 0028 §12; implementation-plan P7.9 loop c): like [`open`], the mode becomes Form
+/// form: like [`open`], the mode becomes Form
 /// (see [`enter_mode`]) and, unless a form is already open (it is replaced, keeping
 /// `return_mode`), `return_mode` becomes the current mode; the focus starts on the first field.
 /// The selection is kept.
@@ -235,8 +233,8 @@ pub(crate) fn expr_field(name: &str, label: &str, text: impl Into<String>) -> Fo
     )
 }
 
-/// The fields an [`ArgKind::Bindings`] argument expands into when the form opens (ADR 0027
-/// §10; derive-reference §2c check 17): when the selection `selection` is a non-root path
+/// The fields an [`ArgKind::Bindings`] argument expands into when the form opens: when the
+/// selection `selection` is a non-root path
 /// inside the highlighted entry, `target` is the selected part and there is ONE `value` field
 /// pre-filled with the part's canonical text; otherwise one field per free variable of
 /// `target`, alphabetical, named `sub:<name>` and pre-filled with the name. No free variable
@@ -264,7 +262,7 @@ fn default_text(name: &str, defaults: &BTreeMap<String, ArgValue>) -> String {
     }
 }
 
-/// `Action::FormFocus(index)` (implementation-plan P8.2d, the owner's P8.2c live check): the
+/// `Action::FormFocus(index)`: the
 /// clicked field `index` becomes the focused field. A no-op without a form or when `index` is
 /// out of range.
 pub(crate) fn focus_field(state: &mut AppState, index: usize) {
@@ -293,7 +291,7 @@ pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
     };
 }
 
-/// `Action::FormStep(index, step)` (P8.1e: `←`/`→` in a choice field): the choice field `index`
+/// `Action::FormStep(index, step)` (`←`/`→` in a choice field): the choice field `index`
 /// takes the option `step` (−1 or +1) places from its current one, wrapping around; the focus
 /// does not move. A no-op without a form, out of range, or on a field that is not a choice.
 pub(crate) fn step_choice(state: &mut AppState, index: usize, step: i32) {
@@ -362,7 +360,7 @@ pub(crate) fn yes_no_field(name: &str, label: &str, on: bool) -> FormField {
 /// letter, the field takes that option's label and, when `index` is the focused field and not
 /// the last, the focus moves to the next field; any other text changes nothing (the arrows step
 /// through the options with [`step_choice`]). Returns `true` when the letter picked an option
-/// on the **last** field: the pick then submits the form at once (ADR 0035), which the caller
+/// on the **last** field: the pick then submits the form at once, which the caller
 /// does.
 pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) -> bool {
     let Some(form) = state.form.as_mut() else {
@@ -410,7 +408,7 @@ pub(crate) fn single_char(text: &str) -> Option<char> {
 }
 
 /// `form.cancel` (Esc): closes the form without running the command and returns to the mode
-/// the form was opened from (`return_mode`, ADR 0027 §9); the selection is kept. A no-op
+/// the form was opened from; the selection is kept. A no-op
 /// without an open form.
 pub(crate) fn cancel(state: &mut AppState) {
     if state.form.is_some() {
@@ -418,15 +416,15 @@ pub(crate) fn cancel(state: &mut AppState) {
     }
 }
 
-/// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`,
-/// ADR 0027 §9; see [`leave_mode`]).
+/// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`;
+/// see [`leave_mode`]).
 pub(crate) fn close(state: &mut AppState) {
     state.form = None;
     leave_mode(state);
 }
 
-/// Puts `form` back as the open form, with `<name>: check the form` on the status line (ADR 0027
-/// §13): a refused submit that keeps the form open, so it can be tried again.
+/// Puts `form` back as the open form, with `<name>: check the form` on the status line:
+/// a refused submit that keeps the form open, so it can be tried again.
 pub(crate) fn refuse_submit(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -438,7 +436,7 @@ pub(crate) fn refuse_submit(
 }
 
 /// Converts the form's argument fields (all but the expression) into the command's arguments,
-/// inserted into `args` keyed by field name (ADR 0026 §9), each through [`convert_field`]:
+/// inserted into `args` keyed by field name, each through [`convert_field`]:
 /// setting a field's `error` and returning `false` when a field is invalid (the arguments
 /// collected so far stay in `args`).
 pub(crate) fn collect_args(
@@ -462,8 +460,8 @@ pub(crate) fn collect_args(
     valid
 }
 
-/// Resolves a submitted form's expression field (field 0, trimmed) against `state` (ADR 0027
-/// §6, §13, §21; derive-reference check 25) and returns the command's target — or `None`, with
+/// Resolves a submitted form's expression field (field 0, trimmed) against `state` and
+/// returns the command's target — or `None`, with
 /// field 0's `error` set, when the text is invalid. Blank, or exactly `#n` of the highlighted
 /// entry, keeps the highlighted entry as it is — with its selected part as the target in Select
 /// mode. `#k` is the whole entry at position `k`, never primed: `no entry #k` when there is
@@ -566,7 +564,7 @@ fn convert_field(
             }
         }
         // Never reached: a Bindings argument is expanded into its fields when the form opens
-        // (ADR 0027 §10), so no field carries this kind.
+        //, so no field carries this kind.
         FieldKind::Arg(ArgKind::Bindings) => Ok(None),
     }
 }

@@ -1,4 +1,4 @@
-//! The preferences form (implementation-plan P8.2c; ADR 0029 §9–§10): File ▸ Preferences…
+//! The preferences form: File ▸ Preferences…
 //! (`app.preferences`) opens an App form with the current preferences; its submit sets
 //! [`crate::AppState::prefs`] and asks the app to save and apply them.
 //!
@@ -19,7 +19,7 @@
 //! whole number in its range gets the error `a whole number from <min> to <max>` and the form
 //! stays open; otherwise the preferences are replaced, the form closes, `Preferences saved` is
 //! said and [`crate::Effect::SavePreferences`] is returned. The session itself does not change
-//! (ADR 0019 §4): the session defaults apply to the next New.
+//!: the session defaults apply to the next New.
 
 use std::ops::RangeInclusive;
 
@@ -95,7 +95,7 @@ pub(crate) fn open(state: &mut AppState) {
 /// unchanged). Otherwise the preferences are replaced by the form's values — the choices by
 /// their labels — with `session_defaults.assumptions` kept as it was, the form closes,
 /// `Preferences saved` is said and [`Effect::SavePreferences`] is returned for the app to save
-/// and apply them. The session itself does not change (ADR 0019 §4): the session defaults apply
+/// and apply them. The session itself does not change: the session defaults apply
 /// to the next New.
 pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
     let digits = int_value(&mut form, "approximate_digits");
@@ -222,7 +222,7 @@ fn apply_choice<T: Copy + PartialEq>(
     }
 }
 
-/// `app.reset_preferences` (File ▸ Reset preferences; implementation-plan P8.2d): opens a form
+/// `app.reset_preferences`: opens a form
 /// with one choice field `answer`, labelled `Reset to the defaults`, with `Reset` (r) and
 /// `Cancel` (c), `Reset` by default.
 pub(crate) fn open_reset(state: &mut AppState) {
@@ -237,7 +237,7 @@ pub(crate) fn open_reset(state: &mut AppState) {
 
 /// `form.submit` of the reset form: `Reset` sets the default preferences, closes the form, says
 /// `Preferences reset` and returns [`Effect::SavePreferences`] of the defaults; `Cancel` closes
-/// the form and changes nothing. The session itself does not change (ADR 0019 §4).
+/// the form and changes nothing. The session itself does not change.
 pub(crate) fn submit_reset(state: &mut AppState, form: &FormState) -> Vec<Effect> {
     let reset = form::field_text(form, "answer") == "Reset";
     form::close(state);

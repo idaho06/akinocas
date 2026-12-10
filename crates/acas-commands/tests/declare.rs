@@ -1,13 +1,12 @@
-//! Session ▸ Declare variable… (implementation-plan P9.8c; ADR 0031 §7; derive-reference checks
-//! 44–47). The form follows Derive's three prompts: the variable, then Value / Integer / Real /
-//! Complex (Real first), then the interval All / Positive / Negative / nonpoSitive / nonneGative
-//! (All first), with Derive's letters; a Value field for Value. Nonscalar and Interval with
-//! bounds are not offered (ADR 0031 §7). The variable starts as the highlighted entry's
-//! preferred variable (P), and the domain and interval show that name's current declaration,
-//! also after the name is edited (check 46). Submit appends the declaration entry — or, for
-//! Value, the definition `name := value` (check 44) — as one undo step, highlighted, back to the
-//! mode the form came from. The engine gets the session's assumptions, and a command on a
-//! declaration entry is refused (P).
+//! Session ▸ Declare variable…. The form follows Derive's three prompts: the variable, then
+//! Value / Integer / Real / Complex (Real first), then the interval All / Positive / Negative /
+//! nonpoSitive / nonneGative (All first), with Derive's letters; a Value field for Value.
+//! Nonscalar and Interval with bounds are not offered. The variable starts as the highlighted
+//! entry's preferred variable, and the domain and interval show that name's current
+//! declaration, also after the name is edited. Submit appends the declaration entry — or, for
+//! Value, the definition `name := value` — as one undo step, highlighted, back to the mode the
+//! form came from. The engine gets the session's assumptions, and a command on a declaration
+//! entry is refused.
 
 use acas_commands::{
     Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Registry, update,
@@ -200,7 +199,7 @@ fn derives_letters_pick_the_interval() {
 
 #[test]
 fn a_multi_letter_name_is_one_name_in_character_mode() {
-    // As on the left of `:=` (N7) and in a typed declaration.
+    // As on the left of `:=` and in a typed declaration.
     let mut state = AppState::new();
     declare_via_form(&mut state, "rate", "r", "p");
     assert_eq!(last_expr(&state), declare("rate", "real", "positive"));
@@ -208,7 +207,7 @@ fn a_multi_letter_name_is_one_name_in_character_mode() {
 
 #[test]
 fn value_appends_a_definition() {
-    // derive-reference check 44: Value appends `x := 5`.
+    // Value appends `x := 5`.
     let mut state = AppState::new();
     run(&mut state, "session.declare");
     edit(&mut state, "name", "a");
@@ -263,7 +262,7 @@ fn complex_takes_no_interval() {
 
 #[test]
 fn the_form_shows_the_names_current_declaration() {
-    // derive-reference check 46: after `x` is declared Positive, the form shows Positive.
+    // After `x` is declared Positive, the form shows Positive.
     let mut state = AppState::new();
     declare_via_form(&mut state, "x", "r", "p");
     declare_via_form(&mut state, "n", "i", "a");
@@ -310,12 +309,11 @@ fn a_command_on_a_declaration_is_refused() {
     );
 }
 
-// ---------------------------------------------------------------- greying, kept for later phases
+// ---------------------------------------------------------------- greying
 
 #[test]
 fn a_command_can_still_be_greyed() {
-    // ADR 0031 (owner, 2026-12-08): the later-phase list is empty after 0.1.0's last command,
-    // but the greying stays for later features.
+    // The built-in registry lists no unavailable commands, but the greying stays.
     let registry = Registry::builtin().with_unavailable(&["algebra.check"]);
     assert!(!registry.is_available("algebra.check"));
     assert!(!registry.is_enabled("algebra.check", Mode::Home));

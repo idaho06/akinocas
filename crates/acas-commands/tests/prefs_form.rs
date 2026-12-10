@@ -1,4 +1,4 @@
-//! The preferences form (implementation-plan P8.2c; ADR 0029 §9–§10): File ▸ Preferences…
+//! The preferences form: File ▸ Preferences…
 //! opens a form with the current preferences, and its submit replaces them and asks the app to
 //! save and apply them; the session does not change.
 
@@ -215,10 +215,10 @@ fn the_new_digits_reach_the_approximate_form() {
     assert_eq!(state.form.as_ref().unwrap().fields[index].text, "15");
 }
 
-// ---------------------------------------------------------------- reset (P8.2d)
+// ---------------------------------------------------------------- reset
 
-/// The owner's P8.2c live check (2026-12-07): a way back to the defaults. File ▸ Reset
-/// preferences asks first (P), then applies and saves the defaults.
+/// A way back to the defaults. File ▸ Reset preferences asks first, then applies and saves
+/// the defaults.
 #[test]
 fn reset_asks_first() {
     let mut state = AppState::new();
