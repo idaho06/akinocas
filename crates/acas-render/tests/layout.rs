@@ -1,4 +1,4 @@
-//! Formula layout with formulary (implementation-plan P2.6; architecture.md §4.5).
+//! Formula layout with formulary.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, Path};

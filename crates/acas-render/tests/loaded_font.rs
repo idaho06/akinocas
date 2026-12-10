@@ -1,5 +1,5 @@
-//! A math font is loaded once and reused for every layout (P2.6 follow-up; the app re-lays-out
-//! on every keystroke).
+//! A math font is loaded once and reused for every layout; the app re-lays out on every
+//! keystroke.
 
 use acas_expr::build::*;
 use acas_render::{LoadedFont, MathFont, RenderError, render};

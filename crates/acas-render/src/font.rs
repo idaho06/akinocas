@@ -6,7 +6,7 @@
 pub struct MathFont {
     /// The font's display name, for example `"STIX Two Math"`.
     pub name: &'static str,
-    /// The file name under `assets/fonts/`, as listed in `LICENSES.md`.
+    /// The bundled font file's name.
     pub file: &'static str,
     /// The font file's bytes, embedded at build time.
     pub bytes: &'static [u8],

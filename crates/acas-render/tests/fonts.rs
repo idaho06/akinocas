@@ -1,5 +1,5 @@
-//! The bundled math fonts (implementation-plan P2.6). cargo-deny cannot check font licences, so
-//! these tests tie each embedded font to its licence file.
+//! The bundled math fonts. cargo-deny cannot check font licences, so these tests tie each
+//! embedded font to its licence file.
 
 use acas_render::MathFont;
 use skrifa::raw::{FontRef, TableProvider};
@@ -61,8 +61,8 @@ fn every_font_has_a_math_table() {
     }
 }
 
-/// Every font file has a row in LICENSES.md that names a licence file (`see `X``), and that
-/// licence file is next to it.
+/// Every bundled font has a licence entry that names a licence file (`see `X``), and that
+/// licence file ships next to the font.
 #[test]
 fn every_font_has_its_licence_file() {
     let md = licences_md();
@@ -84,8 +84,8 @@ fn every_font_has_its_licence_file() {
     }
 }
 
-/// Nothing in assets/fonts is unaccounted for: every file is a bundled font, a licence file
-/// named in LICENSES.md, or LICENSES.md itself.
+/// Nothing in the fonts asset dir is unaccounted for: every file is a bundled font, a licence
+/// file named in the licence list, or the list itself.
 #[test]
 fn no_unlisted_files_in_the_fonts_dir() {
     let md = licences_md();
