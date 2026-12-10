@@ -1,0 +1,147 @@
+//! The windowed MCP bridge: with `--mcp` and a display, the app serves the MCP server on a
+//! thread and drains its request channel each frame, dispatching every request as
+//! `Action::Mcp` — so engine jobs run on the app's own engine host and the reply reaches the
+//! request's channel when the job answers. Driven here with `egui_kittest` and a scripted
+//! `FakeEngine`.
+
+mod common;
+use common::*;
+
+use std::ffi::OsStr;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use acas_app::app::AkinoApp;
+use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
+use acas_engine::{EngineOp, EngineOutput, EngineResponse, FakeEngine};
+use acas_expr::parser::{ParseContext, parse};
+use acas_expr::{Expr, print_canonical};
+
+/// An app with the scripted engine and the app end of an MCP request channel.
+fn app_with_channel(responses: Vec<EngineResponse>) -> (App<FakeEngine>, mpsc::Sender<McpRequest>) {
+    let (tx, rx) = mpsc::channel();
+    let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
+        .expect("app")
+        .with_mcp_requests(rx);
+    (harness(app), tx)
+}
+
+/// Sends one request with a fresh reply channel and returns the reply receiver.
+fn send(tx: &mpsc::Sender<McpRequest>, kind: McpRequestKind) -> mpsc::Receiver<McpReply> {
+    let (rtx, rrx) = mpsc::channel();
+    tx.send(McpRequest {
+        kind,
+        reply: ReplyTx(Arc::new(rtx)),
+    })
+    .expect("send");
+    rrx
+}
+
+/// Parses `text` in the default context.
+fn typed(text: &str) -> Expr {
+    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+/// Waits for the reply on `rrx`.
+fn await_reply(rrx: mpsc::Receiver<McpReply>) -> McpReply {
+    rrx.recv_timeout(Duration::from_secs(10))
+        .expect("the request is answered")
+}
+
+#[test]
+fn an_append_request_lands_as_an_entry_and_is_answered() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::Append {
+            text: "38*42".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Text(Ok(text)) => {
+            assert!(text.contains("#1"), "{text}");
+            assert!(text.contains("38*42"), "{text}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(h.state().session().entries().len(), 1, "the entry landed");
+}
+
+#[test]
+fn a_run_op_request_runs_on_the_app_engine_and_answers() {
+    let (mut h, tx) = app_with_channel(vec![Ok(EngineOutput {
+        results: vec![typed("5*x")],
+        note: None,
+    })]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::RunOp {
+            expr: "2x+3x".to_owned(),
+            op: McpOp::Simplify,
+            command: "simplify".to_owned(),
+            time_limit_ms: 60_000,
+        },
+    );
+    h.run_steps(2);
+    settle(&mut h);
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Engine(Ok(output)) => {
+            assert_eq!(print_canonical(&output.results[0]), "5*x");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The job went through the app's own engine host, with the request's time limit.
+    let requests = h.state().requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(matches!(requests[0].op, EngineOp::Simplify { .. }), "{requests:?}");
+    assert_eq!(requests[0].time_limit_ms, 60_000, "{requests:?}");
+    // A successful result lands as a session entry, as in the headless server.
+    assert_eq!(h.state().session().entries().len(), 1, "the result landed");
+}
+
+#[test]
+fn a_cancel_run_request_is_answered() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let rrx = send(&tx, McpRequestKind::CancelRun);
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Text(Ok(text)) => assert_eq!(text, "cancelled"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_parse_error_request_is_answered_with_the_error() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::Append {
+            text: "2+".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Text(Err(message)) => assert!(!message.is_empty(), "{message}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(h.state().session().entries().is_empty(), "nothing landed");
+}
+
+// ---------------------------------------------------------------- display detection
+
+#[test]
+fn display_detection_follows_the_environment() {
+    if cfg!(windows) {
+        // A GUI-subsystem program always has a display on Windows.
+        assert!(acas_app::mcp::display_available_in(None, None));
+        return;
+    }
+    assert!(acas_app::mcp::display_available_in(
+        Some(OsStr::new("wayland-0")),
+        None
+    ));
+    assert!(acas_app::mcp::display_available_in(None, Some(OsStr::new(":0"))));
+    assert!(!acas_app::mcp::display_available_in(None, None));
+}
