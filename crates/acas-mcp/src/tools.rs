@@ -1,36 +1,24 @@
-//! The MCP tools: the twenty `tools/call` entry points of the server — the six engine
-//! operations, the four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`)
-//! that build the same unevaluated node the GUI's building commands build and run it as a
-//! Simplify; `substitute`, which runs in the expression tree and never touches the engine;
-//! `plot`, which samples a curve with acas-plot, adds it to the session's plot and returns
-//! its SVG, also without an engine job; and the eight session tools (`append`, `entry`,
-//! `entries`, `define`, `declare`, `reset`, `save`, `open`) that read and edit the session
-//! itself.
+//! The MCP tools: the twenty `tools/call` entry points of the server. Every tool builds an
+//! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
+//! in-process with `update()` and its own engine; windowed, the app drains it from the request
+//! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
+//! four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests
+//! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and the eight
+//! session tools (`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`) as
+//! text replies, and `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture.
 //!
-//! Invariants: expression arguments parse with the server's session context (so `#n`
-//! references and defined names work), engine jobs run one at a time on a blocking thread with
-//! the engine slot locked, a successful engine result lands as a session entry so a later `#n`
-//! resolves to it, a `notifications/cancelled` for the call cancels the job's
-//! [`CancelToken`] — rmcp drops the cancelled call's reply itself — and `save`/`open` touch
-//! only `*.acas` files under the server process's working directory.
+//! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
+//! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
+//! the cancelled call's reply itself; and `save`/`open` touch only `*.acas` files under the
+//! server process's working directory.
 
-use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 
-use acas_commands::AppState;
-use acas_engine::{
-    CancelToken, EngineError, EngineOp, EngineRequest, FactorAmount, SimplifyOptions,
-};
-use acas_expr::{
-    Expr, Head, Name,
-    build::{declare as declare_expr, int, node, sym},
-    names::LIMIT_DIRECTIONS,
-    print_canonical, print_latex, substitute as substitute_expr,
-};
-use acas_plot::{CurveKind, View, svg::SvgCurve};
-use acas_session::{Body, Curve, Entry, Provenance, Session};
+use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
+use acas_engine::CancelToken;
+use acas_expr::{Expr, print_canonical, print_latex};
 use rmcp::{
     RoleServer,
     handler::server::wrapper::Parameters,
@@ -41,28 +29,10 @@ use rmcp::{
     tool, tool_router,
 };
 
-use crate::server::AkinoServer;
+use crate::server::{AkinoServer, Backend};
 
 /// The per-call time limit of an engine job when the caller does not override it.
 const DEFAULT_TIME_LIMIT_MS: u64 = 60_000;
-
-/// The `plot` tool's curve colours, in curve order: the app's fixed plot palette as RGB
-/// triples, so the returned SVG and a mirrored window's pane agree.
-const PLOT_PALETTE: [[u8; 3]; 7] = [
-    [0x42, 0x79, 0xE0],
-    [0xE0, 0x51, 0x2E],
-    [0x2C, 0xA0, 0x2C],
-    [0x94, 0x6B, 0xC8],
-    [0xE0, 0x9F, 0x3E],
-    [0x00, 0x9E, 0xD0],
-    [0xD5, 0x5E, 0x00],
-];
-
-/// One bound pair of the `plot` tool's default view: −10..10.
-const DEFAULT_VIEW_BOUND: f64 = 10.0;
-
-/// The `plot` tool's default picture size in pixels (width, height).
-const DEFAULT_SIZE: (u32, u32) = (600, 400);
 
 /// The arguments of the `simplify` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -234,7 +204,7 @@ struct SubstituteArgs {
     /// The expression to substitute in.
     expr: String,
     /// The `[from, to]` pairs, substituted left to right.
-    pairs: Vec<[String; 2]>,
+    pairs: Vec<(String, String)>,
 }
 
 /// The arguments of the `plot` tool.
@@ -350,12 +320,9 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_op(
             &context,
+            args.expr,
+            McpOp::Simplify,
             "simplify",
-            &args.expr,
-            |expr| EngineOp::Simplify {
-                expr,
-                options: SimplifyOptions::default(),
-            },
             args.time_limit_ms,
         )
         .await
@@ -369,15 +336,11 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<ExpandArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let vars = names(args.vars);
-        self.run_op(
-            &context,
-            "expand",
-            &args.expr,
-            |expr| EngineOp::Expand { expr, vars },
-            args.time_limit_ms,
-        )
-        .await
+        let op = McpOp::Expand {
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(&context, args.expr, op, "expand", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -388,16 +351,12 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<FactorArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let amount = factor_amount(args.amount.as_deref());
-        let vars = names(args.vars);
-        self.run_op(
-            &context,
-            "factor",
-            &args.expr,
-            |expr| EngineOp::Factor { expr, amount, vars },
-            args.time_limit_ms,
-        )
-        .await
+        let op = McpOp::Factor {
+            amount: args.amount,
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(&context, args.expr, op, "factor", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -408,15 +367,11 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<ApproximateArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let digits = args.digits.unwrap_or(10);
-        self.run_op(
-            &context,
-            "approximate",
-            &args.expr,
-            |expr| EngineOp::Approximate { expr, digits },
-            args.time_limit_ms,
-        )
-        .await
+        let op = McpOp::Approximate {
+            digits: args.digits.unwrap_or(10),
+        };
+        self.run_op(&context, args.expr, op, "approximate", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -427,15 +382,11 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SolveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let vars = names(args.vars);
-        self.run_op(
-            &context,
-            "solve",
-            &args.expr,
-            |expr| EngineOp::Solve { expr, vars },
-            args.time_limit_ms,
-        )
-        .await
+        let op = McpOp::Solve {
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(&context, args.expr, op, "solve", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -448,9 +399,9 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_op(
             &context,
+            args.expr,
+            McpOp::Check,
             "check",
-            &args.expr,
-            EngineOp::Check,
             args.time_limit_ms,
         )
         .await
@@ -464,23 +415,12 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<DerivativeArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let DerivativeArgs {
-            expr,
-            var,
-            order,
-            time_limit_ms,
-        } = args;
-        let order = u64::from(order.unwrap_or(1));
-        self.run_calculus(
-            &context,
-            "derivative",
-            move |session| {
-                let f = parse_expr(session, &expr)?;
-                Ok(node(Head::Diff, vec![f, sym(&var), int(order)]))
-            },
-            time_limit_ms,
-        )
-        .await
+        let op = McpOp::Diff {
+            var: args.var,
+            order: args.order.unwrap_or(1),
+        };
+        self.run_op(&context, args.expr, op, "derivative", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -491,39 +431,14 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<IntegrateArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let IntegrateArgs {
-            expr,
-            var,
-            lower,
-            upper,
-            time_limit_ms,
-        } = args;
-        // A definite integral needs both bounds, so one bound alone is a tool error rather
-        // than a silently indefinite integral.
-        let bounds = match (lower, upper) {
-            (Some(lower), Some(upper)) => Some((lower, upper)),
-            (None, None) => None,
-            _ => {
-                return Ok(tool_error(
-                    "give both lower and upper, or neither for an indefinite integral",
-                ));
-            }
+        // Both bounds or neither: the backend rejects one bound alone.
+        let op = McpOp::Integrate {
+            var: args.var,
+            lower: args.lower,
+            upper: args.upper,
         };
-        self.run_calculus(
-            &context,
-            "integrate",
-            move |session| {
-                let f = parse_expr(session, &expr)?;
-                let mut children = vec![f, sym(&var)];
-                if let Some((lower, upper)) = &bounds {
-                    children.push(parse_expr(session, lower)?);
-                    children.push(parse_expr(session, upper)?);
-                }
-                Ok(node(Head::Integral, children))
-            },
-            time_limit_ms,
-        )
-        .await
+        self.run_op(&context, args.expr, op, "integrate", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -534,43 +449,14 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<LimitArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let LimitArgs {
-            expr,
-            var,
-            at,
-            side,
-            time_limit_ms,
-        } = args;
-        // Any side but left or right is a tool error, so a typo does not silently become a
-        // two-sided limit.
-        let side = match side {
-            Some(side) => match LIMIT_DIRECTIONS
-                .iter()
-                .find(|direction| side.eq_ignore_ascii_case(direction))
-            {
-                Some(direction) => Some(*direction),
-                None => {
-                    return Ok(tool_error(format!(
-                        "unknown side \"{side}\": expected left or right"
-                    )));
-                }
-            },
-            None => None,
+        // The side goes through as given; the backend validates `left`/`right`.
+        let op = McpOp::Limit {
+            var: args.var,
+            at: args.at,
+            side: args.side,
         };
-        self.run_calculus(
-            &context,
-            "limit",
-            move |session| {
-                let f = parse_expr(session, &expr)?;
-                let mut children = vec![f, sym(&var), parse_expr(session, &at)?];
-                if let Some(side) = side {
-                    children.push(sym(side));
-                }
-                Ok(node(Head::Limit, children))
-            },
-            time_limit_ms,
-        )
-        .await
+        self.run_op(&context, args.expr, op, "limit", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -581,27 +467,13 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<TaylorArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let TaylorArgs {
-            expr,
-            var,
-            at,
-            degree,
-            time_limit_ms,
-        } = args;
-        let degree = u64::from(degree);
-        self.run_calculus(
-            &context,
-            "taylor",
-            move |session| {
-                let f = parse_expr(session, &expr)?;
-                Ok(node(
-                    Head::Taylor,
-                    vec![f, sym(&var), parse_expr(session, &at)?, int(degree)],
-                ))
-            },
-            time_limit_ms,
-        )
-        .await
+        let op = McpOp::Taylor {
+            var: args.var,
+            at: args.at,
+            degree: args.degree,
+        };
+        self.run_op(&context, args.expr, op, "taylor", args.time_limit_ms)
+            .await
     }
 
     #[tool(
@@ -609,35 +481,17 @@ impl AkinoServer {
     )]
     async fn substitute(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SubstituteArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let parse = |source: &str| parse_expr(&state.session, source);
-        let expr = match parse(&args.expr) {
-            Ok(expr) => expr,
-            Err(result) => return Ok(result),
-        };
-        let mut pairs = Vec::with_capacity(args.pairs.len());
-        for [from, to] in &args.pairs {
-            let from = match parse(from) {
-                Ok(expr) => expr,
-                Err(result) => return Ok(result),
-            };
-            let to = match parse(to) {
-                Ok(expr) => expr,
-                Err(result) => return Ok(result),
-            };
-            pairs.push((from, to));
-        }
-        let result = substitute_expr(&expr, &pairs);
-        // Like an engine result, the substituted result lands as a session entry, so a later
-        // `#n` in any tool resolves to it.
-        let provenance = command_provenance("substitute", &state.session);
-        state.session.append(result.clone(), None, provenance);
-        Ok(success_result(&[result], None))
+        self.call_text(
+            &context,
+            McpRequestKind::Substitute {
+                expr: args.expr,
+                pairs: args.pairs,
+            },
+        )
+        .await
     }
 
     #[tool(
@@ -645,72 +499,24 @@ impl AkinoServer {
     )]
     async fn plot(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<PlotArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let expr = match parse_expr(&state.session, &args.expr) {
-            Ok(expr) => expr,
-            Err(result) => return Ok(result),
-        };
-        // Definitions expand first, so a defined name plots as its value; any failure is a
-        // tool error and adds no curve.
-        let expanded = match acas_commands::env_from(state.session.definitions()).expand(&expr) {
-            Ok(expanded) => expanded,
-            Err(err) => return Ok(tool_error(err.to_string())),
-        };
-        let kind = match acas_plot::classify(&expanded) {
-            Ok(kind) => kind,
-            Err(err) => return Ok(tool_error(err.to_string())),
-        };
-        // A parametric curve needs a parameter range the tool does not take, so it is refused
-        // rather than sampled over a made-up range.
-        if !matches!(kind, CurveKind::Explicit { .. }) {
-            return Ok(tool_error("parametric curves need a parameter range"));
-        }
-        let angle = acas_commands::plot_angle(state.session.settings().angle_unit);
-        let compiled = match acas_plot::compile_curve(&kind, angle) {
-            Ok(compiled) => compiled,
-            Err(err) => return Ok(tool_error(err.to_string())),
-        };
-        let view = View {
-            x: view_axis(args.xmin, args.xmax),
-            y: view_axis(args.ymin, args.ymax),
-        };
-        // A view needs min < max on both axes, so reversed or empty bounds are a tool error.
-        if view.x.0 >= view.x.1 || view.y.0 >= view.y.1 {
-            return Ok(tool_error("the view needs xmin < xmax and ymin < ymax"));
-        }
-        let size = (
-            args.width.unwrap_or(DEFAULT_SIZE.0),
-            args.height.unwrap_or(DEFAULT_SIZE.1),
-        );
-        // An explicit curve samples across the view's x range.
-        let polylines = compiled.sample(view.x, &view, size);
-        // The curve lands in the session before the response is built, so its reported
-        // position is the 1-based count of curves and its colour follows that position.
-        let index = state.session.curves().len();
-        state.session.add_curve(Curve {
-            expr: expanded,
-            source: None,
-            range: None,
-        });
-        let svg = acas_plot::svg::render(
-            &[SvgCurve {
-                polylines,
-                rgb: PLOT_PALETTE[index % PLOT_PALETTE.len()],
-                label: args.expr.clone(),
-            }],
-            &view,
-            size,
-            true,
-        );
-        Ok(CallToolResult::success(vec![
-            ContentBlock::text(format!("curve #{}: {}", index + 1, args.expr)),
-            ContentBlock::text(svg),
-        ]))
+        let reply = self
+            .dispatch(
+                &context,
+                McpRequestKind::PlotAdd {
+                    expr: args.expr.clone(),
+                    xmin: args.xmin,
+                    xmax: args.xmax,
+                    ymin: args.ymin,
+                    ymax: args.ymax,
+                    width: args.width,
+                    height: args.height,
+                },
+            )
+            .await?;
+        Ok(plot_reply(reply, &args.expr))
     }
 
     #[tool(
@@ -718,17 +524,11 @@ impl AkinoServer {
     )]
     async fn append(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<AppendArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let expr = match parse_expr(&state.session, &args.expr) {
-            Ok(expr) => expr,
-            Err(result) => return Ok(result),
-        };
-        Ok(append_authored(&mut state.session, expr, Some(args.expr)))
+        self.call_text(&context, McpRequestKind::Append { text: args.expr })
+            .await
     }
 
     #[tool(
@@ -736,19 +536,11 @@ impl AkinoServer {
     )]
     async fn entry(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<EntryArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let n = args.n as usize;
-        match state.session.by_position(n) {
-            Some(entry) => Ok(CallToolResult::success(vec![ContentBlock::text(
-                entry_text(n, entry),
-            )])),
-            None => Ok(tool_error(format!("no entry #{n}"))),
-        }
+        self.call_text(&context, McpRequestKind::Entry { n: args.n as usize })
+            .await
     }
 
     #[tool(
@@ -756,21 +548,10 @@ impl AkinoServer {
     )]
     async fn entries(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<EntriesArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let text = state
-            .session
-            .entries()
-            .iter()
-            .enumerate()
-            .map(|(i, entry)| entry_text(i + 1, entry))
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+        self.call_text(&context, McpRequestKind::Entries).await
     }
 
     #[tool(
@@ -778,18 +559,17 @@ impl AkinoServer {
     )]
     async fn define(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<DefineArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let text = format!("{} := {}", args.lhs, args.rhs);
-        let expr = match parse_expr(&state.session, &text) {
-            Ok(expr) => expr,
-            Err(result) => return Ok(result),
-        };
-        Ok(append_authored(&mut state.session, expr, Some(text)))
+        self.call_text(
+            &context,
+            McpRequestKind::Define {
+                lhs: args.lhs,
+                rhs: args.rhs,
+            },
+        )
+        .await
     }
 
     #[tool(
@@ -797,28 +577,17 @@ impl AkinoServer {
     )]
     async fn declare(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<DeclareArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        // The sign domains are intervals of the real line, so they declare `real` plus the
-        // interval; anything else is a tool error listing what is accepted.
-        let domain = args.domain.to_lowercase();
-        let expr = match domain.as_str() {
-            "real" | "complex" | "integer" => declare_expr(&args.name, &domain, "all"),
-            "positive" | "nonnegative" | "negative" | "nonpositive" => {
-                declare_expr(&args.name, "real", &domain)
-            }
-            _ => {
-                return Ok(tool_error(format!(
-                    "unknown domain \"{}\": expected real, complex, integer, positive, nonnegative, negative or nonpositive",
-                    args.domain
-                )));
-            }
-        };
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        Ok(append_authored(&mut state.session, expr, None))
+        self.call_text(
+            &context,
+            McpRequestKind::Declare {
+                name: args.name,
+                domain: args.domain,
+            },
+        )
+        .await
     }
 
     #[tool(
@@ -826,16 +595,10 @@ impl AkinoServer {
     )]
     async fn reset(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<ResetArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        state.session = Session::new();
-        Ok(CallToolResult::success(vec![ContentBlock::text(
-            "session reset",
-        )]))
+        self.call_text(&context, McpRequestKind::Reset).await
     }
 
     #[tool(
@@ -843,26 +606,11 @@ impl AkinoServer {
     )]
     async fn save(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SaveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let path = match session_path(&args.path) {
-            Ok(path) => path,
-            Err(result) => return Ok(result),
-        };
-        let state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        // The write failure is a tool error (a full disk, a vanished directory), not a
-        // protocol error.
-        match state.session.save_to(&path) {
-            Ok(()) => Ok(CallToolResult::success(vec![ContentBlock::text(format!(
-                "saved {} entries to {}",
-                state.session.entries().len(),
-                args.path
-            ))])),
-            Err(err) => Ok(tool_error(err.to_string())),
-        }
+        self.call_file(&context, &args.path, |path| McpRequestKind::Save { path })
+            .await
     }
 
     #[tool(
@@ -870,180 +618,175 @@ impl AkinoServer {
     )]
     async fn open(
         &self,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<OpenArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let path = match session_path(&args.path) {
-            Ok(path) => path,
-            Err(result) => return Ok(result),
-        };
-        // The file is read before the state lock is taken, so the lock is not held during IO;
-        // a missing or malformed file is a tool error and leaves the session untouched.
-        let session = match Session::load_from(&path) {
-            Ok(session) => session,
-            Err(err) => return Ok(tool_error(err.to_string())),
-        };
-        let mut state = match self.locked_state() {
-            Ok(state) => state,
-            Err(result) => return Ok(result),
-        };
-        let count = session.entries().len();
-        state.session = session;
-        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
-            "opened {}: {} entries",
-            args.path, count
-        ))]))
+        self.call_file(&context, &args.path, |path| McpRequestKind::Open { path })
+            .await
     }
 }
 
 impl AkinoServer {
-    /// The locked session state, or a tool error when the lock is poisoned.
-    fn locked_state(&self) -> Result<MutexGuard<'_, AppState>, CallToolResult> {
-        self.state
-            .lock()
-            .map_err(|_| tool_error("the session state is unavailable"))
-    }
-
-    /// Builds the engine request for the operation `make` builds on `source` parsed with the
-    /// session's parse context; see [`AkinoServer::build_request_op`].
-    fn build_request(
+    /// Sends `kind` through the server's backend and waits for the reply. Headless, the request
+    /// is applied in-process on a blocking thread (the state lock is held for the whole call,
+    /// so tool calls serialize), with the job's cancel token wired to
+    /// `notifications/cancelled`. Windowed, the request goes out on the channel to the app,
+    /// which answers on the reply channel — and a cancellation sends a `CancelRun` after it, so
+    /// the app stops the pending job. A channel failure is a protocol error.
+    async fn dispatch(
         &self,
-        source: &str,
-        make: impl FnOnce(Expr) -> EngineOp,
-        time_limit_ms: Option<u64>,
-    ) -> Result<EngineRequest, CallToolResult> {
-        self.build_request_op(
-            |session| Ok(make(parse_expr(session, source)?)),
-            time_limit_ms,
-        )
+        context: &RequestContext<RoleServer>,
+        kind: McpRequestKind,
+    ) -> Result<McpReply, ErrorData> {
+        match self.backend.clone() {
+            Backend::Headless(headless) => {
+                // A cancelled request gets no reply (rmcp drops it), but the job must still
+                // stop, so the request's cancellation token cancels the engine job from a
+                // detached task.
+                let cancel = CancelToken::new();
+                let cancel_on_notify = cancel.clone();
+                let ct = context.ct.clone();
+                tokio::spawn(async move {
+                    ct.cancelled().await;
+                    cancel_on_notify.cancel();
+                });
+                // The backend is synchronous, so the request runs on a blocking thread.
+                match tokio::task::spawn_blocking(move || headless.call(kind, &cancel)).await {
+                    Ok(reply) => Ok(reply),
+                    Err(err) => Ok(McpReply::Text(Err(format!(
+                        "the request did not finish: {err}"
+                    )))),
+                }
+            }
+            Backend::Windowed(sender) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                // On cancellation the app gets a CancelRun after the request, so its pending
+                // job stops; the dummy reply channel is never read. rmcp also cancels the
+                // token once the reply has been sent, so a cancellation that arrives only
+                // after the reply is not forwarded — the request is done by then.
+                let replied = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let watcher_replied = Arc::clone(&replied);
+                let cancel_sender = sender.clone();
+                let ct = context.ct.clone();
+                tokio::spawn(async move {
+                    ct.cancelled().await;
+                    if !watcher_replied.load(std::sync::atomic::Ordering::SeqCst) {
+                        let (dummy_tx, _dummy_rx) = std::sync::mpsc::channel();
+                        let _ = cancel_sender.send(McpRequest {
+                            kind: McpRequestKind::CancelRun,
+                            reply: ReplyTx(Arc::new(dummy_tx)),
+                        });
+                    }
+                });
+                sender
+                    .send(McpRequest {
+                        kind,
+                        reply: ReplyTx(Arc::new(tx)),
+                    })
+                    .map_err(|_| {
+                        ErrorData::internal_error("the app's request channel is closed", None)
+                    })?;
+                let reply = tokio::task::spawn_blocking(move || rx.recv()).await;
+                replied.store(true, std::sync::atomic::Ordering::SeqCst);
+                match reply {
+                    Ok(Ok(reply)) => Ok(reply),
+                    Ok(Err(_)) => Err(ErrorData::internal_error(
+                        "the app dropped the request before answering",
+                        None,
+                    )),
+                    Err(err) => Err(ErrorData::internal_error(
+                        format!("the reply did not arrive: {err}"),
+                        None,
+                    )),
+                }
+            }
+        }
     }
 
-    /// Builds the engine request with `make` building the operation from the session itself —
-    /// for the tools that parse several arguments into one node: the session's definitions as
-    /// the environment, and its settings with its assumptions (an assumption that does not
-    /// parse is a tool error). A parse error in `make` is a tool error too, so no engine
-    /// request is made. The time limit defaults to [`DEFAULT_TIME_LIMIT_MS`].
-    fn build_request_op(
-        &self,
-        make: impl FnOnce(&Session) -> Result<EngineOp, CallToolResult>,
-        time_limit_ms: Option<u64>,
-    ) -> Result<EngineRequest, CallToolResult> {
-        let state = self.locked_state()?;
-        let op = make(&state.session)?;
-        // The session's assumptions — the settings' own plus each declaration entry's — go
-        // with the request, so the declarations reach the engine.
-        let mut settings = state.session.settings().clone();
-        settings.assumptions = state.session.assumptions();
-        let settings = match acas_commands::eval_settings(&settings) {
-            Ok(settings) => settings,
-            Err(err) => return Err(tool_error(err.to_string())),
-        };
-        Ok(EngineRequest {
-            op,
-            env: acas_commands::env_from(state.session.definitions()),
-            settings,
-            time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
-        })
-    }
-
-    /// Runs one engine operation for the calling tool `tool_name`: builds the request from
-    /// `source` and the session, then runs it with [`AkinoServer::run_request`].
+    /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
+    /// `command` name and its optional per-call time limit (default
+    /// [`DEFAULT_TIME_LIMIT_MS`]), and maps the reply as an engine tool's: see
+    /// [`engine_reply`].
     async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
-        tool_name: &str,
-        source: &str,
-        make: impl FnOnce(Expr) -> EngineOp,
+        expr: String,
+        op: McpOp,
+        command: &'static str,
         time_limit_ms: Option<u64>,
     ) -> Result<CallToolResult, ErrorData> {
-        let request = match self.build_request(source, make, time_limit_ms) {
-            Ok(request) => request,
-            Err(result) => return Ok(result),
+        let kind = McpRequestKind::RunOp {
+            expr,
+            op,
+            command: command.to_owned(),
+            time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
         };
-        self.run_request(context, tool_name, request).await
+        Ok(engine_reply(self.dispatch(context, kind).await?))
     }
 
-    /// Runs one of the calculus wrapper tools `tool_name`: `build` parses the tool's arguments
-    /// with the session's parse context and returns the unevaluated calculus node — the same
-    /// node the GUI's building commands append for a later Simplify — which runs here as a
-    /// [`EngineOp::Simplify`], then with [`AkinoServer::run_request`].
-    async fn run_calculus(
+    /// Dispatches `kind` and maps the reply as a session tool's (a text reply): see
+    /// [`text_reply`].
+    async fn call_text(
         &self,
         context: &RequestContext<RoleServer>,
-        tool_name: &str,
-        build: impl FnOnce(&Session) -> Result<Expr, CallToolResult>,
-        time_limit_ms: Option<u64>,
+        kind: McpRequestKind,
     ) -> Result<CallToolResult, ErrorData> {
-        let request = match self.build_request_op(
-            |session| {
-                Ok(EngineOp::Simplify {
-                    expr: build(session)?,
-                    options: SimplifyOptions::default(),
-                })
-            },
-            time_limit_ms,
-        ) {
-            Ok(request) => request,
-            Err(result) => return Ok(result),
-        };
-        self.run_request(context, tool_name, request).await
+        Ok(text_reply(self.dispatch(context, kind).await?))
     }
 
-    /// Runs the built engine `request` for the calling tool `tool_name`: wires
-    /// `notifications/cancelled` to the job's cancel token, runs the job on a blocking
-    /// thread with the engine slot locked, and maps the response to the two-block tool result
-    /// (canonical text, then LaTeX). A successful response's results also land as session
-    /// entries with the tool's command provenance, so a later `#n` resolves to them — the
-    /// state lock is taken again for that, because it is not held during the blocking engine
-    /// run. An engine error is a tool error, not a protocol error.
-    async fn run_request(
+    /// Dispatches a `Save`/`Open` request, built by `kind` from the path: the path policy
+    /// stays here — the backend writes whatever path it is given — so `raw` goes through
+    /// [`session_path`] first and its tool error is the answer when the path is refused.
+    async fn call_file(
         &self,
         context: &RequestContext<RoleServer>,
-        tool_name: &str,
-        request: EngineRequest,
+        raw: &str,
+        kind: impl FnOnce(String) -> McpRequestKind,
     ) -> Result<CallToolResult, ErrorData> {
-        // A cancelled request gets no reply (rmcp drops it), but the job must still stop, so
-        // the request's cancellation token cancels the engine job from a detached task.
-        let cancel = CancelToken::new();
-        let cancel_on_notify = cancel.clone();
-        let request_ct = context.ct.clone();
-        tokio::spawn(async move {
-            request_ct.cancelled().await;
-            cancel_on_notify.cancel();
-        });
-        // The engine is synchronous, so the job runs on a blocking thread; the slot stays
-        // locked for the whole job, which serializes concurrent tool calls.
-        let engine = Arc::clone(&self.engine);
-        let job = tokio::task::spawn_blocking(move || {
-            let Ok(mut slot) = engine.lock() else {
-                return Err(EngineError::Internal(
-                    "the engine slot is unavailable".into(),
-                ));
-            };
-            slot.run(&request, &cancel)
-        });
-        let response = match job.await {
-            Ok(response) => response,
-            Err(err) => Err(EngineError::Internal(format!(
-                "the engine job did not finish: {err}"
-            ))),
+        let path = match session_path(raw) {
+            Ok(path) => path,
+            Err(result) => return Ok(result),
         };
-        Ok(match response {
-            Ok(output) => {
-                // Each result lands as a session entry with the tool's command provenance, so
-                // a later `#n` in any tool resolves to it. The state lock is not held during
-                // the blocking engine run, so it is taken again here.
-                if let Ok(mut state) = self.state.lock() {
-                    let provenance = command_provenance(tool_name, &state.session);
-                    for result in &output.results {
-                        state
-                            .session
-                            .append(result.clone(), None, provenance.clone());
-                    }
-                }
-                success_result(&output.results, output.note.as_deref())
-            }
-            Err(err) => tool_error(err.to_string()),
-        })
+        self.call_text(context, kind(path.to_string_lossy().into_owned()))
+            .await
+    }
+}
+
+/// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX),
+/// `Engine(Err)` and `Text(Err)` are tool errors (the backend answers parse and settings errors
+/// of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success, and a plot reply does not fit
+/// an engine tool.
+fn engine_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Engine(Ok(output)) => success_result(&output.results, output.note.as_deref()),
+        McpReply::Engine(Err(err)) => tool_error(err.to_string()),
+        McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Plot(_) => tool_error("a plot reply does not answer an engine tool"),
+    }
+}
+
+/// A session tool's reply: a `Text` success or error; an engine or plot reply does not fit.
+fn text_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Engine(_) => tool_error("an engine reply does not answer a session tool"),
+        McpReply::Plot(_) => tool_error("a plot reply does not answer a session tool"),
+    }
+}
+
+/// The `plot` tool's reply: the curve's line and its SVG picture, or the tool error; any other
+/// reply variant does not fit.
+fn plot_reply(reply: McpReply, label: &str) -> CallToolResult {
+    match reply {
+        McpReply::Plot(Ok((index, svg))) => CallToolResult::success(vec![
+            ContentBlock::text(format!("curve #{index}: {label}")),
+            ContentBlock::text(svg),
+        ]),
+        McpReply::Plot(Err(err)) => tool_error(err),
+        McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Text(Ok(_)) | McpReply::Engine(_) => tool_error("the reply is not a plot result"),
     }
 }
 
@@ -1123,81 +866,4 @@ fn normalize_lexically(path: &Path) -> PathBuf {
         }
     }
     out
-}
-
-/// The command provenance of a tool's result entry: which tool produced it, no input entries
-/// and the session settings in effect.
-fn command_provenance(command: &str, session: &Session) -> Provenance {
-    Provenance::Command {
-        command: command.to_string(),
-        inputs: Vec::new(),
-        selection: None,
-        args: BTreeMap::new(),
-        settings: session.settings().clone(),
-    }
-}
-
-/// Appends `expr` as a new authored session entry, typed as `input` when it was typed, and
-/// returns its `#n` line as the tool result. The new entry's position is one past the current
-/// end, so the line is built before the append moves the expression and the input.
-fn append_authored(session: &mut Session, expr: Expr, input: Option<String>) -> CallToolResult {
-    let n = session.entries().len() + 1;
-    let line = entry_line(n, &print_canonical(&expr), input.as_deref());
-    session.append(expr, input, Provenance::Authored);
-    CallToolResult::success(vec![ContentBlock::text(line)])
-}
-
-/// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed.
-fn entry_line(n: usize, body: &str, input: Option<&str>) -> String {
-    let mut line = format!("#{n}: {body}");
-    if let Some(input) = input {
-        line.push_str(" (typed: ");
-        line.push_str(input);
-        line.push(')');
-    }
-    line
-}
-
-/// One entry's `#n` line from the entry itself: the canonical text of its expression or its
-/// comment text, plus the typed text when it has any.
-fn entry_text(n: usize, entry: &Entry) -> String {
-    let body = match &entry.body {
-        Body::Expr(expr) => print_canonical(expr),
-        Body::Comment(text) => text.clone(),
-    };
-    entry_line(n, &body, entry.input.as_deref())
-}
-
-/// Parses `source` with the session's parse context; a parse error is a tool error.
-fn parse_expr(session: &Session, source: &str) -> Result<Expr, CallToolResult> {
-    acas_expr::parser::parse(source, &session.parse_context())
-        .map_err(|err| tool_error(err.to_string()))
-}
-
-/// One axis of the `plot` tool's view from its optional bounds; each end defaults on its own,
-/// so giving only `xmin` still leaves `xmax` at the default.
-fn view_axis(lo: Option<f64>, hi: Option<f64>) -> (f64, f64) {
-    (
-        lo.unwrap_or(-DEFAULT_VIEW_BOUND),
-        hi.unwrap_or(DEFAULT_VIEW_BOUND),
-    )
-}
-
-/// The variable names given as strings, as the engine's names; `None` means all (empty).
-fn names(vars: Option<Vec<String>>) -> Vec<Name> {
-    vars.unwrap_or_default()
-        .into_iter()
-        .map(Name::new)
-        .collect()
-}
-
-/// The factor amount named by `amount`; anything unrecognized is the default Rational.
-fn factor_amount(amount: Option<&str>) -> FactorAmount {
-    match amount {
-        Some("trivial") => FactorAmount::Trivial,
-        Some("squarefree") => FactorAmount::Squarefree,
-        Some("radical") => FactorAmount::Radical,
-        Some("complex") => FactorAmount::Complex,
-        _ => FactorAmount::Rational,
-    }
 }

@@ -4,8 +4,13 @@
 mod server;
 pub(crate) mod tools;
 
-use std::path::PathBuf;
+#[cfg(feature = "test-serve")]
+pub use server::AkinoServer;
 
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+
+use acas_commands::McpRequest;
 use acas_engine::WorkerCommand;
 
 /// Where a server process runs its engine jobs.
@@ -24,25 +29,43 @@ pub enum EngineSource {
     },
 }
 
-/// Serves MCP over stdin/stdout until the client disconnects, running engine jobs on `source`.
-/// `file`, when given, is the session file the server validates and loads before serving.
-/// Returns the process exit code.
-pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
-    // stdout carries the JSON-RPC protocol, so logs go to stderr only; try_init leaves an
-    // already installed subscriber in charge instead of failing.
+/// Installs the stderr-only tracing subscriber: stdout carries the JSON-RPC protocol, so logs
+/// go to stderr only; `try_init` leaves an already installed subscriber in charge instead of
+/// failing.
+fn install_tracing() {
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init();
-    // rmcp drives stdin/stdout through tokio, so the service runs on a dedicated thread with its
-    // own current-thread runtime; this call stays a plain blocking function for any caller.
-    match std::thread::spawn(move || server::run(file, source)).join() {
+}
+
+/// Runs `serve` on a dedicated thread and returns its exit code. rmcp drives stdin/stdout
+/// through tokio, so the service runs on its own current-thread runtime inside the thread;
+/// this call stays a plain blocking function for any caller. A panicking thread is exit code 1.
+fn serve_on_thread(serve: impl FnOnce() -> i32 + Send + 'static) -> i32 {
+    match std::thread::spawn(serve).join() {
         Ok(exit_code) => exit_code,
         Err(_) => {
             eprintln!("acas-mcp: the server thread panicked");
             1
         }
     }
+}
+
+/// Serves MCP over stdin/stdout until the client disconnects, running engine jobs on `source`.
+/// `file`, when given, is the session file the server validates and loads before serving.
+/// Returns the process exit code.
+pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
+    install_tracing();
+    serve_on_thread(move || server::run(file, source))
+}
+
+/// Serves MCP over stdin/stdout with the windowed backend: the server owns no session and no
+/// engine — every tool call is forwarded as an [`McpRequest`] on `requests`, which the windowed
+/// app drains each frame with `acas_commands::update()`. Returns the process exit code.
+pub fn serve_stdio_windowed(requests: Sender<McpRequest>) -> i32 {
+    install_tracing();
+    serve_on_thread(move || server::run_windowed(requests))
 }
 
 /// Serves MCP over stdin/stdout with the app's own `--engine-worker` as the engine. `file`, when
@@ -60,4 +83,37 @@ pub fn serve_stdio(file: Option<PathBuf>) -> i32 {
         }
     };
     serve_stdio_with(file, EngineSource::Worker(worker))
+}
+
+/// The in-process test API: a server with the windowed backend, served over any async
+/// read/write pair — the tests use a tokio duplex pipe.
+#[cfg(feature = "test-serve")]
+pub mod testing {
+    use std::sync::mpsc::Sender;
+
+    use acas_commands::McpRequest;
+    use rmcp::ServiceExt as _;
+
+    use crate::server::AkinoServer;
+
+    /// Builds the server with the windowed backend: every tool call goes out on `requests` for
+    /// the test's app-side loop to drain with `update()`.
+    pub fn windowed_server(requests: Sender<McpRequest>) -> AkinoServer {
+        AkinoServer::windowed(requests)
+    }
+
+    /// Serves `server` over the `io` pair until the peer closes; Ok means the service quit
+    /// cleanly.
+    pub async fn serve_over<R, W>(
+        server: AkinoServer,
+        io: (R, W),
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+    where
+        R: tokio::io::AsyncRead + Send + Unpin + 'static,
+        W: tokio::io::AsyncWrite + Send + Unpin + 'static,
+    {
+        let service = server.serve(io).await?;
+        service.waiting().await?;
+        Ok(())
+    }
 }

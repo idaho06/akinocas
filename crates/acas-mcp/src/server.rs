@@ -4,9 +4,11 @@
 //! stderr through the subscriber [`crate::serve_stdio`] installs.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc::Sender};
 
-use acas_commands::AppState;
+use acas_commands::{
+    Action, AppState, Effect, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
+};
 use acas_engine::{
     CancelToken, Engine, EngineError, EngineRequest, EngineResponse, FakeEngine, ProcessRunner,
     SyncRunner, WorkerCommand,
@@ -66,25 +68,104 @@ impl EngineSlot {
     }
 }
 
-/// The handler served over stdio: the tool router built in [`crate::tools`], the one session
-/// of this server process, and the engine slot the tools run jobs on.
+/// How the server answers a tool call: headless, the server owns the session and the engine
+/// itself; windowed, the call is forwarded to the app over a channel.
 #[derive(Clone)]
-pub(crate) struct AkinoServer {
+pub(crate) enum Backend {
+    /// The server process owns everything: one session, one engine slot.
+    Headless(Headless),
+    /// The windowed app drains the requests and answers on each request's reply channel.
+    Windowed(Sender<McpRequest>),
+}
+
+/// The headless backend: the session, the command registry and the engine slot one server
+/// process runs on its own.
+#[derive(Clone)]
+pub(crate) struct Headless {
+    /// The session the requests are applied to.
+    state: Arc<Mutex<AppState>>,
+    /// The command registry `update()` runs against.
+    registry: Arc<Registry>,
+    /// The engine the started jobs run on.
+    engine: Arc<Mutex<EngineSlot>>,
+}
+
+impl Headless {
+    /// Applies one MCP request in-process and returns its reply: `update()` runs the request,
+    /// the returned engine effects run on the slot — each answer fed back as an
+    /// `EngineDone` — and the reply is read from the request's channel. `cancel` stops a
+    /// running job when it is set.
+    pub(crate) fn call(&self, kind: McpRequestKind, cancel: &CancelToken) -> McpReply {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let Ok(mut state) = self.state.lock() else {
+            return McpReply::Text(Err("the session state is unavailable".to_owned()));
+        };
+        let mut effects = update(
+            &mut state,
+            &self.registry,
+            Action::Mcp(McpRequest {
+                kind,
+                reply: ReplyTx(Arc::new(tx)),
+            }),
+        );
+        loop {
+            let mut run = None;
+            for effect in effects.drain(..) {
+                match effect {
+                    Effect::RunEngine(job, request) => run = Some((job, request)),
+                    // An MCP request only ever cancels the pending job: set the token the
+                    // engine job polls.
+                    Effect::CancelEngine(_) => cancel.cancel(),
+                    // MCP requests produce no other effects; anything else is ignored.
+                    _ => {}
+                }
+            }
+            let Some((job, request)) = run else {
+                break;
+            };
+            let response = match self.engine.lock() {
+                Ok(mut slot) => slot.run(&request, cancel),
+                Err(_) => Err(EngineError::Internal(
+                    "the engine slot is unavailable".to_owned(),
+                )),
+            };
+            effects = update(
+                &mut state,
+                &self.registry,
+                Action::EngineDone(job, response),
+            );
+        }
+        // A closed channel means nobody answered the request (it was dropped mid-flight).
+        rx.recv().unwrap_or_else(|_| {
+            McpReply::Text(Err(
+                "the request was dropped before it was answered".to_owned()
+            ))
+        })
+    }
+}
+
+/// The handler served over stdio: the tool router built in the `tools` module, and the backend
+/// every tool call goes through.
+#[derive(Clone)]
+pub struct AkinoServer {
     tool_router: ToolRouter<Self>,
-    /// The session the tools parse expressions in and run jobs against.
-    pub(crate) state: Arc<Mutex<AppState>>,
-    /// The engine the tool calls run jobs on.
-    pub(crate) engine: Arc<Mutex<EngineSlot>>,
+    /// Where the tool calls are answered: in-process (headless) or by the app (windowed).
+    pub(crate) backend: Backend,
 }
 
 impl AkinoServer {
-    /// Builds the handler with its tool router, session state and engine slot.
-    pub(crate) fn new(state: Arc<Mutex<AppState>>, engine: Arc<Mutex<EngineSlot>>) -> Self {
+    /// Builds the handler with its tool router and the backend the tool calls go through.
+    pub(crate) fn new(backend: Backend) -> Self {
         Self {
             tool_router: Self::tool_router(),
-            state,
-            engine,
+            backend,
         }
+    }
+
+    /// Builds the handler with the windowed backend: every tool call is sent as an
+    /// [`McpRequest`] on `requests`.
+    pub(crate) fn windowed(requests: Sender<McpRequest>) -> Self {
+        Self::new(Backend::Windowed(requests))
     }
 }
 
@@ -99,10 +180,10 @@ impl ServerHandler for AkinoServer {
     }
 }
 
-/// Runs the server on a dedicated current-thread runtime until stdin reaches EOF, returning the
-/// process exit code: 0 on a clean quit, 1 on any error. `file`, when given, is validated and
-/// loaded into the server's session before the runtime starts, so a bad path fails fast without
-/// touching stdio. Engine jobs run on `source`.
+/// Runs the headless server on a dedicated current-thread runtime until stdin reaches EOF,
+/// returning the process exit code: 0 on a clean quit, 1 on any error. `file`, when given, is
+/// validated and loaded into the server's session before the runtime starts, so a bad path
+/// fails fast without touching stdio. Engine jobs run on `source`.
 pub(crate) fn run(file: Option<PathBuf>, source: EngineSource) -> i32 {
     let mut state = AppState::new();
     if let Some(path) = &file {
@@ -131,26 +212,41 @@ pub(crate) fn run(file: Option<PathBuf>, source: EngineSource) -> i32 {
         }
     };
     let engine = Arc::new(Mutex::new(slot));
-    let server = AkinoServer::new(Arc::new(Mutex::new(state)), Arc::clone(&engine));
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+    let server = AkinoServer::new(Backend::Headless(Headless {
+        state: Arc::new(Mutex::new(state)),
+        registry: Arc::new(Registry::builtin()),
+        engine: Arc::clone(&engine),
+    }));
+    let code = exit_code(serve_blocking(server));
+    write_record(&engine);
+    code
+}
+
+/// Runs the windowed server on a dedicated current-thread runtime until stdin reaches EOF,
+/// returning the process exit code: 0 on a clean quit, 1 on any error. Every tool call goes
+/// out on `requests` for the app to drain with `update()`.
+pub(crate) fn run_windowed(requests: Sender<McpRequest>) -> i32 {
+    exit_code(serve_blocking(AkinoServer::windowed(requests)))
+}
+
+/// Serves `server` over the stdio transport on a fresh current-thread runtime, blocking until
+/// the client disconnects; the serve loop shared by the headless and the windowed modes.
+fn serve_blocking(server: AkinoServer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(err) => {
-            eprintln!("acas-mcp: cannot start the tokio runtime: {err}");
-            return 1;
-        }
-    };
-    let code = match runtime.block_on(serve(server)) {
+        .build()?;
+    runtime.block_on(serve(server))
+}
+
+/// The process exit code of a serve result: 0 on a clean quit, 1 on any error (a stderr note).
+fn exit_code(result: Result<(), Box<dyn std::error::Error + Send + Sync>>) -> i32 {
+    match result {
         Ok(()) => 0,
         Err(err) => {
             eprintln!("acas-mcp: {err}");
             1
         }
-    };
-    write_record(&engine);
-    code
+    }
 }
 
 /// Builds the engine slot of `source`: the worker command for a real worker (the runner itself
@@ -194,7 +290,7 @@ fn write_record(engine: &Mutex<EngineSlot>) {
 
 /// Serves the handler over the stdio transport; Ok means the client closed the connection and
 /// the service quit cleanly.
-async fn serve(server: AkinoServer) -> Result<(), Box<dyn std::error::Error>> {
+async fn serve(server: AkinoServer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // stdio_pipes drives the streams through the tokio IO reactor when both are FIFOs — the way
     // MCP clients launch stdio servers — and falls back to blocking stdio handles otherwise.
     let service = server.serve(rmcp::transport::stdio_pipes()).await?;

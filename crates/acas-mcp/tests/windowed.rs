@@ -157,7 +157,11 @@ impl Rig {
             };
             let cancel = CancelToken::new();
             let response = self.engine.run(&request, &cancel);
-            effects = update(&mut self.state, &self.registry, Action::EngineDone(job, response));
+            effects = update(
+                &mut self.state,
+                &self.registry,
+                Action::EngineDone(job, response),
+            );
         }
     }
 
@@ -227,7 +231,10 @@ fn simplify_crosses_the_channel_and_runs_the_app_engine() {
     // The request the app ran carries the tool's default time limit.
     let requests = rig.engine.engine().requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
-    assert!(matches!(requests[0].op, EngineOp::Simplify { .. }), "{requests:?}");
+    assert!(
+        matches!(requests[0].op, EngineOp::Simplify { .. }),
+        "{requests:?}"
+    );
     assert_eq!(requests[0].time_limit_ms, 60_000, "{requests:?}");
 }
 
