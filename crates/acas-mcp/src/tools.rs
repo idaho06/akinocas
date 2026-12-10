@@ -1,20 +1,26 @@
-//! The MCP tools: the seven `tools/call` entry points of the server — the six engine
+//! The MCP tools: the thirteen `tools/call` entry points of the server — the six engine
 //! operations plus `substitute`, which runs in the expression tree and never touches the
-//! engine.
+//! engine, and the six session tools (`append`, `entry`, `entries`, `define`, `declare`,
+//! `reset`) that read and edit the session itself.
 //!
 //! Invariants: expression arguments parse with the server's session context (so `#n`
 //! references and defined names work), engine jobs run one at a time on a blocking thread with
-//! the engine slot locked, and a `notifications/cancelled` for the call cancels the job's
+//! the engine slot locked, a successful engine result lands as a session entry so a later `#n`
+//! resolves to it, and a `notifications/cancelled` for the call cancels the job's
 //! [`CancelToken`] — rmcp drops the cancelled call's reply itself.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard};
 
 use acas_commands::AppState;
 use acas_engine::{
     CancelToken, EngineError, EngineOp, EngineRequest, FactorAmount, SimplifyOptions,
 };
-use acas_expr::{Expr, Name, print_canonical, print_latex, substitute as substitute_expr};
-use acas_session::Session;
+use acas_expr::{
+    Expr, Name, build::declare as declare_expr, print_canonical, print_latex,
+    substitute as substitute_expr,
+};
+use acas_session::{Body, Entry, Provenance, Session};
 use rmcp::{
     RoleServer,
     handler::server::wrapper::Parameters,
@@ -129,6 +135,59 @@ struct SubstituteArgs {
     pairs: Vec<[String; 2]>,
 }
 
+/// The arguments of the `append` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct AppendArgs {
+    /// The expression to append as a new session entry, in the session's input syntax.
+    expr: String,
+}
+
+/// The arguments of the `entry` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct EntryArgs {
+    /// The 1-based position of the entry to show (`#n`).
+    n: u32,
+}
+
+/// The arguments of the `entries` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct EntriesArgs {}
+
+/// The arguments of the `define` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DefineArgs {
+    /// The left side of the definition: a name (`a`) or a function head (`f(x, y)`).
+    lhs: String,
+    /// The right side: the value the name is defined as.
+    rhs: String,
+}
+
+/// The arguments of the `declare` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DeclareArgs {
+    /// The name to declare.
+    name: String,
+    /// The domain to declare it in: real, complex, integer, positive, nonnegative, negative or
+    /// nonpositive.
+    domain: String,
+}
+
+/// The arguments of the `reset` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ResetArgs {}
+
 /// The server's tools; [`AkinoServer::new`] builds the router from this impl.
 #[tool_router(allow_empty, vis = "pub(crate)")]
 impl AkinoServer {
@@ -142,6 +201,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_op(
             &context,
+            "simplify",
             &args.expr,
             |expr| EngineOp::Simplify {
                 expr,
@@ -163,6 +223,7 @@ impl AkinoServer {
         let vars = names(args.vars);
         self.run_op(
             &context,
+            "expand",
             &args.expr,
             |expr| EngineOp::Expand { expr, vars },
             args.time_limit_ms,
@@ -182,6 +243,7 @@ impl AkinoServer {
         let vars = names(args.vars);
         self.run_op(
             &context,
+            "factor",
             &args.expr,
             |expr| EngineOp::Factor { expr, amount, vars },
             args.time_limit_ms,
@@ -200,6 +262,7 @@ impl AkinoServer {
         let digits = args.digits.unwrap_or(10);
         self.run_op(
             &context,
+            "approximate",
             &args.expr,
             |expr| EngineOp::Approximate { expr, digits },
             args.time_limit_ms,
@@ -218,6 +281,7 @@ impl AkinoServer {
         let vars = names(args.vars);
         self.run_op(
             &context,
+            "solve",
             &args.expr,
             |expr| EngineOp::Solve { expr, vars },
             args.time_limit_ms,
@@ -233,8 +297,14 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<CheckArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_op(&context, &args.expr, EngineOp::Check, args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            "check",
+            &args.expr,
+            EngineOp::Check,
+            args.time_limit_ms,
+        )
+        .await
     }
 
     #[tool(
@@ -244,7 +314,7 @@ impl AkinoServer {
         &self,
         Parameters(args): Parameters<SubstituteArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let state = match self.locked_state() {
+        let mut state = match self.locked_state() {
             Ok(state) => state,
             Err(result) => return Ok(result),
         };
@@ -266,7 +336,136 @@ impl AkinoServer {
             pairs.push((from, to));
         }
         let result = substitute_expr(&expr, &pairs);
+        // Like an engine result, the substituted result lands as a session entry, so a later
+        // `#n` in any tool resolves to it.
+        let provenance = command_provenance("substitute", &state.session);
+        state.session.append(result.clone(), None, provenance);
         Ok(success_result(&[result], None))
+    }
+
+    #[tool(
+        description = "Append an expression as a new session entry and return its `#n` line; a parse error is a tool error and adds nothing."
+    )]
+    async fn append(
+        &self,
+        Parameters(args): Parameters<AppendArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let expr = match parse_expr(&state.session, &args.expr) {
+            Ok(expr) => expr,
+            Err(result) => return Ok(result),
+        };
+        Ok(append_authored(&mut state.session, expr, Some(args.expr)))
+    }
+
+    #[tool(
+        description = "Show the session entry at the 1-based position `n` (its `#n` line); an unknown position is a tool error."
+    )]
+    async fn entry(
+        &self,
+        Parameters(args): Parameters<EntryArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let n = args.n as usize;
+        match state.session.by_position(n) {
+            Some(entry) => Ok(CallToolResult::success(vec![ContentBlock::text(
+                entry_text(n, entry),
+            )])),
+            None => Ok(tool_error(format!("no entry #{n}"))),
+        }
+    }
+
+    #[tool(
+        description = "List every session entry in order, one `#n` line each; an empty session is an empty list."
+    )]
+    async fn entries(
+        &self,
+        Parameters(_args): Parameters<EntriesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let text = state
+            .session
+            .entries()
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| entry_text(i + 1, entry))
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
+    }
+
+    #[tool(
+        description = "Define `lhs := rhs` as a new session entry, so later expressions can use the name; returns the entry's `#n` line."
+    )]
+    async fn define(
+        &self,
+        Parameters(args): Parameters<DefineArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let text = format!("{} := {}", args.lhs, args.rhs);
+        let expr = match parse_expr(&state.session, &text) {
+            Ok(expr) => expr,
+            Err(result) => return Ok(result),
+        };
+        Ok(append_authored(&mut state.session, expr, Some(text)))
+    }
+
+    #[tool(
+        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; returns the entry's `#n` line."
+    )]
+    async fn declare(
+        &self,
+        Parameters(args): Parameters<DeclareArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // The sign domains are intervals of the real line, so they declare `real` plus the
+        // interval; anything else is a tool error listing what is accepted.
+        let domain = args.domain.to_lowercase();
+        let expr = match domain.as_str() {
+            "real" | "complex" | "integer" => declare_expr(&args.name, &domain, "all"),
+            "positive" | "nonnegative" | "negative" | "nonpositive" => {
+                declare_expr(&args.name, "real", &domain)
+            }
+            _ => {
+                return Ok(tool_error(format!(
+                    "unknown domain \"{}\": expected real, complex, integer, positive, nonnegative, negative or nonpositive",
+                    args.domain
+                )));
+            }
+        };
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        Ok(append_authored(&mut state.session, expr, None))
+    }
+
+    #[tool(
+        description = "Reset the session to empty: every entry, definition and declaration is gone."
+    )]
+    async fn reset(
+        &self,
+        Parameters(_args): Parameters<ResetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        state.session = Session::new();
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            "session reset",
+        )]))
     }
 }
 
@@ -307,14 +506,17 @@ impl AkinoServer {
         })
     }
 
-    /// Runs one engine operation for the calling tool: builds the request from `source` and the
-    /// session, wires `notifications/cancelled` to the job's cancel token, runs the job on a
-    /// blocking thread with the engine slot locked, and maps the response to the two-block tool
-    /// result (canonical text, then LaTeX). An engine error is a tool error, not a protocol
-    /// error.
+    /// Runs one engine operation for the calling tool `tool_name`: builds the request from
+    /// `source` and the session, wires `notifications/cancelled` to the job's cancel token,
+    /// runs the job on a blocking thread with the engine slot locked, and maps the response to
+    /// the two-block tool result (canonical text, then LaTeX). A successful response's results
+    /// also land as session entries with the tool's command provenance, so a later `#n`
+    /// resolves to them — the state lock is taken again for that, because it is not held
+    /// during the blocking engine run. An engine error is a tool error, not a protocol error.
     async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
+        tool_name: &str,
         source: &str,
         make: impl FnOnce(Expr) -> EngineOp,
         time_limit_ms: Option<u64>,
@@ -350,7 +552,20 @@ impl AkinoServer {
             ))),
         };
         Ok(match response {
-            Ok(output) => success_result(&output.results, output.note.as_deref()),
+            Ok(output) => {
+                // Each result lands as a session entry with the tool's command provenance, so
+                // a later `#n` in any tool resolves to it. The state lock is not held during
+                // the blocking engine run, so it is taken again here.
+                if let Ok(mut state) = self.state.lock() {
+                    let provenance = command_provenance(tool_name, &state.session);
+                    for result in &output.results {
+                        state
+                            .session
+                            .append(result.clone(), None, provenance.clone());
+                    }
+                }
+                success_result(&output.results, output.note.as_deref())
+            }
             Err(err) => tool_error(err.to_string()),
         })
     }
@@ -384,6 +599,49 @@ fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
 /// A tool error result with one text block.
 fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message.into())])
+}
+
+/// The command provenance of a tool's result entry: which tool produced it, no input entries
+/// and the session settings in effect.
+fn command_provenance(command: &str, session: &Session) -> Provenance {
+    Provenance::Command {
+        command: command.to_string(),
+        inputs: Vec::new(),
+        selection: None,
+        args: BTreeMap::new(),
+        settings: session.settings().clone(),
+    }
+}
+
+/// Appends `expr` as a new authored session entry, typed as `input` when it was typed, and
+/// returns its `#n` line as the tool result. The new entry's position is one past the current
+/// end, so the line is built before the append moves the expression and the input.
+fn append_authored(session: &mut Session, expr: Expr, input: Option<String>) -> CallToolResult {
+    let n = session.entries().len() + 1;
+    let line = entry_line(n, &print_canonical(&expr), input.as_deref());
+    session.append(expr, input, Provenance::Authored);
+    CallToolResult::success(vec![ContentBlock::text(line)])
+}
+
+/// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed.
+fn entry_line(n: usize, body: &str, input: Option<&str>) -> String {
+    let mut line = format!("#{n}: {body}");
+    if let Some(input) = input {
+        line.push_str(" (typed: ");
+        line.push_str(input);
+        line.push(')');
+    }
+    line
+}
+
+/// One entry's `#n` line from the entry itself: the canonical text of its expression or its
+/// comment text, plus the typed text when it has any.
+fn entry_text(n: usize, entry: &Entry) -> String {
+    let body = match &entry.body {
+        Body::Expr(expr) => print_canonical(expr),
+        Body::Comment(text) => text.clone(),
+    };
+    entry_line(n, &body, entry.input.as_deref())
 }
 
 /// Parses `source` with the session's parse context; a parse error is a tool error.
