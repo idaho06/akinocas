@@ -1,0 +1,288 @@
+//! `Action::Mcp`: the requests the MCP server sends in windowed mode, handled in `update()` —
+//! the runtime is simulated, as in update_engine.rs: a test takes the `RunEngine` effect and
+//! answers with `EngineDone`.
+
+use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
+
+use acas_commands::{
+    Action, AppState, Effect, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
+};
+use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
+use acas_expr::Expr;
+use acas_expr::build::*;
+use acas_expr::parser::{ParseContext, parse};
+use acas_session::Provenance;
+
+fn typed(text: &str) -> Expr {
+    parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}
+
+/// Builds the action and its reply receiver.
+fn request(kind: McpRequestKind) -> (McpRequest, Receiver<McpReply>) {
+    let (tx, rx) = channel();
+    (
+        McpRequest {
+            kind,
+            reply: ReplyTx(Arc::new(tx)),
+        },
+        rx,
+    )
+}
+
+fn apply(state: &mut AppState, req: McpRequest) -> Vec<Effect> {
+    update(state, &Registry::builtin(), Action::Mcp(req))
+}
+
+fn text_reply(rx: &Receiver<McpReply>) -> Result<String, String> {
+    match rx.recv().expect("a reply") {
+        McpReply::Text(result) => result,
+        other => panic!("expected a text reply, got {other:?}"),
+    }
+}
+
+#[test]
+fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::RunOp {
+        op: EngineOp::Simplify {
+            expr: typed("2x+3x"),
+            options: SimplifyOptions::default(),
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, engine_req)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(engine_req.time_limit_ms, 5000, "{engine_req:?}");
+    let response = Ok(EngineOutput {
+        results: vec![int(5)],
+        note: None,
+    });
+    let effects = update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(*job, response.clone()),
+    );
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(rx.recv().expect("a reply"), McpReply::Engine(response));
+    // The result landed as an entry with the tool's provenance.
+    let entries = state.session.entries();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let Provenance::Command { command, .. } = &entries[0].provenance else {
+        panic!("{:?}", entries[0].provenance);
+    };
+    assert_eq!(command, "simplify");
+}
+
+#[test]
+fn run_op_replies_the_engine_error_too_and_appends_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::RunOp {
+        op: EngineOp::Simplify {
+            expr: typed("x"),
+            options: SimplifyOptions::default(),
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(*job, Err(EngineError::Timeout)),
+    );
+    assert_eq!(
+        rx.recv().expect("a reply"),
+        McpReply::Engine(Err(EngineError::Timeout))
+    );
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn append_parses_appends_and_replies_the_line() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "38*42".to_owned(),
+    });
+    apply(&mut state, req);
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("#1"), "{line}");
+    assert!(line.contains("38*42"), "{line}");
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn append_parse_error_replies_err_and_adds_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "2+".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn entries_lists_and_entry_picks_one() {
+    let mut state = AppState::new();
+    for text in ["x", "y"] {
+        let (req, rx) = request(McpRequestKind::Append {
+            text: text.to_owned(),
+        });
+        apply(&mut state, req);
+        rx.recv().expect("a reply");
+    }
+    let (req, rx) = request(McpRequestKind::Entries);
+    apply(&mut state, req);
+    let list = text_reply(&rx).expect("ok");
+    assert!(list.contains("#1"), "{list}");
+    assert!(list.contains("#2"), "{list}");
+    let (req, rx) = request(McpRequestKind::Entry { n: 2 });
+    apply(&mut state, req);
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("#2"), "{line}");
+    assert!(line.contains('y'), "{line}");
+    let (req, rx) = request(McpRequestKind::Entry { n: 9 });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+}
+
+#[test]
+fn reset_clears_the_session() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Reset);
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn define_appends_a_working_definition() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Define {
+        lhs: "f(x)".to_owned(),
+        rhs: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    assert!(
+        parse("f(3)", &state.session.parse_context()).is_ok(),
+        "the definition is in the parse context"
+    );
+}
+
+#[test]
+fn declare_positive_becomes_an_assumption() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Declare {
+        name: "x".to_owned(),
+        domain: "positive".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    assert!(
+        state.session.assumptions().iter().any(|a| a == "x > 0"),
+        "{:?}",
+        state.session.assumptions()
+    );
+}
+
+#[test]
+fn declare_unknown_domain_is_an_error() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Declare {
+        name: "x".to_owned(),
+        domain: "bogus".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn save_and_open_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.acas");
+    let path_text = path.to_str().expect("utf-8").to_owned();
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "38*42".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Save {
+        path: path_text.clone(),
+    });
+    apply(&mut state, req);
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("s.acas"), "{line}");
+    assert!(path.exists(), "the file was written");
+    let (req, rx) = request(McpRequestKind::Reset);
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Open {
+        path: path_text.clone(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn open_of_a_missing_file_replies_err_and_keeps_the_session() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Open {
+        path: "missing.acas".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn substitute_appends_the_unsimplified_result() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Substitute {
+        expr: "x + 1".to_owned(),
+        pairs: vec![("x".to_owned(), "2".to_owned())],
+    });
+    apply(&mut state, req);
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("2 + 1"), "{line}");
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn plot_add_replies_the_curve_index_and_adds_the_curve() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        expr: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    assert_eq!(rx.recv().expect("a reply"), McpReply::Plot(Ok(1)));
+    assert_eq!(state.session.curves().len(), 1);
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        expr: "x > 1".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(matches!(
+        rx.recv().expect("a reply"),
+        McpReply::Plot(Err(_))
+    ));
+    assert_eq!(state.session.curves().len(), 1);
+}

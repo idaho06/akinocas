@@ -17,6 +17,7 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
+use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
@@ -168,6 +169,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::FileRead(path, text) => files::read(state, path, &text),
         Action::FileFailed(purpose, path, message) => files::failed(state, purpose, path, &message),
         Action::CloseRequested => files::close_requested(state),
+        Action::Mcp(request) => mcp::apply(state, registry, request),
     }
 }
 
