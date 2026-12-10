@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Display;
+use std::sync::mpsc::Sender;
 
 use acas_engine::{
     Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount,
@@ -20,6 +21,7 @@ use acas_session::{ArgValue, EntryId, Provenance};
 use crate::args::{default_args, int, text, vars};
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
+use crate::mcp::McpReply;
 use crate::plot;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
@@ -81,6 +83,9 @@ pub(crate) struct Pending {
     target: JobTarget,
     /// What the job computes.
     kind: PendingKind,
+    /// The MCP reply channel, when an MCP request started the job: the engine's answer goes to
+    /// it in [`engine_done`], success or failure. `None` for jobs the UI started.
+    pub(crate) mcp_reply: Option<Sender<McpReply>>,
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
@@ -296,9 +301,48 @@ pub(crate) fn start_plot_simplify(
             },
             PendingKind::Plot,
             request,
+            None,
         ),
         Err(error) => {
             state.error(format!("Plot: {error}"));
+            Vec::new()
+        }
+    }
+}
+
+/// An MCP `run` request: starts the engine job for `op` with the request's own time limit
+/// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
+/// source entry; the answer goes to `reply` when the job finishes (see [`engine_done`]).
+/// Returns the one [`Effect::RunEngine`]; when the session's settings do not evaluate, sets
+/// `<command>: <error>` and returns no effects.
+pub(crate) fn start_mcp(
+    state: &mut AppState,
+    op: EngineOp,
+    command: &str,
+    time_limit_ms: u64,
+    reply: Sender<McpReply>,
+) -> Vec<Effect> {
+    match request(state, op) {
+        Ok(mut engine_request) => {
+            engine_request.time_limit_ms = time_limit_ms;
+            start_job(
+                state,
+                &CommandId::new(command),
+                JobTarget {
+                    source: None,
+                    selection: None,
+                    args: BTreeMap::new(),
+                },
+                PendingKind::Command {
+                    rewrite: false,
+                    then: Then::None,
+                },
+                engine_request,
+                Some(reply),
+            )
+        }
+        Err(error) => {
+            state.error(error_message(state, command, None, None, &error));
             Vec::new()
         }
     }
@@ -319,6 +363,10 @@ pub(crate) fn engine_done(
     let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
+    // An MCP request waiting on this job gets the raw engine answer, success or failure.
+    if let Some(reply) = &pending.mcp_reply {
+        let _ = reply.send(McpReply::Engine(response.clone()));
+    }
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
     match response {
@@ -398,7 +446,7 @@ fn start(
     kind: PendingKind,
 ) -> Vec<Effect> {
     match request(state, op) {
-        Ok(request) => start_job(state, &spec.id, target, kind, request),
+        Ok(request) => start_job(state, &spec.id, target, kind, request, None),
         Err(error) => {
             state.error(error_message(
                 state,
@@ -428,8 +476,10 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
     })
 }
 
-/// Starts a job: takes the next job id, increments it, records the pending job and returns the
-/// one [`Effect::RunEngine`]. A second job is never started while one is pending: the callers
+/// Starts a job: takes the next job id, increments it, records the pending job — carrying
+/// `mcp_reply` when an MCP request started the job, so the engine's answer reaches the
+/// request's reply channel (see [`engine_done`]) — and returns the one [`Effect::RunEngine`].
+/// A second job is never started while one is pending: the callers
 /// refuse an engine command while the app is busy — except the "run and
 /// simplify" chain, which starts its next Simplify job only after the previous
 /// job's answer took the pending entry out (see [`simplify_next`]).
@@ -439,6 +489,7 @@ fn start_job(
     target: JobTarget,
     kind: PendingKind,
     request: EngineRequest,
+    mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
     let job = JobId(state.next_job);
     state.next_job += 1;
@@ -447,6 +498,7 @@ fn start_job(
         command: command.clone(),
         target,
         kind,
+        mcp_reply,
     });
     vec![Effect::RunEngine(job, request)]
 }
