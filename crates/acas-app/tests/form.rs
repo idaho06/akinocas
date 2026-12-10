@@ -1,8 +1,8 @@
-//! The form panel (implementation-plan P6.2c; ADR 0027 §5–§7, §11, §18, §19; interaction.md §5):
+//! The form panel:
 //! a math command's form is a bottom panel above the author line, one text field per text
 //! argument and a row of options for a choice. It takes the keyboard in Form mode: `Tab` and
 //! `Shift+Tab` move, a letter picks a choice and moves on, typed text goes into the focused
-//! field (replacing its default, P), `Enter` runs from any field, `Ctrl+Enter` runs and
+//! field (replacing its default), `Enter` runs from any field, `Ctrl+Enter` runs and
 //! simplifies, `Esc` closes it. `F3`/`F4` insert the highlighted entry at the caret of the
 //! focused field or of the author line.
 //!
@@ -97,7 +97,7 @@ fn esc_closes_the_panel() {
 
 #[test]
 fn every_form_completes_with_enter_alone() {
-    // interaction.md §5: every field has a default, so `X Enter` always runs.
+    // Every field has a default, so `X Enter` always runs.
     let cases: &[(&str, &str)] = &[
         ("x^2 - 4 = 0", "s"),
         ("x^2 - 4 = 0", "e"),
@@ -167,7 +167,7 @@ fn tab_and_shift_tab_move_between_fields() {
 
 #[test]
 fn a_choice_letter_picks_and_moves_on() {
-    // `F T Enter` is Factor Trivial (ADR 0027 §7).
+    // `F T Enter` is Factor Trivial.
     let mut h = app();
     author(&mut h, "7x+21z-35y");
     letters(&mut h, "ft");
@@ -200,7 +200,7 @@ fn f_r_enter_is_factor_rational() {
 
 #[test]
 fn a_typed_expression_in_the_expression_field() {
-    // ADR 0027 §21: only the result is appended, `Simplify(typed)`.
+    // Only the result is appended, `Simplify(typed)`.
     let mut h = app();
     author(&mut h, "a");
     letter(&mut h, 's');
@@ -220,7 +220,7 @@ fn a_typed_expression_in_the_expression_field() {
 
 #[test]
 fn ctrl_enter_integrates_and_simplifies_in_one_entry() {
-    // derive-reference check 22: one entry, `Simp(Int(#1,x))`.
+    // One entry, `Simp(Int(#1,x))`.
     let mut h = app();
     author(&mut h, "x^2");
     letters(&mut h, "ci");
@@ -261,7 +261,7 @@ fn f3_inserts_the_entry_into_the_focused_field() {
 
 #[test]
 fn substitute_on_a_whole_entry_with_one_value_per_variable() {
-    // derive-reference check 23: `(2 + 4)^2 + 8`, unsimplified.
+    // `(2 + 4)^2 + 8`, unsimplified.
     let mut h = app();
     author(&mut h, "(a+b)^2 + c");
     letter(&mut h, 'u');
@@ -285,7 +285,7 @@ fn substitute_on_a_whole_entry_with_one_value_per_variable() {
 
 #[test]
 fn substitute_on_a_part_asks_one_value() {
-    // derive-reference check 17: `(a+b)^2 + c*(a+b)^2` → `2 + c*2`, `Sub(#1)`.
+    // `(a+b)^2 + c*(a+b)^2` → `2 + c*2`, `Sub(#1)`.
     let mut h = app();
     author(&mut h, "(a+b)^2 + c*(a+b)^2");
     press(&mut h, Key::ArrowRight);
@@ -299,11 +299,10 @@ fn substitute_on_a_part_asks_one_value() {
     assert_eq!(h.state().mode(), Mode::Home);
 }
 
-// ---------------------------------------------------------------- arrows in a choice (P8.1e)
+// ---------------------------------------------------------------- arrows in a choice
 
-/// The owner's P8.1d live check (2026-12-07): the arrow keys did not move between the options
-/// of a choice field, only its letters did. `←`/`→` now step through the options of the
-/// focused choice field, wrapping around, without moving the focus.
+/// `←`/`→` step through the options of the focused choice field, wrapping around, without
+/// moving the focus.
 #[test]
 fn the_arrows_step_through_a_choice_and_wrap() {
     let mut h = app();
@@ -354,10 +353,9 @@ fn the_arrows_leave_a_text_field_alone() {
     assert_eq!(focus(&h), 0);
 }
 
-// ---------------------------------------------------------------- a click focuses (P8.2d)
+// ---------------------------------------------------------------- a click focuses
 
-/// The owner's P8.2c live check (2026-12-07): clicking a form's text field must let it take
-/// the typed text, without Tab first.
+/// Clicking a form's text field lets it take the typed text, without Tab first.
 #[test]
 fn clicking_a_text_field_takes_the_typed_text() {
     let mut h = app();

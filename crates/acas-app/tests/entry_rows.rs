@@ -1,6 +1,5 @@
-//! How an entry row looks (owner's check of P2.9 on Linux, 2026-12-04): the highlighted formula is
-//! inked in the selection's text colour (readable on the selection background), and the `#n:`
-//! label sits on the formula's baseline.
+//! How an entry row looks: the highlighted formula is inked in the selection's text colour
+//! (readable on the selection background), and the `#n:` label sits on the formula's baseline.
 
 mod common;
 use common::*;

@@ -1,4 +1,4 @@
-//! Paste (implementation-plan P8.5; ADR 0029 §4): text pasted into the author line or a form's
+//! Paste: text pasted into the author line or a form's
 //! text field. One line is taken as it is; text over several lines becomes one line, each line
 //! break character (`\n`, `\r`) a space — egui's single-line text edit does this itself, and a
 //! double space from `\r\n` is harmless to the parser.

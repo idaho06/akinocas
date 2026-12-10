@@ -1,4 +1,4 @@
-//! The status line (P2.9; interaction.md §1): the bottom-most panel, below the author line, in
+//! The status line: the bottom-most panel, below the author line, in
 //! three parts — the mode and the settings on the left, the message or the highlighted entry's
 //! origin in the middle (in the error colour when it is an error), and the engine job's time
 //! right-aligned on the right. [`JobClock`] is that time part.
@@ -8,9 +8,8 @@ use std::time::{Duration, Instant};
 use acas_commands::StatusLine;
 use eframe::egui;
 
-/// The gap between the status line's left part (the mode and settings) and its middle part
-/// (Phase 6 follow-up, the owner's P6.3 live check, folded into P6.8): set apart, so
-/// `… · real · rad typed` does not read as one more setting.
+/// The gap between the status line's left part (the mode and settings) and its middle part:
+/// set apart, so `… · real · rad typed` does not read as one more setting.
 const MIDDLE_GAP: f32 = 24.0;
 
 /// The status line's time part, measured in the app with [`Instant`]: the engine host calls

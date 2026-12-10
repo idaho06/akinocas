@@ -1,4 +1,4 @@
-//! The which-key popup (implementation-plan P6.6; interaction.md §6; ADR 0027 §19): after a
+//! The which-key popup: after a
 //! prefix key has been pending for 300 ms, a small floating area above the status line lists its
 //! continuations from the key map (`D Differentiate`, `I Integrate`, …). It never takes the
 //! focus and closes on the next key or `Esc`.
@@ -83,7 +83,7 @@ fn the_matrix_prefix_lists_the_matrix_commands() {
 
 #[test]
 fn the_popup_waits_before_showing() {
-    // 300 ms (P): fast typists never see it flash.
+    // 300 ms: fast typists never see it flash.
     let mut h = app();
     author(&mut h, "x^2");
     letter_frames(&mut h, 'c', 1);
@@ -136,7 +136,7 @@ fn the_popup_never_takes_the_focus() {
 
 #[test]
 fn every_row_is_one_line() {
-    // The owner's P6.6 live check: `D Differentiate` wrapped onto two lines.
+    // `D Differentiate` does not wrap onto two lines.
     let mut h = app();
     author(&mut h, "x^2");
     letter_frames(&mut h, 'c', 3);
@@ -149,7 +149,7 @@ fn every_row_is_one_line() {
 
 #[test]
 fn a_mode_change_outside_the_key_machine_drops_a_pending_prefix() {
-    // ADR 0030 (implementation-plan R11a): `C` is pending when a click opens the menu bar;
+    // `C` is pending when a click opens the menu bar;
     // back in Home, `D` must not complete the stale `C D` (Differentiate).
     let mut h = app();
     author(&mut h, "x^2");

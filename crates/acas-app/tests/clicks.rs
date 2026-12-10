@@ -1,4 +1,4 @@
-//! The owner's P6.4 live-check follow-ups in the app (implementation-plan P9.7): a click on an
+//! Clicks in the app: a click on an
 //! entry highlights it, a click on the author line enters Author mode, `Ctrl` + mouse wheel
 //! zooms the math, the author line's hint shows only in Author mode, and the palette scrolls to
 //! keep the chosen row visible.

@@ -1,6 +1,6 @@
-//! Select mode in the window (implementation-plan P6.1c): the keys reach the select commands, the
+//! Select mode in the window: the keys reach the select commands, the
 //! selected part is drawn with the selection background — in Select mode only the part, not the
-//! whole row, as Derive did (derive-reference §2d) — a command on the part appends the rewritten
+//! whole row, as Derive did — a command on the part appends the rewritten
 //! entry, and a part far to the right is scrolled into view.
 
 mod common;
@@ -71,7 +71,7 @@ fn s_on_a_part_appends_the_rewritten_entry() {
     press(&mut h, Key::ArrowRight);
     press(&mut h, Key::End);
     letter(&mut h, 's');
-    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
+    press(&mut h, Key::Enter); // the form's defaults
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
     assert_eq!(
@@ -82,7 +82,7 @@ fn s_on_a_part_appends_the_rewritten_entry() {
     assert_eq!(h.state().mode(), Mode::Home);
 }
 
-// ---- Author mode from Select (ADR 0034): the selection is carried into the author line --------
+// ---- Author mode from Select: the selection is carried into the author line --------
 
 #[test]
 fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
@@ -96,7 +96,7 @@ fn a_in_select_enters_author_and_f3_pastes_the_selected_part() {
     press(&mut h, Key::F3);
     assert_eq!(h.state().author_text(), "a");
     // While authoring, the part — not the whole row — carries the selection highlight
-    // (ADR 0034): exactly one selection-coloured rect, on the `a`.
+    // Exactly one selection-coloured rect, on the `a`.
     let part = the_selection_rect(&h);
     assert!(
         part.width() < 40.0,
@@ -142,8 +142,8 @@ fn accepting_that_author_line_returns_home_and_clears_the_selection_highlight() 
 
 #[test]
 fn a_part_far_to_the_right_is_scrolled_into_view() {
-    // Owner's P6.9 live check: a long entry could not be seen whole. The list scrolls sideways,
-    // and selecting the last operand brings it into the window (900 points wide).
+    // A long entry is seen whole: the list scrolls sideways, and selecting the last operand
+    // brings it into the window (900 points wide).
     let terms: Vec<String> = (1..=80).map(|n| n.to_string()).collect();
     let mut h = app();
     author(&mut h, &terms.join("+"));

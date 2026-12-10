@@ -1,6 +1,6 @@
-//! The author line and the entry list (P2.8b), driving the whole app headless with
+//! The author line and the entry list, driving the whole app headless with
 //! `egui_kittest`. These prove the app's logic on synthetic events, not the behaviour of a real
-//! keyboard layout (that is the owner's live check). A key press is `Key` down, `Text`, `Key` up.
+//! keyboard layout. A key press is `Key` down, `Text`, `Key` up.
 
 mod common;
 use common::*;
@@ -87,7 +87,7 @@ fn entry_references_are_resolved() {
 
 #[test]
 fn the_author_line_knows_the_sessions_definitions() {
-    // P3.4: `ab := 5` makes `ab` a known name, so `2ab` is 2·ab, not 2·a·b (N2)
+    // `ab := 5` makes `ab` a known name, so `2ab` is 2·ab, not 2·a·b
     let mut h = app();
     author(&mut h, "ab:=5");
     author(&mut h, "2ab");

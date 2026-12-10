@@ -1,4 +1,4 @@
-//! The egui → `acas-keys` event adapter (ADR 0017 consequences): turns egui's events into
+//! The egui → `acas-keys` event adapter: turns egui's events into
 //! [`KeyEvent`]s for the [`KeyMachine`](acas_keys::KeyMachine). Every other event is not a key
 //! event (`None`) and goes on to the widgets untouched.
 

@@ -1,4 +1,4 @@
-//! The welcome screen (ADR 0036): starting the app without a session file shows a Derive-style
+//! The welcome screen: starting the app without a session file shows a Derive-style
 //! welcome text in the entry list's space — app name and version big and centered, copyright,
 //! license, the main libraries with their licenses (symplex first) and a dedication — in the
 //! configured math font. Any first user action (a key, a click, a wheel step) dismisses it and
@@ -110,7 +110,7 @@ fn symplex_is_the_first_library_and_every_library_names_its_license() {
             "{name} carries a version"
         );
     }
-    // The owner's list: no rfd, clap, winit, toml or directories.
+    // The list: no rfd, clap, winit, toml or directories.
     for (name, _) in libraries {
         for excluded in ["rfd", "clap", "winit", "toml", "directories"] {
             assert!(!name.contains(excluded), "{name} mentions {excluded}");

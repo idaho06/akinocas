@@ -1,7 +1,6 @@
-//! The floating popup panel shared by the command palette (implementation-plan P6.5 loop c;
-//! ADR 0027 §9, §16) and the which-key popup (P6.6; ADR 0027 §19): an [`egui::Area`] in the
-//! foreground order, anchored over the window, holding its contents in a
-//! [`egui::Frame::popup`] frame of the current theme's style.
+//! The floating popup panel shared by the command palette and the which-key popup: an
+//! [`egui::Area`] in the foreground order, anchored over the window, holding its contents
+//! in a [`egui::Frame::popup`] frame of the current theme's style.
 
 use eframe::egui;
 

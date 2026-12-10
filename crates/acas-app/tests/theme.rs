@@ -1,4 +1,4 @@
-//! The theme (implementation-plan P9.2b; ADR 0031 §6): the app applies the theme preference to
+//! The theme: the app applies the theme preference to
 //! egui at start-up and whenever it changes (View ▸ Theme, the preferences form), and the math
 //! ink follows the theme's text colour.
 

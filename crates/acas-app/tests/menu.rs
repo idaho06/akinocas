@@ -1,8 +1,7 @@
-//! The menu bar (implementation-plan P6.4 loop c1; ADR 0017 §6, ADR 0027 §4, §9; interaction.md
-//! §4; spike S5 K1/K2): egui's built-in menus, opened and driven by our keyboard layer — `F10` and
+//! The menu bar: egui's built-in menus, opened and driven by our keyboard layer — `F10` and
 //! `Alt` alone toggle it, `Alt+letter` opens a menu, egui's `↓`/`Enter` and our mnemonics run an
-//! item, `Esc` closes. Commands of later phases are greyed. The app's mode follows the popup both
-//! ways: a click outside closes the menu and the mode; a click on a title opens it.
+//! item, `Esc` closes. Commands not available yet are greyed. The app's mode follows the popup
+//! both ways: a click outside closes the menu and the mode; a click on a title opens it.
 
 mod common;
 use common::*;
@@ -13,7 +12,7 @@ use acas_session::{AngleUnit, Domain};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable;
 
-/// The menus, in bar order (interaction.md §4).
+/// The menus, in bar order.
 const FILE: usize = 0;
 const ALGEBRA: usize = 3;
 const CALCULUS: usize = 4;
@@ -110,7 +109,6 @@ fn esc_closes_the_menu() {
 
 #[test]
 fn a_menu_opened_from_select_returns_to_select() {
-    // ADR 0027 §9.
     let mut h = app();
     author(&mut h, "a+b");
     press(&mut h, Key::ArrowRight);
@@ -138,7 +136,7 @@ fn letters_do_not_run_commands_while_the_menu_is_open() {
 
 #[test]
 fn a_mnemonic_runs_the_item_and_closes_the_menu() {
-    // Alt+A, L: Algebra ▸ soLve opens Solve's form (spike S5: the menu must not stay open).
+    // Alt+A, L: Algebra ▸ soLve opens Solve's form.
     let mut h = app();
     author(&mut h, "x^2 = 4");
     alt_letter(&mut h, 'a');
@@ -182,7 +180,7 @@ fn an_app_command_from_the_menu_runs_at_once() {
 
 #[test]
 fn a_greyed_item_does_nothing() {
-    // Algebra ▸ Check greyed as a later phase's command would be (ADR 0027 §4): its mnemonic
+    // Algebra ▸ Check greyed (its command unavailable): its mnemonic
     // does nothing and the menu stays open.
     let mut h = harness(
         AkinoApp::new()
@@ -221,7 +219,7 @@ fn a_click_on_a_title_opens_its_menu_in_menu_mode() {
     assert_eq!(h.state().mode(), Mode::Home);
 }
 
-// ---------------------------------------------------------------- between menus (P6.4 loop c2)
+// ---------------------------------------------------------------- between menus
 
 #[test]
 fn arrows_move_between_menus_and_wrap() {
@@ -309,7 +307,7 @@ fn texts(h: &App) -> Vec<String> {
 
 #[test]
 fn an_item_shows_its_key() {
-    // interaction.md §4: "its key binding is shown next to it".
+    // The item's key binding is shown next to it.
     let mut h = app();
     alt_letter(&mut h, 'c');
     let shown = texts(&h);

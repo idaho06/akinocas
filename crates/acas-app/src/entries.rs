@@ -1,16 +1,16 @@
-//! The entry list (P2.8): every session entry as one row of the central panel — `#n:` followed by
+//! The entry list: every session entry as one row of the central panel — `#n:` followed by
 //! its typeset formula, or by the comment text for a comment — in a scroll area, the highlighted
 //! row marked and scrolled into view. In Select mode the mark is the selected part's background
 //! inside the highlighted row's formula (not the whole row, as Derive did), and the list also
 //! scrolls sideways, so the selected part is scrolled into view however far right it is.
 //!
-//! Per-frame cost (P6.9): each entry's formula is laid out at most once per selection (the
+//! Per-frame cost: each entry's formula is laid out at most once per selection (the
 //! painter's layout cache), its ink box measured at most once per zoom (`EntryRows`), the row
 //! heights and widths come from those cached values, and only the rows intersecting the
 //! viewport are painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with
 //! the session beyond the row bookkeeping.
 //!
-//! The mouse (implementation-plan P9.7, the owner's P6.4 live check): a primary click anywhere
+//! The mouse: a primary click anywhere
 //! on a row highlights that entry (`Action::Highlight`), and `Ctrl`/`Cmd` + the mouse wheel
 //! over the list steps the math zoom (`view.zoom_in`/`view.zoom_out`, one command per wheel
 //! event). Both are collected while drawing and returned as actions, so the caller dispatches
@@ -28,7 +28,7 @@ use eframe::egui;
 use crate::app::FormulaPainter;
 use crate::paint::{FormulaBox, PaintColors, selection_rect};
 
-/// The entry list's cached view state (P6.9): the `#n:` label metrics by position, the
+/// The entry list's cached view state: the `#n:` label metrics by position, the
 /// plain-text contents' widths by entry, and each formula's effective box by (entry,
 /// selection, pixels per point, em size), so a row's height, width and placement are computed
 /// without laying its contents out — or measuring its ink — again.
@@ -125,7 +125,7 @@ impl<'a> RowStyle<'a> {
     /// The row at position `n`: highlighted when `n` is the highlight, laid out at the app's
     /// selection only when highlighted. Without an active selection (`select_mode` false) the
     /// highlighted row is filled and inked in the selection's colours (readable on the fill);
-    /// with one (Select mode, or Author mode entered from Select, ADR 0034) only the selected
+    /// with one only the selected
     /// part carries the highlight.
     fn new(
         visuals: &egui::Visuals,
@@ -229,7 +229,7 @@ impl EntryRows {
 /// Draws the entry list into `ui` from the app `state`, painting only the rows the viewport
 /// shows. The highlighted entry's formula is laid out at the state's selection (every other
 /// entry's at none), so in Select mode the selected part carries the selection background.
-/// Returns the mouse actions collected while drawing (implementation-plan P9.7): a primary
+/// Returns the mouse actions collected while drawing: a primary
 /// click on a row as `Action::Highlight(n)`, and a `Ctrl`/`Cmd` + wheel step over the list as
 /// `view.zoom_in`/`view.zoom_out` — for the caller to dispatch after the panels, so the state
 /// is not mutated while the list borrows it.
@@ -242,7 +242,7 @@ pub(crate) fn show(
 ) -> Vec<Action> {
     let entries = state.session.entries();
     let highlight = state.highlighted_position();
-    // ADR 0034: in Author mode entered from Select the selection is kept, so the part — not
+    // In Author mode entered from Select the selection is kept, so the part — not
     // the whole row — carries the highlight there too.
     let select_mode = state.mode == Mode::Select || state.selection.is_some();
     let selection = state.selection.as_ref();
@@ -261,7 +261,7 @@ pub(crate) fn show(
         y += spacing.y;
     }
     let total = (y - spacing.y).max(0.0);
-    // P9.7: the row the pointer clicked this frame, if any.
+    // The row the pointer clicked this frame, if any.
     let mut clicked: Option<usize> = None;
     let area = egui::ScrollArea::both()
         .auto_shrink(false)
@@ -290,7 +290,7 @@ pub(crate) fn show(
                 if style.highlighted {
                     part_rect = painted.inner;
                 }
-                // P9.7: the whole row responds to a primary click — its `#n:` label or its
+                // The whole row responds to a primary click — its `#n:` label or its
                 // formula alike. `Sense::CLICK` alone (not `Sense::click()`, which is
                 // focusable) so the row never steals the keyboard focus, and it senses no
                 // drag, so the scroll area's background keeps the drags.
@@ -325,7 +325,7 @@ pub(crate) fn show(
 }
 
 /// The `Ctrl`/`Cmd` + mouse wheel over the entry list `rect`, as zoom commands
-/// (implementation-plan P9.7, the owner's P6.4 live check): one command per wheel event with a
+/// One command per wheel event with a
 /// non-zero vertical delta — up/away (`delta.y > 0`) zooms the math in, down/towards out — read
 /// from the raw `MouseWheel` events with the command modifier, not from egui's smoothed scroll
 /// delta (as the plot pane reads its wheel). egui 0.38's own UI zoom does not react to the
@@ -471,9 +471,9 @@ fn formula_contents(
     style: &RowStyle<'_>,
     label: Arc<egui::Galley>,
 ) -> Option<egui::Rect> {
-    // Phase 6 follow-up (the owner's P6.9 live check): the row is sized and the formula placed
-    // from its real ink extent (the glyph boxes, cached in `rows`), not just the reported
-    // ascent/descent, so a tall formula fits inside its row's fill.
+    // The row is sized and the formula placed from its real ink extent (the glyph boxes,
+    // cached in `rows`), not just the reported ascent/descent, so a tall formula fits inside
+    // its row's fill.
     let Some((list, fm)) = rows.formula(ui, painter, entry, style.selection) else {
         plain_contents(ui, label, print_canonical(expr));
         return None;

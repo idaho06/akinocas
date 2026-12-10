@@ -1,4 +1,4 @@
-//! The which-key popup (implementation-plan P6.6; interaction.md §6, Proposed; ADR 0027 §19):
+//! The which-key popup:
 //! while a prefix chord (e.g. `C`) is pending, a small floating area just above the status line
 //! lists its continuations from the key map — `D Differentiate`, `I Integrate`, … — once the
 //! prefix has been pending for [`WHICH_KEY_DELAY`]. It never takes the keyboard focus (labels
@@ -13,10 +13,10 @@ use acas_keys::{KeyChord, KeyMap, Lookup};
 use eframe::egui;
 
 /// How long a prefix must stay pending before the popup shows, in egui time (seconds):
-/// 300 ms (interaction.md §6, Proposed), so fast typists never see it flash.
+/// 300 ms, so fast typists never see it flash.
 pub(crate) const WHICH_KEY_DELAY: f64 = 0.3;
 
-/// The which-key popup's state (P6.6; interaction.md §6; ADR 0027 §19): when the current pending
+/// The which-key popup's state: when the current pending
 /// prefix started.
 pub(crate) struct WhichKey {
     /// The pending prefix and the egui time (seconds) at which it started; `None` while no
@@ -32,7 +32,7 @@ impl WhichKey {
 
     /// Recomputes the state from the key machine's pending prefix at egui time `now`: no
     /// pending prefix clears it; a new or changed prefix starts it now; an unchanged prefix
-    /// keeps its start time (P6.6).
+    /// keeps its start time.
     pub(crate) fn update(&mut self, pending: &[KeyChord], now: f64) {
         let unchanged = self
             .since
@@ -45,10 +45,10 @@ impl WhichKey {
 
     /// Draws the popup into `ctx` when the pending prefix has been pending for at least
     /// [`WHICH_KEY_DELAY`]: an area anchored at the bottom-left, just above the status line of
-    /// height `status_height` (ADR 0027 §19), with one label per continuation of `prefix` in
+    /// height `status_height`, with one label per continuation of `prefix` in
     /// `mode`, in key-map order — `{chord} {name}`, or `{chord} …` for a longer prefix. While
     /// the delay has not passed yet, asks for a repaint after the remaining time, so the popup
-    /// appears without any input (P6.6). The area is not interactable and holds labels only, so
+    /// appears without any input. The area is not interactable and holds labels only, so
     /// it never takes the keyboard focus.
     pub(crate) fn show(
         &self,
@@ -64,7 +64,7 @@ impl WhichKey {
         let now = ctx.time();
         let waited = now - since;
         if waited < WHICH_KEY_DELAY {
-            // The delay has not passed yet: ask for the frame at which it has (P6.6).
+            // The delay has not passed yet: ask for the frame at which it has.
             ctx.request_repaint_after(Duration::from_secs_f64(WHICH_KEY_DELAY - waited));
             return;
         }
@@ -76,8 +76,7 @@ impl WhichKey {
             false,
             ctx,
             |ui| {
-                // One line per row, whatever width the new area starts with (the owner's
-                // live check: `D Differentiate` wrapped onto two lines).
+                // One line per row, whatever width the new area starts with.
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 for (chord, lookup) in &rows {
                     let name = match lookup {

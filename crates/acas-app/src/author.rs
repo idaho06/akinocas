@@ -1,13 +1,12 @@
-//! The author line (P2.8): the text field in the bottom panel, with the live preview of the
+//! The author line: the text field in the bottom panel, with the live preview of the
 //! current text below it — typeset when it parses, the parse error with its hint when it does
-//! not. Error display (P6.8): a failed accept underlines the error span in the error colour
-//! (see [`ErrorMark`]). Per-frame cost (P6.9): the preview is parsed and laid out once per edit,
+//! not. Error display: a failed accept underlines the error span in the error colour
+//! (see [`ErrorMark`]). Per-frame cost: the preview is parsed and laid out once per edit,
 //! keyed by the author text, the session's entry count and the math size.
 //!
-//! Implementation-plan P9.7 (the owner's P6.4 live check): the field's hint
-//! (`Enter: append · Esc: cancel`) is the Author mode's — it is set only while the mode is
-//! Author — and a click on the field is reported to the caller (see [`Output`]), which enters
-//! Author mode from it.
+//! The field's hint (`Enter: append · Esc: cancel`) is set only while the mode is
+//! Author, and a click on the field is reported to the caller (see [`Output`]), which
+//! enters Author mode from it.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -24,14 +23,13 @@ use egui::text_selection::text_cursor_state::char_index_from_byte_index;
 use crate::app::{FormulaPainter, author_id};
 use crate::paint::PaintColors;
 
-/// The stroke width of the error underline, in points (P6.8).
+/// The stroke width of the error underline, in points.
 const UNDERLINE_WIDTH: f32 = 1.5;
 
-/// The author line's hint text, set only while the mode is Author (implementation-plan P9.7,
-/// the owner's P6.4 live check).
+/// The author line's hint text, set only while the mode is Author.
 const HINT: &str = "Enter: append · Esc: cancel";
 
-/// What the author line's field reported this frame (implementation-plan P9.7): the edited
+/// What the author line's field reported this frame: the edited
 /// text, when the field changed it, and whether the field was clicked — the caller dispatches
 /// the edit as `Action::AuthorEdit` and enters Author mode from the click (see
 /// `AkinoApp::show`).
@@ -44,15 +42,14 @@ pub(crate) struct Output {
 
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// [`author_id`] in Author mode), the error underline under it when `mark` is
-/// set (P6.8), and below it the preview of the current text when it is not blank — from
+/// set, and below it the preview of the current text when it is not blank — from
 /// `preview`'s cache while the text, the session's entry count and the math size are
 /// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
 ///
 /// The text field edits a copy of `author`: the edited text and the click are returned in the
-/// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels (ADR 0030
-/// §4) and to enter Author mode from (implementation-plan P9.7), so the author line changes
-/// only through `update()`, as the palette's query does. The field's hint is set only while
-/// `mode` is Author (P9.7).
+/// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
+/// enter Author mode from, so the author line changes only through `update()`, as the
+/// palette's query does. The field's hint is set only while `mode` is Author.
 pub(crate) fn show(
     author: &str,
     session: &Session,
@@ -66,20 +63,20 @@ pub(crate) fn show(
     let mut field = egui::TextEdit::singleline(&mut text)
         .id(author_id())
         .desired_width(f32::INFINITY);
-    // P9.7: the hint shows only in Author mode.
+    // The hint shows only in Author mode.
     if mode == Mode::Author {
         field = field.hint_text(HINT);
     }
     let output = field.show(ui);
     if mode != Mode::Author {
-        // P9.7: outside Author mode the hint is not painted, but the field keeps an
+        // Outside Author mode the hint is not painted, but the field keeps an
         // accessible name in the accessibility tree (in Author mode the hint is what names
         // it, as its placeholder).
         ui.ctx().accesskit_node_builder(author_id(), |builder| {
             builder.set_label("Author line");
         });
     }
-    // P6.8: the underline lasts only while the text is still the failed accept's — any edit of
+    // The underline lasts only while the text is still the failed accept's — any edit of
     // the line drops it (the text edit above has already applied this frame's edits).
     *mark = mark.take().filter(|m| m.text == text);
     if let Some(mark) = mark.as_ref() {
@@ -121,7 +118,7 @@ pub(crate) fn show(
     }
 }
 
-/// The author line's error mark (P6.8): the text and the error span of the last accept
+/// The author line's error mark: the text and the error span of the last accept
 /// (`author.accept` / `author.accept_simplify`) that left the line in Author mode because it
 /// did not parse. While the author text still equals `text`, [`show`] underlines `span` in the
 /// error colour; any edit of the text drops the mark.
@@ -148,7 +145,7 @@ pub(crate) fn is_accept_command(id: &CommandId) -> bool {
     matches!(id.as_str(), "author.accept" | "author.accept_simplify")
 }
 
-/// Draws the error underline (P6.8): one horizontal line segment in the error colour under the
+/// Draws the error underline: one horizontal line segment in the error colour under the
 /// span's characters, just below the text — the positions come from the text edit's output
 /// galley (`galley_pos` + `pos_from_cursor`). An empty span (an unexpected end of input) gets
 /// a short underline, one space wide.
@@ -180,7 +177,7 @@ fn underline_span(
     );
 }
 
-/// The author preview's cached state (P6.9): the last preview, keyed by the author text, the
+/// The author preview's cached state: the last preview, keyed by the author text, the
 /// session's entry count (the `#n` references resolve against it) and the math size, so an
 /// unchanged text at the same size is neither re-parsed nor re-laid out.
 pub(crate) struct Preview {

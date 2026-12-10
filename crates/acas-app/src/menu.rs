@@ -1,14 +1,12 @@
-//! The menu bar and its keyboard layer (implementation-plan P6.4 loop c1; ADR 0017 §6, ADR 0027
-//! §4, §9; interaction.md §4; spike S5 K1/K2): egui's built-in menus over the registry's
+//! The menu bar and its keyboard layer: egui's built-in menus over the registry's
 //! [`Registry::menus`](acas_commands::Registry::menus), opened and driven by our keys — the
 //! key map's `menu.open` (`F10` by default) and `Alt` alone toggle the bar, `Alt+letter` opens
 //! a menu, egui's `↑`/`↓`/`Enter` and our mnemonics run an item, `Esc` closes one level. The
 //! menu keys are handled in the keyboard step, before the key machine, except `menu.open`,
-//! which is a command of the key machine and so can be rebound in `keymap.toml` (ADR 0030 §4);
+//! which is a command of the key machine and so can be rebound in the key map;
 //! the mode follows the popup both ways (a click on a title enters Menu mode through
 //! `Action::OpenMenu`, a click outside leaves it). Items are greyed when their command is not
-//! available yet or cannot run in the mode the menu returns to
-//! ([`Registry::is_enabled`](acas_commands::Registry::is_enabled), ADR 0030 §1).
+//! available yet or cannot run in the mode the menu returns to.
 
 use acas_commands::{Action, CommandId, Menu, Mode};
 use acas_engine::Engine;
@@ -20,7 +18,7 @@ use egui::text::{LayoutJob, TextFormat};
 use crate::app::AkinoApp;
 use crate::input::{is_modifier_key, letter_of};
 
-/// The menu bar's transient state (spike S5 K1/K2): the ids recorded while drawing, the menu
+/// The menu bar's transient state: the ids recorded while drawing, the menu
 /// to open on the next draw, the pending focus requests, Alt alone and the text swallow.
 pub(crate) struct MenuBar {
     /// Each top-level menu's ids, recorded while drawing; empty until the first draw.
@@ -36,13 +34,13 @@ pub(crate) struct MenuBar {
     /// Drop the next `Text` event: the text of a letter key the layer handled.
     swallow: bool,
     /// The mode before this frame's keyboard step, recorded in [`Self::menu_keyboard`] — to
-    /// tell a Menu mode the key machine's `menu.open` command entered during the step (ADR
-    /// 0030 §4) from one the menu layer itself requested or that was already Menu (a click
-    /// outside or Esc then closes it, and must not be reopened).
+    /// tell a Menu mode the key machine's `menu.open` command entered during the step from
+    /// one the menu layer itself requested or that was already Menu (a click outside or Esc
+    /// then closes it, and must not be reopened).
     mode_at_keys: Mode,
 }
 
-/// The ids one top-level menu records while it is drawn (spike S5 K1/K2).
+/// The ids one top-level menu records while it is drawn.
 struct MenuIds {
     /// The popup id of the menu's button ([`egui::Popup::default_response_id`] of its
     /// response); [`egui::Id::NULL`] until the first draw.
@@ -80,7 +78,7 @@ impl MenuBar {
 }
 
 impl<E: Engine + 'static> AkinoApp<E> {
-    /// The index of the open top-level menu, if any (spike S5: `open_menu_index`) — by its
+    /// The index of the open top-level menu, if any — by its
     /// popup id, recorded while drawing the bar.
     pub fn open_menu(&self, ctx: &egui::Context) -> Option<usize> {
         self.menu
@@ -89,12 +87,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
             .position(|ids| ids.popup != egui::Id::NULL && egui::Popup::is_id_open(ctx, ids.popup))
     }
 
-    /// The menu layer of the keyboard step, before the key machine (spike S5 K1/K2): `Alt`
+    /// The menu layer of the keyboard step, before the key machine: `Alt`
     /// alone in Home/Select opens the first menu, `Alt+letter` opens the menu whose mnemonic
     /// the letter is (in Author too), and in Menu mode `F10`/`Alt` alone close the menus,
     /// `Esc` closes one level, `←`/`→` switch menus and a plain letter is a mnemonic. The
     /// key map's `menu.open` (`F10` by default) is not handled here — it passes to the key
-    /// machine, so `keymap.toml` can rebind it (ADR 0030 §4). The events the layer does not
+    /// machine, so the key map can rebind it. The events the layer does not
     /// take are returned for the key machine.
     pub(crate) fn menu_keyboard(
         &mut self,
@@ -164,7 +162,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         rest
     }
 
-    /// Alt alone (ADR 0027 §9): a press of `AltLeft` arms it when no other modifier is held,
+    /// Alt alone: a press of `AltLeft` arms it when no other modifier is held,
     /// and its release while armed toggles the bar — closing the menus in Menu mode, opening
     /// the first menu in Home/Select. Whether the layer took the event (the mode allows Alt
     /// alone).
@@ -196,7 +194,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// menu layer took it. In Menu mode its own keys ([`Self::menu_key`]); in Home/Select/
     /// Author `Alt+letter` opens a menu. The bar's open key is not here: it is the key map's
     /// `menu.open` command (`F10` by default), which passes to the key machine so
-    /// `keymap.toml` can move it (ADR 0030 §4); everything else also passes to the key
+    /// the key map can move it; everything else also passes to the key
     /// machine.
     fn mode_key(
         &mut self,
@@ -224,7 +222,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// One key press in Menu mode (spike S5: `menu_event`). Returns whether the layer took
+    /// One key press in Menu mode. Returns whether the layer took
     /// it; `↑`/`↓`/`Enter` and the keys of an open submenu pass on to egui untouched.
     fn menu_key(
         &mut self,
@@ -310,9 +308,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// A plain letter in Menu mode: the mnemonic of the open menu — or of the open submenu's
     /// values, by their first letter. An item enabled in the mode the menu returns to
-    /// ([`Registry::is_enabled`], ADR 0030 §1: the item runs after `menu.close`, in the
-    /// return mode) runs it (and closes the menus); a greyed one or an unknown letter does
-    /// nothing.
+    /// ([`Registry::is_enabled`]: the item runs after `menu.close`, in the return mode)
+    /// runs it (and closes the menus); a greyed one or an unknown letter does nothing.
     fn menu_mnemonic(&mut self, ctx: &egui::Context, c: char, menus: &[Menu], open: Option<usize>) {
         let Some(i) = open else { return };
         let menu = &menus[i];
@@ -358,37 +355,35 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Opens the top-level menu `index` from the keyboard: `Action::OpenMenu` (Menu mode
-    /// remembers the current mode as the one to return to, ADR 0027 §9) and the popup on the
-    /// next draw.
+    /// remembers the current mode as the one to return to) and the popup on the next draw.
     fn open_menu_at(&mut self, ctx: &egui::Context, index: usize) {
         self.dispatch_menu_open(ctx);
         self.menu.open_request = Some(index);
     }
 
     /// Closes the menus from the keyboard: every popup, then `menu.close` — back to the mode
-    /// the bar was opened from (ADR 0027 §9).
+    /// the bar was opened from.
     fn close_menus(&mut self, ctx: &egui::Context) {
         egui::Popup::close_all(ctx);
         self.dispatch_menu_close(ctx);
     }
 
     /// Opens the menu bar — a click on a title or a keyboard open: `Action::OpenMenu`, which
-    /// enters Menu mode remembering the current mode as the one to return to (ADR 0027 §9).
+    /// enters Menu mode remembering the current mode as the one to return to.
     /// Unlike the `menu.open` command, whose key comes from the key map (`F10` by default),
-    /// it is not gated by mode, so the bar opens from Plot too (ADR 0030 §1).
+    /// it is not gated by mode, so the bar opens from Plot too.
     fn dispatch_menu_open(&mut self, ctx: &egui::Context) {
         self.dispatch(ctx, Action::OpenMenu);
     }
 
-    /// Runs `menu.close`: leaves Menu mode, back to the mode the bar was opened from
-    /// (ADR 0027 §9).
+    /// Runs `menu.close`: leaves Menu mode, back to the mode the bar was opened from.
     fn dispatch_menu_close(&mut self, ctx: &egui::Context) {
         self.dispatch(ctx, Action::Run(CommandId::new("menu.close")));
     }
 
     /// Runs an item picked from a menu (mnemonic, mouse click or egui's Enter): close every
     /// popup, dispatch `menu.close` first, then the action — so a math command opens its form
-    /// with the right return mode (ADR 0027 §9).
+    /// with the right return mode.
     fn run_picked(&mut self, ctx: &egui::Context, action: Action) {
         self.close_menus(ctx);
         self.dispatch(ctx, action);
@@ -414,15 +409,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
         })
     }
 
-    /// Draws the menu bar into the top panel's `ui` (spike S5: `menu_bar`): one
+    /// Draws the menu bar into the top panel's `ui`: one
     /// [`MenuButton`] per menu of [`Registry::menus`](acas_commands::Registry::menus), the
     /// titles and item labels with their mnemonic letter underlined, every plain item with
-    /// its command's active key as its shortcut text (interaction.md §4; implementation-plan
-    /// P6.4 — the menu commands' keys are those of Home), the items greyed when their command
-    /// is not available yet or cannot run in the mode the menu returns to
-    /// ([`Registry::is_enabled`](acas_commands::Registry::is_enabled), ADR 0030 §1), the
-    /// Session settings as submenus. Records each menu's [`MenuIds`], opens the requested menu
-    /// and dispatches the picked item after the bar.
+    /// its command's active key as its shortcut text (the menu commands' keys are those of
+    /// Home), the items greyed when their command is not available yet or cannot run in the
+    /// mode the menu returns to, the Session settings as submenus. Records each menu's
+    /// [`MenuIds`], opens the requested menu and dispatches the picked item after the bar.
     pub(crate) fn menu_bar(&mut self, ui: &mut egui::Ui, menus: &[Menu]) {
         self.menu.ids.resize_with(menus.len(), MenuIds::default);
         let request = self.menu.open_request.take();
@@ -437,7 +430,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         if item.values.is_empty() {
                             let mut button =
                                 egui::Button::new(mnemonic_job(&item.label, item.mnemonic, ui));
-                            // The item's active key next to its label (interaction.md §4);
+                            // The item's active key next to its label;
                             // the menu commands' keys are those of Home.
                             if let Some(text) = shortcut_text(&self.keymap, item.command.as_str()) {
                                 button = button.shortcut_text(text);
@@ -494,12 +487,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The mode/popup sync after drawing (ADR 0027 §9; ADR 0030 §1): a popup open while the
+    /// The mode/popup sync after drawing: a popup open while the
     /// mode is not Menu (a click on a title) enters Menu mode through `Action::OpenMenu`,
     /// which is not gated by mode; Menu mode with no popup open and no open request pending
     /// (closed by a click outside or by egui) leaves it. A Menu mode the keyboard step just
     /// entered from Home/Select without the menu layer having requested a menu — the key
-    /// machine ran the key map's `menu.open` command (ADR 0030 §4) — opens the first menu on
+    /// machine ran the key map's `menu.open` command — opens the first menu on
     /// the next draw instead; a Menu mode that was already Menu before the keyboard step (a
     /// click outside, Esc) is not reopened.
     pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
@@ -550,8 +543,8 @@ fn first_letter(label: &str) -> char {
 }
 
 /// The text of the command's active key sequence in Home mode, shown next to the command's
-/// label in the menu bar and the palette (interaction.md §4; the menu commands' keys are
-/// those of Home) — `None` when the command has no key.
+/// label in the menu bar and the palette (the menu commands' keys are those of Home) —
+/// `None` when the command has no key.
 pub(crate) fn shortcut_text(keymap: &KeyMap, id: &str) -> Option<String> {
     keymap.keys(Mode::Home, id).map(|seq| seq.to_string())
 }

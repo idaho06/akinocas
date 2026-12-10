@@ -1,9 +1,8 @@
-//! The command palette's panel (implementation-plan P6.5 loop c; ADR 0027 §9, §16;
-//! interaction.md §2): `Ctrl+P` opens a floating panel with a query field that holds the
-//! keyboard focus; each row shows the command's name, its key and its menu path (`Calculus ▸
-//! Integrate…`, P), greyed when not available yet, the chosen row marked; `↑`/`↓` move,
-//! `Enter` runs the chosen row (or opens its form), `Esc` closes. Letters typed in the palette
-//! go to the query, never to the commands.
+//! The command palette's panel: `Ctrl+P` opens a floating panel with a query field that
+//! holds the keyboard focus; each row shows the command's name, its key and its menu path
+//! (`Calculus ▸ Integrate…`), greyed when not available yet, the chosen row marked; `↑`/`↓`
+//! move, `Enter` runs the chosen row (or opens its form), `Esc` closes. Letters typed in the
+//! palette go to the query, never to the commands.
 
 mod common;
 use common::*;
@@ -88,7 +87,7 @@ fn enter_runs_the_first_match() {
 
 #[test]
 fn down_then_enter_runs_the_second_match() {
-    // `in`: Insert entry, Insert entry in parentheses (a Home command since ADR 0030 §1),
+    // `in`: Insert entry, Insert entry in parentheses,
     // then Integrate (registry order within the prefix rank).
     let mut h = app();
     author(&mut h, "x");
@@ -116,7 +115,7 @@ fn esc_closes_the_palette() {
 
 #[test]
 fn a_greyed_row_is_refused_and_the_palette_stays_open() {
-    // Check greyed as a later phase's command would be (ADR 0027 §4).
+    // Check greyed (its command unavailable).
     let mut h = harness(
         AkinoApp::new()
             .expect("app")

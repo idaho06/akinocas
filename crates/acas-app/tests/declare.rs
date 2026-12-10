@@ -1,6 +1,6 @@
-//! Session ▸ Declare variable… in the whole app with the real symplex engine (implementation-plan
-//! P9.8d; ADR 0031 §7; derive-reference checks 44–47): declared Positive, `|x|` simplifies to
-//! `x`; declared Negative, to `-x`; with every declaration deleted it stays `abs(x)`.
+//! Session ▸ Declare variable… in the whole app with the real symplex engine: declared
+//! Positive, `|x|` simplifies to `x`; declared Negative, to `-x`; with every declaration
+//! deleted it stays `abs(x)`.
 
 mod common;
 use common::*;

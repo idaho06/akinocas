@@ -1,10 +1,10 @@
-//! The help pane (implementation-plan P9.1b; ADR 0021 §9, ADR 0031 §4–§5): while
+//! The help pane: while
 //! [`AppState::help`] is `Some`, a side panel placed like the plot pane — `Panel::right` when
 //! the session's pane is Beside or Hidden, `Panel::bottom` when Under — declared before the
 //! CentralPanel by the caller, so the entry list takes what is left, and taking the plot
 //! pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws the page
 //! [`acas_keys::help::page`] builds from the registry and the effective key map — cached by the
-//! page's kind, the key map being fixed at construction, so a `keymap.toml` rebind shows: the
+//! page's kind, the key map being fixed at construction, so a rebind in the key map shows: the
 //! title, then per section a heading and one row per binding — the keys in monospace in a
 //! fixed-width column, then the command's name with its description under it in the weak text
 //! colour, wrapping at words. The scroll area fills the panel, so the panel keeps the width its
@@ -20,10 +20,10 @@ use eframe::egui;
 use crate::plot::PANE_FRACTION;
 
 /// The visible height of the scroll area assumed before the first frame drew it, in points
-/// (implementation-plan P9.1b): the page step of a step applied before the first draw.
+/// The page step of a step applied before the first draw.
 const DEFAULT_VISIBLE: f32 = 300.0;
 
-/// The help pane's app-side state (implementation-plan P9.1b; ADR 0031 §4): the panel's rect
+/// The help pane's app-side state: the panel's rect
 /// and the scroll offset as last drawn (for [`crate::app::AkinoApp::help_rect`] and
 /// [`crate::app::AkinoApp::help_offset`]), the scroll steps asked for since the last draw, the
 /// scroll area's measurements of the last frame (which the next frame's page step and clamp
@@ -80,7 +80,7 @@ impl HelpPane {
 /// Draws the help pane into `ui` — right of the entry list when the session's pane is Beside or
 /// Hidden, below it when Under, nothing while the help is closed — and records the panel's
 /// rect on `pane`. The pane is declared before the CentralPanel by the caller, so the entry
-/// list takes what is left (implementation-plan P9.1b; ADR 0031 §4).
+/// list takes what is left.
 pub(crate) fn show(
     state: &AppState,
     registry: &Registry,
@@ -113,8 +113,7 @@ pub(crate) fn show(
 /// draw become the new offset first — one line, or one of the scroll area's visible height
 /// from the last frame, per step, clamped to the content — then the cached page in a vertical
 /// scroll area, the title followed by each section's heading and grid of rows. Records the
-/// scroll offset and the scroll area's measurements on `pane` for the next frame
-/// (implementation-plan P9.1b; ADR 0031 §4).
+/// scroll offset and the scroll area's measurements on `pane` for the next frame.
 fn draw(
     kind: HelpKind,
     registry: &Registry,
@@ -152,7 +151,7 @@ fn draw(
         return;
     };
     // The scroll area fills the panel and does not shrink to its content, so the panel keeps
-    // the width its edge is dragged to (owner's P9.1b check).
+    // the width its edge is dragged to.
     let mut area = egui::ScrollArea::vertical()
         .id_salt("help")
         .auto_shrink([false, false]);
@@ -183,9 +182,9 @@ fn draw(
 /// monospace font; a longer key sequence wraps inside it.
 const KEYS_WIDTH: f32 = 110.0;
 
-/// One row of a help page (owner's P9.1b check: a three-column grid squeezed the description to
-/// a few letters a line): the keys in monospace in a fixed-width column, then the command's name
-/// with its description under it in the weak text colour, wrapping at words to the pane's width.
+/// One row of a help page: the keys in monospace in a fixed-width column, then the command's
+/// name with its description under it in the weak text colour, wrapping at words to the
+/// pane's width.
 fn draw_row(row: &acas_commands::HelpRow, ui: &mut egui::Ui) {
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(

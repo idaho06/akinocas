@@ -1,4 +1,4 @@
-//! *Exploring Derive* scenarios (implementation-plan P6.10; derive-reference §9): the book's
+//! *Exploring Derive* scenarios: the book's
 //! recipes that v1 can do, typed key by key into the whole app with the real symplex engine —
 //! guess and check, storing a value with a trailing `=`, simplifying or factoring only a part,
 //! a non-default option letter, solving two ways, integrating with Ctrl+Enter, substituting in
@@ -88,10 +88,9 @@ fn simplify_only_a_part() {
 
 #[test]
 fn expand_then_factor_a_part() {
-    // derive-reference §2a: Expand `(a+b)^2` inside `(a+b)^2 + (c+d)^2` leaves the expanded
-    // part nested; Factor on that nested sum gives the entry back. (A typed
-    // `(a^2+2a b+b^2) + (c+d)^2` is one flat sum, as Derive's whole-entry Factor of #21 shows,
-    // so the part must come from a command.)
+    // Expand `(a+b)^2` inside `(a+b)^2 + (c+d)^2` leaves the expanded part nested; Factor
+    // on that nested sum gives the entry back. (A typed `(a^2+2a b+b^2) + (c+d)^2` is one
+    // flat sum, as Derive's whole-entry Factor shows, so the part must come from a command.)
     let mut h = app();
     author(&mut h, "(a+b)^2 + (c+d)^2");
     press(&mut h, Key::ArrowRight);

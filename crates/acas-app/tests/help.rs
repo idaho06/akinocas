@@ -1,8 +1,8 @@
-//! The help pane (implementation-plan P9.1b; ADR 0021 §9, ADR 0031 §4–§5): `F1`, `?` and
+//! The help pane: `F1`, `?` and
 //! Help ▸ Input syntax show their page in a pane placed like the plot pane — Beside the entry
 //! list, or Under it when the plot pane is Under — taking the plot pane's place while it is
-//! open (P); `Esc` closes it and the plot pane comes back. The arrows and `PgUp`/`PgDn` scroll
-//! it, and a `keymap.toml` rebind shows on the key pages.
+//! open; `Esc` closes it and the plot pane comes back. The arrows and `PgUp`/`PgDn` scroll
+//! it, and a rebind in the key map shows on the key pages.
 
 mod common;
 use common::*;
@@ -53,7 +53,7 @@ fn f1_in_author_mode_also_lists_the_reserved_names_and_how_to_define() {
 
 #[test]
 fn f6_for_the_plot_pane_is_on_the_home_and_plot_key_pages() {
-    // ADR 0037: the help pages are built from the registry, so the new binding shows
+    // The help pages are built from the registry, so the new binding shows
     // next to "Show/hide plot pane" in both modes.
     let mut h = app();
     f1(&mut h);
@@ -171,7 +171,7 @@ fn the_help_pane_takes_the_plot_panes_place_while_open() {
     assert!(h.state().plot_rect().is_some());
 }
 
-// ---------------------------------------------------------------- layout (owner's P9.1b check)
+// ---------------------------------------------------------------- layout
 
 /// Drags the pointer from `from` to `to` with the primary button held.
 fn drag(h: &mut App, from: eframe::egui::Pos2, to: eframe::egui::Pos2) {
@@ -199,7 +199,7 @@ fn drag(h: &mut App, from: eframe::egui::Pos2, to: eframe::egui::Pos2) {
 
 #[test]
 fn a_description_wraps_at_words_under_its_command() {
-    // Owner's P9.1b check: the description column was squeezed to a few letters a line.
+    // The description column is not squeezed to a few letters a line.
     let mut h = app();
     f1(&mut h);
     let name = h.get_by_label("Insert entry").rect();
@@ -220,7 +220,7 @@ fn a_description_wraps_at_words_under_its_command() {
 
 #[test]
 fn dragging_the_edge_resizes_the_pane() {
-    // Owner's P9.1b check: the pane kept its width when its edge was dragged.
+    // The pane keeps its width when its edge is dragged.
     let mut h = app();
     f1(&mut h);
     let before = h.state().help_rect().expect("shown");
