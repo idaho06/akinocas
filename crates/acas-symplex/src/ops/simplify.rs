@@ -1,4 +1,4 @@
-//! Simplify (implementation-plan P2.5, P4.1b, P4.10; S1 §3, S6 §1, S6 §4; ADR 0019, 0024).
+//! Simplify.
 
 use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
@@ -13,7 +13,7 @@ use crate::context::{all_names, declare, declared_context, from_ex, math, new_co
 use crate::{present, to_tree};
 
 /// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
-/// all three Branch choices (Any is P4.19).
+/// all three Branch choices.
 pub(crate) fn capabilities() -> Vec<Capability> {
     vec![
         Capability::Op(OpKind::Simplify),
@@ -30,9 +30,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Simplifies one expression with the given options; every combination of the listed modes runs.
-/// A relation is simplified side by side and keeps the head the user typed (S6 §1).
+/// A relation is simplified side by side, keeping the head the user typed.
 ///
-/// A vector or matrix is simplified entry by entry, keeping its shape (P4.18a), and a node
+/// A vector or matrix is simplified entry by entry, keeping its shape, and a node
 /// with a vector or matrix below it keeps its head with simplified children; everything else
 /// runs the pipeline below in a fresh symplex context with its free variables declared (see
 /// [`declared_context`]):
@@ -69,7 +69,7 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the Branch rewrite of numeric roots, then for
 /// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then — in the main
-/// context — the conversion with trig arguments in radians (P4.8, see [`to_ex`]), `simplify()`,
+/// context — the conversion with trig arguments in radians (see [`to_ex`]), `simplify()`,
 /// the Trigonometry step, the Logarithm step, convert back, present. The roots are rewritten
 /// first so that their values are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`).
 /// The time limit is enforced by the worker process.
@@ -86,7 +86,7 @@ fn simplify_one(
 ) -> Result<Expr, EngineError> {
     // A vector or matrix — or any node with one below it (an echoed singular matrix power, a
     // sum of a matrix and a scalar) — has no symplex tree: it is simplified structurally, entry
-    // by entry, keeping its head and shape (P4.18a).
+    // by entry, keeping its head and shape.
     if let Expr::Node(head, children) = expr
         && contains_matrix(expr)
     {
@@ -127,7 +127,7 @@ fn contains_matrix(expr: &Expr) -> bool {
     }
 }
 
-// ---------------------------------------------------------------- Branch::Any denesting (P4.19)
+// ---------------------------------------------------------------- Branch::Any denesting
 
 /// Branch::Any's force-denesting of powers: the branch-rewritten `expr` converted in a separate
 /// fresh context where only the free variables with an assumption in `settings` are declared
@@ -149,11 +149,11 @@ fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
     from_ex(&ex)
 }
 
-// ---------------------------------------------------------------- Branch rewrite (check 4)
+// ---------------------------------------------------------------- Branch rewrite
 
-/// Rewrites every numeric root of a negative number in `expr` to its value under `branch`
-/// (derive-reference §2b check 4, §5): Principal's explicit principal value, Real's real value
-/// where one exists. Bottom-up, so a root inside a root's base is rewritten first.
+/// Rewrites every numeric root of a negative number in `expr` to its value under `branch`:
+/// Principal's explicit principal value, Real's real value where one exists. Bottom-up, so
+/// a root inside a root's base is rewritten first.
 fn branch_rewrite(expr: &Expr, branch: Branch) -> Result<Expr, EngineError> {
     match expr {
         Expr::Node(head, children) => {

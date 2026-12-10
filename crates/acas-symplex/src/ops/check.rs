@@ -1,5 +1,5 @@
-//! Check (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2): decides whether a
-//! relation holds. The verdict is `true`, `false`, or the relation echoed unchanged with a note
+//! Check: decides whether a relation holds. The verdict is `true`, `false`, or the
+//! relation echoed unchanged with a note
 //! — "depends on …" when it fails at some value of its variables, "could not decide" otherwise.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
@@ -15,7 +15,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
-/// Decides the relation `expr` (S6 §2): `=`, `≠` between numbers, and inequalities between
+/// Decides the relation `expr`: `=`, `≠` between numbers, and inequalities between
 /// numbers are decided; anything else is echoed with a note. Anything that is not a relation is
 /// refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
@@ -45,7 +45,7 @@ fn not_a_relation() -> EngineError {
     EngineError::Unsupported("Check needs a relation".into())
 }
 
-/// `=` (S6 §2): `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
+/// `=`: `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
 /// that fails at a sample point is echoed with "depends on …".
 fn check_eq(
     expr: &Expr,
@@ -69,7 +69,7 @@ fn check_eq(
     }
 }
 
-/// `≠`: decided from the equality of the two sides, and only between numbers (S6 §2) — with a
+/// `≠`: decided from the equality of the two sides, and only between numbers — with a
 /// free variable the relation is echoed with "could not decide".
 fn check_ne(
     expr: &Expr,
@@ -90,7 +90,7 @@ fn check_ne(
     }
 }
 
-/// `<`, `≤`, `>`, `≥` (S6 §3): only between numbers, where the whole relation is converted and
+/// `<`, `≤`, `>`, `≥`: only between numbers, where the whole relation is converted and
 /// simplified — symplex's boolean `True`/`False` is the verdict. Otherwise the relation is echoed
 /// with "could not decide".
 fn check_order(

@@ -1,7 +1,6 @@
-//! Factor with the amounts Trivial, Squarefree, Rational, raDical and Complex
-//! (implementation-plan P4.12, P4.13; ADR 0019, ADR 0024 §2; S6 §4; derive-reference §7,
-//! §2b checks 7 and 10). raDical and Complex split each irreducible rational factor over the
-//! field of its roots' radicals (see [`extension`]).
+//! Factor with the amounts Trivial, Squarefree, Rational, raDical and Complex. raDical
+//! and Complex split each irreducible rational factor over the field of its roots'
+//! radicals (see [`extension`]).
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -39,8 +38,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
-/// as in Derive). A relation is factored side by side and keeps the head the user typed
-/// (S6 §1).
+/// as in Derive). A relation is factored side by side, keeping the head the user typed.
 pub(crate) fn run(
     expr: &Expr,
     amount: FactorAmount,
@@ -58,8 +56,7 @@ pub(crate) fn run(
 /// else runs in a fresh symplex context (see [`declared_context`]) as in Simplify: the free
 /// variables are declared and the expression is converted with trig arguments in radians
 /// (see [`to_ex`]). raDical and Complex declare the one variable complex instead (see
-/// [`declare_except`]), so that solving the factors finds their complex roots too
-/// (derive-reference §2b check 4).
+/// [`declare_except`]), so that solving the factors finds their complex roots too.
 fn one(
     expr: &Expr,
     amount: FactorAmount,
@@ -97,8 +94,7 @@ fn to_expr(ex: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(ex)?))
 }
 
-/// An integer ≥ 2 factors into primes, ascending (`360` → `2^3*3^2*5`, derive-reference §7);
-/// a prime stays itself.
+/// An integer ≥ 2 factors into primes, ascending; a prime stays itself.
 fn factor_integer(n: &BigInt) -> Expr {
     let primes = symplex::ntheory::factorint(n.clone());
     if primes.len() == 1 && primes[0].1 == 1 {
@@ -124,7 +120,7 @@ fn trivial(ex: &Ex, input: &Expr) -> Result<Expr, EngineError> {
 
 /// Squarefree: `sqf_list(var)` rebuilt as the content times the powers of the squarefree
 /// factors, in our AST (see [`join`]). The variable is the chosen one, or the only free
-/// variable; with several there is nothing this amount does yet.
+/// variable; with several variables it is refused.
 fn squarefree(
     ctx: &Context,
     ex: &Ex,
@@ -239,18 +235,18 @@ fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &Eva
     present(product(factors))
 }
 
-/// Derive's factor order (derive-reference §2b check 10, check 43): the number (the content)
-/// first; then the powers of the bare variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`);
+/// Derive's factor order: the number (the content) first; then the powers of the bare
+/// variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`);
 /// then the linear factors — those of base degree 1 with no power (`k == 1`), `(x + c)` — by
 /// their constant `c`, the real constants first, descending, then the non-real ones by real
 /// part descending and imaginary part descending (the constants are compared numerically, see
 /// [`numeric_key`]); then every other polynomial factor, by total degree `k·d` ascending, then
 /// base degree `d` ascending, then the base's next-to-leading coefficient `coeffs[d-1]`
 /// numerically, descending. The key of a power `base^k` is computed from the base alone, never
-/// by expanding the power, so `(x + 1)^30` costs one `x + 1`, not 2^30 nodes (ADR 0030 §7).
+/// by expanding the power, so `(x + 1)^30` costs one `x + 1`, not 2^30 nodes.
 /// Factors that are not polynomials in the variable keep symplex's order at the end. With
-/// several variables nothing moves here: rule 7 of the presentation pass (see [`present`])
-/// puts the numbers first.
+/// several variables nothing moves here: the presentation pass (see [`present`]) puts the
+/// numbers first.
 fn order_factors(
     factors: &mut Vec<Expr>,
     var: Option<&str>,
@@ -259,7 +255,7 @@ fn order_factors(
 ) {
     let Some(var) = var else {
         // Several variables: the factors keep symplex's order; the presentation pass puts the
-        // numbers first (rule 7).
+        // numbers first.
         return;
     };
     let mut content: Vec<Expr> = Vec::new();
@@ -324,8 +320,8 @@ struct HigherFactor {
 }
 
 /// The base's coefficients and the power of one polynomial factor: `Pow(base, Int k)` with
-/// `k ≥ 1` gives `(poly_coeffs(base), k)` — the power is split off, never expanded (ADR 0030
-/// §7); any other factor gives `(poly_coeffs(factor), 1)`. `None` when the base is not a
+/// `k ≥ 1` gives `(poly_coeffs(base), k)` — the power is split off, never expanded; any
+/// other factor gives `(poly_coeffs(factor), 1)`. `None` when the base is not a
 /// polynomial in `var`.
 fn poly_factor(factor: &Expr, var: &str) -> Option<(Vec<Expr>, BigInt)> {
     let (base, k) = if let Expr::Node(Head::Pow, args) = factor
@@ -361,7 +357,7 @@ fn cmp_keys_desc(a: &Option<Complex64>, b: &Option<Complex64>) -> Ordering {
     }
 }
 
-/// Derive's order of two constants (check 10): the real ones first, by descending value; then
+/// Derive's order of two constants: the real ones first, by descending value; then
 /// the non-real ones by real part descending, then imaginary part descending.
 fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
     match (a.im == 0.0, b.im == 0.0) {
@@ -381,7 +377,7 @@ fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
 /// coefficient arithmetic is our plain AST, unsimplified. A `Pow` is expanded only when its
 /// base is a monomial (a coefficient vector with exactly one non-zero entry, like `x` or
 /// `2*x`) and the exponent is at most 64; any other power is not expanded (`None`), so a key
-/// never builds 2^30 nodes (ADR 0030 §7).
+/// never builds 2^30 nodes.
 fn poly_coeffs(e: &Expr, var: &str) -> Option<Vec<Expr>> {
     match e {
         Expr::Node(Head::Neg, args) => match args.as_slice() {

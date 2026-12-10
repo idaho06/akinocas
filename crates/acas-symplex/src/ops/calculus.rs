@@ -1,6 +1,5 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
-//! `Product` nodes (implementation-plan P4.17a–c; derive-reference §7). Every other node passes
-//! through unchanged.
+//! `Product` nodes. Every other node passes through unchanged.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
@@ -11,10 +10,10 @@ use symplex::expr::Ex;
 use crate::context::{declared_context, from_ex, to_ex};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
-/// Evaluates the calculus nodes of `expr` in a fresh symplex
-/// context (the children are already evaluated: Simplify's walk is bottom-up). A node symplex
-/// cannot evaluate — an integral with no closed form, a divergent limit, a series it cannot
-/// compute — stays as it was.
+/// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
+/// already evaluated: Simplify's walk is bottom-up). A node symplex cannot evaluate — an
+/// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
+/// was.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     match &expr {
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
@@ -29,14 +28,14 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     }
 }
 
-/// What this pass adds to the engine's capabilities: nothing for now.
+/// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
 }
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
 /// variable that is not a symbol, or a negative order, stays unchanged; an order above
-/// [`MAX_DIFF_ORDER`], however large, is refused (ADR 0030 §3, implementation-plan R2a).
+/// [`MAX_DIFF_ORDER`], however large, is refused.
 fn eval_diff(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let [body, var, order] = children else {
         return Ok(node.clone());

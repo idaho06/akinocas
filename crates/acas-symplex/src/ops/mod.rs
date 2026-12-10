@@ -1,4 +1,4 @@
-//! One module per engine operation (implementation-plan P4.1b). `engine.rs` dispatches a request
+//! One module per engine operation. [`crate::engine`] dispatches a request
 //! to its operation's `run`; `calculus` and `matrix` are passes of Simplify's walk, not
 //! operations of their own.
 
@@ -16,7 +16,7 @@ use acas_engine::EngineError;
 use acas_expr::{Expr, Head};
 
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
-/// True/False and every one keeps the head the user typed (S6 §1): both sides of a binary
+/// True/False and every one keeps the head the user typed: both sides of a binary
 /// relation are mapped, and the entries of a vector and the rows of a matrix are mapped
 /// recursively by this same structural map, so a relation inside a vector or matrix is split
 /// into its sides exactly like one at the top level. Any other expression goes to `f` whole.

@@ -1,4 +1,4 @@
-//! Expand (implementation-plan P4.11; derive-reference §2a, §2b check 1, §7).
+//! Expand.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::{Expr, Name};
@@ -14,7 +14,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 
 /// Expands `expr` with respect to `vars` (empty means all). `vars` never limits the expansion
 /// (symplex has no "expand with respect to" call); it only chooses the variable of partial
-/// fractions. A relation is expanded side by side and keeps the head the user typed (S6 §1).
+/// fractions. A relation is expanded side by side, keeping the head the user typed.
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let result = super::per_side(expr, |e| expand_one(e, vars, settings))?;
     Ok(EngineOutput {
@@ -25,7 +25,7 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Expands one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the expression is converted with trig arguments in
-/// radians (P4.8, see [`to_ex`]), then expanded (or decomposed into partial fractions),
+/// radians (see [`to_ex`]), then expanded (or decomposed into partial fractions),
 /// converted back, presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;

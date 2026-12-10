@@ -1,5 +1,4 @@
-//! Solve (implementation-plan P4.15; ADR 0024: one entry per solution; systems P4.15b, ADR 0025;
-//! derive-reference §2a, §2b check 4, §7, §2b check 12).
+//! Solve: one entry per solution.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::{add, eq, int, mul, neg, sym, vector};
@@ -19,7 +18,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
 }
 
-/// Solves `expr`: a vector is a system of equations (P4.15b), anything else a single equation.
+/// Solves `expr`: a vector is a system of equations, anything else a single equation.
 /// See [`solve_equation`] and [`solve_system`].
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     match expr {
@@ -30,20 +29,19 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
 /// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. The
-/// unknown is declared complex in either domain (derive-reference §2b check 4), so its
-/// complex roots are found in the real domain too. Inequalities and `≠` are refused. Every
-/// root gives one `unknown = root` result, in symplex's order; no solution gives an empty
-/// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
-/// quartic with symbolic coefficients, ADR 0032), the polynomial is factored and each factor
-/// solved (see [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the
-/// original error stands. When symplex succeeds with an incomplete answer — fewer distinct
-/// roots than the polynomial's distinct irreducible factors add up to in degree — it is
-/// distrusted and redone the same way (see [`poly_roots::complete_roots`]; ADR 0033 Decision
-/// 2); when that finds no roots, symplex's own answer stands. When symplex refuses the
-/// equation and [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives
-/// them (degree above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the
-/// equation itself is echoed as one result entry instead of an error (implementation-plan
-/// P9.11d; ADR 0033 Decision 1; see [`echo_entry`]).
+/// unknown is declared complex in either domain, so its complex roots are found in the real
+/// domain too. Inequalities and `≠` are refused. Every root gives one `unknown = root`
+/// result, in symplex's order; no solution gives an empty result with a note. When symplex
+/// refuses the equation (`ComputationFailed` — a cubic or quartic with symbolic
+/// coefficients), the polynomial is factored and each factor solved (see
+/// [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the original
+/// error stands. When symplex succeeds with an incomplete answer — fewer distinct roots
+/// than the polynomial's distinct irreducible factors add up to in degree — it is distrusted
+/// and redone the same way (see [`poly_roots::complete_roots`]); when that finds no roots,
+/// symplex's own answer stands. When symplex refuses the equation and
+/// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
+/// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation
+/// itself is echoed as one result entry instead of an error (see [`echo_entry`]).
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let unknown = unknown_of(expr, vars)?;
     // The sides are decided before the context is created (error precedence): an inequality
@@ -92,7 +90,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     })
 }
 
-/// Solves a system — a vector of equations (P4.15b, ADR 0025; derive-reference §2b check 12).
+/// Solves a system — a vector of equations.
 /// Each element is one equation: an `Eq` relation `l = r` becomes `l - r`, a non-relation
 /// expression `e` becomes `e = 0`, any other relation is refused. The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
@@ -139,8 +137,7 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     })
 }
 
-/// Pairs each unknown with its value in one solution, in order (implementation-plan P9.7
-/// code-review follow-up: `solve.rs` zipped without a length check). symplex returns one
+/// Pairs each unknown with its value in one solution, in order. symplex returns one
 /// value per unknown; a mismatch is an engine inconsistency, so it is an internal error
 /// rather than a silent truncation.
 fn pair_solution<'a>(
@@ -212,12 +209,11 @@ fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
     Ok(eq(sym(name), present(from_ex(value)?)))
 }
 
-/// The echo of an unsolvable equation (implementation-plan P9.11d; ADR 0033 Decision 1;
-/// derive-reference §2i check 58): the equation rearranged as one result entry, not an error.
-/// A polynomial in the unknown echoes as (terms with the unknown) = −(the other terms), in
-/// the unknown's descending powers (see [`polynomial_echo`]); anything else as
-/// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left moved
-/// to the right as in Derive (check 58) — and a bare expression as `e = 0`.
+/// The echo of an unsolvable equation: the equation rearranged as one result entry, not an
+/// error. A polynomial in the unknown echoes as (terms with the unknown) = −(the other
+/// terms), in the unknown's descending powers (see [`polynomial_echo`]); anything else as
+/// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left
+/// moved to the right as in Derive — and a bare expression as `e = 0`.
 fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Expr, EngineError> {
     if let Some(echo) = polynomial_echo(equation_ex, var)? {
         return Ok(echo);
@@ -229,8 +225,8 @@ fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Exp
                 // A zero right side drops out: `e = 0` echoes as `e = 0`.
                 l.clone()
             } else if matches!(l, Expr::Sym(_)) {
-                // A bare unknown on the left moves to the right (check 58: `x = COS(x)`
-                // echoes `COS(x) - x = 0`).
+                // A bare unknown on the left moves to the right: `x = COS(x)` echoes
+                // `COS(x) - x = 0`.
                 add(vec![r.clone(), neg(l.clone())])
             } else {
                 add(vec![l.clone(), neg(r.clone())])

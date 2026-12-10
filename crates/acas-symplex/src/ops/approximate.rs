@@ -1,4 +1,4 @@
-//! Approximate (implementation-plan P4.14; ADR 0021 §7; derive-reference §2a, §2b check 2).
+//! Approximate.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::lexer::LexErrorKind;
@@ -12,7 +12,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Approximates `expr` to `digits` significant digits. A relation is approximated side by
-/// side and keeps the head the user typed (S6 §1); any other expression is walked whole (see
+/// side and keeps the head the user typed; any other expression is walked whole (see
 /// [`walk`]). The result is the one expression with every maximal numeric subterm that is not
 /// an integer replaced by its decimal value.
 pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
@@ -108,12 +108,12 @@ fn is_numeric(expr: &Expr) -> bool {
 
 /// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
 /// free variables declared (see [`declared_context`]): the subterm alone is converted with
-/// trig arguments in radians (P4.8, see [`to_ex`]), then evaluated to `digits` significant
+/// trig arguments in radians (see [`to_ex`]), then evaluated to `digits` significant
 /// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). A symplex error is
-/// a math error. A result whose power of ten is past the decimal cap ([`Decimal::MAX_EXP10`],
-/// ADR 0030 §3 — symplex prints it as e.g. `1e-200000`, which the lexer refuses with
-/// [`LexErrorKind::NumberTooLarge`]) is too large, not an internal error; any other parse
-/// failure is.
+/// a math error. A result whose power of ten is past the decimal cap
+/// ([`Decimal::MAX_EXP10`] — symplex prints it as e.g. `1e-200000`, which the lexer refuses
+/// with [`LexErrorKind::NumberTooLarge`]) is too large, not an internal error; any other
+/// parse failure is.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let text = to_ex(&ctx, expr, settings)?

@@ -1,15 +1,13 @@
-//! The matrix pass of Simplify's walk (`Matrix` and `Vector` nodes; implementation-plan P4.18a;
-//! derive-reference §6).
+//! The matrix pass of Simplify's walk (`Matrix` and `Vector` nodes).
 //!
 //! Only a node with a vector or matrix operand is rewritten: `Add` (same-shape matrices sum,
 //! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
 //! factor, the matrix operands multiply left to right in the typed order), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
 //! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, and the
-//! transpose ``M` `` (`Head::Transpose`, Derive's postfix backquote) (derive-reference §2b
-//! checks 3 and 12). Everything else is returned unchanged. A vector is one row by default,
-//! but as the right operand of a matrix product it is a column, and `vector * vector` is the
-//! dot product, a scalar.
+//! transpose ``M` `` (`Head::Transpose`, Derive's postfix backquote). Everything else is
+//! returned unchanged. A vector is one row by default, but as the right operand of a matrix
+//! product it is a column, and `vector * vector` is the dot product, a scalar.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{eq, matrix as matrix_node, pow, sym, vector as vector_node};
@@ -50,7 +48,7 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     }
 }
 
-/// What this pass adds to the engine's capabilities: nothing for now.
+/// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
 }
@@ -273,8 +271,7 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
 }
 
 /// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, one per distinct eigenvalue
-/// in symplex's order (derive-reference §2b check 3). A vector or a non-square matrix is a
-/// math error.
+/// in symplex's order. A vector or a non-square matrix is a math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;

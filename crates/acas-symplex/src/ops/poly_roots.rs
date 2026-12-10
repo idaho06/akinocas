@@ -1,17 +1,16 @@
-//! The roots of a polynomial in one variable whose coefficients are symbolic (implementation-plan
-//! P9.10; ADR 0032). symplex's `solve` takes symbolic coefficients only up to degree 2 and
-//! refuses a cubic or quartic such as `x^3 + p*x + q`, `a*x^3 + b*x^2 + c*x + d` or `x^3 + x + pi`
-//! with `ComputationFailed`. Here the polynomial is factored in the variable and each factor is
-//! solved on its own: degree 1 and 2 by symplex's `solve`, degree 3 and 4 as the eigenvalues of
-//! the factor's companion matrix — the public route to symplex's parametric Cardano and Ferrari.
-//! A factor whose non-zero coefficients sit at exponents with a gcd k > 1 is a polynomial in
-//! `var^k` and is solved by the substitution `y = var^k`, recursively (implementation-plan
-//! P9.11b; ADR 0033 Decision 3): each root `r` of the reduced polynomial gives the k roots
-//! `r^(1/k)·e^(2πi·j/k)`, so `x^6 + p*x^2 + q` gets all 6 roots while `x^10 + p*x^2 + q` stays
-//! unsolved (a quintic in `y`). One factor that stays unsolved gives no roots at all, not a
-//! partial list. symplex's own answer is distrusted when it comes back incomplete — fewer
-//! distinct roots than the distinct irreducible factors add up to in degree — and redone here
-//! (implementation-plan P9.11c; ADR 0033 Decision 2; see [`complete_roots`]).
+//! The roots of a polynomial in one variable whose coefficients are symbolic. symplex's
+//! `solve` takes symbolic coefficients only up to degree 2 and refuses a cubic or quartic
+//! such as `x^3 + p*x + q`, `a*x^3 + b*x^2 + c*x + d` or `x^3 + x + pi` with
+//! `ComputationFailed`. Here the polynomial is factored in the variable and each factor is
+//! solved on its own: degree 1 and 2 by symplex's `solve`, degree 3 and 4 as the eigenvalues
+//! of the factor's companion matrix — the public route to symplex's parametric Cardano and
+//! Ferrari. A factor whose non-zero coefficients sit at exponents with a gcd k > 1 is a
+//! polynomial in `var^k` and is solved by the substitution `y = var^k`, recursively: each
+//! root `r` of the reduced polynomial gives the k roots `r^(1/k)·e^(2πi·j/k)`, so
+//! `x^6 + p*x^2 + q` gets all 6 roots while `x^10 + p*x^2 + q` stays unsolved (a quintic in
+//! `y`). One factor that stays unsolved gives no roots at all, not a partial list.
+//! symplex's own answer is distrusted when it comes back incomplete — fewer distinct roots
+//! than the distinct irreducible factors add up to in degree — and redone here.
 
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
@@ -55,16 +54,16 @@ fn distinct_by_tree(items: Vec<Ex>) -> Vec<Ex> {
 
 /// The roots to use when symplex's own `solve` succeeded with `symplex_roots` for `equation = 0`
 /// in `var`: our [`symbolic_poly_roots`] answer when symplex's is incomplete, else `None` to
-/// keep symplex's (implementation-plan P9.11c; ADR 0033 Decision 2). The answer is distrusted
-/// only for a polynomial with symbolic coefficients — `equation` a non-constant polynomial in
-/// `var` whose free symbols include one other than `var` itself, so a numeric polynomial such
-/// as `x^5 - x - 1` keeps symplex's `RootOf` roots — and only when the sum of the degrees of
-/// the distinct irreducible factors of `factor_list(var)` exceeds the number of distinct
+/// keep symplex's. The answer is distrusted only for a polynomial with symbolic
+/// coefficients — `equation` a non-constant polynomial in `var` whose free symbols include
+/// one other than `var` itself, so a numeric polynomial such as `x^5 - x - 1` keeps
+/// symplex's `RootOf` roots — and only when the sum of the degrees of the distinct
+/// irreducible factors of `factor_list(var)` exceeds the number of distinct
 /// `symplex_roots`: symplex then reported success with fewer roots than the polynomial has,
 /// as for `x^6 + p*x^3 + q` (2 of 6). Factors and roots are told apart by `to_tree()`, and a
-/// factor whose degree in `var` is not found adds nothing to the sum. When the rule fires but
-/// [`symbolic_poly_roots`] finds no roots, `None` is returned as well, so the caller keeps
-/// symplex's answer — never a worse one.
+/// factor whose degree in `var` is not found adds nothing to the sum. When the rule fires
+/// but [`symbolic_poly_roots`] finds no roots, `None` is returned as well, so the caller
+/// keeps symplex's answer — never a worse one.
 pub(crate) fn complete_roots(equation: &Ex, var: &Ex, symplex_roots: &[Ex]) -> Option<Vec<Ex>> {
     if matches!(equation.degree(var), None | Some(0)) {
         return None;
@@ -128,9 +127,9 @@ fn gcd(a: usize, b: usize) -> usize {
 }
 
 /// The roots of a factor that is a polynomial in `var^k`, k > 1, by the substitution
-/// `y = var^k` (implementation-plan P9.11b; ADR 0033 Decision 3): the reduced polynomial in a
-/// fresh internal symbol `y` — a name with `$`, which no user can type, so it cannot collide
-/// with a parameter — is built from the coefficients `c[0], c[k], c[2k], …` and solved
+/// `y = var^k`: the reduced polynomial in a fresh internal symbol `y` — a name with `$`,
+/// which no user can type, so it cannot collide with a parameter — is built from the
+/// coefficients `c[0], c[k], c[2k], …` and solved
 /// recursively through [`symbolic_poly_roots`], so it is re-factored and the formulas up to
 /// degree 4 and the substitution itself apply again. Each root `r` of the reduced polynomial
 /// then gives the k roots of `var^k = r`: `r^(1/k) · e^(2πi·j/k)` for `j = 0..k` (j = 0 gives
@@ -160,10 +159,10 @@ fn substituted_roots(var: &Ex, c: &[Ex], k: usize) -> Option<Vec<Ex>> {
     Some(roots)
 }
 
-/// The roots of a factor of degree `n` (3 or 4) as the eigenvalues of its companion matrix
-/// (implementation-plan P9.10; ADR 0032 Decision 1): symplex's parametric Cardano and Ferrari
-/// are private, but `Matrix::eigenvals_with_multiplicity` reaches them for a matrix with symbolic
-/// entries. With `c` the factor's ascending coefficients and `lead` its leading coefficient, the
+/// The roots of a factor of degree `n` (3 or 4) as the eigenvalues of its companion matrix.
+/// Symplex's parametric Cardano and Ferrari are private, but
+/// `Matrix::eigenvals_with_multiplicity` reaches them for a matrix with symbolic entries.
+/// With `c` the factor's ascending coefficients and `lead` its leading coefficient, the
 /// monic coefficients are `m_i = -(c_i / lead)`; the n×n companion matrix has 1 on the
 /// subdiagonal and `m_0 … m_{n-1}` down the last column — `[[0, 0, m0], [1, 0, m1], [0, 1, m2]]`
 /// for n = 3. `None` when the matrix or its eigenvalues fail, or come back empty.
