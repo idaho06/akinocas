@@ -15,13 +15,20 @@ use acas_engine::{
 };
 use acas_session::Session;
 use rmcp::{
-    ServerHandler, ServiceExt,
+    RoleServer, ServerHandler, ServiceExt,
     handler::server::router::tool::ToolRouter,
-    model::{Implementation, ServerCapabilities, ServerConfig},
+    model::{
+        ErrorData, GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
+        ListPromptsResult, ListResourcesResult, PaginatedRequestParams, Prompt, PromptMessage,
+        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
+        ResourceContents, Role, ServerCapabilities, ServerConfig,
+    },
+    service::RequestContext,
     tool_handler,
 };
 
 use crate::EngineSource;
+use crate::content;
 
 /// The engine backend of one server process. Tool calls lock it for the whole job, so engine
 /// jobs run one at a time.
@@ -172,12 +179,82 @@ impl AkinoServer {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for AkinoServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("akinocas", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
-                "AkinoCAS, a keyboard-first computer algebra system. Call tools/list to see the available tools.",
-            )
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_prompts()
+                .build(),
+        )
+        .with_server_info(Implementation::new("akinocas", env!("CARGO_PKG_VERSION")))
+        .with_instructions(content::INSTRUCTIONS)
     }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult::with_all_items(vec![Resource::new(
+            content::SYNTAX_URI,
+            "Input syntax",
+        )
+        .with_description(
+            "AkinoCAS's input syntax: numbers, names, operators, functions, #n entry references, definitions.",
+        )
+        .with_mime_type("text/markdown")]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri == content::SYNTAX_URI {
+            Ok(ReadResourceResult::new(vec![ResourceContents::text(
+                content::SYNTAX_TEXT.as_str(),
+                content::SYNTAX_URI,
+            )])
+            .into())
+        } else {
+            Err(unknown_name("resource", &request.uri))
+        }
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::with_all_items(vec![Prompt::new(
+            content::START_SESSION,
+            Some(
+                "Start an AkinoCAS session: list the entries, then append, define and simplify step by step.",
+            ),
+            None,
+        )]))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, ErrorData> {
+        if request.name == content::START_SESSION {
+            Ok(GetPromptResult::new(vec![PromptMessage::new_text(
+                Role::User,
+                content::START_SESSION_TEXT,
+            )])
+            .into())
+        } else {
+            Err(unknown_name("prompt", &request.name))
+        }
+    }
+}
+
+/// The error for a resource or prompt name the server does not serve.
+fn unknown_name(kind: &str, name: &str) -> ErrorData {
+    ErrorData::invalid_params(format!("unknown {kind} \"{name}\""), None)
 }
 
 /// Runs the headless server on a dedicated current-thread runtime until stdin reaches EOF,

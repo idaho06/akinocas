@@ -1,0 +1,69 @@
+//! The server's static content: the `initialize` instructions (the usage manual), the
+//! `acas://syntax` resource — the app's own input-syntax help page rendered as markdown, so the
+//! resource and the in-app help cannot drift — and the `start_session` prompt.
+
+use std::sync::LazyLock;
+
+/// The URI of the input-syntax resource.
+pub(crate) const SYNTAX_URI: &str = "acas://syntax";
+
+/// The name of the start prompt.
+pub(crate) const START_SESSION: &str = "start_session";
+
+/// The usage manual served as `initialize`'s `instructions`.
+pub(crate) const INSTRUCTIONS: &str = "\
+AkinoCAS MCP server: one stateful computer-algebra session per server process.
+
+Session model: every tool works on the one session. `entries` lists it as `#1`, `#2`, … lines,
+and `#n` in any expression refers to entry n. `append` adds a typed expression, `define` adds a
+definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption, `reset` clears
+the session, and `save`/`open` persist it as `*.acas` files under the server's working directory
+only.
+
+Engine tools run a job and land each result as a new session entry; their reply carries the
+canonical text and the LaTeX form: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
+default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `order`), `integrate`
+(`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
+left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
+optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
+running job. `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
+job. `plot` samples a curve over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture
+`width`/`height` 600×400 px) and replies with its `curve #n` line and the SVG picture.
+
+Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
+`x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
+start. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" — the result lands as `#2`.";
+
+/// The `start_session` prompt's message text.
+pub(crate) const START_SESSION_TEXT: &str = "\
+You are connected to AkinoCAS, a computer algebra system, through its MCP server. One stateful
+session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` adds a typed
+expression, `define` and `declare` add definitions and assumptions, and `simplify`, `expand`,
+`factor`, `approximate`, `solve`, `check`, `derivative`, `integrate`, `limit`, `taylor` run
+engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
+pairs in the expression tree, `plot` draws a curve and returns SVG, `save`/`open` persist the
+session under the server's working directory. Expressions use the input syntax in the
+`acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
+to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
+the session, then work entry by entry.";
+
+/// The `acas://syntax` resource body, rendered once on first read: the app's syntax help page —
+/// title, section headings and rows of example, meaning and rule id — as markdown.
+pub(crate) static SYNTAX_TEXT: LazyLock<String> = LazyLock::new(render_syntax_text);
+
+/// Renders the app's syntax help page as markdown.
+fn render_syntax_text() -> String {
+    let page = acas_commands::syntax_page();
+    let mut out = format!("# {}\n", page.title);
+    for section in &page.sections {
+        out.push_str(&format!("\n## {}\n", section.heading));
+        for row in &section.rows {
+            out.push_str(&format!("\n- `{}` — {}", row.keys, row.label));
+            if !row.detail.is_empty() {
+                out.push_str(&format!(" ({})", row.detail));
+            }
+        }
+    }
+    out.push('\n');
+    out
+}

@@ -74,6 +74,31 @@ just          # list every recipe
 The design documents are in [`.docs/`](.docs/README.md): the vision, the architecture, the input
 syntax, the interaction model and every decision (ADRs).
 
+## MCP server (LLM access)
+
+`akinocas --mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) on stdio:
+one stateful CAS session per server process, with tools for the engine operations (`simplify`,
+`expand`, `factor`, `approximate`, `solve`, `check`), the calculus wrappers (`derivative`,
+`integrate`, `limit`, `taylor`), `substitute`, `plot` (returns SVG), and the session itself
+(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`). With a display the
+window opens too and mirrors the session as the tools work; `--mcp --headless` (or no display)
+serves windowless. `akinocas --mcp FILE.acas` starts from a session file.
+
+Any MCP client that launches a stdio server can use it — command `akinocas`, args `["--mcp"]`:
+
+- **Claude Code:** `claude mcp add akinocas -- akinocas --mcp`
+- **VS Code:** `.vscode/mcp.json`:
+
+  ```json
+  {"mcpServers": {"akinocas": {"command": "akinocas", "args": ["--mcp"]}}}
+  ```
+
+- **Pi** and **Hermes:** the same `command`/`args` pair in their MCP server config (`mcpServers`
+  in `~/.pi/agent/settings.json`, `mcp_servers` in `~/.hermes/config.yaml`).
+
+The server sends its usage manual in the `initialize` instructions, the input syntax as the
+`acas://syntax` resource, and a `start_session` prompt.
+
 ## Status
 
 0.1.0 is the first release: everything above works and is tested on Linux and Windows. Not yet

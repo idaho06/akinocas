@@ -1,6 +1,7 @@
 //! AkinoCAS's MCP server: `akinocas --mcp` speaks the Model Context Protocol over stdio, with one
 //! stateful session per server process.
 
+mod content;
 mod server;
 pub(crate) mod tools;
 
