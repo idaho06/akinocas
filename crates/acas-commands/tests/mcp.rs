@@ -5,7 +5,8 @@
 use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, Effect, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
+    Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx,
+    update,
 };
 use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
 use acas_expr::Expr;
@@ -44,10 +45,8 @@ fn text_reply(rx: &Receiver<McpReply>) -> Result<String, String> {
 fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
-        op: EngineOp::Simplify {
-            expr: typed("2x+3x"),
-            options: SimplifyOptions::default(),
-        },
+        expr: "2x+3x".to_owned(),
+        op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
     });
@@ -56,6 +55,14 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
         panic!("{effects:?}");
     };
     assert_eq!(engine_req.time_limit_ms, 5000, "{engine_req:?}");
+    assert_eq!(
+        engine_req.op,
+        EngineOp::Simplify {
+            expr: typed("2x+3x"),
+            options: SimplifyOptions::default()
+        },
+        "{engine_req:?}"
+    );
     let response = Ok(EngineOutput {
         results: vec![int(5)],
         note: None,
@@ -80,10 +87,8 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
 fn run_op_replies_the_engine_error_too_and_appends_nothing() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
-        op: EngineOp::Simplify {
-            expr: typed("x"),
-            options: SimplifyOptions::default(),
-        },
+        expr: "x".to_owned(),
+        op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
     });
@@ -268,16 +273,87 @@ fn substitute_appends_the_unsimplified_result() {
 }
 
 #[test]
-fn plot_add_replies_the_curve_index_and_adds_the_curve() {
+fn run_op_builds_the_calculus_node_and_parses_with_the_session() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^3".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: "#1".to_owned(),
+        op: McpOp::Diff {
+            var: "x".to_owned(),
+            order: 2,
+        },
+        command: "derivative".to_owned(),
+        time_limit_ms: 60_000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    // #1 resolved through the session, and the Diff node became a Simplify of it.
+    assert_eq!(
+        engine_req.op,
+        EngineOp::Simplify {
+            expr: typed("diff(x^3, x, 2)"),
+            options: SimplifyOptions::default()
+        },
+        "{engine_req:?}"
+    );
+    rx.try_recv().expect_err("no reply before the job answers");
+}
+
+#[test]
+fn cancel_run_cancels_the_pending_job() {
+    let mut state = AppState::new();
+    let (req, _rx) = request(McpRequestKind::RunOp {
+        expr: "x".to_owned(),
+        op: McpOp::Simplify,
+        command: "simplify".to_owned(),
+        time_limit_ms: 60_000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    let (req, rx) = request(McpRequestKind::CancelRun);
+    let effects = apply(&mut state, req);
+    assert_eq!(effects, vec![Effect::CancelEngine(*job)], "{effects:?}");
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Text(Ok(_))));
+}
+
+#[test]
+fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::PlotAdd {
         expr: "x^2".to_owned(),
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
     });
     apply(&mut state, req);
-    assert_eq!(rx.recv().expect("a reply"), McpReply::Plot(Ok(1)));
+    match rx.recv().expect("a reply") {
+        McpReply::Plot(Ok((index, svg))) => {
+            assert_eq!(index, 1);
+            assert!(svg.contains("<svg"), "{svg}");
+            assert!(svg.contains("<path class=\"curve\""), "{svg}");
+        }
+        other => panic!("{other:?}"),
+    }
     assert_eq!(state.session.curves().len(), 1);
     let (req, rx) = request(McpRequestKind::PlotAdd {
         expr: "x > 1".to_owned(),
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
     });
     apply(&mut state, req);
     assert!(matches!(

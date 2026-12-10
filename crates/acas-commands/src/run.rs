@@ -310,44 +310,6 @@ pub(crate) fn start_plot_simplify(
     }
 }
 
-/// An MCP `run` request: starts the engine job for `op` with the request's own time limit
-/// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
-/// source entry; the answer goes to `reply` when the job finishes (see [`engine_done`]).
-/// Returns the one [`Effect::RunEngine`]; when the session's settings do not evaluate, sets
-/// `<command>: <error>` and returns no effects.
-pub(crate) fn start_mcp(
-    state: &mut AppState,
-    op: EngineOp,
-    command: &str,
-    time_limit_ms: u64,
-    reply: Sender<McpReply>,
-) -> Vec<Effect> {
-    match request(state, op) {
-        Ok(mut engine_request) => {
-            engine_request.time_limit_ms = time_limit_ms;
-            start_job(
-                state,
-                &CommandId::new(command),
-                JobTarget {
-                    source: None,
-                    selection: None,
-                    args: BTreeMap::new(),
-                },
-                PendingKind::Command {
-                    rewrite: false,
-                    then: Then::None,
-                },
-                engine_request,
-                Some(reply),
-            )
-        }
-        Err(error) => {
-            state.error(error_message(state, command, None, None, &error));
-            Vec::new()
-        }
-    }
-}
-
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
