@@ -115,14 +115,18 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "check",
             "declare",
             "define",
+            "derivative",
             "entries",
             "entry",
             "expand",
             "factor",
+            "integrate",
+            "limit",
             "reset",
             "simplify",
             "solve",
-            "substitute"
+            "substitute",
+            "taylor"
         ],
         "{list}"
     );

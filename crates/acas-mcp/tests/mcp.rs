@@ -121,14 +121,18 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "check",
             "declare",
             "define",
+            "derivative",
             "entries",
             "entry",
             "expand",
             "factor",
+            "integrate",
+            "limit",
             "reset",
             "simplify",
             "solve",
-            "substitute"
+            "substitute",
+            "taylor"
         ],
         "{list}"
     );

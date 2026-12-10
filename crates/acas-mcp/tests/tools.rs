@@ -357,3 +357,108 @@ fn append_with_a_parse_error_is_a_tool_error_and_adds_nothing() {
     assert!(!Server::text(&res).contains("#1"), "{res}");
     s.finish();
 }
+
+// ---------------------------------------------------------------- calculus wrappers
+
+/// Asserts the single recorded request is a Simplify of `expected` (canonical text).
+fn assert_simplify_of(record: &Value, expected: &str) {
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!(expected),
+        "{record}"
+    );
+}
+
+#[test]
+fn derivative_builds_the_diff_node_and_runs_simplify() {
+    let mut s = Server::spawn(ok_script(&["3*x^2"]));
+    s.handshake();
+    let res = s.call(2, "derivative", json!({"expr": "x^3", "var": "x"}));
+    assert!(Server::text(&res).contains("3*x^2"), "{res}");
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "diff(x^3, x)");
+}
+
+#[test]
+fn derivative_with_an_order() {
+    let mut s = Server::spawn(ok_script(&["6*x"]));
+    s.handshake();
+    s.call(
+        2,
+        "derivative",
+        json!({"expr": "x^3", "var": "x", "order": 2}),
+    );
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "diff(x^3, x, 2)");
+}
+
+#[test]
+fn integrate_builds_the_integral_node_indefinite_and_definite() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["x^2"], "note": null}},
+        {"Ok": {"results": ["1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(2, "integrate", json!({"expr": "2x", "var": "x"}));
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    s.call(
+        3,
+        "integrate",
+        json!({"expr": "2x", "var": "x", "lower": "0", "upper": "1"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("int(2*x, x)"),
+        "{record}"
+    );
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("int(2*x, x, 0, 1)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn limit_builds_the_limit_node_with_optional_side() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["1"], "note": null}},
+        {"Ok": {"results": ["1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "limit",
+        json!({"expr": "sin x / x", "var": "x", "at": "0"}),
+    );
+    assert!(Server::text(&res).contains('1'), "{res}");
+    s.call(
+        3,
+        "limit",
+        json!({"expr": "sin x / x", "var": "x", "at": "0", "side": "left"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("lim(sin(x)/x, x, 0)"),
+        "{record}"
+    );
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("lim(sin(x)/x, x, 0, left)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn taylor_builds_the_taylor_node() {
+    let mut s = Server::spawn(ok_script(&["1 + x"]));
+    s.handshake();
+    s.call(
+        2,
+        "taylor",
+        json!({"expr": "e^x", "var": "x", "at": "0", "degree": 1}),
+    );
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "taylor(e^x, x, 0, 1)");
+}
