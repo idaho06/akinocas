@@ -15,7 +15,7 @@ struct Server {
     stdin: Option<ChildStdin>,
     lines: BufReader<ChildStdout>,
     record: PathBuf,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 /// A scripted `Ok` response with these canonical results.
@@ -27,17 +27,29 @@ impl Server {
     /// Spawns the serve binary with `script` (a JSON array of responses) as its fake engine.
     fn spawn(script: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        Self::spawn_with(script, dir, false)
+    }
+
+    /// Spawns the serve binary with `dir` as its working directory — for the save/open path
+    /// policy, which allows only paths under the server's CWD.
+    fn spawn_in_cwd(script: Value, dir: tempfile::TempDir) -> Self {
+        Self::spawn_with(script, dir, true)
+    }
+
+    fn spawn_with(script: Value, dir: tempfile::TempDir, set_cwd: bool) -> Self {
         let script_path = dir.path().join("script.json");
         std::fs::write(&script_path, serde_json::to_string(&script).unwrap()).unwrap();
         let record = dir.path().join("record.json");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_acas-mcp-serve"))
-            .env("ACAS_MCP_FAKE", &script_path)
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_acas-mcp-serve"));
+        cmd.env("ACAS_MCP_FAKE", &script_path)
             .env("ACAS_MCP_RECORD", &record)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("the server binary starts");
+            .stderr(Stdio::inherit());
+        if set_cwd {
+            cmd.current_dir(dir.path());
+        }
+        let mut child = cmd.spawn().expect("the server binary starts");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = child.stdout.take().expect("stdout");
         Self {
@@ -45,7 +57,7 @@ impl Server {
             stdin: Some(stdin),
             lines: BufReader::new(stdout),
             record,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -493,5 +505,52 @@ fn plot_of_an_unplottable_expr_is_a_tool_error() {
     let res = s.call(2, "plot", json!({"expr": "x > 1"}));
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     assert!(!Server::text(&res).is_empty(), "{res}");
+    s.finish();
+}
+
+// ---------------------------------------------------------------- save/open
+
+#[test]
+fn save_and_open_round_trip_under_the_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    s.call(2, "append", json!({"expr": "38*42"}));
+    let res = s.call(3, "save", json!({"path": "s.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("s.acas"), "{res}");
+    assert!(s.dir.path().join("s.acas").exists(), "the file was written");
+    s.call(4, "reset", json!({}));
+    let res = s.call(5, "open", json!({"path": "s.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(6, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn save_and_open_refuse_paths_outside_the_cwd_or_not_acas() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_path = outside.path().join("x.acas");
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    for (path, why) in [
+        (
+            outside_path.to_str().unwrap().to_owned(),
+            "absolute, outside the CWD",
+        ),
+        ("../escape.acas".to_owned(), "escapes the CWD"),
+        ("notes.txt".to_owned(), "not .acas"),
+    ] {
+        let res = s.call(2, "save", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "{why}: {res}");
+        let res = s.call(3, "open", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "{why}: {res}");
+    }
+    // A missing file under the CWD is a tool error too, not a crash.
+    let res = s.call(4, "open", json!({"path": "missing.acas"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
     s.finish();
 }
