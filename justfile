@@ -54,6 +54,10 @@ snap:
 run:
     cargo run -p acas-app
 
+# Smoke the MCP server: a scripted stdio session against the built server binary
+mcp-smoke:
+    cargo test --all-features -p acas-mcp --test mcp -- --nocapture
+
 # Everything CI runs
 ci: fmt-check lint test deny
 
