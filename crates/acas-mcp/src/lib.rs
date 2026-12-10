@@ -3,8 +3,11 @@
 
 mod server;
 
-/// Serves MCP over stdin/stdout until the client disconnects. Returns the process exit code.
-pub fn serve_stdio() -> i32 {
+use std::path::PathBuf;
+
+/// Serves MCP over stdin/stdout until the client disconnects. `file`, when given, is the session
+/// file the server starts from. Returns the process exit code.
+pub fn serve_stdio(_file: Option<PathBuf>) -> i32 {
     // stdout carries the JSON-RPC protocol, so logs go to stderr only; try_init leaves an
     // already installed subscriber in charge instead of failing.
     let _ = tracing_subscriber::fmt()

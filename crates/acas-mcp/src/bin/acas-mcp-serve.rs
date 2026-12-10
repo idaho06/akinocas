@@ -2,5 +2,5 @@
 //! process of its own.
 
 fn main() {
-    std::process::exit(acas_mcp::serve_stdio());
+    std::process::exit(acas_mcp::serve_stdio(None));
 }

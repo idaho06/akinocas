@@ -19,6 +19,9 @@ fn main() -> eframe::Result {
     if cli.engine_worker {
         std::process::exit(acas_app::worker::run());
     }
+    if cli.mcp {
+        std::process::exit(acas_mcp::serve_stdio(cli.file));
+    }
     if let Some(expr) = &cli.eval {
         std::process::exit(acas_app::eval::run(expr));
     }
