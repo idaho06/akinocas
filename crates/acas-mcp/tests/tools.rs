@@ -462,3 +462,35 @@ fn taylor_builds_the_taylor_node() {
     let (_, record) = s.finish();
     assert_simplify_of(&record, "taylor(e^x, x, 0, 1)");
 }
+
+// ---------------------------------------------------------------- plot
+
+#[test]
+fn plot_returns_svg_and_adds_the_curve_to_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"expr": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let blocks = &res["result"]["content"];
+    assert!(
+        blocks[0]["text"].as_str().unwrap().contains("curve #1"),
+        "{res}"
+    );
+    let svg = blocks[1]["text"].as_str().expect("an svg block");
+    assert!(svg.contains("<svg"), "{res}");
+    assert!(svg.contains("polyline"), "{res}");
+    // A second plot adds a second curve.
+    let res = s.call(3, "plot", json!({"expr": "x^3"}));
+    assert!(Server::text(&res).contains("curve #2"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_of_an_unplottable_expr_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"expr": "x > 1"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    s.finish();
+}

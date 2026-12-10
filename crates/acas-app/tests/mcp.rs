@@ -122,6 +122,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "factor",
             "integrate",
             "limit",
+            "plot",
             "reset",
             "simplify",
             "solve",

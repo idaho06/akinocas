@@ -128,6 +128,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "factor",
             "integrate",
             "limit",
+            "plot",
             "reset",
             "simplify",
             "solve",
