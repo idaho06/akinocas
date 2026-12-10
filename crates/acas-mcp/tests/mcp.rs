@@ -142,6 +142,112 @@ fn tools_list_has_the_engine_and_substitute_tools() {
 }
 
 #[test]
+fn initialize_advertises_resources_and_prompts_and_a_manual() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let capabilities = &init["result"]["capabilities"];
+    assert!(capabilities["tools"].is_object(), "{init}");
+    assert!(capabilities["resources"].is_object(), "{init}");
+    assert!(capabilities["prompts"].is_object(), "{init}");
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    // The usage manual: the tools, the session rules, the default time limit, the resource.
+    for needle in ["simplify", "#1", "60 s", "acas://syntax"] {
+        assert!(
+            instructions.contains(needle),
+            "instructions lack {needle:?}: {instructions}"
+        );
+    }
+}
+
+#[test]
+fn resources_list_has_the_syntax_resource() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "resources/list", json!({}));
+    let resources = list["result"]["resources"]
+        .as_array()
+        .expect("a resources array");
+    assert_eq!(resources.len(), 1, "{list}");
+    assert_eq!(resources[0]["uri"], json!("acas://syntax"), "{list}");
+    assert_eq!(resources[0]["mimeType"], json!("text/markdown"), "{list}");
+    assert!(
+        !resources[0]["name"].as_str().expect("a name").is_empty(),
+        "{list}"
+    );
+}
+
+#[test]
+fn reading_the_syntax_resource_returns_the_reference() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let read = s.request(2, "resources/read", json!({"uri": "acas://syntax"}));
+    let contents = read["result"]["contents"]
+        .as_array()
+        .expect("a contents array");
+    assert_eq!(contents.len(), 1, "{read}");
+    let text = contents[0]["text"].as_str().expect("a text content");
+    assert!(text.contains("Input syntax"), "{text}");
+    assert!(text.contains("x_1"), "{text}");
+}
+
+#[test]
+fn reading_an_unknown_resource_is_a_json_rpc_error() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let res = s.request(2, "resources/read", json!({"uri": "acas://bogus"}));
+    assert!(res["error"].is_object(), "{res}");
+}
+
+#[test]
+fn prompts_list_has_start_session() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "prompts/list", json!({}));
+    let prompts = list["result"]["prompts"]
+        .as_array()
+        .expect("a prompts array");
+    assert_eq!(prompts.len(), 1, "{list}");
+    assert_eq!(prompts[0]["name"], json!("start_session"), "{list}");
+    assert!(
+        !prompts[0]["description"]
+            .as_str()
+            .expect("a description")
+            .is_empty(),
+        "{list}"
+    );
+}
+
+#[test]
+fn getting_start_session_returns_its_messages() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let get = s.request(
+        2,
+        "prompts/get",
+        json!({"name": "start_session", "arguments": {}}),
+    );
+    let messages = get["result"]["messages"]
+        .as_array()
+        .expect("a messages array");
+    assert!(!messages.is_empty(), "{get}");
+    assert_eq!(messages[0]["role"], json!("user"), "{get}");
+    let text = messages[0]["content"]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("simplify"), "{text}");
+}
+
+#[test]
+fn getting_an_unknown_prompt_is_a_json_rpc_error() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let res = s.request(2, "prompts/get", json!({"name": "bogus", "arguments": {}}));
+    assert!(res["error"].is_object(), "{res}");
+}
+
+#[test]
 fn an_unknown_method_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();

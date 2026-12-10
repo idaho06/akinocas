@@ -320,6 +320,40 @@ fn an_engine_error_is_a_tool_error_over_the_channel() {
 }
 
 #[test]
+fn resources_and_prompts_are_served_over_the_windowed_backend() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let list = rig.request(2, "resources/list", json!({}));
+    let resources = list["result"]["resources"]
+        .as_array()
+        .expect("a resources array");
+    assert_eq!(resources.len(), 1, "{list}");
+    assert_eq!(resources[0]["uri"], json!("acas://syntax"), "{list}");
+    let read = rig.request(3, "resources/read", json!({"uri": "acas://syntax"}));
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("a text content");
+    assert!(text.contains("Input syntax"), "{read}");
+    let prompts = rig.request(4, "prompts/list", json!({}));
+    let names: Vec<&str> = prompts["result"]["prompts"]
+        .as_array()
+        .expect("a prompts array")
+        .iter()
+        .map(|p| p["name"].as_str().expect("a prompt name"))
+        .collect();
+    assert_eq!(names, ["start_session"], "{prompts}");
+    let get = rig.request(
+        5,
+        "prompts/get",
+        json!({"name": "start_session", "arguments": {}}),
+    );
+    let messages = get["result"]["messages"]
+        .as_array()
+        .expect("a messages array");
+    assert!(!messages.is_empty(), "{get}");
+}
+
+#[test]
 fn a_parse_error_is_a_tool_error_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
