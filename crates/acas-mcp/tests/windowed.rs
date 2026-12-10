@@ -1,0 +1,323 @@
+//! The windowed backend: `akinocas --mcp` with a display serves the tools over a channel to
+//! the app, which drains the requests with `update()` each frame and runs the engine itself.
+//! These tests drive that path in-process: the server runs on its own thread over a duplex
+//! pipe, and the "app" is a receiver loop here running `update()` with a scripted fake engine.
+#![cfg(feature = "test-serve")]
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use acas_commands::{Action, AppState, Effect, McpRequest, Registry, update};
+use acas_engine::{
+    CancelToken, EngineError, EngineOp, EngineOutput, EngineResponse, FakeEngine, SyncRunner,
+};
+use acas_expr::parser::parse;
+use acas_session::Session;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+/// A scripted `Ok` response with these canonical results.
+fn ok(results: &[&str]) -> EngineResponse {
+    let session = Session::new();
+    let context = session.parse_context();
+    let results = results
+        .iter()
+        .map(|text| parse(text, &context).expect("the script parses"))
+        .collect();
+    Ok(EngineOutput {
+        results,
+        note: None,
+    })
+}
+
+/// The test rig: the MCP server on its own thread over a duplex pipe, and the app side — a
+/// request receiver, the app state, and the scripted fake engine — driven step by step from
+/// the test thread.
+struct Rig {
+    /// The protocol client end of the duplex pipe.
+    client: DuplexStream,
+    /// The runtime the client-end IO runs on (one blocking call per protocol step).
+    client_rt: tokio::runtime::Runtime,
+    /// The app side's end of the request channel.
+    requests: mpsc::Receiver<McpRequest>,
+    /// The app's state the receiver loop updates.
+    state: AppState,
+    /// The app's command registry.
+    registry: Registry,
+    /// The scripted engine the receiver loop runs jobs on.
+    engine: SyncRunner<FakeEngine>,
+}
+
+impl Rig {
+    /// Starts the server with the windowed backend and the scripted engine.
+    fn new(script: Vec<EngineResponse>) -> Self {
+        let (sender, requests) = mpsc::channel::<McpRequest>();
+        let server = acas_mcp::testing::windowed_server(sender);
+        let (server_io, client) = tokio::io::duplex(64 * 1024);
+        let io = tokio::io::split(server_io);
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the server runtime starts");
+            rt.block_on(acas_mcp::testing::serve_over(server, io))
+                .expect("the server serves until the peer closes");
+        });
+        Self {
+            client,
+            client_rt: tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the client runtime starts"),
+            requests,
+            state: AppState::new(),
+            registry: Registry::builtin(),
+            engine: SyncRunner::new(FakeEngine::with_responses(script)),
+        }
+    }
+
+    /// Writes one JSON-RPC message as a line.
+    fn send(&mut self, message: Value) {
+        let mut line = serde_json::to_string(&message).expect("json");
+        line.push('\n');
+        self.client_rt
+            .block_on(self.client.write_all(line.as_bytes()))
+            .expect("write");
+    }
+
+    /// Reads one reply line.
+    fn reply(&mut self) -> Value {
+        let mut line = Vec::new();
+        self.client_rt.block_on(async {
+            loop {
+                let mut byte = [0u8; 1];
+                let read = self.client.read(&mut byte).await.expect("read");
+                assert!(read > 0, "the server closed the pipe");
+                line.push(byte[0]);
+                if byte[0] == b'\n' {
+                    break;
+                }
+            }
+        });
+        serde_json::from_slice(&line).expect("the reply line is one JSON value")
+    }
+
+    /// Sends a request and reads its reply.
+    fn request(&mut self, id: i64, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        self.reply()
+    }
+
+    /// Performs the handshake up to `notifications/initialized`.
+    fn handshake(&mut self) {
+        self.request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "windowed-test", "version": "0.0.0"}
+            }),
+        );
+        self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}));
+    }
+
+    /// Sends a `tools/call`, waits for the request to reach the app side, drains it there
+    /// (running any engine job on the fake), and returns the protocol reply.
+    fn call(&mut self, id: i64, name: &str, arguments: Value) -> Value {
+        self.send(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}
+        }));
+        let request = self
+            .requests
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the tool call reaches the app as a request");
+        self.drain(request);
+        self.reply()
+    }
+
+    /// The app side's drain of one request: `update()` applies it and the returned effects run
+    /// here — an engine job runs on the fake and its answer goes back as `EngineDone`.
+    fn drain(&mut self, request: McpRequest) {
+        let mut effects = update(&mut self.state, &self.registry, Action::Mcp(request));
+        loop {
+            let mut run = None;
+            for effect in effects.drain(..) {
+                match effect {
+                    Effect::RunEngine(job, request) => run = Some((job, request)),
+                    Effect::CancelEngine(_) => {}
+                    other => panic!("an MCP request returned a UI effect: {other:?}"),
+                }
+            }
+            let Some((job, request)) = run else {
+                break;
+            };
+            let cancel = CancelToken::new();
+            let response = self.engine.run(&request, &cancel);
+            effects = update(&mut self.state, &self.registry, Action::EngineDone(job, response));
+        }
+    }
+
+    /// The first text block of a tool result.
+    fn text(res: &Value) -> &str {
+        res["result"]["content"][0]["text"]
+            .as_str()
+            .expect("a text block")
+    }
+}
+
+#[test]
+fn tools_list_has_the_twenty_tools_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let list = rig.request(2, "tools/list", json!({}));
+    let mut names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .map(|t| t["name"].as_str().expect("a tool name"))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "append",
+            "approximate",
+            "check",
+            "declare",
+            "define",
+            "derivative",
+            "entries",
+            "entry",
+            "expand",
+            "factor",
+            "integrate",
+            "limit",
+            "open",
+            "plot",
+            "reset",
+            "save",
+            "simplify",
+            "solve",
+            "substitute",
+            "taylor"
+        ],
+        "{list}"
+    );
+}
+
+#[test]
+fn simplify_crosses_the_channel_and_runs_the_app_engine() {
+    let mut rig = Rig::new(vec![ok(&["5*x"])]);
+    rig.handshake();
+    let res = rig.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("5*x"), "{res}");
+    // A second content block carries the LaTeX form.
+    assert!(
+        res["result"]["content"][1]["text"]
+            .as_str()
+            .expect("a latex block")
+            .contains('x'),
+        "{res}"
+    );
+    // The request the app ran carries the tool's default time limit.
+    let requests = rig.engine.engine().requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(matches!(requests[0].op, EngineOp::Simplify { .. }), "{requests:?}");
+    assert_eq!(requests[0].time_limit_ms, 60_000, "{requests:?}");
+}
+
+#[test]
+fn the_time_limit_is_overridable_per_call_over_the_channel() {
+    let mut rig = Rig::new(vec![ok(&["1"])]);
+    rig.handshake();
+    rig.call(2, "simplify", json!({"expr": "1", "time_limit_ms": 5000}));
+    assert_eq!(rig.engine.engine().requests()[0].time_limit_ms, 5000);
+}
+
+#[test]
+fn append_and_entries_round_trip_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "append", json!({"expr": "38*42"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("#1"), "{res}");
+    assert!(Rig::text(&res).contains("38*42"), "{res}");
+    let res = rig.call(3, "entries", json!({}));
+    assert!(Rig::text(&res).contains("#1"), "{res}");
+    assert!(Rig::text(&res).contains("38*42"), "{res}");
+    assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
+
+#[test]
+fn an_engine_result_lands_as_an_app_entry_and_sn_resolves() {
+    let mut rig = Rig::new(vec![ok(&["5*x"]), ok(&["5*x + 1"])]);
+    rig.handshake();
+    let res = rig.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert!(Rig::text(&res).contains("5*x"), "{res}");
+    let res = rig.call(3, "entries", json!({}));
+    assert!(Rig::text(&res).contains("#1"), "{res}");
+    assert!(Rig::text(&res).contains("5*x"), "{res}");
+    rig.call(4, "simplify", json!({"expr": "#1 + 1"}));
+    let requests = rig.engine.engine().requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    let EngineOp::Simplify { expr, .. } = &requests[1].op else {
+        panic!("a Simplify: {requests:?}")
+    };
+    assert_eq!(
+        acas_expr::print_canonical(expr),
+        "5*x + 1",
+        "#1 resolved through the app's session"
+    );
+}
+
+#[test]
+fn substitute_runs_in_the_tree_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(
+        2,
+        "substitute",
+        json!({"expr": "x + 1", "pairs": [["x", "2"]]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("2 + 1"), "{res}");
+    assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
+
+#[test]
+fn plot_returns_svg_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "plot", json!({"expr": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("curve #1"), "{res}");
+    let svg = res["result"]["content"][1]["text"]
+        .as_str()
+        .expect("an svg block");
+    assert!(svg.contains("<svg"), "{res}");
+    assert!(svg.contains("<path class=\"curve\""), "{res}");
+}
+
+#[test]
+fn an_engine_error_is_a_tool_error_over_the_channel() {
+    let mut rig = Rig::new(vec![Err(EngineError::Math("boom".to_owned()))]);
+    rig.handshake();
+    let res = rig.call(2, "simplify", json!({"expr": "x"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("boom"), "{res}");
+}
+
+#[test]
+fn a_parse_error_is_a_tool_error_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "simplify", json!({"expr": "2+"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Rig::text(&res).is_empty(), "{res}");
+    assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
