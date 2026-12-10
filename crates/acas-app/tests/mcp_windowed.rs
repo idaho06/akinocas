@@ -116,6 +116,29 @@ fn a_cancel_run_request_is_answered() {
 }
 
 #[test]
+fn an_mcp_request_clears_the_welcome_screen() {
+    let (tx, rx) = mpsc::channel();
+    let app = AkinoApp::with_engine(FakeEngine::new())
+        .expect("app")
+        .with_welcome()
+        .with_mcp_requests(rx);
+    let mut h = harness(app);
+    assert!(h.state().welcome(), "the welcome screen starts shown");
+    let rrx = send(
+        &tx,
+        McpRequestKind::Append {
+            text: "1".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    let _ = await_reply(rrx);
+    assert!(
+        !h.state().welcome(),
+        "MCP activity clears the welcome screen"
+    );
+}
+
+#[test]
 fn a_parse_error_request_is_answered_with_the_error() {
     let (mut h, tx) = app_with_channel(vec![]);
     let rrx = send(

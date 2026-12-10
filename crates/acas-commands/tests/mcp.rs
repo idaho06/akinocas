@@ -12,7 +12,7 @@ use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
 use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
-use acas_session::Provenance;
+use acas_session::{PanePlace, Provenance};
 
 fn typed(text: &str) -> Expr {
     parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
@@ -361,4 +361,23 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
         McpReply::Plot(Err(_))
     ));
     assert_eq!(state.session.curves().len(), 1);
+}
+
+#[test]
+fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
+    let mut state = AppState::new();
+    assert_eq!(state.session.pane(), PanePlace::Hidden);
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        expr: "x^2".to_owned(),
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
+    // A mirrored window shows the new curve: the pane is no longer hidden.
+    assert_ne!(state.session.pane(), PanePlace::Hidden);
 }
