@@ -1,7 +1,5 @@
-//! The capability table (implementation-plan P4.20; ADR 0019, 0020 item 4): the symplex engine
-//! lists exactly what Phase 4 delivered, and every listed capability works on a real request.
-//! The forms (Phase 6) offer only listed options; the worker announces the same table
-//! (crates/acas-app/tests/worker.rs).
+//! The capability table: every listed capability works on a real request, and only
+//! listed options are offered.
 
 mod common;
 use common::*;
@@ -74,7 +72,7 @@ fn request_for(cap: &Capability) -> EngineOp {
 
 #[test]
 fn the_table_is_everything_phase_4_delivered() {
-    // Every operation and every option of ADR 0019 / 0024 is delivered by the end of Phase 4.
+    // Every operation and every option is delivered.
     assert_eq!(SymplexEngine::new().capabilities(), Capabilities::all());
 }
 

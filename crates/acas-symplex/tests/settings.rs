@@ -1,5 +1,5 @@
-//! Domain, assumptions and angle unit in the adapter (implementation-plan P4.8; S6 §2;
-//! research/phase4-probes.md, P4.8). Results are compared as canonical text.
+//! Domain, assumptions and angle unit in the adapter. Results are compared as canonical
+//! text.
 
 mod common;
 use common::*;

@@ -1,4 +1,4 @@
-//! The one place every operation gets its symplex context (implementation-plan P4.5).
+//! The one place every operation gets its symplex context.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -21,10 +21,9 @@ use crate::{from_tree, to_tree};
 /// A fresh symplex context for one request.
 ///
 /// symplex's caps on automatic numeric evaluation (`max_pow_exponent` 1000, `max_result_digits`
-/// 5000) are lifted, so every integer result is exact, as in Derive (`1000!`, `2^1001`; see
-/// `.docs/research/phase4-probes.md`). A runaway such as `9^9^9` is stopped by the worker's time
-/// limit and result cap instead (ADR 0021 §5). The request's settings declare the variables in
-/// the context (P4.8, see [`declare`]).
+/// 5000) are lifted, so every integer result is exact, as in Derive (`1000!`, `2^1001`).
+/// A runaway such as `9^9^9` is stopped by the worker's time limit and result cap instead.
+/// The request's settings declare the variables in the context (see [`declare`]).
 pub(crate) fn new_context() -> Context {
     Context::with_config(EvalConfig {
         max_pow_exponent: usize::MAX,
@@ -55,7 +54,7 @@ pub(crate) fn math(e: SymplexError) -> EngineError {
     EngineError::Math(e.to_string())
 }
 
-/// Declares every free variable of `expr` in `ctx` (implementation-plan P4.8; S6 §2): each
+/// Declares every free variable of `expr` in `ctx`: each
 /// distinct `Sym` name except the constants `pi`, `e`, `i`, `inf` is declared with the request's
 /// assumptions for it in order, or with the domain's default when it has none. Assumptions on
 /// names absent from `expr` are ignored; contradictory assumptions are a math error.
@@ -68,8 +67,8 @@ pub(crate) fn declare(
 }
 
 /// Like [`declare`], but every name in `complex` is declared complex, in either domain, instead
-/// of with the request's assumptions for it (Solve's unknown, derive-reference §2b check 4:
-/// `x^3 = -8` gives its three roots in the real domain too). A forced name that is not free in
+/// of with the request's assumptions for it (`x^3 = -8` gives its three roots in the real
+/// domain too). A forced name that is not free in
 /// `expr` is still declared.
 pub(crate) fn declare_except(
     ctx: &Context,
@@ -96,7 +95,7 @@ pub(crate) fn declare_except(
 }
 
 /// Converts trig arguments from degrees to radians when the angle unit is Degree
-/// (implementation-plan P4.8; Proposed, unverified against Derive): the argument `a` of every
+/// The argument `a` of every
 /// `sin`, `cos`, `tan`, `cot`, `sec`, `csc` becomes `a*pi/180`. With Radian the expression is
 /// borrowed unchanged.
 pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
@@ -106,7 +105,7 @@ pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a,
     }
 }
 
-/// Converts `expr` to a symplex value in `ctx` (implementation-plan P4.8): the trig arguments go
+/// Converts `expr` to a symplex value in `ctx`: the trig arguments go
 /// to radians (see [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
 pub(crate) fn to_ex(
     ctx: &Context,

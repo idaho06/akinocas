@@ -1,4 +1,4 @@
-//! Check (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2). Results are
+//! Check. Results are
 //! compared as canonical text.
 
 mod common;
@@ -39,7 +39,7 @@ fn check(assumptions: &str, text: &str) -> String {
     }
 }
 
-/// `(assumptions, relation, expected "result | note")` from tests/fixtures/check.txt.
+/// `(assumptions, relation, expected "result | note")`.
 fn golden() -> Vec<(String, String, String)> {
     golden_lines(include_str!("fixtures/check.txt"))
         .into_iter()
@@ -107,7 +107,7 @@ fn the_capabilities_list_check() {
 
 #[test]
 fn a_note_leaves_out_bound_variables() {
-    // P5.0a (Phase 4 follow-up 2): `t` is bound by the integral.
+    // `t` is bound by the integral.
     assert_eq!(
         check("-", "y = x + int(t, t, 0, a)"),
         "y = x + int(t, t, 0, a) | depends on a, x, y"

@@ -1,4 +1,4 @@
-//! symplex `ExprTree` → our AST (implementation-plan P2.4; research/spike-s1-symplex.md §2, L111).
+//! symplex `ExprTree` → our AST.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, Head, is_normal_form};
@@ -86,7 +86,7 @@ fn constants_and_symbols() {
 
 #[test]
 fn arithmetic_is_structural() {
-    // No rewriting here: `a + (-1)·b` stays as it is (the presentation pass is P2.5).
+    // No rewriting here: `a + (-1)·b` stays as it is (rewriting is the presentation pass).
     let t = T::Add {
         terms: vec![
             s("a"),
@@ -127,7 +127,7 @@ fn relations() {
         }),
         rel(Head::Ne)
     );
-    // symplex has no Lt/Le; Gt/Ge come back as they are (swapping is presentation, P2.5).
+    // symplex has no Lt/Le; Gt/Ge come back as they are (swapping is presentation).
     assert_eq!(
         back(&T::Gt {
             lhs: a.clone(),
@@ -222,7 +222,7 @@ fn engine_functions_keep_the_symplex_name_and_every_argument() {
 
 #[test]
 fn root_of_keeps_all_its_parts() {
-    // S1 L111: results contain RootOf(p, k); no argument may be dropped.
+    // Results contain RootOf(p, k); no argument may be dropped.
     let p = T::Add {
         terms: vec![
             T::Pow {
@@ -296,7 +296,7 @@ fn apply_of_any_other_name_is_a_user_call() {
 
 #[test]
 fn derivative_is_order_one() {
-    // Nested derivatives stay nested here; folding them is presentation (P2.5).
+    // Nested derivatives stay nested here; folding them is presentation.
     let d = T::Derivative {
         body: bx(s("f")),
         var: bx(s("x")),
@@ -354,7 +354,7 @@ fn integrals_limits_sums_products() {
 
 #[test]
 fn series_order_n_is_taylor_degree_n_minus_one() {
-    // symplex's order is exclusive (S1 §3).
+    // symplex's order is exclusive.
     assert_eq!(
         back(&T::Series {
             body: bx(s("f")),

@@ -1,7 +1,5 @@
-//! The presentation pass (implementation-plan P2.5, P4.9; research/spike-s1-symplex.md §6).
-//! Owner decision 2026-12-04: the plan's three rules plus negative coefficients and division.
-//! P4.9 adds Derive's term and factor order (derive-reference §2b, check 1), rational
-//! coefficients of quotients (S6 §3) and folded derivatives.
+//! The presentation pass: Derive's term and factor order, negative coefficients, rational
+//! coefficients of quotients and division, and folded derivatives.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, is_normal_form};
@@ -109,7 +107,7 @@ fn minus_one_coefficient_is_a_negation() {
 #[test]
 fn negative_coefficient_is_a_negated_product() {
     assert_eq!(p(mul(vec![neg(int(2)), x()])), neg(mul(vec![int(2), x()])));
-    // A rational coefficient becomes a quotient (rule 8b, check 11): −1/2·x → −(x/2).
+    // A rational coefficient becomes a quotient (rule 8b): −1/2·x → −(x/2).
     assert_eq!(p(mul(vec![neg(half()), x()])), neg(div(x(), int(2))));
 }
 
@@ -231,7 +229,7 @@ fn present_is_idempotent() {
 }
 
 // ---------------------------------------------------------------- rule 6: Derive's term order
-// (implementation-plan P4.9; derive-reference §2b, check 1)
+//
 
 fn diff(f: Expr, var: &str, n: u64) -> Expr {
     node(acas_expr::Head::Diff, vec![f, sym(var), int(n)])
@@ -255,7 +253,7 @@ fn a_polynomial_sum_has_descending_powers_and_the_constant_last() {
 
 #[test]
 fn several_variables_are_ordered_lexicographically_by_name() {
-    // y² + 3 + x·y + x³ → x³ + x·y + y² + 3 (check 1, row 2)
+    // y² + 3 + x·y + x³ → x³ + x·y + y² + 3
     assert_eq!(
         p(add(vec![
             pow(y(), int(2)),
@@ -270,7 +268,7 @@ fn several_variables_are_ordered_lexicographically_by_name() {
             int(3),
         ])
     );
-    // x² + 2xy + 2x + y² + 2y + 1 is already in order (check 1, row 1).
+    // x² + 2xy + 2x + y² + 2y + 1 is already in order.
     let ordered = add(vec![
         pow(x(), int(2)),
         mul(vec![int(2), x(), y()]),
@@ -284,7 +282,7 @@ fn several_variables_are_ordered_lexicographically_by_name() {
 
 #[test]
 fn the_typed_order_of_names_does_not_matter() {
-    // b² + 4 + 2·b·a + a² → a² + 2·a·b + b² + 4 (check 1, row 3)
+    // b² + 4 + 2·b·a + a² → a² + 2·a·b + b² + 4
     let (a, b) = (sym("a"), sym("b"));
     assert_eq!(
         p(add(vec![
@@ -322,14 +320,14 @@ fn coefficients_and_signs_come_along_with_their_terms() {
         ])),
         add(vec![mul(vec![int(3), x(), y()]), neg(pow(y(), int(3)))])
     );
-    // 1/2 + 1/2·x → x/2 + 1/2 (rule 8b, check 11)
+    // 1/2 + 1/2·x → x/2 + 1/2 (rule 8b)
     assert_eq!(
         p(add(vec![half(), mul(vec![half(), x()])])),
         add(vec![div(x(), int(2)), half()])
     );
-    // A leading negative quotient term reads −x^2/8, as typed (check 11): the minus goes
+    // A leading negative quotient term reads −x^2/8, as typed: the minus goes
     // on the numerator, so the canonical text is `-x^2/8 + 3*x/4 + 3/8`. (With only two
-    // terms, check 6 would read it `3*x/4 - x^2/8`.)
+    // terms it would read `3*x/4 - x^2/8`.)
     assert_eq!(
         p(add(vec![
             rational(3, 8),
@@ -344,8 +342,8 @@ fn coefficients_and_signs_come_along_with_their_terms() {
     );
 }
 
-// Derive check 6 (derive-reference §2b): two terms, only the first negative → `positive −
-// negative`; otherwise a leading minus stays.
+// Two terms with only the first negative read `positive − negative`; otherwise a leading
+// minus stays.
 
 #[test]
 fn two_terms_read_positive_minus_negative() {
@@ -398,7 +396,7 @@ fn two_negative_terms_keep_their_order() {
 
 #[test]
 fn the_two_term_rule_applies_to_other_sums_too() {
-    // −sin(x) + 1 → 1 − sin(x) (P: Derive's partial fractions in check 1 fit the rule).
+    // −sin(x) + 1 → 1 − sin(x).
     let sin = func("sin", vec![x()]);
     assert_eq!(
         p(add(vec![neg(sin.clone()), int(1)])),
@@ -408,7 +406,7 @@ fn the_two_term_rule_applies_to_other_sums_too() {
 
 #[test]
 fn in_other_sums_constants_come_last() {
-    // Rule 6d (derive-reference §2b check 8): 1 + sin(x) → sin(x) + 1.
+    // Rule 6d: 1 + sin(x) → sin(x) + 1.
     let sin = func("sin", vec![x()]);
     assert_eq!(
         p(add(vec![int(1), sin.clone()])),
@@ -432,20 +430,20 @@ fn in_other_sums_constants_come_last() {
 
 #[test]
 fn in_other_sums_polynomial_terms_follow_the_other_terms() {
-    // Check 8: Expand of (x + 1)^2/(x - 1) is 4/(x - 1) + x + 3.
+    // Expand of (x + 1)^2/(x - 1) is 4/(x - 1) + x + 3.
     let frac = div(int(4), add(vec![x(), neg(int(1))]));
     assert_eq!(
         p(add(vec![int(3), x(), frac.clone()])),
         add(vec![frac.clone(), x(), int(3)])
     );
-    // Check 2: sin(x) + pi*x keeps sin(x) first (pi*x is not a monomial: pi is a constant).
+    // sin(x) + pi*x keeps sin(x) first (pi*x is not a monomial: pi is a constant).
     let sin = func("sin", vec![x()]);
     let pi_x = mul(vec![sym("pi"), x()]);
     assert_eq!(
         p(add(vec![sin.clone(), pi_x.clone()])),
         add(vec![sin, pi_x])
     );
-    // The polynomial terms keep check 1's order among themselves: 1 + x + x^2 + sin(x)
+    // The polynomial terms keep their order among themselves: 1 + x + x^2 + sin(x)
     // → sin(x) + x^2 + x + 1.
     let sin = func("sin", vec![x()]);
     assert_eq!(
@@ -456,7 +454,7 @@ fn in_other_sums_polynomial_terms_follow_the_other_terms() {
 
 #[test]
 fn a_numeric_factor_is_a_coefficient_for_the_term_order() {
-    // Check 10: x^2 + sqrt(2)*x + 1 keeps check 1's order; sqrt(2) is a coefficient.
+    // x^2 + sqrt(2)*x + 1 keeps the term order; sqrt(2) is a coefficient.
     let s2x = mul(vec![func("sqrt", vec![int(2)]), x()]);
     assert_eq!(
         p(add(vec![s2x.clone(), pow(x(), int(2)), int(1)])),
@@ -475,7 +473,7 @@ fn a_numeric_factor_is_a_coefficient_for_the_term_order() {
 #[test]
 fn a_negative_rational_reads_as_typed() {
     // `-1/2` as the parser reads it (and Derive shows it): the minus on the numerator, not
-    // `-(1/2)` (derive-reference §2b checks 9, 11).
+    // `-(1/2)`.
     assert_eq!(p(neg(half())), div(neg(int(1)), int(2)));
     assert_eq!(p(neg(rational(3, 4))), div(neg(int(3)), int(4)));
     // An exponent keeps rule 2/4's handling: x^(-1/2) → 1/sqrt(x).
@@ -487,14 +485,14 @@ fn a_negative_rational_reads_as_typed() {
 
 #[test]
 fn among_real_constants_radicals_come_before_numbers() {
-    // Check 3: EIGENVALUES gives sqrt(33)/2 + 5/2 and 5/2 - sqrt(33)/2; check 10's monic
+    // EIGENVALUES gives sqrt(33)/2 + 5/2 and 5/2 - sqrt(33)/2; the monic
     // factor x + sqrt(5)/2 - 1/2 likewise.
     let s33 = func("sqrt", vec![int(33)]);
     assert_eq!(
         p(add(vec![rational(5, 2), mul(vec![half(), s33.clone()])])),
         add(vec![div(s33.clone(), int(2)), rational(5, 2)])
     );
-    // Two terms with only the first negative: check 6 swaps them.
+    // Two terms with only the first negative are swapped.
     assert_eq!(
         p(add(vec![
             rational(5, 2),
@@ -506,24 +504,24 @@ fn among_real_constants_radicals_come_before_numbers() {
 
 #[test]
 fn a_complex_constant_reads_real_part_then_imaginary_part() {
-    // Check 8: x + 1 + sqrt(3)*i, from symplex's 1 + x + sqrt(3)*i.
+    // x + 1 + sqrt(3)*i, from symplex's 1 + x + sqrt(3)*i.
     let im = mul(vec![func("sqrt", vec![int(3)]), sym("i")]);
     assert_eq!(
         p(add(vec![int(1), x(), im.clone()])),
         add(vec![x(), int(1), im.clone()])
     );
-    // A purely numeric value keeps 1 + sqrt(3)*i (check 4), also from sqrt(3)*i + 1.
+    // A purely numeric value keeps 1 + sqrt(3)*i, also from sqrt(3)*i + 1.
     assert_eq!(p(add(vec![im.clone(), int(1)])), add(vec![int(1), im]));
 }
 
 #[test]
 fn a_sum_of_constants_keeps_its_order() {
-    // 1 + pi → pi + 1: an irrational constant before a number (check 13).
+    // 1 + pi → pi + 1: an irrational constant before a number.
     assert_eq!(
         p(add(vec![int(1), sym("pi")])),
         add(vec![sym("pi"), int(1)])
     );
-    // 1 + sqrt(2) → sqrt(2) + 1 (check 13).
+    // 1 + sqrt(2) → sqrt(2) + 1.
     assert_eq!(
         p(add(vec![int(1), func("sqrt", vec![int(2)])])),
         add(vec![func("sqrt", vec![int(2)]), int(1)])
@@ -574,7 +572,7 @@ fn other_products_keep_their_order() {
 
 #[test]
 fn a_rational_coefficient_of_a_quotient_splits() {
-    // −1/2·x⁻² → −1/(2·x²) (S6 §3)
+    // −1/2·x⁻² → −1/(2·x²)
     assert_eq!(
         p(mul(vec![neg(half()), pow(x(), neg(int(2)))])),
         neg(div(int(1), mul(vec![int(2), pow(x(), int(2))])))
@@ -593,7 +591,7 @@ fn a_rational_coefficient_of_a_quotient_splits() {
 
 #[test]
 fn a_rational_coefficient_becomes_a_quotient() {
-    // Rule 8b (derive-reference §2b check 11): Derive writes x^3/3, n*(n + 1)/2, sqrt(3)*i/2.
+    // Rule 8b: Derive writes x^3/3, n*(n + 1)/2, sqrt(3)*i/2.
     assert_eq!(p(mul(vec![half(), x()])), div(x(), int(2)));
     assert_eq!(
         p(mul(vec![rational(3, 4), x()])),
@@ -619,7 +617,7 @@ fn a_rational_coefficient_becomes_a_quotient() {
 
 #[test]
 fn quotient_terms_keep_the_polynomial_order() {
-    // Check 11: TAYLOR(SIN(x), x, 0, 5) is x^5/120 - x^3/6 + x; x^3/6 still counts as a
+    // TAYLOR(SIN(x), x, 0, 5) is x^5/120 - x^3/6 + x; x^3/6 still counts as a
     // monomial for rule 6.
     let sum = add(vec![
         x(),

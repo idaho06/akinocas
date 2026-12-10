@@ -1,5 +1,5 @@
-//! Calculus evaluated by Simplify: Sum and Product (implementation-plan P4.17c; D20;
-//! derive-reference §7). Results are compared as canonical text.
+//! Calculus evaluated by Simplify: Sum and Product. Results are compared as canonical
+//! text.
 
 mod common;
 use common::*;
@@ -13,7 +13,7 @@ fn simplify(text: &str) -> String {
     }))
 }
 
-/// `(input, expected canonical text)` from tests/fixtures/calculus_sum_prod.txt.
+/// `(input, expected canonical text)`.
 fn golden() -> Vec<(String, String)> {
     golden_lines(include_str!("fixtures/calculus_sum_prod.txt"))
 }

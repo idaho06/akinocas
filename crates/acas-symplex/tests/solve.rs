@@ -1,5 +1,4 @@
-//! Solve (implementation-plan P4.15; ADR 0024: one entry per solution; derive-reference §2a,
-//! §2b check 4, §7). Results are compared as canonical text.
+//! Solve: one entry per solution. Results are compared as canonical text.
 
 mod common;
 use common::*;
@@ -44,7 +43,7 @@ fn solve(text: &str, vars: &[&str]) -> String {
     solve_in(EvalSettings::default(), text, vars)
 }
 
-/// `(vars, input, expected)` from tests/fixtures/solve.txt.
+/// `(vars, input, expected)`.
 fn golden() -> Vec<(Vec<String>, String, String)> {
     golden_lines(include_str!("fixtures/solve.txt"))
         .into_iter()
@@ -83,7 +82,7 @@ fn the_golden_file_is_not_empty() {
 
 #[test]
 fn complex_roots_are_found_in_the_real_domain_too() {
-    // Check 4: Branch does not apply to Solve, and the domain does not hide complex roots.
+    // Branch does not apply to Solve, and the domain does not hide complex roots.
     let complex = EvalSettings {
         domain: Domain::Complex,
         ..EvalSettings::default()
@@ -100,7 +99,7 @@ fn the_chosen_variable_is_solved_for() {
 
 #[test]
 fn an_inequality_inside_a_system_is_refused() {
-    // Like a lone inequality (P4.15); a system of equations is solved for all its variables.
+    // Like a lone inequality; a system of equations is solved for all its variables.
     assert!(matches!(
         run_in(EvalSettings::default(), "[x + y < 3, x - y = 1]", &[]),
         Err(EngineError::Unsupported(_))
@@ -136,7 +135,6 @@ fn the_capabilities_list_solve() {
 
 #[test]
 fn a_bound_variable_is_no_candidate_for_the_unknown() {
-    // P5.0a (Phase 4 follow-up 2): the index `k` of the sum is bound, so `x` is the only
-    // variable and needs no choice.
+    // The index `k` of the sum is bound, so `x` is the only variable and needs no choice.
     assert_eq!(solve("x = sum(k, k, 1, 3)", &[]), "x = 6");
 }

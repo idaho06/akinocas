@@ -1,4 +1,4 @@
-//! The symplex engine: Simplify (implementation-plan P2.5, P4.1b; S1 §3, S6 §1).
+//! The symplex engine: Simplify.
 
 mod common;
 use common::*;
@@ -47,7 +47,7 @@ fn simplify_one(expr: Expr) -> Expr {
     out.remove(0)
 }
 
-/// `(input, expected canonical text)` from tests/fixtures/simplify.txt.
+/// `(input, expected canonical text)`.
 fn golden() -> Vec<(String, String)> {
     golden_lines(include_str!("fixtures/simplify.txt"))
 }
@@ -78,7 +78,7 @@ fn simplify_is_idempotent_on_the_golden_results() {
     }
 }
 
-// ---------------------------------------------------------------- relations (S6 §1)
+// ---------------------------------------------------------------- Relations
 
 #[test]
 fn a_relation_is_simplified_side_by_side() {
@@ -107,7 +107,7 @@ fn a_relation_keeps_its_typed_head() {
 
 #[test]
 fn a_vector_is_simplified_entry_by_entry() {
-    // P4.18a: vectors and matrices are no longer refused.
+    // Vectors and matrices are not refused.
     assert_eq!(
         simplify_one(vector(vec![add(vec![int(1), int(1)]), int(2)])),
         vector(vec![int(2), int(2)])
@@ -173,11 +173,11 @@ fn simplify_gives_no_note() {
     );
 }
 
-// ---------------------------------------------------------------- capabilities (P4.1b)
+// ---------------------------------------------------------------- capabilities
 
 #[test]
 fn capabilities_include_simplify_with_default_options() {
-    // The exact table is P4.20's test (tests/capabilities.rs); each operation step adds to it.
+    // Each operation step adds its capability to the table.
     let caps = SymplexEngine::new().capabilities();
     for cap in [
         Capability::Op(OpKind::Simplify),

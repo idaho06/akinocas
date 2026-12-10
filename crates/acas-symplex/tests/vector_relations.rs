@@ -1,7 +1,6 @@
-//! Relations inside vectors are worked on side by side, like a relation at the top
-//! (implementation-plan P5.0b, Phase 4 follow-up 1; ADR 0025; S6 §1): no entry collapses to
-//! `true`/`false`, and each keeps the head the user typed. Results are compared as canonical
-//! text.
+//! Relations inside vectors are worked on side by side, like a relation at the top: no entry
+//! collapses to `true`/`false`, and each keeps the head the user typed. Results are compared
+//! as canonical text.
 
 mod common;
 use common::*;

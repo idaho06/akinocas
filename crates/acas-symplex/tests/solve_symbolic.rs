@@ -1,8 +1,7 @@
-//! Solve cubics and quartics with symbolic coefficients (implementation-plan P9.10; ADR 0032;
-//! derive-reference §2i). symplex refuses them; the adapter factors the polynomial and solves
-//! each factor of degree 3 or 4 with symplex's parametric Cardano and Ferrari. The roots are
-//! long, so they are checked numerically: with numbers substituted, each root is put back into
-//! the equation and the residual must approximate to 0.
+//! Solve cubics and quartics with symbolic coefficients. symplex refuses them; the adapter
+//! factors the polynomial and solves each factor of degree 3 or 4 with symplex's parametric
+//! Cardano and Ferrari. The roots are long, so they are checked numerically: with numbers
+//! substituted, each root is put back into the equation and the residual must approximate to 0.
 
 mod common;
 use common::*;
@@ -126,7 +125,7 @@ const ABCD: &[&str] = &["a", "b", "c", "d"];
 
 #[test]
 fn the_general_cubic_has_three_roots_in_the_real_domain() {
-    // derive-reference §2i check 55: the rows with b^2 - 3ac > 0 and one real root
+    // The rows with b^2 - 3ac > 0 and one real root
     // (1, 0, -3, ±3), (-1, 0, 3, 3), (2, 1, -5, 4), (1, -6, 11, -13/2) are the ones Derive's
     // formula gets wrong under our branch conventions.
     assert_roots(
@@ -172,7 +171,7 @@ fn a_depressed_cubic_with_parameters_has_three_roots() {
 
 #[test]
 fn a_cubic_with_a_constant_outside_the_number_fields_has_three_roots() {
-    // pi is not in Q(sqrt(p)..., i): symplex refused it (ADR 0032, Context).
+    // pi is not in Q(sqrt(p)..., i): symplex refused it.
     assert_roots(real(), "x^3 + x + pi = 0", &[], &[&[]], 3);
     assert_roots(real(), "x^3 - 3*x + ln(2) = 0", &[], &[&[]], 3);
 }
@@ -205,7 +204,7 @@ fn the_general_quartic_has_four_roots() {
 
 #[test]
 fn a_product_is_solved_factor_by_factor() {
-    // symplex refused the whole product, losing even x = a (ADR 0032, Context).
+    // symplex refused the whole product, losing even x = a.
     let all = roots(real(), "(x - a)*(x^3 + x + a) = 0");
     assert!(
         all.contains(&sym("a")),
@@ -241,14 +240,14 @@ fn canonical(text: &str) -> String {
     print_canonical(&typed(text))
 }
 
-// --- P9.11d: the echo (ADR 0033 Decision 1; derive-reference §2i checks 58–60) ---
+// --- The echo ---
 // When every strategy fails, Solve returns the equation rearranged as one entry annotated
 // Solve(#n), not an error: a polynomial in the unknown as (terms with the unknown) = −(the
 // other terms), descending powers; anything else as left − right = 0.
 
 #[test]
 fn a_quintic_with_parameters_is_echoed() {
-    // Degree 5 has no general formula (Abel–Ruffini); Derive echoes it (check 58).
+    // Degree 5 has no general formula (Abel–Ruffini); Derive echoes it.
     assert_eq!(
         result_texts("x^5 + p*x + q = 0"),
         vec![canonical("x^5 + p*x = -q")]
@@ -274,7 +273,7 @@ fn a_numeric_cubic_keeps_its_closed_form() {
     assert_eq!(got, ["3", "2", "1"]);
 }
 
-// --- P9.11b: xᵏ substitution (ADR 0033 Decision 3; derive-reference §2i check 59) ---
+// --- xᵏ substitution ---
 // A factor whose exponents with non-zero coefficients have a gcd k > 1 is solved for y = xᵏ;
 // each root r of the reduced polynomial gives the k roots r^(1/k)·ωʲ, ω = e^(2πi/k).
 
@@ -291,14 +290,14 @@ fn x6_plus_p_x2_plus_q_has_six_roots() {
     );
 }
 
-// --- P9.11c: complete answers (ADR 0033 Decision 2; derive-reference §2i check 59) ---
+// --- Complete answers ---
 // When symplex SUCCEEDS with fewer distinct roots than the sum of the degrees of the
 // polynomial's distinct irreducible factors, the answer is distrusted and redone with
 // symbolic_poly_roots.
 
 #[test]
 fn x6_plus_p_x3_plus_q_has_six_roots() {
-    // symplex reports success with only 2 of the 6 roots; Derive gives 6 (check 59).
+    // symplex reports success with only 2 of the 6 roots; Derive gives 6.
     assert_roots(
         real(),
         "x^6 + p*x^3 + q = 0",
@@ -322,7 +321,7 @@ fn x8_plus_p_x4_plus_q_has_eight_roots() {
 
 #[test]
 fn a_numeric_quintic_keeps_its_rootof_roots() {
-    // ADR 0033 Decision 1: Derive echoes x^5-x-1=0 as x^5-x=1; AkinoCAS keeps symplex's
+    // Derive echoes x^5-x-1=0 as x^5-x=1; AkinoCAS keeps symplex's
     // RootOf roots instead. The root-count rule must not fire: the coefficients are numeric.
     let roots = roots(real(), "x^5 - x - 1 = 0");
     assert!(!roots.is_empty(), "no roots");
@@ -334,7 +333,7 @@ fn a_numeric_quintic_keeps_its_rootof_roots() {
 
 #[test]
 fn a_biquadratic_stays_with_symplex() {
-    // x^4 + p*x^2 + q is solved by symplex itself (check 59's `x^4+p*x^2+q` is unchanged);
+    // x^4 + p*x^2 + q is solved by symplex itself (it is unchanged);
     // the xᵏ path must not alter it.
     assert_roots(
         real(),
@@ -348,7 +347,7 @@ fn a_biquadratic_stays_with_symplex() {
 #[test]
 fn x10_plus_p_x2_plus_q_is_echoed() {
     // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). Derive echoes it as
-    // x^10+p*x^2=-q (check 59).
+    // x^10+p*x^2=-q.
     assert_eq!(
         result_texts("x^10 + p*x^2 + q = 0"),
         vec![canonical("x^10 + p*x^2 = -q")]
@@ -357,7 +356,7 @@ fn x10_plus_p_x2_plus_q_is_echoed() {
 
 #[test]
 fn a_transcendental_equation_is_echoed_as_left_minus_right() {
-    // x = cos(x): not a polynomial in x, so the echo is left − right = 0 (check 58).
+    // x = cos(x): not a polynomial in x, so the echo is left − right = 0.
     assert_eq!(
         result_texts("x = cos(x)"),
         vec![canonical("cos(x) - x = 0")]
@@ -372,7 +371,7 @@ fn a_transcendental_equation_is_echoed_as_left_minus_right() {
 #[test]
 fn a_successful_symplex_answer_is_not_echoed() {
     // exp(x) + x = 0: symplex succeeds (a LambertW root); Derive echoes it, we keep the root
-    // (ADR 0033: only failures echo).
+    //.
     let texts = result_texts("exp(x) + x = 0");
     assert_eq!(texts.len(), 1);
     assert!(texts[0].contains("Lambert"), "{}", texts[0]);

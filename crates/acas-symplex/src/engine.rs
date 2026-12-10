@@ -1,4 +1,4 @@
-//! The symplex engine (implementation-plan P2.5; S1 §3, S6 §1).
+//! The symplex engine.
 
 use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
@@ -26,10 +26,10 @@ impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
     /// definition is not a command target), then dispatches the expanded operation to its
     /// module in [`ops`]. `Simplify` gives one result; a relation is simplified side by side
-    /// and keeps the head the user typed (S6 §1). Every operation gets the request's settings;
+    /// and keeps the head the user typed. Every operation gets the request's settings;
     /// the cancel token is not used yet (the worker enforces the time limit). After a
     /// successful operation the definitions are expanded again in each result and a result
-    /// that changed is simplified once more (Derive's second pass; ADR 0030 §10). Conversion
+    /// that changed is simplified once more. Conversion
     /// errors map to `Unsupported` (the engine cannot hold the
     /// input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
@@ -94,7 +94,7 @@ fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
     env.expand(expr)
 }
 
-/// Derive's second pass (ADR 0030 §10; derive-reference check 40): after a successful
+/// Derive's second pass: after a successful
 /// operation, expands `env`'s definitions in each result again, and simplifies a result that
 /// changed with the default options. With `x := 3`, `Integral(x, x)` is computed as `x^2/2`,
 /// which expands to `3^2/2` and simplifies to `9/2`. A result that did not change is kept as

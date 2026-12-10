@@ -1,7 +1,7 @@
-//! The symplex engine adapter (architecture.md; research/spike-s1-symplex.md).
+//! The symplex engine adapter.
 //!
 //! Our AST is converted to symplex's public interchange type `symplex::tree::ExprTree` only when a
-//! command runs (S1 §6); symplex internals are never used.
+//! command runs; symplex internals are never used.
 
 mod context;
 mod engine;

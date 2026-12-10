@@ -1,7 +1,7 @@
-//! `symplex::tree::ExprTree` → our AST (implementation-plan P2.4; S1 §2, L111).
+//! `symplex::tree::ExprTree` → our AST.
 //!
 //! The conversion is structural: it never simplifies or rewrites for presentation (that is the
-//! presentation pass, P2.5). Engine functions we have no head for keep every argument; variants we
+//! presentation pass). Engine functions we have no head for keep every argument; variants we
 //! cannot classify become `Opaque` nodes.
 
 use acas_expr::build::{func, node, sym};

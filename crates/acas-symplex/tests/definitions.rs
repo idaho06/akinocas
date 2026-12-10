@@ -1,7 +1,6 @@
-//! The symplex engine expands the request's definitions before every operation
-//! (implementation-plan P4.7; derive-reference §6). Calls are built explicitly: in the app, only
-//! the session's parse context knows that `f` is a defined function (P3.4); the default context
-//! reads `f(3)` as `f·3`.
+//! The symplex engine expands the request's definitions before every operation. Calls are
+//! built explicitly: in the app, only the session's parse context knows that `f` is a defined
+//! function; the default context reads `f(3)` as `f·3`.
 
 mod common;
 use common::*;
@@ -98,9 +97,8 @@ fn without_definitions_nothing_changes() {
     );
 }
 
-// ADR 0030 §10, derive-reference checks 39–41 (implementation-plan R5a): the bound variable
-// stays symbolic through definitions, and after the operation the definitions are expanded in
-// the result again and it is simplified, as Derive does.
+// The bound variable stays symbolic through definitions, and after the operation the
+// definitions are expanded in the result again and it is simplified, as Derive does.
 
 /// The canonical text of the one result: an exact fraction comes back as the engine's
 /// rational, which prints as typed.

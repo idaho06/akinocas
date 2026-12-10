@@ -1,4 +1,4 @@
-//! Our AST → symplex `ExprTree` (implementation-plan P2.3; research/spike-s1-symplex.md §1–§3).
+//! Our AST → symplex `ExprTree`.
 
 use acas_expr::build::*;
 use acas_expr::{Expr, Head};
@@ -74,8 +74,7 @@ fn decimals_become_exact_rationals_in_lowest_terms() {
     assert_eq!(conv(&dec(0, -3)), num(0, 1));
 }
 
-// ADR 0030 §3 (implementation-plan R2a): past the lexer's cap a decimal is refused, not
-// turned into a gigantic rational.
+// Past the lexer's cap a decimal is refused, not turned into a gigantic rational.
 
 #[test]
 fn decimals_at_the_cap_convert() {
@@ -378,7 +377,7 @@ fn derivative_orders_up_to_1000_nest() {
 
 #[test]
 fn derivative_orders_above_1000_are_unsupported() {
-    // ADR 0030 §3 (implementation-plan R2a): one cap, not u32::MAX nested nodes.
+    // One cap, not u32::MAX nested nodes.
     unsupported(&calc(Head::Diff, vec![sym("f"), sym("x"), int(1001)]));
     unsupported(&calc(
         Head::Diff,
@@ -428,7 +427,7 @@ fn two_sided_limit() {
 
 #[test]
 fn one_sided_limits_round_trip() {
-    // P4.17b: a one-sided limit symplex cannot evaluate stays unevaluated, so Simplify must be
+    // A one-sided limit symplex cannot evaluate stays unevaluated, so Simplify must be
     // able to convert it and get it back unchanged.
     for dir in ["left", "right"] {
         let e = calc(Head::Limit, vec![sym("f"), sym("x"), int(0), sym(dir)]);
@@ -470,7 +469,7 @@ fn sums_and_products() {
 
 #[test]
 fn taylor_degree_n_is_series_order_n_plus_one() {
-    // symplex's `order` is exclusive (S1 §3).
+    // symplex's `order` is exclusive.
     assert_eq!(
         conv(&calc(
             Head::Taylor,
@@ -502,13 +501,13 @@ fn definitions_are_unsupported() {
 
 #[test]
 fn declarations_are_unsupported() {
-    // P9.8b: a declaration feeds the assumptions; it has no value to compute.
+    // A declaration feeds the assumptions; it has no value to compute.
     unsupported(&declare("x", "real", "positive"));
 }
 
 #[test]
 fn vectors_and_matrices_are_unsupported() {
-    // Matrices are a separate symplex type; they arrive with the matrix commands (Phase 4).
+    // Matrices are a separate symplex type; they arrive with the matrix commands.
     unsupported(&vector(vec![int(1), int(2)]));
     unsupported(&matrix(vec![vec![int(1)]]));
     unsupported(&add(vec![sym("x"), vector(vec![int(1)])]));
@@ -565,7 +564,7 @@ fn symplex_accepts_every_converted_tree() {
     for e in corpus {
         let tree = conv(&e);
         let ex = ctx.from_tree(&tree);
-        // A second trip through the tree is a fixpoint (S1 §2).
+        // A second trip through the tree is a fixpoint.
         assert_eq!(ctx.from_tree(&ex.to_tree()), ex, "{e:?}");
     }
 }

@@ -1,4 +1,4 @@
-//! Approximate (implementation-plan P4.14; ADR 0021 §7; derive-reference §2a, §2b check 2).
+//! Approximate.
 //! Results are compared as canonical text.
 
 mod common;
@@ -26,7 +26,7 @@ fn approximate_expr(text: &str, digits: u32) -> Expr {
     }
 }
 
-/// `(digits, input, expected canonical text)` from tests/fixtures/approximate.txt.
+/// `(digits, input, expected canonical text)`.
 fn golden() -> Vec<(u32, String, String)> {
     golden_lines(include_str!("fixtures/approximate.txt"))
         .into_iter()
@@ -96,8 +96,7 @@ fn a_closed_integral_or_sum_is_numeric() {
     assert_eq!(approx("x + int(t, t, 0, 1)"), "x + 0.5");
 }
 
-// ADR 0030 §3 (implementation-plan R2a): a result past the decimal cap is "too large", not an
-// internal error.
+// A result past the decimal cap is "too large", not an internal error.
 
 #[test]
 fn a_result_past_the_decimal_cap_is_too_large() {

@@ -1,5 +1,4 @@
-//! Factor with the amounts raDical and Complex (implementation-plan P4.13; ADR 0024;
-//! derive-reference §2b check 10). Results are compared as canonical text.
+//! Factor with the amounts raDical and Complex. Results are compared as canonical text.
 
 mod common;
 use common::*;
@@ -29,8 +28,7 @@ fn amount(text: &str) -> FactorAmount {
     }
 }
 
-/// `(amount, vars, input, expected canonical text)` from tests/fixtures/factor_extension.txt
-/// (no `vars` column: all variables).
+/// `(amount, vars, input, expected canonical text)` (no `vars` column: all variables).
 fn golden() -> Vec<(FactorAmount, Vec<String>, String, String)> {
     golden_lines(include_str!("fixtures/factor_extension.txt"))
         .into_iter()

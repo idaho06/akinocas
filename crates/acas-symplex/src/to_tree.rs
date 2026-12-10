@@ -1,4 +1,4 @@
-//! Our AST → `symplex::tree::ExprTree` (implementation-plan P2.3; S1 §1–§3).
+//! Our AST → `symplex::tree::ExprTree`.
 
 use acas_expr::names::TRANSPOSE_FUNCTION;
 use acas_expr::{Decimal, Expr, Head, Name};
@@ -18,11 +18,11 @@ pub enum ConvertError {
     Malformed(String),
 }
 
-/// The highest derivative order the engine accepts (ADR 0030 §3, implementation-plan R2a):
+/// The highest derivative order the engine accepts:
 /// one cap, not `u32::MAX` nested `Derivative` nodes.
 pub(crate) const MAX_DIFF_ORDER: u32 = 1000;
 
-/// The refusal message for a derivative order above [`MAX_DIFF_ORDER`] (ADR 0030 §3): the same
+/// The refusal message for a derivative order above [`MAX_DIFF_ORDER`]: the same
 /// whether the order just misses the cap or does not fit a `u32` at all.
 pub(crate) fn order_above_cap_message() -> String {
     format!("derivative order above {MAX_DIFF_ORDER}")
@@ -157,7 +157,7 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         Head::Define => Err(ConvertError::Unsupported(
             "definitions have no symplex tree".to_owned(),
         )),
-        // A declaration (P9.8b; derive-reference checks 44–48) feeds the assumptions; it has
+        // A declaration feeds the assumptions; it has
         // no value to compute, so it has no symplex tree.
         Head::Declare => Err(ConvertError::Unsupported(
             "declarations have no symplex tree".to_owned(),

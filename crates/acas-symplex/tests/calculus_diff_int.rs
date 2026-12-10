@@ -1,5 +1,5 @@
-//! Calculus evaluated by Simplify: Diff and Integrate (implementation-plan P4.17a; D20;
-//! derive-reference §7). Results are compared as canonical text.
+//! Calculus evaluated by Simplify: Diff and Integrate. Results are compared as canonical
+//! text.
 
 mod common;
 use common::*;
@@ -13,7 +13,7 @@ fn simplify(text: &str) -> String {
     }))
 }
 
-/// `(input, expected canonical text)` from tests/fixtures/calculus_diff_int.txt.
+/// `(input, expected canonical text)`.
 fn golden() -> Vec<(String, String)> {
     golden_lines(include_str!("fixtures/calculus_diff_int.txt"))
 }
@@ -41,7 +41,7 @@ fn an_unevaluated_integral_simplifies_to_itself() {
     assert_eq!(simplify(&once), once);
 }
 
-// ADR 0030 §3 (implementation-plan R2a): Simplify refuses a derivative order above 1000.
+// Simplify refuses a derivative order above 1000.
 
 #[test]
 fn a_derivative_of_order_1000_is_evaluated() {

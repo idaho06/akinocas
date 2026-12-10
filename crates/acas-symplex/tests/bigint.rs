@@ -1,5 +1,5 @@
-//! Exact large integers (implementation-plan P4.5; ADR 0021 §5; research/phase4-probes.md). Derive
-//! simplified `1000!` to its full exact value (derive-reference §2a item 6); symplex's default
+//! Exact large integers. Derive
+//! simplified `1000!` to its full exact value; symplex's default
 //! caps (`max_pow_exponent` 1000, `max_result_digits` 5000) would leave `2^1001` unevaluated.
 
 mod common;

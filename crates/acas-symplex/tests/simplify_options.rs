@@ -1,6 +1,5 @@
-//! Simplify options: Trigonometry, Logarithm and Branch (implementation-plan P4.10; ADR 0019,
-//! 0024; S6 §4; derive-reference §2b check 4, §5; research/phase4-probes.md). Results are
-//! compared as canonical text.
+//! Simplify options: Trigonometry, Logarithm and Branch. Results are compared as canonical
+//! text.
 
 mod common;
 use common::*;
@@ -64,8 +63,7 @@ fn settings(text: &str) -> EvalSettings {
     }
 }
 
-/// `(options, assumptions, input, expected canonical text)` from
-/// tests/fixtures/simplify_options.txt.
+/// `(options, assumptions, input, expected canonical text)`.
 fn golden() -> Vec<(String, String, String, String)> {
     golden_lines(include_str!("fixtures/simplify_options.txt"))
         .into_iter()

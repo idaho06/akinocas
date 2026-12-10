@@ -1,7 +1,5 @@
-//! Factoring into a high power answers at once (ADR 0030 §7; implementation-plan R2b). The
-//! factor order's keys used to expand every power into unsimplified coefficient trees, so a
-//! factor `(x + 1)^30` built about 2^30 nodes. A watchdog aborts the process if a case hangs,
-//! because an abandoned thread would keep allocating.
+//! Factoring into a high power answers at once. A watchdog aborts the process if a case
+//! hangs, because an abandoned thread would keep allocating.
 
 mod common;
 use common::*;

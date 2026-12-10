@@ -1,4 +1,4 @@
-//! The presentation pass (implementation-plan P2.5; S1 §6): rewrites a converted symplex result
+//! The presentation pass: rewrites a converted symplex result
 //! into the form a person would write. It changes the shape, never the value.
 
 use std::cmp::Ordering;
@@ -18,10 +18,10 @@ use crate::context::has_free_variable;
 /// 3. a negative leading coefficient becomes a negation: `(−c)·a·b` → `−(c·a·b)`, `(−1)·a` → `−a`;
 /// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
 /// 5. `Add` and `Mul` are flattened: no child with the parent's head;
-/// 6. Derive's term order in a sum (derive-reference §2b, checks 1, 6, 8 and 10): a term is a
+/// 6. Derive's term order in a sum: a term is a
 ///    monomial per 6a — a quotient `m/k` of a monomial by a positive integer counts as `m`
 ///    (8b), and a factor of a product with no free variable counts as a numeric coefficient
-///    (`sqrt(2)*x` is a monomial, check 10), the imaginary unit `i` excepted —; when every
+///    (`sqrt(2)*x` is a monomial), the imaginary unit `i` excepted —; when every
 ///    term is one, they sort by descending exponent in the
 ///    alphabetically ordered variable names, so a constant term comes last (6b); any other sum
 ///    orders stably in three groups — non-monomial terms with a free variable, then monomial
@@ -29,12 +29,12 @@ use crate::context::has_free_variable;
 ///    real part (no `i`) before the imaginary part (6d); among the real constant terms the
 ///    irrational ones (`π`, `√2`, `√33/2`) come before the plain numbers (6e); and a two-term
 ///    sum `−a + b` reads `b − a` (6c);
-/// 7. Derive's factor order in a product (check 1): numbers first, then the factors by name,
-///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`, check 10). When
+/// 7. Derive's factor order in a product: numbers first, then the factors by name,
+///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`). When
 ///    every factor is simple (a number, a symbol, a power of one) they sort that way; otherwise
 ///    a stable partition moves the numbers to the front and every other factor keeps its order;
-/// 8. a rational coefficient of a quotient splits (S6 §3): `(1/2)·x·y^(−1)` → `x/(2·y)`;
-///    Rule 8b (derive-reference §2b, check 11): a non-integer rational coefficient of a
+/// 8. a rational coefficient of a quotient splits: `(1/2)·x·y^(−1)` → `x/(2·y)`;
+///    Rule 8b: a non-integer rational coefficient of a
 ///    product without quotient factors becomes a quotient with an integer denominator:
 ///    `(1/2)·x` → `x/2`, `(3/4)·x` → `(3·x)/4`, `−(1/6)·x^3` → `−(x^3/6)`; a rational number
 ///    alone stays. A sum whose first term is such a negated quotient puts the minus on the
@@ -43,7 +43,7 @@ use crate::context::has_free_variable;
 ///
 /// Sums with a negated term (`a + (−b)`) are already our subtraction form.
 ///
-/// Last, a negative fraction reads as typed (derive-reference §2b check 13): `−(1/2)` becomes
+/// Last, a negative fraction reads as typed: `−(1/2)` becomes
 /// `(−1)/2`, the tree the parser gives `-1/2`, except as the exponent of a power and as a later
 /// term of a sum, where it stays a subtraction (`x − 1/2`).
 pub fn present(expr: Expr) -> Expr {
@@ -156,7 +156,7 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
             Err(f) => numerator.push(f),
         }
     }
-    // Rule 7: Derive's factor order (check 1: `2·a·b`), before rule 4b looks at the leading
+    // Rule 7: Derive's factor order, before rule 4b looks at the leading
     // factor (a `Neg(number)` sorts as a number, so it stays in front).
     sort_factors(&mut numerator);
     sort_factors(&mut denominator);
@@ -181,7 +181,7 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
             Err(f) => numerator.insert(0, f),
         }
     }
-    // Rule 8: a rational leading coefficient of a quotient splits (S6 §3).
+    // Rule 8: a rational leading coefficient of a quotient splits.
     split_rational_coefficient(&mut numerator, &mut denominator);
     // Rule 4c: the value is `N / D`, or just `N` without denominator factors.
     let n = product(numerator);
@@ -287,7 +287,7 @@ fn flatten(children: Vec<Expr>, head: &Head) -> Vec<Expr> {
 /// A monomial is, after removing one optional `Neg` wrapper, a number literal, a `Sym` that is
 /// not a constant, a `Pow(Sym, Int ≥ 1)` of a non-constant name, a `Mul` whose factors are all
 /// of those kinds (numbers anywhere, and any factor with no free variable as a numeric
-/// coefficient — check 10: `sqrt(2)`, `2^(1/3)`, `pi` —, `i` excepted), or — rule 8b's quotient
+/// coefficient — `sqrt(2)`, `2^(1/3)`, `pi` —, `i` excepted), or — rule 8b's quotient
 /// term — a `Div` of such a monomial by a positive integer.
 fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
     let body = match term {
@@ -310,7 +310,7 @@ fn monomial_exponents(term: &Expr) -> Option<BTreeMap<String, BigInt>> {
         Expr::Node(Head::Mul, factors) => {
             for factor in factors {
                 match factor {
-                    // Rule 6a, check 10: a factor with no free variable is a numeric
+                    // Rule 6a: a factor with no free variable is a numeric
                     // coefficient (`sqrt(2)*x` is a monomial, a number literal too); the
                     // imaginary unit `i` is not one, so 6d can group the imaginary part.
                     other if is_numeric_coefficient(other) => {}
@@ -397,7 +397,7 @@ fn sort_terms(terms: &mut Vec<(Expr, TermClass)>) {
     }
 }
 
-/// Rule 6d (derive-reference §2b, check 8): the term order of a sum that is not all monomials,
+/// Rule 6d: the term order of a sum that is not all monomials,
 /// in place. The terms go into three groups, concatenated, each keeping its relative order
 /// unless noted: (a) terms with a free variable that are not monomials; (b) monomial terms with
 /// a free variable, sorted among themselves exactly as rule 6b sorts; (c) terms without a
@@ -474,7 +474,7 @@ fn is_neg(e: &Expr) -> bool {
 
 /// Rule 8b in a sum: a first term that is a negated quotient `−(n/q)` becomes `(−n)/q`, the
 /// shape the parser gives a typed `-x^2/8 + …`, so the canonical text reads `-x^2/8 + 3*x/4`
-/// (derive-reference §2b check 11). Later terms stay `− n/q` (a subtraction).
+/// Later terms stay `− n/q` (a subtraction).
 fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
     if let Some(Expr::Node(Head::Neg, inner)) = terms.first()
         && let [Expr::Node(Head::Div, args)] = inner.as_slice()
@@ -485,7 +485,7 @@ fn leading_minus_on_numerator(mut terms: Vec<Expr>) -> Vec<Expr> {
     terms
 }
 
-/// Rule 6e (derive-reference §2b check 13): among the real constant terms of a sum (no free
+/// Rule 6e: among the real constant terms of a sum (no free
 /// variable, no `i` — the classification of [`TermClass`]), the irrational ones (`π`, `√2`,
 /// `√33/2`) come before plain numbers, each group keeping its order: `1 + π` → `π + 1`,
 /// `5/2 + √33/2` → `√33/2 + 5/2`. The constant terms keep the positions they had.
@@ -553,8 +553,8 @@ fn negative_fractions_as_typed(expr: Expr, first: bool) -> Expr {
 /// Rule 7: orders a factor list. When every factor is simple — a number literal (a
 /// `Neg(number)` counts as a number, so it stays in front for rule 4b), a non-constant `Sym`,
 /// a `Pow(Sym, Int ≥ 1)` of a non-constant name, or any factor with no free variable (a
-/// numeric coefficient such as `sqrt(2)`, check 10, `i` excepted) — they sort by
-/// [`factor_key`]: numbers first, then by the symbol's name (check 1: `2·a·b`, `sqrt(2)·x`).
+/// numeric coefficient such as `sqrt(2)`, `i` excepted) — they sort by
+/// [`factor_key`]: numbers first, then by the symbol's name (`2·a·b`, `sqrt(2)·x`).
 /// Otherwise a stable partition (see [`is_number_factor`]) moves the number factors to the
 /// front in their original order; every other factor keeps its relative order.
 fn sort_factors(factors: &mut [Expr]) {
@@ -588,7 +588,7 @@ fn is_simple_factor(factor: &Expr) -> bool {
             [inner] => matches!(inner, Expr::Int(_) | Expr::Rational(_) | Expr::Decimal(_)),
             _ => false,
         },
-        // Rule 7, check 10: a factor with no free variable is a number for the factor order
+        // Rule 7: a factor with no free variable is a number for the factor order
         // (`sqrt(2)*x`); the imaginary unit `i` is not one.
         other => is_numeric_coefficient(other) || symbol_factor(other).is_some(),
     }
@@ -605,7 +605,7 @@ fn factor_key(factor: &Expr) -> (u8, &str) {
 
 // ---------------------------------------------------------------- rule 8: rational coefficient of a quotient
 
-/// Rule 8 (S6 §3): when the product is a quotient and, after rule 4b, its leading numerator
+/// Rule 8: when the product is a quotient and, after rule 4b, its leading numerator
 /// factor is the rational `p/q` with `q ≠ 1`, that factor becomes `Int p` and `Int q` goes first
 /// in the denominator list; `Int 1` drops out when other numerator factors remain.
 /// `(1/2)·x·y^(−1)` → `x/(2·y)`, `(−1/2)·x^(−2)` → `−(1/(2·x^2))`.
@@ -649,7 +649,7 @@ fn leading_negated_rational(factors: &[Expr]) -> Option<(BigInt, BigInt)> {
     }
 }
 
-/// Rule 8b (derive-reference §2b, check 11): when the product has no quotient factors and, after
+/// Rule 8b: when the product has no quotient factors and, after
 /// rule 7, its leading numerator factor is the non-integer rational `p/q` with other factors
 /// present, that coefficient becomes a quotient with the integer denominator `q`:
 /// `(1/2)·x` → `x/2`, `(3/4)·x` → `(3·x)/4`, `(1/2)·n·(n + 1)` → `n*(n + 1)/2`. `Int p` replaces the

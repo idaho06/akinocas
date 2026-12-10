@@ -1,5 +1,4 @@
-//! Expand (implementation-plan P4.11; derive-reference §2a, §2b check 1, §7;
-//! research/phase4-probes.md). Results are compared as canonical text.
+//! Expand. Results are compared as canonical text.
 
 mod common;
 use common::*;
@@ -20,7 +19,7 @@ fn expand(text: &str, vars: &[&str]) -> String {
     canonical_one(run(text, vars))
 }
 
-/// `(vars, input, expected canonical text)` from tests/fixtures/expand.txt.
+/// `(vars, input, expected canonical text)`.
 fn golden() -> Vec<(Vec<String>, String, String)> {
     golden_lines(include_str!("fixtures/expand.txt"))
         .into_iter()
@@ -59,7 +58,7 @@ fn the_golden_file_is_not_empty() {
 
 #[test]
 fn chosen_variables_do_not_limit_the_expansion() {
-    // symplex has no "expand with respect to" call (phase4-probes.md, P4.11): the variables only
+    // symplex has no "expand with respect to" call: the variables only
     // choose the variable of partial fractions.
     assert_eq!(
         expand("(a + b)^2*(x + 1)", &["x"]),

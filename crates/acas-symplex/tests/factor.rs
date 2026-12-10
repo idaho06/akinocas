@@ -1,5 +1,5 @@
-//! Factor with the amounts Trivial, Squarefree and Rational (implementation-plan P4.12;
-//! ADR 0019; S6 §4; derive-reference §7). Results are compared as canonical text.
+//! Factor with the amounts Trivial, Squarefree and Rational. Results are compared as
+//! canonical text.
 
 mod common;
 use common::*;
@@ -30,7 +30,7 @@ fn amount(text: &str) -> FactorAmount {
     }
 }
 
-/// `(amount, vars, input, expected canonical text)` from tests/fixtures/factor.txt.
+/// `(amount, vars, input, expected canonical text)`.
 fn golden() -> Vec<(FactorAmount, Vec<String>, String, String)> {
     golden_lines(include_str!("fixtures/factor.txt"))
         .into_iter()

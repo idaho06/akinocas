@@ -1,5 +1,5 @@
-//! Calculus evaluated by Simplify: Matrix functions (implementation-plan P4.18b-2;
-//! derive-reference §2b checks 3 and 12). Results are compared as canonical text.
+//! Calculus evaluated by Simplify: Matrix functions. Results are compared as canonical
+//! text.
 
 mod common;
 use common::*;
@@ -18,7 +18,7 @@ fn simplify(text: &str) -> String {
     canonical_one(run(text))
 }
 
-/// `(input, expected canonical text)` from tests/fixtures/matrix_functions.txt.
+/// `(input, expected canonical text)`.
 fn golden() -> Vec<(String, String)> {
     golden_lines(include_str!("fixtures/matrix_functions.txt"))
 }
