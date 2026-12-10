@@ -1,10 +1,9 @@
-//! The menu bar's data (implementation-plan P6.4 loop a; ADR 0027 §4, §9, §12; interaction.md
-//! §4): one table, [`MENUS`], holds every menu in §4's order with each item's command, so the
-//! registry's menu paths ([`menu_path`]) and the bar itself ([`Registry::menus`]) read the same
-//! source. Items whose command belongs to a later phase are greyed through the command's
-//! `available` flag (ADR 0027 §4). The Session submenus list each setting's values; `menu.open`
-//! and `menu.close` enter and leave Menu mode, back to where the bar was opened from (ADR 0027
-//! §9).
+//! The menu bar's data: one table, [`MENUS`], holds every menu in bar order with each item's
+//! command, so the registry's menu paths ([`menu_path`]) and the bar itself
+//! ([`Registry::menus`]) read the same source. Items whose command is not available yet are
+//! greyed through the command's `available` flag. The Session submenus list each setting's
+//! values; `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar was
+//! opened from.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
@@ -13,8 +12,7 @@ use crate::form;
 use crate::registry::Registry;
 use crate::spec::CommandId;
 
-/// One value a Session submenu offers (interaction.md §4; ADR 0027 §4): its label and the
-/// setting picking it sets.
+/// One value a Session submenu offers: its label and the setting picking it sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     /// The parser's input mode: Character / Word.
@@ -28,9 +26,8 @@ pub enum Setting {
 }
 
 impl Setting {
-    /// The same setting with its other value — each setting has exactly two values
-    /// (implementation-plan P6.4; ADR 0027 §4; interaction.md §4): what the `session.*`
-    /// commands cycle to.
+    /// The same setting with its other value — each setting has exactly two values:
+    /// what the `session.*` commands cycle to.
     pub(crate) fn other(self) -> Setting {
         match self {
             Setting::InputMode(InputMode::Character) => Setting::InputMode(InputMode::Word),
@@ -81,15 +78,15 @@ impl Setting {
     }
 }
 
-/// One menu of the menu bar (interaction.md §4).
+/// One menu of the menu bar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {
     /// The menu's title, shown in the bar: `File`.
     pub title: String,
-    /// The menu's mnemonic (P6.4 loop c1): its title's first letter, lowercased — `f` for
-    /// `File`, so `Alt+f` opens the menu (ADR 0027 §9).
+    /// The menu's mnemonic: its title's first letter, lowercased — `f` for
+    /// `File`, so `Alt+f` opens the menu.
     pub mnemonic: char,
-    /// The items, in §4's order.
+    /// The items, in bar order.
     pub items: Vec<MenuItem>,
 }
 
@@ -99,7 +96,7 @@ pub struct Menu {
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
     pub label: String,
-    /// The item's mnemonic (P6.4 loop c1; Derive's capitals): the letter of its command's
+    /// The item's mnemonic (Derive's capitals): the letter of its command's
     /// first default key's last chord when the label has it (`L` for `Solve…`), else the
     /// first letter of the label no earlier item of the menu took. Unique within the menu and
     /// contained in the label, case-insensitively.
@@ -134,15 +131,13 @@ fn items() -> impl Iterator<Item = FlatItem> {
     })
 }
 
-/// The menu bar, in interaction.md §4's order (ADR 0027 §4; implementation-plan P6.4 loop a):
-/// each menu with its items. Algebra gains Check and the Matrix item reads `Eigenvalues` (P:
-/// §4 left Check out, and `Eigen` would name a form field the command does not have). An item
-/// whose command belongs to a later phase is greyed through the command's `available` flag
-/// (ADR 0027 §4).
+/// The menu bar, in bar order: each menu with its items. Algebra gains Check, and the Matrix
+/// item reads `Eigenvalues` (`Eigen` would name a form field the command does not have). An
+/// item whose command is not available yet is greyed through the command's `available`
+/// flag.
 #[rustfmt::skip]
 const MENUS: &[(&str, &[ItemRow])] = &[
-    // File (interaction.md §4): persistence, exports, preferences and Quit — Phase 8, with
-    // P6.4's new App ids.
+    // File: persistence, exports, preferences and Quit.
     ("File", &[
         ("New", "session.new", &[]),
         ("Open…", "session.open", &[]),
@@ -155,7 +150,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Reset preferences", "app.reset_preferences", &[]),
         ("Quit", "app.quit", &[]),
     ]),
-    // Edit (interaction.md §4).
+    // Edit.
     ("Edit", &[
         ("Undo", "edit.undo", &[]),
         ("Redo", "edit.redo", &[]),
@@ -168,8 +163,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Insert entry into author line", "author.insert_entry", &[]),
         ("Author expression", "author.start", &[]),
     ]),
-    // View (interaction.md §4): the plot pane is Phase 7, the theme Phase 9. ADR 0037: the
-    // pane toggles on F6 and the location switches separately.
+    // View: the pane toggles on F6 and the location switches separately.
     ("View", &[
         ("Show/hide plot pane", "view.plot_pane", &[]),
         ("Plot pane location", "view.plot_pane_location", &[]),
@@ -177,7 +171,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Zoom math out", "view.zoom_out", &[]),
         ("Theme", "view.theme", &[]),
     ]),
-    // Algebra (interaction.md §4, plus Check).
+    // Algebra.
     ("Algebra", &[
         ("Simplify", "algebra.simplify", &[]),
         ("Expand", "algebra.expand", &[]),
@@ -187,7 +181,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Approximate…", "algebra.approximate", &[]),
         ("Check", "algebra.check", &[]),
     ]),
-    // Calculus (interaction.md §4).
+    // Calculus.
     ("Calculus", &[
         ("Differentiate…", "calculus.diff", &[]),
         ("Integrate…", "calculus.integrate", &[]),
@@ -196,7 +190,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Sum…", "calculus.sum", &[]),
         ("Product…", "calculus.product", &[]),
     ]),
-    // Matrix (interaction.md §4; the Eigen item reads `Eigenvalues`).
+    // Matrix.
     ("Matrix", &[
         ("Determinant", "matrix.det", &[]),
         ("Inverse", "matrix.inverse", &[]),
@@ -204,15 +198,15 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Eigenvalues", "matrix.eigen", &[]),
         ("Row reduce", "matrix.rref", &[]),
     ]),
-    // Plot (interaction.md §4): Phase 7.
+    // Plot.
     ("Plot", &[
         ("Plot selection", "plot.add", &[]),
         ("Plot options…", "plot.options", &[]),
         ("Clear plot", "plot.clear", &[]),
     ]),
-    // Session (interaction.md §4; ADR 0027 §4): the four settings' submenus list their values
+    // Session: the four settings' submenus list their values
     // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees); Declare variable stays
-    // greyed until P8.2 (ADR 0027 §17).
+    // greyed while its command is unavailable.
     ("Session", &[
         ("Input mode", "session.input_mode", &[
             ("Character", Setting::InputMode(InputMode::Character)),
@@ -232,7 +226,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ]),
         ("Declare variable…", "session.declare", &[]),
     ]),
-    // Help (interaction.md §4): the help pages are Phase 9.
+    // Help: the help pages.
     ("Help", &[
         ("Key reference", "help.keys", &[]),
         ("Input syntax", "help.syntax", &[]),
@@ -241,11 +235,9 @@ const MENUS: &[(&str, &[ItemRow])] = &[
 ];
 
 impl Registry {
-    /// The menu bar's data: every menu in interaction.md §4's order, each item with its
-    /// command and, for the Session submenus, the values it offers (ADR 0027 §4;
-    /// implementation-plan P6.4 loop a), and each menu and item with its mnemonic (P6.4 loop
-    /// c1). The caller greys the items whose command is not available yet
-    /// ([`Registry::is_available`]).
+    /// The menu bar's data: every menu in bar order, each item with its command and, for the
+    /// Session submenus, the values it offers, and each menu and item with its mnemonic. The
+    /// caller greys the items whose command is not available yet ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
         MENUS
             .iter()
@@ -273,7 +265,7 @@ impl Registry {
     }
 
     /// The mnemonic of the item `(label, command)` in a menu whose items so far took the
-    /// letters `used` (P6.4 loop c1): the letter of the item's command's first default key's
+    /// letters `used`: the letter of the item's command's first default key's
     /// last chord (`"C D"` → `d`) when the lowercased label contains it and it is still free
     /// (`S` for `Simplify`, `L` for `Solve…` — Derive's capitals), else the first letter of
     /// the lowercased label that is still free. The mnemonic is pushed onto `used`, so it is
@@ -307,9 +299,8 @@ fn single_letter(chord: &str) -> Option<char> {
 }
 
 /// The menu path of the command `id` — `<menu title>/<item label>`, e.g. `Algebra/Simplify` —
-/// when it has an item in [`MENUS`] (interaction.md §4; ADR 0027 §4), `None` otherwise (the
-/// navigation, selection, form and author commands, `menu.open`, `palette.open`, the
-/// palette's key commands).
+/// when it has an item in [`MENUS`], `None` otherwise (the navigation, selection, form and
+/// author commands, `menu.open`, `palette.open`, the palette's key commands).
 pub(crate) fn menu_path(id: &str) -> Option<String> {
     items()
         .find(|&(_, _, command, _)| command == id)

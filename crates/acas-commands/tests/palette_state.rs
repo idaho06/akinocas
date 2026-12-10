@@ -1,8 +1,8 @@
-//! The command palette's state (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16;
-//! interaction.md §2): `palette.open` (`Ctrl+P`) enters Palette mode with an empty query, the
-//! app's text field sends `Action::PaletteEdit`, `↑`/`↓` move the chosen row, `Enter` runs it —
-//! the palette closes first, so a math command's form returns where the palette was opened —
-//! and `Esc` closes it. A greyed command is refused and the palette stays open (P).
+//! The command palette's state: `palette.open` (`Ctrl+P`) enters Palette mode with an empty
+//! query, the app's text field sends `Action::PaletteEdit`, `↑`/`↓` move the chosen row,
+//! `Enter` runs it — the palette closes first, so a math command's form returns where the
+//! palette was opened — and `Esc` closes it. A greyed command is refused and the palette
+//! stays open.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, PaletteState, Registry, update};
 use acas_expr::Path;
@@ -73,7 +73,6 @@ fn palette_close_goes_back_and_forgets_the_query() {
 
 #[test]
 fn a_palette_opened_from_select_returns_to_select_with_the_selection() {
-    // ADR 0027 §9.
     let mut state = with_entry("a+b");
     run(&mut state, "select.start");
     run(&mut state, "palette.open");
@@ -152,7 +151,7 @@ fn enter_on_an_app_command_runs_it_at_once() {
 
 #[test]
 fn enter_on_a_greyed_command_is_refused_and_the_palette_stays_open() {
-    // Check greyed as a later phase's command would be (ADR 0027 §4).
+    // Check, greyed the way an unavailable command is.
     let registry = registry().with_unavailable(&["algebra.check"]);
     let mut state = with_entry("x = 1");
     let act = |state: &mut AppState, action| update(state, &registry, action);

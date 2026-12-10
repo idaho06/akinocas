@@ -1,7 +1,6 @@
-//! View ▸ Theme (implementation-plan P9.2a; ADR 0031 §6): `view.theme` cycles the theme
-//! preference System → Light → Dark → System, says the new one on the status line and asks the
-//! app to save and apply the preferences. It is not an undo step and does not touch the
-//! session (ADR 0019 §4).
+//! View ▸ Theme: `view.theme` cycles the theme preference System → Light → Dark → System,
+//! says the new one on the status line and asks the app to save and apply the preferences. It
+//! is not an undo step and does not touch the session.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, Theme, update};
 

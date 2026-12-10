@@ -1,10 +1,9 @@
-//! The command palette (implementation-plan P6.5; ADR 0027 §16; interaction.md §2): the
-//! matcher over the commands' display names — our own, no new dependency (loop a) — and the
-//! open palette's state with its commands' handlers (loop b). The matcher is
+//! The command palette: the matcher over the commands' display names — our own, no new
+//! dependency — and the open palette's state with its commands' handlers. The matcher is
 //! case-insensitive, ranking a prefix first, then a word start, then a subsequence; within a
 //! rank, registry order. Only the commands that can run in the palette's return mode are
-//! listed (ADR 0030 §1); greyed commands are listed too (the palette shows them greyed and
-//! refuses them when run).
+//! listed; greyed commands are listed too (the palette shows them greyed and refuses them when
+//! run).
 
 use crate::action::Action;
 use crate::effect::Effect;
@@ -13,8 +12,7 @@ use crate::spec::{CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, leave_mode, not_available, update};
 
-/// The open palette's state (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16): the
-/// query its text field holds and the chosen row.
+/// The open palette's state: the query its text field holds and the chosen row.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct PaletteState {
     /// The query text.
@@ -23,16 +21,15 @@ pub struct PaletteState {
     pub selected: usize,
 }
 
-/// `palette.open` (Ctrl+P): enters Palette mode (see [`enter_mode`], ADR 0027 §9: the mode it
-/// was opened from is remembered and the selection kept) and opens the palette with an empty
-/// query and the first row chosen (implementation-plan P6.5 loop b; ADR 0027 §12, §16).
+/// `palette.open` (Ctrl+P): enters Palette mode (see [`enter_mode`]: the mode it was opened
+/// from is remembered and the selection kept) and opens the palette with an empty query and
+/// the first row chosen.
 pub(crate) fn open(state: &mut AppState) {
     enter_mode(state, Mode::Palette);
     state.palette = Some(PaletteState::default());
 }
 
-/// `palette.close` (Esc): leaves Palette mode (see [`leave_mode`], ADR 0027 §9) and forgets
-/// the query.
+/// `palette.close` (Esc): leaves Palette mode and forgets the query.
 pub(crate) fn close(state: &mut AppState) {
     state.palette = None;
     leave_mode(state);
@@ -69,10 +66,9 @@ pub(crate) fn move_selection(state: &mut AppState, registry: &Registry, down: bo
 /// `palette.run` (Enter): runs the chosen row's command — the spec
 /// `registry.palette_matches(&query)[selected]`, nothing when it is out of range or there
 /// are no matches. A greyed command is refused with [`not_available`] and the palette stays
-/// open (implementation-plan P6.5 loop b; ADR 0027 §16). Otherwise the palette closes first,
-/// as [`close`] does (ADR 0027 §9), and the command runs exactly as
-/// `update(state, registry, Action::Run(id))` from the return mode — a math command opens its
-/// form with the right return mode, an App command runs at once — and its effects are
+/// open. Otherwise the palette closes first, as [`close`] does, and the command runs exactly
+/// as `update(state, registry, Action::Run(id))` from the return mode — a math command opens
+/// its form with the right return mode, an App command runs at once — and its effects are
 /// returned.
 pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(palette) = state.palette.as_ref() else {
@@ -91,15 +87,15 @@ pub(crate) fn run(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     update(state, registry, Action::Run(id))
 }
 
-/// The id prefixes of the moves and the plumbing, which the palette leaves out (P).
+/// The id prefixes of the moves and the plumbing, which the palette leaves out.
 const EXCLUDED_PREFIXES: &[&str] = &["nav.", "select.", "menu.", "palette.", "job."];
 
 impl Registry {
-    /// The commands the palette lists for `query`, best match first (implementation-plan P6.5;
-    /// ADR 0027 §16): an empty (or all-whitespace) query lists every candidate in registry
+    /// The commands the palette lists for `query`, best match first: an empty (or
+    /// all-whitespace) query lists every candidate in registry
     /// order; otherwise the candidates whose display name matches the trimmed query,
     /// ranked prefix < word start < subsequence, stable within a rank. Only the commands that
-    /// can run in `mode`, the palette's return mode, are candidates (ADR 0030 §1).
+    /// can run in `mode`, the palette's return mode, are candidates.
     pub fn palette_matches(&self, query: &str, mode: Mode) -> Vec<&CommandSpec> {
         let query = query.trim().to_lowercase();
         let candidates: Vec<&CommandSpec> = self
@@ -118,7 +114,7 @@ impl Registry {
     }
 }
 
-/// Whether the palette lists `spec` for `mode` (P; ADR 0030 §1): the command can run in `mode`
+/// Whether the palette lists `spec` for `mode`: the command can run in `mode`
 /// ([`CommandSpec::runs_in`]) and is either a command with a menu item or one whose id is not
 /// one of the moves or the plumbing ([`EXCLUDED_PREFIXES`]). A greyed (unavailable) command is
 /// a candidate too.

@@ -1,7 +1,6 @@
-//! What the menu items' new App commands do (implementation-plan P6.4 loop b; ADR 0027 §4;
-//! interaction.md §4): the Session submenus set a setting (with undo) and the `session.*`
-//! commands cycle it; zoom changes the math size; Quit, About, Copy as text / LaTeX, and
-//! Insert entry from Home.
+//! What the menu items' App commands do: the Session submenus set a setting (with undo) and
+//! the `session.*` commands cycle it; zoom changes the math size; Quit, About, Copy as text /
+//! LaTeX, and Insert entry from Home.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, Setting, update};
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
@@ -119,7 +118,7 @@ fn a_setting_shows_on_the_status_line() {
 
 #[test]
 fn zoom_steps_the_math_size_within_limits() {
-    // P: from −4 to +8 steps; the app maps a step to the math size.
+    // From −4 to +8 steps; the app maps a step to the math size.
     let mut state = AppState::new();
     assert_eq!(state.zoom, 0);
     run(&mut state, "view.zoom_in");

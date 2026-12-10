@@ -1,8 +1,7 @@
-//! The menu bar's data (implementation-plan P6.4 loop a; ADR 0027 §4, §9, §12; interaction.md
-//! §4): the registry gives the menus in §4's order, each item with its command; commands of later
-//! phases are greyed (not available yet) — one flag that `update()`, the menus and the palette
-//! all read; the Session submenus list each setting's values; `menu.open` and `menu.close`
-//! enter and leave Menu mode, back to where it was opened from.
+//! The menu bar's data: the registry gives the menus in bar order, each item with its command;
+//! commands not available yet are greyed — one flag that `update()`, the
+//! menus and the palette all read; the Session submenus list each setting's values; `menu.open`
+//! and `menu.close` enter and leave Menu mode, back to where it was opened from.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, Setting, update};
 use acas_expr::Path;
@@ -29,8 +28,8 @@ fn with_entry(text: &str) -> AppState {
 
 // ---------------------------------------------------------------- the menus
 
-/// interaction.md §4, item by item: (menu, [(label, command)]). Algebra gains Check (P), which
-/// §4 left out; the Matrix item reads `Eigenvalues` (P: its form has no field).
+/// The expected menus, item by item: (menu, [(label, command)]). Algebra gains Check; the
+/// Matrix item reads `Eigenvalues` (its form has no field).
 const MENUS: &[(&str, &[(&str, &str)])] = &[
     (
         "File",
@@ -59,7 +58,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Copy plot as image", "plot.copy_image"),
             ("Delete entry", "entry.delete"),
             ("Insert entry into author line", "author.insert_entry"),
-            // P9.7 (Phase 6 follow-up): the menu offers the way into the author line too.
+            // The menu offers the way into the author line too.
             ("Author expression", "author.start"),
         ],
     ),
@@ -254,9 +253,8 @@ fn only_the_session_settings_have_values() {
 
 // ---------------------------------------------------------------- availability
 
-/// The commands of later phases (ADR 0027 §4): none since Declare variable (P9.8c). The
-/// greying is kept for features after 0.1.0 (ADR 0031, owner 2026-12-08); the tests below grey
-/// Check with [`Registry::with_unavailable`].
+/// Commands greyed in the tests below via [`Registry::with_unavailable`]; the greying flag
+/// itself stays in place for later features.
 const LATER: &[&str] = &["algebra.check"];
 
 fn later_registry() -> Registry {
@@ -302,8 +300,8 @@ fn running_a_greyed_command_says_so() {
 
 #[test]
 fn restricting_every_option_away_leaves_no_stale_default() {
-    // P9.7 (code-review follow-up): with no capabilities every option that needs one is left
-    // out; a choice left with no option must not keep a default it no longer offers.
+    // With no capabilities every option that needs one is left out; a choice left with no
+    // option must not keep a default outside its options.
     let restricted = registry().restricted_to(&acas_engine::Capabilities::default());
     for spec in restricted.iter() {
         for arg in &spec.args {
@@ -356,7 +354,6 @@ fn menu_close_goes_back_home() {
 
 #[test]
 fn a_menu_opened_from_select_returns_to_select_with_the_selection() {
-    // ADR 0027 §9.
     let mut state = with_entry("a+b");
     run(&mut state, "select.start");
     run(&mut state, "menu.open");
@@ -380,7 +377,7 @@ fn a_math_command_from_the_menu_opens_its_form_and_esc_goes_back_where_the_menu_
     assert_eq!(state.mode, Mode::Select);
 }
 
-// ------------------------------------------------------- nested overlay modes (P9.7)
+// ------------------------------------------------------- nested overlay modes
 
 /// A click on the menu bar (`Action::OpenMenu`, not gated by mode) while another overlay is
 /// open: `F1` in Home, then the menu, `Esc`, `Esc`.
@@ -441,11 +438,11 @@ fn a_menu_opened_from_a_form_returns_to_the_form() {
     assert_eq!(state.mode, Mode::Home);
 }
 
-// ---------------------------------------------------------------- mnemonics (P6.4 loop c1)
+// ---------------------------------------------------------------- mnemonics
 
 /// A menu's letter is its title's first; an item's is its command's own key letter when the
 /// label has it (Derive's capitals: `soLve`, `sUbstitute`), else the label's first letter not
-/// yet taken in that menu (P).
+/// yet taken in that menu.
 #[test]
 fn menus_and_items_have_unique_mnemonics_from_their_labels() {
     let menus = registry().menus();
@@ -489,7 +486,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Matrix"), "diter");
     assert_eq!(letters("Edit"), "urcopyldia");
     assert_eq!(letters("File"), "nopsaexrtq");
-    // ADR 0037: Plot pane location takes the free `p` after Show/hide's `s`.
+    // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");
     assert_eq!(letters("Session"), "imdae");
     assert_eq!(letters("Help"), "kia");

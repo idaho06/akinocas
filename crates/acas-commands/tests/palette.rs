@@ -1,9 +1,9 @@
-//! The command palette's matcher (implementation-plan P6.5 loop a; ADR 0027 §16; interaction.md
-//! §2): our own matcher over the commands' display names, case-insensitive, ranking a prefix
-//! first, then a word start, then a subsequence; within a rank, registry order. The candidates
-//! (P) are the commands with a menu item plus the other Home/Select commands, except the moves
-//! and the plumbing (`nav.*`, `select.*`, `menu.*`, `palette.*`, `job.*`); greyed commands are
-//! listed too (the palette shows them greyed and refuses them).
+//! The command palette's matcher: our own matcher over the commands' display names,
+//! case-insensitive, ranking a prefix first, then a word start, then a subsequence; within a
+//! rank, registry order. The candidates are the commands with a menu item plus the other
+//! Home/Select commands, except the moves and the plumbing (`nav.*`, `select.*`, `menu.*`,
+//! `palette.*`, `job.*`); greyed commands are listed too (the palette shows them greyed and
+//! refuses them).
 
 use acas_commands::{Mode, Registry};
 
@@ -36,7 +36,7 @@ fn an_empty_query_lists_every_candidate_in_registry_order() {
         "author.insert_entry", // Edit ▸ Insert entry, though its keys are Author/Form keys
         "entry.reevaluate",
         "app.quit",
-        "session.declare", // Declare variable (P9.8c)
+        "session.declare", // Declare variable (greyed)
     ] {
         assert!(all.contains(&id.to_string()), "{id} in {all:?}");
     }
@@ -76,7 +76,7 @@ fn every_prefix_match_comes_first() {
     let list = ids("in");
     let prefixed = [
         "author.insert_entry",
-        "author.insert_entry_paren", // a Home command since ADR 0030 §1
+        "author.insert_entry_paren", // a Home command too
         "calculus.integrate",
         "matrix.inverse",
         "session.input_mode",
