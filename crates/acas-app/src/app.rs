@@ -354,11 +354,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // The windowed `--mcp` mode: drain the server thread's request channel, dispatching
         // each request as `Action::Mcp` through the normal path — its engine jobs go to the
         // host like any other command's, and the reply leaves on the request's channel when
-        // the job answers. A closed channel (the server is gone) just ends the loop.
+        // the job answers. A closed channel (the server is gone) just ends the loop. A request
+        // changes the session like a key press, so it clears the welcome screen.
         loop {
             let Some(request) = self.mcp_requests.as_ref().and_then(|rx| rx.try_recv().ok()) else {
                 break;
             };
+            self.welcome = false;
             self.dispatch(&ctx, Action::Mcp(request));
         }
         self.poll_dialog(&ctx);

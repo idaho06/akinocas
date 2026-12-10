@@ -539,6 +539,9 @@ fn plot_add_svg(
         source: None,
         range: None,
     });
+    // A mirrored window shows the new curve: setting the last-shown place reveals a hidden
+    // pane and changes nothing while the pane is already visible.
+    state.session.set_pane(state.session.last_pane());
     // The curve lands in the session before the reply is built, so its index is the 1-based
     // count of curves and its colour follows that position.
     let index = state.session.curves().len();
