@@ -8,7 +8,8 @@
 > (ADR 0028), and Phase 8 at its mini-gate on 2026-12-07 (ADR 0029). Phase 8 was done on
 > 2026-12-07 (milestone M2). The code-review fixes (ADR 0030) were done on 2026-12-08. Phase 9 was detailed at its
 > mini-gate on 2026-12-08 (ADR 0031). Phase 10 (LLM access: the MCP server and `--eval`) was
-> decided on 2026-12-10 (ADR 0038); its steps below are Proposed until each step's test commit.
+> decided on 2026-12-10 (ADR 0038); the step plan below was approved by the owner on 2026-12-10
+> and is implemented on branch `phase-10-mcp`.
 >
 > Every step follows [`development-workflow.md`](development-workflow.md): tests first, `just`
 > recipes, staged + one-line message + **STOP** before every commit, vibe for small implementation
@@ -3433,8 +3434,9 @@ One sub-step per item, each with a red test first where a test can show it.
 > Decided at the brainstorm on 2026-12-10 (ADR 0038): rmcp SDK; one stateful `Session` per server
 > process; live-window mirror in scope; `plot` tool included (SVG); stdio-only transport; tool
 > names as listed there; `save`/`open` restricted to `*.acas` under the CWD; default engine time
-> limit 60 s; `akinocas --eval 'EXPR'` built first as a stepping stone. Steps below are Proposed
-> until each step's test commit.
+> limit 60 s; `akinocas --eval 'EXPR'` built first as a stepping stone. Approved by the owner on
+> 2026-12-10 on branch `phase-10-mcp`: numbering P10.3–P10.11 kept; `--eval` exit codes 0/1/2;
+> rmcp pinned to the newest 0.x at P10.4; new `just mcp-smoke` recipe (added with P10.4).
 
 ### P10.3 `akinocas --eval 'EXPR'` one-shot
 - **Executor:** Claude (tests) → vibe (impl).
@@ -3455,7 +3457,8 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Scope:** new `crates/acas-mcp/` (`Cargo.toml`, `src/lib.rs`, `src/server.rs`, tests), root
   `Cargo.toml` members glob already covers it, `acas-app` depends on it, `Cargo.lock`,
   `crates/acas-app/src/args.rs` + `main.rs` (`--mcp`, `--headless`, optional file argument).
-- **Spec:** add `rmcp` (pinned, features `server`, `macros`, `transport-io`) + `tokio`; the server
+- **Spec:** add `rmcp` (newest 0.x at implementation time, exact pin, features `server`,
+  `macros`, `transport-io`) + `tokio`; the server
   runs on a dedicated thread with its own runtime serving `(tokio::io::stdin(),
   tokio::io::stdout())`; tracing subscriber writes to stderr only. Handler implements
   `ServerHandler` via `#[tool_router]`; `initialize` returns `serverInfo` (akinocas, workspace
@@ -3466,7 +3469,8 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Acceptance:** `just ci` (includes `just deny`); integration test spawning the built binary,
   sending `initialize`/`notifications/initialized`/`ping`/`tools/list` as newline-delimited JSON
   over pipes and asserting the replies (insta snapshot of `tools/list`); stdout purity test (no
-  non-JSON line).
+  non-JSON line). Also adds the `just mcp-smoke` recipe, which runs the scripted smoke test
+  against the built binary.
 - **Commits:** `test(mcp): scripted JSON-RPC handshake` → `feat(mcp): acas-mcp stdio skeleton` →
   `feat(app): akinocas --mcp flag`.
 
