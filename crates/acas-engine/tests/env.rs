@@ -1,4 +1,4 @@
-//! Definitions expanded before every operation (implementation-plan P4.7; derive-reference §6).
+//! Definitions expanded before every operation.
 //! Results are compared as trees: expansion does not simplify, and inserted values keep their
 //! own nodes.
 
@@ -243,13 +243,12 @@ fn bounds_are_outside_the_binding() {
 }
 
 // ---------------------------------------------------------------- bound variables through definitions
-// ADR 0030 §10, derive-reference checks 39 and 41 (implementation-plan R5a): a binder's own
-// variable stays symbolic even when a defined value or a function body reaches it, and a free
-// name in a function body is captured by the binder.
+// A binder's own variable stays symbolic even when a defined value or a function body reaches
+// it, and a free name in a function body is captured by the binder.
 
 #[test]
 fn a_defined_value_does_not_expand_the_bound_variable() {
-    // x := 3, a := x: ∫ a dx → ∫ x dx (Derive gives 9/2 after its second pass, check 40).
+    // x := 3, a := x: ∫ a dx → ∫ x dx (Derive gives 9/2 after its second pass).
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     let e = node(Head::Integral, vec![sym("a"), sym("x")]);
     assert_eq!(

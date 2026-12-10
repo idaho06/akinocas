@@ -1,4 +1,4 @@
-//! A scripted engine worker for `tests/process.rs` (implementation-plan P4.3). Built only with the
+//! A scripted engine worker for the process-runner integration tests. Built only with the
 //! `test-worker` feature.
 //!
 //! It answers `Simplify` of a symbol:

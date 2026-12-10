@@ -1,5 +1,4 @@
-//! The process runner: the engine in a worker process, with a time limit and cancellation
-//! (implementation-plan P4.3; ADR 0011, ADR 0024 §5).
+//! The process runner: the engine in a worker process, with a time limit and cancellation.
 
 use crate::{
     CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse,
@@ -153,7 +152,7 @@ impl Engine for ProcessRunner {
 }
 
 impl Drop for ProcessRunner {
-    /// Closes the worker's stdin, kills it and waits for it (P4.3).
+    /// Closes the worker's stdin, kills it and waits for it.
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
             worker.kill();

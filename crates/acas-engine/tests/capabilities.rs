@@ -1,4 +1,4 @@
-//! Capabilities: what an engine can do (implementation-plan P4.1a; ADR 0019).
+//! Capabilities: what an engine can do.
 
 use acas_engine::{Branch, Capabilities, Capability, FactorAmount, LogMode, OpKind, TrigMode};
 

@@ -1,4 +1,4 @@
-//! The AkinoCAS engine interface (architecture.md §4.3).
+//! The AkinoCAS engine interface.
 //!
 //! It holds the requests and responses (six operations, definitions and settings), the
 //! [`Engine`] trait with cancellation and capabilities, a scripted [`FakeEngine`] for tests and

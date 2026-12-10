@@ -2,10 +2,10 @@
 
 use crate::{CancelToken, Engine, EngineRequest, EngineResponse};
 
-/// Runs requests on an engine in the calling thread (tests and Phase 2).
+/// Runs requests on an engine in the calling thread (tests).
 ///
-/// It **cannot enforce** `time_limit_ms`: a slow engine blocks the caller. Phase 4's process
-/// runner enforces limits and cancellation (ADR 0011).
+/// It **cannot enforce** `time_limit_ms`: a slow engine blocks the caller. The process
+/// runner enforces limits and cancellation.
 #[derive(Debug)]
 pub struct SyncRunner<E: Engine> {
     engine: E,

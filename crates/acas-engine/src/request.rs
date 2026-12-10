@@ -1,11 +1,11 @@
 //! Requests and responses. Both serialize with serde; every [`Expr`] inside is stored as its
-//! canonical text (architecture.md §4.3).
+//! canonical text.
 
 use crate::{Env, EvalSettings, FactorAmount, SimplifyOptions};
 use acas_expr::{Expr, Name};
 use serde::{Deserialize, Serialize};
 
-/// One engine operation (implementation-plan P4.1b). Calculus and matrix expressions are
+/// One engine operation. Calculus and matrix expressions are
 /// evaluated by Simplify, and Substitute is a tree substitution in `acas-expr`, so neither is
 /// an operation here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ pub enum EngineOp {
         digits: u32,
     },
     /// Solve an equation, an expression (as `= 0`) or a vector of equations. Every root is
-    /// given; Branch does not apply (derive-reference §2b, check 4).
+    /// given; Branch does not apply.
     Solve {
         /// The equation or system.
         expr: Expr,

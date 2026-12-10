@@ -1,4 +1,4 @@
-//! Command options (ADR 0019 as amended by ADR 0024 §7). They belong to one command, not to the
+//! Command options. They belong to one command, not to the
 //! session.
 
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ pub enum Branch {
     Principal,
     /// The real value where there is one: `(-8)^(1/3)` is `-2`.
     Real,
-    /// Any branch (not offered until derive-reference §2b, check 4).
+    /// Any branch.
     Any,
 }
 
@@ -57,13 +57,13 @@ pub enum FactorAmount {
     /// Over the rationals.
     #[default]
     Rational,
-    /// Over the square roots found in the roots (ADR 0024 §2).
+    /// Over the square roots found in the roots.
     Radical,
     /// As Radical, with `i` as well.
     Complex,
 }
 
-/// Simplify's options. The default is Auto, Auto, Principal (ADR 0024 §7).
+/// Simplify's options. The default is Auto, Auto, Principal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SimplifyOptions {
     /// Trigonometry.

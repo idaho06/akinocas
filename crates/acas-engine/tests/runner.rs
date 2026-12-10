@@ -1,4 +1,4 @@
-//! The in-process runner (implementation-plan P2.2, P4.1b).
+//! The in-process runner.
 
 mod common;
 use common::*;
@@ -65,7 +65,7 @@ fn passes_the_cancel_token_through() {
 
 #[test]
 fn does_not_enforce_the_time_limit() {
-    // Documented limitation: only the process runner (P4.3) enforces `time_limit_ms`.
+    // Documented limitation: only the process runner enforces `time_limit_ms`.
     let fake = FakeEngine::with_responses([Ok(out(vec![int(1)]))]);
     let mut runner = SyncRunner::new(fake);
     assert_eq!(

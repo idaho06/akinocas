@@ -1,4 +1,4 @@
-//! The worker wire protocol (implementation-plan P4.2; ADR 0011, ADR 0024 §5).
+//! The worker wire protocol.
 //!
 //! One JSON object per line. Expressions inside are canonical-text strings, so JSON's nesting
 //! limit never applies. The worker's first line is [`Ready`]; then it answers each

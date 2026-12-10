@@ -1,4 +1,4 @@
-//! What an engine can do. The forms offer only listed options (ADR 0019).
+//! What an engine can do. The forms offer only listed options.
 
 use crate::{Branch, FactorAmount, LogMode, TrigMode};
 use serde::{Deserialize, Serialize};

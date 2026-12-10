@@ -1,5 +1,4 @@
-//! Command options: defaults as in Derive and serde round trips (implementation-plan P4.1a;
-//! ADR 0024 §7).
+//! Command options: defaults as in Derive and serde round trips.
 
 use acas_engine::{Branch, FactorAmount, LogMode, SimplifyOptions, TrigMode};
 use serde::Serialize;

@@ -1,4 +1,4 @@
-//! The definitions an engine request carries (derive-reference §6).
+//! The definitions an engine request carries.
 
 use std::collections::HashMap;
 
@@ -27,8 +27,7 @@ impl Env {
     /// The most nested expansions [`Env::expand`] follows before it gives up.
     pub const MAX_DEPTH: usize = 64;
 
-    /// `expr` with every definition expanded (derive-reference §6; S1 §5; implementation-plan
-    /// P4.7). The result is not simplified.
+    /// `expr` with every definition expanded. The result is not simplified.
     ///
     /// - A defined variable is replaced by its value, again and again until no defined name is
     ///   left: with `a := b + 1` and `b := 2`, `a·b` becomes `(2 + 1)·2`.
@@ -36,9 +35,9 @@ impl Env {
     ///   with the parameters replaced by the arguments simultaneously
     ///   ([`acas_expr::substitute`]), and is then expanded further. A call with another arity,
     ///   or of an undefined function, stays as it is (its arguments are expanded).
-    /// - Bound variables stay symbolic through definitions (ADR 0030 §10; derive-reference
-    ///   checks 39 and 41): inside the body of `Diff`, `Integral`, `Limit`, `Sum`, `Product`
-    ///   or `Taylor`, the bound variable is not expanded even when it is defined — also when
+    /// - Bound variables stay symbolic through definitions: inside the body of `Diff`,
+    ///   `Integral`, `Limit`, `Sum`, `Product` or `Taylor`, the bound variable is not expanded
+    ///   even when it is defined — also when
     ///   it is reached through a defined value (`x := 3`, `a := x`, so `Integral(a, x)`
     ///   becomes `Integral(x, x)`) or through a function body (`f(t) := t^2 + x`, so
     ///   `Integral(f(2), x)` becomes `Integral(2^2 + x, x)`): a free name in a function body

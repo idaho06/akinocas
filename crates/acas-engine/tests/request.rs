@@ -1,5 +1,4 @@
-//! Requests and responses serialize with canonical text inside (implementation-plan P2.2, P4.1b;
-//! architecture.md §4.3).
+//! Requests and responses serialize with canonical text inside.
 
 use acas_engine::{
     AngleUnit, Assumption, Branch, Domain, EngineError, EngineOp, EngineOutput, EngineRequest,

@@ -1,5 +1,5 @@
-//! The worker's serve loop (implementation-plan P4.2). `acas-app --engine-worker` runs it over
-//! stdin and stdout (P4.4).
+//! The worker's serve loop. `acas-app --engine-worker` runs it over
+//! stdin and stdout.
 
 use crate::{
     CancelToken, Engine, EngineError, EngineRequest, EngineResponse, PROTOCOL_VERSION, Ready,
@@ -13,7 +13,7 @@ use std::thread;
 /// How [`serve_with`] runs jobs and caps results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServeConfig {
-    /// The stack of each job's thread, in bytes. symplex recurses deeply (S2 §6).
+    /// The stack of each job's thread, in bytes. symplex recurses deeply.
     pub stack_size: usize,
     /// The most characters a result's canonical text may have.
     pub max_chars: usize,
@@ -126,7 +126,7 @@ fn run_job<E: Engine>(
     })
 }
 
-/// The deepest result tree the worker prints (ADR 0030 §8). A deeper one is refused as too
+/// The deepest result tree the worker prints. A deeper one is refused as too
 /// large before it is printed, because printing recurses once per level and could overflow the
 /// job thread's stack.
 pub const MAX_RESULT_DEPTH: usize = 1_000;

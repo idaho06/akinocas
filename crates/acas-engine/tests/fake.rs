@@ -1,4 +1,4 @@
-//! The scripted fake engine (implementation-plan P2.2, P4.1b).
+//! The scripted fake engine.
 
 mod common;
 use common::*;

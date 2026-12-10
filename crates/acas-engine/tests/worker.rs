@@ -1,4 +1,4 @@
-//! The worker protocol and serve loop, over in-memory pipes (implementation-plan P4.2).
+//! The worker protocol and serve loop, over in-memory pipes.
 
 mod common;
 use common::*;
@@ -328,9 +328,9 @@ fn a_result_nesting_too_deeply_is_too_large() {
 
 #[test]
 fn a_result_deeper_than_printing_allows_is_refused_before_printing() {
-    // ADR 0030 §8 (implementation-plan R5b): printing a 150 000-level tree overflows the job
-    // thread's 64 MiB stack and aborts the whole worker; dropping it does not. The depth is
-    // checked first, so the job gets an error and the worker lives on.
+    // Printing a 150 000-level tree overflows the job thread's 64 MiB stack and aborts the
+    // whole worker; dropping it does not. The depth is checked first, so the job gets an
+    // error and the worker lives on.
     let input = format!(
         "{}\n{}\n",
         line(&simplify(7, sym("x"))),

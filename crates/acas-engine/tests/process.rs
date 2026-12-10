@@ -1,4 +1,4 @@
-//! The process runner over the scripted `acas-test-worker` (implementation-plan P4.3; ADR 0011).
+//! The process runner over the scripted `acas-test-worker`.
 //! Needs the `test-worker` feature (`just test` enables all features).
 
 #![cfg(feature = "test-worker")]
@@ -54,7 +54,7 @@ fn gone_within(pid: u32, limit: Duration) -> bool {
     !alive(pid)
 }
 
-/// How far past the deadline a timeout or cancel may answer (P; covers kill and respawn).
+/// How far past the deadline a timeout or cancel may answer (covers kill and respawn).
 const SLACK: Duration = Duration::from_millis(250);
 
 // ---------------------------------------------------------------- start

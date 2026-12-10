@@ -1,4 +1,4 @@
-//! Evaluation settings, assumptions and definitions (implementation-plan P4.1a).
+//! Evaluation settings, assumptions and definitions.
 
 use acas_engine::{
     AngleUnit, Assumption, CancelToken, Domain, EngineError, Env, EnvDef, EvalSettings, VarDomain,
