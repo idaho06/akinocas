@@ -116,7 +116,7 @@ impl EntryLookup for Entries {
 /// The deepest nesting the parser accepts; deeper input is `TooDeep`. It protects the stack:
 /// one level costs a few KiB in release and over 20 KiB in Windows debug builds, so 100 levels
 /// overflow a 2 MiB thread there. The app's main thread and the test threads get 8 MiB
-/// (`acas_app::MAIN_STACK_BYTES`, `.cargo/config.toml`).
+/// (see `acas_app::MAIN_STACK_BYTES`).
 pub const MAX_DEPTH: usize = 100;
 
 /// What the author line asked for.
