@@ -1,6 +1,6 @@
-//! The plot pane's pictures (implementation-plan P8.4b; ADR 0029 §13–§14): Export plot writes
-//! an SVG of the curves; the PNG route crops and encodes a screenshot. A screenshot needs a real
-//! window, so the PNG export and Copy plot as image themselves are checked live by the owner.
+//! The plot pane's pictures: Export plot writes an SVG of the curves; the PNG route crops and
+//! encodes a screenshot. A screenshot needs a real window, so the PNG export and Copy plot as
+//! image are not exercised here.
 
 mod common;
 

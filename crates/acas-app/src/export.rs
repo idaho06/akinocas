@@ -1,5 +1,4 @@
-//! The plot pane's pictures (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): the SVG of
-//! its curves and the PNG of its pixels.
+//! The plot pane's pictures: the SVG of its curves and the PNG of its pixels.
 //!
 //! - **SVG** (`Effect::ExportPlot { format: Svg }`): the plot's curves are sampled at the pane's
 //!   size in pixels (or 800×600 while the pane is hidden) over the session's view, then

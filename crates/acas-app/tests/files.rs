@@ -1,7 +1,7 @@
-//! The file runtime and dialog (implementation-plan P8.1d; ADR 0029 §1, §3, §7, §15): the app
-//! shows the chooser for `ChooseFile`, writes and reads files for `WriteFile`/`ReadFile`, keeps
-//! the title on the window, and routes the window's close button through the unsaved form.
-//! Dialogs come from a [`FakeChooser`] and files live in a temporary directory.
+//! The file runtime and dialog: the app shows the chooser for `ChooseFile`, writes and reads
+//! files for `WriteFile`/`ReadFile`, keeps the title on the window, and routes the window's close
+//! button through the unsaved form. Dialogs come from a [`FakeChooser`] and files live in a
+//! temporary directory.
 
 mod common;
 
@@ -216,7 +216,7 @@ fn closing_a_clean_session_quits() {
 
 #[test]
 fn closing_with_changes_asks_and_the_option_key_quits_at_once() {
-    // ADR 0035: the unsaved form has one choice field, so its option letter submits at once.
+    // The unsaved form has one choice field, so its option letter submits at once.
     let dir = tempfile::tempdir().unwrap();
     let mut h = app_with(&FakeChooser::new(), dir.path());
     author(&mut h, "x");

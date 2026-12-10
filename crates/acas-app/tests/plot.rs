@@ -1,8 +1,7 @@
-//! The plot pane (implementation-plan P7.10; ADR 0028 §3, §10, §14; spike S7): `P` shows the
-//! pane Beside with the curve, the Plot-mode keys reach the key machine (`F10` zooms instead of
-//! opening the menu bar), the mouse goes through our actions, `F6` hides and shows the pane and
-//! the location command moves it Under and back (ADR 0037), and a repaint that changes nothing
-//! samples nothing.
+//! The plot pane: `P` shows the pane Beside with the curve, the Plot-mode keys reach the key
+//! machine (`F10` zooms instead of opening the menu bar), the mouse goes through our actions,
+//! `F6` hides and shows the pane and the location command moves it Under and back, and a repaint
+//! that changes nothing samples nothing.
 
 mod common;
 use common::*;
@@ -83,7 +82,7 @@ fn p_shows_the_pane_beside_with_the_curve() {
 
 #[test]
 fn the_pane_reports_its_size() {
-    // ADR 0028 §11: the cross moves one pixel of the pane.
+    // The cross moves one pixel of the pane.
     let h = plotted(&["x^2"]);
     let r = rect(&h);
     let (w, hgt) = h.state().plot_state().pane;
@@ -110,7 +109,7 @@ fn implicit_and_parametric_curves_are_drawn_too() {
 
 #[test]
 fn f9_and_f10_zoom_in_plot_mode_instead_of_the_menu() {
-    // F10 opens the menu bar in Home (P6.4) but zooms out in Plot mode (ADR 0028 §10).
+    // F10 opens the menu bar in Home but zooms out in Plot mode.
     let mut h = plotted(&["x^2"]);
     press(&mut h, Key::F10);
     assert_eq!(h.state().mode(), Mode::Plot);
@@ -162,7 +161,7 @@ fn a_click_in_the_pane_places_the_cross_and_enters_plot_mode() {
 
 #[test]
 fn the_location_command_moves_the_pane_under_and_back() {
-    // ADR 0037: View ▸ Plot pane location switches Beside ↔ Under and never hides.
+    // View ▸ Plot pane location switches Beside ↔ Under and never hides.
     let mut h = plotted(&["x^2"]);
     press(&mut h, Key::Escape);
     palette(&mut h, "plot pane location");
@@ -223,7 +222,7 @@ fn a_repaint_samples_nothing_and_a_zoom_samples_again() {
 
 #[test]
 fn with_the_aspect_lock_the_curve_fills_the_widened_axis() {
-    // egui_plot widens one axis to keep the aspect (spike S7): Under, the pane is wide, so x
+    // egui_plot widens one axis to keep the aspect: Under, the pane is wide, so x
     // is widened beyond the view's −5..5. The curve must be sampled across what is drawn, not
     // stop at ±5.
     let mut h = plotted(&["x/10"]);
@@ -274,7 +273,6 @@ fn borders(h: &App) -> usize {
 
 #[test]
 fn a_border_shows_that_the_plot_has_the_keys() {
-    // Owner's P7.11 live check: only the status line said PLOT (implementation-plan P7.12).
     let mut h = plotted(&["x^2"]);
     assert_eq!(borders(&h), 1, "no border in Plot mode");
     press(&mut h, Key::Escape);

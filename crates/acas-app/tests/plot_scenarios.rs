@@ -1,7 +1,7 @@
-//! *Exploring Derive* plot scenarios (implementation-plan P7.11; derive-reference §8, §9): the
-//! book's plotting recipes that v1 can do, key by key in the whole app with the real symplex
-//! engine — the mathematical microscope, a curve with poles and no false vertical lines, a round
-//! circle with the aspect lock, a parametric curve, trace, and a plot that survives a save.
+//! *Exploring Derive* plot scenarios: the book's plotting recipes that v1 can do, key by key in
+//! the whole app with the real symplex engine — the mathematical microscope, a curve with poles
+//! and no false vertical lines, a round circle with the aspect lock, a parametric curve, trace,
+//! and a plot that survives a save.
 
 mod common;
 use common::*;
@@ -44,8 +44,7 @@ fn curve_points(h: &App) -> Vec<Vec<Pos2>> {
 
 #[test]
 fn the_mathematical_microscope() {
-    // G ch1, ch3: zoom in at a point of x^2 until the curve looks straight, then read its
-    // slope with trace.
+    // Zoom in at a point of x^2 until the curve looks straight, then read its slope with trace.
     let mut h = plot("x^2");
     letter(&mut h, 'c'); // centre on the cross at (1, 1)
     for _ in 0..6 {
@@ -71,7 +70,6 @@ fn the_mathematical_microscope() {
 
 #[test]
 fn one_over_sin_has_no_false_vertical_lines() {
-    // G ch3 praises Derive for this.
     let mut h = plot("1/sin(x)");
     press(&mut h, Key::F10); // −10..10: several poles
     let frame = rect(&h);
@@ -88,7 +86,7 @@ fn one_over_sin_has_no_false_vertical_lines() {
 
 #[test]
 fn a_circle_looks_round_with_the_aspect_lock() {
-    // G ch8–9: "change Ticks until the circle looks round"; v1 has the aspect lock.
+    // "Change Ticks until the circle looks round" — the aspect lock does that.
     let mut h = plot("x^2 + y^2 = 1");
     letter(&mut h, 'o');
     assert_eq!(h.state().mode(), Mode::Form);
@@ -109,7 +107,7 @@ fn a_circle_looks_round_with_the_aspect_lock() {
 
 #[test]
 fn a_parametric_unit_circle() {
-    // G ch9: [cos t, sin t] with Derive's default range −π..π.
+    // [cos t, sin t] with the default parameter range −π..π.
     let mut h = plot("[cos(t), sin(t)]");
     assert_eq!(h.state().mode(), Mode::Form);
     press(&mut h, Key::Enter);

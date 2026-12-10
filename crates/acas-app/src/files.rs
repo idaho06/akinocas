@@ -1,6 +1,6 @@
-//! The file dialog (implementation-plan P8.1d; ADR 0029 §1, §15): [`FileChooser`] is how the
-//! app asks for a file; [`RfdChooser`] shows the native dialog on its own thread (spike S8: the
-//! frame loop keeps painting), [`FakeChooser`] answers from a queue in tests.
+//! The file dialog: [`FileChooser`] is how the app asks for a file; [`RfdChooser`] shows the
+//! native dialog on its own thread, so the frame loop keeps painting, [`FakeChooser`] answers
+//! from a queue in tests.
 //!
 //! The app starts a dialog for each [`acas_commands::Effect::ChooseFile`] and polls the chooser
 //! every frame; the answer goes back to `update()` as [`acas_commands::Action::FileChosen`] with
@@ -37,7 +37,7 @@ impl FileChooser for RfdChooser {
         self.answer = Some(rx);
         let request = request.clone();
         let ctx = ctx.clone();
-        // The dialog blocks, so it runs on its own thread (spike S8): the frame loop keeps
+        // The dialog blocks, so it runs on its own thread: the frame loop keeps
         // painting, and the answer wakes the UI when it arrives.
         std::thread::spawn(move || {
             let answer = run_dialog(&request);

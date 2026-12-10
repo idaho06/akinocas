@@ -1,7 +1,7 @@
-//! View ▸ Zoom math in / out (implementation-plan P6.4 loop c3; ADR 0027 §4; interaction.md §4):
-//! the zoom step (`AppState::zoom`, −4..=8) scales the math size — each step by 10 % (P) — so
-//! the formulas of entries that already exist are laid out again at the new size (the layout
-//! cache and the row boxes must not keep the old size), and their rows grow with them.
+//! View ▸ Zoom math in / out: the zoom step (`AppState::zoom`, −4..=8) scales the math size —
+//! each step by 10 % — so the formulas of entries that already exist are laid out again at the
+//! new size (the layout cache and the row boxes must not keep the old size), and their rows grow
+//! with them.
 
 mod common;
 use common::*;

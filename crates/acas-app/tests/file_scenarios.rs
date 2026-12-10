@@ -1,5 +1,5 @@
-//! Phase 8 scenarios (implementation-plan P8.6): whole flows through the app, with real files
-//! in a temporary directory, a fake file chooser and a temporary config directory.
+//! Whole flows through the app, with real files in a temporary directory, a fake file chooser and
+//! a temporary config directory.
 
 mod common;
 
@@ -92,7 +92,7 @@ fn a_changed_preference_is_used_by_new_and_by_approximate() {
     alt_letter(&mut h, 'f');
     letter(&mut h, 'r');
     letter(&mut h, 'w');
-    // Past the session settings, Math font, Theme (P9.2a) and Simplify before plotting.
+    // Past the session settings, Math font, Theme and Simplify before plotting.
     for _ in 0..6 {
         press(&mut h, Key::Tab);
     }

@@ -1,14 +1,13 @@
-//! The plot pane (implementation-plan P7.10; ADR 0028 §3, §4, §10, §11, §14; spike S7): a side
-//! panel — `Panel::right` when the session's pane is Beside, `Panel::bottom` when Under, nothing
-//! when Hidden — declared before the CentralPanel. It draws the session's curves with
-//! `egui_plot` 0.39, whose own input is turned off: the bounds come from the session's plot view
-//! every frame, and the mouse goes through the P7.9 loop b actions (`PlotResized`, `PlotPan`,
-//! `PlotZoomAt`, `PlotSetCross`), collected while drawing and returned for the caller to dispatch
-//! after the panels, as the form panel's are (P6.2c). The compiled curves are cached by (the
-//! curves, the angle unit) and the sampled polylines by (the bounds drawn, the pane's pixel
-//! size), so a repaint that changes nothing samples nothing, a pan or zoom only resamples, and
-//! a zoom samples again; the counter of the sampled curves is [`PlotPane::samples`], like
-//! [`crate::app::AkinoApp::layouts`] for P6.9.
+//! The plot pane: a side panel — `Panel::right` when the session's pane is Beside,
+//! `Panel::bottom` when Under, nothing when Hidden — declared before the CentralPanel. It draws
+//! the session's curves with `egui_plot` 0.39, whose own input is turned off: the bounds come
+//! from the session's plot view every frame, and the mouse goes through our own actions
+//! (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`), collected while drawing and returned
+//! for the caller to dispatch after the panels, as the form panel's are. The compiled curves are
+//! cached by (the curves, the angle unit) and the sampled polylines by (the bounds drawn, the
+//! pane's pixel size), so a repaint that changes nothing samples nothing, a pan or zoom only
+//! resamples, and a zoom samples again; the counter of the sampled curves is
+//! [`PlotPane::samples`], like [`crate::app::AkinoApp::layouts`].
 
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
@@ -20,15 +19,14 @@ use egui_plot::{
     HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, VLine,
 };
 
-/// The fraction of the window the pane takes by default: half of it (ADR 0028 §3) — the help
-/// pane takes the same fraction of it (implementation-plan P9.1b; ADR 0031 §4).
+/// The fraction of the window the pane takes by default: half of it — the help
+/// pane takes the same fraction of it.
 pub(crate) const PANE_FRACTION: f32 = 0.5;
 
-/// The picture size of an SVG export while the pane is hidden: 800×600 (implementation-plan
-/// P8.4b).
+/// The picture size of an SVG export while the pane is hidden: 800×600.
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 
-/// The fixed curve palette, in curve order (ADR 0028 §4: the options form has no colours).
+/// The fixed curve palette, in curve order.
 const PALETTE: [egui::Color32; 7] = [
     egui::Color32::from_rgb(0x42, 0x79, 0xE0), // blue
     egui::Color32::from_rgb(0xE0, 0x51, 0x2E), // red
@@ -56,8 +54,8 @@ pub(crate) struct PlotPane {
     /// How many curves were sampled since the app started.
     samples: u64,
     /// The view egui_plot drew last frame and the bounds it drew. With the aspect lock egui_plot
-    /// widens one axis of the view (spike S7), so the curves are sampled across these bounds, not
-    /// only the view's (implementation-plan P7.10).
+    /// widens one axis of the view, so the curves are sampled across these bounds, not
+    /// only the view's.
     drawn: Option<(View, View)>,
 }
 
@@ -84,8 +82,7 @@ impl PlotPane {
     }
 
     /// Hides the pane: the frame becomes `None`, as while the session's pane is Hidden — the
-    /// help pane takes the plot pane's place while it is open (implementation-plan P9.1b;
-    /// ADR 0031 §4).
+    /// help pane takes the plot pane's place while it is open.
     pub(crate) fn hide(&mut self) {
         self.frame = None;
     }
@@ -150,7 +147,7 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
     }
 }
 
-/// Draws the plot into the pane's `ui` (spike S7): the bounds from the session's plot view, set
+/// Draws the plot into the pane's `ui`: the bounds from the session's plot view, set
 /// every frame; the grid and the aspect lock from the view; one `Line` per cached polyline,
 /// coloured from the fixed palette in curve order, all of a curve under its one legend name; the
 /// cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the data rect for
@@ -171,7 +168,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
         .allow_scroll(false)
         .allow_boxed_zoom(false)
         .allow_double_click_reset(false)
-        // Our own cross, not egui_plot's hover crosshair lines (ADR 0028 §10).
+        // Our own cross, not egui_plot's hover crosshair lines.
         .show_x(false)
         .show_y(false)
         .show_grid(session_view.grid)
@@ -181,8 +178,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     }
     // The cross's colour, read before the closure borrows `ui` mutably.
     let cross = ui.visuals().weak_text_color();
-    // The active-pane border: in Plot mode the plot has the keys (implementation-plan P7.12,
-    // the owner's P7.11 live check).
+    // The active-pane border: in Plot mode the plot has the keys.
     let area = ui.max_rect();
     let border = egui::Stroke::new(2.0, ui.visuals().selection.bg_fill);
     let response = plot.show(ui, |plot_ui| {
@@ -202,7 +198,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
                 );
             }
         }
-        // The cross: unnamed, so the legend lists the curves only (ADR 0028 §14).
+        // The cross: unnamed, so the legend lists the curves only.
         let [cx, cy] = state.plot.cross;
         plot_ui.vline(VLine::new("", cx).color(cross));
         plot_ui.hline(HLine::new("", cy).color(cross));
@@ -233,10 +229,10 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     actions
 }
 
-/// The plot's mouse actions of this frame, each only while the pointer is over the plot
-/// (ADR 0028 §10): a drag pans the view by the data delta — dragging right moves the view left — a
-/// wheel notch zooms at the pointer's data position (one notch is one step, read from the raw
-/// `MouseWheel` events, not egui's smoothed scroll delta), a click places the cross.
+/// The plot's mouse actions of this frame, each only while the pointer is over the plot: a drag
+/// pans the view by the data delta — dragging right moves the view left — a wheel notch zooms at
+/// the pointer's data position (one notch is one step, read from the raw `MouseWheel` events, not
+/// egui's smoothed scroll delta), a click places the cross.
 fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
     let mut actions = Vec::new();
     let plot_response = &response.response;
@@ -295,7 +291,7 @@ fn pixel_size(rect: egui::Rect) -> (u32, u32) {
 /// Brings the pane's caches up to date for `view` and returns the compiled entries with their
 /// polylines. The compiled curves are rebuilt only when the session's curves or the angle unit
 /// changed — compared in place, cloned only then — and the polylines only when the view or the
-/// pane's pixel size changed, so a pan or zoom does not recompile (implementation-plan P7.10).
+/// pane's pixel size changed, so a pan or zoom does not recompile.
 fn sync<'a>(
     pane: &'a mut PlotPane,
     state: &AppState,
@@ -324,7 +320,7 @@ fn sync<'a>(
 /// Brings the pane's compiled cache up to date for the session's current curves and angle unit:
 /// the curves are recompiled only when they or the angle unit changed — compared in place,
 /// cloned only then — and the sampled polylines are dropped with them, so a pan or zoom keeps
-/// the compiled curves (implementation-plan P7.10).
+/// the compiled curves.
 fn sync_compiled(pane: &mut PlotPane, state: &AppState) {
     let angle = plot_angle(state.session.settings().angle_unit);
     let curves = state.session.curves();
@@ -345,12 +341,12 @@ fn stored_view(state: &AppState) -> View {
     }
 }
 
-/// The colour of curve `i`: the fixed palette, in curve order (ADR 0028 §4).
+/// The colour of curve `i`: the fixed palette, in curve order.
 fn colour(i: usize) -> egui::Color32 {
     PALETTE[i % PALETTE.len()]
 }
 
-/// The plot as an SVG document (implementation-plan P8.4b; ADR 0029 §13): the session's curves —
+/// The plot as an SVG document: the session's curves —
 /// from the pane's compiled cache, brought up to date first — each sampled at the picture's size
 /// over the session's stored view (not the aspect-widened one the pane draws), then drawn by
 /// [`acas_plot::svg::render`] with the pane's palette colour and legend name per curve and the
@@ -380,7 +376,7 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
 }
 
 /// Compiles the session's `curves` in `angle` into a cache keyed by them. A curve that fails to
-/// classify or compile is skipped silently (ADR 0028 §5–6).
+/// classify or compile is skipped silently.
 fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
     let entries = curves
         .iter()
@@ -432,7 +428,7 @@ fn resample(entries: &[CompiledEntry], view: View, size: (u32, u32)) -> (SampleC
 }
 
 /// The curve's legend name: `#n: <canonical text>` with `n` the source entry's position, or just
-/// the canonical text when the curve came from no entry (ADR 0028 §2, §14).
+/// the canonical text when the curve came from no entry.
 fn legend_name(session: &Session, curve: &Curve) -> String {
     let text = print_canonical(&curve.expr);
     match session.curve_position(curve) {
