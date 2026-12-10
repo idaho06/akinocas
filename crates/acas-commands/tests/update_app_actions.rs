@@ -1,4 +1,4 @@
-//! The app's own state changes go through `update()` (ADR 0030 §4; implementation-plan R10):
+//! The app's own state changes go through `update()`:
 //! `Action::Notice` for the runtime's status messages, `Action::AuthorEdit` for the author
 //! line's text field and its F3/F4 insert, as `Action::PaletteEdit` is for the palette.
 

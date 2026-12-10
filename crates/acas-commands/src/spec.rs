@@ -1,5 +1,5 @@
-//! A command described as data (ADR 0006): owned and serializable, so scripts can register
-//! commands later (ADR 0026 §6).
+//! A command described as data: owned and serializable, so scripts can register
+//! commands later.
 
 use acas_engine::Capability;
 use acas_expr::Expr;
@@ -28,7 +28,7 @@ impl std::fmt::Display for CommandId {
     }
 }
 
-/// What a command makes (ADR 0021 §1, ADR 0026 §7).
+/// What a command makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommandKind {
     /// A copy of the whole entry with only the selected part replaced (Simplify, Expand, …).
@@ -39,7 +39,7 @@ pub enum CommandKind {
     App,
 }
 
-/// An interaction mode (interaction.md §2). The app state owns the current one (ADR 0026 §5);
+/// An interaction mode. The app state owns the current one;
 /// a command lists the modes its keys work in.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -58,9 +58,9 @@ pub enum Mode {
     Form,
     /// The menu bar.
     Menu,
-    /// The command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
+    /// The command palette.
     Palette,
-    /// The help pane (implementation-plan P9.1; ADR 0031 §4–§5): `F1`, `?` or Help ▸ Input
+    /// The help pane: `F1`, `?` or Help ▸ Input
     /// syntax open it, `Esc` or `F1` closes it, back to the mode it was opened from.
     Help,
 }
@@ -81,7 +81,7 @@ impl Mode {
 
     /// The mode's upper-case name: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`,
     /// `PALETTE`, `HELP` — the status line's mode ([`crate::StatusLine`]), the mode gating's
-    /// refusal message in [`crate::update`] (`<Name>: not in <MODE> mode`, ADR 0030 §1) and
+    /// refusal message in [`crate::update`] and
     /// the help pages' titles and headings.
     pub fn name(self) -> &'static str {
         match self {
@@ -117,11 +117,11 @@ pub enum Applicability {
 }
 
 /// One value of a choice field: its label, the letter that picks it in the form (Derive's
-/// capital, derive-reference §1) and the engine capability it needs, if any (ADR 0019: an
-/// unsupported option is not offered).
+/// capital) and the engine capability it needs, if any: an unsupported option is not
+/// offered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoiceOption {
-    /// The label, also the value recorded in provenance (ADR 0026 §9): `Rational`.
+    /// The label, also the value recorded in provenance: `Rational`.
     pub label: String,
     /// The letter that picks it: `r`.
     pub letter: char,
@@ -159,7 +159,7 @@ pub enum ArgKind {
         default: Option<Expr>,
     },
     /// The values to substitute: one field per free variable of the target, or one for a
-    /// selected part — built when the form opens (ADR 0027 §10).
+    /// selected part — built when the form opens.
     Bindings,
 }
 
@@ -174,7 +174,7 @@ pub struct ArgSpec {
     pub kind: ArgKind,
 }
 
-/// A command (ADR 0006): every view of the registry (keys, menus, palette, which-key, help)
+/// A command: every view of the registry (keys, menus, palette, which-key, help)
 /// reads this.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CommandSpec {
@@ -190,10 +190,10 @@ pub struct CommandSpec {
     pub modes: Vec<Mode>,
     /// The default key sequences, each chords separated by spaces: `"C D"`, `"Ctrl+S"`.
     pub default_keys: Vec<String>,
-    /// The menu path, `Algebra/Simplify`, if the command has a menu item (interaction.md §4).
+    /// The menu path, `Algebra/Simplify`, if the command has a menu item.
     pub menu: Option<String>,
     /// Whether the command can run now: a command of a later phase is greyed in the menus and
-    /// says "not available yet" when run (implementation-plan P6.4; ADR 0027 §4). Defaults to
+    /// says "not available yet" when run. Defaults to
     /// `true`, so data written before the flag existed reads as it was.
     #[serde(default = "default_available")]
     pub available: bool,
@@ -204,9 +204,9 @@ pub struct CommandSpec {
 }
 
 impl CommandSpec {
-    /// Whether the command can run in `mode` (ADR 0030 §1): its registered modes include
+    /// Whether the command can run in `mode`: its registered modes include
     /// `mode`, or `mode` is Select and they include Home — a Home command run from Select
-    /// leaves Select first, as any command does (interaction.md §2).
+    /// leaves Select first, as any command does.
     pub fn runs_in(&self, mode: Mode) -> bool {
         self.modes.contains(&mode) || (mode == Mode::Select && self.modes.contains(&Mode::Home))
     }

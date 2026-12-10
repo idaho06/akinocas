@@ -1,5 +1,4 @@
-//! Select mode (implementation-plan P6.1b; ADR 0021 §1–2, ADR 0027 §8; derive-reference §2a and
-//! §2d checks 18–20): moving a selection — a [`Path`] inside the highlighted entry — with the
+//! Select mode: moving a selection — a [`Path`] inside the highlighted entry — with the
 //! `select.*` commands, and the helpers that say which part of an entry a command runs on.
 
 use acas_expr::{Expr, Path};
@@ -11,7 +10,7 @@ use crate::state::AppState;
 use crate::update::highlighted_expr_ref;
 
 /// `select.start`: enters Select mode; the selection is the root's first child, or the root
-/// itself (`Path::root()`) when the entry is an atom (derive-reference check 18). The
+/// itself (`Path::root()`) when the entry is an atom. The
 /// applicability check already refused an entry without an expression.
 pub(crate) fn start(state: &mut AppState) {
     let Some(expr) = highlighted_expr_ref(state) else {
@@ -53,7 +52,7 @@ pub(crate) fn last(state: &mut AppState) {
 
 /// `select.parent`: moves the selection to the parent part — the parent of a top operand is the
 /// root, still in Select; at the root it leaves Select mode instead (mode Home, selection
-/// `None`, the same entry stays highlighted; ADR 0027 §8).
+/// `None`, the same entry stays highlighted).
 pub(crate) fn parent(state: &mut AppState) {
     let Some(path) = &state.selection else {
         return;
@@ -91,7 +90,7 @@ pub(crate) fn leave(state: &mut AppState) {
     state.selection = None;
 }
 
-/// `select.exit` (Esc in Select; ADR 0027 §12): while a job runs, cancels it first — as
+/// `select.exit`: while a job runs, cancels it first — as
 /// `job.cancel` does, the one [`Effect::CancelEngine`] for the pending job — and Select is kept
 /// (the next Esc leaves); with nothing running, leaves Select mode as [`leave`] does.
 pub(crate) fn exit(state: &mut AppState) -> Vec<Effect> {
@@ -121,7 +120,7 @@ pub(crate) fn selected_part<'a, 'p>(
     expr.get(path).map(|part| (part, path))
 }
 
-/// The selection to record in a run's provenance (ADR 0026 §9) on `expr` with the selection
+/// The selection to record in a run's provenance on `expr` with the selection
 /// `selection`: the path when it is a non-root path inside `expr`; `None` for the root, no
 /// selection, or a path no longer in `expr`.
 pub(crate) fn recorded_selection(expr: &Expr, selection: Option<&Path>) -> Option<Path> {
@@ -135,7 +134,7 @@ pub(crate) fn target_expr<'a>(expr: &'a Expr, selection: Option<&'a Path>) -> &'
 }
 
 /// The target of a command run on `expr` with the selection `selection`, and the selection to
-/// record in the result's provenance (ADR 0026 §9): the part at `path` — recorded as
+/// record in the result's provenance: the part at `path` — recorded as
 /// `Some(path)` — when `selection` is a non-root path inside `expr`; the whole `expr` —
 /// recorded as `None`, no prime — for the root, no selection, or a path no longer in `expr`.
 pub(crate) fn command_target(expr: &Expr, selection: Option<&Path>) -> (Expr, Option<Path>) {

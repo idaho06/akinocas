@@ -1,4 +1,4 @@
-//! Forms (implementation-plan P6.2b loop 1; ADR 0027 §5–§9, §11, §13; interaction.md §5): every
+//! Forms: every
 //! math command opens a form whose first field is the expression (`#n`), then one field per
 //! argument with its default; `Tab`/`Shift+Tab` move, a choice letter picks and moves on, `Esc`
 //! goes back to the mode the form was opened from, and `Enter` runs the command with the form's
@@ -138,7 +138,7 @@ fn text_fields_hold_their_defaults_as_text() {
         ("2^(1/2)", "algebra.approximate", &["#1", "6"]),
         ("(a+b)^2", "algebra.expand", &["#1", ""]),
         ("x^2-x-1", "algebra.factor", &["#1", "Rational", ""]),
-        // A Build command's Variables default to the preferred variable (check 14).
+        // A Build command's Variables default to the preferred variable.
         ("y^2=4", "algebra.solve", &["#1", "y"]),
     ];
     for (entry, id, expected) in cases {
@@ -192,8 +192,7 @@ fn a_form_opened_from_select_keeps_the_selection_and_the_entry_number() {
 
 #[test]
 fn a_math_command_while_a_form_is_open_is_refused_and_keeps_the_form() {
-    // ADR 0030 §1: a math command does not run in Form mode (only the form keys reach a form;
-    // this used to replace the form).
+    // A math command does not run in Form mode (only the form keys reach a form).
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "select.start");
     run(&mut state, "algebra.factor");
@@ -263,7 +262,7 @@ fn a_letter_no_option_has_changes_nothing() {
 
 #[test]
 fn a_choice_letter_on_the_last_field_submits_with_the_picked_option() {
-    // ADR 0035: the letter both picks the option and submits, so the picked value is used.
+    // The letter both picks the option and submits, so the picked value is used.
     let mut state = with_entries(&["x"]);
     run(&mut state, "algebra.simplify");
     run(&mut state, "form.prev");
@@ -455,7 +454,7 @@ fn typed_expr(text: &str) -> Expr {
     parse(text, &AppState::new().session.parse_context()).expect("parses")
 }
 
-// ---------------------------------------------------------------- while busy (ADR 0027 §13)
+// ---------------------------------------------------------------- while busy
 
 #[test]
 fn a_form_opens_while_a_job_runs() {
@@ -491,7 +490,7 @@ fn a_building_command_s_submit_works_while_busy() {
     assert!(state.busy(), "the first job still runs");
 }
 
-// ---------------------------------------------------------------- the expression field (loop 2)
+// ---------------------------------------------------------------- the expression field
 
 /// The last entry's recorded input entries, as positions (`#n`).
 fn last_inputs(state: &AppState) -> Vec<usize> {
@@ -556,7 +555,7 @@ fn hash_k_of_a_missing_entry_is_an_error_on_the_field() {
 
 #[test]
 fn a_typed_expression_appends_only_the_result() {
-    // ADR 0027 §21, derive-reference check 25: Derive's `Simp(User)`.
+    // Derive's `Simp(User)`.
     let mut state = with_entries(&["a+b"]);
     run(&mut state, "algebra.simplify");
     edit(&mut state, 0, "2x+x");
@@ -621,7 +620,7 @@ fn a_typed_expression_that_does_not_parse_is_an_error_on_the_field() {
 
 #[test]
 fn applicability_is_checked_on_the_resolved_target() {
-    // ADR 0027 §13: Check needs a relation; the highlighted `x+1` is not one, #1 is.
+    // Check needs a relation; the highlighted `x+1` is not one, #1 is.
     let mut state = with_entries(&["1 = 1", "x+1"]);
     run(&mut state, "algebra.check");
     edit(&mut state, 0, "#1");
@@ -686,9 +685,9 @@ fn reevaluate_replays_a_typed_target() {
     assert_eq!(status(&state), "Simplify(typed)");
 }
 
-// ---------------------------------------------------------------- Ctrl+Enter (loop 3)
+// ---------------------------------------------------------------- Ctrl+Enter
 
-/// The outer command recorded by Ctrl+Enter (ADR 0027 §20).
+/// The outer command recorded by Ctrl+Enter.
 fn then_simplify() -> Option<ArgValue> {
     Some(ArgValue::Text("algebra.simplify".into()))
 }
@@ -704,7 +703,7 @@ fn simplify_job(effects: Vec<Effect>) -> (JobId, Expr) {
 
 #[test]
 fn ctrl_enter_on_a_building_command_simplifies_the_built_node() {
-    // derive-reference check 22: Integrate + Ctrl+Enter appends one entry, `Simp(Int(#1,x))`.
+    // Integrate + Ctrl+Enter appends one entry, `Simp(Int(#1,x))`.
     let mut state = with_entries(&["x^2"]);
     run(&mut state, "calculus.integrate");
     let (id, expr) = simplify_job(run(&mut state, "form.submit_simplify"));
@@ -724,7 +723,7 @@ fn ctrl_enter_on_a_building_command_simplifies_the_built_node() {
 
 #[test]
 fn ctrl_enter_on_an_engine_command_simplifies_each_result_in_turn() {
-    // ADR 0027 §20: Factor, then Simplify on each result; one entry per result.
+    // Factor, then Simplify on each result; one entry per result.
     let mut state = with_entries(&["x^2-1 = 0"]);
     run(&mut state, "algebra.solve");
     let (first, _) = job(run(&mut state, "form.submit_simplify"));
@@ -815,7 +814,7 @@ fn ctrl_enter_on_a_typed_expression_reads_typed() {
 
 #[test]
 fn ctrl_enter_on_a_building_command_is_refused_while_busy() {
-    // ADR 0027 §13: Ctrl+Enter on a Build command needs the engine.
+    // Ctrl+Enter on a Build command needs the engine.
     let mut state = with_entries(&["9^9^9", "x^2"]);
     run(&mut state, "algebra.simplify");
     job(run(&mut state, "form.submit"));
@@ -847,7 +846,7 @@ fn reevaluate_replays_run_and_simplify() {
     assert_eq!(status(&state), "Simplify(Integrate(#1))");
 }
 
-// ---------------------------------------------------------------- F3 and F4 (loop 4)
+// ---------------------------------------------------------------- F3 and F4
 
 /// The canonical text of `text` as typed.
 fn canonical(text: &str) -> String {
@@ -887,8 +886,8 @@ fn f3_in_a_form_opened_from_select_inserts_the_selected_part() {
 
 #[test]
 fn f3_in_select_opens_author_with_the_part_and_keeps_the_selection() {
-    // ADR 0034: F3 in Select starts the author line with the selected part inserted; the
-    // selection is kept, so F3 in the author line re-pastes the part.
+    // F3 in Select starts the author line with the selected part inserted; the selection is
+    // kept, so F3 in the author line re-pastes the part.
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "select.start");
     let selection = state.selection.clone();
@@ -920,7 +919,7 @@ fn f3_with_nothing_highlighted_inserts_nothing() {
     assert_eq!(state.mode, Mode::Author);
 }
 
-// ---------------------------------------------------------------- option letter submits (ADR 0035)
+// ---------------------------------------------------------------- option letter submits
 
 #[test]
 fn an_option_letter_on_the_last_field_submits_the_form_at_once() {
@@ -959,7 +958,7 @@ fn an_option_letter_on_a_non_last_field_only_picks_and_moves_on() {
     assert_eq!(form.focus, 2, "the focus moved on");
 }
 
-// ---------------------------------------------------------------- Substitute (loop 4)
+// ---------------------------------------------------------------- Substitute
 
 /// `expr` with each `(variable, value)` of `pairs` substituted, unsimplified.
 fn substituted(expr: &str, pairs: &[(&str, &str)]) -> Expr {
@@ -972,7 +971,7 @@ fn substituted(expr: &str, pairs: &[(&str, &str)]) -> Expr {
 
 #[test]
 fn substitute_on_a_whole_entry_asks_one_value_per_variable() {
-    // derive-reference §2c check 17 and §2d check 23: each pre-filled with its name.
+    // Each pre-filled with its name.
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "algebra.substitute");
     assert_eq!(names(&state), ["expression", "sub:a", "sub:b", "sub:c"]);
@@ -988,7 +987,7 @@ fn substitute_on_a_whole_entry_asks_one_value_per_variable() {
 
 #[test]
 fn substitute_replaces_the_variables_without_simplifying() {
-    // derive-reference check 23: `(2 + 4)^2 + 8`, `Sub(#3)`.
+    // `(2 + 4)^2 + 8`, `Sub(#3)`.
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "algebra.substitute");
     edit(&mut state, 1, "2");
@@ -1044,7 +1043,7 @@ fn substitute_on_a_part_asks_one_value_for_the_part() {
 
 #[test]
 fn substitute_on_a_part_replaces_every_copy_and_is_recorded_unprimed() {
-    // derive-reference check 17: `(a+b)^2 + c*(a+b)^2` → `2 + c*2`, `Sub(#1)`.
+    // `(a+b)^2 + c*(a+b)^2` → `2 + c*2`, `Sub(#1)`.
     let mut state = with_entries(&["(a+b)^2 + c*(a+b)^2"]);
     run(&mut state, "select.start");
     run(&mut state, "algebra.substitute");
@@ -1067,7 +1066,7 @@ fn substitute_on_a_part_replaces_every_copy_and_is_recorded_unprimed() {
 
 #[test]
 fn ctrl_enter_on_substitute_simplifies_the_result() {
-    // ADR 0027 §18: Ctrl+Enter runs and simplifies in the Substitute form too.
+    // Ctrl+Enter runs and simplifies in the Substitute form too.
     let mut state = with_entries(&["(a+b)^2 + c"]);
     run(&mut state, "algebra.substitute");
     edit(&mut state, 1, "2");
@@ -1095,11 +1094,10 @@ fn reevaluate_replays_a_substitution_on_a_part() {
     assert_eq!(entries[2].expr(), entries[1].expr());
 }
 
-// ---------------------------------------------------------------- a click focuses (P8.2d)
+// ---------------------------------------------------------------- a click focuses
 
-/// The owner's P8.2c live check (2026-12-07): a click on a form's text field did not give it the
-/// keys, as the form kept its own focused field. `Action::FormFocus(index)` makes the clicked
-/// field the focused one.
+/// A click on a form's text field gives it the keys: `Action::FormFocus(index)` makes the
+/// clicked field the focused one.
 #[test]
 fn a_click_focuses_the_field() {
     let mut state = with_entries(&["x^2-1"]);
@@ -1122,7 +1120,7 @@ fn a_click_outside_the_fields_or_without_a_form_changes_nothing() {
     assert_eq!(state.form, None);
 }
 
-// ---------------------------------------------------------------- arrows in a choice (P8.1e)
+// ---------------------------------------------------------------- arrows in a choice
 
 #[test]
 fn a_step_moves_through_a_choice_wrapping_and_keeps_the_focus() {

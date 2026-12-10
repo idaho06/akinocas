@@ -1,4 +1,4 @@
-//! `update()`: the app logic (architecture rule 3).
+//! `update()`: the app logic.
 
 use std::collections::BTreeMap;
 
@@ -28,18 +28,18 @@ use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
 use crate::status::MessageKind;
 
-/// The default engine time limit in milliseconds (ADR 0024: 30 s): the default of the
-/// `time_limit_seconds` preference (P8.2a), which every request takes through
+/// The default engine time limit in milliseconds: the default of the
+/// `time_limit_seconds` preference, which every request takes through
 /// [`crate::prefs::Preferences::time_limit_ms`].
 pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
-/// The status message while an engine job runs (ADR 0027 §2): a second engine command is
+/// The status message while an engine job runs: a second engine command is
 /// refused with it, and Esc cancels the job.
 const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
-/// While an engine job runs, refuses what would start a second one (ADR 0027 §2): sets the busy
+/// While an engine job runs, refuses what would start a second one: sets the busy
 /// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
-/// `plot.add` with simplify-first on (ADR 0028 §1).
+/// `plot.add` with simplify-first on.
 pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
         state.error(BUSY_MESSAGE);
@@ -50,7 +50,7 @@ pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
 }
 
 /// Sets the message `<name>: not available yet` — the refusal for a command of a later phase
-/// ([`Registry::is_available`]; ADR 0027 §4) or one with no implementation yet.
+/// or one with no implementation yet.
 pub(crate) fn not_available(state: &mut AppState, name: &str) {
     state.error(format!("{name}: not available yet"));
 }
@@ -62,23 +62,21 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   [`run::engine_done`] and [`run::engine_unavailable`];
 /// - `Run(id)` clears the message, then [`run_id`] applies the command: an unknown id or a
 ///   failed applicability ([`applicability_refusal`]) only sets a message, a math command
-///   opens its form ([`form::open`], ADR 0027 §5) — busy and applicability are checked at
+///   opens its form — busy and applicability are checked at
 ///   submit — and an App command goes to its helper below (the author line, navigation,
-///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands of
-///   P6.4: the Session settings, zoom, the theme, Quit, About, the copies);
-/// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's setting
-///   (a Session submenu's value, implementation-plan P6.4; ADR 0027 §4; interaction.md §4);
+///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands:
+///   the Session settings, zoom, the theme, Quit, About, the copies);
+/// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's
+///   setting;
 /// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
-///   when the edit picks a choice option on the last field, the form is submitted at once
-///   (ADR 0035);
-/// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`],
-///   implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16);
+///   when the edit picks a choice option on the last field, the form is submitted at once;
+/// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`]);
 /// - `OpenMenu` — a click on the menu bar — enters Menu mode exactly as the `menu.open`
 ///   command does (remembering the current mode as `return_mode`, the selection kept), but
 ///   without a mode check: a mouse action, like the plot pane's, so the bar opens from Plot
-///   too (ADR 0030 §1);
+///   too;
 /// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
-///   the plot helpers (ADR 0028 §10).
+///   the plot helpers.
 ///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
@@ -100,7 +98,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             set_setting(state, setting);
             Vec::new()
         }
-        // The app's own status messages (ADR 0030 §4): the message only.
+        // The app's own status messages: the message only.
         Action::Notice(kind, text) => {
             match kind {
                 MessageKind::Error => state.error(text),
@@ -108,7 +106,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             }
             Vec::new()
         }
-        // The author line's text field (ADR 0030 §4), as `PaletteEdit` is for the palette.
+        // The author line's text field, as `PaletteEdit` is for the palette.
         Action::AuthorEdit(text) => {
             if state.mode == Mode::Author {
                 state.author = text;
@@ -117,11 +115,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::FormEdit(field, text) => {
             let submit_now = form::edit_field(state, field, text);
-            // The Declare form's name field re-reads the name's current declaration
-            // (implementation-plan P9.8c; derive-reference check 46).
+            // The Declare form's name field re-reads the name's current declaration.
             declare_form::edit_name(state, field);
-            // ADR 0035: an option letter picked on the form's last field accepts the form at
-            // once, exactly as `form.submit` (Enter) would.
+            // An option letter picked on the form's last field accepts the form at once,
+            // exactly as `form.submit` (Enter) would.
             if submit_now {
                 return submit(state, registry, false);
             }
@@ -140,14 +137,14 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             Vec::new()
         }
         Action::OpenMenu => {
-            // A click on the menu bar (ADR 0030 §1): exactly what the `menu.open` command
+            // A click on the menu bar: exactly what the `menu.open` command
             // does — enter Menu mode, remembering the current mode as `return_mode`, the
             // selection kept — but without a mode check, as a mouse action like the plot
             // pane's, so the bar opens from Plot too.
             enter_mode(state, Mode::Menu);
             Vec::new()
         }
-        // The plot pane's mouse (ADR 0028 §10): none of them
+        // The plot pane's mouse: none of them
         // clears the message or touches the undo history.
         Action::PlotResized { width, height } => {
             plot::resized(state, width, height);
@@ -165,7 +162,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             plot::set_cross(state, x, y);
             Vec::new()
         }
-        // The file runtime's answers (implementation-plan P8.1c).
+        // The file runtime's answers.
         Action::FileChosen(purpose, path) => files::chosen(state, purpose, path),
         Action::FileWritten(purpose, path) => files::written(state, purpose, path),
         Action::FileRead(path, text) => files::read(state, path, &text),
@@ -176,22 +173,22 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
 /// already. An unknown id sets `unknown command <id>`. A command of a later phase
-/// ([`Registry::is_available`], ADR 0027 §4; implementation-plan P6.4) is refused with
+/// is refused with
 /// [`not_available`] and nothing else happens — before any other check. A command whose
 /// registered modes do not include the current one is refused next with
-/// `<Name>: not in <MODE> mode` (ADR 0030 §1); in Select, a command registered for Home but
-/// not Select first leaves Select ([`select::leave_if_select`]; interaction.md §2). While a job runs,
+/// `<Name>: not in <MODE> mode`; in Select, a command registered for Home but
+/// not Select first leaves Select. While a job runs,
 /// only what runs at once without a form and would start a second engine job is refused next —
-/// `entry.reevaluate` (ADR 0027 §2, §13, §14; the check is inlined below); the engine commands
+/// `entry.reevaluate`; the engine commands
 /// are refused at submit instead, so a form opens even while a job runs. A math command
 /// (anything but an App command) opens its form through [`form::open`] and returns no
 /// effects — no busy or applicability check happens here, both happen at [`submit`]. An App
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
-/// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands of
-/// P6.4 — the Session settings and their cycling, Declare variable (P9.8c; ADR 0031 §7), zoom,
-/// the theme, Quit, About, the copies, Insert entry from Home — and the plot commands
-/// (ADR 0028), or is refused with [`not_available`].
+/// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands — the
+/// Session settings and their cycling, Declare variable, zoom, the theme, Quit, About, the
+/// copies, Insert entry from Home — and the plot commands), or is refused with
+/// [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -201,11 +198,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         not_available(state, &spec.name);
         return Vec::new();
     }
-    // Mode gating (ADR 0030 §1): a command runs only in the modes it is registered for —
+    // Mode gating: a command runs only in the modes it is registered for —
     // otherwise it is refused with `<Name>: not in <MODE> mode` and nothing else happens
     // (before any other check). In Select, a command registered for Home but not Select first
-    // leaves Select ([`select::leave_if_select`], interaction.md §2: any command → back to
-    // Home); a command registered for Select itself keeps the selection.
+    // leaves Select ([`select::leave_if_select`]: any command → back to Home); a command
+    // registered for Select itself keeps the selection.
     if !spec.runs_in(state.mode) {
         state.error(format!("{}: not in {} mode", spec.name, state.mode.name()));
         return Vec::new();
@@ -214,9 +211,9 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         select::leave_if_select(state);
     }
     // While a job runs, only what would start a second engine job at once (without a form) is
-    // refused before anything else happens (ADR 0027 §2, §13, §14): only `entry.reevaluate`,
+    // refused before anything else happens: only `entry.reevaluate`,
     // which replays a command entry at once, and `plot.add` with simplify-first on, whose check
-    // is in [`plot::add`] (ADR 0028 §1). The engine commands
+    // is in [`plot::add`]. The engine commands
     // themselves are refused at [`submit`] instead — their forms open even while a job runs —
     // and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select
     // moves, building commands, delete and undo keep working.
@@ -231,7 +228,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         state.error(refusal);
         return Vec::new();
     }
-    // The plot commands and `view.plot_pane` (ADR 0028 §1–3, §10–13); `plot.add` returns the
+    // The plot commands and `view.plot_pane`; `plot.add` returns the
     // effects of its simplify-first job.
     if let Some(effects) = plot::run(state, id.as_str()) {
         return effects;
@@ -275,17 +272,16 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "plot.copy_image" => return clipboard::copy_plot(state),
         "edit.undo" => undo_redo(state, true),
         "edit.redo" => undo_redo(state, false),
-        // The menu bar (F10/Esc; the selection is kept, P6.4; interaction.md §4).
+        // The menu bar.
         "menu.open" => enter_mode(state, Mode::Menu),
         "menu.close" => leave_mode(state),
-        // The palette's commands (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16).
+        // The palette's commands.
         "palette.open" => palette::open(state),
         "palette.close" => palette::close(state),
         "palette.next" => palette::move_selection(state, registry, true),
         "palette.prev" => palette::move_selection(state, registry, false),
         "palette.run" => return palette::run(state, registry),
-        // The menu items' App commands (implementation-plan P6.4; ADR 0027 §4; interaction.md
-        // §4).
+        // The menu items' App commands.
         "export.latex" => return export::run(state),
         "export.plot" => return export::run_plot(state),
         "app.preferences" => prefs_form::open(state),
@@ -297,7 +293,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.save"
         | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
-        // The help pane (implementation-plan P9.1a; ADR 0031 §4–§5).
+        // The help pane.
         "help.context" => help::open(state, HelpKind::Context(state.mode)),
         "help.keys" => help::open(state, HelpKind::Keys),
         "help.syntax" => help::open(state, HelpKind::Syntax),
@@ -312,7 +308,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
-        // Session ▸ Declare variable… (implementation-plan P9.8c; ADR 0031 §7).
+        // Session ▸ Declare variable….
         "session.declare" => declare_form::open(state),
         _ => not_available(state, &spec.name),
     }
@@ -337,13 +333,13 @@ pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
 /// Applies the math command `spec` to `target` — the resolved expression field of a submitted
 /// form ([`form::resolve_target`]), or the expression a run without a form passes — with the
 /// source entry `source` (the entry the command ran on; `None` for a typed expression in a
-/// form's expression field, ADR 0027 §21, or a trailing `=` on the author line) and the
-/// selection `selection` recorded in the results' provenance (ADR 0026 §9), with the arguments
+/// form's expression field, or a trailing `=` on the author line) and the
+/// selection `selection` recorded in the results' provenance, with the arguments
 /// `args` (a submitted form's values, or the command's defaults for the runs without a form):
 /// decodes them — an engine command (`run::command_op`) starts a job recording them, a building
 /// command (`build::build_expr`) appends the built node at once recording them, with `source` as
 /// its input (an empty input list for a typed expression). When the recorded arguments ask for
-/// "run and simplify" — `then` holds [`run::SIMPLIFY_ID`] (Ctrl+Enter, ADR 0027 §18, §20) — the
+/// "run and simplify" — `then` holds [`run::SIMPLIFY_ID`] — the
 /// run is chained instead: a building command's built node is not appended but simplified by one
 /// job (`run::run_built_then`), an engine command's results are each simplified in turn
 /// (`run::run_op` with `then`); a re-evaluate replays the recorded `then` for free. A command run
@@ -401,29 +397,29 @@ fn apply_command(
 
 // ---------------------------------------------------------------- the form's submit
 
-/// `form.submit` (Enter) and `form.submit_simplify` (Ctrl+Enter, ADR 0027 §11, §18) — `Enter`
+/// `form.submit` (Enter) and `form.submit_simplify` — `Enter`
 /// runs the open form's command with the form's values, Ctrl+Enter runs it and then simplifies
 /// the result (`then_simplify`); a no-op without an open form. An App command's form has no
-/// expression field and goes straight to its handler in [`plot`] (see [`submit_app`]; ADR 0028
-/// §12). Otherwise the fields are resolved first —
+/// expression field and goes straight to its handler in [`plot`] (see [`submit_app`]).
+/// Otherwise the fields are resolved first —
 /// the argument fields through [`form::collect_args`] and the expression field (field 0) through
-/// [`form::resolve_target`] (ADR 0027 §6, §21): blank or `#n` of the highlighted entry keeps the
+/// [`form::resolve_target`]: blank or `#n` of the highlighted entry keeps the
 /// highlighted entry (and its selected part in Select mode), `#k` targets the whole entry at
 /// position `k`, and anything else is a typed expression recorded as the argument `target`. A
 /// bad field keeps the form open with the error on it and says `<Name>: check the form`. Then a
-/// run that needs the engine is refused while a job runs (ADR 0027 §2, §13) — an engine command
+/// run that needs the engine is refused while a job runs — an engine command
 /// ([`run::is_engine_command`]), and Ctrl+Enter on any command but Simplify, which needs the
 /// engine even for a building command — the busy message is set and the form stays open. The
-/// applicability is checked on the resolved target ([`target_refusal`]; ADR 0027 §13): a refusal
+/// applicability is checked on the resolved target: a refusal
 /// sets its message, closes the form and returns to the mode the form was opened from, since
 /// there is nothing to run the command on. Otherwise the form closes, the app returns to that
 /// mode, and the command runs on the resolved target through [`apply_command`] with the form's
 /// arguments; a Ctrl+Enter on a command other than Simplify itself — for Simplify, Ctrl+Enter
 /// is exactly plain Simplify and records nothing extra — additionally records the argument
-/// `then` = `algebra.simplify` in the arguments (ADR 0027 §20), so the results read
+/// `then` = `algebra.simplify` in the arguments, so the results read
 /// `Simplify(Name(#n))` and a re-evaluate replays it. Substitute on a selected part instead
 /// runs on the whole highlighted entry, recorded unprimed (`selection` `None`) with the part
-/// as the `Expr` argument `part` (ADR 0027 §10; derive-reference check 17). A command with no
+/// as the `Expr` argument `part`. A command with no
 /// implementation yet is refused with [`not_available`].
 fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
@@ -434,7 +430,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         form::close(state);
         return Vec::new();
     };
-    // An App command's form has no expression field (ADR 0028 §12): it goes to the command's
+    // An App command's form has no expression field: it goes to the command's
     // handler in [`plot`] — the options form and the range form — instead of
     // [`form::resolve_target`].
     if spec.kind == CommandKind::App {
@@ -448,10 +444,9 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         (true, Some(target)) => target,
         _ => return form::refuse_submit(state, spec, form),
     };
-    // Ctrl+Enter (ADR 0027 §18, §20): unless the command is Simplify itself, the submit records
+    // Ctrl+Enter: unless the command is Simplify itself, the submit records
     // `then` = Simplify's id in the arguments, and the run needs the engine (the chained
-    // Simplify job), so it is refused while a job runs even for a building command (ADR 0027
-    // §13).
+    // Simplify job), so it is refused while a job runs even for a building command.
     let then_simplify = then_simplify && spec.id.as_str() != run::SIMPLIFY_ID;
     if (run::is_engine_command(spec.id.as_str()) || then_simplify) && refuse_if_busy(state) {
         return keep_form_open(state, form);
@@ -473,7 +468,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     };
     // Substitute on a selected part runs on the WHOLE highlighted entry, recorded unprimed —
     // `selection` `None`, so the status reads `Sub(#1)` — with the part itself (`expr`) as the
-    // `Expr` argument `part` (ADR 0027 §10; derive-reference check 17); the `value` field is
+    // `Expr` argument `part`; the `value` field is
     // already in `args`.
     let (expr, selection) = if spec.id.as_str() == build::SUBSTITUTE_ID
         && let Some(whole) = target.whole_on_part()
@@ -499,7 +494,7 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
     Vec::new()
 }
 
-/// `form.submit` of an App command's form (ADR 0028 §12): a plot form goes to its handler in
+/// `form.submit` of an App command's form: a plot form goes to its handler in
 /// [`plot`], which either finishes — closing the form back to the mode it was opened from
 /// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
 /// handler is refused with [`not_available`].
@@ -534,11 +529,10 @@ fn applicability_refusal(state: &AppState, spec: &CommandSpec) -> Option<String>
     refusal_message(&spec.name, spec.applies_to, entry.is_some(), expr)
 }
 
-/// The refusal message when `spec` does not apply to a submitted form's resolved `target`
-/// ([`form::FormTarget`]; ADR 0027 §13), or `None` when it does — the messages of
-/// [`refusal_message`], checked on the resolved target: its entry and the expression the
-/// command would run on — the selected part in Select mode, else the whole entry, or the typed
-/// expression (ADR 0027 §21).
+/// The refusal message when `spec` does not apply to a submitted form's resolved `target`,
+/// or `None` when it does — the messages of [`refusal_message`], checked on the resolved
+/// target: its entry and the expression the command would run on — the selected part in
+/// Select mode, else the whole entry, or the typed expression.
 fn target_refusal(
     state: &AppState,
     spec: &CommandSpec,
@@ -555,8 +549,8 @@ fn target_refusal(
 /// command would run on, or `None` when it does (`Always` commands apply to anything):
 /// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
 /// entry is a comment` when there is an entry but no expression, `<Name>: a declaration has no
-/// value` when the expression's root is a `Head::Declare` (implementation-plan P9.8c; ADR 0031
-/// §7), and `<Name>: not a relation` when a relation is needed but `expr` is not an
+/// value` when the expression's root is a `Head::Declare`, and `<Name>: not a relation` when
+/// a relation is needed but `expr` is not an
 /// `Expr::Node(head, _)` with `head.is_relation()`.
 fn refusal_message(
     name: &str,
@@ -589,15 +583,15 @@ fn refusal_message(
 
 // ---------------------------------------------------------------- the author line
 
-/// `author.start`: enters Author mode. From Select (the command is registered for Select too,
-/// ADR 0034) the selection is kept, so F3/F4 paste the selected part into the author line.
+/// `author.start`: enters Author mode. From Select (the command is registered for Select
+/// too) the selection is kept, so F3/F4 paste the selected part into the author line.
 fn start_author(state: &mut AppState) {
     state.mode = Mode::Author;
 }
 
 /// The author line to accept: its text when it is not blank. A blank line accepts nothing and
 /// just returns to Home (the whitespace stays on the line), clearing the selection as every
-/// return to Home does (ADR 0034).
+/// return to Home does.
 fn author_line(state: &mut AppState) -> Option<String> {
     if state.author.trim().is_empty() {
         state.selection = None;
@@ -621,9 +615,9 @@ enum Typed {
     /// An ordinary expression: appended as a typed entry (input kept, provenance Authored) and
     /// highlighted.
     Appended,
-    /// A trailing `=` (R1): a Simplify guess job was started; the job's effects.
+    /// A trailing `=`: a Simplify guess job was started; the job's effects.
     Guess(Vec<Effect>),
-    /// A trailing `=` refused while a job runs (ADR 0027 §2): the line and the Author mode
+    /// A trailing `=` refused while a job runs: the line and the Author mode
     /// are kept.
     Busy,
 }
@@ -643,13 +637,13 @@ enum Parsed {
     /// An ordinary expression: appended as a typed entry (input kept, provenance Authored) and
     /// highlighted; the new entry's id.
     Appended(EntryId),
-    /// A trailing `=` (R1): the expression before the `=` and the whole line.
+    /// A trailing `=`: the expression before the `=` and the whole line.
     Guess(Expr, String),
 }
 
 /// Parses `text` with the session's parse context and accepts it as a typed entry, without any
 /// busy check: an expression is appended (input kept, provenance Authored) and highlighted; a
-/// trailing `=` (R1) gives its expression and the whole line for the guess job. The error is
+/// trailing `=` gives its expression and the whole line for the guess job. The error is
 /// `text`'s parse error when it does not parse.
 fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     match parse_input(text, &state.session.parse_context()) {
@@ -665,7 +659,7 @@ fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     }
 }
 
-/// Starts a trailing `=`'s guess job (R1) — [`run::start_guess`] with the `algebra.simplify`
+/// Starts a trailing `=`'s guess job — [`run::start_guess`] with the `algebra.simplify`
 /// spec — and returns its effects; no spec, no effects.
 fn guess_effects(
     state: &mut AppState,
@@ -680,7 +674,7 @@ fn guess_effects(
 }
 
 /// Parses and accepts `text` as a typed entry (see [`parse_typed`]); a trailing `=`'s guess job
-/// (R1) is refused while a job already runs (ADR 0027 §2), with the busy message and
+/// is refused while a job already runs, with the busy message and
 /// [`Typed::Busy`], so the caller keeps the line and the Author mode.
 fn append_typed(
     state: &mut AppState,
@@ -702,7 +696,7 @@ fn append_typed(
 /// `author.accept`: accepts the line (see [`author_line`] and [`append_typed`]) — a parsed line
 /// is appended or guessed, then cleared and Home; a line that does not parse stays, in Author
 /// mode (the author line shows the error); a trailing `=` refused while a job runs keeps the
-/// line and the Author mode (ADR 0027 §2).
+/// line and the Author mode.
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
         return Vec::new();
@@ -720,7 +714,7 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// `author.accept_simplify`: accepts the line as [`accept_author`] does, then simplifies the
 /// appended entry as `S` would; a trailing `=`'s guess job is started as it is. While a job
 /// runs the whole accept is refused first — before the typed entry is appended — keeping the
-/// line and the Author mode (ADR 0027 §2); with nothing running, a trailing `=` cannot be
+/// line and the Author mode; with nothing running, a trailing `=` cannot be
 /// refused, so its guess job starts at once (see [`parse_typed`]).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     let Some(text) = author_line(state) else {
@@ -743,7 +737,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 }
 
 /// `author.cancel`: clears the line and returns to Home (see [`leave_author`]) — or, when Author
-/// was entered from Select with a part selected (ADR 0034), back to Select with the selection
+/// was entered from Select with a part selected, back to Select with the selection
 /// kept.
 fn cancel_author(state: &mut AppState) {
     if state.selection.is_some() {
@@ -754,15 +748,15 @@ fn cancel_author(state: &mut AppState) {
     }
 }
 
-/// `author.insert_entry` (F3) and `author.insert_entry_paren` (F4): the highlighted entry's
+/// `author.insert_entry` and `author.insert_entry_paren`: the highlighted entry's
 /// expression — or its selected part when the selection is a non-root path inside it (Select
 /// mode, or a form opened from Select; see [`select::target_expr`]) — as canonical text, as
 /// one [`Effect::InsertText`] at the caret of the author line or the focused form field (the
-/// app's text widget owns the caret, ADR 0027 consequences). F4 wraps the text in parentheses.
+/// app's text widget owns the caret). F4 wraps the text in parentheses.
 /// In Author and Form the mode does not change. From Home or Select — the Edit menu's
-/// `Insert entry into author line` (implementation-plan P6.4 loop b; ADR 0027 §4;
-/// interaction.md §4) — the command also starts the author line: Author mode, the selection
-/// kept (ADR 0034), so a further F3/F4 re-pastes the same part; the text is computed from the
+/// `Insert entry into author line` — the command also starts the author line: Author mode,
+/// the selection
+/// kept, so a further F3/F4 re-pastes the same part; the text is computed from the
 /// selection BEFORE that. The applicability check above already refused it with
 /// `Insert entry: no entry highlighted` when nothing is highlighted.
 fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
@@ -773,7 +767,7 @@ fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let text = if paren { format!("({text})") } else { text };
     if state.mode != Mode::Author && state.mode != Mode::Form {
         // The Edit menu's item from Home or Select: start the author line with the entry's
-        // text (P6.4; ADR 0027 §4; interaction.md §4), keeping the selection (ADR 0034).
+        // text, keeping the selection.
         state.mode = Mode::Author;
     }
     vec![Effect::InsertText(text)]
@@ -834,7 +828,7 @@ fn navigate(state: &mut AppState, nav: Nav) {
 }
 
 /// `Action::Highlight(n)` — a click on the entry at 1-based position `n` of the entry list
-/// (implementation-plan P9.7): only in Home, Select and Plot, and only when position `n` has an
+/// Only in Home, Select and Plot, and only when position `n` has an
 /// entry — the entry is highlighted as the arrows would, the app goes back to Home first from
 /// Select (the selection cleared, as [`select::leave_if_select`]) or Plot, and the status
 /// message is cleared as a navigation key does. In any other mode, or for a position with no
@@ -855,10 +849,10 @@ fn highlight_entry(state: &mut AppState, n: usize) {
 // ---------------------------------------------------------------- the overlay modes
 
 /// Enters the overlay `mode` (the menu bar, the palette), remembering the current mode as the
-/// one to return to (`return_mode`, ADR 0027 §9) unless already in it; the selection is kept.
+/// one to return to unless already in it; the selection is kept.
 /// When another overlay is open (the menu bar can be clicked in Help, Palette or Form mode),
 /// its `return_mode` is pushed on `saved_return_modes` first, so closing this overlay restores
-/// it (P9.7).
+/// it.
 pub(crate) fn enter_mode(state: &mut AppState, mode: Mode) {
     if state.mode != mode {
         state.saved_return_modes.push(state.return_mode);
@@ -867,10 +861,9 @@ pub(crate) fn enter_mode(state: &mut AppState, mode: Mode) {
     state.mode = mode;
 }
 
-/// Leaves the current overlay mode, back to the mode it was opened from (`return_mode`,
-/// ADR 0027 §9), restoring the enclosing overlay's own `return_mode` from
-/// `saved_return_modes` when one was open (P9.7); with an empty stack the `return_mode` is
-/// kept, as before.
+/// Leaves the current overlay mode, back to the mode it was opened from (`return_mode`),
+/// restoring the enclosing overlay's own `return_mode` from `saved_return_modes` when one was
+/// open; with an empty stack the `return_mode` is kept.
 pub(crate) fn leave_mode(state: &mut AppState) {
     state.mode = state.return_mode;
     if let Some(outer) = state.saved_return_modes.pop() {
@@ -880,8 +873,8 @@ pub(crate) fn leave_mode(state: &mut AppState) {
 
 // ---------------------------------------------------------------- the menu items' App commands
 
-/// `Action::SetSetting(setting)` — a value picked in a Session submenu (implementation-plan
-/// P6.4 loop b; ADR 0027 §4; interaction.md §4): sets that setting in the session's settings
+/// `Action::SetSetting(setting)` — a value picked in a Session submenu: sets that setting in
+/// the session's settings
 /// through [`acas_session::Session::set_settings`], which is one undo step — unless the value
 /// is already the current one ([`Setting::current`]), in which case nothing changes and no
 /// undo step is recorded.
@@ -895,9 +888,8 @@ fn set_setting(state: &mut AppState, setting: Setting) {
 }
 
 /// The `session.input_mode` / `session.multiplication` / `session.domain` / `session.angles`
-/// commands (Session menu, keys or palette; implementation-plan P6.4 loop b; ADR 0027 §4;
-/// interaction.md §4): cycle their setting to its other value through [`set_setting`] — one
-/// undo step.
+/// commands (Session menu, keys or palette): cycle their setting to its other value through
+/// [`set_setting`] — one undo step.
 fn cycle_setting(state: &mut AppState, id: &str) {
     let Some(current) = Setting::of_command(id, state.session.settings()) else {
         return;
@@ -905,24 +897,24 @@ fn cycle_setting(state: &mut AppState, id: &str) {
     set_setting(state, current.other());
 }
 
-/// `view.zoom_in` / `view.zoom_out` (View menu; implementation-plan P6.4 loop b; ADR 0027 §4;
-/// interaction.md §4): steps the math size's zoom by `delta`, clamped to
+/// `view.zoom_in` / `view.zoom_out` (View menu): steps the math size's zoom by `delta`,
+/// clamped to
 /// [`ZOOM_MIN`]..=[`ZOOM_MAX`]; not an undo step. The app maps a step to the math size.
 fn zoom(state: &mut AppState, delta: i32) {
     state.zoom = (state.zoom + delta).clamp(ZOOM_MIN, ZOOM_MAX);
 }
 
-/// `view.theme` (View ▸ Theme; implementation-plan P9.2a; ADR 0031 §6): cycles the theme
+/// `view.theme`: cycles the theme
 /// preference System → Light → Dark → System, says `Theme: <Name>` on the status line and
 /// returns [`Effect::SavePreferences`] for the app to save and apply the preferences. Not an
-/// undo step (ADR 0019 §4): the session, its revision and the mode do not change.
+/// undo step: the session, its revision and the mode do not change.
 fn cycle_theme(state: &mut AppState) -> Vec<Effect> {
     state.prefs.theme = state.prefs.theme.next();
     state.info(format!("Theme: {}", state.prefs.theme.name()));
     vec![Effect::SavePreferences(state.prefs.clone())]
 }
 
-/// `help.about` (Help menu; implementation-plan P6.4 loop b; ADR 0027 §4; interaction.md §4):
+/// `help.about`:
 /// names the app, its version and its licence on the status line.
 fn about(state: &mut AppState) {
     state.info(format!(
@@ -931,8 +923,8 @@ fn about(state: &mut AppState) {
     ));
 }
 
-/// `entry.copy_text` / `entry.copy_latex` (Edit menu; implementation-plan P6.4 loop b;
-/// ADR 0027 §4; interaction.md §4): the highlighted entry's expression — the selected part in
+/// `entry.copy_text` / `entry.copy_latex` (Edit menu): the highlighted entry's expression —
+/// the selected part in
 /// Select mode, else the whole entry (see [`select::target_expr`]) — printed with `print`, as
 /// one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the selection are
 /// kept. The applicability check above already refused it with
@@ -952,7 +944,7 @@ fn copy_entry(state: &AppState, print: impl Fn(&Expr) -> String) -> Vec<Effect> 
 
 /// `entry.delete`: deletes the highlighted entry; the highlight moves to the entry now at its
 /// position, else the new last entry, else nothing. In Select mode the app leaves Select, as
-/// after undo, so the selection's path never points into another entry (ADR 0030).
+/// after undo, so the selection's path never points into another entry.
 fn delete_highlighted(state: &mut AppState) {
     let Some(id) = state.highlight else {
         return;
@@ -1002,10 +994,10 @@ fn repair_highlight(state: &mut AppState) {
 
 // ---------------------------------------------------------------- re-evaluate
 
-/// The message `entry.reevaluate` sets when a command's input entry is gone (ADR 0021 §3).
+/// The message `entry.reevaluate` sets when a command's input entry is gone.
 const REEVALUATE_GONE: &str = "Reevaluate: the input entry is gone";
 
-/// `entry.reevaluate`: appends a new entry and never changes one (ADR 0021 §3). A typed entry
+/// `entry.reevaluate`: appends a new entry and never changes one. A typed entry
 /// is accepted again from its input with the session's current parse context (see
 /// [`reevaluate_authored`]); a command's entry runs the same command again, replaying its
 /// recorded arguments, on its source entry's current expression, on the same selected part when
@@ -1053,15 +1045,15 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 }
 
 /// `entry.reevaluate` of a command's entry: runs the command `command` again without a form,
-/// replaying the arguments recorded in its provenance (`args`, ADR 0027 §14) exactly as the form
+/// replaying the arguments recorded in its provenance exactly as the form
 /// recorded them — an engine command starts a job, a building command appends at once. With a
 /// source entry (`source`), the command runs on the source's current expression, on the same
 /// selected part when the provenance records one (`selection`), and the result is recorded with
 /// the same selection (a Rewrite puts it back at `path`); when the part is no longer in the
 /// source expression, sets `<Name>(#n'): the part is gone` and appends nothing. When the source
 /// entry is gone or has no expression, sets [`REEVALUATE_GONE`]. With no source entry, the
-/// command ran on a typed expression in a form's expression field (ADR 0027 §21; derive-reference
-/// check 25): when the recorded `args` hold it as `target`, the command runs on that expression
+/// command ran on a typed expression in a form's expression field: when the recorded `args`
+/// hold it as `target`, the command runs on that expression
 /// again with no source, so the new entry reads `Name(typed)` as well; otherwise the input is
 /// gone ([`REEVALUATE_GONE`]).
 fn reevaluate_command(

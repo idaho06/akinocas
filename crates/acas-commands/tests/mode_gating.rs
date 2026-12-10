@@ -1,6 +1,6 @@
-//! Commands are gated by mode in `update()` (ADR 0030 §1–2; implementation-plan R7): a command
+//! Commands are gated by mode in `update()`: a command
 //! runs only in the modes it is registered for, except that a Home command run in Select leaves
-//! Select first (interaction.md §2, "any command → back to Home"). The palette lists, and the
+//! Select first. The palette lists, and the
 //! menus enable, only what can run in the mode they return to.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, update};
@@ -60,7 +60,7 @@ fn a_home_command_runs_in_select_too() {
     assert!(!spec_runs_in("author.start", Mode::Plot));
 }
 
-// ---------------------------------------------------------------- the audit (ADR 0030 §2)
+// ---------------------------------------------------------------- the audit
 
 #[test]
 fn file_view_and_copy_commands_also_run_in_plot() {
@@ -134,7 +134,7 @@ fn every_menu_item_runs_in_home_and_select() {
 
 #[test]
 fn insert_entry_runs_in_home_select_author_and_form() {
-    // Edit ▸ Insert entry starts the author line from Home or Select (P6.4), so its F3/F4 keys
+    // Edit ▸ Insert entry starts the author line from Home or Select, so its F3/F4 keys
     // now work there too; in Select it inserts the selected part.
     for mode in [Mode::Home, Mode::Select, Mode::Author, Mode::Form] {
         assert!(spec_runs_in("author.insert_entry", mode), "{mode:?}");
@@ -180,8 +180,8 @@ fn a_home_command_in_select_leaves_select_then_runs() {
 
 #[test]
 fn author_start_in_select_keeps_the_selection() {
-    // ADR 0034: `A` in Select enters Author mode with the part still selected, so F3/F4 paste
-    // the selected part into the author line.
+    // `A` in Select enters Author mode with the part still selected, so F3/F4 paste the
+    // selected part into the author line.
     let mut state = with_entries(&["x^2 + y"]);
     run(&mut state, "select.start");
     assert_eq!(state.mode, Mode::Select);
@@ -254,7 +254,7 @@ fn a_menu_enables_an_item_by_availability_and_mode() {
     assert!(registry.is_enabled("algebra.simplify", Mode::Home));
     assert!(!registry.is_enabled("algebra.simplify", Mode::Plot));
     assert!(registry.is_enabled("session.save", Mode::Plot));
-    // A greyed command (a later phase's, ADR 0027 §4) stays greyed in every mode.
+    // A greyed command stays greyed in every mode.
     let greyed = Registry::builtin().with_unavailable(&["algebra.check"]);
     assert!(!greyed.is_enabled("algebra.check", Mode::Home));
 }

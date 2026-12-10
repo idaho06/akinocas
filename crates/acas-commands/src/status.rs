@@ -1,4 +1,4 @@
-//! The status line (implementation-plan P6.3; interaction.md §1): the mode, the session's
+//! The status line: the mode, the session's
 //! parse-relevant settings, and the message or the highlighted entry's origin — plus whether
 //! that text is an error. The status message ([`Message`]) lives here too.
 
@@ -30,7 +30,7 @@ pub enum MessageKind {
 }
 
 impl AppState {
-    /// The status line's contents (P6.3): the mode upper case, the parse-relevant settings, and
+    /// The status line's contents: the mode upper case, the parse-relevant settings, and
     /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`].
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
@@ -67,7 +67,7 @@ fn settings_text(settings: &SessionSettings) -> String {
     [input_mode, implicit_mul, domain, angle_unit].join(" · ")
 }
 
-/// What the status line shows (P6.3; interaction.md §1), apart from the app's own time part.
+/// What the status line shows, apart from the app's own time part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
     /// The mode, upper case (see [`crate::Mode::name`]): `HOME`, `AUTHOR`, `SELECT`, `PLOT`,

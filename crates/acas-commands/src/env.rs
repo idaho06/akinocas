@@ -1,4 +1,4 @@
-//! The session's definitions as the engine's environment (P4.7 left this to Phase 5).
+//! The session's definitions as the engine's environment.
 
 use acas_engine::{Env, EnvDef};
 use acas_session::Definitions;

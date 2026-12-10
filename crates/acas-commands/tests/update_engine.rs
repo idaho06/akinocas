@@ -1,6 +1,5 @@
-//! `update()` for the commands the engine runs (implementation-plan P5.3b; ADR 0026 §2, §3, §9;
-//! ADR 0024: one entry per solution; derive-reference §2c). The runtime is simulated: a test
-//! takes the `RunEngine` effect and answers with `EngineDone`.
+//! `update()` for the commands the engine runs: one entry per solution. The runtime is
+//! simulated: a test takes the `RunEngine` effect and answers with `EngineDone`.
 
 use std::collections::BTreeMap;
 
@@ -33,7 +32,7 @@ fn with_entries(texts: &[&str]) -> AppState {
     state
 }
 
-/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// Runs the command `id`. A math command opens its form, which is submitted at
 /// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
@@ -138,7 +137,7 @@ fn simplify_sends_the_highlighted_entry_with_its_default_options() {
 
 #[test]
 fn expand_factor_approximate_and_check_use_their_defaults() {
-    // One state per command: a second job is refused while one runs (ADR 0027 §2).
+    // One state per command: a second job is refused while one runs.
     let fresh = || with_entries(&["(x + 1)^2"]);
     let expr = typed("(x + 1)^2");
     assert_eq!(
@@ -169,7 +168,6 @@ fn expand_factor_approximate_and_check_use_their_defaults() {
 
 #[test]
 fn solve_solves_for_the_preferred_variable() {
-    // derive-reference §2c checks 14 and 16.
     for (entry, vars) in [
         ("x^2 = 4", &["x"][..]),
         ("a*x + b = 0", &["x"]),
@@ -286,7 +284,7 @@ fn a_result_is_appended_with_its_provenance_and_highlighted() {
 
 #[test]
 fn every_command_records_its_arguments() {
-    // ADR 0026 §9: choices as their label, digits as Int, variables joined by `,`.
+    // Choices as their label, digits as Int, variables joined by `,`.
     assert_eq!(
         recorded_args(&["(x + 1)^2"], "algebra.expand", &["x^2 + 2*x + 1"]),
         args(&[("vars", text(""))])
@@ -311,7 +309,6 @@ fn every_command_records_its_arguments() {
 
 #[test]
 fn solve_appends_one_entry_per_root_and_highlights_the_last() {
-    // ADR 0024 §1; derive-reference §2c check 16.
     let mut state = with_entries(&["x^2 = 4"]);
     let (id, _) = start(&mut state, "algebra.solve");
     done(&mut state, id, results(&["x = 2", "x = -2"]));
@@ -372,7 +369,7 @@ fn a_job_that_is_not_pending_is_ignored() {
 
 #[test]
 fn a_second_engine_command_is_refused_while_a_job_runs() {
-    // ADR 0027 §2 replaces "a newer job replaces the pending one" (ADR 0026 §3).
+    // A newer job never replaces the pending one; the command is refused.
     let mut state = with_entries(&["x + x"]);
     let (first, _) = start(&mut state, "algebra.simplify");
     assert!(
@@ -403,7 +400,6 @@ fn ctrl_enter_accepts_and_simplifies() {
 
 #[test]
 fn a_trailing_equals_stores_the_expression_and_its_value() {
-    // input-syntax R1; ADR 0018.
     let mut state = AppState::new();
     state.mode = acas_commands::Mode::Author;
     state.author = "38*42 =".into();
@@ -432,7 +428,7 @@ fn a_trailing_equals_that_fails_says_so() {
     assert_eq!(status(&state), "Simplify: time limit exceeded");
 }
 
-// ---------------------------------------------------------------- no answer, no engine (P5.6)
+// ---------------------------------------------------------------- no answer, no engine
 
 #[test]
 fn an_answer_with_neither_results_nor_a_note_says_so() {

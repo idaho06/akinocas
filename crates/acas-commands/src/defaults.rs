@@ -1,8 +1,8 @@
-//! Argument defaults taken from the target expression (derive-reference §2c).
+//! Argument defaults taken from the target expression.
 
 use acas_expr::{Expr, Name, free_variables};
 
-/// The default variable of a command on `expr` (derive-reference §2c check 14): `x` if it is
+/// The default variable of a command on `expr`: `x` if it is
 /// free in `expr`, else `y`, else `z`, else the first free variable alphabetically; `None`
 /// when `expr` has no free variable. Bound variables do not count
 /// ([`acas_expr::free_variables`]).

@@ -1,10 +1,9 @@
-//! Engine jobs (implementation-plan P5.3b; ADR 0026 §2, §3, §9, as amended by ADR 0027 §2,
-//! §12, §13, §14, §18, §20): the requests the engine commands send — decoded from the submitted
+//! Engine jobs: the requests the engine commands send — decoded from the submitted
 //! form's argument values, or from the command's argument defaults (which come from the registry's
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
 //! runs without a form — the pending job that remembers what a result belongs to, the
-//! "run and simplify" chain of Ctrl+Enter (ADR 0027 §20; derive-reference check 22), the
-//! simplify-first plot job of `plot.add` (ADR 0028 §1), and the handling of
+//! "run and simplify" chain of Ctrl+Enter, the
+//! simplify-first plot job of `plot.add`, and the handling of
 //! [`crate::Action::EngineDone`].
 
 use std::collections::{BTreeMap, VecDeque};
@@ -32,7 +31,7 @@ use crate::update::entry_expr_ref;
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
 pub(crate) const SIMPLIFY_ID: &str = "algebra.simplify";
 
-/// Whether the arguments `args` ask for "run and simplify" (Ctrl+Enter, ADR 0027 §18, §20): the
+/// Whether the arguments `args` ask for "run and simplify": the
 /// argument `then` holds the Simplify command's id as text — the same value
 /// [`acas_session::Session::origin_text`] wraps the origin in — so a re-evaluate that replays
 /// the recorded arguments gets it for free. Any other `then` value is ignored.
@@ -42,7 +41,7 @@ pub(crate) fn wants_simplify(args: &BTreeMap<String, ArgValue>) -> bool {
 
 /// The ids of the engine commands — exactly the ids [`command_op`] decodes into an operation,
 /// which therefore starts a job when run; while a job runs such a command's form still opens,
-/// and its submit is refused (ADR 0027 §2, §13).
+/// and its submit is refused.
 const ENGINE_COMMANDS: &[&str] = &[
     SIMPLIFY_ID,
     "algebra.expand",
@@ -53,12 +52,12 @@ const ENGINE_COMMANDS: &[&str] = &[
 ];
 
 /// Whether `id` is an engine command — one of [`ENGINE_COMMANDS`], the ids [`command_op`]
-/// decodes (ADR 0027 §2, §13).
+/// decodes.
 pub(crate) fn is_engine_command(id: &str) -> bool {
     ENGINE_COMMANDS.contains(&id)
 }
 
-/// `job.cancel` (Esc in Home) and `select.exit` while busy (ADR 0027 §12): cancels the running
+/// `job.cancel` (Esc in Home) and `select.exit` while busy: cancels the running
 /// job — the one [`Effect::CancelEngine`] with the pending job's id. The job stays pending (the
 /// app stays busy) until the engine answers. With nothing running: no effects, no message.
 pub(crate) fn cancel(state: &AppState) -> Vec<Effect> {
@@ -69,7 +68,7 @@ pub(crate) fn cancel(state: &AppState) -> Vec<Effect> {
 }
 
 /// An engine job that was started but whose result has not arrived yet. While one is pending
-/// the app is busy and a second engine command is refused (ADR 0027 §2, amending ADR 0026 §3),
+/// the app is busy and a second engine command is refused,
 /// and only the pending job's own [`crate::Action::EngineDone`] is handled.
 #[derive(Debug)]
 pub(crate) struct Pending {
@@ -77,25 +76,25 @@ pub(crate) struct Pending {
     job: JobId,
     /// The command that started the job (`algebra.simplify` for a trailing `=` as well).
     command: CommandId,
-    /// What the job runs on and records (ADR 0026 §9): the source entry, the selected part of
+    /// What the job runs on and records: the source entry, the selected part of
     /// it the command ran on, and the arguments — see [`JobTarget`].
     target: JobTarget,
     /// What the job computes.
     kind: PendingKind,
 }
 
-/// What a job runs on and records (ADR 0026 §9): the source entry, the selected part of it the
+/// What a job runs on and records: the source entry, the selected part of it the
 /// command ran on, and the arguments. Travels through [`run_op`], [`start`] and [`start_job`]
 /// together, and is kept on the pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
-    /// expression in a form's expression field (ADR 0027 §21).
+    /// expression in a form's expression field.
     pub(crate) source: Option<EntryId>,
     /// The selected part of the source the command ran on (`Some(path)`; `None` for the whole
     /// entry, also for a root selection).
     pub(crate) selection: Option<Path>,
-    /// The arguments recorded in the results' provenance (ADR 0026 §9).
+    /// The arguments recorded in the results' provenance.
     pub(crate) args: BTreeMap<String, ArgValue>,
 }
 
@@ -107,26 +106,26 @@ enum PendingKind {
     Command {
         /// Whether the command is a Rewrite command.
         rewrite: bool,
-        /// What "run and simplify" (Ctrl+Enter, ADR 0027 §18, §20) does with the results: the
+        /// What "run and simplify" does with the results: the
         /// chain of Simplify jobs, if any.
         then: Then,
     },
-    /// `expr =` on the author line (R1): when done, `expr = result` is appended as typed.
+    /// `expr =` on the author line: when done, `expr = result` is appended as typed.
     Guess {
         /// The expression before the `=`.
         expr: Expr,
         /// The whole author line, kept as the entry's input.
         input: String,
     },
-    /// A `plot.add` with simplify-first on (ADR 0028 §1): the Simplify job on the expanded
+    /// A `plot.add` with simplify-first on: the Simplify job on the expanded
     /// target; when it answers, its first result is plotted as the source entry's curve (see
     /// [`plot::add_simplified`]) — nothing is appended to the entries. The source entry travels
     /// on the job's `target`.
     Plot,
 }
 
-/// The "run and simplify" chain of a Ctrl+Enter run (ADR 0027 §18, §20; derive-reference check
-/// 22), carried on a pending command job: the command's own job runs first, then a Simplify job
+/// The "run and simplify" chain of a Ctrl+Enter run, carried on a pending command job: the
+/// command's own job runs first, then a Simplify job
 /// (default options) on each raw result, one at a time, all within the same busy period.
 #[derive(Debug)]
 enum Then {
@@ -196,9 +195,9 @@ fn simplify_op(expr: Expr) -> EngineOp {
 }
 
 /// Runs the engine command `spec`: starts the job for `op` on what `target` says — the
-/// highlighted entry and the selected part the command ran on, recording its arguments (ADR
-/// 0026 §9) — and returns the one [`Effect::RunEngine`]. With `then` ("run and simplify",
-/// Ctrl+Enter, ADR 0027 §20), the job is marked [`Then::Own`]: when it answers successfully,
+/// highlighted entry and the selected part the command ran on, recording its arguments — and
+/// returns the one [`Effect::RunEngine`]. With `then` ("run and simplify", Ctrl+Enter), the
+/// job is marked [`Then::Own`]: when it answers successfully,
 /// its results are not appended yet; a Simplify job (default options, [`simplify_op`]) starts
 /// on each raw result in turn (see [`simplify_next`]). When the session's settings do not
 /// evaluate, sets `<Name>(#n): <error>` and returns no effects.
@@ -221,8 +220,8 @@ pub(crate) fn run_op(
     )
 }
 
-/// Runs the building command `spec` with "run and simplify" (Ctrl+Enter, ADR 0027 §20;
-/// derive-reference check 22): the built node is not appended; one Simplify job (default
+/// Runs the building command `spec` with "run and simplify" (Ctrl+Enter): the built node is
+/// not appended; one Simplify job (default
 /// options, [`simplify_op`]) starts on it, recording the building command's id, source,
 /// selection and arguments — when it answers, each result is appended as the building
 /// command's result, not put back (the kind carries `rewrite: false`, so [`Then::None`] does
@@ -245,7 +244,7 @@ pub(crate) fn run_built_then(
     )
 }
 
-/// `author.accept` of a trailing `=` (R1): starts a Simplify job of `expr`, built from the
+/// `author.accept` of a trailing `=`: starts a Simplify job of `expr`, built from the
 /// `algebra.simplify` spec `spec` exactly as [`command_op`] does; when it is done, `expr = result`
 /// is appended as typed. The line is cleared and the mode is Home already.
 pub(crate) fn start_guess(
@@ -276,7 +275,7 @@ pub(crate) fn start_guess(
     )
 }
 
-/// `plot.add` with `Preferences::simplify_first` on (ADR 0028 §1): starts the ONE Simplify job
+/// `plot.add` with `Preferences::simplify_first` on: starts the ONE Simplify job
 /// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
 /// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
 /// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not
@@ -307,9 +306,9 @@ pub(crate) fn start_plot_simplify(
 
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
-/// `Err(EngineError::Cancelled)` answer says `aborted` (derive-reference check 24; ADR 0027
-/// §2) — with the original command's name when a "run and simplify" chain is cancelled. Returns
-/// no effects, except when a chain continues (ADR 0027 §20): then the next Simplify job's one
+/// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
+/// when a "run and simplify" chain is cancelled. Returns
+/// no effects, except when a chain continues: then the next Simplify job's one
 /// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
     state: &mut AppState,
@@ -364,7 +363,7 @@ fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
 }
 
 /// Sets the message for the pending job's failure: `Plot: <error>` for a `plot.add`
-/// simplify-first job (ADR 0028 §1), else `<Name>(#n): <error>` (see [`error_message`]).
+/// simplify-first job, else `<Name>(#n): <error>` (see [`error_message`]).
 fn fail(
     state: &mut AppState,
     registry: &Registry,
@@ -388,7 +387,7 @@ fn fail(
 // ---------------------------------------------------------------- requests
 
 /// Builds the request for `op` and starts the job `kind` for the command `spec` on what `target`
-/// says — the source entry, the selected part and the arguments to record (ADR 0026 §9):
+/// says — the source entry, the selected part and the arguments to record:
 /// returns the one [`Effect::RunEngine`]. When the session's settings do not evaluate, sets
 /// `<Name>(#n): <error>` (see [`error_message`]) and returns no effects.
 fn start(
@@ -414,7 +413,7 @@ fn start(
 }
 
 /// The engine request for `op`: the session's definitions and settings — with the session's
-/// assumptions, so the declarations reach the engine (implementation-plan P9.8c; ADR 0031 §7) —
+/// assumptions, so the declarations reach the engine —
 /// and the preferred time limit. An assumption that does not parse is an error.
 fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError> {
     // The session's assumptions — the settings' own plus each declaration entry's — go with
@@ -430,9 +429,9 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
 }
 
 /// Starts a job: takes the next job id, increments it, records the pending job and returns the
-/// one [`Effect::RunEngine`]. A second job is never started while one is pending (ADR 0027
-/// §2): the callers refuse an engine command while the app is busy — except the "run and
-/// simplify" chain (ADR 0027 §20), which starts its next Simplify job only after the previous
+/// one [`Effect::RunEngine`]. A second job is never started while one is pending: the callers
+/// refuse an engine command while the app is busy — except the "run and
+/// simplify" chain, which starts its next Simplify job only after the previous
 /// job's answer took the pending entry out (see [`simplify_next`]).
 fn start_job(
     state: &mut AppState,
@@ -454,7 +453,7 @@ fn start_job(
 
 // ---------------------------------------------------------------- decoding the arguments
 
-/// Simplify's options from the recorded choice labels (ADR 0019, ADR 0024 §7): Auto/Collect/
+/// Simplify's options from the recorded choice labels: Auto/Collect/
 /// Expand for Trigonometry and Logarithm, Principal/Real/Any for Branch; any other label is the
 /// default (Auto, Auto, Principal).
 fn simplify_options(args: &BTreeMap<String, ArgValue>) -> SimplifyOptions {
@@ -513,7 +512,7 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 /// The pending job succeeded: what its results become — for a plain run, each result is
 /// appended and highlighted (a Rewrite command that ran on a selected part puts it back
 /// first, see [`put_back`]); for a trailing `=`, `expr = result` is appended as typed — and a
-/// note goes to the message. A "run and simplify" chain (ADR 0027 §20) instead continues: the
+/// note goes to the message. A "run and simplify" chain instead continues: the
 /// next Simplify job's one [`Effect::RunEngine`], or no effects when the chain ends (its first
 /// job's note is then shown, see [`end_chain`]).
 fn finish_ok(
@@ -543,7 +542,7 @@ fn finish_ok(
     }
 }
 
-/// The pending simplify-first plot job succeeded (ADR 0028 §1): its first result is plotted as
+/// The pending simplify-first plot job succeeded: its first result is plotted as
 /// the source entry's curve through [`plot::add_simplified`] — a parametric one through its range
 /// form, anything else at once — and nothing is appended to the entries. With no result, sets
 /// `Plot: the engine gave no result`. Returns no effects.
@@ -555,7 +554,7 @@ fn finish_plot(state: &mut AppState, source: Option<EntryId>, output: EngineOutp
     Vec::new()
 }
 
-/// The pending command job succeeded: appends its results per `then` (ADR 0027 §20) and
+/// The pending command job succeeded: appends its results per `then` and
 /// returns the effects — none for a plain run and when the chain ends here, the next Simplify
 /// job's one [`Effect::RunEngine`] when the chain continues.
 fn finish_command(
@@ -624,7 +623,7 @@ fn show_note(state: &mut AppState, note: Option<String>) {
 }
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
-/// source, selection and arguments in its provenance (ADR 0026 §9) — and highlights it.
+/// source, selection and arguments in its provenance — and highlights it.
 fn append_result(state: &mut AppState, command: &CommandId, target: &JobTarget, expr: Expr) {
     state.append_command(
         expr,
@@ -635,7 +634,7 @@ fn append_result(state: &mut AppState, command: &CommandId, target: &JobTarget, 
     );
 }
 
-/// Continues a "run and simplify" chain (ADR 0027 §20) with the raw results `raw` still to
+/// Continues a "run and simplify" chain with the raw results `raw` still to
 /// simplify: when there is none left, the chain ends ([`end_chain`], showing the first job's
 /// `note`). Otherwise the next one is taken out and a Simplify job with the default options
 /// ([`simplify_op`]) starts on it — same command, source, selection and arguments, a new job
@@ -678,7 +677,7 @@ fn end_chain(state: &mut AppState, note: Option<String>) -> Vec<Effect> {
 
 /// Puts the result `result` of a command run on the source entry `source` back into the
 /// source's current expression at the selection `selection`: a Rewrite command (`rewrite`)
-/// replaces only the selected part of a copy of the whole entry, kept nested (ADR 0021 §1). A
+/// replaces only the selected part of a copy of the whole entry, kept nested. A
 /// Build command's result — or a result whose source entry or part is gone — is the result
 /// itself.
 fn put_back(
@@ -703,7 +702,7 @@ fn put_back(
 /// source's current position — primed `<Name>(#n'): <error>` when it ran on a selected part
 /// (`selection`) — `<Name>(#?): <error>` when the source is gone, and `<Name>: <error>` when
 /// the job had no source (a trailing `=` on the author line, or a typed expression in a form's
-/// expression field, ADR 0027 §21). The label is the session's
+/// expression field). The label is the session's
 /// [`acas_session::Session::input_text`].
 pub(crate) fn error_message(
     state: &AppState,

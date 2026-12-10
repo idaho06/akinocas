@@ -1,4 +1,4 @@
-//! A command's arguments (ADR 0026 §2, §9): their defaults come from the registry's
+//! A command's arguments: their defaults come from the registry's
 //! [`ArgSpec`]s — the single source of a command's form defaults — and the typed readers decode
 //! those recorded values back into what the engine and building commands need.
 
@@ -11,12 +11,12 @@ use crate::defaults::preferred_variable;
 use crate::spec::{ArgKind, CommandKind, CommandSpec};
 
 /// The default value of every argument of `spec` on the target expression `expr`, keyed by the
-/// argument's name (ADR 0026 §2): a choice as its default label, an `Int` as its default, a
+/// argument's name: a choice as its default label, an `Int` as its default, a
 /// `Var` as [`preferred_variable`] of `expr` (`x` when it has none), a `Vars` as the empty list
 /// (all variables) — or, for a Build command (Solve), the preferred variable's name, or empty
 /// when `expr` has none or is a top-level vector (a system) — and an `Expr` as its default,
 /// left out when it is blank (an indefinite integral's bounds). A `Bindings` argument has no
-/// default value: its fields are built when the form opens (ADR 0027 §10).
+/// default value: its fields are built when the form opens.
 pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, ArgValue> {
     let mut args = BTreeMap::new();
     for arg in &spec.args {
@@ -30,7 +30,7 @@ pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, 
             } => ArgValue::Expr(default.clone()),
             // Left out when blank: an `Expr` with no default (an indefinite integral's bounds),
             // and a `Bindings` argument — expanded by the form into one field per target
-            // variable (or part), with no single default value (ADR 0027 §10).
+            // variable (or part), with no single default value.
             ArgKind::Expr { default: None } | ArgKind::Bindings => continue,
         };
         args.insert(arg.name.clone(), value);
@@ -39,7 +39,7 @@ pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, 
 }
 
 /// The default of a `Var` field on `expr`: the preferred variable's name, or `x` when `expr`
-/// has no free variable (derive-reference §2c check 14).
+/// has no free variable.
 fn default_var(expr: &Expr) -> String {
     preferred_variable(expr)
         .unwrap_or_else(|| Name::new("x"))
@@ -49,7 +49,7 @@ fn default_var(expr: &Expr) -> String {
 
 /// The default of a `Vars` field on `expr`: empty (all variables) — except for a Build command
 /// (Solve), where it is the preferred variable's name, or empty when `expr` has none or is a
-/// top-level vector (a system) (derive-reference §2c check 14).
+/// top-level vector (a system).
 fn default_vars(spec: &CommandSpec, expr: &Expr) -> String {
     if spec.kind == CommandKind::Build
         && !matches!(expr, Expr::Node(Head::Vector, _))

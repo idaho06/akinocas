@@ -1,5 +1,4 @@
-//! The command registry (implementation-plan P5.2; ADR 0006, ADR 0019, ADR 0021 §1, ADR 0026;
-//! interaction.md §3; derive-reference §2c checks 14–17).
+//! The command registry.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,14 +31,14 @@ fn typed(text: &str) -> Expr {
 
 // ---------------------------------------------------------------- the command table
 
-/// `(id, kind, default keys, modes)`: interaction.md §3 with ADR 0021 §6 (`L`, `X`, `K`) and
-/// ADR 0026 §10 (Author-mode keys are commands). Plot-mode commands arrive in Phase 7.
+/// `(id, kind, default keys, modes)`: `L`, `X` and `K` are keys, the Author-mode keys are
+/// commands, and Plot-mode commands are included.
 const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
-    // ADR 0034: `A` works in Select too, so a selected part can be carried into the author line.
+    // `A` works in Select too, so a selected part can be carried into the author line.
     ("author.start", App, &["A"], &[Home, Select]),
     ("author.accept", App, &["Enter"], &[Author]),
     ("author.cancel", App, &["Esc"], &[Author]),
-    // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).
+    // Esc cancels a running job (in Select, `select.exit` does while busy).
     ("job.cancel", App, &["Esc"], &[Home]),
     ("author.accept_simplify", App, &["Ctrl+Enter"], &[Author]),
     (
@@ -54,7 +53,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
         &["F4"],
         &[Home, Select, Author, Form],
     ),
-    // ADR 0027 §11: the form keys are commands.
+    // The form keys are commands.
     ("form.next", App, &["Tab"], &[Form]),
     ("form.prev", App, &["Shift+Tab"], &[Form]),
     ("form.submit", App, &["Enter"], &[Form]),
@@ -78,7 +77,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("matrix.transpose", Build, &["M T"], &[Home, Select]),
     ("matrix.eigen", Build, &["M E"], &[Home, Select]),
     ("matrix.rref", Build, &["M R"], &[Home, Select]),
-    // P7.9 (ADR 0028): P also plots from Plot mode, as in Derive's plot window.
+    // P also plots from Plot mode, as in Derive's plot window.
     ("plot.add", App, &["P"], &[Home, Select, Plot]),
     ("entry.reevaluate", App, &["R"], &[Home]),
     ("entry.delete", App, &["Delete"], &[Home]),
@@ -87,7 +86,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("nav.next", App, &["Down"], &[Home]),
     ("nav.first", App, &["Home"], &[Home]),
     ("nav.last", App, &["End"], &[Home]),
-    // derive-reference check 18: ← from the entry starts the selection too.
+    // ← from the entry starts the selection too.
     ("select.start", App, &["Enter", "Right", "Left"], &[Home]),
     ("select.prev", App, &["Left"], &[Select]),
     ("select.next", App, &["Right"], &[Select]),
@@ -104,11 +103,10 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("edit.redo", App, &["Ctrl+Y"], &[Home, Select, Plot]),
     ("palette.open", App, &["Ctrl+P"], &[Home, Select, Plot]),
     ("menu.open", App, &["F10"], &[Home, Select]),
-    // P9.1a (ADR 0031 §4): F1 also works in Plot; `?` too, as there it is unbound.
+    // F1 also works in Plot; `?` too, as there it is unbound.
     ("help.context", App, &["F1"], &[Home, Select, Author, Plot]),
     ("help.keys", App, &["?"], &[Home, Select, Plot]),
-    // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
-    // no default key (P).
+    // The menu items' commands. Menu-only commands have no default key (P).
     ("session.open_recent", App, &[], &[Home, Select, Plot]),
     ("session.save_as", App, &[], &[Home, Select, Plot]),
     ("export.latex", App, &[], &[Home, Select, Plot]),
@@ -120,7 +118,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("entry.copy_mathml", App, &[], &[Home, Select]),
     ("session.copy_text", App, &[], &[Home, Select, Plot]),
     ("plot.copy_image", App, &[], &[Home, Select, Plot]),
-    // ADR 0037: F6 toggles the pane; the location switch has no key.
+    // F6 toggles the pane; the location switch has no key.
     ("view.plot_pane", App, &["F6"], &[Home, Select, Plot]),
     ("view.plot_pane_location", App, &[], &[Home, Select, Plot]),
     ("view.zoom_in", App, &[], &[Home, Select, Plot]),
@@ -135,20 +133,20 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("session.declare", App, &[], &[Home, Select]),
     ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
-    // Esc in the menu bar closes it (ADR 0027 §9, §12).
+    // Esc in the menu bar closes it.
     ("menu.close", App, &["Esc"], &[Menu]),
     ("palette.next", App, &["Down"], &[Palette]),
     ("palette.prev", App, &["Up"], &[Palette]),
     ("palette.run", App, &["Enter"], &[Palette]),
     ("palette.close", App, &["Esc"], &[Palette]),
-    // The help pane (P9.1a; ADR 0031 §4): Esc or F1 closes it, the arrows and PgUp/PgDn
+    // The help pane: Esc or F1 closes it, the arrows and PgUp/PgDn
     // scroll it.
     ("help.close", App, &["Esc", "F1"], &[Help]),
     ("help.line_up", App, &["Up"], &[Help]),
     ("help.line_down", App, &["Down"], &[Help]),
     ("help.page_up", App, &["PageUp"], &[Help]),
     ("help.page_down", App, &["PageDown"], &[Help]),
-    // Plot mode (implementation-plan P7.9; ADR 0028; interaction.md §3).
+    // Plot mode.
     ("plot.exit", App, &["Esc"], &[Plot]),
     ("plot.cross_left", App, &["Left"], &[Plot]),
     ("plot.cross_right", App, &["Right"], &[Plot]),
@@ -240,7 +238,7 @@ fn default_key_sequences_are_unique_per_mode() {
 #[test]
 fn no_default_sequence_is_a_prefix_of_another_in_the_same_mode() {
     // `S` is Simplify and `C S` is Sum: a prefix gives each letter a fresh namespace, so `C`
-    // alone must not be a command (interaction.md §3).
+    // alone must not be a command.
     for (mode, seqs) in sequences_by_mode() {
         for (a, id_a) in &seqs {
             for (b, id_b) in &seqs {
@@ -294,7 +292,7 @@ fn get_finds_nothing_for_an_unknown_id() {
 
 #[test]
 fn every_math_command_has_a_menu_item_under_its_group() {
-    // interaction.md §4: Algebra, Calculus and Matrix menus; the item's label is §4's (P6.4).
+    // Algebra, Calculus and Matrix menus; the item's label matches the menu's.
     for c in registry().iter().filter(|c| c.kind != App) {
         let id = c.id.as_str();
         let group = match id.split('.').next() {
@@ -358,7 +356,7 @@ fn expr_default(value: Option<Expr>) -> ArgKind {
 
 #[test]
 fn simplify_offers_trigonometry_logarithm_and_branch() {
-    // ADR 0019 (Decided): defaults Auto, Auto, Principal.
+    // Defaults Auto, Auto, Principal.
     let modes = |t: fn(u8) -> Capability| {
         vec![
             option("Auto", 'a', Some(t(0))),
@@ -421,7 +419,7 @@ fn factor_options() -> Vec<ChoiceOption> {
 
 #[test]
 fn factor_offers_derive_s_five_amounts_and_variables() {
-    // ADR 0019 (Decided): Derive's amounts and letters, default Rational.
+    // Derive's amounts and letters, default Rational.
     assert_eq!(
         args("algebra.factor"),
         vec![
@@ -451,7 +449,6 @@ fn expand_and_solve_ask_variables_only() {
 
 #[test]
 fn approximate_asks_digits_default_6() {
-    // ADR 0021 §7.
     assert_eq!(
         args("algebra.approximate"),
         vec![arg(
@@ -468,8 +465,8 @@ fn approximate_asks_digits_default_6() {
 
 #[test]
 fn substitute_asks_bindings() {
-    // Its fields depend on the target (one per variable, or one for a part: derive-reference
-    // §2c check 17); its form builds them from this one argument (ADR 0027 §10).
+    // Its fields depend on the target (one per variable, or one for a part); its form builds
+    // them from this one argument.
     assert_eq!(
         args("algebra.substitute"),
         vec![arg("bindings", "Values", ArgKind::Bindings)]
@@ -492,7 +489,6 @@ fn check_and_matrix_commands_have_no_fixed_arguments() {
 
 #[test]
 fn differentiate_asks_variable_and_order_1() {
-    // derive-reference §2c check 14.
     assert_eq!(
         args("calculus.diff"),
         vec![
@@ -512,7 +508,7 @@ fn differentiate_asks_variable_and_order_1() {
 
 #[test]
 fn integrate_defaults_to_blank_bounds() {
-    // derive-reference §2c check 15: an indefinite integral.
+    // An indefinite integral.
     assert_eq!(
         args("calculus.integrate"),
         vec![
@@ -525,7 +521,6 @@ fn integrate_defaults_to_blank_bounds() {
 
 #[test]
 fn limit_defaults_to_point_0_from_both_sides() {
-    // derive-reference §2c check 15.
     assert_eq!(
         args("calculus.limit"),
         vec![
@@ -549,7 +544,6 @@ fn limit_defaults_to_point_0_from_both_sides() {
 
 #[test]
 fn taylor_defaults_to_point_0_degree_5() {
-    // derive-reference §2c check 15.
     assert_eq!(
         args("calculus.taylor"),
         vec![
@@ -570,7 +564,6 @@ fn taylor_defaults_to_point_0_degree_5() {
 
 #[test]
 fn sum_and_product_default_to_1_through_n() {
-    // derive-reference §2c check 15.
     for id in ["calculus.sum", "calculus.product"] {
         assert_eq!(
             args(id),
@@ -639,7 +632,7 @@ fn with_every_capability_nothing_is_left_out() {
 
 #[test]
 fn an_unsupported_option_is_not_offered() {
-    // ADR 0019, ADR 0024 §2: raDical and Complex are not offered if the engine cannot.
+    // Radical and Complex are not offered if the engine cannot.
     let r = registry().restricted_to(&without(&[
         Capability::Factor(FactorAmount::Radical),
         Capability::Factor(FactorAmount::Complex),
@@ -672,7 +665,7 @@ fn options_that_need_nothing_are_always_offered() {
 
 #[test]
 fn every_command_round_trips_through_json() {
-    // ADR 0026 §6: commands are plain serializable data.
+    // Commands are plain serializable data.
     for c in registry().iter() {
         let json = serde_json::to_string(c).expect("serialize");
         let back: CommandSpec = serde_json::from_str(&json).expect("deserialize");
@@ -688,7 +681,6 @@ fn preferred(text: &str) -> Option<String> {
 
 #[test]
 fn the_default_variable_prefers_x_then_y_then_z() {
-    // derive-reference §2c check 14.
     for (text, var) in [
         ("y^2*x^3", "x"),
         ("a*x", "x"),

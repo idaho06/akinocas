@@ -1,4 +1,4 @@
-//! The status line's contents (implementation-plan P6.3; interaction.md §1): the mode, the
+//! The status line's contents: the mode, the
 //! parse-relevant session settings, and the message or the highlighted entry's origin — with
 //! whether that text is an error (a refusal, an engine error, a cancelled job) or not (an
 //! origin, an engine note). The time part (computing… / Compute time) is the app's.
@@ -24,7 +24,7 @@ fn with_entries(texts: &[&str]) -> AppState {
     state
 }
 
-/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// Runs the command `id`. A math command opens its form, which is submitted at
 /// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));

@@ -1,5 +1,5 @@
-//! A running engine job (implementation-plan P6.7a; ADR 0027 §2, §12; derive-reference check
-//! 24): while a job runs the app is busy, a second engine command is refused, navigation and the
+//! A running engine job: while a job runs the app is busy, a second engine command is refused,
+//! navigation and the
 //! building commands keep working, and `Esc` cancels the job — Derive's `Aborted`, nothing
 //! appended, the source entry still highlighted.
 
@@ -22,7 +22,7 @@ fn with_entries(texts: &[&str]) -> AppState {
     state
 }
 
-/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// Runs the command `id`. A math command opens its form, which is submitted at
 /// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
@@ -168,7 +168,7 @@ fn esc_in_home_cancels_the_running_job() {
 
 #[test]
 fn esc_in_select_cancels_the_running_job_first() {
-    // ADR 0027 §12: a running job is cancelled before Select is left.
+    // A running job is cancelled before Select is left.
     let mut state = with_entries(&["1001! + 1"]);
     let (id, _) = job(run(&mut state, "algebra.simplify"));
     run(&mut state, "select.start");
@@ -192,7 +192,7 @@ fn esc_with_nothing_running_does_nothing() {
 
 #[test]
 fn a_cancelled_job_says_aborted_appends_nothing_and_keeps_the_highlight() {
-    // derive-reference check 24: Derive shows `Aborted` and appends nothing.
+    // Derive shows `Aborted` and appends nothing.
     let mut state = with_entries(&["x", "1001!"]);
     let source = state.highlight;
     let (id, _) = job(run(&mut state, "algebra.simplify"));

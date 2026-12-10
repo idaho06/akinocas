@@ -15,20 +15,18 @@ pub struct JobId(pub u64);
 pub enum Effect {
     /// Run an engine request; the runtime answers with [`crate::Action::EngineDone`].
     RunEngine(JobId, EngineRequest),
-    /// Cancel the running engine job (ADR 0027 §12); the runtime sets its cancel token, and the
+    /// Cancel the running engine job; the runtime sets its cancel token, and the
     /// engine answers with [`crate::Action::EngineDone`] and `EngineError::Cancelled`.
     CancelEngine(JobId),
     /// Insert this text at the caret of the author line or the focused form field — the app's
-    /// text widget owns the caret (ADR 0027 consequences; F3/F4).
+    /// text widget owns the caret.
     InsertText(String),
-    /// Put this text on the clipboard (Edit ▸ Copy as text / LaTeX; implementation-plan P6.4;
-    /// ADR 0027 §4; interaction.md §4).
+    /// Put this text on the clipboard (Edit ▸ Copy as text / LaTeX).
     CopyText(String),
-    /// Close the app window (File ▸ Quit; implementation-plan P6.4; ADR 0027 §4;
-    /// interaction.md §4).
+    /// Close the app window (File ▸ Quit).
     Quit,
-    /// Show a native file dialog (ADR 0029 §1); the runtime answers with
-    /// [`crate::Action::FileChosen`] (implementation-plan P8.1c).
+    /// Show a native file dialog; the runtime answers with
+    /// [`crate::Action::FileChosen`].
     ChooseFile(FileRequest),
     /// Write `text` to `path` atomically; the runtime answers with
     /// [`crate::Action::FileWritten`] or [`crate::Action::FileFailed`].
@@ -43,18 +41,16 @@ pub enum Effect {
     /// Read the session file at this path; the runtime answers with
     /// [`crate::Action::FileRead`] or [`crate::Action::FileFailed`].
     ReadFile(PathBuf),
-    /// Store this recent-file list (`recent.toml`, ADR 0029 §8).
+    /// Store this recent-file list.
     SaveRecent(Vec<PathBuf>),
-    /// Save these preferences (`preferences.toml`) and apply the math font and size
-    /// (implementation-plan P8.2c; ADR 0029 §9).
+    /// Save these preferences and apply the math font and size.
     SavePreferences(crate::prefs::Preferences),
-    /// Write the plot to `path` in `format` (implementation-plan P8.4b; ADR 0029 §13–§14); the
+    /// Write the plot to `path` in `format`; the
     /// runtime answers with [`crate::Action::FileWritten`] or [`crate::Action::FileFailed`],
     /// purpose `ExportPlot`.
-    /// Put the plot pane's picture on the clipboard (Edit ▸ Copy plot as image;
-    /// implementation-plan P8.5; ADR 0029 §4, §14).
+    /// Put the plot pane's picture on the clipboard (Edit ▸ Copy plot as image).
     CopyPlotImage,
-    /// Scroll the help pane (implementation-plan P9.1a): `help.line_up`/`help.line_down`
+    /// Scroll the help pane: `help.line_up`/`help.line_down`
     /// (`↑`/`↓`) and `help.page_up`/`help.page_down` (`PgUp`/`PgDn`). The app's scroll area
     /// owns the scroll offset.
     ScrollHelp(crate::help::HelpScroll),

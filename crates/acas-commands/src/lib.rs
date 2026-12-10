@@ -1,5 +1,5 @@
-//! AkinoCAS commands: the registry that drives keys, menus, palette, which-key and help
-//! (ADR 0006, ADR 0026), and the egui-free app state and `update()` (architecture rule 3).
+//! AkinoCAS commands: the registry that drives keys, menus, palette, which-key and help, and
+//! the egui-free app state and `update()`.
 
 pub mod action;
 mod args;

@@ -1,13 +1,12 @@
-//! `update()` for the author line, navigation, delete, undo and refusals (implementation-plan
-//! P5.3a; ADR 0026 §5, §11). Ported from what the Phase 2 app did. Each test: state S + action
-//! A ⇒ state S′ and effects [E].
+//! `update()` for the author line, navigation, delete, undo and refusals. Each test: state S
+//! + action A ⇒ state S′ and effects [E].
 
 use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::Provenance;
 
-/// Runs the command `id`, which must have no effects. A math command opens its form (ADR 0027
-/// §5), which is submitted at once with its defaults, as `X Enter` would.
+/// Runs the command `id`, which must have no effects. A math command opens its form, which is
+/// submitted at once with its defaults, as `X Enter` would.
 fn run(state: &mut AppState, id: &str) {
     let mut effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
     if state.mode == Mode::Form && !id.starts_with("form.") {
@@ -113,7 +112,7 @@ fn cancel_clears_the_line_and_returns_home() {
     assert_eq!(state.author, "");
 }
 
-// ---- Author mode entered from Select (ADR 0034): the selection is kept -----------------------
+// ---- Author mode entered from Select: the selection is kept -----------------------
 
 /// Runs the command `id` and returns its effects.
 fn run_effects(state: &mut AppState, id: &str) -> Vec<Effect> {
@@ -318,7 +317,7 @@ fn the_message_lasts_until_the_next_command() {
     assert_eq!(status(&state), "typed");
 }
 
-// ---------------------------------------------------------------- a click on an entry (P9.7)
+// ---------------------------------------------------------------- a click on an entry
 
 fn click(state: &mut AppState, n: usize) {
     let effects = update(state, &Registry::builtin(), Action::Highlight(n));

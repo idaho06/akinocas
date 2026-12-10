@@ -1,5 +1,4 @@
-//! Select mode (implementation-plan P6.1b; ADR 0021 §1–2, ADR 0027 §8; derive-reference §2a and
-//! §2d checks 18–20): moving a selection inside the highlighted entry, and commands on the
+//! Select mode: moving a selection inside the highlighted entry, and commands on the
 //! selected part — a rewriting command replaces the part in a copy of the whole entry (kept
 //! nested), a building command uses the part alone; both are recorded primed (`#1'`), and
 //! afterwards the app is in Home with the whole new entry highlighted.
@@ -28,7 +27,7 @@ fn typed(text: &str) -> Expr {
     parse(text, &AppState::new().session.parse_context()).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// Runs the command `id`. A math command opens its form, which is submitted at
 /// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
@@ -115,7 +114,7 @@ const ENTRY: &str = "(a+b)^2 + c*sin(x)";
 
 #[test]
 fn select_start_selects_the_first_operand() {
-    // derive-reference check 18: → from the entry highlights its first operand.
+    // → from the entry highlights its first operand.
     let mut state = with_entries(&[ENTRY]);
     run(&mut state, "select.start");
     assert_eq!(state.mode, Mode::Select);
@@ -159,7 +158,7 @@ fn select_exit_returns_home_and_keeps_the_entry_highlighted() {
     assert_eq!(state.highlight, entry);
 }
 
-// ---------------------------------------------------------------- moving (check 19)
+// ---------------------------------------------------------------- moving
 
 #[test]
 fn next_and_prev_move_between_operands_and_stop_at_the_ends() {
@@ -218,7 +217,7 @@ fn the_denominator_and_the_exponent_are_second_parts() {
 #[test]
 fn parent_widens_to_the_whole_entry_and_then_leaves_select() {
     // Check 19: ↑ from a top operand selects the whole entry. Derive's next ↑ moves to the
-    // previous entry; AkinoCAS leaves Select on the same entry instead (ADR 0027 §8, P).
+    // previous entry; AkinoCAS leaves Select on the same entry instead.
     let mut state = with_entries(&["1", ENTRY]);
     let entry = state.highlight;
     keys(
@@ -269,8 +268,8 @@ fn undo_leaves_select() {
 
 #[test]
 fn delete_leaves_select_and_drops_the_selection() {
-    // ADR 0030 (implementation-plan R6): Delete entry from the menu or the palette runs in
-    // Select mode; like undo it leaves Select, so no stale path survives into another entry.
+    // Delete entry from the menu or the palette runs in Select mode; like undo it leaves
+    // Select, so no stale path survives into another entry.
     let mut state = with_entries(&["u*v + w", ENTRY]);
     keys(&mut state, &["select.start", "entry.delete"]);
     assert_eq!(state.session.entries().len(), 1);
@@ -291,7 +290,7 @@ fn a_command_after_delete_uses_the_whole_new_entry() {
 
 #[test]
 fn a_rewriting_command_replaces_only_the_part_and_keeps_it_nested() {
-    // derive-reference §2a: Simplify of the fraction in `2 + 3 + (x^2-1)/(x-1)` gives
+    // Simplify of the fraction in `2 + 3 + (x^2-1)/(x-1)` gives
     // `2 + 3 + (x + 1)`, annotated `Simp(#18')`.
     let mut state = with_entries(&["2 + 3 + (x^2-1)/(x-1)"]);
     let source = highlighted(&state);
@@ -329,7 +328,7 @@ fn every_rewriting_command_sends_only_the_part() {
 
 #[test]
 fn a_building_command_uses_the_part_alone() {
-    // §2a: Differentiate on `(a+b)^2` in `(a+b)^2 + (c+d)^2` gives `d/da (a+b)^2`,
+    // Differentiate on `(a+b)^2` in `(a+b)^2 + (c+d)^2` gives `d/da (a+b)^2`,
     // annotated `Dif(#20',a)`.
     let mut state = with_entries(&["(a+b)^2 + (c+d)^2"]);
     run(&mut state, "select.start");
@@ -348,7 +347,7 @@ fn a_building_command_uses_the_part_alone() {
 
 #[test]
 fn solve_on_a_part_solves_the_part_and_makes_one_entry_per_root() {
-    // §2a: soLve on `x^2 - 4` in `x^2 - 4 = y` gives `x = 2` and `x = -2`, `Solve(#26')`.
+    // Solve on `x^2 - 4` in `x^2 - 4 = y` gives `x = 2` and `x = -2`, `Solve(#26')`.
     let mut state = with_entries(&["x^2 - 4 = y"]);
     run(&mut state, "select.start");
     let path = state.selection.clone().expect("a selection");
@@ -369,7 +368,7 @@ fn solve_on_a_part_solves_the_part_and_makes_one_entry_per_root() {
 
 #[test]
 fn the_variable_defaults_come_from_the_part() {
-    // §2a: Differentiate pre-fills the part's variable, not the entry's (`x` here).
+    // Differentiate pre-fills the part's variable, not the entry's (`x` here).
     let mut state = with_entries(&["(a+b)^2 + x"]);
     run(&mut state, "select.start");
     run(&mut state, "calculus.diff");

@@ -1,5 +1,4 @@
-//! `update()` for the building commands and re-evaluate (implementation-plan P5.3c; ADR 0021
-//! §1, §3; ADR 0026 §2, §8, §9; derive-reference §2c checks 14, 15, 17).
+//! `update()` for the building commands and re-evaluate.
 //!
 //! Rules:
 //! - a **calculus** command builds the unevaluated node from the highlighted expression `f`,
@@ -8,12 +7,12 @@
 //!   `taylor(f, v, 0, 5)`, `sum(f, v, 1, n)`, `prod(f, v, 1, n)`. No engine job: Simplify
 //!   evaluates it later (D20);
 //! - a **matrix** command builds `det(f)`, `f^(-1)`, `transpose(f)`, `eigenvalues(f)`,
-//!   `row_reduce(f)` (ADR 0026 §8), also without an engine job;
+//!   `row_reduce(f)`, also without an engine job;
 //! - the new entry has no input, provenance `Command { command, inputs: [source], selection:
-//!   None, args, settings }` and is highlighted. Args (ADR 0026 §9): `var` as `Text`, `order`
+//!   None, args, settings }` and is highlighted. Args: `var` as `Text`, `order`
 //!   and `degree` as `Int`, `point`, `lower` and `upper` as `Expr`, `direction` as
 //!   `Text("Both")`; blank bounds are not recorded; matrix commands record none;
-//! - `entry.reevaluate` appends a new entry and never changes one (ADR 0021 §3):
+//! - `entry.reevaluate` appends a new entry and never changes one:
 //!   - a typed entry is parsed again from its input with the session's current parse context
 //!     (new definitions apply) and appended as typed with the same input;
 //!   - a command's entry runs the same command again on its source entry's current
@@ -46,7 +45,7 @@ fn typed(state: &AppState, text: &str) -> Expr {
     parse(text, &state.session.parse_context()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
 }
 
-/// Runs the command `id`. A math command opens its form (ADR 0027 §5), which is submitted at
+/// Runs the command `id`. A math command opens its form, which is submitted at
 /// once with its defaults, as `X Enter` would: the effects are the submit's.
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     let effects = update(state, &Registry::builtin(), Action::Run(CommandId::new(id)));
@@ -225,7 +224,7 @@ fn matrix_commands_build_the_function_of_the_entry() {
 
 #[test]
 fn reevaluate_parses_a_typed_entry_again_with_the_current_definitions() {
-    // In character mode `f(x)` is `f*x` until `f` is defined (N2).
+    // In character mode `f(x)` is `f*x` until `f` is defined.
     let mut state = with_entries(&["f(x)", "f(x) := x^2"]);
     run(&mut state, "nav.first");
     assert!(run(&mut state, "entry.reevaluate").is_empty());

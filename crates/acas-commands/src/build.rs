@@ -1,4 +1,4 @@
-//! The building commands (the Calculus and Matrix menus, and Substitute; ADR 0026 §8): they
+//! The building commands: they
 //! build the unevaluated node from the highlighted expression — decoded from the submitted
 //! form's argument values, or from the command's argument defaults (which come from the
 //! registry's [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args))
@@ -52,11 +52,10 @@ pub(crate) fn build_expr(
 }
 
 /// `substitute(f, pairs)`: with a `part` and a `value` argument (Substitute run on a selected
-/// part; ADR 0027 §10, derive-reference check 17), the one pair `(part, value)` — every subtree
-/// equal to the part is replaced; otherwise one pair `(sym(v), value)` per `sub:<v>` argument
-/// holding an `Expr` (Substitute on a whole entry, a `#k` or a typed expression). No pair
-/// leaves `f` unchanged. The result is not simplified (derive-reference check 23; Ctrl+Enter
-/// simplifies it through the `then` path, ADR 0027 §18).
+/// part), the one pair `(part, value)` — every subtree equal to the part is replaced; otherwise
+/// one pair `(sym(v), value)` per `sub:<v>` argument holding an `Expr` (Substitute on a whole
+/// entry, a `#k` or a typed expression). No pair leaves `f` unchanged. The result is not
+/// simplified (Ctrl+Enter simplifies it through the `then` path).
 fn substitute_pairs(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
     let f = f.take()?;
     let pairs = match (arg_expr(args, "part"), arg_expr(args, "value")) {

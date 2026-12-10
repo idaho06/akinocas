@@ -1,4 +1,4 @@
-//! The built-in commands (interaction.md §3, ADR 0021, ADR 0026).
+//! The built-in commands.
 
 use acas_engine::{Branch, Capabilities, Capability, FactorAmount, LogMode, TrigMode};
 use acas_expr::Expr;
@@ -41,23 +41,21 @@ impl Registry {
         self.get(id).map_or(id, |c| c.name.as_str())
     }
 
-    /// Whether the command `id` can run now (implementation-plan P6.4; ADR 0027 §4): `false`
+    /// Whether the command `id` can run now: `false`
     /// for a command of a later phase ([`LATER_PHASES`]) and for an unknown id.
     pub fn is_available(&self, id: &str) -> bool {
         self.get(id).is_some_and(|c| c.available)
     }
 
-    /// Whether a menu shows the command `id` enabled in `mode` (ADR 0030 §1): it is available
+    /// Whether a menu shows the command `id` enabled in `mode`: it is available
     /// ([`Registry::is_available`]) and can run in `mode` ([`CommandSpec::runs_in`]).
     pub fn is_enabled(&self, id: &str, mode: Mode) -> bool {
         self.get(id)
             .is_some_and(|spec| spec.available && spec.runs_in(mode))
     }
 
-    /// This registry with the commands `ids` not available, as a later phase's commands are
-    /// ([`LATER_PHASES`]): greyed in the menus and the palette, and refused with
-    /// `<Name>: not available yet` (ADR 0027 §4; ADR 0031, owner 2026-12-08: the greying is kept
-    /// for features after 0.1.0, and tests grey a command with this).
+    /// This registry with the commands `ids` not available ([`LATER_PHASES`]): greyed in the
+    /// menus and the palette, and refused with `<Name>: not available yet`.
     pub fn with_unavailable(self, ids: &[&str]) -> Self {
         Self {
             commands: self
@@ -73,9 +71,9 @@ impl Registry {
         }
     }
 
-    /// The registry with every choice option the engine does not support left out (ADR 0019).
+    /// The registry with every choice option the engine does not support left out.
     /// A default that is left out falls back to the first option still offered — or to the
-    /// empty string when no option is left (implementation-plan P9.7, code-review follow-up).
+    /// empty string when no option is left.
     pub fn restricted_to(&self, caps: &Capabilities) -> Self {
         Self {
             commands: self.commands.iter().map(|c| restrict(c, caps)).collect(),
@@ -85,7 +83,7 @@ impl Registry {
 
 /// `spec` with every choice option `caps` does not support left out; a default that is left
 /// out falls back to the first option still offered — or to the empty string when no option is
-/// left, so no stale default remains (implementation-plan P9.7, code-review follow-up).
+/// left, so no stale default remains.
 fn restrict(spec: &CommandSpec, caps: &Capabilities) -> CommandSpec {
     let mut spec = spec.clone();
     for arg in &mut spec.args {
@@ -113,29 +111,28 @@ const SELECT: &[Mode] = &[Select];
 /// Keys that work in the author line.
 const AUTHOR: &[Mode] = &[Author];
 /// Keys that work in Home, Select, the author line and a command's form: Edit ▸ Insert entry
-/// starts the author line from Home or Select too (ADR 0030 §1).
+/// starts the author line from Home or Select too.
 const HOME_SELECT_AUTHOR_FORM: &[Mode] = &[Home, Select, Author, Form];
 /// Keys that work in a command's form.
 const FORM: &[Mode] = &[Form];
 /// Keys that work in the menu bar.
 const MENU: &[Mode] = &[Menu];
-/// Keys that work in the command palette (implementation-plan P6.5 loop b; ADR 0027 §9, §12,
-/// §16).
+/// Keys that work in the command palette.
 const PALETTE: &[Mode] = &[Palette];
-/// Keys that work in the plot pane (implementation-plan P7.9; ADR 0028 §3).
+/// Keys that work in the plot pane.
 const PLOT: &[Mode] = &[Plot];
-/// Keys that work in Home, Select and the plot pane (implementation-plan P7.9; ADR 0028 §3:
-/// `P` and `O` work from Derive's plot window too).
+/// Keys that work in Home, Select and the plot pane (`P` and `O` work from Derive's plot
+/// window too).
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
-/// Keys that work in Home, Select, the author line and the plot pane (implementation-plan P9.1a;
-/// ADR 0031 §4: F1 works in Plot too, as in Derive's plot window).
+/// Keys that work in Home, Select, the author line and the plot pane (F1 works in Plot too,
+/// as in Derive's plot window).
 const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
-/// Keys that work in the help pane (implementation-plan P9.1a; ADR 0031 §4–§5).
+/// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
 
-/// The commands of later phases, not available yet (implementation-plan P6.4; ADR 0027 §4):
-/// none in 0.1.0 — Declare variable (P9.8c; ADR 0031 §7) was the last one. The mechanism is
-/// kept for later features (ADR 0031, owner 2026-12-08): the tests grey a command with
+/// The commands of later phases, not available yet:
+/// none in 0.1.0 — Declare variable was the last one. The mechanism is
+/// kept for later features: the tests grey a command with
 /// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
 const LATER_PHASES: &[&str] = &[];
 
@@ -156,7 +153,7 @@ type Row = (
 /// the table alone.
 #[rustfmt::skip]
 const COMMANDS: &[Row] = &[
-    // Author-mode keys are commands (ADR 0026 §10). `A` works in Select too (ADR 0034): the
+    // Author-mode keys are commands. `A` works in Select too: the
     // selection is kept, so F3/F4 paste the selected part into the author line.
     ("author.start", "Author", "Start typing a new entry.", App, &["A"], HOME_SELECT, Always, no_args),
     ("author.accept", "Accept", "Insert the author line as a new entry.",
@@ -166,14 +163,14 @@ const COMMANDS: &[Row] = &[
     ("author.accept_simplify", "Accept and simplify",
         "Insert the author line as a new, simplified entry.",
         App, &["Ctrl+Enter"], AUTHOR, Always, no_args),
-    // ADR 0030 §1: Edit ▸ Insert entry starts the author line from Home or Select too, so
-    // F3/F4 work there as well as in the author line and a form.
+    // Edit ▸ Insert entry starts the author line from Home or Select too, so F3/F4 work
+    // there as well as in the author line and a form.
     ("author.insert_entry", "Insert entry", "Insert the highlighted entry into the author line.",
         App, &["F3"], HOME_SELECT_AUTHOR_FORM, NeedsExpression, no_args),
     ("author.insert_entry_paren", "Insert entry in parentheses",
         "Insert the highlighted entry, in parentheses, into the author line.",
         App, &["F4"], HOME_SELECT_AUTHOR_FORM, NeedsExpression, no_args),
-    // ADR 0027 §11: the form keys are commands (they work in Form mode only).
+    // The form keys are commands (they work in Form mode only).
     ("form.next", "Next field", "Move to the next field of the form.",
         App, &["Tab"], FORM, Always, no_args),
     ("form.prev", "Previous field", "Move to the previous field of the form.",
@@ -185,10 +182,10 @@ const COMMANDS: &[Row] = &[
         App, &["Ctrl+Enter"], FORM, Always, no_args),
     ("form.cancel", "Cancel form", "Close the form without running the command.",
         App, &["Esc"], FORM, Always, no_args),
-    // ADR 0027 §2, §12: Esc cancels a running job (in Select, `select.exit` does while busy).
+    // Esc cancels a running job (in Select, `select.exit` does while busy).
     ("job.cancel", "Cancel computation", "Stop the running computation.",
         App, &["Esc"], HOME, Always, no_args),
-    // The Algebra menu (interaction.md §4).
+    // The Algebra menu.
     ("algebra.simplify", "Simplify", "Simplify the selected part.",
         Rewrite, &["S"], HOME_SELECT, NeedsExpression, simplify_args),
     ("algebra.expand", "Expand", "Expand the selected part.",
@@ -203,7 +200,7 @@ const COMMANDS: &[Row] = &[
         Rewrite, &["X"], HOME_SELECT, NeedsExpression, digits_args),
     ("algebra.check", "Check", "Check whether the selected relation holds.",
         Build, &["K"], HOME_SELECT, NeedsRelation, no_args),
-    // The Calculus menu (interaction.md §4).
+    // The Calculus menu.
     ("calculus.diff", "Differentiate", "Differentiate the selected part.",
         Build, &["C D"], HOME_SELECT, NeedsExpression, diff_args),
     ("calculus.integrate", "Integrate", "Integrate the selected part.",
@@ -216,7 +213,7 @@ const COMMANDS: &[Row] = &[
         Build, &["C S"], HOME_SELECT, NeedsExpression, bounds_args),
     ("calculus.product", "Product", "Multiply the selected part over a variable.",
         Build, &["C P"], HOME_SELECT, NeedsExpression, bounds_args),
-    // The Matrix menu (interaction.md §4).
+    // The Matrix menu.
     ("matrix.det", "Determinant", "The determinant of the selected matrix.",
         Build, &["M D"], HOME_SELECT, NeedsExpression, no_args),
     ("matrix.inverse", "Inverse", "The inverse of the selected matrix.",
@@ -228,7 +225,7 @@ const COMMANDS: &[Row] = &[
     ("matrix.rref", "Row reduce", "The row-reduced form of the selected matrix.",
         Build, &["M R"], HOME_SELECT, NeedsExpression, no_args),
     // The remaining App commands: plot, entries, navigation, selection, session, editing, help.
-    // P7.9 (ADR 0028 §3): P also plots from Plot mode, as in Derive's plot window.
+    // P also plots from Plot mode, as in Derive's plot window.
     ("plot.add", "Add to plot", "Plot the selected expression.",
         App, &["P"], HOME_SELECT_PLOT, NeedsExpression, no_args),
     ("entry.reevaluate", "Reevaluate", "Reevaluate the highlighted entry.",
@@ -267,8 +264,7 @@ const COMMANDS: &[Row] = &[
         App, &["Ctrl+O"], HOME_SELECT_PLOT, Always, no_args),
     ("session.save", "Save session", "Save the session.",
         App, &["Ctrl+S"], HOME_SELECT_PLOT, Always, no_args),
-    // P7.12, ADR 0030 §2: undo, redo, the palette, quit and the File, View and copy items work
-    // in Plot mode too.
+    // Undo, redo, the palette, quit and the File, View and copy items work in Plot mode too.
     ("edit.undo", "Undo", "Undo the last change.",
         App, &["Ctrl+Z"], HOME_SELECT_PLOT, Always, no_args),
     ("edit.redo", "Redo", "Redo the last undone change.",
@@ -276,13 +272,13 @@ const COMMANDS: &[Row] = &[
     ("palette.open", "Command palette", "Open the command palette.",
         App, &["Ctrl+P"], HOME_SELECT_PLOT, Always, no_args),
     ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
-    // P9.1a (ADR 0031 §4): F1 works in Plot too, as in Derive's plot window.
+    // F1 works in Plot too, as in Derive's plot window.
     ("help.context", "Context help", "Help for the current mode.",
         App, &["F1"], HOME_SELECT_AUTHOR_PLOT, Always, no_args),
     ("help.keys", "Key bindings", "List the key bindings.",
         App, &["?"], HOME_SELECT_PLOT, Always, no_args),
-    // P6.4 (ADR 0027 §4; interaction.md §4): the menu items' commands. Menu-only commands have
-    // no default key. ADR 0030 §2: the File, View and copy items also work in Plot mode.
+    // The menu items' commands. Menu-only commands have no default key. The File, View and
+    // copy items also work in Plot mode.
     ("session.open_recent", "Open recent", "Open a recently used session.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("session.save_as", "Save as", "Save the session under a new name.",
@@ -305,7 +301,7 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("plot.copy_image", "Copy plot as image", "Copy the plot pane as an image.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
-    // ADR 0037: F6 toggles the pane shown/hidden; the location switch has no key.
+    // F6 toggles the pane shown/hidden; the location switch has no key.
     ("view.plot_pane", "Show/hide plot pane", "Show or hide the plot pane.",
         App, &["F6"], HOME_SELECT_PLOT, Always, no_args),
     ("view.plot_pane_location", "Plot pane location", "Switch the plot pane between right and bottom.",
@@ -320,11 +316,11 @@ const COMMANDS: &[Row] = &[
         App, &["O"], HOME_SELECT_PLOT, Always, no_args),
     ("plot.clear", "Clear plot", "Remove every curve from the plot.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
-    // Plot mode (implementation-plan P7.9; ADR 0028 §3): Esc leaves it, back to the algebra
+    // Plot mode: Esc leaves it, back to the algebra
     // window; the pane and the curves stay.
     ("plot.exit", "Leave the plot", "Back to the algebra window.",
         App, &["Esc"], PLOT, Always, no_args),
-    // The Plot-mode keys (implementation-plan P7.9 loop b; ADR 0028 §10–13; interaction.md §3):
+    // The Plot-mode keys:
     // Derive's plot keys with our aliases.
     ("plot.cross_left", "Cross left", "Move the cross one pixel left.",
         App, &["Left"], PLOT, Always, no_args),
@@ -378,10 +374,10 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
-    // Esc in the menu bar closes it (ADR 0027 §9, §12).
+    // Esc in the menu bar closes it.
     ("menu.close", "Close menu", "Close the menu bar.",
         App, &["Esc"], MENU, Always, no_args),
-    // The palette's keys (implementation-plan P6.5 loop b; ADR 0027 §9, §12, §16): in the
+    // The palette's keys: in the
     // palette ↓/↑ move the chosen row, Enter runs it and Esc closes it.
     ("palette.next", "Next command", "Choose the next command in the palette.",
         App, &["Down"], PALETTE, Always, no_args),
@@ -391,7 +387,7 @@ const COMMANDS: &[Row] = &[
         App, &["Enter"], PALETTE, Always, no_args),
     ("palette.close", "Close palette", "Close the palette without running anything.",
         App, &["Esc"], PALETTE, Always, no_args),
-    // The help pane's keys (implementation-plan P9.1a; ADR 0031 §4–§5): Esc or F1 closes it,
+    // The help pane's keys: Esc or F1 closes it,
     // the arrows and PgUp/PgDn scroll it.
     ("help.close", "Close help", "Close the help pane.",
         App, &["Esc", "F1"], HELP, Always, no_args),
@@ -405,10 +401,9 @@ const COMMANDS: &[Row] = &[
         App, &["PageDown"], HELP, Always, no_args),
 ];
 
-/// One row of the command table as a spec: the menu path comes from the menu table
-/// ([`menu_path`], interaction.md §4; ADR 0027 §4), so a command with a menu item reads
-/// `<menu title>/<item label>` and one without has none; the availability comes from
-/// [`LATER_PHASES`] (ADR 0027 §4).
+/// One row of the command table as a spec: the menu path comes from the menu table, so a
+/// command with a menu item reads `<menu title>/<item label>` and one without has none; the
+/// availability comes from [`LATER_PHASES`].
 fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> CommandSpec {
     CommandSpec {
         id: CommandId::new(id),
@@ -470,7 +465,7 @@ fn point_arg() -> ArgSpec {
     expr_arg("point", "Point", Some(int(0)))
 }
 
-/// Simplify's fields: Trigonometry, Logarithm, Branch (ADR 0019).
+/// Simplify's fields: Trigonometry, Logarithm, Branch.
 fn simplify_args() -> Vec<ArgSpec> {
     vec![
         arg("trig", "Trigonometry", choice(trig_options(), "Auto")),
@@ -484,7 +479,7 @@ fn variables_args() -> Vec<ArgSpec> {
     vec![vars_arg()]
 }
 
-/// Factor's fields: Amount, Variables (ADR 0019, ADR 0024 §2).
+/// Factor's fields: Amount, Variables.
 fn factor_args() -> Vec<ArgSpec> {
     vec![
         arg(
@@ -496,24 +491,23 @@ fn factor_args() -> Vec<ArgSpec> {
     ]
 }
 
-/// Approximate's field: Digits (ADR 0021 §7).
+/// Approximate's field: Digits.
 fn digits_args() -> Vec<ArgSpec> {
     vec![int_arg("digits", "Digits", 6, 1, 100)]
 }
 
 /// Substitute's field: Values — one `ArgKind::Bindings` argument, which the form expands into
-/// one field per free variable of the target, or one `value` field for a selected part
-/// (ADR 0027 §10; derive-reference §2c check 17).
+/// one field per free variable of the target, or one `value` field for a selected part.
 fn subst_args() -> Vec<ArgSpec> {
     vec![arg("bindings", "Values", ArgKind::Bindings)]
 }
 
-/// Differentiate's fields: Variable, Order (derive-reference §2c check 14).
+/// Differentiate's fields: Variable, Order.
 fn diff_args() -> Vec<ArgSpec> {
     vec![var_arg(), int_arg("order", "Order", 1, 1, 100)]
 }
 
-/// Integrate's fields: Variable, blank bounds (an indefinite integral; §2c check 15).
+/// Integrate's fields: Variable, blank bounds (an indefinite integral).
 fn integrate_args() -> Vec<ArgSpec> {
     vec![
         var_arg(),
@@ -522,7 +516,7 @@ fn integrate_args() -> Vec<ArgSpec> {
     ]
 }
 
-/// Limit's fields: Variable, Point 0, Direction Both (§2c check 15).
+/// Limit's fields: Variable, Point 0, Direction Both.
 fn limit_args() -> Vec<ArgSpec> {
     vec![
         var_arg(),
@@ -535,7 +529,7 @@ fn limit_args() -> Vec<ArgSpec> {
     ]
 }
 
-/// Taylor's fields: Variable, Point 0, Degree 5 (§2c check 15).
+/// Taylor's fields: Variable, Point 0, Degree 5.
 fn taylor_args() -> Vec<ArgSpec> {
     vec![
         var_arg(),
@@ -544,7 +538,7 @@ fn taylor_args() -> Vec<ArgSpec> {
     ]
 }
 
-/// Sum's and Product's fields: Variable, bounds `1..=n` (§2c check 15).
+/// Sum's and Product's fields: Variable, bounds `1..=n`.
 fn bounds_args() -> Vec<ArgSpec> {
     vec![
         var_arg(),
@@ -572,7 +566,7 @@ pub(crate) fn opt(label: &str, letter: char, needs: Option<Capability>) -> Choic
     }
 }
 
-/// The Auto, Collect, Expand options of a Simplify choice (ADR 0019), one capability per mode.
+/// The Auto, Collect, Expand options of a Simplify choice, one capability per mode.
 fn mode_options(auto: Capability, collect: Capability, expand: Capability) -> Vec<ChoiceOption> {
     vec![
         opt("Auto", 'a', Some(auto)),
@@ -581,7 +575,7 @@ fn mode_options(auto: Capability, collect: Capability, expand: Capability) -> Ve
     ]
 }
 
-/// Simplify's Trigonometry options (ADR 0019).
+/// Simplify's Trigonometry options.
 fn trig_options() -> Vec<ChoiceOption> {
     mode_options(
         Capability::Trig(TrigMode::Auto),
@@ -590,7 +584,7 @@ fn trig_options() -> Vec<ChoiceOption> {
     )
 }
 
-/// Simplify's Logarithm options (ADR 0019).
+/// Simplify's Logarithm options.
 fn log_options() -> Vec<ChoiceOption> {
     mode_options(
         Capability::Log(LogMode::Auto),
@@ -612,7 +606,7 @@ fn branch_options() -> Vec<ChoiceOption> {
     ]
 }
 
-/// Factor's amounts, as in Derive (ADR 0019, ADR 0024 §2).
+/// Factor's amounts, as in Derive.
 fn factor_amount_options() -> Vec<ChoiceOption> {
     vec![
         opt(
