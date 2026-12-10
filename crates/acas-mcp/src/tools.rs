@@ -1,18 +1,22 @@
-//! The MCP tools: the eighteen `tools/call` entry points of the server — the six engine
+//! The MCP tools: the twenty `tools/call` entry points of the server — the six engine
 //! operations, the four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`)
 //! that build the same unevaluated node the GUI's building commands build and run it as a
 //! Simplify; `substitute`, which runs in the expression tree and never touches the engine;
 //! `plot`, which samples a curve with acas-plot, adds it to the session's plot and returns
-//! its SVG, also without an engine job; and the six session tools (`append`, `entry`,
-//! `entries`, `define`, `declare`, `reset`) that read and edit the session itself.
+//! its SVG, also without an engine job; and the eight session tools (`append`, `entry`,
+//! `entries`, `define`, `declare`, `reset`, `save`, `open`) that read and edit the session
+//! itself.
 //!
 //! Invariants: expression arguments parse with the server's session context (so `#n`
 //! references and defined names work), engine jobs run one at a time on a blocking thread with
 //! the engine slot locked, a successful engine result lands as a session entry so a later `#n`
-//! resolves to it, and a `notifications/cancelled` for the call cancels the job's
-//! [`CancelToken`] — rmcp drops the cancelled call's reply itself.
+//! resolves to it, a `notifications/cancelled` for the call cancels the job's
+//! [`CancelToken`] — rmcp drops the cancelled call's reply itself — and `save`/`open` touch
+//! only `*.acas` files under the server process's working directory.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, MutexGuard};
 
 use acas_commands::AppState;
@@ -312,6 +316,26 @@ struct DeclareArgs {
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct ResetArgs {}
+
+/// The arguments of the `save` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SaveArgs {
+    /// The `*.acas` file to write the session to; only paths under the server's working
+    /// directory are accepted.
+    path: String,
+}
+
+/// The arguments of the `open` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct OpenArgs {
+    /// The `*.acas` session file to load as the new session; only paths under the server's
+    /// working directory are accepted.
+    path: String,
+}
 
 /// The server's tools; [`AkinoServer::new`] builds the router from this impl.
 #[tool_router(allow_empty, vis = "pub(crate)")]
@@ -813,6 +837,62 @@ impl AkinoServer {
             "session reset",
         )]))
     }
+
+    #[tool(
+        description = "Save the session to a `*.acas` file under the server's working directory; any other path is refused. Returns the entry count and the path."
+    )]
+    async fn save(
+        &self,
+        Parameters(args): Parameters<SaveArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let path = match session_path(&args.path) {
+            Ok(path) => path,
+            Err(result) => return Ok(result),
+        };
+        let state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        // The write failure is a tool error (a full disk, a vanished directory), not a
+        // protocol error.
+        match state.session.save_to(&path) {
+            Ok(()) => Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+                "saved {} entries to {}",
+                state.session.entries().len(),
+                args.path
+            ))])),
+            Err(err) => Ok(tool_error(err.to_string())),
+        }
+    }
+
+    #[tool(
+        description = "Load a `*.acas` session file under the server's working directory as the new session; any other path is refused. Returns the entry count and the path."
+    )]
+    async fn open(
+        &self,
+        Parameters(args): Parameters<OpenArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let path = match session_path(&args.path) {
+            Ok(path) => path,
+            Err(result) => return Ok(result),
+        };
+        // The file is read before the state lock is taken, so the lock is not held during IO;
+        // a missing or malformed file is a tool error and leaves the session untouched.
+        let session = match Session::load_from(&path) {
+            Ok(session) => session,
+            Err(err) => return Ok(tool_error(err.to_string())),
+        };
+        let mut state = match self.locked_state() {
+            Ok(state) => state,
+            Err(result) => return Ok(result),
+        };
+        let count = session.entries().len();
+        state.session = session;
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "opened {}: {} entries",
+            args.path, count
+        ))]))
+    }
 }
 
 impl AkinoServer {
@@ -995,6 +1075,54 @@ fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
 /// A tool error result with one text block.
 fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message.into())])
+}
+
+/// The `*.acas` path a `save`/`open` argument resolves to: the file must carry the `acas`
+/// extension and, after lexical normalization against the working directory, stay under the
+/// server process's CWD — so an absolute path elsewhere, a `..` escape or a non-`.acas` file is
+/// refused before any file is touched.
+fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
+    let candidate = Path::new(path);
+    if candidate.extension() != Some(OsStr::new("acas")) {
+        return Err(tool_error(format!("\"{path}\" is not an .acas file")));
+    }
+    // `absolute` joins the CWD and drops `.` components, but on Unix it keeps `..`, so the
+    // lexical normalization below is what lets the prefix check refuse a relative path that
+    // climbs out of the working directory.
+    let absolute = std::path::absolute(candidate)
+        .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?;
+    let normalized = normalize_lexically(&absolute);
+    let cwd = std::env::current_dir()
+        .map_err(|err| tool_error(format!("cannot read the working directory: {err}")))?;
+    // `current_dir` is already absolute and canonical on a normal setup; canonicalizing again
+    // keeps the prefix check right if the CWD is reached through a symlink.
+    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    if !normalized.starts_with(&cwd) {
+        return Err(tool_error(format!(
+            "\"{path}\" is outside the working directory {}",
+            cwd.display()
+        )));
+    }
+    Ok(normalized)
+}
+
+/// Lexically normalizes `path`: `.` components are dropped and each `..` cancels the
+/// preceding component — at the root it stays at the root, in a relative path a leading `..`
+/// is kept — so no `.`/`..` is left in the result.
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() && !out.has_root() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// The command provenance of a tool's result entry: which tool produced it, no input entries
