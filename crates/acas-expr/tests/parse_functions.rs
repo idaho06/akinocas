@@ -67,7 +67,7 @@ fn greek_letter_names() {
 #[test]
 fn f1_builtin_with_parentheses() {
     assert_eq!(c("sin(x)"), sin(x()));
-    assert_eq!(c("sinh(x)"), func("sinh", vec![x()])); // §3 row 5
+    assert_eq!(c("sinh(x)"), func("sinh", vec![x()]));
     assert_eq!(c("sqrt(x+1)"), func("sqrt", vec![add(vec![x(), int(1)])]));
     assert_eq!(c("sin (x)"), sin(x())); // F2a: a space before ( changes nothing
     assert_eq!(w("sin(x)"), sin(x()));
