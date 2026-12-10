@@ -1,4 +1,4 @@
-//! The f64 evaluator (implementation-plan P7.3; plotting.md §3; ADR 0028 §6).
+//! The f64 evaluator.
 
 use std::collections::HashMap;
 use std::f64::consts::{E, PI};
@@ -142,7 +142,7 @@ impl Compiler<'_> {
             Head::Factorial => Ok(Op::Factorial(Box::new(self.one(children)?))),
             // A transpose has no f64 value: refused under its function name.
             Head::Transpose => Err(PlotError::unsupported(names::TRANSPOSE_FUNCTION)),
-            // A declaration (P9.8b; derive-reference checks 44–48) states an assumption; it
+            // A declaration states an assumption; it
             // has no f64 value to plot.
             Head::Declare => Err(PlotError::unsupported("a declaration")),
             Head::Fn(name) => self.fn_call(name, children),

@@ -1,4 +1,4 @@
-//! A classified curve compiled for sampling (implementation-plan P7.8; ADR 0028 §5–6): one
+//! A classified curve compiled for sampling: one
 //! [`CompiledCurve`] per [`CurveKind`], compiled with [`compile_curve`] and sampled with
 //! [`CompiledCurve::sample`].
 

@@ -1,4 +1,4 @@
-//! The f64 evaluator (implementation-plan P7.3; ADR 0028 §6). Values are compared with a
+//! The f64 evaluator. Values are compared with a
 //! relative tolerance, never as exact floats, as the tests also run on Windows.
 
 use std::f64::consts::{E, PI};
@@ -181,7 +181,7 @@ fn max_min_and_mod() {
     assert_value("max(x, 2, -1)", &["x"], &[1.0], 2.0);
     assert_value("min(x, 2, -1)", &["x"], &[1.0], -1.0);
     assert_value("mod(x, 3)", &["x"], &[7.0], 1.0);
-    // The result takes the divisor's sign (Proposed): x - 3*floor(x/3).
+    // The result takes the divisor's sign: x - 3*floor(x/3).
     assert_value("mod(x, 3)", &["x"], &[-7.0], 2.0);
 }
 
@@ -206,16 +206,16 @@ fn functions_without_an_f64_value_are_refused() {
     assert_refused("comb(x, 2)", &["x"], unsupported("comb"));
     assert_refused("gcd(x, 2)", &["x"], unsupported("gcd"));
     assert_refused("lcm(x, 2)", &["x"], unsupported("lcm"));
-    // A transpose has no f64 value either (P9.6: its own head, refused as before).
+    // A transpose has no f64 value either.
     assert_refused("x`", &["x"], unsupported("transpose"));
-    // A declaration (P9.8b) has no value.
+    // A declaration has no value.
     assert_refused("x :∈ Real", &["x"], unsupported("a declaration"));
 }
 
 #[test]
 fn a_huge_rational_keeps_its_value() {
-    // P9.7 (Phase 7 simplify review): numerator and denominator past f64's range each became
-    // inf, and inf/inf is NaN. The engine returns such rationals; the value is 10.
+    // A rational whose parts each overflow an f64 keeps its value instead of becoming
+    // `inf / inf = NaN`.
     use num_bigint::BigInt;
     use num_rational::BigRational;
     // (10^400 + 1) / 10^399 does not reduce, and both parts overflow an f64.

@@ -1,4 +1,4 @@
-//! The adaptive sampler of explicit curves `y = f(x)` (implementation-plan P7.5; plotting.md §4).
+//! The adaptive sampler of explicit curves `y = f(x)`.
 
 use crate::{Compiled, Polyline, View, adaptive};
 

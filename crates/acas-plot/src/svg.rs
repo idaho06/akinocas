@@ -1,4 +1,4 @@
-//! SVG export of the plot (implementation-plan P8.4a; ADR 0029 §13): pure text from sampled
+//! SVG export of the plot: pure text from sampled
 //! polylines, the view and the pane's size, so the app only samples and writes the file.
 //!
 //! The document is `<svg xmlns="http://www.w3.org/2000/svg" width="W" height="H"
@@ -10,9 +10,9 @@
 //!   the y axis when `0` is in the x range (ends included);
 //! - one `<text class="tick" …>` per x tick and per y tick, with [`tick_label`]: x labels just
 //!   below the x axis, y labels just right of the y axis, or at the bottom and left edges while
-//!   an axis is out of view, always inside the picture (P8.4c);
+//!   an axis is out of view, always inside the picture;
 //! - a `<clipPath id="plot">` of the whole picture, and the curves inside
-//!   `<g clip-path="url(#plot)">` (P8.4c);
+//!   `<g clip-path="url(#plot)">`;
 //! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" fill="none"/>` per run of at
 //!   least two consecutive finite points of each polyline (a non-finite point splits the run;
 //!   a lone point draws nothing), in pixel coordinates from [`to_pixel`];
@@ -164,7 +164,7 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
     if let Some(x) = y_axis {
         line(&mut out, "axis", [x, 0.0], [x, hf], "#000000");
     }
-    // The labels sit beside the axes, as in the pane (P8.4c): x labels just below the x axis,
+    // The labels sit beside the axes, as in the pane: x labels just below the x axis,
     // y labels just right of the y axis — or at the picture's bottom and left edges while an
     // axis is out of view — and always inside the picture.
     let axis_y = x_axis.unwrap_or(hf);
@@ -184,7 +184,7 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
         let at = [y_label_x, (y - 2.0).clamp(10.0, (hf - 2.0).max(10.0))];
         text(&mut out, "tick", at, 10, "#555555", &label);
     }
-    // The curves are clipped to the picture (P8.4c): a sampler keeps points off the picture.
+    // The curves are clipped to the picture: a sampler keeps points off the picture.
     let _ = writeln!(
         out,
         "<defs><clipPath id=\"plot\"><rect width=\"{w}\" height=\"{h}\"/></clipPath></defs>"
@@ -248,7 +248,7 @@ fn path(out: &mut String, d: &str, stroke: &str) {
     );
 }
 
-/// The room a tick label keeps from the picture's right edge, in pixels (P8.4c).
+/// The room a tick label keeps from the picture's right edge, in pixels.
 const LABEL_ROOM: f64 = 24.0;
 
 /// The distance between consecutive ticks, or `1.0` when there are fewer than two.

@@ -1,4 +1,4 @@
-//! The explicit sampler (implementation-plan P7.5; plotting.md §4). Checked as properties of
+//! The explicit sampler. Checked as properties of
 //! the polylines, never as float snapshots.
 
 use acas_expr::Name;
@@ -131,7 +131,7 @@ fn every_pole_of_tan_cuts_the_curve() {
 
 #[test]
 fn one_over_sin_has_no_vertical_lines() {
-    // The book praises Derive for this (derive-reference §8).
+    // The book praises Derive for this.
     let lines = sample("1/sin(x)", square(10.0));
     assert_on_curve("1/sin(x)", &lines);
     let pi = std::f64::consts::PI;
@@ -143,10 +143,9 @@ fn one_over_sin_has_no_vertical_lines() {
 
 #[test]
 fn two_poles_in_one_seed_interval_are_both_cut() {
-    // ADR 0030 (implementation-plan R3): the seed intervals are 0.025 wide here, and both
-    // poles fall inside [0.3, 0.325]. Between them `1/(x - a) + 1/(x - b)` runs through the
-    // whole view, so a pole that is not cut shows as a near-vertical segment. A cut used to
-    // switch pole detection off for the rest of its seed interval.
+    // The seed intervals are 0.025 wide here, and both poles fall inside [0.3, 0.325].
+    // Between them `1/(x - a) + 1/(x - b)` runs through the whole view, so a pole that is
+    // not cut shows as a near-vertical segment.
     for (a, b) in [(0.304, 0.319), (0.301, 0.322), (0.3013, 0.3027)] {
         let text = format!("1/(x - {a}) + 1/(x - {b})");
         let lines = sample(&text, square(5.0));

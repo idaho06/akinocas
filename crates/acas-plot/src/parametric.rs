@@ -1,5 +1,4 @@
-//! The adaptive sampler of parametric curves `(x(t), y(t))` (implementation-plan P7.6;
-//! plotting.md §4).
+//! The adaptive sampler of parametric curves `(x(t), y(t))`.
 
 use crate::{Compiled, Polyline, View, adaptive};
 

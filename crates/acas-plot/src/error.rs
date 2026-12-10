@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-/// Why an expression cannot be plotted (ADR 0028 §6). The message completes
+/// Why an expression cannot be plotted. The message completes
 /// `Plot: …` on the status line.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlotError {

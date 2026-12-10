@@ -1,4 +1,4 @@
-//! SVG export (implementation-plan P8.4a; ADR 0029 §13): ticks, labels, the pixel mapping and
+//! SVG export: ticks, labels, the pixel mapping and
 //! the document's structure. No float snapshots: counts and exact mappings only.
 
 use acas_plot::View;
@@ -229,7 +229,7 @@ fn the_legend_lists_labelled_curves_in_order_and_escapes_them() {
     assert!(!svg.contains("a < b"));
 }
 
-// ---------------------------------------------------------------- P8.4c (the owner's P8.4b live check)
+// ---- tick label placement and clipping ----
 
 /// The `(x, y)` of every `<text class="tick" …>` element.
 fn tick_positions(svg: &str) -> Vec<(f64, f64)> {
@@ -290,9 +290,8 @@ fn the_curves_are_clipped_to_the_picture() {
     assert!(group < path && path < end, "{svg}");
 }
 
-// ADR 0030 (implementation-plan R3): near 1e16 a step of 0.5 is below the spacing of f64, so
-// the tick index stopped advancing and the loop never ended. A watchdog aborts the process
-// instead of hanging.
+// Near 1e16 a step of 0.5 is below the spacing of f64, so a tick index can stop advancing;
+// a watchdog aborts the process instead of hanging.
 
 #[test]
 fn ticks_of_a_range_below_float_spacing_end() {

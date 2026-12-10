@@ -1,4 +1,4 @@
-//! Implicit contouring (implementation-plan P7.7; plotting.md §4), checked as properties: every
+//! Implicit contouring, checked as properties: every
 //! point within a cell of the true curve, the right number of pieces, bounded effort.
 
 use acas_expr::Name;

@@ -1,4 +1,4 @@
-//! What can be plotted, and how (implementation-plan P7.4; ADR 0028 §5; derive-reference §2e).
+//! What can be plotted, and how.
 //! The curve's expressions are checked by their values, not their shape.
 
 use acas_expr::parser::{ParseContext, parse};
@@ -136,7 +136,7 @@ fn a_two_vector_in_one_variable_is_parametric() {
 
 #[test]
 fn an_expression_in_two_variables_is_a_surface_and_refused() {
-    // Derive plots it in 3D (derive-reference §2e); 3D plots come after v1.
+    // Derive plots it in 3D.
     assert_refused("a^2 + b", "a surface");
     assert_refused("x*y", "a surface");
 }
@@ -156,7 +156,6 @@ fn inequalities_and_definitions_are_refused() {
 
 #[test]
 fn other_vectors_matrices_and_points_are_refused() {
-    // Points and families of curves come after v1 (plotting.md §5).
     assert_refused("[1, 2]", "a point");
     assert_refused("[x, y]", "a vector");
     assert_refused("[x, x^2, x^3]", "a vector");

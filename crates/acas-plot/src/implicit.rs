@@ -1,4 +1,4 @@
-//! Contouring of implicit curves `f(x, y) = 0` (implementation-plan P7.7; plotting.md §4).
+//! Contouring of implicit curves `f(x, y) = 0`.
 
 use std::collections::HashMap;
 

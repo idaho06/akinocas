@@ -1,4 +1,4 @@
-//! What can be plotted, and how (implementation-plan P7.4; ADR 0028 §5).
+//! What can be plotted, and how.
 
 use std::collections::BTreeSet;
 
@@ -38,7 +38,7 @@ pub enum CurveKind {
     },
 }
 
-/// How `expr` plots, or why it cannot be plotted (ADR 0028 §5).
+/// How `expr` plots, or why it cannot be plotted.
 pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
     if let Expr::Node(head, children) = expr {
         match head {

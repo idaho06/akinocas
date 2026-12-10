@@ -1,4 +1,4 @@
-//! The parametric sampler (implementation-plan P7.6; plotting.md §4), checked as properties.
+//! The parametric sampler, checked as properties.
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -85,7 +85,7 @@ fn the_unit_circle_is_one_smooth_closed_polyline() {
 
 #[test]
 fn the_range_is_the_parameter_s_not_the_view_s() {
-    // [x, sin x] on −π/2..π/2 draws only that part, even in a wider view (G ch11).
+    // [x, sin x] on −π/2..π/2 draws only that part, even in a wider view.
     let lines = sample("x", "sin(x)", "x", (-FRAC_PI_2, FRAC_PI_2), square(5.0));
     assert_sane(&lines);
     assert_eq!(lines.len(), 1);

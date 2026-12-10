@@ -1,4 +1,4 @@
-//! The generic adaptive sampling core (plotting.md §4): uniform seed samples over a
+//! The generic adaptive sampling core: uniform seed samples over a
 //! parameter interval, recursive bisection where the curve is not smooth on screen, and a
 //! cut wherever the point function is not finite or jumps across the view (a pole, or the
 //! boundary of a domain gap). The explicit sampler wraps it with `t -> [t, f(t)]`; the
