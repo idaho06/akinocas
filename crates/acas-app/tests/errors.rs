@@ -1,9 +1,8 @@
-//! Error display (implementation-plan P6.8): a parse error on the author line puts the caret at
+//! Error display: a parse error on the author line puts the caret at
 //! the error and underlines the offending span, with the hint below (as Derive put the cursor
-//! where the error was); a form field's error shows under the field (P6.2c); engine errors and
-//! refusals use the error colour on the status line. With the two Phase 6 follow-ups: the
-//! status line's middle text is set apart from the settings, and a tall formula fits inside its
-//! highlighted row.
+//! where the error was); a form field's error shows under the field; engine errors and
+//! refusals use the error colour on the status line. The status line's middle text is set
+//! apart from the settings, and a tall formula fits inside its highlighted row.
 
 mod common;
 use common::*;
@@ -89,7 +88,7 @@ fn the_underline_goes_once_the_line_is_edited() {
 
 #[test]
 fn the_hint_shows_below_the_line() {
-    // E2/F2: `sin 2x` is ambiguous, and its hint says how to write it.
+    // `sin 2x` is ambiguous, and its hint says how to write it.
     let mut h = app();
     letter(&mut h, 'a');
     type_text(&mut h, "sin 2x");
@@ -119,7 +118,7 @@ fn a_refusal_is_drawn_in_the_error_colour() {
 
 #[test]
 fn the_origin_is_set_apart_from_the_settings() {
-    // Phase 6 follow-up (owner's P6.3 live check): `… · rad typed` read as one more setting.
+    // The origin (`typed`) is set apart from the settings, not read as one more setting.
     let mut h = app();
     author(&mut h, "x");
     let settings = h.get_by_label("HOME · char · normal · real · rad").rect();
@@ -146,7 +145,7 @@ fn ink_bounds(h: &App) -> Rect {
 
 #[test]
 fn a_tall_formula_fits_inside_its_highlighted_row() {
-    // Phase 6 follow-up (owner's P6.9 live check): the top glyph poked out of the row's fill.
+    // The top glyph stays inside the row's fill.
     let mut h = app();
     author(&mut h, "a/(b/(c/(d/e)))/33");
     let fill = h.ctx.global_style().visuals.selection.bg_fill;

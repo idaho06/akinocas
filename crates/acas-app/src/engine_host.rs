@@ -1,7 +1,7 @@
-//! The engine host (implementation-plan P6.7b; ADR 0026 §3, ADR 0027 §2, §3): the engine runs on
+//! The engine host: the engine runs on
 //! one background thread, so a long computation never freezes the window. The thread owns the
 //! engine — made by a factory on the FIRST job, so a worker process starts with the first
-//! engine command, not when the window opens (Phase 4 follow-up 3) — receives jobs over a
+//! engine command, not when the window opens — receives jobs over a
 //! channel and sends the replies back over another. Dropping the host closes the job channel
 //! and the thread ends, dropping the engine (a worker process is killed then). When the app
 //! has set its egui context as the waker ([`EngineHost::set_waker`]), the thread also wakes the
@@ -92,7 +92,7 @@ impl EngineHost {
     }
 
     /// Sets the egui context the engine thread wakes right after sending a reply, so the
-    /// answer shows without any input (P6.7b): the app calls this from every frame; cloning a
+    /// answer shows without any input: the app calls this from every frame; cloning a
     /// context is cheap.
     pub(crate) fn set_waker(&mut self, ctx: egui::Context) {
         if let Ok(mut waker) = self.waker.lock() {
@@ -185,7 +185,7 @@ fn thread_loop<E: Engine + 'static>(
         {
             break;
         }
-        // Wake the UI, so the reply is drawn without any input (P6.7b).
+        // Wake the UI, so the reply is drawn without any input.
         if let Ok(waker) = waker.lock()
             && let Some(ctx) = waker.as_ref()
         {

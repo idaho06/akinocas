@@ -40,11 +40,11 @@ fn key_event(key: Key, pressed: bool, modifiers: Modifiers) -> Event {
 /// How long [`settle`] waits for an engine job: a guard against a hung job, not a timing
 /// requirement. Generous, because on the Windows VM the worker tests running in parallel queue
 /// up behind each other's worker starts (one process start at a time, each scanned), and a
-/// job waited more than five seconds there (P6.11).
+/// job waited more than five seconds there.
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Runs frames until no engine job is running (the engine works on its own thread, P6.7b),
-/// for at most [`SETTLE_LIMIT`]; panics if a job is still running then.
+/// Runs frames until no engine job is running (the engine works on its own thread), for at
+/// most [`SETTLE_LIMIT`]; panics if a job is still running then.
 pub fn settle<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>) {
     let start = std::time::Instant::now();
     while h.state().busy() {
@@ -95,8 +95,7 @@ pub fn letter<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, c: char) {
     press_with(h, key, Some(&c.to_string()));
 }
 
-/// `Alt+letter`, as typed: Alt down, the letter (with its text), Alt up — a menu's mnemonic
-/// (P6.4).
+/// `Alt+letter`, as typed: Alt down, the letter (with its text), Alt up — a menu's mnemonic.
 pub fn alt_letter<E: Engine>(h: &mut Harness<'_, AkinoApp<E>>, c: char) {
     let key = Key::from_name(&c.to_ascii_uppercase().to_string()).expect("letter key");
     h.event(key_event(Key::AltLeft, true, Modifiers::ALT));
@@ -157,7 +156,7 @@ pub fn glyph_id(font: &MathFont, c: char) -> u16 {
     u16::try_from(id).expect("u16 id")
 }
 
-// ---------------------------------------------------------------- a slow engine (P6.7b, P6.3)
+// ---------------------------------------------------------------- a slow engine
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

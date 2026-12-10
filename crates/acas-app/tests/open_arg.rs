@@ -1,6 +1,5 @@
-//! A session file given on the command line (implementation-plan P9.3b; ADR 0031 §8;
-//! research/spike-s9-package.md §5): `akinocas file.acas` opens the file on the first frame, as
-//! File ▸ Open would, so the Windows installer's `.acas` association works.
+//! A session file given on the command line: `akinocas file.acas` opens the file on the first
+//! frame, as File ▸ Open would, so the Windows installer's `.acas` association works.
 
 mod common;
 use common::*;

@@ -1,4 +1,4 @@
-//! The engine worker entry point (implementation-plan P4.4; ADR 0024 §5): the app's own
+//! The engine worker entry point: the app's own
 //! executable started with [`FLAG`] serves the symplex engine on stdin and stdout, and the app
 //! starts it with [`command`].
 

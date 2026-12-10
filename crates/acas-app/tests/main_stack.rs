@@ -1,7 +1,7 @@
 //! The main thread's stack budget: the app parses, lays out and simplifies on the UI thread, so
-//! the deepest input the parser accepts (`MAX_DEPTH`, E3) must get through the whole pipeline
+//! the deepest input the parser accepts (`MAX_DEPTH`) must get through the whole pipeline
 //! within [`MAIN_STACK_BYTES`]. On Windows the main thread has only 1 MiB unless the linker is
-//! told otherwise (build.rs); debug frames there overflowed a 2 MiB test thread at depth 100.
+//! told otherwise; there a 2 MiB test thread overflows in debug at depth 100.
 
 use acas_app::MAIN_STACK_BYTES;
 use acas_engine::{CancelToken, Engine, EngineOp, EngineRequest};

@@ -1,7 +1,6 @@
-//! The command line (implementation-plan P9.3b; ADR 0031 §8), parsed with clap (the owner's
-//! choice, 2026-12-08): `akinocas [FILE]` opens the session file, so the `.acas` file
-//! association of the Windows installer works; `--version` and `--help` as usual; the hidden
-//! `--engine-worker` is how the app starts its engine worker (P4.4).
+//! The command line, parsed with clap: `akinocas [FILE]` opens the session file, so the `.acas`
+//! file association of the Windows installer works; `--version` and `--help` as usual; the hidden
+//! `--engine-worker` is how the app starts its engine worker.
 
 use std::path::PathBuf;
 
@@ -18,7 +17,7 @@ pub struct Cli {
     /// The session file (`*.acas`) to open.
     pub file: Option<PathBuf>,
     /// Serve the engine on stdin and stdout instead of opening a window: the app starts its own
-    /// worker process with it (P4.4).
+    /// worker process with it.
     #[arg(long, hide = true)]
     pub engine_worker: bool,
 }

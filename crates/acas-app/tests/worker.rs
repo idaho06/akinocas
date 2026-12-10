@@ -1,5 +1,5 @@
 //! The engine worker entry point: `acas-app --engine-worker` serves symplex, and the app runs its
-//! engine through it (implementation-plan P4.4; ADR 0024 §5).
+//! engine through it.
 
 mod common;
 use common::*;
@@ -88,7 +88,7 @@ fn the_worker_simplifies_through_the_process_runner() {
         time_limit_ms: 30_000,
     };
     // The worker gives what symplex gives in this process: `x + 1` up to term order, which the
-    // presentation pass settles in P4.9.
+    // presentation pass settles.
     let in_process = SymplexEngine::new().run(&request, &CancelToken::new());
     let Ok(EngineOutput { results, note }) = &in_process else {
         panic!("{in_process:?}");
@@ -103,7 +103,7 @@ fn the_worker_simplifies_through_the_process_runner() {
 
 #[test]
 fn a_runaway_integer_is_stopped_by_the_time_limit() {
-    // 9^9^9 = 9^387420489 has about 370 million digits. With the caps lifted (P4.5) symplex
+    // 9^9^9 = 9^387420489 has about 370 million digits. With the caps lifted symplex
     // tries to compute it; the worker's time limit stops it, and the next request works.
     let mut runner = ProcessRunner::new(worker_command()).expect("the worker starts");
     let request = |text: &str, time_limit_ms| EngineRequest {
@@ -209,7 +209,7 @@ fn the_app_simplifies_through_the_worker() {
     let mut h = harness(AkinoApp::with_worker_command(worker_command()).expect("app"));
     author(&mut h, "x+x");
     letter(&mut h, 's');
-    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
+    press(&mut h, Key::Enter); // the form's defaults
     let entries = h.state().session().entries();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].expr(), Some(&mul(vec![int(2), sym("x")])));
@@ -217,8 +217,8 @@ fn the_app_simplifies_through_the_worker() {
 
 #[test]
 fn the_worker_starts_with_the_first_engine_command() {
-    // Phase 4 follow-up 3 (P6.7b): the window opens without waiting for a worker, so an app
-    // whose worker cannot start opens quietly and says why at the first engine command.
+    // The window opens without waiting for a worker, so an app whose worker cannot start
+    // opens quietly and says why at the first engine command.
     let cmd = WorkerCommand {
         program: "/nonexistent/acas-no-such-worker".into(),
         args: vec![],
@@ -228,7 +228,7 @@ fn the_worker_starts_with_the_first_engine_command() {
     assert_eq!(h.state().status_text(), "");
     author(&mut h, "x+x");
     letter(&mut h, 's');
-    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
+    press(&mut h, Key::Enter); // the form's defaults
     let status = h.state().status_text();
     assert!(status.contains("cannot start engine worker"), "{status}");
 }
@@ -242,7 +242,7 @@ fn s_without_an_engine_shows_why_and_appends_nothing() {
     let mut h = harness(AkinoApp::with_worker_command(cmd).expect("app"));
     author(&mut h, "x+x");
     letter(&mut h, 's');
-    press(&mut h, Key::Enter); // the form's defaults (ADR 0027 §5)
+    press(&mut h, Key::Enter); // the form's defaults
     assert_eq!(h.state().session().entries().len(), 1);
     let status = h.state().status_text();
     assert!(

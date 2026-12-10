@@ -1,6 +1,5 @@
-//! The effect runtime (ADR 0026 §3, as amended by ADR 0027 §2; implementation-plan P6.7b,
-//! P8.1d): applies an [`Action`] with `update()` and runs the effects it returns, in order,
-//! until none are left. Engine jobs do NOT run here — [`Effect::RunEngine`] sends the job to
+//! The effect runtime: applies an [`Action`] with `update()` and runs the effects it returns,
+//! in order, until none are left. Engine jobs do NOT run here — [`Effect::RunEngine`] sends the job to
 //! the engine thread (the engine answers on a later frame with [`Action::EngineDone`] or
 //! [`Action::EngineUnavailable`], fed back through this same dispatch), and
 //! [`Effect::CancelEngine`] sets the job's cancel token. [`Effect::WriteFile`] and
@@ -8,8 +7,7 @@
 //! [`Action::FileWritten`]/[`Action::FileFailed`] and [`Action::FileRead`]/[`Action::FileFailed`].
 //! Every other effect is returned to the caller: the app's text widgets own the caret, and the
 //! clipboard, the window, the file dialog, the config directory and the plot's pictures (a
-//! screenshot needs a real window) are the app's (P6.2c, P6.4, P8.1d, P8.2c, P8.4b, P8.5;
-//! interaction.md §4, §5).
+//! screenshot needs a real window) are the app's.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -27,7 +25,7 @@ use crate::engine_host::EngineHost;
 /// [`Effect::ReadFile`] read and answered at once ([`read_answer`]).
 /// Every other effect is returned, in order, for the app itself to run: the caret, the
 /// clipboard, the window, the file dialog, the config directory and the plot's pictures are the
-/// app's (P6.2c, P6.4, P8.1d, P8.2c, P8.4b, P8.5; ADR 0029; interaction.md §4, §5).
+/// app's.
 pub(crate) fn dispatch(
     state: &mut AppState,
     registry: &Registry,
@@ -67,7 +65,7 @@ pub(crate) fn dispatch(
 }
 
 /// Writes `bytes` to `path` atomically and returns the answer for `update()`:
-/// [`Action::FileWritten`], or [`Action::FileFailed`] with the error's message (ADR 0029 §16).
+/// [`Action::FileWritten`], or [`Action::FileFailed`] with the error's message.
 pub(crate) fn write_answer(purpose: FilePurpose, path: PathBuf, bytes: &[u8]) -> Action {
     match acas_session::write_atomic(&path, bytes) {
         Ok(()) => Action::FileWritten(purpose, path),
@@ -78,7 +76,7 @@ pub(crate) fn write_answer(purpose: FilePurpose, path: PathBuf, bytes: &[u8]) ->
 /// Reads `path` as text and returns the answer for `update()`: [`Action::FileRead`], or
 /// [`Action::FileFailed`] with purpose [`FilePurpose::Open`] and the error's message — how
 /// [`Effect::ReadFile`] is answered here, and how a session file given on the command line is
-/// read on the app's first frame (implementation-plan P9.3b; ADR 0031 §8).
+/// read on the app's first frame.
 pub(crate) fn read_answer(path: PathBuf) -> Action {
     match std::fs::read_to_string(&path) {
         Ok(text) => Action::FileRead(path, text),

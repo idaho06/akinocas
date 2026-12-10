@@ -1,4 +1,4 @@
-//! The config directory (implementation-plan P8.2b; ADR 0029 §8, §9, §12): preferences, key map
+//! The config directory: preferences, key map
 //! and recent files read at start-up and written back, always in a temporary directory.
 
 mod common;
@@ -187,7 +187,7 @@ fn the_recent_files_are_loaded_at_start_up() {
     assert_eq!(h.state().recent(), files);
 }
 
-// ---------------------------------------------------------------- the preferences form (P8.2c)
+// ---------------------------------------------------------------- the preferences form
 
 #[test]
 fn the_forms_fonts_are_the_bundled_fonts() {
@@ -207,7 +207,7 @@ fn change_font_and_size(h: &mut App) {
         press(h, Key::Tab);
     }
     letter(h, '2');
-    // Past Theme (P9.2a) and Simplify before plotting.
+    // Past Theme and Simplify before plotting.
     for _ in 0..3 {
         press(h, Key::Tab);
     }
@@ -250,7 +250,7 @@ fn a_preferences_write_error_shows_in_the_status_line() {
     assert_eq!(h.state().math_size(), 30.0, "applied even when not saved");
 }
 
-// ---------------------------------------------------------------- font switch (ADR 0030; R11a)
+// ---------------------------------------------------------------- font switch
 
 /// File ▸ Preferences…, the math font's second option, then `Enter` (the size is kept).
 fn change_font(h: &mut App) {
@@ -283,9 +283,8 @@ fn glyph_bounds(h: &App) -> Vec<[f32; 4]> {
 
 #[test]
 fn a_font_switch_measures_the_entry_rows_again() {
-    // The rows were measured with the old font and kept: the second entry sat where the old
-    // font's first row ended. After the switch the list must look as if the app had started
-    // with the new font.
+    // After a font switch the rows are measured again with the new font: the list must look as
+    // if the app had started with the new font.
     let switched_dir = tempfile::tempdir().unwrap();
     let mut switched = app_in(switched_dir.path());
     author(&mut switched, "x^2/3 + sqrt(y)");
@@ -308,7 +307,7 @@ fn a_font_switch_measures_the_entry_rows_again() {
     assert_eq!(glyph_bounds(&switched), glyph_bounds(&fresh));
 }
 
-// ---------------------------------------------------------------- F10 through the key map (ADR 0030 §4; R11b)
+// ---------------------------------------------------------------- Through the key map
 
 #[test]
 fn moving_menu_open_in_the_key_map_frees_f10() {

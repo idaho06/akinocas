@@ -1,14 +1,13 @@
-//! The config directory (implementation-plan P8.2b; ADR 0009, ADR 0026, ADR 0029 §8–§9,
-//! §12, §16): `preferences.toml`, `keymap.toml` and `recent.toml`.
+//! The config directory: the preferences file, the key map file and the recent-files file.
 //!
 //! - A missing directory or file gives the defaults with no issue.
-//! - `preferences.toml` is read with [`acas_commands::Preferences::from_toml`]; its issues are
+//! - The preferences file is read with [`acas_commands::Preferences::from_toml`]; its issues are
 //!   returned as they are. An unknown `math_font` (not one of `MathFont::bundled()`'s names)
 //!   keeps the default font and adds the issue `preferences: math_font: unknown font "<name>"`.
-//! - `keymap.toml` is merged over the registry's defaults with `KeyMap::merge`; each
+//! - The key map file is merged over the registry's defaults with `KeyMap::merge`; each
 //!   `KeymapIssue` becomes the issue `keymap: <issue>`.
-//! - `recent.toml` holds `files = ["<path>", …]`, newest first. An unreadable file gives an
-//!   empty list.
+//! - The recent-files file holds `files = ["<path>", …]`, newest first. An unreadable
+//!   file gives an empty list.
 //! - Writing creates the directory when it is missing and goes through
 //!   `acas_session::write_atomic`; an error is returned as its message.
 //! - Tests use [`ConfigDir::at`] with a temporary directory; no test touches the real one.
@@ -83,7 +82,7 @@ impl ConfigDir {
             .map_err(|error| error.to_string())
     }
 
-    /// Reads `preferences.toml` (see the module docs).
+    /// Reads the preferences file (see the module docs).
     pub fn load_preferences(&self) -> (Preferences, Vec<String>) {
         let text = match self.read(PREFERENCES) {
             Some(Ok(text)) => text,
@@ -106,12 +105,12 @@ impl ConfigDir {
         (prefs, issues)
     }
 
-    /// Writes `preferences.toml`.
+    /// Writes the preferences file.
     pub fn save_preferences(&self, prefs: &Preferences) -> Result<(), String> {
         self.write(PREFERENCES, &prefs.to_toml())
     }
 
-    /// Reads `keymap.toml` over `registry`'s default keys (see the module docs).
+    /// Reads the key map file over `registry`'s default keys (see the module docs).
     pub fn load_keymap(&self, registry: &Registry) -> (KeyMap, Vec<String>) {
         let Some(Ok(text)) = self.read(KEYMAP) else {
             return (KeyMap::defaults(registry), Vec::new());
@@ -126,7 +125,7 @@ impl ConfigDir {
         )
     }
 
-    /// Reads `recent.toml`.
+    /// Reads the recent-files file.
     pub fn load_recent(&self) -> Vec<PathBuf> {
         let Some(Ok(text)) = self.read(RECENT) else {
             return Vec::new();
@@ -143,7 +142,7 @@ impl ConfigDir {
             .collect()
     }
 
-    /// Writes `recent.toml`.
+    /// Writes the recent-files file.
     pub fn save_recent(&self, recent: &[PathBuf]) -> Result<(), String> {
         let files: Vec<toml::Value> = recent
             .iter()

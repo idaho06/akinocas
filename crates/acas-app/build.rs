@@ -1,5 +1,5 @@
 //! Gives the Windows executable a [`MAIN_STACK_BYTES`] main-thread stack instead of the default
-//! 1 MiB (see src/stack.rs).
+//! 1 MiB.
 
 include!("src/stack.rs");
 

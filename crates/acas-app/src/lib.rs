@@ -1,4 +1,4 @@
-//! AkinoCAS desktop app (architecture.md §4.6; ADR 0016, 0017): the egui window, the author line,
+//! AkinoCAS desktop app: the egui window, the author line,
 //! the entry list and painter B, which draws `acas-render` display lists from a glyph atlas.
 
 pub mod app;
@@ -33,5 +33,5 @@ mod whichkey;
 
 pub use stack::MAIN_STACK_BYTES;
 
-// `winit` is a dependency only to enable its default features (see Cargo.toml).
+// `winit` is a dependency only to enable its default features.
 use winit as _;

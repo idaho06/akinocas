@@ -1,9 +1,8 @@
-//! The application window and its egui UI (architecture.md §4.6; ADR 0016, 0017, 0026 §5): the
-//! entry list, the author line (P2.8) and the status line (P2.9). The egui-free logic lives in
-//! `acas-commands` (`AppState` + `update()`) and `acas-keys` (`KeyMachine`): this frame's egui
-//! events go through the key machine, the commands it recognises through `update()`, and the
-//! engine jobs the effects ask for to the engine host, which runs them on their own thread
-//! (P6.7b; ADR 0026 §3, ADR 0027 §2).
+//! The application window and its egui UI: the entry list, the author line and the status
+//! line. The egui-free logic lives in `acas-commands` (`AppState` + `update()`) and `acas-keys`
+//! (`KeyMachine`): this frame's egui events go through the key machine, the commands it
+//! recognises through `update()`, and the engine jobs the effects ask for to the engine host,
+//! which runs them on their own thread.
 
 use std::marker::PhantomData;
 use std::path::PathBuf;
@@ -46,7 +45,7 @@ pub(crate) fn author_id() -> egui::Id {
     egui::Id::unique(AUTHOR_ID)
 }
 
-/// How soon the next frame is asked for while an engine job runs (P6.7b): only so the status
+/// How soon the next frame is asked for while an engine job runs: only so the status
 /// line's running time keeps counting in tenths of a second — the job's reply itself wakes the
 /// UI through the host's waker ([`EngineHost::set_waker`]).
 const REPAINT_WHILE_BUSY: Duration = Duration::from_millis(100);
@@ -63,7 +62,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     pub(crate) registry: Registry,
     /// The key map built from the registry's default key sequences.
     pub(crate) keymap: KeyMap,
-    /// The menu bar's data (P6.4 loop c1; ADR 0027 §4, §9), built once in [`Self::build`] —
+    /// The menu bar's data, built once in [`Self::build`] —
     /// the registry never changes after it — and cloned (an `Rc`) into each frame's keyboard
     /// layer and menu bar.
     menus: Rc<[Menu]>,
@@ -75,70 +74,70 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The entry list's scroll memory: the highlight and the selected part it last scrolled
     /// to, so they scroll only when they change and the mouse wheel stays free otherwise.
     scrolled_to: ScrolledTo,
-    /// The palette's scroll memory (implementation-plan P9.7, the owner's P6.4 live check):
+    /// The palette's scroll memory:
     /// the chosen row the palette last scrolled into view, so it scrolls only when the
     /// selection changes and a mouse-wheel scroll of the list is not fought every frame.
     palette_scrolled: Option<usize>,
-    /// The layout cache (P6.9): every entry's formula laid out at most once per selection, plus
+    /// The layout cache: every entry's formula laid out at most once per selection, plus
     /// the counter [`Self::layouts`] reports.
     cache: LayoutCache,
-    /// The author preview's cached state (P6.9): the last preview, keyed by the author text,
+    /// The author preview's cached state: the last preview, keyed by the author text,
     /// the session's entry count and the math size.
     preview: Option<Preview>,
-    /// The author line's error mark (P6.8): the failed accept's text and error span, underlined
+    /// The author line's error mark: the failed accept's text and error span, underlined
     /// while the author text is unchanged; `None` while typing or when the line parses.
     error_mark: Option<ErrorMark>,
-    /// The entry list's cached label metrics (P6.9), for the row heights.
+    /// The entry list's cached label metrics, for the row heights.
     rows: EntryRows,
-    /// The engine host (P6.7b): runs engine jobs on their own thread, started lazily with the
+    /// The engine host: runs engine jobs on their own thread, started lazily with the
     /// first job; its replies are drained at the start of every frame and it records every
     /// request sent, timing every job for the status line's time part.
     host: EngineHost,
-    /// The which-key popup's state (P6.6; interaction.md §6; ADR 0027 §19): when the pending
+    /// The which-key popup's state: when the pending
     /// prefix started, recomputed every frame after the keyboard is handled.
     whichkey: WhichKey,
-    /// The form panel's state (P6.2c; ADR 0027 §5, §19): the last (command, focused field)
+    /// The form panel's state: the last (command, focused field)
     /// seen, for the focus and the whole-text selection of a newly focused field.
     form: Form,
-    /// The menu bar's state (P6.4 loop c1; ADR 0027 §4, §9; spike S5 K1/K2): the per-menu ids
+    /// The menu bar's state: the per-menu ids
     /// recorded while drawing, the menu to open on the next draw, the focus requests —
     /// see [`crate::menu`].
     pub(crate) menu: MenuBar,
-    /// The plot pane's app-side state (implementation-plan P7.10; ADR 0028 §14): the data rect as
+    /// The plot pane's app-side state: the data rect as
     /// last drawn and the sample cache with its counter — see [`crate::plot`].
     plot: PlotPane,
-    /// The help pane's app-side state (implementation-plan P9.1b; ADR 0031 §4): the panel's
+    /// The help pane's app-side state: the panel's
     /// rect and the scroll offset as last drawn, and the pending scroll steps — see
     /// [`crate::help`].
     help: HelpPane,
-    /// The config directory (implementation-plan P8.2b; ADR 0029 §8, §9, §12): read at start-up
-    /// by [`Self::with_config`], and where `SaveRecent` writes `recent.toml`; `None` keeps
-    /// nothing.
+    /// The config directory: read at start-up
+    /// by [`Self::with_config`], and where `SaveRecent` writes the recent-files file; `None`
+    /// keeps nothing.
     config: crate::config::ConfigDir,
-    /// The file chooser (implementation-plan P8.1d; ADR 0029 §1): started for each
+    /// The file chooser: started for each
     /// `AppEffect::ChooseFile`; without one every dialog is answered as cancelled.
     chooser: Option<Box<dyn crate::files::FileChooser>>,
-    /// The purpose of the file dialog currently open, if any (P8.1d): while one is open a
+    /// The purpose of the file dialog currently open, if any: while one is open a
     /// second `ChooseFile` is ignored.
     dialog: Option<FilePurpose>,
     /// The session file given on the command line, opened on the first frame of
-    /// [`Self::show`] (implementation-plan P9.3b; ADR 0031 §8): `akinocas file.acas`, the
+    /// [`Self::show`]: `akinocas file.acas`, the
     /// `.acas` file association of the Windows installer.
     open_on_start: Option<PathBuf>,
-    /// The welcome screen (ADR 0036): while set, the entry list's central panel shows
+    /// The welcome screen: while set, the entry list's central panel shows
     /// [`crate::welcome`] instead of the entries, until the first user action — a key, a click
     /// or a wheel step, seen in [`Self::keyboard`] — clears it. The executable sets it when
     /// started without a session file ([`Self::with_welcome`]).
     welcome: bool,
-    /// The pending plot screenshot (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14): what it
+    /// The pending plot screenshot: what it
     /// is for, and the slot [`Self::request_shot`]'s `request_screenshot` callback fills;
     /// [`Self::finish_shot`] takes it on a later frame. While one is pending a second request
     /// is ignored.
     shot: Option<(ShotTarget, ShotSlot)>,
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
-    /// unsaved changes are settled; P8.1d).
+    /// unsaved changes are settled).
     quitting: bool,
-    /// The window title last sent to the window (ADR 0029 §7), so it is sent only when it
+    /// The window title last sent to the window, so it is sent only when it
     /// changes.
     sent_title: Option<String>,
     /// Keeps the app tied to its engine type; the host itself is not generic.
@@ -156,9 +155,8 @@ impl AkinoApp {
 
 impl AkinoApp<ProcessRunner> {
     /// The app the executable runs: the engine in a worker process started with
-    /// [`crate::worker::command`] — but only with the first engine command (P6.7b, Phase 4
-    /// follow-up 3): the window opens without waiting for a worker. See
-    /// [`AkinoApp::with_worker_command`].
+    /// [`crate::worker::command`] — but only with the first engine command: the window opens
+    /// without waiting for a worker. See [`AkinoApp::with_worker_command`].
     pub fn with_worker() -> Result<Self, RenderError> {
         match crate::worker::command() {
             Ok(cmd) => Self::with_worker_command(cmd),
@@ -182,7 +180,7 @@ impl AkinoApp<ProcessRunner> {
 }
 
 impl<E: Engine + 'static> AkinoApp<E> {
-    /// A new app over `engine`, whose host hands it over on the first engine request (P6.7b),
+    /// A new app over `engine`, whose host hands it over on the first engine request,
     /// with the default math font and an empty session. Fails only if a bundled font cannot be
     /// loaded.
     pub fn with_engine(engine: E) -> Result<Self, RenderError> {
@@ -195,9 +193,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// Builds the app around an engine made lazily by `factory` — called on the first engine
     /// request, on the host's thread — with the default math font, an empty session, the
-    /// built-in command registry restricted to symplex's capabilities (ADR 0027 §15: static,
-    /// independent of the lazy worker), its default key map and the menu bar's data built from
-    /// it once. Fails only if a bundled font cannot be loaded.
+    /// built-in command registry restricted to symplex's capabilities, its default key map and
+    /// the menu bar's data built from it once. Fails only if a bundled font cannot be loaded.
     fn build(factory: EngineFactory<E>) -> Result<Self, RenderError> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
@@ -235,10 +232,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         })
     }
 
-    /// The app with its config directory (implementation-plan P8.2b; ADR 0029 §9, §12): the
+    /// The app with its config directory: the
     /// preferences, the key map and the recent files are read from it, the session starts with
     /// the preferred settings, the math font and size follow the preferences, and every issue
-    /// found shows in the status line, joined by `; `. `SaveRecent` writes its `recent.toml`.
+    /// found shows in the status line, joined by `; `. `SaveRecent` writes the recent-files
+    /// file.
     pub fn with_config(mut self, config: crate::config::ConfigDir) -> Self {
         let (prefs, mut issues) = config.load_preferences();
         let (keymap, keymap_issues) = config.load_keymap(&self.registry);
@@ -250,7 +248,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.keymap = keymap;
         self.apply_font(&prefs, &mut issues);
         // At construction, before any frame: the one status message set directly, not
-        // through `update()` (ADR 0030 §4).
+        // through `update()`.
         if !issues.is_empty() {
             self.state.error(issues.join("; "));
         }
@@ -258,7 +256,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Applies the preferences' math font (implementation-plan P8.2b, P8.2c; ADR 0029 §9): the
+    /// Applies the preferences' math font: the
     /// font switches through [`MathFont::by_name`] and [`LoadedFont::new`] — an unknown name
     /// keeps the current font, and a load failure adds the issue `preferences: math_font:
     /// <error>` to `issues` — and the layout cache and the author preview start over when the
@@ -273,7 +271,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     if loaded.font().name != self.font.font().name {
                         self.cache = LayoutCache::new();
                         self.preview = None;
-                        // The rows' heights were measured through the old font (ADR 0030).
+                        // The rows' heights were measured through the old font.
                         self.rows = EntryRows::new();
                     }
                     self.font = loaded;
@@ -283,9 +281,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The app with the commands `ids` greyed, as a later phase's commands are (ADR 0027 §4;
-    /// ADR 0031, owner 2026-12-08: no command is greyed in 0.1.0, and tests grey one with this):
-    /// the registry and the menus built from it.
+    /// The app with the commands `ids` greyed (tests grey one with this): the registry and the
+    /// menus built from it.
     pub fn with_unavailable(mut self, ids: &[&str]) -> Self {
         self.registry = self.registry.with_unavailable(ids);
         self.menus = self.registry.menus().into();
@@ -293,15 +290,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The app that opens the session file `path` on its first frame, as File ▸ Open would —
-    /// the title, the status line and the recent files follow — or says why it could not
-    /// (implementation-plan P9.3b; ADR 0031 §8: `akinocas file.acas`, the `.acas` file
-    /// association).
+    /// the title, the status line and the recent files follow — or says why it could not.
     pub fn with_open(mut self, path: std::path::PathBuf) -> Self {
         self.open_on_start = Some(path);
         self
     }
 
-    /// The app that shows the welcome screen (ADR 0036): the executable sets this when it is
+    /// The app that shows the welcome screen: the executable sets this when it is
     /// started without a session file, so a bare `akinocas` shows it in the entry list's space
     /// until the first user action.
     pub fn with_welcome(mut self) -> Self {
@@ -309,12 +304,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Whether the welcome screen (ADR 0036) is still shown.
+    /// Whether the welcome screen is still shown.
     pub fn welcome(&self) -> bool {
         self.welcome
     }
 
-    /// The app with this file chooser (implementation-plan P8.1d); without one, every dialog
+    /// The app with this file chooser; without one, every dialog
     /// is answered as cancelled.
     pub fn with_chooser(mut self, chooser: impl crate::files::FileChooser + 'static) -> Self {
         self.chooser = Some(Box::new(chooser));
@@ -326,18 +321,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// frame's events.
     pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        // P9.3b (ADR 0031 §8): a session file given on the command line opens on the first
-        // frame, before anything else reads the state — read exactly as the runtime answers
-        // `Effect::ReadFile` ([`read_answer`]) and the answer dispatched, so every effect (the
-        // title, the status line, the recent files) follows as for File ▸ Open.
+        // A session file given on the command line opens on the first frame, before anything
+        // else reads the state — read exactly as the runtime answers `Effect::ReadFile`
+        // ([`read_answer`]) and the answer dispatched, so every effect (the title, the status
+        // line, the recent files) follows as for File ▸ Open.
         if let Some(path) = self.open_on_start.take() {
-            // ADR 0036: a session file given on the command line replaces the welcome screen.
+            // A session file given on the command line replaces the welcome screen.
             self.welcome = false;
             let answer = read_answer(path);
             self.dispatch(&ctx, answer);
         }
         // Let the engine thread wake this context when it sends a reply, so the answer shows
-        // without any input (P6.7b); cloning the context is cheap, so repeat it every frame.
+        // without any input; cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
         self.poll_dialog(&ctx);
@@ -355,23 +350,21 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if let Some(id) = self.menu.focus_request.take() {
             ctx.memory_mut(|m| m.request_focus(id));
         }
-        // The which-key popup's state follows the key machine's pending prefix (P6.6;
-        // interaction.md §6; ADR 0027 §19): no prefix, none pending; a new or changed prefix,
-        // started now.
+        // The which-key popup's state follows the key machine's pending prefix: no prefix, none
+        // pending; a new or changed prefix, started now.
         self.whichkey.update(self.machine.pending(), ctx.time());
         if self.state.busy() {
             // The engine works on its own thread: only the status line's running time changes
             // on its own, so a slow repaint is enough — the reply itself wakes the UI through
-            // the host's waker (P6.7b).
+            // the host's waker.
             ctx.request_repaint_after(REPAINT_WHILE_BUSY);
         }
         self.focus_author(&ctx);
         self.form.focus(&self.state, &ctx);
-        // The command palette's query field (implementation-plan P6.5 loop c; ADR 0027 §9,
-        // §16): in Palette mode it holds the focus, like the author line's and a form
-        // field's.
+        // The command palette's query field: in Palette mode it holds the focus, like the
+        // author line's and a form field's.
         crate::palette::focus(&self.state, &ctx);
-        // The menu bar (P6.4 loop c1; ADR 0027 §4, §9; interaction.md §4; spike S5 K1/K2):
+        // The menu bar:
         // declared first, as the window's top panel.
         let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
         let status = self.state.status_line(&self.registry);
@@ -383,9 +376,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
         // The author line edits a copy of the text; an edit goes back through `update()` as
-        // `Action::AuthorEdit` after the panels (ADR 0030 §4), as the palette's query does.
-        // A click on the line is reported too (implementation-plan P9.7, the owner's P6.4
-        // live check), for the author-mode entry below; the hint is set only in Author mode.
+        // `Action::AuthorEdit` after the panels, as the palette's query does.
+        // A click on the line is reported too, for the author-mode entry below; the hint is set
+        // only in Author mode.
         let author_out = egui::Panel::bottom("author")
             .show(ui, |ui| {
                 crate::author::show(
@@ -399,7 +392,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 )
             })
             .inner;
-        // The form panel (P6.2c; ADR 0027 §19): declared after the author panel, so it sits
+        // The form panel: declared after the author panel, so it sits
         // just above the author line — a bottom panel, not a popup or a modal. Its edits are
         // collected while drawing and dispatched after the panels, so the state is not
         // mutated while they borrow it.
@@ -410,10 +403,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else {
             Vec::new()
         };
-        // The plot pane (implementation-plan P7.10; ADR 0028 §3, §14; spike S7): declared before
+        // The plot pane: declared before
         // the CentralPanel, so the entry list takes what is left — right of it when the pane is
         // Beside, below it when Under, nothing when Hidden. While the help pane is open
-        // (implementation-plan P9.1b; ADR 0031 §4) it takes the plot pane's place instead —
+        // it takes the plot pane's place instead —
         // declared just as early, and the plot pane reports no frame. The help pane's `show`
         // runs every frame, also while it is closed, so it can reset its rect and offset then.
         crate::help::show(
@@ -434,10 +427,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         };
         // The entry list (the CentralPanel): its mouse actions — a click on a row's
         // `Action::Highlight(n)`, a `Ctrl`/`Cmd` + wheel zoom step over the list — are
-        // collected while drawing and dispatched after the panels (implementation-plan P9.7,
-        // the owner's P6.4 live check), so the state is not mutated while the list borrows it.
-        // ADR 0036: while the welcome screen is shown, it takes the entry list's space (the
-        // central panel); the menu bar, the author line and the status line stay.
+        // collected while drawing and dispatched after the panels, so the state is not mutated
+        // while the list borrows it.
+        // While the welcome screen is shown, it takes the entry list's space (the central
+        // panel); the menu bar, the author line and the status line stay.
         let welcome = self.welcome;
         let welcome_font = self.font.font().name;
         let welcome_size = self.state.prefs.math_size as f32;
@@ -467,16 +460,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if let Some(text) = author_out.edit {
             self.dispatch(&ctx, Action::AuthorEdit(text));
         }
-        // P9.7 (the owner's P6.4 live check): a click on the author line while the mode is not
-        // Author enters Author mode, running the commands [`author_click_commands`] lists for
-        // the mode; in the other modes a click does nothing.
+        // A click on the author line while the mode is not Author enters Author mode, running
+        // the commands [`author_click_commands`] lists for the mode; in the other modes a click
+        // does nothing.
         if author_out.clicked && self.state.mode != Mode::Author {
             for &id in author_click_commands(self.state.mode) {
                 self.dispatch(&ctx, Action::Run(CommandId::new(id)));
             }
         }
-        // The which-key popup floats above everything, just above the status line (P6.6;
-        // ADR 0027 §19).
+        // The which-key popup floats above everything, just above the status line.
         self.whichkey.show(
             &ctx,
             &self.keymap,
@@ -484,11 +476,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.state.mode,
             status_panel.response.rect.height(),
         );
-        // The command palette (implementation-plan P6.5 loop c; ADR 0027 §9, §16;
-        // interaction.md §2): a floating area drawn last, so it floats above everything,
-        // anchored top-centre just below the menu bar. Its edits are collected while
-        // drawing and dispatched after, so the state is not mutated while it is drawn (as
-        // the form panel's are, P6.2c).
+        // The command palette: a floating area drawn last, so it floats above everything,
+        // anchored top-centre just below the menu bar. Its edits are collected while drawing and
+        // dispatched after, so the state is not mutated while it is drawn (as the form
+        // panel's are).
         let palette_actions = crate::palette::show(
             &self.state,
             &self.registry,
@@ -500,7 +491,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         for action in palette_actions {
             self.dispatch(&ctx, action);
         }
-        // The menu bar's mode/popup sync (P6.4 loop c1; ADR 0027 §9): a popup open while the
+        // The menu bar's mode/popup sync: a popup open while the
         // mode is not Menu enters Menu mode; Menu mode with no popup open leaves it.
         self.menu_after_draw(&ctx);
     }
@@ -513,9 +504,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// ↑/↓ navigation needs it.
     fn keyboard(&mut self, ctx: &egui::Context, menus: &[Menu]) {
         let events = ctx.input_mut(|i| std::mem::take(&mut i.events));
-        // ADR 0036: the welcome screen disappears on any first action — a key, a click or a
-        // wheel step. The event itself is processed as usual, so the first key both dismisses
-        // the screen and runs its command. A pointer move is no action.
+        // The welcome screen disappears on any first action — a key, a click or a wheel step.
+        // The event itself is processed as usual, so the first key both dismisses the screen and
+        // runs its command. A pointer move is no action.
         if self.welcome
             && events.iter().any(|event| {
                 matches!(
@@ -551,7 +542,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// prefix or a consumed event is dropped, and a passed event goes back to egui (`kept`). In
     /// Form mode, a passed text on a choice field (which has no text widget to take it) is
     /// dispatched as `Action::FormEdit` of the focused field instead — a choice letter picks the
-    /// option and moves on (ADR 0027 §7; interaction.md §5).
+    /// option and moves on.
     fn feed_key(
         &mut self,
         ctx: &egui::Context,
@@ -579,8 +570,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     && let Some((focus, field)) = self.focused_field()
                     && is_choice(&field.kind)
                 {
-                    // P8.1e (the owner's P8.1d live check): `←`/`→` step through the focused
-                    // choice's options, wrapping, keeping the focus.
+                    // `←`/`→` step through the focused choice's options, wrapping, keeping the
+                    // focus.
                     self.dispatch(ctx, Action::FormStep(focus, step));
                 } else {
                     kept.push(event);
@@ -597,31 +588,29 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Applies `action` to the state with `update()` and runs the effects it returns — the engine
-    /// jobs through the host, on the engine's own thread (P6.7b; ADR 0026 §3), the file writes
-    /// and reads in the runtime (P8.1d) — and runs the effects the runtime leaves to the app:
+    /// jobs through the host, on the engine's own thread, the file writes
+    /// and reads in the runtime — and runs the effects the runtime leaves to the app:
     /// every [`acas_commands::Effect::InsertText`] it produced is inserted at the caret (F3/F4;
     /// see [`Self::insert_text`]), [`acas_commands::Effect::CopyText`] goes to the clipboard
     /// (Edit ▸ Copy as text / LaTeX), [`acas_commands::Effect::Quit`] closes the window
     /// (File ▸ Quit), [`acas_commands::Effect::ChooseFile`] starts the chooser's dialog (or is
     /// answered as cancelled when there is no chooser), and
-    /// [`acas_commands::Effect::SaveRecent`] writes `recent.toml` in the config directory
-    /// (implementation-plan P6.4, P8.1d; ADR 0027 §4, ADR 0029 §1, §8; interaction.md §4), and
-    /// [`acas_commands::Effect::SavePreferences`] applies the math font and size at once and
-    /// writes `preferences.toml` (implementation-plan P8.2c; ADR 0029 §9), and
+    /// [`acas_commands::Effect::SaveRecent`] writes the recent-files file in the config
+    /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font and size
+    /// at once and writes the preferences file, and
     /// [`acas_commands::Effect::ExportPlot`] / [`acas_commands::Effect::CopyPlotImage`] write the
     /// plot's picture: the SVG is built from the pane's curves and written at once, answered with
     /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export and the clipboard
     /// copy need a screenshot, so they start one ([`Self::request_shot`]) and are finished on a
-    /// later frame in [`Self::show`] (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14). An
-    /// accept of the author line that fails to parse is marked, so the line shows the error
-    /// (P6.8; see [`Self::mark_parse_error`]).
+    /// later frame in [`Self::show`]. An accept of the author line that fails to parse is marked,
+    /// so the line shows the error.
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
-        // P6.8: whether this is an accept of the author line, noted before the action is moved.
+        // Whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
         let mode = self.state.mode;
         let effects =
             crate::runtime::dispatch(&mut self.state, &self.registry, &mut self.host, action);
-        // ADR 0030 (implementation-plan R11a): a mode change the key machine did not cause —
+        // A mode change the key machine did not cause —
         // a click on the menu bar or the plot, the menu layer's keys — drops a pending prefix,
         // so the next key is not read as its continuation in the new mode.
         if self.state.mode != mode && !self.from_keys {
@@ -636,16 +625,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         for effect in effects {
             match effect {
                 Effect::InsertText(text) => self.insert_text(ctx, &text),
-                // P9.1b: the help pane scrolls on the next draw (ADR 0031 §4).
+                // The help pane scrolls on the next draw.
                 Effect::ScrollHelp(step) => self.help.scroll(step),
-                // Edit ▸ Copy as text / LaTeX / MathML (P6.4, P8.5): the clipboard is the app's.
+                // Edit ▸ Copy as text / LaTeX / MathML: the clipboard is the app's.
                 Effect::CopyText(text) => ctx.copy_text(text),
-                // File ▸ Quit (P6.4; ADR 0027 §4): close the app window.
+                // File ▸ Quit: close the app window.
                 Effect::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close)
                 }
-                // P8.1d: start the chooser's dialog for the request; while a dialog is open a
+                // Start the chooser's dialog for the request; while a dialog is open a
                 // second request is ignored, and with no chooser the dialog is cancelled.
                 Effect::ChooseFile(request) => {
                     if self.dialog.is_none() {
@@ -657,7 +646,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         }
                     }
                 }
-                // P8.2b: store the recent-file list in the config directory.
+                // Store the recent-file list in the config directory.
                 Effect::SaveRecent(recent) => {
                     if let Err(error) = self.config.save_recent(&recent) {
                         follow_ups.push(Action::Notice(
@@ -666,9 +655,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         ));
                     }
                 }
-                // P8.2c: apply the new math font at once, then write `preferences.toml`; a
-                // failed write shows on the status line (`preferences: …`) but the appearance
-                // stays applied.
+                // Apply the new math font at once, then write the preferences file; a failed
+                // write shows on the status line (`preferences: …`) but the appearance stays
+                // applied.
                 Effect::SavePreferences(prefs) => {
                     let mut issues = Vec::new();
                     self.apply_font(&prefs, &mut issues);
@@ -679,9 +668,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
                     }
                 }
-                // P8.4b, P8.5 (ADR 0029 §13–§14): the SVG is built from the pane's curves and
-                // written at once; the PNG and the clipboard copy need a screenshot, finished
-                // on a later frame ([`Self::finish_shot`]).
+                // The SVG is built from the pane's curves and written at once; the PNG and the
+                // clipboard copy need a screenshot, finished on a later frame
+                // ([`Self::finish_shot`]).
                 Effect::ExportPlot { path, format } => match format {
                     PlotFormat::Svg => {
                         let svg = crate::plot::svg_of(&self.state, &mut self.plot);
@@ -706,10 +695,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// Starts a plot screenshot for `target` (P8.4b PNG export, P8.5 Copy plot as image;
-    /// ADR 0029 §13–§14): asks egui for a screenshot of the window — the callback stores the
-    /// image in [`Self::shot`] and asks for a repaint, so the next frame's [`Self::show`]
-    /// finishes the shot. While a shot is pending a second request is ignored.
+    /// Starts a plot screenshot for `target` (PNG export, Copy plot as image): asks egui for a
+    /// screenshot of the window — the callback stores the image in [`Self::shot`] and asks for
+    /// a repaint, so the next frame's [`Self::show`] finishes the shot. While a shot is pending
+    /// a second request is ignored.
     fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
         if self.shot.is_some() {
             return;
@@ -725,13 +714,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         ctx.request_repaint();
     }
 
-    /// Finishes a pending plot screenshot once egui delivered it and the pane's rect is known
-    /// (P8.4b, P8.5; ADR 0029 §13–§14): the image is cropped to the pane, then encoded and
-    /// written as a PNG — answered `FileWritten`/`FileFailed` (purpose `ExportPlot`) — or put on
-    /// the clipboard.
+    /// Finishes a pending plot screenshot once egui delivered it and the pane's rect is known:
+    /// the image is cropped to the pane, then encoded and written as a PNG — answered
+    /// `FileWritten`/`FileFailed` (purpose `ExportPlot`) — or put on the clipboard.
     fn finish_shot(&mut self, ctx: &egui::Context) {
         let Some(rect) = self.plot.frame() else {
-            // The pane was hidden before the shot arrived (ADR 0030): drop the shot, so later
+            // The pane was hidden before the shot arrived: drop the shot, so later
             // ones are not ignored and this one is not finished later with a wrong crop.
             let answer = match self.shot.take() {
                 Some((ShotTarget::Png(path), _)) => Action::FileFailed(
@@ -773,7 +761,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The open file dialog's answer, if the chooser has one this frame (P8.1d): it goes back to
+    /// The open file dialog's answer, if the chooser has one this frame: it goes back to
     /// `update()` as `FileChosen` with the request's purpose, and the dialog is free again.
     fn poll_dialog(&mut self, ctx: &egui::Context) {
         let Some(purpose) = self.dialog else {
@@ -786,7 +774,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.dispatch(ctx, Action::FileChosen(purpose, answer));
     }
 
-    /// The window's close button (ADR 0029 §3): the close is cancelled and routed through
+    /// The window's close button: the close is cancelled and routed through
     /// `CloseRequested`, so the unsaved form can settle it first; once the app is quitting, the
     /// close goes through.
     fn intercept_close(&mut self, ctx: &egui::Context) {
@@ -796,7 +784,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The window title follows the state (ADR 0029 §7); it is sent only when it changes.
+    /// The window title follows the state; it is sent only when it changes.
     fn sync_title(&mut self, ctx: &egui::Context) {
         let title = self.state.title();
         if self.sent_title.as_ref() != Some(&title) {
@@ -805,13 +793,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// P6.8 error display: when an accept of the author line (`author.accept` /
+    /// Error display: when an accept of the author line (`author.accept` /
     /// `author.accept_simplify`) leaves the app in Author mode with the line unchanged because
     /// it does not parse, put the caret at the error's span start — as Derive put the cursor
     /// where the error was — through the text edit's stored state, and remember the failed text
     /// and its error span, so [`crate::author::show`] underlines the span while the text is
     /// unchanged. A line that parses (accepted, or a trailing-`=` guess refused while a job
-    /// runs, ADR 0027 §2) and a blank line mark nothing.
+    /// runs) and a blank line mark nothing.
     fn mark_parse_error(&mut self, ctx: &egui::Context) {
         if self.state.mode != Mode::Author || self.state.author.trim().is_empty() {
             return;
@@ -831,8 +819,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Inserts `text` at the caret of the text widget that owns the keyboard in this mode — the
-    /// focused form field's edit (Form mode) or the author line (Author mode); F3/F4
-    /// (`Effect::InsertText`; interaction.md §5): the widget owns the caret, so the text goes in
+    /// focused form field's edit (Form mode) or the author line (Author mode); F3/F4. The widget
+    /// owns the caret, so the text goes in
     /// through its state ([`crate::form::insert_at_caret`]) and the result is dispatched as a
     /// `FormEdit` of the focused field, or written to `state.author`. Does nothing in the other
     /// modes, when no form is open, or when the focused field is a choice (it has no text
@@ -858,7 +846,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// Drains every reply the engine host has sent so far — each timed on the host's clock as
-    /// it is collected — and feeds each into the dispatch (P6.7b): a job's answer becomes
+    /// it is collected — and feeds each into the dispatch: a job's answer becomes
     /// [`Action::EngineDone`], a failed engine start [`Action::EngineUnavailable`].
     fn collect_replies(&mut self, ctx: &egui::Context) {
         for reply in self.host.take_replies() {
@@ -870,25 +858,25 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// The focus of the author line (S5 #7): in Author mode the line holds the keyboard
-    /// focus; in any other mode its focus is surrendered.
+    /// The focus of the author line: in Author mode the line holds the keyboard focus; in any
+    /// other mode its focus is surrendered.
     fn focus_author(&self, ctx: &egui::Context) {
         crate::form::hold_focus(ctx, author_id(), self.state.mode == Mode::Author);
     }
 
     /// How many times a formula was laid out (MathML, parse and layout) since the app started:
-    /// the entries and the author preview. A repaint that changes nothing adds none (P6.9).
+    /// the entries and the author preview. A repaint that changes nothing adds none.
     pub fn layouts(&self) -> u64 {
         self.cache.layouts()
     }
 
-    /// Whether an engine job is running (P6.7b: the engine works on its own thread).
+    /// Whether an engine job is running (the engine works on its own thread).
     pub fn busy(&self) -> bool {
         self.state.busy()
     }
 
-    /// Every engine request the app has sent, in order (P6.7b; for tests: the engine itself
-    /// lives on its own thread).
+    /// Every engine request the app has sent, in order (for tests: the engine itself lives on
+    /// its own thread).
     pub fn requests(&self) -> &[EngineRequest] {
         self.host.requests()
     }
@@ -898,38 +886,38 @@ impl<E: Engine + 'static> AkinoApp<E> {
         &self.glyphs
     }
 
-    /// The session's file, if it was saved or opened (P8.1d; for tests).
+    /// The session's file, if it was saved or opened.
     pub fn file(&self) -> Option<&std::path::Path> {
         self.state.file.as_deref()
     }
 
-    /// The recent files, newest first (P8.1d; for tests).
+    /// The recent files, newest first.
     pub fn recent(&self) -> &[std::path::PathBuf] {
         &self.state.recent
     }
 
-    /// The window title the app keeps on the window (ADR 0029 §7).
+    /// The window title the app keeps on the window.
     pub fn title(&self) -> String {
         self.state.title()
     }
 
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
-    /// unsaved changes are settled; P8.1d; for tests).
+    /// unsaved changes are settled; for tests).
     pub fn quitting(&self) -> bool {
         self.quitting
     }
 
-    /// The preferences in use (P8.2b; for tests).
+    /// The preferences in use.
     pub fn prefs(&self) -> &acas_commands::Preferences {
         &self.state.prefs
     }
 
-    /// The math font's name (P8.2b; for tests).
+    /// The math font's name.
     pub fn math_font(&self) -> &str {
         self.font.font().name
     }
 
-    /// The math size in points at the current zoom step (P8.2b; P6.4 loop c3): the preferences'
+    /// The math size in points at the current zoom step: the preferences'
     /// `math_size` (22 by default) scaled by 1.1 per step.
     pub fn math_size(&self) -> f32 {
         self.state.prefs.math_size as f32 * 1.1_f32.powi(self.state.zoom)
@@ -955,51 +943,48 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.mode
     }
 
-    /// The open command form, if any (for tests; ADR 0027 §5) — the panel draws it, and in
+    /// The open command form, if any — the panel draws it, and in
     /// Form mode its focused field takes the keyboard.
     pub fn form(&self) -> Option<&acas_commands::FormState> {
         self.state.form.as_ref()
     }
 
-    /// The open command palette, if any (for tests; implementation-plan P6.5 loop b;
-    /// ADR 0027 §9, §16) — the panel draws it, and in Palette mode its query field takes
-    /// the keyboard.
+    /// The open command palette, if any (for tests) — the panel draws it, and in Palette mode
+    /// its query field takes the keyboard.
     pub fn palette(&self) -> Option<&acas_commands::PaletteState> {
         self.state.palette.as_ref()
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the
-    /// highlighted entry's origin — `typed`, or `Simplify(#n)` (interaction.md §1).
+    /// highlighted entry's origin — `typed`, or `Simplify(#n)`.
     pub fn status_text(&self) -> String {
         self.state.status_text(&self.registry)
     }
     /// The plot pane's interaction state: the cross, the pane's size in pixels, trace and the
-    /// current curve (implementation-plan P7.9 loop b; for tests).
+    /// current curve.
     pub fn plot_state(&self) -> &acas_commands::PlotState {
         &self.state.plot
     }
 
     /// The plot pane's data area (the frame inside the axes) in screen points, as last drawn;
-    /// `None` while the pane is hidden (implementation-plan P7.10; ADR 0028 §11; for tests).
+    /// `None` while the pane is hidden.
     pub fn plot_rect(&self) -> Option<egui::Rect> {
         self.plot.frame()
     }
 
-    /// The help pane's rect in screen points, as last drawn; `None` while it is closed
-    /// (implementation-plan P9.1b; ADR 0031 §4; for tests).
+    /// The help pane's rect in screen points, as last drawn; `None` while it is closed.
     pub fn help_rect(&self) -> Option<egui::Rect> {
         self.help.rect()
     }
 
-    /// The help pane's vertical scroll offset in points, as last drawn; 0 when closed
-    /// (implementation-plan P9.1b; ADR 0031 §4; for tests).
+    /// The help pane's vertical scroll offset in points, as last drawn; 0 when closed.
     pub fn help_offset(&self) -> f32 {
         self.help.offset()
     }
 
     /// How many times a curve was sampled since the app started: a repaint that changes neither
-    /// the curves, the view nor the pane's size samples none (implementation-plan P7.10, as
-    /// [`Self::layouts`] for P6.9).
+    /// the curves, the view nor the pane's size samples none (like [`Self::layouts`] for
+    /// formulas).
     pub fn samples(&self) -> u64 {
         self.plot.samples()
     }
@@ -1041,7 +1026,7 @@ impl<'a> FormulaPainter<'a> {
     /// The cached laid-out form of `entry`'s formula at `selection` (`None` = no selection, a
     /// root path = the whole entry): laid out at this painter's size and counted on the first
     /// use of the key, cached after; `None` for a comment or a failed layout — the failure is
-    /// cached too, so it is not retried on every frame (P6.9).
+    /// cached too, so it is not retried on every frame.
     pub(crate) fn entry_list(
         &mut self,
         entry: &Entry,
@@ -1098,10 +1083,10 @@ impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
     }
 }
 
-/// The slot a `request_screenshot` callback fills with the window's picture (P8.4b, P8.5).
+/// The slot a `request_screenshot` callback fills with the window's picture.
 type ShotSlot = Arc<Mutex<Option<Arc<egui::ColorImage>>>>;
 
-/// What a pending plot screenshot is for (implementation-plan P8.4b, P8.5; ADR 0029 §13–§14):
+/// What a pending plot screenshot is for:
 /// see [`AkinoApp::request_shot`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ShotTarget {
@@ -1122,7 +1107,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The step of a pressed `←` (−1) or `→` (+1) with plain modifiers (as the menu bar's arrows),
-/// else `None` (P8.1e).
+/// else `None`.
 fn arrow_step(event: &egui::Event) -> Option<i32> {
     match event {
         egui::Event::Key {
@@ -1139,7 +1124,7 @@ fn arrow_step(event: &egui::Event) -> Option<i32> {
     }
 }
 
-/// Applies the theme preference to egui (implementation-plan P9.2b; ADR 0031 §6), once each
+/// Applies the theme preference to egui, once each
 /// time it differs from egui's: at the first frame (the preferences are read before there is a
 /// context) and after View ▸ Theme or the preferences form changed it. The math ink and the
 /// highlight are read from the visuals every frame ([`PaintColors::from_visuals`]), so nothing
@@ -1155,11 +1140,9 @@ fn sync_theme(prefs: &Preferences, ctx: &egui::Context) {
     }
 }
 
-/// The commands a click on the author line runs to enter Author mode from `mode`
-/// (implementation-plan P9.7, the owner's P6.4 live check): from Home or Select `author.start`
-/// runs at once (from Select the selection is kept, ADR 0034, so F3/F4 paste the selected part);
-/// from Plot `plot.exit` runs first, then `author.start`; in any other mode (Author, Form,
-/// Menu, Palette, Help) a click does nothing.
+/// The commands a click on the author line runs to enter Author mode from `mode`: from Home or
+/// Select `author.start` runs at once; from Plot `plot.exit` runs first, then `author.start`;
+/// in any other mode (Author, Form, Menu, Palette, Help) a click does nothing.
 fn author_click_commands(mode: Mode) -> &'static [&'static str] {
     match mode {
         Mode::Home | Mode::Select => &["author.start"],
