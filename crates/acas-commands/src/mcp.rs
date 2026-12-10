@@ -168,8 +168,8 @@ pub enum McpRequestKind {
         /// The file path.
         path: String,
     },
-    /// Add `expr` as a plot curve, when it is plottable, and render it; the reply is the
-    /// 1-based curve index and the SVG document.
+    /// Append `expr` as an entry and add it as a plot curve, when it is plottable, and render
+    /// it; the reply is the 1-based curve index and the SVG document.
     PlotAdd {
         /// The expression, in input syntax.
         expr: String,
@@ -501,9 +501,11 @@ fn open(state: &mut AppState, path: &str) -> Result<String, String> {
 }
 
 /// The MCP `plot add`: parses the expression, expands the session's definitions, classifies and
-/// compiles the curve, samples it over the requested view and size, adds it as a curve and
-/// returns its 1-based index and the SVG picture — or why it is not plottable. A parametric
-/// curve needs a parameter range the request does not carry, so it is refused.
+/// compiles the curve, samples it over the requested view and size, then appends the typed
+/// expression as an authored entry, adds the expanded expression as a curve pointing at that
+/// entry, and returns the curve's 1-based index and the SVG picture; a failure before that
+/// point is the reply and adds nothing. A parametric curve needs a parameter range the request
+/// does not carry, so it is refused.
 fn plot_add_svg(
     state: &mut AppState,
     text: &str,
@@ -534,9 +536,14 @@ fn plot_add_svg(
         view_args.height.unwrap_or(400),
     );
     let polylines = compiled.sample(view.x, &view, size);
+    // Like plotting a typed entry in the window: the typed expression lands as an authored
+    // entry first and the curve's source points at it, so the legend shows `#n: …`.
+    let id = state
+        .session
+        .append(expr, Some(text.to_owned()), Provenance::Authored);
     state.session.add_curve(Curve {
         expr: expanded,
-        source: None,
+        source: Some(id),
         range: None,
     });
     // A mirrored window shows the new curve: setting the last-shown place reveals a hidden
