@@ -308,6 +308,8 @@ fn plot_returns_svg_over_the_channel() {
         .expect("an svg block");
     assert!(svg.contains("<svg"), "{res}");
     assert!(svg.contains("<path class=\"curve\""), "{res}");
+    // The plotted expression lands as an entry, as plotting a typed entry in the window does.
+    assert_eq!(rig.state.session.entries().len(), 1);
 }
 
 #[test]

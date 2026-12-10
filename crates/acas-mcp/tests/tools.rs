@@ -495,6 +495,11 @@ fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     // A second plot adds a second curve.
     let res = s.call(3, "plot", json!({"expr": "x^3"}));
     assert!(Server::text(&res).contains("curve #2"), "{res}");
+    // Each plotted expression also lands as an entry, as plotting a typed entry does.
+    let res = s.call(4, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    assert!(Server::text(&res).contains("x^3"), "{res}");
     s.finish();
 }
 

@@ -346,6 +346,12 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
         other => panic!("{other:?}"),
     }
     assert_eq!(state.session.curves().len(), 1);
+    // Like plotting a typed entry in the window: the expression lands as an authored entry
+    // and the curve points at it, so the pane's legend shows `#n: …`.
+    assert_eq!(state.session.entries().len(), 1);
+    let entry = &state.session.entries()[0];
+    assert_eq!(entry.input.as_deref(), Some("x^2"));
+    assert_eq!(state.session.curves()[0].source, Some(entry.id));
     let (req, rx) = request(McpRequestKind::PlotAdd {
         expr: "x > 1".to_owned(),
         xmin: None,
@@ -361,6 +367,11 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
         McpReply::Plot(Err(_))
     ));
     assert_eq!(state.session.curves().len(), 1);
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "a failed plot adds no entry"
+    );
 }
 
 #[test]
