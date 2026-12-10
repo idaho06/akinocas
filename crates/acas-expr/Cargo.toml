@@ -16,7 +16,7 @@ thiserror = "2.0.21"
 serde = { version = "1.0.229", optional = true }
 
 [features]
-# Serialize `Expr` as its canonical text (C1–C4)
+# Serialize `Expr` as its canonical text
 serde = ["dep:serde"]
 
 [dev-dependencies]

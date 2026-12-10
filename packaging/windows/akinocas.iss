@@ -1,5 +1,4 @@
-; The AkinoCAS installer (implementation-plan P9.3b; ADR 0031 §3, §8–§9; research/
-; spike-s9-package.md). Built with Inno Setup 7 by `just package` on Windows, which passes:
+; The AkinoCAS installer. Built with Inno Setup 7 by `just package` on Windows, which passes:
 ;   /DAppVersion=<the workspace version>  /DSrc=<the repository root>
 ; Per-user by default (no admin), with an option for all users; a Start menu entry; the .acas
 ; association; the licences and the third-party notices in the install folder.

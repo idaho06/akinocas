@@ -22,7 +22,7 @@ check:
 test crate="":
     cargo test --all-features {{ if crate == "" { "--workspace" } else { "-p " + crate } }}
 
-# Run only the slow tests (marked #[ignore]): runaway jobs through the worker (P4.21)
+# Run only the slow tests (marked #[ignore]): runaway jobs through the worker
 test-slow:
     cargo test --all-features --workspace -- --ignored
 
@@ -91,7 +91,7 @@ spike-clean name:
 derive *args:
     tools/derive/derive.sh "$@"
 
-# ---------------------------------------------------------------- release (P9.3b, ADR 0031 §9)
+# ------------------------------------------------------------------- release
 
 # The workspace version, from Cargo (`akinocas 0.1.0` → `0.1.0`)
 app_version := replace_regex(`cargo pkgid -p acas-app`, '^.*[#@]', '')

@@ -1,5 +1,5 @@
-# cargo-about's configuration (implementation-plan P9.3b; ADR 0031 §9): the third-party notices
-# the Windows installer ships. The accepted licences match deny.toml's allow list.
+# cargo-about's configuration: the accepted licences for the third-party notices the
+# Windows installer ships.
 accepted = [
     "MIT",
     "MIT-0",

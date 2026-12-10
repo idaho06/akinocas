@@ -19,11 +19,10 @@ acas-plot = { path = "../acas-plot" }
 acas-render = { path = "../acas-render" }
 acas-session = { path = "../acas-session" }
 acas-symplex = { path = "../acas-symplex" }
-# The plot pane (implementation-plan P7.10; ADR 0028 §14): egui_plot 0.39 draws it, paired with
-# egui 0.38 (as spike S7).
+# The plot pane: egui_plot 0.39, pinned to the egui 0.38 that eframe 0.38 uses.
 egui_plot = "=0.39.0"
-# No `default_fonts`: egui's fonts include Ubuntu-Light (Ubuntu Font Licence); we bundle Noto
-# (assets/fonts/LICENSES.md, ADR 0022). No `system_fonts` or `web_screen_reader` either.
+# No `default_fonts`: egui's default fonts include Ubuntu-Light (Ubuntu Font Licence), and
+# the app bundles Noto instead. No `system_fonts` or `web_screen_reader` either.
 eframe = { version = "=0.38.0", default-features = false, features = [
     "accesskit",
     "clipboard",
@@ -33,12 +32,12 @@ eframe = { version = "=0.38.0", default-features = false, features = [
     "x11",
 ] }
 skrifa = "=0.49.0"
-# The native file dialog (ADR 0029 §1; spike S8): XDG portal by default on Linux, no GTK.
+# The native file dialog: XDG portal by default on Linux, no GTK.
 rfd = "0.18.0"
-# The command line (implementation-plan P9.3b; the owner's choice, 2026-12-08): `akinocas
-# file.acas`, `--version`, `--help`, and the worker's hidden `--engine-worker`.
+# The command line: `akinocas file.acas`, `--version`, `--help`, and the worker's hidden
+# `--engine-worker`.
 clap = { version = "4.6.10", features = ["derive"] }
-# The config directory (ADR 0009; spike S8).
+# The platform's config directory.
 directories = "6.0.0"
 toml = "1.2.3"
 tiny-skia = "0.11"
