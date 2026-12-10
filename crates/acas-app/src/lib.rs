@@ -5,6 +5,7 @@ pub mod app;
 pub mod args;
 pub mod atlas;
 pub mod config;
+pub mod eval;
 pub mod export;
 pub mod files;
 pub mod fonts;

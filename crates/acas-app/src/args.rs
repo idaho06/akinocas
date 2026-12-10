@@ -1,6 +1,7 @@
 //! The command line, parsed with clap: `akinocas [FILE]` opens the session file, so the `.acas`
 //! file association of the Windows installer works; `--version` and `--help` as usual; the hidden
-//! `--engine-worker` is how the app starts its engine worker.
+//! `--engine-worker` is how the app starts its engine worker; `--eval <expr>` simplifies the
+//! expression once and exits.
 
 use std::path::PathBuf;
 
@@ -20,6 +21,10 @@ pub struct Cli {
     /// worker process with it.
     #[arg(long, hide = true)]
     pub engine_worker: bool,
+    /// Simplify the expression once, print the canonical result on stdout and exit; no window,
+    /// no session file. Cannot be combined with `file`.
+    #[arg(long, conflicts_with = "file")]
+    pub eval: Option<String>,
 }
 
 impl Cli {

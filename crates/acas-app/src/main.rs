@@ -19,6 +19,9 @@ fn main() -> eframe::Result {
     if cli.engine_worker {
         std::process::exit(acas_app::worker::run());
     }
+    if let Some(expr) = &cli.eval {
+        std::process::exit(acas_app::eval::run(expr));
+    }
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
