@@ -478,7 +478,8 @@ fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     );
     let svg = blocks[1]["text"].as_str().expect("an svg block");
     assert!(svg.contains("<svg"), "{res}");
-    assert!(svg.contains("polyline"), "{res}");
+    // The renderer draws each curve run as one <path class="curve" …/> element.
+    assert!(svg.contains("<path class=\"curve\""), "{res}");
     // A second plot adds a second curve.
     let res = s.call(3, "plot", json!({"expr": "x^3"}));
     assert!(Server::text(&res).contains("curve #2"), "{res}");
