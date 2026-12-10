@@ -1,5 +1,5 @@
 //! Glyph outlines (skrifa) rasterised to 8-bit coverage masks (tiny-skia) at a physical pixel
-//! size (ADR 0016 §3).
+//! size.
 
 use acas_render::MathFont;
 use skrifa::instance::{LocationRef, Size};

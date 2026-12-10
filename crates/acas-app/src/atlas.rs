@@ -1,4 +1,4 @@
-//! The glyph atlas (ADR 0016 §3): rasterised masks packed into square coverage pages, cached by
+//! The glyph atlas: rasterised masks packed into square coverage pages, cached by
 //! (font, glyph id, pixel size). Egui-free; the painter uploads the dirty regions.
 
 use std::collections::HashMap;

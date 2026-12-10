@@ -1,4 +1,4 @@
-//! The glyph atlas (P2.7a; ADR 0016 §3): one cache by (font, glyph, pixel size), masks packed into
+//! The glyph atlas: one cache by (font, glyph, pixel size), masks packed into
 //! square pages, dirty regions for upload.
 
 mod common;
@@ -167,7 +167,7 @@ fn new_slots_are_reported_dirty_once() {
 
 #[test]
 fn the_dirty_regions_are_one_rect_per_page() {
-    // Many new glyphs in one frame are uploaded as one patch per page, not one per glyph (P6.9).
+    // Many new glyphs in one frame are uploaded as one patch per page, not one per glyph.
     let mut atlas = GlyphAtlas::new(256);
     let slots: Vec<AtlasSlot> = inked_ids(&STIX, 40)
         .into_iter()

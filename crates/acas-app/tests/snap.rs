@@ -1,4 +1,4 @@
-//! Pixel-grid placement (P2.7a; ADR 0016 §3). Adapted from spike S3's placement tests.
+//! Pixel-grid placement: masks and rules land on whole physical pixels at any scale.
 
 use acas_app::raster::GlyphBox;
 use acas_app::snap::{mask_rect, snap_rect};

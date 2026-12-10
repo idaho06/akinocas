@@ -1,4 +1,4 @@
-//! The window icon (implementation-plan P9.3b): the placeholder icon as raw 64×64 RGBA.
+//! The window icon: the placeholder icon as raw 64×64 RGBA.
 
 use acas_app::icon::{SIZE, window_icon};
 

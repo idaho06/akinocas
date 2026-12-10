@@ -1,4 +1,4 @@
-//! Painter B in egui (P2.7b; ADR 0016 §3): display lists drawn from the glyph atlas and the app's UI
+//! Painter B in egui: display lists drawn from the glyph atlas and the app's UI
 //! fonts, headless with `egui_kittest`.
 
 mod common;

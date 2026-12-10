@@ -1,4 +1,4 @@
-//! Placing glyph masks and rules on the physical pixel grid (ADR 0016 §3). Inputs and outputs are
+//! Placing glyph masks and rules on the physical pixel grid. Inputs and outputs are
 //! in egui points; `ppp` is egui's `pixels_per_point`. Rects are `[x, y, width, height]`.
 
 use crate::raster::GlyphBox;

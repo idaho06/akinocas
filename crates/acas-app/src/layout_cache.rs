@@ -1,7 +1,7 @@
-//! The layout cache (implementation-plan P6.9): the [`DisplayList`]s formulas are laid out
+//! The layout cache: the [`DisplayList`]s formulas are laid out
 //! into, keyed by `(EntryId, Option<Path>, em size)`, plus a counter of the actual layouts.
 //!
-//! Entries never change after they are appended (C4), so an entry's formula is laid out at most
+//! Entries never change after they are appended, so an entry's formula is laid out at most
 //! once per selection — and the selection is part of the key, so a future Select highlight gets
 //! its own entry and never shows a stale list. Layout failures are cached too, so a failing
 //! formula is not retried on every frame.
@@ -49,7 +49,7 @@ impl LayoutCache {
     }
 
     /// How many times a formula was actually laid out (`render` called) through this cache: the
-    /// entries and the author preview. A repaint that changes nothing adds none (P6.9).
+    /// entries and the author preview. A repaint that changes nothing adds none.
     pub(crate) fn layouts(&self) -> u64 {
         self.layouts
     }

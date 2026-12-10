@@ -1,4 +1,4 @@
-//! Painter B (ADR 0016 §3): draws an `acas-render` [`DisplayList`] with glyph masks from a
+//! Painter B: draws an `acas-render` [`DisplayList`] with glyph masks from a
 //! [`GlyphAtlas`], uploaded as egui textures (one per atlas page), on the physical pixel grid.
 
 use acas_render::{DisplayItem, DisplayList, MathFont};
@@ -74,11 +74,11 @@ pub fn paint_list(
     colors: PaintColors,
 ) {
     let ppp = painter.ctx().pixels_per_point();
-    // Phase 1: rasterise every glyph (on first use) and collect its slot; `None` = no ink.
+    // Rasterise every glyph (on first use) and collect its slot; `None` = no ink.
     let slots = rasterize_glyphs(glyphs, list, font, ppp);
-    // Phase 2: bring the textures in step with the atlas.
+    // Bring the textures in step with the atlas.
     sync_textures(painter, glyphs);
-    // Phase 3: draw, in list order.
+    // Draw, in list order.
     let frame = Frame {
         painter,
         glyphs,
@@ -133,13 +133,12 @@ pub(crate) struct FormulaBox {
     pub(crate) descent: f32,
 }
 
-/// The laid-out formula's effective box (Phase 6 follow-up, the owner's P6.9 live check):
-/// its reported `width`/`ascent`/`descent` widened to the actual ink of its glyphs — the
-/// union of the glyph atlas slots' mask boxes at `ppp` physical pixels per point, which is
-/// exactly what is drawn, plus half a physical pixel for the origin's snapping to the pixel
-/// grid — so a row sized from the box contains every glyph mesh of the formula, however
-/// deep a stacked fraction goes. The slots come from the atlas cache (via
-/// [`rasterize_glyphs`]), so a repaint that changes nothing rasterises nothing (P6.9).
+/// The laid-out formula's effective box: its reported `width`/`ascent`/`descent` widened to
+/// the actual ink of its glyphs — the union of the glyph atlas slots' mask boxes at `ppp`
+/// physical pixels per point, which is exactly what is drawn, plus half a physical pixel for
+/// the origin's snapping to the pixel grid — so a row sized from the box contains every glyph
+/// mesh of the formula, however deep a stacked fraction goes. The slots come from the atlas
+/// cache (via [`rasterize_glyphs`]), so a repaint that changes nothing rasterises nothing.
 pub(crate) fn formula_box(
     glyphs: &mut AtlasTextures,
     font: &MathFont,
@@ -174,8 +173,8 @@ pub(crate) fn formula_box(
 }
 
 /// Uploads every atlas page that has no texture yet (whole page) and patches each dirty page
-/// once — one `set_partial` per page per frame (P6.9; [`GlyphAtlas::take_dirty`] reports at most
-/// one rect per page).
+/// once — one `set_partial` per page per frame ([`GlyphAtlas::take_dirty`] reports at most one
+/// rect per page).
 fn sync_textures(painter: &egui::Painter, glyphs: &mut AtlasTextures) {
     let dirty = glyphs.atlas.take_dirty();
     let uploaded = glyphs.textures.len();

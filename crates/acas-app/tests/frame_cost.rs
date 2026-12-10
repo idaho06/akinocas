@@ -1,4 +1,4 @@
-//! Per-frame cost (implementation-plan P6.9): a repaint that changes nothing lays out no formula
+//! Per-frame cost: a repaint that changes nothing lays out no formula
 //! again, the author preview is laid out once per edit, and only the visible rows are drawn.
 
 mod common;
@@ -76,8 +76,8 @@ fn only_the_visible_rows_are_drawn() {
 
 #[test]
 fn the_highlighted_last_row_is_drawn_after_scrolling() {
-    // Owner's live check (2026-12-06): with the list scrolled, the visible range was taken from
-    // the screen clip rect instead of the content viewport, so the last rows were not painted.
+    // With the list scrolled, the visible range comes from the content viewport, so the last
+    // rows are painted too.
     let mut h = app_with_entries(40);
     h.run_steps(2);
     let visuals = h.ctx.global_style().visuals.clone();
@@ -103,7 +103,7 @@ fn going_to_the_first_entry_draws_it() {
     assert!(inked, "the highlighted row #1 is not drawn");
 }
 
-// ---------------------------------------------------------------- idle (P9.7)
+// ---------------------------------------------------------------- idle
 
 /// Runs frames until egui asks for no more repaints; panics if it keeps asking.
 fn settles(h: &mut App, what: &str) {
@@ -115,8 +115,7 @@ fn settles(h: &mut App, what: &str) {
 
 #[test]
 fn an_idle_app_stops_repainting_in_every_mode() {
-    // P9.7 (the owner's 2026-12-07 note: CPU rose while the mouse moved): nothing asks for a
-    // repaint every frame. Measured 2026-12-08: every mode settles after one frame, a pointer
+    // Nothing asks for a repaint every frame: every mode settles after one frame, a pointer
     // move after three (egui's hover), and a frame costs ~0.4 ms of CPU in a release build.
     use eframe::egui::Key;
     let mut h = app();

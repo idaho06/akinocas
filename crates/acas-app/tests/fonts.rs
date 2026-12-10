@@ -1,4 +1,4 @@
-//! The bundled UI fonts (ADR 0022). cargo-deny cannot check font licences, so these tests tie each
+//! The bundled UI fonts. cargo-deny cannot check font licences, so these tests tie each
 //! font file to its licence file, as acas-render's tests do for the math fonts.
 
 use skrifa::MetadataProvider;
@@ -15,7 +15,7 @@ fn licences_md() -> String {
     std::fs::read_to_string(fonts_dir().join("LICENSES.md")).expect("LICENSES.md exists")
 }
 
-/// The licence file named in `file`'s LICENSES.md row (`see `X``).
+/// The licence file named in `file`'s row of the licences file (`see `X``).
 fn licence_file(md: &str, file: &str) -> String {
     let row = md
         .lines()

@@ -1,8 +1,8 @@
-//! The app's UI fonts. egui's default fonts lack the arrows the UI uses (`↑ ↓ ← →`, spike S5
-//! #11), so the bundled STIX Two Math is added as a fallback for the proportional and monospace
-//! families. Every bundled math font is also registered under its own name as a
+//! The app's UI fonts. egui's default fonts lack the arrows the UI uses (`↑ ↓ ← →`), so the
+//! bundled STIX Two Math is added as a fallback for the proportional and monospace families.
+//! Every bundled math font is also registered under its own name as a
 //! [`egui::FontFamily::Name`], so text can be set in the configured math font by name (the
-//! welcome screen, ADR 0036).
+//! welcome screen).
 
 use acas_render::MathFont;
 use eframe::egui;

@@ -1,4 +1,5 @@
-//! Glyph rasterising (P2.7a; ADR 0016 §3). Adapted from spike S3's raster tests.
+//! Glyph rasterising: masks match the outline's bounds, scale with the pixel size, and glyphs
+//! without ink are `None`.
 
 mod common;
 use common::*;
