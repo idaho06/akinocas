@@ -237,3 +237,123 @@ fn an_unknown_tool_is_a_json_rpc_error() {
     assert_eq!(res["error"]["code"], json!(-32602), "{res}");
     s.finish();
 }
+
+// ---------------------------------------------------------------- session tools
+
+#[test]
+fn append_entry_and_entries_list_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "append", json!({"expr": "38*42"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    let res = s.call(3, "entry", json!({"n": 1}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    let res = s.call(4, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn engine_results_land_as_entries_and_sn_references_work() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["5*x"], "note": null}},
+        {"Ok": {"results": ["5*x + 1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert!(Server::text(&res).contains("5*x"), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("5*x"), "{res}");
+    // #1 in a later call resolves to the entry's expression.
+    s.call(4, "simplify", json!({"expr": "#1 + 1"}));
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("5*x + 1"),
+        "{record}"
+    );
+}
+
+#[test]
+fn define_then_simplify_sees_the_definition() {
+    let mut s = Server::spawn(ok_script(&["9"]));
+    s.handshake();
+    let res = s.call(2, "define", json!({"lhs": "f(x)", "rhs": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(3, "simplify", json!({"expr": "f(3)"}));
+    assert!(Server::text(&res).contains('9'), "{res}");
+    let (_, record) = s.finish();
+    let defs = record[0]["env"]["defs"].as_array().expect("definitions");
+    assert_eq!(defs.len(), 1, "{record}");
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("f(3)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn check_resolves_entry_references() {
+    let mut s = Server::spawn(ok_script(&["1596 = 1596"]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "38*42"}));
+    let res = s.call(3, "check", json!({"expr": "#1 = 1596"}));
+    assert!(Server::text(&res).contains("1596 = 1596"), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record[0]["op"]["Check"], json!("38*42 = 1596"), "{record}");
+}
+
+#[test]
+fn declare_adds_an_assumption_to_the_next_request() {
+    let mut s = Server::spawn(ok_script(&["x"]));
+    s.handshake();
+    let res = s.call(2, "declare", json!({"name": "x", "domain": "positive"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    s.call(3, "simplify", json!({"expr": "x"}));
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["settings"]["assumptions"],
+        json!([{"var": "x", "domain": "Positive"}]),
+        "{record}"
+    );
+}
+
+#[test]
+fn reset_clears_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "1"}));
+    let res = s.call(3, "reset", json!({}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(4, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    let res = s.call(5, "entry", json!({"n": 1}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
+fn entry_of_an_unknown_position_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "entry", json!({"n": 9}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
+fn append_with_a_parse_error_is_a_tool_error_and_adds_nothing() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "append", json!({"expr": "2+"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}

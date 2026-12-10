@@ -116,10 +116,16 @@ fn tools_list_has_the_engine_and_substitute_tools() {
     assert_eq!(
         names,
         [
+            "append",
             "approximate",
             "check",
+            "declare",
+            "define",
+            "entries",
+            "entry",
             "expand",
             "factor",
+            "reset",
             "simplify",
             "solve",
             "substitute"

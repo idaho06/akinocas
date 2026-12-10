@@ -110,10 +110,16 @@ fn the_app_binary_speaks_the_mcp_handshake() {
     assert_eq!(
         names,
         [
+            "append",
             "approximate",
             "check",
+            "declare",
+            "define",
+            "entries",
+            "entry",
             "expand",
             "factor",
+            "reset",
             "simplify",
             "solve",
             "substitute"
