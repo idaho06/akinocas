@@ -1,5 +1,5 @@
-//! The undo and redo history (implementation-plan P3.6; document-model.md §2.6): one snapshot
-//! of the document per successful change, capped at [`UNDO_LIMIT`] steps.
+//! The undo and redo history: one snapshot of the document per successful change, capped at
+//! [`UNDO_LIMIT`] steps.
 
 use std::collections::VecDeque;
 

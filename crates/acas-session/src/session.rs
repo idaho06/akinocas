@@ -1,4 +1,4 @@
-//! The session: settings and entries in display order (document-model.md §1; ADR 0021 §4).
+//! The session: settings and entries in display order.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,9 +26,8 @@ pub(crate) struct Document {
 
 /// The open document with its derived state: the definitions it makes, the id counter, an
 /// undo history of at most [`crate::UNDO_LIMIT`] steps, the plot's view and the pane's
-/// place (saved with the session but not undone, ADR 0028 §7), and the revision counter
-/// (ADR 0029 §6). Two sessions are equal when their documents are; the history, the id
-/// counter, the view, the pane and the revision are not compared.
+/// place, and the revision counter. Two sessions are equal when their documents are; the
+/// history, the id counter, the view, the pane and the revision are not compared.
 #[derive(Clone, Debug)]
 pub struct Session {
     doc: Document,
@@ -41,7 +40,7 @@ pub struct Session {
     plot_view: PlotView,
     /// Where the plot pane is shown; saved but not undone.
     pane: PanePlace,
-    /// Where the pane was last shown, Beside at first; saved but not undone (ADR 0037). Never
+    /// Where the pane was last shown, Beside at first; saved but not undone. Never
     /// Hidden, so show/hide can reopen the pane where it was.
     last_pane: PanePlace,
     /// How many changes have been recorded; see [`Session::revision`].
@@ -50,7 +49,7 @@ pub struct Session {
 
 impl Default for Session {
     /// The derived default would read `last_pane` as `PanePlace::default()` — Hidden — but the
-    /// remembered place is never hidden (ADR 0037), so it starts Beside.
+    /// remembered place is never hidden, so it starts Beside.
     fn default() -> Self {
         Self {
             doc: Document::default(),
@@ -79,7 +78,7 @@ impl Session {
         Self::default()
     }
 
-    /// An empty session with these settings and an empty history, as New makes it (P8.2a): the
+    /// An empty session with these settings and an empty history, as New makes it: the
     /// settings are not an undo step.
     pub fn with_settings(settings: SessionSettings) -> Self {
         Self::from_document(
@@ -91,7 +90,7 @@ impl Session {
         )
     }
 
-    /// A session holding `doc` with an empty history, as loading a file builds it (P3.7);
+    /// A session holding `doc` with an empty history, as loading a file builds it;
     /// `last_id` is the highest id in use. The plot's view and pane start at their defaults;
     /// the loader sets them from the file afterwards.
     pub(crate) fn from_document(doc: Document, last_id: u64) -> Self {
@@ -194,7 +193,7 @@ impl Session {
         Ok(())
     }
 
-    /// Replaces the whole document with `other`'s, as loading a file does (P3.7). The id
+    /// Replaces the whole document with `other`'s, as loading a file does. The id
     /// counter becomes the higher of the two, so ids stay unique across the old document
     /// (reachable again by an undo) and the new one. `other`'s history is discarded; its
     /// plot's view and pane come along, but are not part of the undo step.
@@ -230,7 +229,7 @@ impl Session {
     /// The revision: a counter that goes up on every recorded change — an edit, a settings
     /// change, `replace_all`, an undo or a redo that changed something, a changed plot view or
     /// pane place — and never on a read or a refused edit. The app compares it with the
-    /// revision it last saved or opened to know whether the session is dirty (ADR 0029 §6).
+    /// revision it last saved or opened to know whether the session is dirty.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -247,7 +246,7 @@ impl Session {
 
     /// Every edit goes through here, after it has been validated (a refused edit records
     /// nothing): the document before it becomes an undo step, the edit is applied and the
-    /// definitions are rebuilt (document-model §2.2: the later definition of a name wins).
+    /// definitions are rebuilt (the later definition of a name wins).
     fn change(&mut self, edit: impl FnOnce(&mut Document)) {
         self.history.record(self.doc.clone());
         edit(&mut self.doc);
@@ -301,20 +300,19 @@ impl Session {
         self.definitions = Definitions::from_entries(self.doc.entries.iter().map(Arc::as_ref));
     }
 
-    /// The definitions environment: every definition entry, the later one winning (P3.3).
+    /// The definitions environment: every definition entry, the later one winning.
     pub fn definitions(&self) -> &Definitions {
         &self.definitions
     }
 
-    /// The per-variable assumptions the engine gets (implementation-plan P9.8a; ADR 0031 §7;
-    /// derive-reference checks 45–47), in the session settings' spelling (`x > 0`,
-    /// `n integer`): the settings' own `assumptions` first, unchanged, then those of each
-    /// name's latest declaration entry, in the order of those entries. A later declaration
-    /// of a name wins (check 45); a deleted entry no longer exists, so an earlier declaration
-    /// of the name counts again (the owner's rule, check 47). Reading the current entries
-    /// makes undo and redo come out right. Each declaration spells its domain first —
-    /// `n integer`, `z complex`, and `x real` for Real with All — and then, when its
-    /// interval is not All, the interval's sign: `x > 0`, `x < 0`, `x >= 0`, `x <= 0`.
+    /// The per-variable assumptions the engine gets, in the session settings' spelling
+    /// (`x > 0`, `n integer`): the settings' own `assumptions` first, unchanged, then those
+    /// of each name's latest declaration entry, in the order of those entries. A later
+    /// declaration of a name wins; a deleted entry no longer exists, so an earlier
+    /// declaration of the name counts again. Reading the current entries makes undo and
+    /// redo come out right. Each declaration spells its domain first — `n integer`,
+    /// `z complex`, and `x real` for Real with All — and then, when its interval is not
+    /// All, the interval's sign: `x > 0`, `x < 0`, `x >= 0`, `x <= 0`.
     pub fn assumptions(&self) -> Vec<String> {
         let mut assumptions = self.doc.settings.assumptions.clone();
         // The latest declaration of each name: the first declaration seen for a name walking
@@ -348,18 +346,17 @@ impl Session {
 
     /// The latest declaration of `name` among the entries, if any: the first declaration of
     /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins (derive-reference check 45), and a deleted entry no longer
-    /// exists, so an earlier declaration of the name counts again (check 47). The
-    /// `(domain, interval)` as stored, lowercase.
+    /// declaration of the name wins, and a deleted entry no longer exists, so an earlier
+    /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
         self.declarations_rev()
             .find(|(declared, _, _)| declared.as_str() == name)
             .map(|(_, domain, interval)| (domain, interval))
     }
 
-    /// The declaration entries among the entries, latest first: walking the entries backwards,
-    /// the first declaration of a name is its latest (derive-reference check 45), and a deleted
-    /// entry no longer exists, so an earlier declaration of the name counts again (check 47).
+    /// The declaration entries among the entries, latest first: walking the entries
+    /// backwards, the first declaration of a name is its latest, and a deleted entry no
+    /// longer exists, so an earlier declaration of the name counts again.
     fn declarations_rev(&self) -> impl Iterator<Item = (&Name, &str, &str)> {
         self.doc
             .entries
@@ -393,7 +390,7 @@ impl Session {
         self.doc.entries.iter().position(|e| e.id == id)
     }
 
-    /// The context to parse author-line input in (P3.4): the settings' modes, the names the
+    /// The context to parse author-line input in: the settings' modes, the names the
     /// definitions introduce and the entries for `#n`, all borrowed from the session.
     pub fn parse_context(&self) -> ParseContext<'_> {
         ParseContext {
@@ -404,18 +401,17 @@ impl Session {
         }
     }
 
-    /// The status-line origin text of the entry with this id (interaction.md §1), or `None` if
-    /// the id is not in the session. `name` maps a command id to its display name. An authored
-    /// entry (a typed expression or a comment) reads `typed`; a command reads its name followed
-    /// by its inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in
-    /// the session, and the first input primed when the command ran on a selection (ADR 0021
-    /// §1), for example `Simplify(#2')`. A command with no input entries ran on an expression
-    /// typed into its form (ADR 0027 §21) and reads `Name(typed)`, for example
-    /// `Simplify(typed)`, as Derive's `Simp(User)`. When the command was run and then
-    /// simplified (Ctrl+Enter, ADR 0027 §20), the `then` argument holds the outer command's id
-    /// as text and the origin wraps the command's text in the outer command's name, for example
-    /// `Simplify(Differentiate(#1))`, as Derive's `Simp(Int(#1,x))` (derive-reference check 22);
-    /// any other `then` value is ignored.
+    /// The status-line origin text of the entry with this id, or `None` if the id is not in
+    /// the session. `name` maps a command id to its display name. An authored entry (a typed
+    /// expression or a comment) reads `typed`; a command reads its name followed by its
+    /// inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in the
+    /// session, and the first input primed when the command ran on a selection, for example
+    /// `Simplify(#2')`. A command with no input entries ran on an expression typed into its
+    /// form and reads `Name(typed)`, for example `Simplify(typed)`, as Derive's `Simp(User)`.
+    /// When the command was run and then simplified, the `then` argument holds the outer
+    /// command's id as text and the origin wraps the command's text in the outer command's
+    /// name, for example `Simplify(Differentiate(#1))`, as Derive's `Simp(Int(#1,x))`; any
+    /// other `then` value is ignored.
     pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
         let entry = self.get(id)?;
         match &entry.provenance {
@@ -472,8 +468,8 @@ impl Session {
     }
 }
 
-/// The plot (ADR 0028 §2, §3, §7–9): the curves are part of the document and undoable; the
-/// view and the pane's place are saved but not undone.
+/// The plot: the curves are part of the document and undoable; the view and the pane's
+/// place are saved but not undone.
 impl Session {
     /// The plot's curves, in the order they were added.
     pub fn curves(&self) -> &[Curve] {
@@ -518,8 +514,8 @@ impl Session {
         &self.plot_view
     }
 
-    /// Replaces the plot's view; saved but not undone (ADR 0028 §7). Setting the view the
-    /// plot already has changes nothing.
+    /// Replaces the plot's view; saved but not undone. Setting the view the plot already
+    /// has changes nothing.
     pub fn set_plot_view(&mut self, view: PlotView) {
         if self.plot_view != view {
             self.plot_view = view;
@@ -532,9 +528,9 @@ impl Session {
         self.pane
     }
 
-    /// Sets where the plot pane is shown; saved but not undone (ADR 0028 §7). Setting the
-    /// place the pane is already in changes nothing. A visible place is also remembered as
-    /// [`Session::last_pane`], so show/hide reopens the pane there (ADR 0037); hiding keeps it.
+    /// Sets where the plot pane is shown; saved but not undone. Setting the place the pane
+    /// is already in changes nothing. A visible place is also remembered as
+    /// [`Session::last_pane`], so show/hide reopens the pane there; hiding keeps it.
     pub fn set_pane(&mut self, pane: PanePlace) {
         if pane != PanePlace::Hidden && pane != self.last_pane {
             self.last_pane = pane;
@@ -546,12 +542,12 @@ impl Session {
         }
     }
 
-    /// Where the plot pane was last shown (ADR 0037); Beside in a new session.
+    /// Where the plot pane was last shown; Beside in a new session.
     pub fn last_pane(&self) -> PanePlace {
         self.last_pane
     }
 
-    /// Sets where the pane was last shown; saved but not undone (ADR 0037). `Hidden` reads as
+    /// Sets where the pane was last shown; saved but not undone. `Hidden` reads as
     /// Beside — the remembered place is never hidden. The file loader uses this.
     pub fn set_last_pane(&mut self, place: PanePlace) {
         let place = match place {
@@ -565,7 +561,7 @@ impl Session {
     }
 }
 
-/// `#n` on the author line (S4): the expression at position `n`. Comments count as positions but
+/// `#n` on the author line: the expression at position `n`. Comments count as positions but
 /// have no value, so `#n` on a comment is an unknown entry.
 impl EntryLookup for Session {
     fn entry(&self, n: usize) -> Option<&Expr> {

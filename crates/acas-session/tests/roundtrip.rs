@@ -1,5 +1,5 @@
-//! Golden session files and round-trip properties (implementation-plan P3.8; ADR 0023):
-//! parser output and nested groups reload exactly; engine-only nodes (C6) reach a text fixpoint.
+//! Golden session files and round-trip properties: parser output and nested groups reload
+//! exactly; engine-only nodes reach a text fixpoint.
 
 use std::collections::BTreeMap;
 
@@ -52,7 +52,7 @@ fn basic() -> Session {
             settings: SessionSettings::default(),
         },
     );
-    // a rewriting command on a part keeps the replaced part nested (ADR 0021 §2, ADR 0023)
+    // a rewriting command on a part keeps the replaced part nested
     s.append(
         eq(
             add(vec![mul(vec![int(2), sym("x")]), add(vec![int(3), int(0)])]),
@@ -83,8 +83,8 @@ fn the_golden_file_loads_as_expected() {
 
 #[test]
 fn saving_writes_the_golden_file() {
-    // the exact bytes, in the order of document-model §4 (header first; an entry's id, kind
-    // and text before its provenance): a change to the file format shows up here first. The
+    // The exact bytes, in the field order of the file (header first; an entry's id, kind and
+    // text before its provenance): a change to the file format shows up here first. The
     // fixture was written by version 0.0.0; the version is the only field allowed to differ.
     let expected = BASIC.replace(
         "\"app_version\": \"0.0.0\"",
@@ -107,7 +107,7 @@ fn session_of(exprs: &[Expr]) -> Session {
     s
 }
 
-/// Engine-only leaves (C6): exact fractions, which the parser never produces, and their
+/// Engine-only leaves: exact fractions, which the parser never produces, and their
 /// negations. A negative engine value arrives as `Neg(literal)` (`acas-symplex`'s `from_tree`),
 /// so literals stay ≥ 0 as in normal form.
 fn engine_leaf() -> impl Strategy<Value = Expr> {
@@ -157,7 +157,7 @@ proptest! {
 
     #[test]
     fn engine_only_nodes_reach_a_text_fixpoint(exprs in proptest::collection::vec(engine_tree(), 1..4)) {
-        // C6: the value is kept but not the tree, so compare files, not sessions
+        // The value is kept but not the tree, so compare files, not sessions
         let first = session_of(&exprs).to_json();
         let reloaded = Session::from_json(&first).expect("loads").to_json();
         prop_assert_eq!(reloaded, first);

@@ -1,5 +1,4 @@
-//! Entries: one line of the algebra window — an expression or a comment — with its kind
-//! (document-model.md §1).
+//! Entries: one line of the algebra window — an expression or a comment — with its kind.
 
 use acas_expr::{Expr, Head};
 
@@ -13,7 +12,7 @@ pub struct EntryId(pub u64);
 /// What an entry holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Body {
-    /// A mathematical expression (canonical meaning; the input text is never re-parsed, C4).
+    /// A mathematical expression (canonical meaning; the input text is never re-parsed).
     Expr(Expr),
     /// Free text, not an expression.
     Comment(String),
@@ -28,8 +27,7 @@ pub enum EntryKind {
     Equation,
     /// A top-level definition (`:=`).
     Definition,
-    /// A declaration `x :∈ Real (0, ∞)` (implementation-plan P9.8a; ADR 0031 §7;
-    /// derive-reference checks 45–47).
+    /// A declaration `x :∈ Real (0, ∞)`.
     Declaration,
     /// A comment.
     Comment,

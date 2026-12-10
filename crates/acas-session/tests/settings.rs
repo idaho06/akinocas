@@ -1,4 +1,4 @@
-//! Session settings (implementation-plan P3.1; document-model.md §3; ADR 0021 §11).
+//! Session settings.
 
 use acas_expr::build::*;
 use acas_expr::parser::{ImplicitMul, InputMode};
@@ -20,7 +20,7 @@ fn defaults_follow_document_model() {
     assert_eq!(s.input_mode, InputMode::Character);
     assert_eq!(s.implicit_mul, ImplicitMul::Normal);
     assert_eq!(s.domain, Domain::Real);
-    // ADR 0021 §11: radians, as in Derive 3.14
+    // Radians, as in Derive 3.14
     assert_eq!(s.angle_unit, AngleUnit::Radian);
     assert!(s.assumptions.is_empty());
 }

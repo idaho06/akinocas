@@ -1,7 +1,7 @@
-//! The session file `*.acas` (document-model.md §4; ADR 0009; ADR 0023): the session saved as
-//! JSON text, format version 1. Expressions are stored as canonical text, so save → load →
-//! save gives the same file (ADR 0023). Reading is forward-tolerant: unknown fields are
-//! ignored, and [`migrate`] is the hook where future format versions add their steps.
+//! The session file `*.acas`: the session saved as JSON text, format version 1. Expressions
+//! are stored as canonical text, so save → load → save gives the same file. Reading is
+//! forward-tolerant: unknown fields are ignored, and [`migrate`] is the hook where future
+//! format versions add their steps.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -20,12 +20,12 @@ use crate::settings::{AngleUnit, Domain, SessionSettings};
 /// The `format` field's value: this file is an AkinoCAS session.
 const FORMAT: &str = "akinocas-session";
 
-/// The session file format this AkinoCAS writes and reads (document-model.md §4). Version 1 is
-/// the first; [`migrate`] carries older files forward.
+/// The session file format this AkinoCAS writes and reads. Version 1 is the first;
+/// [`migrate`] carries older files forward.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The largest entry id a session file may hold (ADR 0030 §6): 2^53, the largest integer every
-/// JSON reader keeps exactly. The id counter then cannot overflow.
+/// The largest entry id a session file may hold: 2^53, the largest integer every JSON reader
+/// keeps exactly. The id counter then cannot overflow.
 pub const MAX_ENTRY_ID: u64 = 1 << 53;
 
 /// Why a session file could not be read.
@@ -62,7 +62,7 @@ pub enum FileError {
     #[error("unreadable plot: {0}")]
     Plot(String),
     /// The file could not be read or written; holds the I/O error's message (a string, so
-    /// `FileError` stays `Clone + Eq`; ADR 0029 §16).
+    /// `FileError` stays `Clone + Eq`).
     #[error("{0}")]
     Io(String),
 }
@@ -70,7 +70,8 @@ pub enum FileError {
 /// The migration chain: carries a session file's JSON from format version `from` to
 /// [`FORMAT_VERSION`]. The current version needs no step and is returned unchanged; a newer
 /// version is refused (the file may use fields this AkinoCAS does not understand); version 0
-/// and unknown older versions are refused too. Future format versions add their steps here.
+/// and unknown older versions are refused too. Each older version is migrated by its step
+/// in this chain.
 pub fn migrate(value: Value, from: u32) -> Result<Value, FileError> {
     match from {
         FORMAT_VERSION => Ok(value),
@@ -85,8 +86,7 @@ pub fn migrate(value: Value, from: u32) -> Result<Value, FileError> {
 impl Session {
     /// Saves the session as pretty-printed JSON text (the `*.acas` file, format version 1):
     /// the header, the settings, the entries in display order and the plot, expressions as
-    /// canonical text (document-model.md §4; ADR 0009). The `plots` field is written only when
-    /// the plot is not the default (ADR 0028 §9).
+    /// canonical text. The `plots` field is written only when the plot is not the default.
     pub fn to_json(&self) -> String {
         let file = FileV1 {
             format: FORMAT,
@@ -100,10 +100,10 @@ impl Session {
                 .collect(),
             plots: plot_file(self),
         };
-        // Written from the structs, not a `Value`, so the keys keep the order of
-        // document-model §4 (a `Value` sorts them). Serializing these plain mirror types cannot
-        // fail (no custom serializers, no non-string map keys); the fallback only keeps the
-        // no-panic rule should that ever change.
+        // Written from the structs, not a `Value`, so the keys keep their declaration order
+        // (a `Value` sorts them). Serializing these plain mirror types cannot fail (no custom
+        // serializers, no non-string map keys); the fallback only keeps the no-panic rule
+        // should that ever change.
         serde_json::to_string_pretty(&file).unwrap_or_else(|_| "null".to_string())
     }
 
@@ -144,7 +144,7 @@ impl Session {
 
 /// The whole file as written (the header plus the body): the serde mirror of the format, kept
 /// private so the public types carry no serde derives. The `plots` field comes after the
-/// entries and is left out when the plot is the default (ADR 0028 §9).
+/// entries and is left out when the plot is the default.
 #[derive(Serialize)]
 struct FileV1 {
     format: &'static str,
@@ -291,9 +291,9 @@ fn entry_max_id(entry: &Entry) -> u64 {
     entry.id.0.max(inputs_max)
 }
 
-/// The `plots` field as written and read: one plot in v1 (ADR 0028 §8), an array so later
+/// The `plots` field as written and read: one plot in v1, an array so later
 /// versions can hold more. Written only when the plot is not the default, so old files stay
-/// unchanged (ADR 0028 §9). On read, unknown fields are ignored and a missing `pane` reads as
+/// unchanged. On read, unknown fields are ignored and a missing `pane` reads as
 /// hidden; the expression texts are parsed afterwards by [`CurveV1::into_curve`].
 #[derive(Serialize, Deserialize)]
 struct PlotV1 {
@@ -302,7 +302,7 @@ struct PlotV1 {
     view: PlotView,
     #[serde(with = "PanePlaceDef", default)]
     pane: PanePlace,
-    /// Where the pane was last shown (ADR 0037): left out when Beside, and missing in files
+    /// Where the pane was last shown: left out when Beside, and missing in files
     /// written before it existed, so both read as Beside through `default_last_pane`.
     #[serde(
         with = "PanePlaceDef",
@@ -312,13 +312,13 @@ struct PlotV1 {
     last_pane: PanePlace,
 }
 
-/// The default of [`PlotV1::last_pane`]: Beside (ADR 0037).
+/// The default of [`PlotV1::last_pane`]: Beside.
 fn default_last_pane() -> PanePlace {
     PanePlace::Beside
 }
 
 /// Whether `place` is Beside, the default of [`PlotV1::last_pane`], which is left out of the
-/// file (ADR 0037).
+/// file.
 fn is_beside(place: &PanePlace) -> bool {
     *place == PanePlace::Beside
 }
@@ -426,9 +426,9 @@ enum PanePlaceDef {
 
 /// Reads the raw `plots` field: the default plot (no curves, the default view, no pane, Beside
 /// remembered) when the field is missing or an empty array, otherwise the first plot's curves,
-/// view, pane and last visible place (one plot per session in v1, ADR 0028 §8). The first plot
-/// is deserialized as [`PlotV1`] — unknown fields inside it are ignored — and anything of the
-/// wrong shape is refused as [`FileError::Plot`].
+/// view, pane and last visible place. The first plot is deserialized as [`PlotV1`] — unknown
+/// fields inside it are ignored — and anything of the wrong shape is refused as
+/// [`FileError::Plot`].
 fn parse_plots(
     plots: Option<Value>,
 ) -> Result<(Vec<Curve>, PlotView, PanePlace, PanePlace), FileError> {

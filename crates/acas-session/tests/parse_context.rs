@@ -1,5 +1,5 @@
-//! The parse context of a session (implementation-plan P3.4): the settings, the definitions'
-//! names and the entries, all borrowed from the session.
+//! The parse context of a session: the settings, the definitions' names and the entries, all
+//! borrowed from the session.
 
 use acas_expr::ParseErrorKind;
 use acas_expr::build::*;

@@ -1,5 +1,4 @@
-//! Files on disk (implementation-plan P8.1a, P9.7; ADR 0029 §16; document-model.md §4): every
-//! file the app writes goes through [`write_atomic`].
+//! Files on disk: every file the app writes goes through [`write_atomic`].
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -12,17 +11,16 @@ use crate::session::Session;
 /// Makes every temporary file's name unique within the process.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// How many temporary names to try before giving up (implementation-plan P9.7: the name is
-/// created exclusively, so a taken name — a leftover, or a symlink planted at it — is skipped,
-/// not followed).
+/// How many temporary names to try before giving up: the name is created exclusively, so a
+/// taken name — a leftover, or a symlink planted at it — is skipped, not followed.
 const MAX_TEMP_ATTEMPTS: u32 = 100_000;
 
 /// Writes `bytes` to `path` atomically: a temporary file in the same directory is created
 /// exclusively, written, flushed to disk and renamed over `path`, so `path` holds either its
 /// old contents or the new ones, never a part. The rename replaces an existing file, on
-/// Windows too, and keeps its permissions (P9.7, code-review follow-up; ADR 0029 §16). The
-/// temporary name is tried again when it is already taken, so a symlink planted where the
-/// temporary file would go is never written through. On Unix the directory is synced after
+/// Windows too, and keeps its permissions. The temporary name is tried again when it is
+/// already taken, so a symlink planted where the temporary file would go is never written
+/// through. On Unix the directory is synced after
 /// the rename so the rename itself is durable. On any error the temporary file is removed
 /// and `path` is left as it was.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -30,7 +28,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    // The permissions of the file being replaced, so the rename keeps them (P9.7): a private
+    // The permissions of the file being replaced, so the rename keeps them: a private
     // session file stays private after a save.
     let permissions = std::fs::metadata(path)
         .ok()
@@ -76,9 +74,8 @@ fn create_temp_exclusive(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> 
     }))
 }
 
-/// Syncs `dir` so a rename into it is durable (implementation-plan P9.7; ADR 0029 §16). Some
-/// filesystems refuse to sync a directory, so an error is ignored: the write itself already
-/// succeeded.
+/// Syncs `dir` so a rename into it is durable. Some filesystems refuse to sync a directory,
+/// so an error is ignored: the write itself already succeeded.
 #[cfg(unix)]
 fn sync_dir(dir: &Path) {
     if let Ok(dir) = File::open(dir) {
@@ -93,7 +90,7 @@ fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// An I/O error as a [`FileError::Io`]: its message, as a string, so `FileError` stays
-/// `Clone + Eq` (ADR 0029 §16).
+/// `Clone + Eq`.
 fn io_error(err: io::Error) -> FileError {
     FileError::Io(err.to_string())
 }

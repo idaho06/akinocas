@@ -1,4 +1,4 @@
-//! Edit errors: why changing the session's entries failed (implementation-plan P3.5).
+//! Edit errors: why changing the session's entries failed.
 
 use crate::entry::EntryId;
 

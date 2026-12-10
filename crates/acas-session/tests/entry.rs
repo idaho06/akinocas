@@ -1,4 +1,4 @@
-//! Entry kinds and bodies (implementation-plan P3.2; document-model.md §1).
+//! Entry kinds and bodies.
 
 use std::sync::Arc;
 
@@ -88,7 +88,7 @@ fn hash_n_counts_comments_but_a_comment_has_no_value() {
 
 #[test]
 fn entries_are_shared_between_copies_of_a_session() {
-    // P3.6 undo snapshots rely on entries being shared, not deep-copied
+    // Undo snapshots rely on entries being shared, not deep-copied
     let mut s = Session::new();
     s.append(sym("x"), None, Provenance::Authored);
     let copy = s.clone();

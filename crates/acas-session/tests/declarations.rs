@@ -1,12 +1,10 @@
-//! Declaration entries (implementation-plan P9.8a; ADR 0031 §7; derive-reference checks
-//! 44–47): an entry whose expression is a declaration is of kind Declaration, and the
-//! session's assumptions come from the declaration entries — each name's latest one wins, a
-//! deleted entry no longer counts (the owner's choice; Derive keeps it until a reload, check
-//! 47). They are spelled as the session settings' `assumptions` are (`x > 0`, `n integer`), so
-//! the engine reads them unchanged: an interval gives its sign (it implies Real), Integer gives
-//! `integer` and then the sign, Complex gives `complex`, and Real with All gives `real` (P).
-//! The file needs no new field: the entry is its canonical text, so `format_version` stays 1
-//! (P).
+//! Declaration entries: an entry whose expression is a declaration is of kind Declaration, and
+//! the session's assumptions come from the declaration entries — each name's latest one wins,
+//! a deleted entry no longer counts. They are spelled as the session settings' `assumptions`
+//! are (`x > 0`, `n integer`), so the engine reads them unchanged: an interval gives its sign
+//! (it implies Real), Integer gives `integer` and then the sign, Complex gives `complex`, and
+//! Real with All gives `real`. The file needs no new field: the entry is its canonical text,
+//! so `format_version` stays 1.
 
 use acas_expr::Expr;
 use acas_expr::build::*;

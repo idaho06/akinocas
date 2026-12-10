@@ -1,5 +1,4 @@
-//! The session file `*.acas` (implementation-plan P3.7; document-model.md §4; ADR 0009,
-//! ADR 0023): JSON, expressions as canonical text, forward-tolerant, versioned.
+//! The session file `*.acas`: JSON, expressions as canonical text, forward-tolerant, versioned.
 
 use std::collections::BTreeMap;
 
@@ -176,7 +175,7 @@ fn a_comment() {
 
 #[test]
 fn a_nested_group_is_written_with_its_parentheses() {
-    // ADR 0023: no extra field, the canonical text keeps the group
+    // no extra field: the canonical text keeps the group
     let mut s = Session::new();
     s.append(
         add(vec![int(2), int(3), add(vec![sym("x"), int(1)])]),
@@ -234,8 +233,7 @@ fn ids_continue_after_a_deleted_input() {
     assert_eq!(s.append(sym("y"), None, Provenance::Authored), EntryId(13));
 }
 
-// ADR 0030 §6 (implementation-plan R4): ids above 2^53 are refused, so `last_id` cannot
-// overflow on the next append.
+// Ids above 2^53 are refused, so `last_id` cannot overflow on the next append.
 
 #[test]
 fn the_id_bound_is_2_pow_53() {
@@ -269,7 +267,7 @@ fn a_provenance_input_above_the_bound_is_refused() {
     assert!(matches!(load(&v), Err(FileError::Invalid(_))));
 }
 
-// ADR 0030 §3 (implementation-plan R4): the lexer's caps hold for files too.
+// The lexer's caps hold for files too.
 
 #[test]
 fn a_number_past_the_cap_in_a_file_is_refused() {
@@ -377,7 +375,7 @@ fn migrate_refuses_a_version_it_does_not_know() {
 
 #[test]
 fn every_expression_reloads() {
-    // canonical text covers every entry the parser can produce (C3)
+    // canonical text covers every entry the parser can produce
     let exprs: Vec<Expr> = vec![
         eq(add(vec![mul(vec![int(2), sym("x")]), int(3)]), int(11)),
         vector(vec![int(1), sym("y")]),

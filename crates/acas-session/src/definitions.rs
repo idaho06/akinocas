@@ -1,6 +1,6 @@
-//! The definitions environment (document-model.md §2.2): every `definition` entry in the
+//! The definitions environment: every `definition` entry in the
 //! session, the later entry (higher position) winning for a name defined twice. It also gives
-//! the parser the names the definitions introduce (input-syntax N2).
+//! the parser the names the definitions introduce.
 
 use std::collections::BTreeMap;
 
@@ -78,7 +78,7 @@ impl Definitions {
         self.by_name.iter().map(|(name, def)| (name.as_str(), def))
     }
 
-    /// The names the definitions introduce, for the parser (N2).
+    /// The names the definitions introduce, for the parser.
     pub fn user_names(&self) -> &UserNames {
         &self.user_names
     }

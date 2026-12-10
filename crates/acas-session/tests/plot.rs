@@ -1,5 +1,5 @@
-//! The session's plot (implementation-plan P7.8; ADR 0028 §2, §3, §7–9): curves are undoable,
-//! the view and the pane's place are saved but not undone, and the plot is in the file.
+//! The session's plot: curves are undoable, the view and the pane's place are saved but not
+//! undone, and the plot is in the file.
 
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -46,7 +46,7 @@ fn plotted() -> Session {
     s
 }
 
-/// The golden plot file (document-model.md §4), written by version 0.0.0.
+/// The golden plot file, written by version 0.0.0.
 const PLOT_FILE: &str = include_str!("fixtures/v1-plot.acas");
 
 fn saved(s: &Session) -> Value {
@@ -78,7 +78,7 @@ fn a_new_session_has_no_curves_the_default_view_and_no_pane() {
 
 #[test]
 fn a_visible_pane_is_remembered_and_hiding_keeps_it() {
-    // ADR 0037: show/hide reopens the pane where it was last visible.
+    // Show/hide reopens the pane where it was last visible.
     let mut s = Session::new();
     s.set_pane(PanePlace::Under);
     assert_eq!(s.last_pane(), PanePlace::Under);
@@ -103,7 +103,7 @@ fn curves_are_kept_in_the_order_added() {
 
 #[test]
 fn a_curve_is_a_copy_that_outlives_its_entry() {
-    // ADR 0028 §2: deleting the source entry leaves the curve as it was.
+    // Deleting the source entry leaves the curve as it was.
     let mut s = plotted();
     let id = s.entries()[0].id;
     s.delete(id).expect("deleted");
@@ -158,7 +158,7 @@ fn clearing_an_empty_plot_records_nothing() {
 
 #[test]
 fn the_view_and_the_pane_are_not_undone() {
-    // ADR 0028 §7: zoom keys must not flood the undo history.
+    // Zoom keys must not flood the undo history.
     let mut s = Session::new();
     s.set_plot_view(zoomed());
     s.set_pane(PanePlace::Under);
@@ -211,7 +211,7 @@ fn replacing_the_session_brings_its_last_pane_place() {
 
 #[test]
 fn a_session_without_a_plot_writes_no_plots_field() {
-    // ADR 0028 §9: the format stays at version 1 and old files are unchanged.
+    // The format stays at version 1 and old files are unchanged.
     let mut s = Session::new();
     s.append(typed("x^2"), None, Provenance::Authored);
     assert!(saved(&s).get("plots").is_none());
@@ -247,7 +247,7 @@ fn a_moved_view_or_a_shown_pane_alone_is_written() {
 
 #[test]
 fn the_last_pane_place_is_written_only_when_not_beside() {
-    // ADR 0037: `last_pane` is left out when Beside, so the golden files stay unchanged.
+    // `last_pane` is left out when Beside, so the golden files stay unchanged.
     let mut s = Session::new();
     s.set_pane(PanePlace::Under);
     s.set_pane(PanePlace::Hidden);
@@ -273,7 +273,7 @@ fn the_last_pane_place_reloads() {
 
 #[test]
 fn a_file_without_last_pane_reads_beside() {
-    // Old files have no `last_pane` field (ADR 0037).
+    // Old files have no `last_pane` field.
     let mut s = Session::new();
     s.set_pane(PanePlace::Under);
     s.set_pane(PanePlace::Hidden);
@@ -311,7 +311,7 @@ fn a_file_without_plots_loads_the_default_plot() {
 
 #[test]
 fn only_the_first_plot_is_read() {
-    // ADR 0028 §8: one plot per session in v1; the array is kept for later.
+    // One plot per session in v1; the array is kept for later.
     let mut v = saved(&plotted());
     let mut second = v["plots"][0].clone();
     second["curves"] = json!([{ "expr": "x^5" }]);
@@ -332,13 +332,12 @@ fn a_source_id_counts_toward_the_next_id() {
 
 #[test]
 fn a_curve_source_above_the_id_bound_is_refused() {
-    // ADR 0030 §6 (implementation-plan R4).
     let mut v = saved(&plotted());
     v["plots"][0]["curves"][0]["source"] = json!(u64::MAX);
     assert!(load(&v).is_err());
 }
 
-// ---- PlotView::is_usable (ADR 0030 §5; implementation-plan R4) ----
+// ---- PlotView::is_usable ----
 
 fn view(x: (f64, f64), y: (f64, f64)) -> PlotView {
     PlotView {

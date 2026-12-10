@@ -1,16 +1,14 @@
-//! The session's plot (implementation-plan P7.8; ADR 0028 §2, §3, §7–9): the curves, which are
-//! part of the document and undoable, and the view and the pane's place, which are saved but
-//! not undone. The plot's methods on [`crate::session::Session`] live in session.rs, next to
-//! the fields they touch.
+//! The session's plot: the curves, which are part of the document and undoable, and the view
+//! and the pane's place, which are saved but not undone. The plot's methods on
+//! [`crate::session::Session`] live in session.rs, next to the fields they touch.
 
 use acas_expr::Expr;
 
 use crate::entry::EntryId;
 
 /// One curve of the plot: a copy of the plotted expression, as written with definitions
-/// expanded (ADR 0028 §1–2). Later edits of its source entry or of a definition leave it
-/// unchanged. Its kind (explicit, parametric, implicit) is not stored: it is classified again
-/// from `expr`.
+/// expanded. Later edits of its source entry or of a definition leave it unchanged. Its kind
+/// (explicit, parametric, implicit) is not stored: it is classified again from `expr`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Curve {
     /// The expression to plot.
@@ -35,9 +33,9 @@ pub struct PlotView {
 }
 
 impl PlotView {
-    /// Whether the view can be drawn and moved (ADR 0030 §5): on each axis both bounds and
-    /// the span are finite, `min < max`, and the span is at least `1e-12` times the larger
-    /// bound's size, so a pixel step is still a change in `f64`.
+    /// Whether the view can be drawn and moved: on each axis both bounds and the span are
+    /// finite, `min < max`, and the span is at least `1e-12` times the larger bound's size,
+    /// so a pixel step is still a change in `f64`.
     pub fn is_usable(&self) -> bool {
         usable_range(self.x) && usable_range(self.y)
     }
@@ -54,7 +52,7 @@ fn usable_range((min, max): (f64, f64)) -> bool {
 }
 
 impl Default for PlotView {
-    /// −5..5 on both axes, with the aspect lock and a grid (Decided, owner 2026-12-09).
+    /// −5..5 on both axes, with the aspect lock and a grid.
     fn default() -> Self {
         Self {
             x: (-5.0, 5.0),
@@ -65,7 +63,7 @@ impl Default for PlotView {
     }
 }
 
-/// Where the plot pane is shown (ADR 0028 §3).
+/// Where the plot pane is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanePlace {
     /// Right of the entry list.

@@ -1,4 +1,4 @@
-//! Minimal session (implementation-plan P2.1; document-model.md §1; ADR 0021 §4).
+//! Minimal session.
 
 use acas_expr::Path;
 use acas_expr::build::*;

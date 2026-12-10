@@ -1,5 +1,4 @@
-//! Inserting, deleting, moving and editing entries (implementation-plan P3.5;
-//! document-model.md §1, §2.2; ADR 0021 §4): positions `#n` change, ids never do.
+//! Inserting, deleting, moving and editing entries: positions `#n` change, ids never do.
 
 use acas_expr::build::*;
 use acas_expr::parser::parse;
@@ -183,7 +182,7 @@ fn an_expression_is_a_snapshot_and_cannot_be_edited() {
     assert_eq!(s, before);
 }
 
-// ---- definitions follow the edits (document-model §2.2) ----
+// ---- definitions follow the edits ----
 
 #[test]
 fn deleting_a_definition_removes_it() {

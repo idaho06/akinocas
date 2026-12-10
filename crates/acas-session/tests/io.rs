@@ -1,5 +1,5 @@
-//! Files on disk (implementation-plan P8.1a; ADR 0029 §6, §16): atomic writes, save and load,
-//! and the revision counter behind the dirty flag.
+//! Files on disk: atomic writes, save and load, and the revision counter behind the dirty
+//! flag.
 
 use std::fs;
 use std::path::Path;
@@ -48,8 +48,8 @@ fn write_atomic_replaces_an_existing_file() {
 #[cfg(unix)]
 #[test]
 fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
-    // P9.7 (code-review follow-up): the new file used to get the default mode, so a private
-    // session (0600) became readable by others after a save.
+    // The new file keeps the old file's mode, so a private session (0600) stays private
+    // after a save.
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.acas");
@@ -64,10 +64,10 @@ fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
 #[cfg(unix)]
 #[test]
 fn write_atomic_does_not_follow_a_symlink_where_its_temporary_file_goes() {
-    // P9.7 (code-review follow-up): the temporary file is created exclusively, so a symlink
-    // planted at a temporary name is not written through. Every candidate name of this process
-    // is not knowable, so the test plants links at the names the next writes would use and
-    // checks that their targets are untouched and the write still succeeds.
+    // The temporary file is created exclusively, so a symlink planted at a temporary name is
+    // not written through. Every candidate name of this process is not knowable, so the test
+    // plants links at the names the next writes would use and checks that their targets are
+    // untouched and the write still succeeds.
     let dir = tempfile::tempdir().unwrap();
     let victim = dir.path().join("victim.txt");
     fs::write(&victim, b"keep").unwrap();
@@ -157,7 +157,7 @@ fn saving_into_a_missing_directory_is_an_io_error() {
     assert!(matches!(err, FileError::Io(_)), "{err:?}");
 }
 
-// ---- revision (ADR 0029 §6) ----
+// ---- revision ----
 
 #[test]
 fn a_new_session_starts_at_some_revision_and_reads_do_not_change_it() {

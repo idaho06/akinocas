@@ -1,5 +1,5 @@
-//! The definitions environment (implementation-plan P3.3; document-model.md §2.2). Deleting and
-//! moving a definition are covered with entry editing (P3.5).
+//! The definitions environment. Deleting and moving a definition are covered with entry
+//! editing.
 
 use acas_expr::build::*;
 use acas_expr::names::UserName;
@@ -99,7 +99,7 @@ fn several_names_iterate_in_name_order() {
 
 #[test]
 fn user_names_reach_the_parser() {
-    // N2: in character mode a user-defined name is known, so `2ab` is 2·ab, not 2·a·b
+    // In character mode a user-defined name is known, so `2ab` is 2·ab, not 2·a·b
     let mut s = Session::new();
     typed(&mut s, define(sym("ab"), int(5)));
     assert_eq!(

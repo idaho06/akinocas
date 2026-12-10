@@ -1,4 +1,4 @@
-//! Provenance: how an entry was produced (document-model.md §1; ADR 0019; ADR 0021 §1).
+//! Provenance: how an entry was produced.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use acas_expr::{Expr, Path};
 use crate::entry::EntryId;
 use crate::settings::SessionSettings;
 
-/// One command option's value (ADR 0019): transformation choices are command options, not
+/// One command option's value: transformation choices are command options, not
 /// session settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArgValue {
@@ -32,7 +32,7 @@ pub enum Provenance {
         inputs: Vec<EntryId>,
         /// The selected subexpression of the input, if the command ran on a part.
         selection: Option<Path>,
-        /// The command's options (ADR 0019).
+        /// The command's options.
         args: BTreeMap<String, ArgValue>,
         /// The settings in effect when the command ran.
         settings: SessionSettings,

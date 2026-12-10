@@ -1,5 +1,4 @@
-//! Full provenance and the status-line origin text (implementation-plan P3.2;
-//! document-model.md §1, §3; ADR 0019; ADR 0021 §1).
+//! Full provenance and the status-line origin text.
 
 use std::collections::BTreeMap;
 
@@ -71,7 +70,7 @@ fn a_command_reads_its_name_and_input_positions() {
 
 #[test]
 fn a_selection_primes_the_input() {
-    // ADR 0021 §1: `Simplify(#18')` when the command ran on a part of #18
+    // `Simplify(#18')` when the command ran on a part of #18
     let (mut s, _, b) = two();
     let prov = command("algebra.simplify", vec![b], Some(Path(vec![1, 0])));
     let id = s.append(sym("c"), None, prov);
@@ -121,15 +120,15 @@ fn an_unknown_id_has_no_origin() {
 
 #[test]
 fn a_command_on_a_typed_expression_reads_typed() {
-    // ADR 0027 §21, derive-reference check 25: Derive's `Simp(User)`. A command run on an
-    // expression typed into its form records no input entry.
+    // A command run on an expression typed into its form, as Derive's `Simp(User)`, records
+    // no input entry.
     let (mut s, ..) = two();
     let id = s.append(sym("c"), None, command("algebra.simplify", vec![], None));
     assert_eq!(s.origin_text(id, name).as_deref(), Some("Simplify(typed)"));
 }
 
-/// A command's provenance whose results were simplified after it ran (Ctrl+Enter, ADR 0027
-/// §20): the argument `then` names the outer command.
+/// A command's provenance whose results were simplified after it ran (Ctrl+Enter): the
+/// argument `then` names the outer command.
 fn then_simplify(command_id: &str, inputs: Vec<EntryId>, selection: Option<Path>) -> Provenance {
     let mut prov = command(command_id, inputs, selection);
     if let Provenance::Command { args, .. } = &mut prov {
@@ -143,7 +142,7 @@ fn then_simplify(command_id: &str, inputs: Vec<EntryId>, selection: Option<Path>
 
 #[test]
 fn run_and_simplify_wraps_the_command_in_simplify() {
-    // derive-reference check 22: Derive's `Simp(Int(#1,x))`.
+    // As Derive's `Simp(Int(#1,x))`.
     let (mut s, a, b) = two();
     let id = s.append(
         sym("c"),

@@ -1,9 +1,9 @@
 //! The AkinoCAS session: an ordered list of entries — expressions and comments — with stable
-//! ids (document-model.md).
+//! ids.
 //!
 //! It holds the entries, which can be appended and looked up by id or by position, the parser's
-//! view of them for `#n` references, the session settings (P3.1), the status-line origin text
-//! of an entry (P3.2) and the definitions environment (P3.3).
+//! view of them for `#n` references, the session settings, the status-line origin text
+//! of an entry and the definitions environment.
 
 mod definitions;
 mod entry;

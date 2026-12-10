@@ -1,5 +1,5 @@
-//! Undo and redo (implementation-plan P3.6; document-model.md §2.6): snapshots of the entries
-//! and settings, every state change undoable, a cap of 500 steps.
+//! Undo and redo: snapshots of the entries and settings, every state change undoable, a cap
+//! of 500 steps.
 
 use std::sync::Arc;
 
@@ -160,7 +160,7 @@ fn undo_shares_entries_instead_of_copying_them() {
 
 #[test]
 fn replacing_the_whole_session_is_undoable() {
-    // what loading a file does (P3.7)
+    // what loading a file does
     let (mut s, _) = abc();
     let before = s.clone();
     let mut loaded = Session::new();
