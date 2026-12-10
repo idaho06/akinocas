@@ -1,4 +1,4 @@
-//! Chords and key sequences (implementation-plan P5.4; ADR 0017 items 3–4; S5 #1, #3, #4).
+//! Chords and key sequences.
 
 use acas_keys::{ChordClass, ChordError, Key, KeyChord, KeySeq, Mods, Trigger};
 
@@ -66,7 +66,7 @@ fn punctuation_is_matched_by_text() {
 
 #[test]
 fn plus_is_matched_by_text() {
-    // The plot zoom alias (interaction.md §3, ADR 0028 §10): `+` alone, and `+` written with a
+    // The plot zoom alias: `+` alone, and `+` written with a
     // Shift (the key that types it on many layouts), are the text `+`.
     let plus = KeyChord {
         class: ChordClass::Plain,
@@ -132,12 +132,12 @@ fn sequences_are_chords_separated_by_spaces() {
     assert!(KeySeq::parse("C Banana").is_err());
 }
 
-// ---------------------------------------------------------------- Shift on named keys (P6.2a)
+// ---------------------------------------------------------------- Shift on named keys
 
 #[test]
 fn shift_is_its_own_class_on_named_keys() {
-    // ADR 0027 §11: `Shift+Tab` (forms) and `Shift+F7` (plot) need Shift as a class; on letters,
-    // digits and text Shift stays plain (it only changes the character).
+    // `Shift+Tab` (forms) and `Shift+F7` (plot) need Shift as a class; on letters, digits
+    // and text Shift stays plain (it only changes the character).
     use ChordClass::*;
     let shift = mods(true, false, false);
     for key in [Key::Tab, Key::F(7), Key::Up, Key::Enter, Key::Home] {

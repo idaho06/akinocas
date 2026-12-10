@@ -1,4 +1,4 @@
-//! AkinoCAS keys (ADR 0017, ADR 0026 §5): the egui-free key machine. The app adapter turns
+//! AkinoCAS keys: the egui-free key machine. The app adapter turns
 //! egui's events into [`KeyEvent`]s, feeds them one at a time with the app state's current
 //! mode, and drops or passes on each one by its [`KeyOutcome`].
 

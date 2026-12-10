@@ -1,4 +1,4 @@
-//! Chords and key sequences, matched exactly (ADR 0017 item 3, S5 #1).
+//! Chords and key sequences, matched exactly.
 
 use std::fmt;
 
@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::event::{Key, Mods};
 
 /// The modifier class of a chord. Shift alone is plain; Ctrl+Alt (AltGr on some systems) is
-/// never a shortcut (S5 #4).
+/// never a shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ChordClass {
     /// No modifier, or Shift only.
@@ -18,13 +18,13 @@ pub enum ChordClass {
     Alt,
     /// Ctrl and Alt together.
     CtrlAlt,
-    /// Shift alone on a named key or an F-key (`Shift+Tab`, `Shift+F7`; ADR 0027 §11).
+    /// Shift alone on a named key or an F-key.
     Shift,
 }
 
 impl ChordClass {
     /// The class of `mods` pressed with `key`: as [`ChordClass::of`], except that Shift alone on
-    /// a named key or an F-key is [`ChordClass::Shift`] (P6.2a).
+    /// a named key or an F-key is [`ChordClass::Shift`].
     pub fn of_key(mods: Mods, key: Key) -> Self {
         let class = ChordClass::of(mods);
         if class == ChordClass::Plain && mods.shift && is_named(key) {
@@ -46,7 +46,7 @@ impl ChordClass {
 }
 
 /// What a chord matches: a key (letters, digits, F-keys, navigation) or the text a key
-/// produces (punctuation such as `?`, S5 #3).
+/// produces (punctuation such as `?`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Trigger {
     /// A key, by its logical meaning.

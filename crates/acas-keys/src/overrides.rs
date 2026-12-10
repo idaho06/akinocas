@@ -1,6 +1,5 @@
-//! Key map overrides from TOML (document-model §6, ADR 0009, ADR 0026 §1): `"command.id" =
-//! "keys"`, merged over the built-in defaults, with every problem reported (the app shows them
-//! at startup; the file is read with the preferences, P8.2).
+//! Key map overrides from TOML: `"command.id" = "keys"`, merged over the built-in defaults,
+//! with every problem reported (the app shows them at startup).
 
 use std::collections::BTreeSet;
 

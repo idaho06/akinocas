@@ -1,4 +1,4 @@
-//! The key machine (ADR 0017 items 2–8, ADR 0026 §5). It holds only transient key state: the
+//! The key machine. It holds only transient key state: the
 //! pending prefix, the text swallow and Alt alone. The mode comes from the app state with
 //! every event, because a command may change it in the middle of a frame.
 
@@ -38,12 +38,12 @@ impl KeyMachine {
 
     /// Handles one event in `mode` with the bindings of `map`. The rules:
     ///
-    /// 1. **Text swallow (S5 #2):** after a press that can produce text itself (see
+    /// 1. **Text swallow:** after a press that can produce text itself (see
     ///    [`crate::Key::produces_text`]) and holds no Ctrl gave [`KeyOutcome::Command`] or
     ///    [`KeyOutcome::Pending`], the next [`KeyEvent::Text`] is [`KeyOutcome::Consumed`],
     ///    even a frame later. Any press of a key other than [`crate::Key::Modifier`] and
     ///    [`crate::Key::AltLeft`] ends the swallow first.
-    /// 2. **Chords (S5 #1, #3, #4):** a press is matched as a [`crate::Trigger::Key`] chord with
+    /// 2. **Chords:** a press is matched as a [`crate::Trigger::Key`] chord with
     ///    [`crate::ChordClass::of`] its mods; a text as a plain [`crate::Trigger::Text`] chord.
     ///    A `CtrlAlt` press never matches. Modifier keys never match.
     /// 3. **Lookup:** the pending chords plus this one are looked up in `mode`:
@@ -56,7 +56,7 @@ impl KeyMachine {
     ///    other chords `Pass`. In Author, `Tab` presses and releases are `Consumed` (they never
     ///    reach the author line); everything else `Pass`es. In Form, Menu and Palette (each
     ///    has a text field or a list that takes the keys) everything unbound `Pass`es.
-    /// 5. **Alt alone (S5 #5):** a press of `AltLeft` arms it; any other press disarms it; its
+    /// 5. **Alt alone:** a press of `AltLeft` arms it; any other press disarms it; its
     ///    release while armed gives `Command(menu.open)` if `mode` binds `menu.open`, else the
     ///    rules above.
     pub fn feed(&mut self, mode: Mode, map: &KeyMap, event: &KeyEvent) -> KeyOutcome {
@@ -69,7 +69,7 @@ impl KeyMachine {
         }
     }
 
-    /// The pending prefix, empty when none (for the which-key popup, P6.6).
+    /// The pending prefix, empty when none (for the which-key popup).
     pub fn pending(&self) -> &[KeyChord] {
         &self.pending
     }
@@ -118,14 +118,14 @@ impl KeyMachine {
             trigger: Trigger::Key(key),
         };
         let lookup = if class == ChordClass::CtrlAlt {
-            // AltGr is never a shortcut (rule 2, S5 #4).
+            // AltGr is never a shortcut (rule 2).
             Lookup::None
         } else {
             self.lookup_with(map, mode, &chord)
         };
         // Rule 1: only a press that can produce a text event of its own arms the swallow — a
         // key that cannot produce text (an F-key, Enter, Tab, an arrow, …) never gets one, and
-        // neither does a Ctrl chord (ADR 0017 §5).
+        // neither does a Ctrl chord.
         let arm_swallow = key.produces_text() && !mods.ctrl;
         self.apply_lookup(
             lookup,
@@ -160,7 +160,7 @@ impl KeyMachine {
             trigger: Trigger::Text(text.to_string()),
         };
         let lookup = self.lookup_with(map, mode, &chord);
-        // A text trigger arms the swallow as before: its own text is the event itself, so a
+        // A text trigger arms the swallow too: its own text is the event itself, so a
         // following text is the next one to swallow (rule 1).
         self.apply_lookup(
             lookup,
@@ -172,7 +172,7 @@ impl KeyMachine {
 
     /// Applies the lookup of the pending prefix plus one more chord (rules 3–4): a command
     /// clears the pending prefix and, unless `repeat` holds a key whose command does not
-    /// [`repeats`] (a held key runs a non-navigation command only once, rule 3, S5 #9),
+    /// [`repeats`] (a held key runs a non-navigation command only once, rule 3),
     /// arms the text swallow when `arm` is set; a prefix keeps the chord on the pending prefix
     /// and arms the swallow the same way; nothing with a prefix pending cancels the prefix.
     /// `unbound` is the rule 4 outcome when the lookup found nothing and nothing is pending.

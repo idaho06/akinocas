@@ -1,4 +1,4 @@
-//! The default key map built from the registry (implementation-plan P5.4; ADR 0026 §1).
+//! The default key map built from the registry.
 
 use acas_commands::{CommandId, Mode, Registry};
 use acas_keys::{KeyChord, KeyMap, KeySeq, Lookup, repeats};
@@ -38,7 +38,7 @@ fn home_keys_run_their_commands() {
         ("Up", "nav.prev"),
         ("Ctrl+S", "session.save"),
         ("?", "help.keys"),
-        // ADR 0037: F6 toggles the plot pane from Home and from the plot.
+        // F6 toggles the plot pane from Home and from the plot.
         ("F6", "view.plot_pane"),
     ] {
         assert_eq!(map.lookup(Mode::Home, &chords(keys)), command(id), "{keys}");
@@ -80,8 +80,8 @@ fn the_same_key_means_different_commands_in_different_modes() {
 
 #[test]
 fn a_is_author_start_in_home_and_select_but_text_in_author() {
-    // ADR 0034: `A` enters Author mode from Select too (to carry a selected part into the
-    // author line); in Author mode it is unbound, so it types.
+    // `A` enters Author mode from Select too (to carry a selected part into the author
+    // line); in Author mode it is unbound, so it types.
     let map = map();
     assert_eq!(
         map.lookup(Mode::Home, &chords("A")),
@@ -173,7 +173,7 @@ fn only_navigation_repeats() {
 
 #[test]
 fn the_plot_cross_and_zoom_repeat() {
-    // A held arrow keeps moving the cross, a held zoom key keeps zooming (ADR 0028 §10).
+    // A held arrow keeps moving the cross, a held zoom key keeps zooming.
     for id in [
         "plot.cross_left",
         "plot.cross_right",
@@ -201,7 +201,7 @@ fn the_plot_cross_and_zoom_repeat() {
 
 #[test]
 fn keys_of_a_command_are_its_first_binding_in_the_mode() {
-    // The key a menu item shows next to its label (interaction.md §4; P6.4).
+    // The key a menu item shows next to its label.
     let map = map();
     let keys = |id: &str| map.keys(Mode::Home, id).map(|seq| seq.to_string());
     assert_eq!(keys("algebra.simplify").as_deref(), Some("S"));
@@ -218,7 +218,7 @@ fn keys_of_a_command_are_its_first_binding_in_the_mode() {
 
 #[test]
 fn keys_follow_a_rebinding() {
-    // The menus show the active key, not the registry's default (ADR 0006).
+    // The menus show the active key, not the registry's default.
     let mut map = KeyMap::default();
     map.bind(
         Mode::Home,
@@ -234,7 +234,7 @@ fn keys_follow_a_rebinding() {
 
 #[test]
 fn palette_keys_work_in_palette_mode() {
-    // P6.5: Ctrl+P opens it from Home and Select; in it the arrows move, Enter runs, Esc closes.
+    // Ctrl+P opens it from Home and Select; in it the arrows move, Enter runs, Esc closes.
     let map = map();
     assert_eq!(
         map.lookup(Mode::Home, &chords("Ctrl+P")),

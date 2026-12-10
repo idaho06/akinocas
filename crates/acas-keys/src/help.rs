@@ -1,5 +1,5 @@
-//! The help pages that list keys (implementation-plan P9.1a; ADR 0031 §5): built from the
-//! registry and the effective key map, so a `keymap.toml` rebind shows.
+//! The help pages that list keys: built from the registry and the effective key map, so a
+//! rebind shows.
 
 use acas_commands::{
     HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, syntax_page,

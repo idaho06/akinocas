@@ -1,10 +1,10 @@
-//! The help pages that list keys (implementation-plan P9.1a; ADR 0031 §5): built from the
-//! registry and the effective key map, so a `keymap.toml` rebind shows. A row lists every key
-//! the command has in that mode, joined by `, ` in binding order (`F9, +`), with the command's
-//! name and description; a command with no key in the mode, or not available, is left out (P).
-//! The `?` page has one section per mode that has keys, in the order Home, Select, Author,
-//! Plot, Form, Menu, Palette, Help (P). The AUTHOR context page (`F1` on the author line)
-//! follows its key rows with the reserved names and the define/declare examples.
+//! The help pages that list keys: built from the registry and the effective key map, so a
+//! rebind shows. A row lists every key the command has in that mode, joined by `, ` in
+//! binding order (`F9, +`), with the command's name and description; a command with no key
+//! in the mode, or not available, is left out. The `?` page has one section per mode that has
+//! keys, in the order Home, Select, Author, Plot, Form, Menu, Palette, Help. The AUTHOR
+//! context page (`F1` on the author line) follows its key rows with the reserved names and
+//! the define/declare examples.
 
 use acas_commands::{HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, syntax_page};
 use acas_keys::KeyMap;
@@ -130,7 +130,7 @@ fn f1_in_author_lists_the_keys_then_the_reserved_names_and_how_to_define() {
 
 #[test]
 fn the_select_context_page_lists_author_a() {
-    // ADR 0034: `A` is bound in Select mode, so the generated SELECT page shows it.
+    // `A` is bound in Select mode, so the SELECT page shows it.
     let page = page(HelpKind::Context(Mode::Select), &registry(), &defaults());
     assert_eq!(row(&page, "Author").keys, "A");
 }

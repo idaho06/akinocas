@@ -1,5 +1,5 @@
-//! The key map: key sequences per mode, bound to command ids (ADR 0006, ADR 0026 §1: a
-//! command's modes come from the registry).
+//! The key map: key sequences per mode, bound to command ids (a command's modes come from
+//! the registry).
 
 use std::collections::BTreeMap;
 
@@ -91,8 +91,8 @@ impl KeyMap {
     }
 
     /// The key sequence of the first binding of `id` in `mode`, `None` when `id` has no
-    /// binding in `mode`: the key a menu item shows next to its label (interaction.md §4;
-    /// implementation-plan P6.4). It reads the key map, so it follows rebindings (ADR 0006).
+    /// binding in `mode`: the key a menu item shows next to its label. It reads the key map,
+    /// so it follows rebindings.
     pub fn keys(&self, mode: Mode, id: &str) -> Option<&KeySeq> {
         self.of_mode(mode)
             .iter()
@@ -101,7 +101,7 @@ impl KeyMap {
     }
 
     /// The bindings that continue `prefix` in `mode` by one more chord, as (that chord, the
-    /// command), in binding order: the which-key popup's rows (P6.6). A longer binding is
+    /// command), in binding order: the which-key popup's rows. A longer binding is
     /// listed only through its next chord once.
     pub fn continuations(&self, mode: Mode, prefix: &[KeyChord]) -> Vec<(KeyChord, Lookup)> {
         let mut rows = Vec::new();
@@ -124,10 +124,10 @@ impl KeyMap {
     }
 }
 
-/// Whether a held key repeats `id` (ADR 0017 item 8, S5 #9): navigation and the plot moves do: `nav.*`
+/// Whether a held key repeats `id`: navigation and the plot moves do: `nav.*`
 /// and the Select-mode moves `select.prev`, `select.next`, `select.parent`, `select.child`,
 /// `select.first`, `select.last`, and in Plot mode the cross moves and the zooms
-/// (`plot.cross_*`, `plot.zoom_*`; ADR 0028 §10).
+/// (`plot.cross_*`, `plot.zoom_*`).
 pub fn repeats(id: &str) -> bool {
     id.starts_with("nav.")
         || id.starts_with("plot.cross_")

@@ -1,8 +1,6 @@
-//! The key machine (implementation-plan P5.4; ADR 0017 items 2–8; ADR 0026 §5; spike S5 #1–#5,
-//! #9). Ported from the Phase 2 key layer's tests (`crates/acas-app/tests/keys.rs`). A real key
-//! press arrives as press, text, release (the order egui-winit sends), and the text may come
-//! one frame later; the app gives the mode with every event, so a test changes the mode by
-//! hand where a command would.
+//! The key machine. A real key press arrives as press, text, release (the order egui-winit
+//! sends), and the text may come one frame later; the app gives the mode with every event,
+//! so a test changes the mode by hand where a command would.
 
 use acas_commands::{CommandId, Mode, Registry};
 use acas_keys::{Key, KeyEvent, KeyMachine, KeyMap, KeyOutcome, Mods};
@@ -136,7 +134,7 @@ fn ctrl_s_saves_and_an_unbound_ctrl_chord_passes() {
         k.feed(Home, press_with(letter('S'), CTRL)),
         command("session.save")
     );
-    // Ctrl+Q is Quit since P6.4; Ctrl+J is unbound.
+    // Ctrl+Q is Quit; Ctrl+J is unbound.
     assert_eq!(k.feed(Home, press_with(letter('J'), CTRL)), Pass);
 }
 
@@ -210,7 +208,7 @@ fn home_lets_no_plain_key_or_text_through() {
 
 #[test]
 fn help_lets_no_plain_key_or_text_through_and_esc_closes_it() {
-    // P9.1a: the help pane has no text field, so like Home it keeps every plain key.
+    // The help pane has no text field, so like Home it keeps every plain key.
     let mut k = Keys::new();
     assert_eq!(k.typed(Mode::Help, 'q'), [Consumed, Consumed, Consumed]);
     assert_eq!(k.feed(Mode::Help, text("ñ")), Consumed);
@@ -237,7 +235,7 @@ fn a_released_ctrl_chord_passes_in_home() {
     );
 }
 
-// ---------------------------------------------------------------- text swallow (S5 #2)
+// ---------------------------------------------------------------- text swallow
 
 #[test]
 fn a_starts_the_author_line_without_typing_a() {
@@ -250,8 +248,8 @@ fn a_starts_the_author_line_without_typing_a() {
 
 #[test]
 fn a_in_select_starts_the_author_line_without_typing_a() {
-    // ADR 0034: `A` is bound in Select too, so a selected part can be carried into the author
-    // line; once in Author mode the `a` is swallowed, as from Home.
+    // `A` is bound in Select too, so a selected part can be carried into the author line;
+    // once in Author mode the `a` is swallowed, as from Home.
     let mut k = Keys::new();
     assert_eq!(k.feed(Select, press(letter('A'))), command("author.start"));
     assert_eq!(k.feed(Author, text("a")), Consumed);
@@ -284,14 +282,14 @@ fn a_modifier_key_press_does_not_cancel_the_swallow() {
 
 #[test]
 fn an_unbound_key_swallows_nothing() {
-    // S5 #2: an unbound Shift+' must still deliver its `?`.
+    // An unbound Shift+' must still deliver its `?`.
     let mut k = Keys::new();
     assert_eq!(k.typed(Author, 'x'), [Pass, Pass, Pass]);
     assert_eq!(k.feed(Author, press_with(Key::Other, SHIFT)), Pass);
     assert_eq!(k.feed(Author, text("?")), Pass);
 }
 
-// ---------------------------------------------------------------- punctuation by text (S5 #3)
+// ---------------------------------------------------------------- punctuation by text
 
 #[test]
 fn a_question_mark_shows_the_keys_in_home() {
@@ -414,7 +412,7 @@ fn reset_clears_a_pending_prefix() {
     );
 }
 
-// ---------------------------------------------------------------- Alt alone (S5 #5)
+// ---------------------------------------------------------------- Alt alone
 
 #[test]
 fn alt_alone_opens_the_menu() {
@@ -453,10 +451,9 @@ fn select_mode_has_its_own_keys() {
     assert_eq!(k.feed(Select, text("q")), Consumed);
 }
 
-// ---------------------------------------------------------------- Shift on named keys (P6.2a)
+// ---------------------------------------------------------------- Shift on named keys
 
-/// The default map plus `Shift+Tab` → `form.prev` in Home, for the Shift class (the real form
-/// bindings come with P6.2b).
+/// The default map plus `Shift+Tab` → `form.prev` in Home, for the Shift class.
 fn with_shift_tab() -> Keys {
     let mut keys = Keys::new();
     keys.map.bind(
@@ -483,7 +480,7 @@ fn shift_tab_matches_its_own_binding_and_tab_does_not() {
 
 #[test]
 fn shift_arrow_is_not_the_arrow() {
-    // ↑ is `nav.prev`; Shift+↑ is a different chord (Phase 7's crosshair step ×10).
+    // ↑ is `nav.prev`; Shift+↑ is a different chord.
     let mut keys = Keys::new();
     assert_eq!(keys.feed(Home, press(Key::Up)), command("nav.prev"));
     assert_eq!(keys.feed(Home, press_with(Key::Up, SHIFT)), Consumed);
@@ -499,7 +496,7 @@ fn shift_letters_are_still_plain() {
     );
 }
 
-// ---------------------------------------------------------------- Palette (P6.5)
+// ---------------------------------------------------------------- Palette
 
 #[test]
 fn letters_reach_the_palette_s_text_field() {

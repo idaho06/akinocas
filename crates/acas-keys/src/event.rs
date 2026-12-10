@@ -1,9 +1,8 @@
-//! Key events in a small egui-free form (ADR 0017 consequences): a press, a release, or the
-//! text a key produced, in the order the windowing system sends them (S5: the text may arrive
-//! a frame after its key).
+//! Key events in a small egui-free form: a press, a release, or the text a key produced, in
+//! the order the windowing system sends them (the text may arrive a frame after its key).
 
 /// A key by its logical meaning. Letters, digits, F-keys and navigation keys are matched by
-/// key; punctuation by the text it produces (S5 #3), so it arrives as [`Key::Other`].
+/// key; punctuation by the text it produces, so it arrives as [`Key::Other`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Key {
     /// A letter, always upper case: `Letter('S')`.
@@ -42,10 +41,10 @@ pub enum Key {
     Delete,
     /// Insert.
     Insert,
-    /// The left Alt key on its own (Alt alone opens the menu bar, S5 #5).
+    /// The left Alt key on its own (Alt alone opens the menu bar).
     AltLeft,
     /// Any other modifier key (Shift, Ctrl, the right Alt / AltGr, Super): it never cancels a
-    /// text swallow (S5 #2).
+    /// text swallow.
     Modifier,
     /// Anything else, punctuation included.
     Other,
@@ -54,8 +53,7 @@ pub enum Key {
 impl Key {
     /// Whether a press of this key can produce a [`KeyEvent::Text`]: letters, digits, space
     /// and punctuation (arriving as [`Key::Other`]) do; F-keys, the navigation and editing
-    /// keys and the modifiers do not (ADR 0017 §5: a key that ran a command swallows only
-    /// its own text).
+    /// keys and the modifiers do not (a key that ran a command swallows only its own text).
     pub fn produces_text(self) -> bool {
         matches!(
             self,
@@ -84,7 +82,7 @@ pub enum KeyEvent {
         key: Key,
         /// The modifiers held.
         mods: Mods,
-        /// Whether this is an auto-repeat of a held key (S5 #9).
+        /// Whether this is an auto-repeat of a held key.
         repeat: bool,
     },
     /// A key went up.

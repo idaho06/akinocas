@@ -1,4 +1,4 @@
-//! Key map overrides from TOML (implementation-plan P5.5; document-model §6; ADR 0026 §1).
+//! Key map overrides from TOML.
 
 use acas_commands::{CommandId, Mode, Registry};
 use acas_keys::{ChordError, KeyMap, KeySeq, KeymapIssue, Lookup};
