@@ -102,6 +102,7 @@ dependencies = [
  "acas-session",
  "rmcp",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing-subscriber",
 ]

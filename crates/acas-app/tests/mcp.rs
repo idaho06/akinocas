@@ -44,13 +44,23 @@ impl Server {
         stdin.flush().expect("flush");
     }
 
-    /// Sends a request and reads its reply, asserting the reply line is one JSON value.
-    fn request(&mut self, id: i64, method: &str, params: Value) -> Value {
-        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+    /// Reads one reply line, asserting it is one JSON value.
+    fn reply(&mut self) -> Value {
         let mut line = String::new();
         let read = self.lines.read_line(&mut line).expect("a reply line");
         assert!(read > 0, "the server closed stdout");
         serde_json::from_str(&line).expect("every stdout line is one JSON value")
+    }
+
+    /// Sends a notification (no reply expected).
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    /// Sends a request and reads its reply.
+    fn request(&mut self, id: i64, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        self.reply()
     }
 
     /// Runs the handshake and returns the `initialize` result.
@@ -122,4 +132,65 @@ fn a_session_file_given_to_mcp_is_loaded() {
     assert_eq!(code, Some(0));
     assert!(err.contains("2 entries"), "{err}");
     assert!(err.contains("s.acas"), "{err}");
+}
+
+/// Calls the tool `name` with `arguments` through the real engine worker.
+fn call(s: &mut Server, id: i64, name: &str, arguments: Value) -> Value {
+    s.request(
+        id,
+        "tools/call",
+        json!({"name": name, "arguments": arguments}),
+    )
+}
+
+#[test]
+fn tools_simplify_through_the_real_worker() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(&mut s, 2, "simplify", json!({"expr": "2x+3x"}));
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("5*x"), "{res}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn a_runaway_job_hits_the_per_call_time_limit() {
+    // 9^9^9 has about 370 million digits; the 1.5 s per-call limit stops it.
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(
+        &mut s,
+        2,
+        "simplify",
+        json!({"expr": "9^9^9", "time_limit_ms": 1500}),
+    );
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn a_cancelled_notification_suppresses_the_reply_and_the_server_stays_alive() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    s.send(json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "simplify", "arguments": {"expr": "9^9^9"}}
+    }));
+    s.notify(
+        "notifications/cancelled",
+        json!({"requestId": 2, "reason": "test"}),
+    );
+    // A cancelled request receives no response, so the first reply after the cancel is the
+    // ping's; the server must still answer it.
+    let pong = s.request(3, "ping", json!({}));
+    assert_eq!(pong["id"], json!(3), "{pong}");
+    assert_eq!(pong["result"], json!({}), "{pong}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
 }

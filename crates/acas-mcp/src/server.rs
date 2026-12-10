@@ -52,8 +52,10 @@ impl ServerHandler for AkinoServer {
 
 /// Runs the server on a dedicated current-thread runtime until stdin reaches EOF, returning the
 /// process exit code: 0 on a clean quit, 1 on any error. `file`, when given, is validated and
-/// loaded before the runtime starts, so a bad path fails fast without touching stdio.
-pub(crate) fn run(file: Option<PathBuf>) -> i32 {
+/// loaded before the runtime starts, so a bad path fails fast without touching stdio. Engine
+/// jobs run on `source`.
+pub(crate) fn run(file: Option<PathBuf>, source: crate::EngineSource) -> i32 {
+    let _ = source;
     if let Some(path) = &file {
         // the session is validated up front so a bad file exits 1 before any protocol bytes are
         // written; diagnostics stay on stderr because stdout is the protocol channel

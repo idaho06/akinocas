@@ -102,11 +102,30 @@ fn initialize_advertises_the_server_with_instructions() {
 }
 
 #[test]
-fn tools_list_is_empty_until_the_tools_land() {
+fn tools_list_has_the_engine_and_substitute_tools() {
     let mut s = Server::spawn();
     s.handshake();
     let list = s.request(2, "tools/list", json!({}));
-    assert_eq!(list["result"]["tools"], json!([]), "{list}");
+    let mut names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .map(|t| t["name"].as_str().expect("a tool name"))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "approximate",
+            "check",
+            "expand",
+            "factor",
+            "simplify",
+            "solve",
+            "substitute"
+        ],
+        "{list}"
+    );
 }
 
 #[test]

@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 acas-commands = { path = "../acas-commands" }
 acas-engine = { path = "../acas-engine" }
-acas-expr = { path = "../acas-expr" }
+acas-expr = { path = "../acas-expr", features = ["serde"] }
 acas-plot = { path = "../acas-plot" }
 acas-session = { path = "../acas-session" }
 rmcp = { version = "=3.13.0", features = ["server", "macros", "transport-io"] }
@@ -30,3 +30,6 @@ test-serve = []
 name = "acas-mcp-serve"
 path = "src/bin/acas-mcp-serve.rs"
 required-features = ["test-serve"]
+
+[dev-dependencies]
+tempfile = "3.27.0"
