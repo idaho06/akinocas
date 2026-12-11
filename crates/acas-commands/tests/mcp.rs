@@ -260,6 +260,51 @@ fn steps_of_a_command_result_names_the_tool() {
 }
 
 #[test]
+fn run_op_records_the_referenced_entries_as_the_results_inputs() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let first_id = state.session.entries()[0].id;
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: "#1 + #1 + 1".to_owned(),
+        op: McpOp::Simplify,
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            *job,
+            Ok(EngineOutput {
+                results: vec![int(2)],
+                note: None,
+            }),
+        ),
+    );
+    rx.recv().expect("a reply");
+    let entries = state.session.entries();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    let Provenance::Command { inputs, .. } = &entries[1].provenance else {
+        panic!("{:?}", entries[1].provenance);
+    };
+    // The `#1` references of the input text are the result's inputs, deduplicated.
+    assert_eq!(inputs, &vec![first_id], "{:?}", entries[1].provenance);
+    // And `steps` names them.
+    let (req, rx) = request(McpRequestKind::Steps { n: 2 });
+    apply(&mut state, req);
+    let text = text_reply(&rx).expect("ok");
+    assert!(text.contains("from: simplify(#1)"), "{text}");
+}
+
+#[test]
 fn reset_clears_the_session() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::Append {
