@@ -198,6 +198,13 @@ pub enum McpRequestKind {
         /// Write the requested view into the session's plot view.
         set_view: bool,
     },
+    /// Capture a picture of `target` — `window`, `entries` or `plot` — and reply its PNG
+    /// bytes. Headless, only `plot` is answered (the session's curves rasterized); windowed,
+    /// the app captures its own pixels for all three.
+    Screenshot {
+        /// What to capture: `window`, `entries` or `plot`.
+        target: String,
+    },
 }
 
 /// One request from the MCP server.
@@ -246,6 +253,8 @@ pub enum McpReply {
     Plot(Result<(Vec<usize>, String), String>),
     /// The entries list as its `#n: …` lines, one per entry.
     Lines(Vec<String>),
+    /// A PNG picture's bytes, for the `screenshot` tool's image content.
+    Image(Vec<u8>),
 }
 
 /// Applies an [`McpRequest`] in `update()`: mutates `state`, starts jobs as effects, and sends
@@ -395,6 +404,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
+        McpRequestKind::Screenshot { .. } => todo!(),
     }
 }
 

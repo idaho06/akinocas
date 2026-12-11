@@ -1134,7 +1134,8 @@ fn plot_reply(
         McpReply::Text(Ok(_))
         | McpReply::Engine { .. }
         | McpReply::Parse(_)
-        | McpReply::Lines(_) => tool_error("the reply is not a plot result"),
+        | McpReply::Lines(_)
+        | McpReply::Image(_) => tool_error("the reply is not a plot result"),
     }
 }
 
@@ -1151,7 +1152,8 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
         McpReply::Text(Ok(_))
         | McpReply::Engine { .. }
         | McpReply::Plot(_)
-        | McpReply::Lines(_) => tool_error("the reply is not a parse result"),
+        | McpReply::Lines(_)
+        | McpReply::Image(_) => tool_error("the reply is not a parse result"),
     }
 }
 
@@ -1208,8 +1210,8 @@ fn tool_error(message: impl Into<String>) -> CallToolResult {
 }
 
 /// The reply's kind as a noun phrase — `a text reply`, `a parse reply`, `an engine reply`,
-/// `a plot reply`, `a lines reply` — for the does-not-answer tool errors. The exhaustive
-/// match keeps a new [`McpReply`] variant a compile error here.
+/// `a plot reply`, `a lines reply`, `an image reply` — for the does-not-answer tool errors.
+/// The exhaustive match keeps a new [`McpReply`] variant a compile error here.
 fn reply_kind(reply: &McpReply) -> &'static str {
     match reply {
         McpReply::Text(_) => "a text reply",
@@ -1217,6 +1219,7 @@ fn reply_kind(reply: &McpReply) -> &'static str {
         McpReply::Engine { .. } => "an engine reply",
         McpReply::Plot(_) => "a plot reply",
         McpReply::Lines(_) => "a lines reply",
+        McpReply::Image(_) => "an image reply",
     }
 }
 

@@ -708,3 +708,57 @@ fn redo_reapplies_the_undone_entry() {
     assert!(list.contains("#1"), "{list}");
     assert!(list.contains("x^2"), "{list}");
 }
+
+#[test]
+fn screenshot_plot_replies_a_1200x800_png_of_the_session_curves() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x^2".to_owned()],
+        transient: false,
+        set_view: false,
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Screenshot {
+        target: "plot".to_owned(),
+    });
+    apply(&mut state, req);
+    match rx.recv().expect("a reply") {
+        McpReply::Image(png) => {
+            assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "the PNG magic bytes");
+            assert_eq!(&png[12..16], b"IHDR", "the first chunk is IHDR");
+            assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 1200);
+            assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 800);
+        }
+        other => panic!("expected an image reply, got {other:?}"),
+    }
+}
+
+#[test]
+fn screenshot_window_or_entries_is_an_error_without_a_window() {
+    let mut state = AppState::new();
+    for target in ["window", "entries"] {
+        let (req, rx) = request(McpRequestKind::Screenshot {
+            target: target.to_owned(),
+        });
+        apply(&mut state, req);
+        let err = text_reply(&rx);
+        assert!(err.is_err(), "{target} is an error headless: {err:?}");
+    }
+}
+
+#[test]
+fn screenshot_unknown_target_is_an_error() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Screenshot {
+        target: "menu".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+}
