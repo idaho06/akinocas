@@ -168,6 +168,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "redo",
             "reset",
             "save",
+            "screenshot",
             "simplify",
             "solve",
             "steps",
@@ -273,6 +274,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "exprs",
         "transient",
         "set_view",
+        "screenshot",
     ] {
         assert!(
             instructions.contains(needle),
@@ -537,4 +539,87 @@ fn every_stdout_line_is_json_and_eof_exits_zero() {
     drop(s.stdin.take());
     let status = s.child.wait().expect("the server exits on EOF");
     assert_eq!(status.code(), Some(0), "{status:?}");
+}
+
+#[test]
+fn screenshot_tool_plot_returns_image_content_with_a_1200x800_png() {
+    use base64::Engine as _;
+    let mut s = Server::spawn();
+    s.handshake();
+    let plotted = s.request(
+        2,
+        "tools/call",
+        json!({"name": "plot", "arguments": {"exprs": ["x^2"], "transient": true}}),
+    );
+    assert_ne!(plotted["result"]["isError"], json!(true), "{plotted}");
+    let shot = s.request(
+        3,
+        "tools/call",
+        json!({"name": "screenshot", "arguments": {"target": "plot"}}),
+    );
+    let result = &shot["result"];
+    assert_ne!(result["isError"], json!(true), "{shot}");
+    let image = &result["content"][0];
+    assert_eq!(image["type"], json!("image"), "{shot}");
+    assert_eq!(image["mimeType"], json!("image/png"), "{shot}");
+    let data = image["data"].as_str().expect("base64 data");
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .expect("the data is base64");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "the PNG magic bytes");
+    assert_eq!(&png[12..16], b"IHDR");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 1200);
+    assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 800);
+}
+
+#[test]
+fn screenshot_tool_window_and_entries_are_tool_errors_headless() {
+    let mut s = Server::spawn();
+    s.handshake();
+    for target in ["window", "entries"] {
+        let shot = s.request(
+            2,
+            "tools/call",
+            json!({"name": "screenshot", "arguments": {"target": target}}),
+        );
+        assert_eq!(shot["result"]["isError"], json!(true), "{shot}");
+        let text = shot["result"]["content"][0]["text"]
+            .as_str()
+            .expect("a text block");
+        assert!(text.contains("no window"), "{text}");
+    }
+}
+
+#[test]
+fn screenshot_tool_unknown_target_is_a_tool_error() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let shot = s.request(
+        2,
+        "tools/call",
+        json!({"name": "screenshot", "arguments": {"target": "menu"}}),
+    );
+    assert_eq!(shot["result"]["isError"], json!(true), "{shot}");
+    let text = shot["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("unknown screenshot target"), "{text}");
+}
+
+#[test]
+fn screenshot_advertises_the_target_argument() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("screenshot"))
+        .expect("the screenshot tool");
+    let target = &tool["inputSchema"]["properties"]["target"];
+    assert_eq!(target["type"], json!("string"), "{tool}");
+    let description = target["description"].as_str().unwrap_or_default();
+    for word in ["window", "entries", "plot"] {
+        assert!(description.contains(word), "{description}");
+    }
 }

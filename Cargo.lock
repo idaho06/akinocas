@@ -101,6 +101,7 @@ dependencies = [
  "acas-expr",
  "acas-plot",
  "acas-session",
+ "base64",
  "rmcp",
  "serde_json",
  "tempfile",

@@ -32,6 +32,7 @@ path = "src/bin/acas-mcp-serve.rs"
 required-features = ["test-serve"]
 
 [dev-dependencies]
+base64 = "0.23"
 tempfile = "3.27.0"
 # The windowed-backend tests serve the handler in-process over a tokio duplex pipe.
 tokio = { version = "=1.54.1", features = ["io-util"] }
