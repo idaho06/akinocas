@@ -80,7 +80,17 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
         Action::EngineDone(*job, response.clone()),
     );
     assert!(effects.is_empty(), "{effects:?}");
-    assert_eq!(rx.recv().expect("a reply"), McpReply::Engine(response));
+    // The reply names the first result entry's position, which landed as #1.
+    let reply = rx.recv().expect("a reply");
+    let McpReply::Engine {
+        response: got,
+        entry,
+    } = &reply
+    else {
+        panic!("{reply:?}");
+    };
+    assert_eq!(*got, response);
+    assert_eq!(*entry, Some(1), "the result landed as #1: {reply:?}");
     // The result landed as an entry with the tool's provenance.
     let entries = state.session.entries();
     assert_eq!(entries.len(), 1, "{entries:?}");
@@ -110,7 +120,10 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
     );
     assert_eq!(
         rx.recv().expect("a reply"),
-        McpReply::Engine(Err(EngineError::Timeout))
+        McpReply::Engine {
+            response: Err(EngineError::Timeout),
+            entry: None,
+        }
     );
     assert!(state.session.entries().is_empty());
 }

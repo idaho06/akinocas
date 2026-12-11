@@ -84,7 +84,8 @@ pub(crate) struct Pending {
     /// What the job computes.
     kind: PendingKind,
     /// The MCP reply channel, when an MCP request started the job: the engine's answer goes to
-    /// it in [`engine_done`], success or failure. `None` for jobs the UI started.
+    /// it in [`engine_done`], success or failure, with the first appended result entry's
+    /// 1-based position when the results landed. `None` for jobs the UI started.
     pub(crate) mcp_reply: Option<Sender<McpReply>>,
 }
 
@@ -352,7 +353,9 @@ pub(crate) fn start_mcp(
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
-/// when a "run and simplify" chain is cancelled. Returns
+/// when a "run and simplify" chain is cancelled. An MCP request waiting on the job gets its
+/// reply after the results have landed as entries, so it can name the first one (see
+/// [`send_engine_reply`]). Returns
 /// no effects, except when a chain continues: then the next Simplify job's one
 /// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
@@ -364,26 +367,48 @@ pub(crate) fn engine_done(
     let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
-    // An MCP request waiting on this job gets the raw engine answer, success or failure.
-    if let Some(reply) = &pending.mcp_reply {
-        let _ = reply.send(McpReply::Engine(response.clone()));
-    }
+    // MCP runs always append their results as entries (their `then` is `Then::None`), so the
+    // first result lands at `entries_before + 1`; the reply goes out once they have landed.
+    let entries_before = state.session.entries().len();
+    let mcp_reply = pending.mcp_reply.clone();
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
+            send_engine_reply(mcp_reply.as_ref(), Ok(output), None);
             fail(state, registry, &pending, "the engine gave no result");
             Vec::new()
         }
-        Ok(output) => finish_ok(state, registry, pending, output),
+        Ok(output) => {
+            // A note-only answer appends nothing, so it names no entry.
+            let entry = (!output.results.is_empty()).then_some(entries_before + 1);
+            let effects = finish_ok(state, registry, pending, output.clone());
+            send_engine_reply(mcp_reply.as_ref(), Ok(output), entry);
+            effects
+        }
         Err(EngineError::Cancelled) => {
+            send_engine_reply(mcp_reply.as_ref(), Err(EngineError::Cancelled), None);
             fail(state, registry, &pending, "aborted");
             Vec::new()
         }
         Err(error) => {
+            send_engine_reply(mcp_reply.as_ref(), Err(error.clone()), None);
             fail(state, registry, &pending, &error);
             Vec::new()
         }
+    }
+}
+
+/// Sends the reply of a finished MCP run job on `reply` when an MCP request started it: the
+/// engine's `response` and the first appended result entry's 1-based position `entry` (`None`
+/// when no results landed as entries). A closed channel (the requester is gone) is ignored.
+fn send_engine_reply(
+    reply: Option<&Sender<McpReply>>,
+    response: EngineResponse,
+    entry: Option<usize>,
+) {
+    if let Some(reply) = reply {
+        let _ = reply.send(McpReply::Engine { response, entry });
     }
 }
 

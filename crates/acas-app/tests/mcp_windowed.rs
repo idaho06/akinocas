@@ -87,7 +87,10 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
     settle(&mut h);
     h.run_steps(2);
     match await_reply(rrx) {
-        McpReply::Engine(Ok(output)) => {
+        McpReply::Engine {
+            response: Ok(output),
+            ..
+        } => {
             assert_eq!(print_canonical(&output.results[0]), "5*x");
         }
         other => panic!("{other:?}"),

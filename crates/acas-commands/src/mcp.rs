@@ -213,8 +213,14 @@ pub enum McpReply {
     Text(Result<String, String>),
     /// A parsed expression's three forms, or the parse error's message.
     Parse(Result<ParsedForms, String>),
-    /// An engine response.
-    Engine(EngineResponse),
+    /// An engine response, plus the first appended result entry's 1-based position when the
+    /// results landed as entries.
+    Engine {
+        /// The engine's answer.
+        response: EngineResponse,
+        /// The first result entry's 1-based position, when results were appended.
+        entry: Option<usize>,
+    },
     /// A plotted curve's 1-based index and its SVG document, or why it is not plottable.
     Plot(Result<(usize, String), String>),
 }

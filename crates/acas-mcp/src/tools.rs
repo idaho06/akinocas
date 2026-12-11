@@ -6,32 +6,78 @@
 //! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and `parse`
 //! (the three printed forms, no entry, no engine job) and the eight session tools (`append`,
 //! `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`) as text replies, and
-//! `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture.
+//! `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture. The ten engine
+//! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
+//! and with `json` the reply carries a machine-readable `structuredContent` object next to the
+//! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
+//! MathML forms and the note, for `plot` the curve, the expression and the SVG.
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
 //! the cancelled call's reply itself; and `save`/`open` touch only `*.acas` files under the
 //! server process's working directory.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::CancelToken;
-use acas_expr::{Expr, print_canonical, print_latex};
+use acas_engine::{CancelToken, EngineOutput};
+use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use rmcp::{
     RoleServer,
-    handler::server::wrapper::Parameters,
+    handler::server::{common::FromContextPart, tool::ToolCallContext},
     model::{CallToolResult, ContentBlock, ErrorData},
-    schemars::JsonSchema,
-    serde::Deserialize,
+    schemars::{JsonSchema, Schema, SchemaGenerator},
+    serde::{Deserialize, de::DeserializeOwned},
     service::RequestContext,
     tool, tool_router,
 };
+use serde_json::{Value, json};
 
 use crate::DEFAULT_TIME_LIMIT_MS;
 use crate::server::{AkinoServer, Backend};
+
+/// The reply format of an engine or plot tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "lowercase")]
+#[schemars(crate = "rmcp::schemars")]
+enum ReplyFormat {
+    /// The text blocks only (the default).
+    #[default]
+    Text,
+    /// The text blocks plus a machine-readable `structuredContent` object.
+    Json,
+}
+
+/// The tool arguments of a `tools/call`: the request's `arguments` object deserialized into
+/// `P`, carrying `P`'s JSON schema (the newtype is transparent). A malformed argument — an
+/// unknown `format` value, a missing field — is answered as a JSON-RPC invalid-params error,
+/// so the tool never runs.
+struct Parameters<P>(P);
+
+impl<P: JsonSchema> JsonSchema for Parameters<P> {
+    fn schema_name() -> Cow<'static, str> {
+        P::schema_name()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        P::json_schema(generator)
+    }
+}
+
+impl<'a, S, P> FromContextPart<ToolCallContext<'a, S>> for Parameters<P>
+where
+    P: DeserializeOwned,
+{
+    fn from_context_part(context: &mut ToolCallContext<'a, S>) -> Result<Self, ErrorData> {
+        let arguments = context.arguments.take().unwrap_or_default();
+        serde_json::from_value(serde_json::Value::Object(arguments))
+            .map(Parameters)
+            .map_err(|err| ErrorData::invalid_params(format!("invalid arguments: {err}"), None))
+    }
+}
 
 /// The arguments of the `simplify` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -43,6 +89,9 @@ struct SimplifyArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `expand` tool.
@@ -58,6 +107,9 @@ struct ExpandArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `factor` tool.
@@ -77,6 +129,9 @@ struct FactorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `approximate` tool.
@@ -92,6 +147,9 @@ struct ApproximateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `solve` tool.
@@ -107,6 +165,9 @@ struct SolveArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `check` tool.
@@ -119,6 +180,9 @@ struct CheckArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `derivative` tool.
@@ -136,6 +200,9 @@ struct DerivativeArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `integrate` tool.
@@ -156,6 +223,9 @@ struct IntegrateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `limit` tool.
@@ -175,6 +245,9 @@ struct LimitArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `taylor` tool.
@@ -193,6 +266,9 @@ struct TaylorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `substitute` tool.
@@ -240,6 +316,9 @@ struct PlotArgs {
     /// The picture's height in pixels (400 by default).
     #[serde(default)]
     height: Option<u32>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: Option<ReplyFormat>,
 }
 
 /// The arguments of the `append` tool.
@@ -332,6 +411,7 @@ impl AkinoServer {
             McpOp::Simplify,
             "simplify",
             args.time_limit_ms,
+            args.format,
         )
         .await
     }
@@ -347,8 +427,15 @@ impl AkinoServer {
         let op = McpOp::Expand {
             vars: args.vars.unwrap_or_default(),
         };
-        self.run_op(&context, args.expr, op, "expand", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "expand",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -363,8 +450,15 @@ impl AkinoServer {
             amount: args.amount,
             vars: args.vars.unwrap_or_default(),
         };
-        self.run_op(&context, args.expr, op, "factor", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "factor",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -378,8 +472,15 @@ impl AkinoServer {
         let op = McpOp::Approximate {
             digits: args.digits.unwrap_or(10),
         };
-        self.run_op(&context, args.expr, op, "approximate", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "approximate",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -393,8 +494,15 @@ impl AkinoServer {
         let op = McpOp::Solve {
             vars: args.vars.unwrap_or_default(),
         };
-        self.run_op(&context, args.expr, op, "solve", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "solve",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -411,6 +519,7 @@ impl AkinoServer {
             McpOp::Check,
             "check",
             args.time_limit_ms,
+            args.format,
         )
         .await
     }
@@ -427,8 +536,15 @@ impl AkinoServer {
             var: args.var,
             order: args.order.unwrap_or(1),
         };
-        self.run_op(&context, args.expr, op, "derivative", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "derivative",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -445,8 +561,15 @@ impl AkinoServer {
             lower: args.lower,
             upper: args.upper,
         };
-        self.run_op(&context, args.expr, op, "integrate", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "integrate",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -463,8 +586,15 @@ impl AkinoServer {
             at: args.at,
             side: args.side,
         };
-        self.run_op(&context, args.expr, op, "limit", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "limit",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -480,8 +610,15 @@ impl AkinoServer {
             at: args.at,
             degree: args.degree,
         };
-        self.run_op(&context, args.expr, op, "taylor", args.time_limit_ms)
-            .await
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "taylor",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
     }
 
     #[tool(
@@ -538,7 +675,7 @@ impl AkinoServer {
                 },
             )
             .await?;
-        Ok(plot_reply(reply, &args.expr))
+        Ok(plot_reply(reply, &args.expr, args.format))
     }
 
     #[tool(
@@ -725,8 +862,8 @@ impl AkinoServer {
 
     /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
     /// `command` name and its optional per-call time limit (default
-    /// [`DEFAULT_TIME_LIMIT_MS`]), and maps the reply as an engine tool's: see
-    /// [`engine_reply`].
+    /// [`DEFAULT_TIME_LIMIT_MS`]), and maps the reply as an engine tool's — with `format`
+    /// `json` the reply also carries a `structuredContent` object: see [`engine_reply`].
     async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
@@ -734,6 +871,7 @@ impl AkinoServer {
         op: McpOp,
         command: &'static str,
         time_limit_ms: Option<u64>,
+        format: Option<ReplyFormat>,
     ) -> Result<CallToolResult, ErrorData> {
         let kind = McpRequestKind::RunOp {
             expr,
@@ -741,7 +879,7 @@ impl AkinoServer {
             command: command.to_owned(),
             time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
         };
-        Ok(engine_reply(self.dispatch(context, kind).await?))
+        Ok(engine_reply(self.dispatch(context, kind).await?, format))
     }
 
     /// Dispatches `kind` and maps the reply as a session tool's (a text reply): see
@@ -777,14 +915,26 @@ impl AkinoServer {
     }
 }
 
-/// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX),
-/// `Engine(Err)` and `Text(Err)` are tool errors (the backend answers parse and settings errors
-/// of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success, and any other reply is a tool
-/// error naming its kind.
-fn engine_reply(reply: McpReply) -> CallToolResult {
+/// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX) —
+/// with `format` `json`, the reply also carries the `structuredContent` object of
+/// [`engine_structured`]; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
+/// parse and settings errors of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success,
+/// and any other reply is a tool error naming its kind.
+fn engine_reply(reply: McpReply, format: Option<ReplyFormat>) -> CallToolResult {
     match reply {
-        McpReply::Engine(Ok(output)) => success_result(&output.results, output.note.as_deref()),
-        McpReply::Engine(Err(err)) => tool_error(err.to_string()),
+        McpReply::Engine {
+            response: Ok(output),
+            entry,
+        } => {
+            let mut result = success_result(&output.results, output.note.as_deref());
+            if format == Some(ReplyFormat::Json) {
+                result.structured_content = Some(engine_structured(&output, entry));
+            }
+            result
+        }
+        McpReply::Engine {
+            response: Err(err), ..
+        } => tool_error(err.to_string()),
         McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
         McpReply::Text(Err(err)) => tool_error(err),
         other => tool_error(format!(
@@ -807,16 +957,27 @@ fn text_reply(reply: McpReply) -> CallToolResult {
     }
 }
 
-/// The `plot` tool's reply: the curve's line and its SVG picture, or the tool error; any other
-/// reply variant does not fit.
-fn plot_reply(reply: McpReply, label: &str) -> CallToolResult {
+/// The `plot` tool's reply: the curve's line and its SVG picture — with `format` `json`, the
+/// reply also carries the `structuredContent` object (the curve, the expression and the SVG) —
+/// or the tool error; any other reply variant does not fit.
+fn plot_reply(reply: McpReply, label: &str, format: Option<ReplyFormat>) -> CallToolResult {
     match reply {
-        McpReply::Plot(Ok((index, svg))) => CallToolResult::success(vec![
-            ContentBlock::text(format!("curve #{index}: {label}")),
-            ContentBlock::text(svg),
-        ]),
+        McpReply::Plot(Ok((index, svg))) => {
+            let mut result = CallToolResult::success(vec![
+                ContentBlock::text(format!("curve #{index}: {label}")),
+                ContentBlock::text(svg.clone()),
+            ]);
+            if format == Some(ReplyFormat::Json) {
+                result.structured_content = Some(json!({
+                    "curve": format!("#{index}"),
+                    "expr": label,
+                    "svg": svg,
+                }));
+            }
+            result
+        }
         McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Parse(_) => {
+        McpReply::Text(Ok(_)) | McpReply::Engine { .. } | McpReply::Parse(_) => {
             tool_error("the reply is not a plot result")
         }
     }
@@ -832,7 +993,7 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
             ContentBlock::text(forms.mathml),
         ]),
         McpReply::Parse(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Plot(_) => {
+        McpReply::Text(Ok(_)) | McpReply::Engine { .. } | McpReply::Plot(_) => {
             tool_error("the reply is not a parse result")
         }
     }
@@ -841,6 +1002,17 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
 /// The two-block success result: the canonical texts of the results joined by newlines (with
 /// the note on its own line when there is one), then their LaTeX forms.
 fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
+    let (canonical, latex) = result_texts(results, note);
+    CallToolResult::success(vec![
+        ContentBlock::text(canonical),
+        ContentBlock::text(latex),
+    ])
+}
+
+/// The two text strings of an engine result, as the text blocks carry them: the canonical texts
+/// of the results joined by newlines (with the note on its own line when there is one), then
+/// their LaTeX forms joined by newlines.
+fn result_texts(results: &[Expr], note: Option<&str>) -> (String, String) {
     let mut canonical = results
         .iter()
         .map(print_canonical)
@@ -857,10 +1029,27 @@ fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
         .map(print_latex)
         .collect::<Vec<_>>()
         .join("\n");
-    CallToolResult::success(vec![
-        ContentBlock::text(canonical),
-        ContentBlock::text(latex),
-    ])
+    (canonical, latex)
+}
+
+/// The `structuredContent` object of a `json`-format engine reply: the first result entry's
+/// `#n` line (`null` when the results did not land as entries), the canonical and LaTeX texts
+/// of the text blocks, every result's MathML form joined by newlines, and the note (`null`
+/// when there is none).
+fn engine_structured(output: &EngineOutput, entry: Option<usize>) -> Value {
+    let (canonical, latex) = result_texts(&output.results, output.note.as_deref());
+    json!({
+        "entry": entry.map(|n| format!("#{n}")),
+        "canonical": canonical,
+        "latex": latex,
+        "mathml": output
+            .results
+            .iter()
+            .map(|expr| print_mathml(expr, None, &MathTheme::default()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "note": output.note,
+    })
 }
 
 /// A tool error result with one text block.
@@ -875,7 +1064,7 @@ fn reply_kind(reply: &McpReply) -> &'static str {
     match reply {
         McpReply::Text(_) => "a text reply",
         McpReply::Parse(_) => "a parse reply",
-        McpReply::Engine(_) => "an engine reply",
+        McpReply::Engine { .. } => "an engine reply",
         McpReply::Plot(_) => "a plot reply",
     }
 }
