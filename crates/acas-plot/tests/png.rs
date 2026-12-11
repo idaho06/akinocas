@@ -38,9 +38,7 @@ fn non_white(pixmap: &tiny_skia::Pixmap) -> usize {
     pixmap
         .pixels()
         .iter()
-        .filter(|p| {
-            p.alpha() != 0 && !(p.red() == 255 && p.green() == 255 && p.blue() == 255)
-        })
+        .filter(|p| p.alpha() != 0 && !(p.red() == 255 && p.green() == 255 && p.blue() == 255))
         .count()
 }
 
