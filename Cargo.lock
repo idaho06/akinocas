@@ -117,6 +117,7 @@ dependencies = [
  "num-rational",
  "num-traits",
  "thiserror 2.0.21",
+ "tiny-skia",
 ]
 
 [[package]]
