@@ -31,6 +31,7 @@ use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{CancelToken, EngineOutput};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rmcp::{
     RoleServer,
     handler::server::{common::FromContextPart, tool::ToolCallContext},
@@ -1194,7 +1195,7 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
 fn screenshot_reply(reply: McpReply) -> CallToolResult {
     match reply {
         McpReply::Image(bytes) => CallToolResult::success(vec![ContentBlock::image(
-            base64::engine::general_purpose::STANDARD.encode(bytes),
+            STANDARD.encode(bytes),
             "image/png",
         )]),
         McpReply::Text(Err(err)) => tool_error(err),

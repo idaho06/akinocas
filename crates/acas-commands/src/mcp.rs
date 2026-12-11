@@ -14,6 +14,7 @@ use acas_expr::parser::parse;
 use acas_expr::{
     Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
 };
+use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
 use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
 use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
@@ -205,6 +206,19 @@ pub enum McpRequestKind {
         /// What to capture: `window`, `entries` or `plot`.
         target: String,
     },
+}
+
+impl McpRequestKind {
+    /// Whether `target` names a [`McpRequestKind::Screenshot`] target: `window`, `entries` or
+    /// `plot`.
+    pub fn is_screenshot_target(target: &str) -> bool {
+        matches!(target, "window" | "entries" | "plot")
+    }
+
+    /// The error for a `screenshot` request whose `target` is none of the three targets.
+    pub fn unknown_screenshot_target(target: &str) -> String {
+        format!("unknown screenshot target \"{target}\": expected window, entries or plot")
+    }
 }
 
 /// One request from the MCP server.
@@ -666,11 +680,11 @@ fn plot_add_svg(
 /// The MCP `screenshot`: captures `target` and replies its PNG bytes. Headless there is no
 /// window to capture, so only `plot` is answered — the session's curves, each classified,
 /// compiled in the session's angle unit and sampled over the session's plot view at
-/// [`acas_plot::png::DEFAULT_SIZE`], rasterized by [`acas_plot::png::render_png`] with the
-/// view's grid flag. A curve that fails to classify or compile is skipped, as the plot pane
-/// does; its colour follows its position in the session, and the label stays empty because
-/// the PNG draws no legend. `window` and `entries` reply an error pointing at the `entries`
-/// tool, and any other target is unknown.
+/// [`DEFAULT_SIZE`], rasterized by [`render_png`] with the view's grid flag. A curve that
+/// fails to classify or compile is skipped, as the plot pane does; its colour follows its
+/// position in the session, and the label stays empty because the PNG draws no legend.
+/// `window` and `entries` reply an error pointing at the `entries` tool, and any other target
+/// is unknown.
 fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
     match target {
         "plot" => {
@@ -679,7 +693,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                 x: plot_view.x,
                 y: plot_view.y,
             };
-            let size = acas_plot::png::DEFAULT_SIZE;
+            let size = DEFAULT_SIZE;
             let angle = plot_angle(state.session.settings().angle_unit);
             let svg_curves = state
                 .session
@@ -700,7 +714,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                     })
                 })
                 .collect::<Vec<_>>();
-            match acas_plot::png::render_png(&svg_curves, &view, size, plot_view.grid) {
+            match render_png(&svg_curves, &view, size, plot_view.grid) {
                 Ok(bytes) => send(reply, McpReply::Image(bytes)),
                 Err(error) => send(reply, McpReply::Text(Err(error))),
             }
@@ -714,9 +728,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
         ),
         other => send(
             reply,
-            McpReply::Text(Err(format!(
-                "unknown screenshot target \"{other}\": expected window, entries or plot"
-            ))),
+            McpReply::Text(Err(McpRequestKind::unknown_screenshot_target(other))),
         ),
     }
 }

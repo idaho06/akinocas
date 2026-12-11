@@ -390,7 +390,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             // instead of going through `update()`: [`Self::mcp_shot`] starts the shot (or
             // answers the error at once) and [`Self::finish_shot`] replies the PNG.
             if let McpRequestKind::Screenshot { target } = &request.kind {
-                self.mcp_shot(&ctx, target.clone(), request.reply.clone());
+                self.mcp_shot(&ctx, target, request.reply.clone());
                 continue;
             }
             self.dispatch(&ctx, Action::Mcp(request));
@@ -779,22 +779,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// over the entries) or an already pending shot is answered at once as a
     /// [`McpReply::Text`] error; otherwise the shot starts as [`ShotTarget::Mcp`] and
     /// [`Self::finish_shot`] replies the cropped PNG as [`McpReply::Image`].
-    fn mcp_shot(&mut self, ctx: &egui::Context, target: String, reply: ReplyTx) {
+    fn mcp_shot(&mut self, ctx: &egui::Context, target: &str, reply: ReplyTx) {
         // An unknown target is answered at once.
-        if !matches!(target.as_str(), "window" | "entries" | "plot") {
-            let _ = reply.0.send(McpReply::Text(Err(format!(
-                "unknown screenshot target \"{target}\": expected window, entries or plot"
-            ))));
+        if !McpRequestKind::is_screenshot_target(target) {
+            let error = McpRequestKind::unknown_screenshot_target(target);
+            let _ = reply.0.send(McpReply::Text(Err(error)));
             return;
         }
         // A known target that is not on screen — the plot pane hidden, the welcome screen over
         // the entries — is answered at once too.
-        if self.shot_rect(ctx, &target).is_none() {
-            let reason = match target.as_str() {
-                "plot" => "the plot pane is hidden".to_owned(),
-                _ => format!("the {target} pane is not on screen"),
-            };
-            let _ = reply.0.send(McpReply::Text(Err(reason)));
+        if self.shot_rect(ctx, target).is_none() {
+            let _ = reply.0.send(McpReply::Text(Err(offscreen_reason(target))));
             return;
         }
         // While a shot is pending, a second request is answered at once instead of queueing.
@@ -804,7 +799,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
             )));
             return;
         }
-        self.request_shot(ctx, ShotTarget::Mcp { target, reply });
+        self.request_shot(
+            ctx,
+            ShotTarget::Mcp {
+                target: target.to_owned(),
+                reply,
+            },
+        );
     }
 
     /// The screen rect of the screenshot target `target`: the whole window for `window`, the
@@ -845,18 +846,18 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// replied as [`McpReply::Image`] (or a [`McpReply::Text`] error when the target is not on
     /// screen or the encoding fails).
     fn finish_shot(&mut self, ctx: &egui::Context) {
-        // The plot exports crop to the plot pane's frame, so a pane hidden before the shot
-        // arrived drops the shot at once — answered as a failed export or a status error — so
-        // later shots are not ignored by it and it is not finished later with a wrong crop. An
-        // MCP shot is not dropped here: it crops its own target's rect, computed below once the
-        // image has arrived.
-        let plot_rect = self.plot.frame();
-        if plot_rect.is_none()
-            && self
-                .shot
-                .as_ref()
-                .is_some_and(|(target, _)| !matches!(target, ShotTarget::Mcp { .. }))
-        {
+        // The pending shot's crop rect — the plot pane's frame for the exports, the MCP
+        // target's own rect for a screenshot request — and whether it is an MCP shot.
+        let (rect, is_mcp) = match &self.shot {
+            Some((ShotTarget::Mcp { target, .. }, _)) => (self.shot_rect(ctx, target), true),
+            Some(_) => (self.plot.frame(), false),
+            None => return,
+        };
+        // A plot export whose pane hid before the image arrived is answered at once — a failed
+        // export or a status error — so later shots are not blocked by it and it is not
+        // finished later with a wrong crop. An MCP shot waits for the image instead and is
+        // replied below.
+        if !is_mcp && rect.is_none() {
             let answer = match self.shot.take() {
                 Some((ShotTarget::Png(path), _)) => Action::FileFailed(
                     FilePurpose::ExportPlot,
@@ -882,7 +883,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         match target {
             ShotTarget::Png(path) => {
                 // The pane is on screen, as checked above, so its frame is known.
-                let Some(rect) = plot_rect else { return };
+                let Some(rect) = rect else { return };
                 let answer = match crate::export::png_of(&image, rect, ppp) {
                     Ok(bytes) => write_answer(FilePurpose::ExportPlot, path, &bytes),
                     Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
@@ -890,14 +891,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 self.dispatch(ctx, answer);
             }
             ShotTarget::Clipboard => {
-                let Some(rect) = plot_rect else { return };
+                let Some(rect) = rect else { return };
                 ctx.copy_image(image.region(&rect, Some(ppp)));
                 self.dispatch(
                     ctx,
                     Action::Notice(MessageKind::Info, "Copied the plot".into()),
                 );
             }
-            ShotTarget::Mcp { target, reply } => match self.shot_rect(ctx, &target) {
+            ShotTarget::Mcp { target, reply } => match rect {
                 Some(rect) => match crate::export::png_of(&image, rect, ppp) {
                     Ok(bytes) => {
                         let _ = reply.0.send(McpReply::Image(bytes));
@@ -907,9 +908,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     }
                 },
                 None => {
-                    let _ = reply.0.send(McpReply::Text(Err(format!(
-                        "the {target} is not on screen"
-                    ))));
+                    let _ = reply.0.send(McpReply::Text(Err(offscreen_reason(&target))));
                 }
             },
         }
@@ -1266,6 +1265,15 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Why the screenshot target `target` is not on screen: the plot pane is hidden, or the
+/// welcome screen covers the entries pane.
+fn offscreen_reason(target: &str) -> String {
+    match target {
+        "plot" => "the plot pane is hidden".to_owned(),
+        other => format!("the {other} pane is not on screen"),
+    }
 }
 
 /// The step of a pressed `←` (−1) or `→` (+1) with plain modifiers (as the menu bar's arrows),
