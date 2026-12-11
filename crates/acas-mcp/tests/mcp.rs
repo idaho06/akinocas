@@ -152,8 +152,17 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
     let instructions = init["result"]["instructions"]
         .as_str()
         .expect("instructions present");
-    // The usage manual: the tools, the session rules, the default time limit, the resource.
-    for needle in ["simplify", "#1", "60 s", "acas://syntax"] {
+    // The usage manual: the tools, the session rules, the default time limit, the resource,
+    // and the step-by-step solving workflow with its worked example.
+    for needle in [
+        "simplify",
+        "#1",
+        "60 s",
+        "acas://syntax",
+        "step by step",
+        "int(",
+        "ellipse",
+    ] {
         assert!(
             instructions.contains(needle),
             "instructions lack {needle:?}: {instructions}"
@@ -237,6 +246,7 @@ fn getting_start_session_returns_its_messages() {
         .as_str()
         .expect("a text block");
     assert!(text.contains("simplify"), "{text}");
+    assert!(text.contains("step by step"), "{text}");
 }
 
 #[test]
