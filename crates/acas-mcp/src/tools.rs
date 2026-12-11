@@ -822,22 +822,19 @@ impl AkinoServer {
     /// Sends `kind` through the server's backend and waits for the reply. Headless, the request
     /// is applied in-process on a blocking thread (the state lock is held for the whole call,
     /// so tool calls serialize), with the job's cancel token wired to
-    /// `notifications/cancelled`; when the call moved the session's revision, subscribed
+    /// `notifications/cancelled`; when the call changed the entries document, subscribed
     /// clients get a `notifications/resources/updated` for the entries resource, sent once
     /// rmcp has written the reply so the notification follows it. Windowed, the request goes
     /// out on the channel to the app,
     /// which answers on the reply channel — and a cancellation sends a `CancelRun` after it, so
     /// the app stops the pending job. A channel failure is a protocol error.
-    pub(crate) async fn dispatch(
+    async fn dispatch(
         &self,
         context: &RequestContext<RoleServer>,
         kind: McpRequestKind,
     ) -> Result<McpReply, ErrorData> {
         match self.backend.clone() {
             Backend::Headless(headless) => {
-                // The revision before the call tells whether the session changed, so subscribed
-                // clients can be notified.
-                let before = headless.revision();
                 // A cancelled request gets no reply (rmcp drops it), but the job must still
                 // stop, so the request's cancellation token cancels the engine job from a
                 // detached task.
@@ -848,26 +845,29 @@ impl AkinoServer {
                     ct.cancelled().await;
                     cancel_on_notify.cancel();
                 });
-                // The backend is synchronous, so the request runs on a blocking thread.
+                // The backend is synchronous, so the request runs on a blocking thread; its
+                // entries-change flag tells whether subscribed clients can be notified.
                 let caller = headless.clone();
-                let reply =
+                let (reply, changed) =
                     match tokio::task::spawn_blocking(move || caller.call(kind, &cancel)).await {
-                        Ok(reply) => Ok(reply),
-                        Err(err) => Ok(McpReply::Text(Err(format!(
-                            "the request did not finish: {err}"
-                        )))),
+                        Ok(result) => result,
+                        Err(err) => (
+                            McpReply::Text(Err(format!("the request did not finish: {err}"))),
+                            false,
+                        ),
                     };
-                if headless.revision() != before {
+                if changed {
                     // rmcp cancels the request's token once it has sent the reply, so the
                     // update notification goes out after the reply, not before it.
                     let server = self.clone();
+                    let peer = context.peer.clone();
                     let ct = context.ct.clone();
                     tokio::spawn(async move {
                         ct.cancelled().await;
-                        server.notify_entries_changed().await;
+                        server.notify_entries_changed(&peer).await;
                     });
                 }
-                reply
+                Ok(reply)
             }
             Backend::Windowed(sender) => {
                 let (tx, rx) = std::sync::mpsc::channel();
@@ -934,6 +934,25 @@ impl AkinoServer {
             time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
         };
         Ok(engine_reply(self.dispatch(context, kind).await?, format))
+    }
+
+    /// The entries list as its `#n: …` lines: dispatches an `EntriesLines` request through
+    /// the backend — the `acas://entries` resource's JSON array items. Any other reply is a
+    /// protocol error.
+    pub(crate) async fn entries_lines(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<Vec<String>, ErrorData> {
+        match self.dispatch(context, McpRequestKind::EntriesLines).await? {
+            McpReply::Lines(lines) => Ok(lines),
+            other => Err(ErrorData::internal_error(
+                format!(
+                    "the entries request did not answer with lines: {}",
+                    reply_kind(&other)
+                ),
+                None,
+            )),
+        }
     }
 
     /// Dispatches `kind` and maps the reply as a session tool's (a text reply): see
@@ -1038,9 +1057,10 @@ fn plot_reply(reply: McpReply, label: &str, format: ReplyFormat) -> CallToolResu
             result
         }
         McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Text(Ok(_)) | McpReply::Engine { .. } | McpReply::Parse(_) => {
-            tool_error("the reply is not a plot result")
-        }
+        McpReply::Text(Ok(_))
+        | McpReply::Engine { .. }
+        | McpReply::Parse(_)
+        | McpReply::Lines(_) => tool_error("the reply is not a plot result"),
     }
 }
 
@@ -1054,9 +1074,10 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
             ContentBlock::text(forms.mathml),
         ]),
         McpReply::Parse(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Text(Ok(_)) | McpReply::Engine { .. } | McpReply::Plot(_) => {
-            tool_error("the reply is not a parse result")
-        }
+        McpReply::Text(Ok(_))
+        | McpReply::Engine { .. }
+        | McpReply::Plot(_)
+        | McpReply::Lines(_) => tool_error("the reply is not a parse result"),
     }
 }
 
@@ -1113,14 +1134,15 @@ fn tool_error(message: impl Into<String>) -> CallToolResult {
 }
 
 /// The reply's kind as a noun phrase — `a text reply`, `a parse reply`, `an engine reply`,
-/// `a plot reply` — for the does-not-answer tool errors. The exhaustive match keeps a new
-/// [`McpReply`] variant a compile error here.
+/// `a plot reply`, `a lines reply` — for the does-not-answer tool errors. The exhaustive
+/// match keeps a new [`McpReply`] variant a compile error here.
 fn reply_kind(reply: &McpReply) -> &'static str {
     match reply {
         McpReply::Text(_) => "a text reply",
         McpReply::Parse(_) => "a parse reply",
         McpReply::Engine { .. } => "an engine reply",
         McpReply::Plot(_) => "a plot reply",
+        McpReply::Lines(_) => "a lines reply",
     }
 }
 

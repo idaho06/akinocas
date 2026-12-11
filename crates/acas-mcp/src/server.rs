@@ -103,15 +103,19 @@ pub(crate) struct Headless {
 }
 
 impl Headless {
-    /// Applies one MCP request in-process and returns its reply: `update()` runs the request,
-    /// the returned engine effects run on the slot — each answer fed back as an
-    /// `EngineDone` — and the reply is read from the request's channel. `cancel` stops a
-    /// running job when it is set.
-    pub(crate) fn call(&self, kind: McpRequestKind, cancel: &CancelToken) -> McpReply {
+    /// Applies one MCP request in-process and returns its reply plus whether the entries
+    /// document changed: `update()` runs the request, the returned engine effects run on the
+    /// slot — each answer fed back as an `EngineDone` — and the reply is read from the
+    /// request's channel. `cancel` stops a running job when it is set.
+    pub(crate) fn call(&self, kind: McpRequestKind, cancel: &CancelToken) -> (McpReply, bool) {
         let (tx, rx) = std::sync::mpsc::channel();
         let Ok(mut state) = self.state.lock() else {
-            return McpReply::Text(Err("the session state is unavailable".to_owned()));
+            return (
+                McpReply::Text(Err("the session state is unavailable".to_owned())),
+                false,
+            );
         };
+        let before = state.session.entries_revision();
         let mut effects = update(
             &mut state,
             &self.registry,
@@ -148,20 +152,13 @@ impl Headless {
             );
         }
         // A closed channel means nobody answered the request (it was dropped mid-flight).
-        rx.recv().unwrap_or_else(|_| {
+        let reply = rx.recv().unwrap_or_else(|_| {
             McpReply::Text(Err(
                 "the request was dropped before it was answered".to_owned()
             ))
-        })
-    }
-
-    /// The session's current revision: the counter the entries-update notification watches — a
-    /// tool call that moved it changed the session.
-    pub(crate) fn revision(&self) -> u64 {
-        self.state
-            .lock()
-            .map(|state| state.session.revision())
-            .unwrap_or(0)
+        });
+        let changed = state.session.entries_revision() != before;
+        (reply, changed)
     }
 }
 
@@ -174,10 +171,7 @@ pub struct AkinoServer {
     pub(crate) backend: Backend,
     /// The resource URIs the client subscribed to with `resources/subscribe`.
     subscriptions: Arc<Mutex<HashSet<String>>>,
-    /// The peer of the running service, set once it serves; out-of-band notifications go through
-    /// it.
-    peer: Arc<Mutex<Option<Peer<RoleServer>>>>,
-    /// Windowed mode's app→server channel: the app sends one ping per session change.
+    /// Windowed mode's app→server channel: the app sends one ping per entries change.
     notify_rx: Arc<Mutex<Option<Receiver<()>>>>,
 }
 
@@ -188,27 +182,39 @@ impl AkinoServer {
             tool_router: Self::tool_router(),
             backend,
             subscriptions: Arc::new(Mutex::new(HashSet::new())),
-            peer: Arc::new(Mutex::new(None)),
             notify_rx: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Builds the windowed handler with the app→server ping channel: `notify`, when given, is
-    /// drained once the service runs and turns pings into update notifications.
-    pub(crate) fn windowed_with_notify(
-        requests: Sender<McpRequest>,
-        notify: Option<Receiver<()>>,
-    ) -> Self {
+    /// Builds the windowed handler with the app→server ping channel: `notify` is drained once
+    /// the service runs and turns pings into update notifications.
+    pub(crate) fn windowed(requests: Sender<McpRequest>, notify: Receiver<()>) -> Self {
         let server = Self::new(Backend::Windowed(requests));
         if let Ok(mut slot) = server.notify_rx.lock() {
-            *slot = notify;
+            *slot = Some(notify);
         }
         server
     }
 
-    /// Sends `notifications/resources/updated` for the entries resource when the client
-    /// subscribed to it and the peer is known; a send failure is ignored.
-    pub(crate) async fn notify_entries_changed(&self) {
+    /// Inserts (`on` true) or removes the resource `uri` in the subscriptions; only the
+    /// entries resource can be subscribed to, so an unknown URI is an invalid-params error.
+    fn set_subscription(&self, uri: &str, on: bool) -> Result<(), ErrorData> {
+        if uri != content::ENTRIES_URI {
+            return Err(unknown_name("resource", uri));
+        }
+        if let Ok(mut subscriptions) = self.subscriptions.lock() {
+            if on {
+                subscriptions.insert(uri.to_owned());
+            } else {
+                subscriptions.remove(uri);
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends `notifications/resources/updated` for the entries resource on `peer` when the
+    /// client subscribed to it; a send failure is ignored.
+    pub(crate) async fn notify_entries_changed(&self, peer: &Peer<RoleServer>) {
         let subscribed = self
             .subscriptions
             .lock()
@@ -217,14 +223,9 @@ impl AkinoServer {
         if !subscribed {
             return;
         }
-        let peer = self.peer.lock().ok().and_then(|slot| slot.clone());
-        if let Some(peer) = peer {
-            let _ = peer
-                .notify_resource_updated(ResourceUpdatedNotificationParam::new(
-                    content::ENTRIES_URI,
-                ))
-                .await;
-        }
+        let _ = peer
+            .notify_resource_updated(ResourceUpdatedNotificationParam::new(content::ENTRIES_URI))
+            .await;
     }
 }
 
@@ -275,23 +276,11 @@ impl ServerHandler for AkinoServer {
             .into())
         } else if request.uri == content::ENTRIES_URI {
             // The live entries list goes through the backend like the `entries` tool, and the
-            // reply's lines become the JSON array body (an empty list is the empty string,
-            // which encodes as `[]`).
-            let reply = self.dispatch(&context, McpRequestKind::Entries).await?;
-            let body = match reply {
-                McpReply::Text(Ok(list)) => {
-                    serde_json::to_string(&list.lines().collect::<Vec<_>>()).map_err(|err| {
-                        ErrorData::internal_error(format!("cannot encode the entries: {err}"), None)
-                    })?
-                }
-                McpReply::Text(Err(err)) => return Err(ErrorData::internal_error(err, None)),
-                _ => {
-                    return Err(ErrorData::internal_error(
-                        "the entries request did not answer with a text list",
-                        None,
-                    ));
-                }
-            };
+            // reply's lines become the JSON array body (an empty list encodes as `[]`).
+            let lines = self.entries_lines(&context).await?;
+            let body = serde_json::to_string(&lines).map_err(|err| {
+                ErrorData::internal_error(format!("cannot encode the entries: {err}"), None)
+            })?;
             Ok(
                 ReadResourceResult::new(vec![ResourceContents::text(body, content::ENTRIES_URI)])
                     .into(),
@@ -307,14 +296,7 @@ impl ServerHandler for AkinoServer {
         request: SubscribeRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
-        if request.uri == content::ENTRIES_URI || request.uri == content::SYNTAX_URI {
-            if let Ok(mut subscriptions) = self.subscriptions.lock() {
-                subscriptions.insert(request.uri);
-            }
-            Ok(())
-        } else {
-            Err(unknown_name("resource", &request.uri))
-        }
+        self.set_subscription(&request.uri, true)
     }
 
     #[allow(deprecated)]
@@ -323,14 +305,7 @@ impl ServerHandler for AkinoServer {
         request: UnsubscribeRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
-        if request.uri == content::ENTRIES_URI || request.uri == content::SYNTAX_URI {
-            if let Ok(mut subscriptions) = self.subscriptions.lock() {
-                subscriptions.remove(&request.uri);
-            }
-            Ok(())
-        } else {
-            Err(unknown_name("resource", &request.uri))
-        }
+        self.set_subscription(&request.uri, false)
     }
 
     async fn list_prompts(
@@ -416,10 +391,7 @@ pub(crate) fn run(file: Option<PathBuf>, source: EngineSource) -> i32 {
 /// out on `requests` for the app to drain with `update()`, and every ping on `notify` becomes a
 /// `notifications/resources/updated` for subscribed clients.
 pub(crate) fn run_windowed(requests: Sender<McpRequest>, notify: Receiver<()>) -> i32 {
-    exit_code(serve_blocking(AkinoServer::windowed_with_notify(
-        requests,
-        Some(notify),
-    )))
+    exit_code(serve_blocking(AkinoServer::windowed(requests, notify)))
 }
 
 /// Serves `server` over the stdio transport on a fresh current-thread runtime, blocking until
@@ -493,13 +465,12 @@ async fn serve(server: AkinoServer) -> Result<(), Box<dyn std::error::Error + Se
     Ok(())
 }
 
-/// Wires `server`'s notification plumbing to a running service: remembers the `peer`, and when
-/// a notify receiver is set (windowed mode), spawns the task that turns the app's session-change
-/// pings into `notifications/resources/updated` for subscribed clients.
+/// Wires `server`'s notification plumbing to a running service with its `peer`: when a notify
+/// receiver is set (windowed mode), spawns the task that turns the app's entries-change pings
+/// into `notifications/resources/updated` for subscribed clients. The forwarder thread
+/// coalesces pings — a ping is dropped while one is already queued, so a burst of app-side
+/// changes sends one notification.
 pub(crate) fn wire_notifications(server: &AkinoServer, peer: Peer<RoleServer>) {
-    if let Ok(mut slot) = server.peer.lock() {
-        *slot = Some(peer);
-    }
     let notify = server
         .notify_rx
         .lock()
@@ -510,12 +481,14 @@ pub(crate) fn wire_notifications(server: &AkinoServer, peer: Peer<RoleServer>) {
     };
     let server = server.clone();
     tokio::spawn(async move {
-        let (ping_tx, mut ping_rx) = tokio::sync::mpsc::channel::<()>(64);
+        let (ping_tx, mut ping_rx) = tokio::sync::mpsc::channel::<()>(1);
         tokio::task::spawn_blocking(move || {
-            while rx.recv().is_ok() && ping_tx.blocking_send(()).is_ok() {}
+            while rx.recv().is_ok() {
+                let _ = ping_tx.try_send(());
+            }
         });
         while ping_rx.recv().await.is_some() {
-            server.notify_entries_changed().await;
+            server.notify_entries_changed(&peer).await;
         }
     });
 }

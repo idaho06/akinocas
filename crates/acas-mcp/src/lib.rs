@@ -67,7 +67,7 @@ pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
 /// Serves MCP over stdin/stdout with the windowed backend: the server owns no session and no
 /// engine — every tool call is forwarded as an [`McpRequest`] on `requests`, which the windowed
 /// app drains each frame with `acas_commands::update()`. Every ping on `notify` — the app sends
-/// one per frame in which the session revision changed — becomes a
+/// one per frame in which the entries document changed — becomes a
 /// `notifications/resources/updated` for subscribed clients. Returns the process exit code.
 pub fn serve_stdio_windowed(
     requests: Sender<McpRequest>,
@@ -107,12 +107,12 @@ pub mod testing {
 
     /// Builds the server with the windowed backend: every tool call goes out on `requests` for
     /// the test's app-side loop to drain with `update()`, and `notify` carries the app→server
-    /// session-change pings the app's frame loop sends.
+    /// entries-change pings the app's frame loop sends.
     pub fn windowed_server(
         requests: Sender<McpRequest>,
         notify: std::sync::mpsc::Receiver<()>,
     ) -> AkinoServer {
-        AkinoServer::windowed_with_notify(requests, Some(notify))
+        AkinoServer::windowed(requests, notify)
     }
 
     /// Serves `server` over the `io` pair until the peer closes; Ok means the service quit

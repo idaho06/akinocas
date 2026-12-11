@@ -143,6 +143,9 @@ pub enum McpRequestKind {
     },
     /// List the entries, one `#n: …` line each.
     Entries,
+    /// List the entries as a vector of their `#n: …` lines, for the `acas://entries`
+    /// resource's JSON array body.
+    EntriesLines,
     /// One entry by its 1-based position.
     Entry {
         /// The 1-based position.
@@ -227,6 +230,8 @@ pub enum McpReply {
     },
     /// A plotted curve's 1-based index and its SVG document, or why it is not plottable.
     Plot(Result<(usize, String), String>),
+    /// The entries list as its `#n: …` lines, one per entry.
+    Lines(Vec<String>),
 }
 
 /// Applies an [`McpRequest`] in `update()`: mutates `state`, starts jobs as effects, and sends
@@ -351,6 +356,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         }
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
         McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
+        McpRequestKind::EntriesLines => send(reply, McpReply::Lines(entries_lines(state))),
         McpRequestKind::Entry { n } => match state.session.by_position(*n) {
             Some(entry) => send(reply, McpReply::Text(Ok(entry_text(*n, entry)))),
             None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
@@ -368,12 +374,11 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
 }
 
 /// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
-/// replies the new entries list; when the session's revision did not move there was nothing to
-/// undo or redo, and the reply says so.
+/// replies the new entries list; when the session did not change there was nothing to undo or
+/// redo, and the reply says so.
 fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
-    let before = state.session.revision();
-    crate::update::undo_redo(state, undo);
-    let text = if state.session.revision() != before {
+    let changed = crate::update::undo_redo(state, undo);
+    let text = if changed {
         entries_text(state)
     } else if undo {
         "nothing to undo".to_owned()
@@ -613,14 +618,19 @@ fn entry_line(state: &AppState, id: EntryId) -> String {
 /// The entries list of the MCP `entries` request and of the undo/redo replies: one `#n: …`
 /// line per entry, joined by newlines.
 fn entries_text(state: &AppState) -> String {
+    entries_lines(state).join("\n")
+}
+
+/// The entries as their `#n: …` lines, one per entry: the lines of the MCP `entries`
+/// request joined, and the `acas://entries` resource's JSON array items.
+fn entries_lines(state: &AppState) -> Vec<String> {
     state
         .session
         .entries()
         .iter()
         .enumerate()
         .map(|(index, entry)| entry_text(index + 1, entry))
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect()
 }
 
 /// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed: the

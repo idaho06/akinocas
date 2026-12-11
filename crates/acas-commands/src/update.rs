@@ -272,8 +272,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         }
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
-        "edit.undo" => undo_redo(state, true),
-        "edit.redo" => undo_redo(state, false),
+        "edit.undo" => {
+            undo_redo(state, true);
+        }
+        "edit.redo" => {
+            undo_redo(state, false);
+        }
         // The menu bar.
         "menu.open" => enter_mode(state, Mode::Menu),
         "menu.close" => leave_mode(state),
@@ -965,8 +969,8 @@ fn delete_highlighted(state: &mut AppState) {
 /// `edit.undo`/`edit.redo` (`undo` picks which): undoes or redoes the last change, saying so
 /// when there is none (`Nothing to undo` / `Nothing to redo`); a highlight whose entry no
 /// longer exists moves to the last entry; in Select mode the app leaves Select (mode Home,
-/// selection `None`).
-pub(crate) fn undo_redo(state: &mut AppState, undo: bool) {
+/// selection `None`). Returns whether the session changed.
+pub(crate) fn undo_redo(state: &mut AppState, undo: bool) -> bool {
     let changed = if undo {
         state.session.undo()
     } else {
@@ -981,6 +985,7 @@ pub(crate) fn undo_redo(state: &mut AppState, undo: bool) {
     }
     repair_highlight(state);
     select::leave_if_select(state);
+    changed
 }
 
 /// Moves a highlight whose entry no longer exists to the last entry (`None` when there are no
