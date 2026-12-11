@@ -130,6 +130,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "save",
             "simplify",
             "solve",
+            "steps",
             "substitute",
             "taylor",
             "undo"
