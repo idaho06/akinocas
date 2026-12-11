@@ -114,6 +114,12 @@ pub enum McpRequestKind {
         /// The `(from, to)` pairs, in input syntax.
         pairs: Vec<(String, String)>,
     },
+    /// Parse `expr` and reply with its canonical, LaTeX and MathML forms; no entry is
+    /// added and no engine job runs.
+    Parse {
+        /// The expression, in input syntax.
+        expr: String,
+    },
     /// Parse `text` and append it as an authored entry.
     Append {
         /// The input text.
@@ -187,11 +193,24 @@ impl PartialEq for McpRequest {
     }
 }
 
+/// The three printed forms of a parsed expression.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParsedForms {
+    /// The canonical text.
+    pub canonical: String,
+    /// The LaTeX form.
+    pub latex: String,
+    /// The MathML form.
+    pub mathml: String,
+}
+
 /// The answer to an [`McpRequest`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum McpReply {
     /// A text result, or the error message.
     Text(Result<String, String>),
+    /// A parsed expression's three forms, or the parse error's message.
+    Parse(Result<ParsedForms, String>),
     /// An engine response.
     Engine(EngineResponse),
     /// A plotted curve's 1-based index and its SVG document, or why it is not plottable.
@@ -313,6 +332,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         // Started as jobs in `apply`; their replies go out in `run::engine_done`.
         McpRequestKind::RunOp { .. } | McpRequestKind::CancelRun => {}
         McpRequestKind::Substitute { expr, pairs } => substitute_entry(state, expr, pairs, reply),
+        McpRequestKind::Parse { .. } => todo!(),
         McpRequestKind::Append { text } => append_typed(state, text, reply),
         McpRequestKind::Define { lhs, rhs } => {
             append_typed(state, &format!("{lhs} := {rhs}"), reply)

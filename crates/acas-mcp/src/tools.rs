@@ -1,11 +1,12 @@
-//! The MCP tools: the twenty `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the twenty-one `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
 //! four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests
-//! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and the eight
-//! session tools (`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`) as
-//! text replies, and `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture.
+//! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and `parse`
+//! (the three printed forms, no entry, no engine job) and the eight session tools (`append`,
+//! `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`) as text replies, and
+//! `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture.
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
@@ -203,6 +204,15 @@ struct SubstituteArgs {
     expr: String,
     /// The `[from, to]` pairs, substituted left to right.
     pairs: Vec<(String, String)>,
+}
+
+/// The arguments of the `parse` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ParseArgs {
+    /// The expression to parse, in the session's input syntax (`#n` is entry n).
+    expr: String,
 }
 
 /// The arguments of the `plot` tool.
@@ -493,6 +503,20 @@ impl AkinoServer {
     }
 
     #[tool(
+        description = "Parse an expression and reply with its canonical text, LaTeX and MathML forms without adding a session entry or running an engine job; a parse error is a tool error."
+    )]
+    async fn parse(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ParseArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(parse_reply(
+            self.dispatch(&context, McpRequestKind::Parse { expr: args.expr })
+                .await?,
+        ))
+    }
+
+    #[tool(
         description = "Plot an expression over the given view: sample it with acas-plot, add it as a curve of the session's plot (so a mirrored window shows it) and return the curve's line and the SVG picture; no engine job runs."
     )]
     async fn plot(
@@ -764,6 +788,7 @@ fn engine_reply(reply: McpReply) -> CallToolResult {
         McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
         McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Plot(_) => tool_error("a plot reply does not answer an engine tool"),
+        McpReply::Parse(_) => tool_error("a parse reply does not answer an engine tool"),
     }
 }
 
@@ -774,6 +799,7 @@ fn text_reply(reply: McpReply) -> CallToolResult {
         McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Engine(_) => tool_error("an engine reply does not answer a session tool"),
         McpReply::Plot(_) => tool_error("a plot reply does not answer a session tool"),
+        McpReply::Parse(_) => tool_error("a parse reply does not answer a session tool"),
     }
 }
 
@@ -788,6 +814,20 @@ fn plot_reply(reply: McpReply, label: &str) -> CallToolResult {
         McpReply::Plot(Err(err)) => tool_error(err),
         McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Text(Ok(_)) | McpReply::Engine(_) => tool_error("the reply is not a plot result"),
+        McpReply::Parse(_) => tool_error("the reply is not a plot result"),
+    }
+}
+
+/// The `parse` tool's reply: the canonical text, the LaTeX form and the MathML form as three
+/// text blocks, or the tool error.
+fn parse_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Parse(Ok(_)) => todo!(),
+        McpReply::Parse(Err(err)) => tool_error(err),
+        McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Plot(_) => {
+            tool_error("the reply is not a parse result")
+        }
     }
 }
 

@@ -232,6 +232,40 @@ fn a_parse_error_is_a_tool_error() {
 }
 
 #[test]
+fn parse_returns_the_three_forms_without_an_engine_job() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "parse", json!({"expr": "(2x+3)^3*(3x-2)^2/(x^5+5)"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 3, "{res}");
+    let canonical = content[0]["text"].as_str().expect("a canonical block");
+    assert!(canonical.contains('x'), "{canonical}");
+    let latex = content[1]["text"].as_str().expect("a latex block");
+    assert!(latex.contains('x'), "{latex}");
+    let mathml = content[2]["text"].as_str().expect("a mathml block");
+    assert!(mathml.starts_with("<math"), "{mathml}");
+    // Nothing was appended: the session is still empty.
+    let res = s.call(3, "entries", json!({}));
+    assert_eq!(Server::text(&res), "", "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn parse_with_a_syntax_error_is_a_tool_error_and_adds_nothing() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "parse", json!({"expr": "(1 - x"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert_eq!(Server::text(&res), "", "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
 fn an_engine_error_is_a_tool_error() {
     let mut s = Server::spawn(json!([{"Err": {"Math": "boom"}}]));
     s.handshake();

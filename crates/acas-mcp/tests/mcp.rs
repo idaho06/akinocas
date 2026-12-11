@@ -129,6 +129,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "integrate",
             "limit",
             "open",
+            "parse",
             "plot",
             "reset",
             "save",
@@ -162,6 +163,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "step by step",
         "int(",
         "ellipse",
+        "parse",
     ] {
         assert!(
             instructions.contains(needle),
@@ -247,6 +249,7 @@ fn getting_start_session_returns_its_messages() {
         .expect("a text block");
     assert!(text.contains("simplify"), "{text}");
     assert!(text.contains("step by step"), "{text}");
+    assert!(text.contains("parse"), "{text}");
 }
 
 #[test]

@@ -5,13 +5,13 @@
 use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx,
-    update,
+    Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, Registry,
+    ReplyTx, update,
 };
 use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
-use acas_expr::Expr;
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
+use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use acas_session::{PanePlace, Provenance};
 
 fn typed(text: &str) -> Expr {
@@ -38,6 +38,13 @@ fn text_reply(rx: &Receiver<McpReply>) -> Result<String, String> {
     match rx.recv().expect("a reply") {
         McpReply::Text(result) => result,
         other => panic!("expected a text reply, got {other:?}"),
+    }
+}
+
+fn parse_reply(rx: &Receiver<McpReply>) -> Result<ParsedForms, String> {
+    match rx.recv().expect("a reply") {
+        McpReply::Parse(result) => result,
+        other => panic!("expected a parse reply, got {other:?}"),
     }
 }
 
@@ -129,6 +136,38 @@ fn append_parse_error_replies_err_and_adds_nothing() {
     });
     apply(&mut state, req);
     assert!(text_reply(&rx).is_err());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn parse_returns_the_three_forms_and_adds_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Parse {
+        expr: "2x+3x".to_owned(),
+    });
+    let effects = apply(&mut state, req);
+    let forms = parse_reply(&rx).expect("ok");
+    let expr = typed("2x+3x");
+    assert_eq!(forms.canonical, print_canonical(&expr), "{forms:?}");
+    assert_eq!(forms.latex, print_latex(&expr), "{forms:?}");
+    assert_eq!(
+        forms.mathml,
+        print_mathml(&expr, None, &MathTheme::default()),
+        "{forms:?}"
+    );
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn parse_error_replies_err_and_adds_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Parse {
+        expr: "(1 - x".to_owned(),
+    });
+    apply(&mut state, req);
+    let error = parse_reply(&rx).expect_err("a parse error");
+    assert!(!error.is_empty(), "{error}");
     assert!(state.session.entries().is_empty());
 }
 

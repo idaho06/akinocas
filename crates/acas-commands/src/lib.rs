@@ -37,7 +37,7 @@ pub use form::{FieldKind, FormField, FormState};
 pub use help::{
     HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, syntax_page,
 };
-pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
+pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};
 pub use menu::{Menu, MenuItem, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;

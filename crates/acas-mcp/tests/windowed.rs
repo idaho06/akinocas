@@ -174,7 +174,7 @@ impl Rig {
 }
 
 #[test]
-fn tools_list_has_the_twenty_tools_over_the_channel() {
+fn tools_list_has_the_twenty_one_tools_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
     let list = rig.request(2, "tools/list", json!({}));
@@ -201,6 +201,7 @@ fn tools_list_has_the_twenty_tools_over_the_channel() {
             "integrate",
             "limit",
             "open",
+            "parse",
             "plot",
             "reset",
             "save",
@@ -293,6 +294,20 @@ fn substitute_runs_in_the_tree_over_the_channel() {
     );
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Rig::text(&res).contains("2 + 1"), "{res}");
+    assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
+
+#[test]
+fn parse_returns_the_forms_over_the_channel_without_an_engine_job() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "parse", json!({"expr": "x^2 + 1"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 3, "{res}");
+    let mathml = content[2]["text"].as_str().expect("a mathml block");
+    assert!(mathml.starts_with("<math"), "{mathml}");
+    assert!(rig.state.session.entries().is_empty());
     assert!(rig.engine.engine().requests().is_empty(), "no engine job");
 }
 
