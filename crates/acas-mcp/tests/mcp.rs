@@ -270,6 +270,9 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "acas://entries",
         "undo",
         "`steps`",
+        "exprs",
+        "transient",
+        "set_view",
     ] {
         assert!(
             instructions.contains(needle),
@@ -505,6 +508,7 @@ fn getting_start_session_returns_its_messages() {
     assert!(text.contains("parse"), "{text}");
     assert!(text.contains("json"), "{text}");
     assert!(text.contains("`steps`"), "{text}");
+    assert!(text.contains("transient"), "{text}");
 }
 
 #[test]
