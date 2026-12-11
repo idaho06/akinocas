@@ -367,16 +367,16 @@ fn an_unknown_format_is_a_params_error_and_runs_no_job() {
 }
 
 #[test]
-fn json_format_on_plot_returns_curve_expr_and_svg() {
+fn json_format_on_plot_returns_curves_exprs_and_svg() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"expr": "x^2", "format": "json"}));
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"], "format": "json"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     // The text pair is unchanged: the curve line, then the SVG.
     assert!(Server::text(&res).contains("curve #1"), "{res}");
     let sc = &res["result"]["structuredContent"];
-    assert_eq!(sc["curve"], json!("#1"), "{res}");
-    assert_eq!(sc["expr"], json!("x^2"), "{res}");
+    assert_eq!(sc["curves"], json!(["#1"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2"]), "{res}");
     assert!(sc["svg"].as_str().expect("svg").contains("<svg"), "{res}");
     // The plotted expression still landed as an entry.
     let res = s.call(3, "entries", json!({}));
@@ -630,7 +630,7 @@ fn taylor_builds_the_taylor_node() {
 fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"expr": "x^2"}));
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"]}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     let blocks = &res["result"]["content"];
     assert!(
@@ -642,7 +642,7 @@ fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     // The renderer draws each curve run as one <path class="curve" …/> element.
     assert!(svg.contains("<path class=\"curve\""), "{res}");
     // A second plot adds a second curve.
-    let res = s.call(3, "plot", json!({"expr": "x^3"}));
+    let res = s.call(3, "plot", json!({"exprs": ["x^3"]}));
     assert!(Server::text(&res).contains("curve #2"), "{res}");
     // Each plotted expression also lands as an entry, as plotting a typed entry does.
     let res = s.call(4, "entries", json!({}));
@@ -653,10 +653,49 @@ fn plot_returns_svg_and_adds_the_curve_to_the_session() {
 }
 
 #[test]
+fn plot_with_several_exprs_returns_one_svg_with_all_curves() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x^2", "x^3"], "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("curves #1, #2"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!(["#1", "#2"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2", "x^3"]), "{res}");
+    let svg = sc["svg"].as_str().expect("svg");
+    assert_eq!(
+        svg.matches("<path class=\"curve\"").count(),
+        2,
+        "one path per curve: {svg}"
+    );
+    assert_eq!(svg.matches("class=\"legend\"").count(), 2, "{svg}");
+    // Both expressions landed as entries.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    assert!(Server::text(&res).contains("x^3"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_without_exprs_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    for (id, args) in [(2, json!({})), (3, json!({"exprs": []}))] {
+        let res = s.call(id, "plot", args);
+        assert_eq!(res["result"]["isError"], json!(true), "{res}");
+        assert!(!Server::text(&res).is_empty(), "{res}");
+    }
+    // Nothing was plotted or appended.
+    let res = s.call(4, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
 fn plot_of_an_unplottable_expr_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"expr": "x > 1"}));
+    let res = s.call(2, "plot", json!({"exprs": ["x > 1"]}));
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     assert!(!Server::text(&res).is_empty(), "{res}");
     s.finish();

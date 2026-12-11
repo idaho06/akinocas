@@ -210,6 +210,26 @@ fn the_engine_and_plot_tools_advertise_the_format_argument() {
 }
 
 #[test]
+fn plot_advertises_the_exprs_argument_and_not_a_single_expr() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("plot"))
+        .expect("the plot tool");
+    let properties = &tool["inputSchema"]["properties"];
+    let exprs = &properties["exprs"];
+    assert_eq!(exprs["type"], json!("array"), "{tool}");
+    assert_eq!(exprs["items"]["type"], json!("string"), "{tool}");
+    assert!(
+        properties.get("expr").is_none(),
+        "the single-expr argument is gone: {tool}"
+    );
+}
+
+#[test]
 fn initialize_advertises_resources_and_prompts_and_a_manual() {
     let mut s = Server::spawn();
     let init = s.request(1, "initialize", init_params());

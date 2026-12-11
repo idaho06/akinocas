@@ -370,7 +370,7 @@ fn parse_returns_the_forms_over_the_channel_without_an_engine_job() {
 fn plot_returns_svg_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
-    let res = rig.call(2, "plot", json!({"expr": "x^2"}));
+    let res = rig.call(2, "plot", json!({"exprs": ["x^2"]}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Rig::text(&res).contains("curve #1"), "{res}");
     let svg = res["result"]["content"][1]["text"]
@@ -473,12 +473,12 @@ fn the_default_format_has_no_structured_content_over_the_channel() {
 fn json_format_on_plot_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
-    let res = rig.call(2, "plot", json!({"expr": "x^2", "format": "json"}));
+    let res = rig.call(2, "plot", json!({"exprs": ["x^2"], "format": "json"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Rig::text(&res).contains("curve #1"), "{res}");
     let sc = &res["result"]["structuredContent"];
-    assert_eq!(sc["curve"], json!("#1"), "{res}");
-    assert_eq!(sc["expr"], json!("x^2"), "{res}");
+    assert_eq!(sc["curves"], json!(["#1"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2"]), "{res}");
     assert!(sc["svg"].as_str().expect("svg").contains("<svg"), "{res}");
 }
 

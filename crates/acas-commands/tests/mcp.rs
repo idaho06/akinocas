@@ -475,7 +475,7 @@ fn cancel_run_cancels_the_pending_job() {
 fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::PlotAdd {
-        expr: "x^2".to_owned(),
+        exprs: vec!["x^2".to_owned()],
         xmin: None,
         xmax: None,
         ymin: None,
@@ -485,8 +485,8 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     });
     apply(&mut state, req);
     match rx.recv().expect("a reply") {
-        McpReply::Plot(Ok((index, svg))) => {
-            assert_eq!(index, 1);
+        McpReply::Plot(Ok((curves, svg))) => {
+            assert_eq!(curves, vec![1]);
             assert!(svg.contains("<svg"), "{svg}");
             assert!(svg.contains("<path class=\"curve\""), "{svg}");
         }
@@ -500,7 +500,7 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     assert_eq!(entry.input.as_deref(), Some("x^2"));
     assert_eq!(state.session.curves()[0].source, Some(entry.id));
     let (req, rx) = request(McpRequestKind::PlotAdd {
-        expr: "x > 1".to_owned(),
+        exprs: vec!["x > 1".to_owned()],
         xmin: None,
         xmax: None,
         ymin: None,
@@ -526,7 +526,7 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
     let mut state = AppState::new();
     assert_eq!(state.session.pane(), PanePlace::Hidden);
     let (req, rx) = request(McpRequestKind::PlotAdd {
-        expr: "x^2".to_owned(),
+        exprs: vec!["x^2".to_owned()],
         xmin: None,
         xmax: None,
         ymin: None,
@@ -538,6 +538,48 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
     // A mirrored window shows the new curve: the pane is no longer hidden.
     assert_ne!(state.session.pane(), PanePlace::Hidden);
+}
+
+#[test]
+fn plot_add_with_several_exprs_plots_them_in_one_svg() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x^2".to_owned(), "x^3".to_owned()],
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    match rx.recv().expect("a reply") {
+        McpReply::Plot(Ok((curves, svg))) => {
+            assert_eq!(curves, vec![1, 2]);
+            assert_eq!(svg.matches("<path class=\"curve\"").count(), 2, "{svg}");
+            assert_eq!(svg.matches("class=\"legend\"").count(), 2, "{svg}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(state.session.curves().len(), 2);
+    assert_eq!(state.session.entries().len(), 2);
+    // A failure anywhere in the list is the reply and adds nothing: no entry, no curve.
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x".to_owned(), "x > 1".to_owned()],
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    assert!(matches!(
+        rx.recv().expect("a reply"),
+        McpReply::Plot(Err(_))
+    ));
+    assert_eq!(state.session.curves().len(), 2);
+    assert_eq!(state.session.entries().len(), 2);
 }
 
 #[test]
