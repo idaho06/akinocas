@@ -157,3 +157,28 @@ pub(crate) fn plot_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     }
     vec![Effect::ExportPlot { path, format }]
 }
+
+/// `export.view`: the window always has a view, so it is never refused —
+/// `ChooseFile(ExportView)`, suggesting the session's file with the extension `.png` (none
+/// when the session has no file).
+///
+/// The chosen path ([`view_chosen`]) must be a PNG, case-insensitively: none → `.png` is
+/// added, any other extension is refused with `Export view: use .png`. Then
+/// [`Effect::ExportView`] asks the app to write a screenshot of the whole window;
+/// `FileWritten(ExportView)` says `Exported <name>`, `FileFailed` says `Export view: <message>`.
+pub(crate) fn run_view(state: &mut AppState) -> Vec<Effect> {
+    files::choose(state, FilePurpose::ExportView)
+}
+
+/// `FileChosen(ExportView, path)` (see [`run_view`]).
+pub(crate) fn view_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    let path = with_default_extension(path, FilePurpose::ExportView);
+    let extension = path
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_lowercase());
+    if extension.as_deref() != Some("png") {
+        state.error("Export view: use .png");
+        return Vec::new();
+    }
+    vec![Effect::ExportView { path }]
+}

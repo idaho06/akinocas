@@ -97,4 +97,7 @@ pub enum Action {
     /// [`Action::PaletteEdit`] is for the palette: in Author mode the author text becomes it;
     /// a no-op in any other mode.
     AuthorEdit(String),
+    /// A request from the MCP server (`akinocas --mcp` with a window): applied by
+    /// [`crate::mcp::apply`], which answers on the request's reply channel.
+    Mcp(crate::mcp::McpRequest),
 }

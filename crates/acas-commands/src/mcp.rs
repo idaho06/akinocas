@@ -1,0 +1,818 @@
+//! Requests from the MCP server (`akinocas --mcp` with a window): the app drains them as
+//! [`Action::Mcp`](crate::Action::Mcp) each frame and answers on the request's reply channel, so
+//! the whole path lives in egui-free `update()` and is unit-tested.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, mpsc::Sender};
+
+use acas_engine::{EngineOp, EngineResponse, FactorAmount};
+use acas_expr::build::{int, node, sym};
+use acas_expr::lexer::{TokenKind, lex};
+use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
+use acas_expr::parser::parse;
+use acas_expr::{
+    Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
+};
+use acas_plot::png::{DEFAULT_SIZE, render_png};
+use acas_plot::svg::{SvgCurve, render};
+use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
+use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
+
+use crate::env::env_from;
+use crate::{AppState, Effect, Registry, plot_angle, run};
+
+/// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
+/// equal when their [`McpRequestKind`]s are (see [`McpRequest`]'s `PartialEq`), regardless of the
+/// channel.
+#[derive(Clone, Debug)]
+pub struct ReplyTx(pub Arc<Sender<McpReply>>);
+
+/// The engine operation an MCP tool asks for, with its arguments in input syntax; `apply`
+/// parses them with the session's context and builds the [`acas_engine::EngineOp`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpOp {
+    /// Simplify with the default options.
+    Simplify,
+    /// Expand in `vars` (empty means all).
+    Expand {
+        /// The variables, as names.
+        vars: Vec<String>,
+    },
+    /// Factor with `amount` (`None` = rational) in `vars`.
+    Factor {
+        /// The amount label.
+        amount: Option<String>,
+        /// The variables, as names.
+        vars: Vec<String>,
+    },
+    /// Approximate to `digits` digits.
+    Approximate {
+        /// The number of digits.
+        digits: u32,
+    },
+    /// Solve in `vars` (empty means all).
+    Solve {
+        /// The variables, as names.
+        vars: Vec<String>,
+    },
+    /// Check the relation.
+    Check,
+    /// The `order`-th derivative in `var`, simplified.
+    Diff {
+        /// The variable.
+        var: String,
+        /// The order.
+        order: u32,
+    },
+    /// The integral in `var`, definite when both bounds are given, simplified.
+    Integrate {
+        /// The variable.
+        var: String,
+        /// The lower bound, in input syntax.
+        lower: Option<String>,
+        /// The upper bound, in input syntax.
+        upper: Option<String>,
+    },
+    /// The limit in `var` at `at`, one-sided when `side` is `left`/`right`, simplified.
+    Limit {
+        /// The variable.
+        var: String,
+        /// The point, in input syntax.
+        at: String,
+        /// The side: `left` or `right`.
+        side: Option<String>,
+    },
+    /// The Taylor polynomial in `var` at `at` to `degree`, simplified.
+    Taylor {
+        /// The variable.
+        var: String,
+        /// The point, in input syntax.
+        at: String,
+        /// The degree.
+        degree: u32,
+    },
+}
+
+/// What the MCP server asks of the app state.
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpRequestKind {
+    /// Run an engine operation on the parsed `expr` and append the results as entries; the
+    /// response goes to the reply channel when the job answers.
+    RunOp {
+        /// The expression, in input syntax (`#n` works).
+        expr: String,
+        /// The operation to run.
+        op: McpOp,
+        /// The tool's name, recorded in the results' provenance.
+        command: String,
+        /// The job's time limit in milliseconds.
+        time_limit_ms: u64,
+    },
+    /// Cancel the pending engine job, if any.
+    CancelRun,
+    /// Tree substitution, appended as an entry like an engine result.
+    Substitute {
+        /// The expression, in input syntax.
+        expr: String,
+        /// The `(from, to)` pairs, in input syntax.
+        pairs: Vec<(String, String)>,
+    },
+    /// Parse `expr` and reply with its canonical, LaTeX and MathML forms; no entry is
+    /// added and no engine job runs.
+    Parse {
+        /// The expression, in input syntax.
+        expr: String,
+    },
+    /// Parse `text` and append it as an authored entry.
+    Append {
+        /// The input text.
+        text: String,
+    },
+    /// Append a definition `lhs := rhs`.
+    Define {
+        /// The left side, in input syntax.
+        lhs: String,
+        /// The right side, in input syntax.
+        rhs: String,
+    },
+    /// Append a declaration of `name` in `domain` (`positive`, `real`, …).
+    Declare {
+        /// The variable name.
+        name: String,
+        /// The domain word.
+        domain: String,
+    },
+    /// List the entries, one `#n: …` line each.
+    Entries,
+    /// List the entries as a vector of their `#n: …` lines, for the `acas://entries`
+    /// resource's JSON array body.
+    EntriesLines,
+    /// One entry by its 1-based position.
+    Entry {
+        /// The 1-based position.
+        n: usize,
+    },
+    /// Show how the entry at the 1-based position `n` was obtained: its `#n` line and its
+    /// provenance as a `from: …` line.
+    Steps {
+        /// The 1-based position.
+        n: usize,
+    },
+    /// Clear the session.
+    Reset,
+    /// Undo the last session change and reply the new entries list.
+    Undo,
+    /// Redo the last undone change and reply the new entries list.
+    Redo,
+    /// Save the session to `path` (the caller checked the path policy).
+    Save {
+        /// The file path.
+        path: String,
+    },
+    /// Replace the session with the file at `path` (the caller checked the path policy).
+    Open {
+        /// The file path.
+        path: String,
+    },
+    /// Append each of `exprs` as an entry and add it as a plot curve, when each is plottable,
+    /// and render them together; the reply is the 1-based curve indices and the SVG document.
+    /// With `transient`, no entry is appended and the curves' source is `None`; with
+    /// `set_view`, the requested view is also written into the session's plot view.
+    PlotAdd {
+        /// The expressions, in input syntax.
+        exprs: Vec<String>,
+        /// The view's left edge; -10 by default.
+        xmin: Option<f64>,
+        /// The view's right edge; 10 by default.
+        xmax: Option<f64>,
+        /// The view's bottom edge; -10 by default.
+        ymin: Option<f64>,
+        /// The view's top edge; 10 by default.
+        ymax: Option<f64>,
+        /// The picture's width in pixels; 600 by default.
+        width: Option<u32>,
+        /// The picture's height in pixels; 400 by default.
+        height: Option<u32>,
+        /// Add the curves without appending an authored entry per expression.
+        transient: bool,
+        /// Write the requested view into the session's plot view.
+        set_view: bool,
+    },
+    /// Capture a picture of `target` — `window`, `entries` or `plot` — and reply its PNG
+    /// bytes. Headless, only `plot` is answered (the session's curves rasterized); windowed,
+    /// the app captures its own pixels for all three.
+    Screenshot {
+        /// What to capture: `window`, `entries` or `plot`.
+        target: String,
+    },
+}
+
+impl McpRequestKind {
+    /// Whether `target` names a [`McpRequestKind::Screenshot`] target: `window`, `entries` or
+    /// `plot`.
+    pub fn is_screenshot_target(target: &str) -> bool {
+        matches!(target, "window" | "entries" | "plot")
+    }
+
+    /// The error for a `screenshot` request whose `target` is none of the three targets.
+    pub fn unknown_screenshot_target(target: &str) -> String {
+        format!("unknown screenshot target \"{target}\": expected window, entries or plot")
+    }
+}
+
+/// One request from the MCP server.
+#[derive(Clone, Debug)]
+pub struct McpRequest {
+    /// What to do.
+    pub kind: McpRequestKind,
+    /// Where the answer goes.
+    pub reply: ReplyTx,
+}
+
+impl PartialEq for McpRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+}
+
+/// The three printed forms of a parsed expression.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParsedForms {
+    /// The canonical text.
+    pub canonical: String,
+    /// The LaTeX form.
+    pub latex: String,
+    /// The MathML form.
+    pub mathml: String,
+}
+
+/// The answer to an [`McpRequest`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpReply {
+    /// A text result, or the error message.
+    Text(Result<String, String>),
+    /// A parsed expression's three forms, or the parse error's message.
+    Parse(Result<ParsedForms, String>),
+    /// An engine response, plus the first appended result entry's 1-based position when the
+    /// results landed as entries.
+    Engine {
+        /// The engine's answer.
+        response: EngineResponse,
+        /// The first result entry's 1-based position, when results were appended.
+        entry: Option<usize>,
+    },
+    /// The plotted curves' 1-based indices and their shared SVG document, or why they are not
+    /// plottable.
+    Plot(Result<(Vec<usize>, String), String>),
+    /// The entries list as its `#n: …` lines, one per entry.
+    Lines(Vec<String>),
+    /// A PNG picture's bytes, for the `screenshot` tool's image content.
+    Image(Vec<u8>),
+}
+
+/// Applies an [`McpRequest`] in `update()`: mutates `state`, starts jobs as effects, and sends
+/// the reply (immediately, or when the started job answers).
+pub(crate) fn apply(
+    state: &mut AppState,
+    _registry: &Registry,
+    request: McpRequest,
+) -> Vec<Effect> {
+    let McpRequest { kind, reply } = request;
+    let reply = (*reply.0).clone();
+    match kind {
+        McpRequestKind::RunOp {
+            expr,
+            op,
+            command,
+            time_limit_ms,
+        } => match engine_op(state, &expr, &op) {
+            // No reply yet: the started job's answer goes out on the channel (run::engine_done).
+            Ok(op) => {
+                let refs = entry_refs(state, &expr);
+                run::start_mcp(state, op, &command, refs, time_limit_ms, reply)
+            }
+            Err(error) => {
+                send(&reply, McpReply::Text(Err(error)));
+                Vec::new()
+            }
+        },
+        McpRequestKind::CancelRun => {
+            let effects = run::cancel(state);
+            send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
+            effects
+        }
+        kind => {
+            answer(state, &kind, &reply);
+            Vec::new()
+        }
+    }
+}
+
+/// Builds the [`EngineOp`] of an MCP run request from the input-syntax `expr` and `op`, both
+/// parsed with the session's context (`#n` resolves through it); the calculus operations
+/// become a Simplify of the built node, which the engine evaluates. The error message is the
+/// reply when a text does not parse or the request's shape is wrong.
+fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, String> {
+    let expr = parse_expr(state, expr)?;
+    Ok(match op {
+        McpOp::Simplify => run::simplify_op(expr),
+        McpOp::Expand { vars } => EngineOp::Expand {
+            expr,
+            vars: names(vars),
+        },
+        McpOp::Factor { amount, vars } => EngineOp::Factor {
+            expr,
+            amount: factor_amount(amount.as_deref()),
+            vars: names(vars),
+        },
+        McpOp::Approximate { digits } => EngineOp::Approximate {
+            expr,
+            digits: *digits,
+        },
+        McpOp::Solve { vars } => EngineOp::Solve {
+            expr,
+            vars: names(vars),
+        },
+        McpOp::Check => EngineOp::Check(expr),
+        McpOp::Diff { var, order } => {
+            node_op(Head::Diff, vec![expr, sym(var), int(u64::from(*order))])
+        }
+        McpOp::Integrate { var, lower, upper } => {
+            let children = match (lower, upper) {
+                (Some(lower), Some(upper)) => vec![
+                    expr,
+                    sym(var),
+                    parse_expr(state, lower)?,
+                    parse_expr(state, upper)?,
+                ],
+                (None, None) => vec![expr, sym(var)],
+                _ => return Err("give both lower and upper, or neither".to_owned()),
+            };
+            node_op(Head::Integral, children)
+        }
+        McpOp::Limit { var, at, side } => {
+            let mut children = vec![expr, sym(var), parse_expr(state, at)?];
+            if let Some(side) = side {
+                match side.to_lowercase().as_str() {
+                    "left" => children.push(sym("left")),
+                    "right" => children.push(sym("right")),
+                    other => {
+                        return Err(format!("unknown side \"{other}\": expected left or right"));
+                    }
+                }
+            }
+            node_op(Head::Limit, children)
+        }
+        McpOp::Taylor { var, at, degree } => node_op(
+            Head::Taylor,
+            vec![
+                expr,
+                sym(var),
+                parse_expr(state, at)?,
+                int(u64::from(*degree)),
+            ],
+        ),
+    })
+}
+
+/// A calculus operation as an engine operation: the built `node(head, children)` run as a
+/// Simplify with the default options, which the engine evaluates.
+fn node_op(head: Head, children: Vec<Expr>) -> EngineOp {
+    run::simplify_op(node(head, children))
+}
+
+/// Applies a request that answers at once — every kind but `RunOp` and `CancelRun`, which
+/// [`apply`] routes to the job paths: mutates `state` and sends the one reply on `reply`.
+fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>) {
+    match kind {
+        // Started as jobs in `apply`; their replies go out in `run::engine_done`.
+        McpRequestKind::RunOp { .. } | McpRequestKind::CancelRun => {}
+        McpRequestKind::Substitute { expr, pairs } => substitute_entry(state, expr, pairs, reply),
+        McpRequestKind::Parse { expr } => parse_forms(state, expr, reply),
+        McpRequestKind::Append { text } => append_typed(state, text, reply),
+        McpRequestKind::Define { lhs, rhs } => {
+            append_typed(state, &format!("{lhs} := {rhs}"), reply)
+        }
+        McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
+        McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
+        McpRequestKind::EntriesLines => send(reply, McpReply::Lines(entries_lines(state))),
+        McpRequestKind::Entry { n } => entry_reply(state, *n, reply, |n, entry| {
+            McpReply::Text(Ok(entry_text(n, entry)))
+        }),
+        // The entry's `#n` line, then its origin as a `from: …` line: the command's name with
+        // its inputs' positions, or `typed` for an authored entry.
+        McpRequestKind::Steps { n } => entry_reply(state, *n, reply, |n, entry| {
+            let origin = state
+                .session
+                .origin_text(entry.id, str::to_owned)
+                .unwrap_or_else(|| "typed".to_owned());
+            McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(n, entry), origin)))
+        }),
+        McpRequestKind::Reset => {
+            state.session = Session::new();
+            send(reply, McpReply::Text(Ok("session reset".to_owned())));
+        }
+        McpRequestKind::Undo => undo_redo_reply(state, true, reply),
+        McpRequestKind::Redo => undo_redo_reply(state, false, reply),
+        McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
+        McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
+        McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
+        McpRequestKind::Screenshot { target } => screenshot_reply(state, target, reply),
+    }
+}
+
+/// Sends the reply for the entry at the 1-based position `n`: `make(n, entry)` builds it from the
+/// entry, and a position with no entry gets the `no entry #n` error.
+fn entry_reply(
+    state: &AppState,
+    n: usize,
+    reply: &Sender<McpReply>,
+    make: impl FnOnce(usize, &Entry) -> McpReply,
+) {
+    match state.session.by_position(n) {
+        Some(entry) => send(reply, make(n, entry)),
+        None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
+    }
+}
+
+/// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
+/// replies the new entries list; when the session did not change there was nothing to undo or
+/// redo, and the reply says so.
+fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
+    let changed = crate::update::undo_redo(state, undo);
+    let text = if changed {
+        entries_text(state)
+    } else if undo {
+        "nothing to undo".to_owned()
+    } else {
+        "nothing to redo".to_owned()
+    };
+    send(reply, McpReply::Text(Ok(text)));
+}
+
+/// The MCP `substitute`: parses `expr` and every pair first — the parse context borrows the
+/// session, so nothing is appended before all texts parse — then substitutes and appends the
+/// result as a `substitute` command entry, replying its `#n` line; the first parse error is
+/// the reply.
+fn substitute_entry(
+    state: &mut AppState,
+    expr: &str,
+    pairs: &[(String, String)],
+    reply: &Sender<McpReply>,
+) {
+    let parsed = parse_expr(state, expr).and_then(|expr| {
+        pairs
+            .iter()
+            .map(|(from, to)| Ok((parse_expr(state, from)?, parse_expr(state, to)?)))
+            .collect::<Result<Vec<(Expr, Expr)>, String>>()
+            .map(|pairs| (expr, pairs))
+    });
+    match parsed {
+        Ok((expr, pairs)) => {
+            let provenance = Provenance::Command {
+                command: "substitute".to_owned(),
+                inputs: Vec::new(),
+                selection: None,
+                args: BTreeMap::new(),
+                settings: state.session.settings().clone(),
+            };
+            append_and_reply(state, substitute(&expr, &pairs), None, provenance, reply);
+        }
+        Err(error) => send(reply, McpReply::Text(Err(error))),
+    }
+}
+
+/// The MCP `parse`: parses `text` in the session's parse context and replies its three printed
+/// forms — canonical text, LaTeX and MathML — without appending an entry or starting a job;
+/// the parse error's message is the reply on failure.
+fn parse_forms(state: &AppState, text: &str, reply: &Sender<McpReply>) {
+    let forms = parse_expr(state, text).map(|expr| ParsedForms {
+        canonical: print_canonical(&expr),
+        latex: print_latex(&expr),
+        mathml: print_mathml(&expr, None, &MathTheme::default()),
+    });
+    send(reply, McpReply::Parse(forms));
+}
+
+/// The MCP `append` and `define`: parses `text` and appends it as an authored entry with `text`
+/// as its input, replying the new entry's `#n` line — or the parse error.
+fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
+    match parse_expr(state, text) {
+        Ok(expr) => append_and_reply(
+            state,
+            expr,
+            Some(text.to_owned()),
+            Provenance::Authored,
+            reply,
+        ),
+        Err(error) => send(reply, McpReply::Text(Err(error))),
+    }
+}
+
+/// The MCP `declare`: the sign domains are intervals of the real line, so they declare `real`
+/// plus the interval; anything else replies an error listing what is accepted — the canonical
+/// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists.
+fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpReply>) {
+    let domain = domain.to_lowercase();
+    let word = domain.as_str();
+    let expr = if DECLARATION_DOMAINS.contains(&word) {
+        build::declare(name, word, "all")
+    } else if word != "all" && DECLARATION_INTERVALS.contains(&word) {
+        build::declare(name, "real", word)
+    } else {
+        let accepted = DECLARATION_DOMAINS
+            .iter()
+            .copied()
+            .chain(
+                DECLARATION_INTERVALS
+                    .iter()
+                    .copied()
+                    .filter(|interval| *interval != "all"),
+            )
+            .collect::<Vec<_>>()
+            .join(", ");
+        send(
+            reply,
+            McpReply::Text(Err(format!(
+                "unknown domain \"{domain}\": expected {accepted}"
+            ))),
+        );
+        return;
+    };
+    append_and_reply(state, expr, None, Provenance::Authored, reply);
+}
+
+/// Appends `expr` with `input` and `provenance` and replies the new entry's `#n` line.
+fn append_and_reply(
+    state: &mut AppState,
+    expr: Expr,
+    input: Option<String>,
+    provenance: Provenance,
+    reply: &Sender<McpReply>,
+) {
+    let id = state.session.append(expr, input, provenance);
+    send(reply, McpReply::Text(Ok(entry_line(state, id))));
+}
+
+/// The MCP `save`: saves the session to `path`, replying `saved N entries to {path}` — or the
+/// error.
+fn save(state: &AppState, path: &str) -> Result<String, String> {
+    match state.session.save_to(Path::new(path)) {
+        Ok(()) => Ok(format!(
+            "saved {} entries to {path}",
+            state.session.entries().len()
+        )),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// The MCP `open`: replaces the session with the file at `path`, replying
+/// `opened {path}: N entries` — or the error. The file is read before the session is touched,
+/// so a failure leaves it unchanged.
+fn open(state: &mut AppState, path: &str) -> Result<String, String> {
+    match Session::load_from(Path::new(path)) {
+        Ok(session) => {
+            let count = session.entries().len();
+            state.session = session;
+            Ok(format!("opened {path}: {count} entries"))
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// The MCP `plot add`: parses every expression, expands the session's definitions, classifies
+/// and compiles each curve first — a failure anywhere is the reply and adds nothing — then
+/// samples each over the requested view and size and renders all the curves in one SVG; the
+/// reply is the curves' 1-based indices and the SVG picture. Each typed expression also lands
+/// as an authored entry the curve points at, unless `transient` is set — then the curve's
+/// source is `None` and no entry is appended. With `set_view` the requested view is written
+/// into the session's plot view, keeping its pane options, so a mirrored window shows the same
+/// region as the SVG. A parametric curve needs a parameter range the request does not carry,
+/// so it is refused.
+fn plot_add_svg(
+    state: &mut AppState,
+    kind: &McpRequestKind,
+) -> Result<(Vec<usize>, String), String> {
+    let McpRequestKind::PlotAdd {
+        exprs,
+        xmin,
+        xmax,
+        ymin,
+        ymax,
+        width,
+        height,
+        transient,
+        set_view,
+    } = kind
+    else {
+        return Err("not a plot request".to_owned());
+    };
+    let view = View {
+        x: (xmin.unwrap_or(-10.0), xmax.unwrap_or(10.0)),
+        y: (ymin.unwrap_or(-10.0), ymax.unwrap_or(10.0)),
+    };
+    let size = (width.unwrap_or(600), height.unwrap_or(400));
+    // The parse context borrows the session, so every text is parsed, expanded, classified
+    // and compiled before anything is appended: a failure leaves the session untouched.
+    let angle = plot_angle(state.session.settings().angle_unit);
+    let mut compiled = Vec::with_capacity(exprs.len());
+    for text in exprs {
+        let expr = parse_expr(state, text)?;
+        let expanded = env_from(state.session.definitions())
+            .expand(&expr)
+            .map_err(|error| error.to_string())?;
+        let curve_kind = classify(&expanded).map_err(|error| error.to_string())?;
+        if !matches!(curve_kind, CurveKind::Explicit { .. }) {
+            return Err("parametric curves need a parameter range".to_owned());
+        }
+        let curve = compile_curve(&curve_kind, angle).map_err(|error| error.to_string())?;
+        compiled.push((text, expr, expanded, curve));
+    }
+    let mut indices = Vec::with_capacity(compiled.len());
+    let mut svg_curves = Vec::with_capacity(compiled.len());
+    for (text, expr, expanded, curve) in compiled {
+        let polylines = curve.sample(view.x, &view, size);
+        // Like plotting a typed entry in the window: the typed expression lands as an authored
+        // entry first and the curve's source points at it, so the legend shows `#n: …` —
+        // unless the plot is transient, when no entry is appended and the source stays `None`.
+        let source = if *transient {
+            None
+        } else {
+            Some(
+                state
+                    .session
+                    .append(expr, Some(text.clone()), Provenance::Authored),
+            )
+        };
+        state.session.add_curve(Curve {
+            expr: expanded,
+            source,
+            range: None,
+        });
+        // The curve lands in the session before its SvgCurve is built, so its index is the
+        // 1-based count of curves and its colour follows that position.
+        let index = state.session.curves().len();
+        indices.push(index);
+        svg_curves.push(SvgCurve {
+            polylines,
+            rgb: PALETTE[(index - 1) % PALETTE.len()],
+            label: text.clone(),
+        });
+    }
+    // `set_view` makes the session's plot show the requested region, so a mirrored window
+    // pane matches the returned SVG; the pane options (aspect lock, grid) are kept.
+    if *set_view {
+        let current = *state.session.plot_view();
+        state.session.set_plot_view(PlotView {
+            x: view.x,
+            y: view.y,
+            ..current
+        });
+    }
+    // A mirrored window shows the new curves: setting the last-shown place reveals a hidden
+    // pane and changes nothing while the pane is already visible.
+    state.session.set_pane(state.session.last_pane());
+    let svg = render(&svg_curves, &view, size, true);
+    Ok((indices, svg))
+}
+
+/// The MCP `screenshot`: captures `target` and replies its PNG bytes. Headless there is no
+/// window to capture, so only `plot` is answered — the session's curves, each classified,
+/// compiled in the session's angle unit and sampled over the session's plot view at
+/// [`DEFAULT_SIZE`], rasterized by [`render_png`] with the view's grid flag. A curve that
+/// fails to classify or compile is skipped, as the plot pane does; its colour follows its
+/// position in the session, and the label stays empty because the PNG draws no legend.
+/// `window` and `entries` reply an error pointing at the `entries` tool, and any other target
+/// is unknown.
+fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
+    match target {
+        "plot" => {
+            let plot_view = state.session.plot_view();
+            let view = View {
+                x: plot_view.x,
+                y: plot_view.y,
+            };
+            let size = DEFAULT_SIZE;
+            let angle = plot_angle(state.session.settings().angle_unit);
+            let svg_curves = state
+                .session
+                .curves()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, curve)| {
+                    let kind = classify(&curve.expr).ok()?;
+                    let compiled = compile_curve(&kind, angle).ok()?;
+                    Some(SvgCurve {
+                        polylines: compiled.sample(
+                            param_range(curve.range.as_ref(), angle),
+                            &view,
+                            size,
+                        ),
+                        rgb: PALETTE[index % PALETTE.len()],
+                        label: String::new(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            match render_png(&svg_curves, &view, size, plot_view.grid) {
+                Ok(bytes) => send(reply, McpReply::Image(bytes)),
+                Err(error) => send(reply, McpReply::Text(Err(error))),
+            }
+        }
+        "window" | "entries" => send(
+            reply,
+            McpReply::Text(Err(format!(
+                "the headless server has no window, so \"{target}\" cannot be captured; \
+                 use the entries tool for the session's text"
+            ))),
+        ),
+        other => send(
+            reply,
+            McpReply::Text(Err(McpRequestKind::unknown_screenshot_target(other))),
+        ),
+    }
+}
+
+/// Sends `message` on the request's reply channel; a closed channel (the requester is gone) is
+/// ignored.
+pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
+    let _ = reply.send(message);
+}
+
+/// Parses `text` in the session's parse context; the parse error's message on failure.
+fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
+    parse(text, &state.session.parse_context()).map_err(|error| error.to_string())
+}
+
+/// The `#n` entry references of the input `text`: every `EntryRef` token resolved to its
+/// entry's id through the session, skipping the ones whose position resolves to no entry and
+/// deduplicated in first-appearance order — the entries an MCP run's results record as their
+/// provenance inputs, so `steps` can name them. A text that does not lex gives none (`apply`
+/// parses the same text first, so that does not happen there).
+fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
+    let Ok(tokens) = lex(text) else {
+        return Vec::new();
+    };
+    let mut refs = Vec::new();
+    for token in &tokens {
+        if let TokenKind::EntryRef(n) = token.kind
+            && let Some(entry) = state.session.by_position(n)
+            && !refs.contains(&entry.id)
+        {
+            refs.push(entry.id);
+        }
+    }
+    refs
+}
+
+/// The variable names given as strings, as the engine's names.
+fn names(vars: &[String]) -> Vec<Name> {
+    vars.iter().map(|var| Name::new(var.as_str())).collect()
+}
+
+/// The factor `amount` word as a [`FactorAmount`]; the shared parser in [`run`] (anything
+/// unrecognized is the default Rational).
+fn factor_amount(amount: Option<&str>) -> FactorAmount {
+    run::factor_amount(amount)
+}
+
+/// One entry's line from its id, for a reply after an append: the `#n: <body>` line of the entry
+/// at the id's current position, or `#?` when the id is not in the session any more.
+fn entry_line(state: &AppState, id: EntryId) -> String {
+    let (Some(position), Some(entry)) = (state.session.position_of(id), state.session.get(id))
+    else {
+        return "#?".to_owned();
+    };
+    entry_text(position, entry)
+}
+
+/// The entries list of the MCP `entries` request and of the undo/redo replies: one `#n: …`
+/// line per entry, joined by newlines.
+fn entries_text(state: &AppState) -> String {
+    entries_lines(state).join("\n")
+}
+
+/// The entries as their `#n: …` lines, one per entry: the lines of the MCP `entries`
+/// request joined, and the `acas://entries` resource's JSON array items.
+fn entries_lines(state: &AppState) -> Vec<String> {
+    state
+        .session
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| entry_text(index + 1, entry))
+        .collect()
+}
+
+/// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed: the
+/// canonical text of an expression, the text of a comment.
+fn entry_text(n: usize, entry: &Entry) -> String {
+    let body = match &entry.body {
+        Body::Expr(expr) => print_canonical(expr),
+        Body::Comment(text) => text.clone(),
+    };
+    match &entry.input {
+        Some(input) => format!("#{n}: {body} (typed: {input})"),
+        None => format!("#{n}: {body}"),
+    }
+}

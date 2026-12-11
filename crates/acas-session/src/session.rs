@@ -26,8 +26,8 @@ pub(crate) struct Document {
 
 /// The open document with its derived state: the definitions it makes, the id counter, an
 /// undo history of at most [`crate::UNDO_LIMIT`] steps, the plot's view and the pane's
-/// place, and the revision counter. Two sessions are equal when their documents are; the
-/// history, the id counter, the view, the pane and the revision are not compared.
+/// place, and the revision counters. Two sessions are equal when their documents are; the
+/// history, the id counter, the view, the pane and the revisions are not compared.
 #[derive(Clone, Debug)]
 pub struct Session {
     doc: Document,
@@ -45,6 +45,8 @@ pub struct Session {
     last_pane: PanePlace,
     /// How many changes have been recorded; see [`Session::revision`].
     revision: u64,
+    /// How many entries changes have been recorded; see [`Session::entries_revision`].
+    entries_revision: u64,
 }
 
 impl Default for Session {
@@ -60,6 +62,7 @@ impl Default for Session {
             pane: PanePlace::default(),
             last_pane: PanePlace::Beside,
             revision: 0,
+            entries_revision: 0,
         }
     }
 }
@@ -104,6 +107,7 @@ impl Session {
             pane: PanePlace::default(),
             last_pane: PanePlace::Beside,
             revision: 0,
+            entries_revision: 0,
         }
     }
 
@@ -206,6 +210,7 @@ impl Session {
         self.pane = other.pane;
         self.last_pane = other.last_pane;
         self.revision += 1;
+        self.entries_revision += 1;
     }
 
     /// Undoes the last change. Returns whether there was one.
@@ -234,6 +239,14 @@ impl Session {
         self.revision
     }
 
+    /// The entries revision: a counter that goes up on every entries change — an append, a
+    /// delete, an edit, an undo, a redo or a replace-all — while [`Session::revision`] also
+    /// moves on a plot view, pane or settings change. The MCP server watches this counter
+    /// to notify `acas://entries` subscribers.
+    pub fn entries_revision(&self) -> u64 {
+        self.entries_revision
+    }
+
     /// Whether there is a change to undo.
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
@@ -252,6 +265,7 @@ impl Session {
         edit(&mut self.doc);
         self.rebuild_definitions();
         self.revision += 1;
+        self.entries_revision += 1;
     }
 
     /// Inserts a new entry at `index` (0-based, already checked) with the next id.
@@ -288,11 +302,12 @@ impl Session {
     }
 
     /// Restores an earlier or later document from the history and counts it as a change: the
-    /// revision goes up one. The id counter is untouched, so no id is ever reissued.
+    /// revisions go up one. The id counter is untouched, so no id is ever reissued.
     fn restore(&mut self, doc: Document) {
         self.doc = doc;
         self.rebuild_definitions();
         self.revision += 1;
+        self.entries_revision += 1;
     }
 
     /// Rebuilds the definitions environment from the entries in display order.

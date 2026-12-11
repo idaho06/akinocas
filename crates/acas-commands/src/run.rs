@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Display;
+use std::sync::mpsc::Sender;
 
 use acas_engine::{
     Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount,
@@ -20,6 +21,7 @@ use acas_session::{ArgValue, EntryId, Provenance};
 use crate::args::{default_args, int, text, vars};
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
+use crate::mcp::{McpReply, send};
 use crate::plot;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
@@ -81,11 +83,16 @@ pub(crate) struct Pending {
     target: JobTarget,
     /// What the job computes.
     kind: PendingKind,
+    /// The MCP reply channel, when an MCP request started the job: the engine's answer goes to
+    /// it in [`engine_done`], success or failure, with the first appended result entry's
+    /// 1-based position when the results landed. `None` for jobs the UI started.
+    pub(crate) mcp_reply: Option<Sender<McpReply>>,
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
-/// command ran on, and the arguments. Travels through [`run_op`], [`start`] and [`start_job`]
-/// together, and is kept on the pending job as its `target`.
+/// command ran on, the arguments, and the `#n` entry references of an MCP run's input text.
+/// Travels through [`run_op`], [`start`] and [`start_job`] together, and is kept on the
+/// pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
@@ -96,6 +103,9 @@ pub(crate) struct JobTarget {
     pub(crate) selection: Option<Path>,
     /// The arguments recorded in the results' provenance.
     pub(crate) args: BTreeMap<String, ArgValue>,
+    /// The `#n` entry references of an MCP run's input text, recorded in the results' provenance
+    /// inputs; empty for jobs the UI started.
+    pub(crate) refs: Vec<EntryId>,
 }
 
 /// What a pending job computes.
@@ -187,7 +197,7 @@ pub(crate) fn command_op(
 
 /// The Simplify operation on `expr` with the default options (Auto, Auto, Principal) — the
 /// same operation [`command_op`] builds for [`SIMPLIFY_ID`] with empty arguments.
-fn simplify_op(expr: Expr) -> EngineOp {
+pub(crate) fn simplify_op(expr: Expr) -> EngineOp {
     EngineOp::Simplify {
         expr,
         options: SimplifyOptions::default(),
@@ -269,6 +279,7 @@ pub(crate) fn start_guess(
             source: None,
             selection: None,
             args,
+            refs: Vec::new(),
         },
         op,
         kind,
@@ -293,9 +304,11 @@ pub(crate) fn start_plot_simplify(
                 source,
                 selection: None,
                 args: BTreeMap::new(),
+                refs: Vec::new(),
             },
             PendingKind::Plot,
             request,
+            None,
         ),
         Err(error) => {
             state.error(format!("Plot: {error}"));
@@ -304,10 +317,55 @@ pub(crate) fn start_plot_simplify(
     }
 }
 
+/// An MCP run request: starts the engine job for `op` with the request's own time limit
+/// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
+/// source entry, with the input text's `#n` references `refs` recorded in the results'
+/// provenance inputs; the answer goes to `reply` when the job finishes (see
+/// [`engine_done`]). Returns the one [`Effect::RunEngine`]; when the session's settings do
+/// not evaluate, sets `<command>: <error>`, replies the error on `reply` and returns no
+/// effects.
+pub(crate) fn start_mcp(
+    state: &mut AppState,
+    op: EngineOp,
+    command: &str,
+    refs: Vec<EntryId>,
+    time_limit_ms: u64,
+    reply: Sender<McpReply>,
+) -> Vec<Effect> {
+    match request(state, op) {
+        Ok(mut engine_request) => {
+            engine_request.time_limit_ms = time_limit_ms;
+            start_job(
+                state,
+                &CommandId::new(command),
+                JobTarget {
+                    source: None,
+                    selection: None,
+                    args: BTreeMap::new(),
+                    refs,
+                },
+                PendingKind::Command {
+                    rewrite: false,
+                    then: Then::None,
+                },
+                engine_request,
+                Some(reply),
+            )
+        }
+        Err(error) => {
+            state.error(error_message(state, command, None, None, &error));
+            let _ = reply.send(McpReply::Text(Err(error.to_string())));
+            Vec::new()
+        }
+    }
+}
+
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
-/// when a "run and simplify" chain is cancelled. Returns
+/// when a "run and simplify" chain is cancelled. An MCP request waiting on the job gets its
+/// reply after the results have landed as entries, so it can name the first one (see
+/// [`send_engine_reply`]). Returns
 /// no effects, except when a chain continues: then the next Simplify job's one
 /// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
@@ -319,22 +377,49 @@ pub(crate) fn engine_done(
     let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
+    let mcp_reply = pending.mcp_reply.clone();
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
+            send_engine_reply(&mcp_reply, Ok(output), None);
             Vec::new()
         }
-        Ok(output) => finish_ok(state, registry, pending, output),
+        Ok(output) => {
+            // The reply needs the output after `finish_ok` consumed it, so clone it only when
+            // an MCP request is actually waiting for it.
+            let reply_output = mcp_reply.as_ref().map(|_| output.clone());
+            let (effects, first) = finish_ok(state, registry, pending, output);
+            let entry = first.and_then(|id| state.session.position_of(id));
+            if let Some(output) = reply_output {
+                send_engine_reply(&mcp_reply, Ok(output), entry);
+            }
+            effects
+        }
         Err(EngineError::Cancelled) => {
             fail(state, registry, &pending, "aborted");
+            send_engine_reply(&mcp_reply, Err(EngineError::Cancelled), None);
             Vec::new()
         }
         Err(error) => {
             fail(state, registry, &pending, &error);
+            send_engine_reply(&mcp_reply, Err(error), None);
             Vec::new()
         }
+    }
+}
+
+/// Sends the reply of a finished MCP run job when an MCP request started it: the engine's
+/// `response` and the first appended result entry's 1-based position `entry` (`None` when no
+/// results landed as entries). With no waiting request there is nothing to send.
+fn send_engine_reply(
+    reply: &Option<Sender<McpReply>>,
+    response: EngineResponse,
+    entry: Option<usize>,
+) {
+    if let Some(reply) = reply {
+        send(reply, McpReply::Engine { response, entry });
     }
 }
 
@@ -398,7 +483,7 @@ fn start(
     kind: PendingKind,
 ) -> Vec<Effect> {
     match request(state, op) {
-        Ok(request) => start_job(state, &spec.id, target, kind, request),
+        Ok(request) => start_job(state, &spec.id, target, kind, request, None),
         Err(error) => {
             state.error(error_message(
                 state,
@@ -428,8 +513,10 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
     })
 }
 
-/// Starts a job: takes the next job id, increments it, records the pending job and returns the
-/// one [`Effect::RunEngine`]. A second job is never started while one is pending: the callers
+/// Starts a job: takes the next job id, increments it, records the pending job — carrying
+/// `mcp_reply` when an MCP request started the job, so the engine's answer reaches the
+/// request's reply channel (see [`engine_done`]) — and returns the one [`Effect::RunEngine`].
+/// A second job is never started while one is pending: the callers
 /// refuse an engine command while the app is busy — except the "run and
 /// simplify" chain, which starts its next Simplify job only after the previous
 /// job's answer took the pending entry out (see [`simplify_next`]).
@@ -439,6 +526,7 @@ fn start_job(
     target: JobTarget,
     kind: PendingKind,
     request: EngineRequest,
+    mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
     let job = JobId(state.next_job);
     state.next_job += 1;
@@ -447,6 +535,7 @@ fn start_job(
         command: command.clone(),
         target,
         kind,
+        mcp_reply,
     });
     vec![Effect::RunEngine(job, request)]
 }
@@ -492,12 +581,13 @@ fn branch(label: Option<&str>) -> Branch {
 }
 
 /// Factor's amount label as a [`FactorAmount`]; Rational (or anything else) is the default.
-fn factor_amount(label: Option<&str>) -> FactorAmount {
-    match label {
-        Some("Trivial") => FactorAmount::Trivial,
-        Some("Squarefree") => FactorAmount::Squarefree,
-        Some("raDical") => FactorAmount::Radical,
-        Some("Complex") => FactorAmount::Complex,
+/// Case-insensitive, so the form's labels (`Trivial`) and the MCP words (`trivial`) share it.
+pub(crate) fn factor_amount(label: Option<&str>) -> FactorAmount {
+    match label.map(str::to_lowercase).as_deref() {
+        Some("trivial") => FactorAmount::Trivial,
+        Some("squarefree") => FactorAmount::Squarefree,
+        Some("radical") => FactorAmount::Radical,
+        Some("complex") => FactorAmount::Complex,
         _ => FactorAmount::Rational,
     }
 }
@@ -514,13 +604,14 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 /// first, see [`put_back`]); for a trailing `=`, `expr = result` is appended as typed — and a
 /// note goes to the message. A "run and simplify" chain instead continues: the
 /// next Simplify job's one [`Effect::RunEngine`], or no effects when the chain ends (its first
-/// job's note is then shown, see [`end_chain`]).
+/// job's note is then shown, see [`end_chain`]). Also returns the first appended entry's id,
+/// when the job appended one.
 fn finish_ok(
     state: &mut AppState,
     registry: &Registry,
     pending: Pending,
     output: EngineOutput,
-) -> Vec<Effect> {
+) -> (Vec<Effect>, Option<EntryId>) {
     let kind = pending.kind;
     let command = pending.command;
     let target = pending.target;
@@ -529,16 +620,17 @@ fn finish_ok(
             finish_command(state, registry, &command, target, rewrite, then, output)
         }
         PendingKind::Guess { expr, input } => {
-            if let Some(result) = output.results.into_iter().next() {
+            let first = output.results.into_iter().next().map(|result| {
                 let id = state
                     .session
                     .append(eq(expr, result), Some(input), Provenance::Authored);
                 state.highlight = Some(id);
-            }
+                id
+            });
             show_note(state, output.note);
-            Vec::new()
+            (Vec::new(), first)
         }
-        PendingKind::Plot => finish_plot(state, target.source, output),
+        PendingKind::Plot => (finish_plot(state, target.source, output), None),
     }
 }
 
@@ -556,7 +648,8 @@ fn finish_plot(state: &mut AppState, source: Option<EntryId>, output: EngineOutp
 
 /// The pending command job succeeded: appends its results per `then` and
 /// returns the effects — none for a plain run and when the chain ends here, the next Simplify
-/// job's one [`Effect::RunEngine`] when the chain continues.
+/// job's one [`Effect::RunEngine`] when the chain continues — plus the first appended
+/// entry's id, when this job appended one.
 fn finish_command(
     state: &mut AppState,
     registry: &Registry,
@@ -565,46 +658,54 @@ fn finish_command(
     rewrite: bool,
     then: Then,
     output: EngineOutput,
-) -> Vec<Effect> {
+) -> (Vec<Effect>, Option<EntryId>) {
     match then {
         // A plain run — and a building command's chained Simplify job, whose kind carries
         // rewrite: false (see run_built_then), so put_back leaves its results alone: each
         // result is put back (a Rewrite on a part) and appended, then the note is shown.
         Then::None => {
+            let mut first = None;
             for result in output.results {
-                put_back_and_append(state, command, &target, rewrite, result);
+                let id = put_back_and_append(state, command, &target, rewrite, result);
+                first = first.or(Some(id));
             }
             show_note(state, output.note);
-            Vec::new()
+            (Vec::new(), first)
         }
         Then::Own => {
             // The command's own job answered: its raw results (the parts only, before any put
             // back) are simplified one at a time; the first Simplify job starts now.
             let raw: VecDeque<Expr> = output.results.into();
-            simplify_next(state, registry, command, target, rewrite, raw, output.note)
+            (
+                simplify_next(state, registry, command, target, rewrite, raw, output.note),
+                None,
+            )
         }
         Then::Simplifying { rest, note } => {
             // A Simplify job of the chain answered: its first result is put back (a Rewrite on
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
-            if let Some(result) = output.results.into_iter().next() {
-                put_back_and_append(state, command, &target, rewrite, result);
-            }
-            simplify_next(state, registry, command, target, rewrite, rest, note)
+            let first = output
+                .results
+                .into_iter()
+                .next()
+                .map(|result| put_back_and_append(state, command, &target, rewrite, result));
+            let effects = simplify_next(state, registry, command, target, rewrite, rest, note);
+            (effects, first)
         }
     }
 }
 
 /// Puts the result `result` of a command run on `target` back into the source at the selection
 /// (a Rewrite on a part, see [`put_back`]) and appends it as the command `command`'s result,
-/// highlighted (see [`append_result`]).
+/// highlighted (see [`append_result`]). Returns the appended entry's id.
 fn put_back_and_append(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,
     rewrite: bool,
     result: Expr,
-) {
+) -> EntryId {
     let expr = put_back(
         state,
         target.source,
@@ -612,7 +713,7 @@ fn put_back_and_append(
         rewrite,
         result,
     );
-    append_result(state, command, target, expr);
+    append_result(state, command, target, expr)
 }
 
 /// Shows the engine's `note` as an info message when there is one.
@@ -623,15 +724,25 @@ fn show_note(state: &mut AppState, note: Option<String>) {
 }
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
-/// source, selection and arguments in its provenance — and highlights it.
-fn append_result(state: &mut AppState, command: &CommandId, target: &JobTarget, expr: Expr) {
+/// source, the `#n` references, the selection and the arguments in its provenance — and
+/// highlights it. Returns the appended entry's id.
+fn append_result(
+    state: &mut AppState,
+    command: &CommandId,
+    target: &JobTarget,
+    expr: Expr,
+) -> EntryId {
     state.append_command(
         expr,
         command,
-        target.source.iter().copied().collect(),
+        target
+            .source
+            .into_iter()
+            .chain(target.refs.iter().copied())
+            .collect(),
         target.args.clone(),
         target.selection.clone(),
-    );
+    )
 }
 
 /// Continues a "run and simplify" chain with the raw results `raw` still to

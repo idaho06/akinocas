@@ -1,0 +1,1330 @@
+//! The MCP tools: the twenty-four `tools/call` entry points of the server. Every tool builds an
+//! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
+//! in-process with `update()` and its own engine; windowed, the app drains it from the request
+//! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
+//! four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests
+//! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and `parse`
+//! (the three printed forms, no entry, no engine job) and the ten session tools (`append`,
+//! `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`) as text
+//! replies, and
+//! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture (a
+//! `transient plot: …` line naming the expressions when `transient` added the curves without
+//! entries, and with `set_view` the requested view written into the session's plot view, so a
+//! mirrored window pane shows the same region), and `screenshot` as a `Screenshot` whose reply
+//! is the one PNG image block of the window, the entries pane or the plot pane. The ten engine
+//! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
+//! and with `json` the reply carries a machine-readable `structuredContent` object next to the
+//! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
+//! MathML forms and the note, for `plot` the curves, the expressions and the SVG.
+//!
+//! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
+//! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
+//! the cancelled call's reply itself; and `save`/`open` touch only `*.acas` files under the
+//! server process's working directory.
+
+use std::borrow::Cow;
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
+use acas_engine::{CancelToken, EngineOutput};
+use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use rmcp::{
+    RoleServer,
+    handler::server::{common::FromContextPart, tool::ToolCallContext},
+    model::{CallToolResult, ContentBlock, ErrorData},
+    schemars::{JsonSchema, Schema, SchemaGenerator},
+    serde::{Deserialize, de::DeserializeOwned},
+    service::RequestContext,
+    tool, tool_router,
+};
+use serde_json::{Value, json};
+
+use crate::DEFAULT_TIME_LIMIT_MS;
+use crate::server::{AkinoServer, Backend};
+
+/// The reply format of an engine or plot tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "lowercase")]
+#[schemars(crate = "rmcp::schemars")]
+enum ReplyFormat {
+    /// The text blocks only (the default).
+    #[default]
+    Text,
+    /// The text blocks plus a machine-readable `structuredContent` object.
+    Json,
+}
+
+/// The tool arguments of a `tools/call`: the request's `arguments` object deserialized into
+/// `P`, carrying `P`'s JSON schema (the newtype is transparent). A malformed argument — an
+/// unknown `format` value, a missing field — is answered as a JSON-RPC invalid-params error,
+/// so the tool never runs.
+struct Parameters<P>(P);
+
+impl<P: JsonSchema> JsonSchema for Parameters<P> {
+    fn schema_name() -> Cow<'static, str> {
+        P::schema_name()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        P::json_schema(generator)
+    }
+}
+
+impl<'a, S, P> FromContextPart<ToolCallContext<'a, S>> for Parameters<P>
+where
+    P: DeserializeOwned,
+{
+    fn from_context_part(context: &mut ToolCallContext<'a, S>) -> Result<Self, ErrorData> {
+        let arguments = context.arguments.take().unwrap_or_default();
+        serde_json::from_value(serde_json::Value::Object(arguments))
+            .map(Parameters)
+            .map_err(|err| ErrorData::invalid_params(format!("invalid arguments: {err}"), None))
+    }
+}
+
+/// The arguments of the `simplify` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SimplifyArgs {
+    /// The expression to simplify, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `expand` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ExpandArgs {
+    /// The expression to expand.
+    expr: String,
+    /// The variables to expand with respect to; empty means all.
+    #[serde(default)]
+    vars: Option<Vec<String>>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `factor` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct FactorArgs {
+    /// The expression to factor.
+    expr: String,
+    /// How far to factor: `trivial`, `squarefree`, `rational` (the default), `radical` or
+    /// `complex`.
+    #[serde(default)]
+    amount: Option<String>,
+    /// The variables to factor with respect to; empty means all.
+    #[serde(default)]
+    vars: Option<Vec<String>>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `approximate` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ApproximateArgs {
+    /// The expression to approximate.
+    expr: String,
+    /// The number of significant digits (10 by default).
+    #[serde(default)]
+    digits: Option<u32>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `solve` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SolveArgs {
+    /// The equation or system to solve (`expr` alone means `expr = 0`).
+    expr: String,
+    /// The unknowns; empty means the only free variable.
+    #[serde(default)]
+    vars: Option<Vec<String>>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `check` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct CheckArgs {
+    /// The relation to decide.
+    expr: String,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `derivative` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DerivativeArgs {
+    /// The expression to differentiate, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to differentiate with respect to.
+    var: String,
+    /// How many times to differentiate (1 by default).
+    #[serde(default)]
+    order: Option<u32>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `integrate` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct IntegrateArgs {
+    /// The expression to integrate, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to integrate with respect to.
+    var: String,
+    /// The lower bound of a definite integral; give both bounds or neither.
+    #[serde(default)]
+    lower: Option<String>,
+    /// The upper bound of a definite integral; give both bounds or neither.
+    #[serde(default)]
+    upper: Option<String>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `limit` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct LimitArgs {
+    /// The expression whose limit to take, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to take the limit in.
+    var: String,
+    /// The point to approach, in the session's input syntax.
+    at: String,
+    /// The side to approach from: `left` or `right` (two-sided by default).
+    #[serde(default)]
+    side: Option<String>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `taylor` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct TaylorArgs {
+    /// The expression to expand, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to expand in.
+    var: String,
+    /// The point to expand at, in the session's input syntax.
+    at: String,
+    /// The degree of the Taylor polynomial.
+    degree: u32,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `substitute` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SubstituteArgs {
+    /// The expression to substitute in.
+    expr: String,
+    /// The `[from, to]` pairs, substituted left to right.
+    pairs: Vec<(String, String)>,
+}
+
+/// The arguments of the `parse` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ParseArgs {
+    /// The expression to parse, in the session's input syntax (`#n` is entry n).
+    expr: String,
+}
+
+/// The arguments of the `plot` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct PlotArgs {
+    /// The expressions to plot, in the session's input syntax (`#n` is entry n); at least one is required.
+    #[serde(default)]
+    #[schemars(with = "Vec<String>")]
+    exprs: Option<Vec<String>>,
+    /// The left edge of the view, in data coordinates (-10 by default).
+    #[serde(default)]
+    xmin: Option<f64>,
+    /// The right edge of the view, in data coordinates (10 by default).
+    #[serde(default)]
+    xmax: Option<f64>,
+    /// The bottom edge of the view, in data coordinates (-10 by default).
+    #[serde(default)]
+    ymin: Option<f64>,
+    /// The top edge of the view, in data coordinates (10 by default).
+    #[serde(default)]
+    ymax: Option<f64>,
+    /// The picture's width in pixels (600 by default).
+    #[serde(default)]
+    width: Option<u32>,
+    /// The picture's height in pixels (400 by default).
+    #[serde(default)]
+    height: Option<u32>,
+    /// Add the curves without appending each expression as an authored entry (the curves'
+    /// source stays `None`); false by default.
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
+    /// Write the requested view into the session's plot view, so a mirrored window pane shows
+    /// the same region as the returned SVG; false by default.
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    set_view: Option<bool>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `append` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct AppendArgs {
+    /// The expression to append as a new session entry, in the session's input syntax.
+    expr: String,
+}
+
+/// The arguments of the `entry` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct EntryArgs {
+    /// The 1-based position of the entry to show (`#n`).
+    n: u32,
+}
+
+/// The arguments of the `steps` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct StepsArgs {
+    /// The 1-based position of the entry to show (`#n`).
+    n: u32,
+}
+
+/// The arguments of the `entries` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct EntriesArgs {}
+
+/// The arguments of the `define` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DefineArgs {
+    /// The left side of the definition: a name (`a`) or a function head (`f(x, y)`).
+    lhs: String,
+    /// The right side: the value the name is defined as.
+    rhs: String,
+}
+
+/// The arguments of the `declare` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DeclareArgs {
+    /// The name to declare.
+    name: String,
+    /// The domain to declare it in: real, complex, integer, positive, nonnegative, negative or
+    /// nonpositive.
+    domain: String,
+}
+
+/// The arguments of the `reset` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ResetArgs {}
+
+/// The arguments of the `undo` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct UndoArgs {}
+
+/// The arguments of the `redo` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct RedoArgs {}
+
+/// The arguments of the `save` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SaveArgs {
+    /// The `*.acas` file to write the session to; only paths under the server's working
+    /// directory are accepted.
+    path: String,
+}
+
+/// The arguments of the `open` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct OpenArgs {
+    /// The `*.acas` session file to load as the new session; only paths under the server's
+    /// working directory are accepted.
+    path: String,
+}
+
+/// The arguments of the `screenshot` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ScreenshotArgs {
+    /// What to capture: `window` (the whole app window), `entries` (the entries pane) or
+    /// `plot` (the plot pane).
+    target: String,
+}
+
+/// The server's tools; [`AkinoServer::new`] builds the router from this impl.
+#[tool_router(allow_empty, vis = "pub(crate)")]
+impl AkinoServer {
+    #[tool(
+        description = "Simplify an expression with the engine; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn simplify(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SimplifyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run_op(
+            &context,
+            args.expr,
+            McpOp::Simplify,
+            "simplify",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Expand an expression, optionally with respect to the given variables; returns the canonical text and the LaTeX form."
+    )]
+    async fn expand(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ExpandArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Expand {
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "expand",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Factor an expression; `amount` is trivial, squarefree, rational (the default), radical or complex. Returns the canonical text and the LaTeX form."
+    )]
+    async fn factor(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<FactorArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Factor {
+            amount: args.amount,
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "factor",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Approximate an expression to a number of significant digits (10 by default); returns the canonical text and the LaTeX form."
+    )]
+    async fn approximate(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ApproximateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Approximate {
+            digits: args.digits.unwrap_or(10),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "approximate",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Solve an equation or system for the given variables; returns one result per solution, canonical text and LaTeX form."
+    )]
+    async fn solve(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SolveArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Solve {
+            vars: args.vars.unwrap_or_default(),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "solve",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Decide whether a relation holds; returns the verdict with its reason, canonical text and LaTeX form."
+    )]
+    async fn check(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<CheckArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run_op(
+            &context,
+            args.expr,
+            McpOp::Check,
+            "check",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn derivative(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DerivativeArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Diff {
+            var: args.var,
+            order: args.order.unwrap_or(1),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "derivative",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn integrate(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<IntegrateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // Both bounds or neither: the backend rejects one bound alone.
+        let op = McpOp::Integrate {
+            var: args.var,
+            lower: args.lower,
+            upper: args.upper,
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "integrate",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn limit(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<LimitArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // The side goes through as given; the backend validates `left`/`right`.
+        let op = McpOp::Limit {
+            var: args.var,
+            at: args.at,
+            side: args.side,
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "limit",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn taylor(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<TaylorArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Taylor {
+            var: args.var,
+            at: args.at,
+            degree: args.degree,
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "taylor",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Substitute [from, to] pairs in an expression, in the expression tree itself (no engine job); returns the canonical text and the LaTeX form."
+    )]
+    async fn substitute(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SubstituteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::Substitute {
+                expr: args.expr,
+                pairs: args.pairs,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Parse an expression and reply with its canonical text, LaTeX and MathML forms without adding a session entry or running an engine job; a parse error is a tool error."
+    )]
+    async fn parse(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ParseArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(parse_reply(
+            self.dispatch(&context, McpRequestKind::Parse { expr: args.expr })
+                .await?,
+        ))
+    }
+
+    #[tool(
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves; `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
+    )]
+    async fn plot(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<PlotArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let PlotArgs {
+            exprs,
+            xmin,
+            xmax,
+            ymin,
+            ymax,
+            width,
+            height,
+            transient,
+            set_view,
+            format,
+        } = args;
+        // An empty or missing list is refused here, before anything is dispatched.
+        let Some(exprs) = exprs.filter(|exprs| !exprs.is_empty()) else {
+            return Ok(tool_error("give at least one expression in exprs"));
+        };
+        let transient = transient.unwrap_or(false);
+        let set_view = set_view.unwrap_or(false);
+        let reply = self
+            .dispatch(
+                &context,
+                McpRequestKind::PlotAdd {
+                    exprs: exprs.clone(),
+                    xmin,
+                    xmax,
+                    ymin,
+                    ymax,
+                    width,
+                    height,
+                    transient,
+                    set_view,
+                },
+            )
+            .await?;
+        Ok(plot_reply(reply, &exprs, format, transient))
+    }
+
+    #[tool(
+        description = "Append an expression as a new session entry and return its `#n` line; a parse error is a tool error and adds nothing."
+    )]
+    async fn append(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<AppendArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Append { text: args.expr })
+            .await
+    }
+
+    #[tool(
+        description = "Show the session entry at the 1-based position `n` (its `#n` line); an unknown position is a tool error."
+    )]
+    async fn entry(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<EntryArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Entry { n: args.n as usize })
+            .await
+    }
+
+    #[tool(
+        description = "Show how session entry `#n` was obtained: its `#n` line and a `from: <tool>(#k, …)` line naming the command and the source entries it used, or `from: typed` for a typed entry; an unknown position is a tool error."
+    )]
+    async fn steps(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<StepsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Steps { n: args.n as usize })
+            .await
+    }
+
+    #[tool(
+        description = "List every session entry in order, one `#n` line each; an empty session is an empty list."
+    )]
+    async fn entries(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<EntriesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Entries).await
+    }
+
+    #[tool(
+        description = "Define `lhs := rhs` as a new session entry, so later expressions can use the name; returns the entry's `#n` line."
+    )]
+    async fn define(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DefineArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::Define {
+                lhs: args.lhs,
+                rhs: args.rhs,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; returns the entry's `#n` line."
+    )]
+    async fn declare(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DeclareArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::Declare {
+                name: args.name,
+                domain: args.domain,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Reset the session to empty: every entry, definition and declaration is gone."
+    )]
+    async fn reset(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<ResetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Reset).await
+    }
+
+    #[tool(
+        description = "Undo the last session change and return the new entries list; when there is nothing to undo the reply is \"nothing to undo\"."
+    )]
+    async fn undo(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<UndoArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Undo).await
+    }
+
+    #[tool(
+        description = "Redo the last undone session change and return the new entries list; when there is nothing to redo the reply is \"nothing to redo\"."
+    )]
+    async fn redo(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<RedoArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Redo).await
+    }
+
+    #[tool(
+        description = "Save the session to a `*.acas` file under the server's working directory; any other path is refused. Returns the entry count and the path."
+    )]
+    async fn save(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SaveArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_file(&context, &args.path, true).await
+    }
+
+    #[tool(
+        description = "Load a `*.acas` session file under the server's working directory as the new session; any other path is refused. Returns the entry count and the path."
+    )]
+    async fn open(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<OpenArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_file(&context, &args.path, false).await
+    }
+
+    #[tool(
+        description = "Capture a picture of the window, the entries pane or the plot pane as a PNG image (headless: only \"plot\" works, rasterized from the session's curves)."
+    )]
+    async fn screenshot(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ScreenshotArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(screenshot_reply(
+            self.dispatch(
+                &context,
+                McpRequestKind::Screenshot {
+                    target: args.target,
+                },
+            )
+            .await?,
+        ))
+    }
+}
+
+impl AkinoServer {
+    /// Sends `kind` through the server's backend and waits for the reply. Headless, the request
+    /// is applied in-process on a blocking thread (the state lock is held for the whole call,
+    /// so tool calls serialize), with the job's cancel token wired to
+    /// `notifications/cancelled`; when the call changed the entries document, subscribed
+    /// clients get a `notifications/resources/updated` for the entries resource, sent once
+    /// rmcp has written the reply so the notification follows it. Windowed, the request goes
+    /// out on the channel to the app,
+    /// which answers on the reply channel — and a cancellation sends a `CancelRun` after it, so
+    /// the app stops the pending job. A channel failure is a protocol error.
+    async fn dispatch(
+        &self,
+        context: &RequestContext<RoleServer>,
+        kind: McpRequestKind,
+    ) -> Result<McpReply, ErrorData> {
+        match self.backend.clone() {
+            Backend::Headless(headless) => {
+                // A cancelled request gets no reply (rmcp drops it), but the job must still
+                // stop, so the request's cancellation token cancels the engine job from a
+                // detached task.
+                let cancel = CancelToken::new();
+                let cancel_on_notify = cancel.clone();
+                let ct = context.ct.clone();
+                tokio::spawn(async move {
+                    ct.cancelled().await;
+                    cancel_on_notify.cancel();
+                });
+                // The backend is synchronous, so the request runs on a blocking thread; its
+                // entries-change flag tells whether subscribed clients can be notified.
+                let caller = headless.clone();
+                let (reply, changed) =
+                    match tokio::task::spawn_blocking(move || caller.call(kind, &cancel)).await {
+                        Ok(result) => result,
+                        Err(err) => (
+                            McpReply::Text(Err(format!("the request did not finish: {err}"))),
+                            false,
+                        ),
+                    };
+                if changed {
+                    // rmcp cancels the request's token once it has sent the reply, so the
+                    // update notification goes out after the reply, not before it.
+                    let server = self.clone();
+                    let peer = context.peer.clone();
+                    let ct = context.ct.clone();
+                    tokio::spawn(async move {
+                        ct.cancelled().await;
+                        server.notify_entries_changed(&peer).await;
+                    });
+                }
+                Ok(reply)
+            }
+            Backend::Windowed(sender) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                // On cancellation the app gets a CancelRun after the request, so its pending
+                // job stops; the dummy reply channel is never read. rmcp also cancels the
+                // token once the reply has been sent, so a cancellation that arrives only
+                // after the reply is not forwarded — the request is done by then.
+                let replied = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let watcher_replied = Arc::clone(&replied);
+                let cancel_sender = sender.clone();
+                let ct = context.ct.clone();
+                tokio::spawn(async move {
+                    ct.cancelled().await;
+                    if !watcher_replied.load(std::sync::atomic::Ordering::SeqCst) {
+                        let (dummy_tx, _dummy_rx) = std::sync::mpsc::channel();
+                        let _ = cancel_sender.send(McpRequest {
+                            kind: McpRequestKind::CancelRun,
+                            reply: ReplyTx(Arc::new(dummy_tx)),
+                        });
+                    }
+                });
+                sender
+                    .send(McpRequest {
+                        kind,
+                        reply: ReplyTx(Arc::new(tx)),
+                    })
+                    .map_err(|_| {
+                        ErrorData::internal_error("the app's request channel is closed", None)
+                    })?;
+                let reply = tokio::task::spawn_blocking(move || rx.recv()).await;
+                replied.store(true, std::sync::atomic::Ordering::SeqCst);
+                match reply {
+                    Ok(Ok(reply)) => Ok(reply),
+                    Ok(Err(_)) => Err(ErrorData::internal_error(
+                        "the app dropped the request before answering",
+                        None,
+                    )),
+                    Err(err) => Err(ErrorData::internal_error(
+                        format!("the reply did not arrive: {err}"),
+                        None,
+                    )),
+                }
+            }
+        }
+    }
+
+    /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
+    /// `command` name and its optional per-call time limit (default
+    /// [`DEFAULT_TIME_LIMIT_MS`]), and maps the reply as an engine tool's — with `format`
+    /// `json` the reply also carries a `structuredContent` object: see [`engine_reply`].
+    async fn run_op(
+        &self,
+        context: &RequestContext<RoleServer>,
+        expr: String,
+        op: McpOp,
+        command: &'static str,
+        time_limit_ms: Option<u64>,
+        format: ReplyFormat,
+    ) -> Result<CallToolResult, ErrorData> {
+        let kind = McpRequestKind::RunOp {
+            expr,
+            op,
+            command: command.to_owned(),
+            time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
+        };
+        Ok(engine_reply(self.dispatch(context, kind).await?, format))
+    }
+
+    /// The entries list as its `#n: …` lines: dispatches an `EntriesLines` request through
+    /// the backend — the `acas://entries` resource's JSON array items. Any other reply is a
+    /// protocol error.
+    pub(crate) async fn entries_lines(
+        &self,
+        context: &RequestContext<RoleServer>,
+    ) -> Result<Vec<String>, ErrorData> {
+        match self.dispatch(context, McpRequestKind::EntriesLines).await? {
+            McpReply::Lines(lines) => Ok(lines),
+            other => Err(ErrorData::internal_error(
+                format!(
+                    "the entries request did not answer with lines: {}",
+                    reply_kind(&other)
+                ),
+                None,
+            )),
+        }
+    }
+
+    /// Dispatches `kind` and maps the reply as a session tool's (a text reply): see
+    /// [`text_reply`].
+    async fn call_text(
+        &self,
+        context: &RequestContext<RoleServer>,
+        kind: McpRequestKind,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(text_reply(self.dispatch(context, kind).await?))
+    }
+
+    /// Dispatches a `Save` (`save` is true) or `Open` request for the path: the path policy
+    /// stays here — the backend writes whatever path it is given — so `raw` goes through
+    /// [`session_path`] first and its tool error is the answer when the path is refused.
+    async fn call_file(
+        &self,
+        context: &RequestContext<RoleServer>,
+        raw: &str,
+        save: bool,
+    ) -> Result<CallToolResult, ErrorData> {
+        let path = match session_path(raw) {
+            Ok(path) => path,
+            Err(result) => return Ok(result),
+        };
+        let path = path.to_string_lossy().into_owned();
+        let kind = if save {
+            McpRequestKind::Save { path }
+        } else {
+            McpRequestKind::Open { path }
+        };
+        self.call_text(context, kind).await
+    }
+}
+
+/// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX) —
+/// with `format` `json`, the reply also carries the `structuredContent` object of
+/// [`engine_structured`]; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
+/// parse and settings errors of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success,
+/// and any other reply is a tool error naming its kind.
+fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
+    match reply {
+        McpReply::Engine {
+            response: Ok(output),
+            entry,
+        } => {
+            // The text blocks and the `structuredContent` share the printed strings, so they
+            // are computed once.
+            let (canonical, latex) = result_texts(&output.results, output.note.as_deref());
+            let structured = (format == ReplyFormat::Json)
+                .then(|| engine_structured(&output, entry, &canonical, &latex));
+            let mut result = CallToolResult::success(vec![
+                ContentBlock::text(canonical),
+                ContentBlock::text(latex),
+            ]);
+            result.structured_content = structured;
+            result
+        }
+        McpReply::Engine {
+            response: Err(err), ..
+        } => tool_error(err.to_string()),
+        McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        other => tool_error(format!(
+            "{} does not answer an engine tool",
+            reply_kind(&other)
+        )),
+    }
+}
+
+/// A session tool's reply: a `Text` success or error; any other reply is a tool error naming its
+/// kind.
+fn text_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        other => tool_error(format!(
+            "{} does not answer a session tool",
+            reply_kind(&other)
+        )),
+    }
+}
+
+/// The `plot` tool's reply: the curves' line and their one SVG picture — with `format` `json`,
+/// the reply also carries the `structuredContent` object (the curves, the expressions and the
+/// SVG, always as arrays) — or the tool error; any other reply variant does not fit. A
+/// `transient` plot added its curves without entries, so its line is a `transient plot: …`
+/// naming the expressions and its `curves` array is empty.
+fn plot_reply(
+    reply: McpReply,
+    labels: &[String],
+    format: ReplyFormat,
+    transient: bool,
+) -> CallToolResult {
+    match reply {
+        McpReply::Plot(Ok((curves, svg))) => {
+            // A transient plot's curves point at no entry, so the reply names no `#n` tags.
+            let exprs = labels.join(", ");
+            let tags = if transient {
+                Vec::new()
+            } else {
+                curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>()
+            };
+            let line = if transient {
+                format!("transient plot: {exprs}")
+            } else {
+                let noun = if curves.len() == 1 { "curve" } else { "curves" };
+                format!("{noun} {}: {exprs}", tags.join(", "))
+            };
+            let structured = (format == ReplyFormat::Json).then(|| {
+                json!({
+                    "curves": tags,
+                    "exprs": labels,
+                    "svg": &svg,
+                })
+            });
+            let mut result =
+                CallToolResult::success(vec![ContentBlock::text(line), ContentBlock::text(svg)]);
+            result.structured_content = structured;
+            result
+        }
+        McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Text(Ok(_))
+        | McpReply::Engine { .. }
+        | McpReply::Parse(_)
+        | McpReply::Lines(_)
+        | McpReply::Image(_) => tool_error("the reply is not a plot result"),
+    }
+}
+
+/// The `parse` tool's reply: the canonical text, the LaTeX form and the MathML form as three
+/// text blocks, or the tool error; any other reply variant does not fit.
+fn parse_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Parse(Ok(forms)) => CallToolResult::success(vec![
+            ContentBlock::text(forms.canonical),
+            ContentBlock::text(forms.latex),
+            ContentBlock::text(forms.mathml),
+        ]),
+        McpReply::Parse(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Text(Ok(_))
+        | McpReply::Engine { .. }
+        | McpReply::Plot(_)
+        | McpReply::Lines(_)
+        | McpReply::Image(_) => tool_error("the reply is not a parse result"),
+    }
+}
+
+/// The `screenshot` tool's reply: an `Image` success is the one image content block (the PNG
+/// bytes, base64-encoded, as `image/png`); a `Text` error is the tool error, and any other reply
+/// is a tool error naming its kind.
+fn screenshot_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Image(bytes) => CallToolResult::success(vec![ContentBlock::image(
+            STANDARD.encode(bytes),
+            "image/png",
+        )]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        other => tool_error(format!(
+            "{} does not answer the screenshot tool",
+            reply_kind(&other)
+        )),
+    }
+}
+
+/// The two text strings of an engine result, as the text blocks carry them: the canonical texts
+/// of the results joined by newlines (with the note on its own line when there is one), then
+/// their LaTeX forms joined by newlines.
+fn result_texts(results: &[Expr], note: Option<&str>) -> (String, String) {
+    let mut canonical = results
+        .iter()
+        .map(print_canonical)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if let Some(note) = note {
+        if !canonical.is_empty() {
+            canonical.push('\n');
+        }
+        canonical.push_str(note);
+    }
+    let latex = results
+        .iter()
+        .map(print_latex)
+        .collect::<Vec<_>>()
+        .join("\n");
+    (canonical, latex)
+}
+
+/// The `structuredContent` object of a `json`-format engine reply: the first result entry's
+/// `#n` line (`null` when the results did not land as entries), the canonical and LaTeX texts
+/// of the text blocks (`canonical` and `latex`), every result's MathML form joined by newlines,
+/// and the note (`null` when there is none).
+fn engine_structured(
+    output: &EngineOutput,
+    entry: Option<usize>,
+    canonical: &str,
+    latex: &str,
+) -> Value {
+    json!({
+        "entry": entry.map(|n| format!("#{n}")),
+        "canonical": canonical,
+        "latex": latex,
+        "mathml": output
+            .results
+            .iter()
+            .map(|expr| print_mathml(expr, None, &MathTheme::default()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "note": output.note,
+    })
+}
+
+/// A tool error result with one text block.
+fn tool_error(message: impl Into<String>) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(message.into())])
+}
+
+/// The reply's kind as a noun phrase — `a text reply`, `a parse reply`, `an engine reply`,
+/// `a plot reply`, `a lines reply`, `an image reply` — for the does-not-answer tool errors.
+/// The exhaustive match keeps a new [`McpReply`] variant a compile error here.
+fn reply_kind(reply: &McpReply) -> &'static str {
+    match reply {
+        McpReply::Text(_) => "a text reply",
+        McpReply::Parse(_) => "a parse reply",
+        McpReply::Engine { .. } => "an engine reply",
+        McpReply::Plot(_) => "a plot reply",
+        McpReply::Lines(_) => "a lines reply",
+        McpReply::Image(_) => "an image reply",
+    }
+}
+
+/// The server process's working directory, canonicalized once: the process CWD never changes, so
+/// the two syscalls run a single time, not per `save`/`open` call.
+static CWD: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
+    std::env::current_dir()
+        .map_err(|err| format!("cannot read the working directory: {err}"))
+        // `current_dir` is already absolute and canonical on a normal setup; canonicalizing
+        // again keeps the prefix check right if the CWD is reached through a symlink.
+        .map(|cwd| std::fs::canonicalize(&cwd).unwrap_or(cwd))
+});
+
+/// The `*.acas` path a `save`/`open` argument resolves to: the file must carry the `acas`
+/// extension and, after lexical normalization against the working directory, stay under the
+/// server process's CWD — so an absolute path elsewhere, a `..` escape or a non-`.acas` file is
+/// refused before any file is touched.
+fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
+    let candidate = Path::new(path);
+    if candidate.extension() != Some(OsStr::new("acas")) {
+        return Err(tool_error(format!("\"{path}\" is not an .acas file")));
+    }
+    // `absolute` joins the CWD and drops `.` components, but on Unix it keeps `..`, so the
+    // lexical normalization below is what lets the prefix check refuse a relative path that
+    // climbs out of the working directory.
+    let absolute = std::path::absolute(candidate)
+        .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?;
+    let normalized = normalize_lexically(&absolute);
+    let cwd = match CWD.as_ref() {
+        Ok(cwd) => cwd.clone(),
+        Err(message) => return Err(tool_error(message.clone())),
+    };
+    if !normalized.starts_with(&cwd) {
+        return Err(tool_error(format!(
+            "\"{path}\" is outside the working directory {}",
+            cwd.display()
+        )));
+    }
+    Ok(normalized)
+}
+
+/// Lexically normalizes `path`: `.` components are dropped and each `..` cancels the
+/// preceding component — at the root it stays at the root, in a relative path a leading `..`
+/// is kept — so no `.`/`..` is left in the result.
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() && !out.has_root() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}

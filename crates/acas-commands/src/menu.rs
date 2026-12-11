@@ -146,6 +146,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Save as…", "session.save_as", &[]),
         ("Export LaTeX…", "export.latex", &[]),
         ("Export plot as SVG/PNG…", "export.plot", &[]),
+        ("Export view as PNG…", "export.view", &[]),
         ("Preferences…", "app.preferences", &[]),
         ("Reset preferences", "app.reset_preferences", &[]),
         ("Quit", "app.quit", &[]),

@@ -84,6 +84,8 @@ pub enum FilePurpose {
     ExportLatex,
     /// Exporting the plot as SVG or PNG.
     ExportPlot,
+    /// Exporting the window's view as a PNG image.
+    ExportView,
 }
 
 impl FilePurpose {
@@ -94,6 +96,7 @@ impl FilePurpose {
             FilePurpose::Open => "Open",
             FilePurpose::ExportLatex => "Export LaTeX",
             FilePurpose::ExportPlot => "Export plot",
+            FilePurpose::ExportView => "Export view",
         }
     }
 
@@ -104,6 +107,7 @@ impl FilePurpose {
             FilePurpose::Open | FilePurpose::Save => "acas",
             FilePurpose::ExportLatex => "tex",
             FilePurpose::ExportPlot => "svg",
+            FilePurpose::ExportView => "png",
         }
     }
 }
@@ -137,7 +141,7 @@ pub(crate) fn choose(state: &mut AppState, purpose: FilePurpose) -> Vec<Effect> 
     let suggested = match purpose {
         FilePurpose::Open => None,
         FilePurpose::Save => state.file.clone(),
-        FilePurpose::ExportLatex | FilePurpose::ExportPlot => state
+        FilePurpose::ExportLatex | FilePurpose::ExportPlot | FilePurpose::ExportView => state
             .file
             .as_ref()
             .map(|file| file.with_extension(purpose.extension())),
@@ -207,6 +211,7 @@ pub(crate) fn chosen(
             purpose: FilePurpose::ExportLatex,
         }],
         FilePurpose::ExportPlot => export::plot_chosen(state, path),
+        FilePurpose::ExportView => export::view_chosen(state, path),
     }
 }
 
@@ -283,7 +288,7 @@ pub(crate) fn failed(
             }
             None => Vec::new(),
         },
-        FilePurpose::ExportLatex | FilePurpose::ExportPlot => Vec::new(),
+        FilePurpose::ExportLatex | FilePurpose::ExportPlot | FilePurpose::ExportView => Vec::new(),
     }
 }
 

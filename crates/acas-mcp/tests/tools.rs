@@ -1,0 +1,782 @@
+//! The engine tools over pipes: `tools/call` against the scripted fake engine
+//! (`ACAS_MCP_FAKE` / `ACAS_MCP_RECORD`), covering op mapping, result formatting, time-limit
+//! plumbing, substitution without the engine, and error mapping.
+#![cfg(feature = "test-serve")]
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use serde_json::{Value, json};
+
+/// The server process with its pipes, its script and its request-record path.
+struct Server {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    lines: BufReader<ChildStdout>,
+    record: PathBuf,
+    dir: tempfile::TempDir,
+}
+
+/// A scripted `Ok` response with these canonical results.
+fn ok_script(results: &[&str]) -> Value {
+    json!([{"Ok": {"results": results, "note": null}}])
+}
+
+impl Server {
+    /// Spawns the serve binary with `script` (a JSON array of responses) as its fake engine.
+    fn spawn(script: Value) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        Self::spawn_with(script, dir, false)
+    }
+
+    /// Spawns the serve binary with `dir` as its working directory — for the save/open path
+    /// policy, which allows only paths under the server's CWD.
+    fn spawn_in_cwd(script: Value, dir: tempfile::TempDir) -> Self {
+        Self::spawn_with(script, dir, true)
+    }
+
+    fn spawn_with(script: Value, dir: tempfile::TempDir, set_cwd: bool) -> Self {
+        let script_path = dir.path().join("script.json");
+        std::fs::write(&script_path, serde_json::to_string(&script).unwrap()).unwrap();
+        let record = dir.path().join("record.json");
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_acas-mcp-serve"));
+        cmd.env("ACAS_MCP_FAKE", &script_path)
+            .env("ACAS_MCP_RECORD", &record)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit());
+        if set_cwd {
+            cmd.current_dir(dir.path());
+        }
+        let mut child = cmd.spawn().expect("the server binary starts");
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = child.stdout.take().expect("stdout");
+        Self {
+            child,
+            stdin: Some(stdin),
+            lines: BufReader::new(stdout),
+            record,
+            dir,
+        }
+    }
+
+    fn send(&mut self, message: Value) {
+        let mut line = serde_json::to_string(&message).expect("json");
+        line.push('\n');
+        let stdin = self.stdin.as_mut().expect("stdin open");
+        stdin.write_all(line.as_bytes()).expect("write");
+        stdin.flush().expect("flush");
+    }
+
+    fn reply(&mut self) -> Value {
+        let mut line = String::new();
+        let read = self.lines.read_line(&mut line).expect("a reply line");
+        assert!(read > 0, "the server closed stdout");
+        serde_json::from_str(&line).expect("every stdout line is one JSON value")
+    }
+
+    fn request(&mut self, id: i64, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        self.reply()
+    }
+
+    fn handshake(&mut self) {
+        self.request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "tools-test", "version": "0.0.0"}
+            }),
+        );
+        self.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}));
+    }
+
+    /// Calls the tool `name` with `arguments`.
+    fn call(&mut self, id: i64, name: &str, arguments: Value) -> Value {
+        self.request(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        )
+    }
+
+    /// The first text block of a tool result.
+    fn text(res: &Value) -> &str {
+        res["result"]["content"][0]["text"]
+            .as_str()
+            .expect("a text block")
+    }
+
+    /// Closes stdin, waits for the exit, and returns the exit code and the recorded requests.
+    fn finish(mut self) -> (Option<i32>, Value) {
+        drop(self.stdin.take());
+        let status = self.child.wait().expect("the server exits on EOF");
+        let record = std::fs::read_to_string(&self.record)
+            .map(|text| serde_json::from_str(&text).expect("the record is JSON"))
+            .unwrap_or_else(|_| json!([]));
+        (status.code(), record)
+    }
+}
+
+#[test]
+fn simplify_returns_canonical_text_and_latex() {
+    let mut s = Server::spawn(ok_script(&["5*x"]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("5*x"), "{res}");
+    // A second content block carries the LaTeX form.
+    let latex = res["result"]["content"][1]["text"]
+        .as_str()
+        .expect("a latex block");
+    assert!(latex.contains('x'), "{res}");
+    let (code, record) = s.finish();
+    assert_eq!(code, Some(0));
+    assert_eq!(record[0]["time_limit_ms"], json!(60_000), "{record}");
+    assert!(record[0]["op"].get("Simplify").is_some(), "{record}");
+}
+
+#[test]
+fn each_engine_tool_maps_to_its_operation() {
+    let script = json!([
+        {"Ok": {"results": ["y"], "note": null}},
+        {"Ok": {"results": ["y"], "note": null}},
+        {"Ok": {"results": ["y"], "note": null}},
+        {"Ok": {"results": ["y"], "note": null}},
+        {"Ok": {"results": ["y"], "note": null}},
+        {"Ok": {"results": ["y"], "note": null}}
+    ]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    let cases = [
+        ("simplify", json!({"expr": "x"}), "Simplify"),
+        ("expand", json!({"expr": "x"}), "Expand"),
+        ("factor", json!({"expr": "x"}), "Factor"),
+        (
+            "approximate",
+            json!({"expr": "x", "digits": 5}),
+            "Approximate",
+        ),
+        ("solve", json!({"expr": "x = 1"}), "Solve"),
+        ("check", json!({"expr": "x = x"}), "Check"),
+    ];
+    for (i, (name, args, _)) in cases.iter().enumerate() {
+        let res = s.call(2 + i as i64, name, args.clone());
+        assert!(Server::text(&res).contains('y'), "{name}: {res}");
+    }
+    let (_, record) = s.finish();
+    let ops: Vec<&str> = record
+        .as_array()
+        .expect("recorded requests")
+        .iter()
+        .map(|r| {
+            r["op"]
+                .as_object()
+                .expect("an op object")
+                .keys()
+                .next()
+                .expect("one variant")
+                .as_str()
+        })
+        .collect();
+    assert_eq!(
+        ops,
+        [
+            "Simplify",
+            "Expand",
+            "Factor",
+            "Approximate",
+            "Solve",
+            "Check"
+        ],
+        "{record}"
+    );
+}
+
+#[test]
+fn the_time_limit_is_overridable_per_call() {
+    let mut s = Server::spawn(ok_script(&["1"]));
+    s.handshake();
+    s.call(2, "simplify", json!({"expr": "1", "time_limit_ms": 5000}));
+    let (_, record) = s.finish();
+    assert_eq!(record[0]["time_limit_ms"], json!(5000), "{record}");
+}
+
+#[test]
+fn substitute_runs_in_the_tree_without_the_engine() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "substitute",
+        json!({"expr": "x + 1", "pairs": [["x", "2"]]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("2 + 1"), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn a_parse_error_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2+"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn parse_returns_the_three_forms_without_an_engine_job() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "parse", json!({"expr": "(2x+3)^3*(3x-2)^2/(x^5+5)"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 3, "{res}");
+    let canonical = content[0]["text"].as_str().expect("a canonical block");
+    assert!(canonical.contains('x'), "{canonical}");
+    let latex = content[1]["text"].as_str().expect("a latex block");
+    assert!(latex.contains('x'), "{latex}");
+    let mathml = content[2]["text"].as_str().expect("a mathml block");
+    assert!(mathml.starts_with("<math"), "{mathml}");
+    // Nothing was appended: the session is still empty.
+    let res = s.call(3, "entries", json!({}));
+    assert_eq!(Server::text(&res), "", "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn parse_with_a_syntax_error_is_a_tool_error_and_adds_nothing() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "parse", json!({"expr": "(1 - x"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert_eq!(Server::text(&res), "", "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn an_engine_error_is_a_tool_error() {
+    let mut s = Server::spawn(json!([{"Err": {"Math": "boom"}}]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "x"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("boom"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn an_unknown_tool_is_a_json_rpc_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "bogus", json!({}));
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    s.finish();
+}
+
+// ---------------------------------------------------------------- structured replies (format: "json")
+
+#[test]
+fn json_format_adds_structured_content_to_an_engine_tool() {
+    let mut s = Server::spawn(ok_script(&["-1/2"]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "limit",
+        json!({"expr": "(1-x)/(2x)", "var": "x", "at": "inf", "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The text blocks are unchanged: canonical, then LaTeX.
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 2, "{res}");
+    assert!(
+        content[0]["text"].as_str().unwrap().contains("-1/2"),
+        "{res}"
+    );
+    // The structured content carries the entry reference and all printed forms.
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["entry"], json!("#1"), "{res}");
+    assert_eq!(sc["canonical"], json!("-1/2"), "{res}");
+    assert!(!sc["latex"].as_str().expect("latex").is_empty(), "{res}");
+    assert!(
+        sc["mathml"].as_str().expect("mathml").starts_with("<math"),
+        "{res}"
+    );
+    // The result still landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn json_format_joins_multiple_results_with_newlines() {
+    let mut s = Server::spawn(ok_script(&["1", "2"]));
+    s.handshake();
+    let res = s.call(2, "solve", json!({"expr": "x^2 = 4", "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["canonical"], json!("1\n2"), "{res}");
+    assert_eq!(sc["entry"], json!("#1"), "{res}");
+    // Both results landed as entries.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#2"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn the_default_format_has_no_structured_content() {
+    let script = json!([
+        {"Ok": {"results": ["5*x"], "note": null}},
+        {"Ok": {"results": ["5*x"], "note": null}}
+    ]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    // No `format` at all.
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        2,
+        "{res}"
+    );
+    // An explicit `text` is the same as the default.
+    let res = s.call(3, "simplify", json!({"expr": "2x+3x", "format": "text"}));
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    s.finish();
+}
+
+#[test]
+fn an_unknown_format_is_a_params_error_and_runs_no_job() {
+    let mut s = Server::spawn(ok_script(&["x"]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "x", "format": "bogus"}));
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn json_format_on_plot_returns_curves_exprs_and_svg() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"], "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The text pair is unchanged: the curve line, then the SVG.
+    assert!(Server::text(&res).contains("curve #1"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!(["#1"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2"]), "{res}");
+    assert!(sc["svg"].as_str().expect("svg").contains("<svg"), "{res}");
+    // The plotted expression still landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+// ---------------------------------------------------------------- session tools
+
+#[test]
+fn append_entry_and_entries_list_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "append", json!({"expr": "38*42"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    let res = s.call(3, "entry", json!({"n": 1}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    let res = s.call(4, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn engine_results_land_as_entries_and_sn_references_work() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["5*x"], "note": null}},
+        {"Ok": {"results": ["5*x + 1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert!(Server::text(&res).contains("5*x"), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("5*x"), "{res}");
+    // #1 in a later call resolves to the entry's expression.
+    s.call(4, "simplify", json!({"expr": "#1 + 1"}));
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("5*x + 1"),
+        "{record}"
+    );
+}
+
+#[test]
+fn define_then_simplify_sees_the_definition() {
+    let mut s = Server::spawn(ok_script(&["9"]));
+    s.handshake();
+    let res = s.call(2, "define", json!({"lhs": "f(x)", "rhs": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(3, "simplify", json!({"expr": "f(3)"}));
+    assert!(Server::text(&res).contains('9'), "{res}");
+    let (_, record) = s.finish();
+    let defs = record[0]["env"]["defs"].as_array().expect("definitions");
+    assert_eq!(defs.len(), 1, "{record}");
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("f(3)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn check_resolves_entry_references() {
+    let mut s = Server::spawn(ok_script(&["1596 = 1596"]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "38*42"}));
+    let res = s.call(3, "check", json!({"expr": "#1 = 1596"}));
+    assert!(Server::text(&res).contains("1596 = 1596"), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record[0]["op"]["Check"], json!("38*42 = 1596"), "{record}");
+}
+
+#[test]
+fn declare_adds_an_assumption_to_the_next_request() {
+    let mut s = Server::spawn(ok_script(&["x"]));
+    s.handshake();
+    let res = s.call(2, "declare", json!({"name": "x", "domain": "positive"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    s.call(3, "simplify", json!({"expr": "x"}));
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["settings"]["assumptions"],
+        json!([{"var": "x", "domain": "Positive"}]),
+        "{record}"
+    );
+}
+
+#[test]
+fn reset_clears_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "1"}));
+    let res = s.call(3, "reset", json!({}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(4, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    let res = s.call(5, "entry", json!({"n": 1}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
+fn steps_mentions_the_tool_and_the_source_entries() {
+    let mut s = Server::spawn(ok_script(&["-1/2"]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "x^2"}));
+    let res = s.call(3, "limit", json!({"expr": "#1+1", "var": "x", "at": "inf"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let steps = s.call(4, "steps", json!({"n": 2}));
+    assert_ne!(steps["result"]["isError"], json!(true), "{steps}");
+    let text = Server::text(&steps);
+    assert!(text.contains("#2: -1/2"), "{text}");
+    assert!(text.contains("from: limit(#1)"), "{text}");
+    s.finish();
+}
+
+#[test]
+fn entry_of_an_unknown_position_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "entry", json!({"n": 9}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
+fn append_with_a_parse_error_is_a_tool_error_and_adds_nothing() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "append", json!({"expr": "2+"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+// ---------------------------------------------------------------- calculus wrappers
+
+/// Asserts the single recorded request is a Simplify of `expected` (canonical text).
+fn assert_simplify_of(record: &Value, expected: &str) {
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!(expected),
+        "{record}"
+    );
+}
+
+#[test]
+fn derivative_builds_the_diff_node_and_runs_simplify() {
+    let mut s = Server::spawn(ok_script(&["3*x^2"]));
+    s.handshake();
+    let res = s.call(2, "derivative", json!({"expr": "x^3", "var": "x"}));
+    assert!(Server::text(&res).contains("3*x^2"), "{res}");
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "diff(x^3, x)");
+}
+
+#[test]
+fn derivative_with_an_order() {
+    let mut s = Server::spawn(ok_script(&["6*x"]));
+    s.handshake();
+    s.call(
+        2,
+        "derivative",
+        json!({"expr": "x^3", "var": "x", "order": 2}),
+    );
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "diff(x^3, x, 2)");
+}
+
+#[test]
+fn integrate_builds_the_integral_node_indefinite_and_definite() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["x^2"], "note": null}},
+        {"Ok": {"results": ["1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(2, "integrate", json!({"expr": "2x", "var": "x"}));
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    s.call(
+        3,
+        "integrate",
+        json!({"expr": "2x", "var": "x", "lower": "0", "upper": "1"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("int(2*x, x)"),
+        "{record}"
+    );
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("int(2*x, x, 0, 1)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn limit_builds_the_limit_node_with_optional_side() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["1"], "note": null}},
+        {"Ok": {"results": ["1"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "limit",
+        json!({"expr": "sin x / x", "var": "x", "at": "0"}),
+    );
+    assert!(Server::text(&res).contains('1'), "{res}");
+    s.call(
+        3,
+        "limit",
+        json!({"expr": "sin x / x", "var": "x", "at": "0", "side": "left"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("lim(sin(x)/x, x, 0)"),
+        "{record}"
+    );
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("lim(sin(x)/x, x, 0, left)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn taylor_builds_the_taylor_node() {
+    let mut s = Server::spawn(ok_script(&["1 + x"]));
+    s.handshake();
+    s.call(
+        2,
+        "taylor",
+        json!({"expr": "e^x", "var": "x", "at": "0", "degree": 1}),
+    );
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "taylor(e^x, x, 0, 1)");
+}
+
+// ---------------------------------------------------------------- plot
+
+#[test]
+fn plot_returns_svg_and_adds_the_curve_to_the_session() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"]}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let blocks = &res["result"]["content"];
+    assert!(
+        blocks[0]["text"].as_str().unwrap().contains("curve #1"),
+        "{res}"
+    );
+    let svg = blocks[1]["text"].as_str().expect("an svg block");
+    assert!(svg.contains("<svg"), "{res}");
+    // The renderer draws each curve run as one <path class="curve" …/> element.
+    assert!(svg.contains("<path class=\"curve\""), "{res}");
+    // A second plot adds a second curve.
+    let res = s.call(3, "plot", json!({"exprs": ["x^3"]}));
+    assert!(Server::text(&res).contains("curve #2"), "{res}");
+    // Each plotted expression also lands as an entry, as plotting a typed entry does.
+    let res = s.call(4, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    assert!(Server::text(&res).contains("x^3"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_with_several_exprs_returns_one_svg_with_all_curves() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["x^2", "x^3"], "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("curves #1, #2"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!(["#1", "#2"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2", "x^3"]), "{res}");
+    let svg = sc["svg"].as_str().expect("svg");
+    assert_eq!(
+        svg.matches("<path class=\"curve\"").count(),
+        2,
+        "one path per curve: {svg}"
+    );
+    assert_eq!(svg.matches("class=\"legend\"").count(), 2, "{svg}");
+    // Both expressions landed as entries.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("x^2"), "{res}");
+    assert!(Server::text(&res).contains("x^3"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_without_exprs_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    for (id, args) in [(2, json!({})), (3, json!({"exprs": []}))] {
+        let res = s.call(id, "plot", args);
+        assert_eq!(res["result"]["isError"], json!(true), "{res}");
+        assert!(!Server::text(&res).is_empty(), "{res}");
+    }
+    // Nothing was plotted or appended.
+    let res = s.call(4, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn transient_plot_adds_curves_but_no_entries() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["x^2", "x^3"], "transient": true, "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(
+        Server::text(&res).contains("transient plot: x^2, x^3"),
+        "{res}"
+    );
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!([]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2", "x^3"]), "{res}");
+    let svg = sc["svg"].as_str().expect("svg");
+    assert_eq!(
+        svg.matches("<path class=\"curve\"").count(),
+        2,
+        "the svg still shows both curves: {svg}"
+    );
+    // No expression landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_of_an_unplottable_expr_is_a_tool_error() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x > 1"]}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(!Server::text(&res).is_empty(), "{res}");
+    s.finish();
+}
+
+// ---------------------------------------------------------------- save/open
+
+#[test]
+fn save_and_open_round_trip_under_the_cwd() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    s.call(2, "append", json!({"expr": "38*42"}));
+    let res = s.call(3, "save", json!({"path": "s.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("s.acas"), "{res}");
+    assert!(s.dir.path().join("s.acas").exists(), "the file was written");
+    s.call(4, "reset", json!({}));
+    let res = s.call(5, "open", json!({"path": "s.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(6, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    assert!(Server::text(&res).contains("38*42"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn save_and_open_refuse_paths_outside_the_cwd_or_not_acas() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_path = outside.path().join("x.acas");
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    for (path, why) in [
+        (
+            outside_path.to_str().unwrap().to_owned(),
+            "absolute, outside the CWD",
+        ),
+        ("../escape.acas".to_owned(), "escapes the CWD"),
+        ("notes.txt".to_owned(), "not .acas"),
+    ] {
+        let res = s.call(2, "save", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "{why}: {res}");
+        let res = s.call(3, "open", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "{why}: {res}");
+    }
+    // A missing file under the CWD is a tool error too, not a crash.
+    let res = s.call(4, "open", json!({"path": "missing.acas"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}

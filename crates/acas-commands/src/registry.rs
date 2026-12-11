@@ -287,6 +287,8 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("export.plot", "Export plot", "Export the plot as an SVG or PNG image.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
+    ("export.view", "Export view", "Export the window's view as a PNG image.",
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("app.preferences", "Preferences", "Open the preferences.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("app.reset_preferences", "Reset preferences", "Reset the preferences to their defaults.",

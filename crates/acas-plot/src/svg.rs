@@ -15,7 +15,8 @@
 //!   `<g clip-path="url(#plot)">`;
 //! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" fill="none"/>` per run of at
 //!   least two consecutive finite points of each polyline (a non-finite point splits the run;
-//!   a lone point draws nothing), in pixel coordinates from [`to_pixel`];
+//!   a lone point draws nothing), in pixel coordinates from [`to_pixel`], each clamped to
+//!   ±4 × the larger picture side so near-pole samples cannot emit huge coordinates;
 //! - one `<text class="legend" fill="#rrggbb">label</text>` per curve with a non-empty label,
 //!   in the curves' order.
 //!
@@ -24,6 +25,18 @@
 use std::fmt::Write as _;
 
 use crate::view::{Polyline, View};
+
+/// The fixed curve palette, in curve order, as RGB triples — the one place the app's plot
+/// colours are defined, so an SVG export and a window's pane agree.
+pub const PALETTE: &[[u8; 3]] = &[
+    [0x42, 0x79, 0xE0], // blue
+    [0xE0, 0x51, 0x2E], // red
+    [0x2C, 0xA0, 0x2C], // green
+    [0x94, 0x6B, 0xC8], // purple
+    [0xE0, 0x9F, 0x3E], // orange
+    [0x00, 0x9E, 0xD0], // cyan
+    [0xD5, 0x5E, 0x00], // vermillion
+];
 
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
 #[derive(Clone, Debug, PartialEq)]
@@ -251,6 +264,10 @@ fn path(out: &mut String, d: &str, stroke: &str) {
 /// The room a tick label keeps from the picture's right edge, in pixels.
 const LABEL_ROOM: f64 = 24.0;
 
+/// Curve path coordinates are clamped to `±CLAMP ×` the larger picture side, keeping
+/// near-pole samples within a few picture sizes of the picture.
+pub(crate) const CLAMP: f64 = 4.0;
+
 /// The distance between consecutive ticks, or `1.0` when there are fewer than two.
 fn step_of(ts: &[f64]) -> f64 {
     if ts.len() >= 2 { ts[1] - ts[0] } else { 1.0 }
@@ -258,7 +275,7 @@ fn step_of(ts: &[f64]) -> f64 {
 
 /// The maximal runs of at least two consecutive points of `polyline` whose both coordinates
 /// are finite (a non-finite point splits the run).
-fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
+pub(crate) fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
     let mut runs = Vec::new();
     let mut start = 0usize;
     for (i, p) in polyline.iter().enumerate() {
@@ -276,15 +293,12 @@ fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
     runs
 }
 
-/// The `d` attribute of the path through `points` in pixel coordinates, or `None` when a pixel
-/// is not finite.
+/// The `d` attribute of the path through `points` in pixel coordinates (each clamped, see
+/// [`clamped_pixel`]), or `None` when a pixel is not finite.
 fn path_d(points: &[[f64; 2]], view: &View, size: (u32, u32)) -> Option<String> {
     let mut d = String::new();
     for (i, &p) in points.iter().enumerate() {
-        let [px, py] = to_pixel(view, size, p);
-        if !px.is_finite() || !py.is_finite() {
-            return None;
-        }
+        let [px, py] = clamped_pixel(view, size, p)?;
         if i == 0 {
             let _ = write!(d, "M {px} {py}");
         } else {
@@ -292,6 +306,18 @@ fn path_d(points: &[[f64; 2]], view: &View, size: (u32, u32)) -> Option<String> 
         }
     }
     Some(d)
+}
+
+/// The pixel position of `p`, clamped to `±CLAMP ×` the larger picture side, or `None` when a
+/// pixel is not finite. A finite but extreme point (a near-pole sample) would otherwise emit
+/// a huge coordinate that breaks external rasterizers, and the clipPath hides the clamped part.
+pub(crate) fn clamped_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> Option<[f64; 2]> {
+    let bound = CLAMP * f64::from(size.0.max(size.1));
+    let [px, py] = to_pixel(view, size, p);
+    if !px.is_finite() || !py.is_finite() {
+        return None;
+    }
+    Some([px.clamp(-bound, bound), py.clamp(-bound, bound)])
 }
 
 /// The lowercase `#rrggbb` form of `rgb`.

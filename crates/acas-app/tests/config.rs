@@ -201,7 +201,7 @@ fn the_forms_fonts_are_the_bundled_fonts() {
 /// File ▸ Preferences…, the math font's second option and a math size of 30, then `Enter`.
 fn change_font_and_size(h: &mut App) {
     alt_letter(h, 'f');
-    letter(h, 'r');
+    letter(h, 'f');
     assert_eq!(h.state().mode(), Mode::Form);
     for _ in 0..4 {
         press(h, Key::Tab);
@@ -255,7 +255,7 @@ fn a_preferences_write_error_shows_in_the_status_line() {
 /// File ▸ Preferences…, the math font's second option, then `Enter` (the size is kept).
 fn change_font(h: &mut App) {
     alt_letter(h, 'f');
-    letter(h, 'r');
+    letter(h, 'f');
     assert_eq!(h.state().mode(), Mode::Form);
     for _ in 0..4 {
         press(h, Key::Tab);

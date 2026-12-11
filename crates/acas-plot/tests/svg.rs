@@ -290,6 +290,50 @@ fn the_curves_are_clipped_to_the_picture() {
     assert!(group < path && path < end, "{svg}");
 }
 
+// ---- raster-safe path coordinates ----
+
+/// Every number in every `d="…"` attribute of `svg`, in order.
+fn path_numbers(svg: &str) -> Vec<f64> {
+    svg.split(" d=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .flat_map(|d| {
+            d.split(|c: char| c == 'M' || c == 'L' || c.is_whitespace() || c == ',')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.parse().expect("a number"))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn path_coordinates_are_clamped_to_a_few_picture_sizes() {
+    // A near-pole sample point: finite, but far outside the view, so its pixel is huge and
+    // breaks external rasterizers. The pane clips it anyway, so clamping loses nothing.
+    let c = curve(vec![vec![[0.0, 0.0], [1.0, -1.9e14], [2.0, 4.0]]], "");
+    let svg = render(&[c], &VIEW, (600, 400), false);
+    let numbers = path_numbers(&svg);
+    assert!(!numbers.is_empty(), "{svg}");
+    for n in &numbers {
+        assert!(n.abs() <= 4.0 * 600.0, "{n} in {svg}");
+    }
+    assert!(!svg.contains("e14"), "{svg}");
+}
+
+#[test]
+fn clamping_keeps_in_view_and_mildly_out_of_view_points_exact() {
+    // y = -50 is out of view (-5..5) but its pixel 2200 is within the clamp bound, and the
+    // in-view points map exactly: clamping only touches extreme coordinates.
+    let c = curve(vec![vec![[0.0, 0.0], [2.0, -50.0], [5.0, 5.0]]], "");
+    let svg = render(&[c], &VIEW, (600, 400), false);
+    let d = svg
+        .split(" d=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("a path");
+    assert_eq!(d, "M 300 200 L 420 2200 L 600 0", "{d}");
+}
+
 // Near 1e16 a step of 0.5 is below the spacing of f64, so a tick index can stop advancing;
 // a watchdog aborts the process instead of hanging.
 

@@ -24,7 +24,10 @@ fn no_argument_opens_nothing() {
         parse(&["akinocas"]).expect("parses"),
         Cli {
             file: None,
-            engine_worker: false
+            engine_worker: false,
+            eval: None,
+            mcp: false,
+            headless: false
         }
     );
 }
@@ -45,6 +48,55 @@ fn the_worker_flag_is_accepted_and_hidden() {
     let help = parse(&["akinocas", "--help"]).unwrap_err();
     assert_eq!(help.kind(), ErrorKind::DisplayHelp);
     assert!(!help.to_string().contains("engine-worker"), "{help}");
+}
+
+#[test]
+fn the_eval_flag_takes_the_expression() {
+    let cli = parse(&["akinocas", "--eval", "2x+3x"]).expect("parses");
+    assert_eq!(cli.eval, Some("2x+3x".to_owned()));
+    assert_eq!(cli.file, None);
+    assert!(!cli.engine_worker);
+}
+
+#[test]
+fn eval_conflicts_with_a_file_argument() {
+    assert_eq!(
+        parse(&["akinocas", "--eval", "x", "session.acas"])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::ArgumentConflict
+    );
+}
+
+#[test]
+fn the_mcp_flag_serves_instead_of_opening_a_window() {
+    let cli = parse(&["akinocas", "--mcp"]).expect("parses");
+    assert!(cli.mcp);
+    assert!(!cli.headless);
+    assert_eq!(cli.file, None);
+    // A session file may come along.
+    let cli = parse(&["akinocas", "--mcp", "s.acas"]).expect("parses");
+    assert!(cli.mcp);
+    assert_eq!(cli.file, Some(PathBuf::from("s.acas")));
+}
+
+#[test]
+fn headless_requires_mcp() {
+    assert_eq!(
+        parse(&["akinocas", "--headless"]).unwrap_err().kind(),
+        ErrorKind::MissingRequiredArgument
+    );
+    assert!(parse(&["akinocas", "--mcp", "--headless"]).is_ok());
+}
+
+#[test]
+fn mcp_conflicts_with_eval() {
+    assert_eq!(
+        parse(&["akinocas", "--mcp", "--eval", "x"])
+            .unwrap_err()
+            .kind(),
+        ErrorKind::ArgumentConflict
+    );
 }
 
 #[test]

@@ -1,0 +1,122 @@
+//! The server's static content: the `initialize` instructions (the usage manual), the
+//! `acas://syntax` resource — the app's own input-syntax help page rendered as markdown, so the
+//! resource and the in-app help cannot drift — and the `start_session` prompt.
+
+use std::sync::LazyLock;
+
+/// The URI of the input-syntax resource.
+pub(crate) const SYNTAX_URI: &str = "acas://syntax";
+
+/// The URI of the live session-entries resource.
+pub(crate) const ENTRIES_URI: &str = "acas://entries";
+
+/// The name of the start prompt.
+pub(crate) const START_SESSION: &str = "start_session";
+
+/// The usage manual served as `initialize`'s `instructions`.
+pub(crate) const INSTRUCTIONS: &str = "\
+AkinoCAS MCP server: one stateful computer-algebra session per server process.
+
+Session model: every tool works on the one session. `entries` lists it as `#1`, `#2`, … lines,
+and `#n` in any expression refers to entry n. `append` adds a typed expression, `define` adds a
+definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption, `reset` clears
+the session, and `save`/`open` persist it as `*.acas` files under the server's working directory
+only.
+
+Engine tools run a job and land each result as a new session entry; their reply carries the
+canonical text and the LaTeX form: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
+default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `order`), `integrate`
+(`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
+left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
+optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
+running job. Each also takes `format`: `text` (the default) or `json`, which adds a
+machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
+note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`.
+`substitute` rewrites `[from, to]` pairs in the expression tree without an engine
+job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
+forms — no entry is added and no engine job runs. `plot` samples the expressions in `exprs`
+over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px)
+into one picture and replies with its `curve #n` line — `curves #1, #2: …` for several, or
+`transient plot: …` when `transient` is true — and the SVG; each expression also lands as an
+entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
+the same region. `screenshot` takes `target` (`window`, `entries` or `plot`) and replies a
+PNG image of it — headless only `plot` works (the session's curves at 1200x800); windowed the
+app captures its own pixels.
+
+Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
+`x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
+start. The session entries are also served as the subscribable resource `acas://entries` — a
+JSON array of the `#n` lines; `resources/subscribe` to it sends
+`notifications/resources/updated` on every change — and `undo`/`redo` undo/redo the last session
+change and return the new entries list. `steps` shows how an entry was obtained: `steps(n)`
+returns entry `#n`'s `#n` line and a `from: …` line naming the command and the `#k` entries it
+referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then `simplify`
+\"#1 + 2x\" — the result lands as `#2`.
+
+How to solve a problem — step by step, one entry per step, so the session reads as the solution:
+1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
+2. `append` the governing equation or relation.
+3. Derive with `solve`, `simplify`, `expand`, …, referencing earlier entries as `#n`.
+4. For calculus, write the setup as its own entry before evaluating: `int(f, x, a, b)`,
+   `diff(f, x, n)`, `lim(f, x, p)`, `sum(f, x, a, b)`.
+5. Evaluate (`simplify`, `integrate`, `derivative`, …), then `check` the result against a known
+   formula; `approximate` for a decimal.
+6. `plot` the geometry or the result.
+Worked pattern — the area of an ellipse with horizontal diameter 4 and vertical diameter 3:
+`declare` x and y real, `define` `a := 2`, `define` `b := 3/2`, `append` `x^2/a^2 + y^2/b^2 = 1`,
+`solve` it for `y`, `append` the upper half `3/4*sqrt(4-x^2)`, `append` the integral
+`int(2*#8, x, -2, 2)`, `simplify` that entry (→ `3*pi`), `check` it equals `pi*a*b`, `approximate`
+it, and `plot` both halves. (`#n` numbers are illustrative.)";
+
+/// The `start_session` prompt's message text.
+pub(crate) const START_SESSION_TEXT: &str = "\
+You are connected to AkinoCAS, a computer algebra system, through its MCP server. One stateful
+session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` adds a typed
+expression, `define` and `declare` add definitions and assumptions, and `simplify`, `expand`,
+`factor`, `approximate`, `solve`, `check`, `derivative`, `integrate`, `limit`, `taylor` run
+engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
+pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
+and MathML forms without changing the session, `plot` draws a curve and returns SVG, `screenshot`
+takes `target` (`window`, `entries` or `plot`) and replies a PNG image of it — headless only
+`plot` works (the session's curves at 1200x800), windowed the app captures its own pixels —
+and `save`/`open`
+persist the session under the server's working directory. The entries are also served as the
+subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
+`notifications/resources/updated` on every change after `resources/subscribe` — and
+`undo`/`redo` undo/redo the last session change and return the new entries list. `steps` shows
+how an entry was obtained: `steps(n)` returns its `#n` line and a `from: …` origin line, or
+`from: typed` for a typed entry. The engine
+tools and `plot` take `format: \"json\"` for a machine-readable `structuredContent` reply —
+`{entry, canonical, latex, mathml, note}` for an engine result, `{curves, exprs, svg}` for
+`plot` — alongside the text blocks. `plot` draws the expressions in `exprs` into one SVG and
+takes `transient` (add the curves but no entries) and `set_view` (point the window's plot pane
+at the same region). Expressions use the input syntax in the
+`acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
+to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
+the session, then work entry by entry. Solve step by step, one entry per step — declare, define,
+equation, derive, set up, evaluate, check, approximate, plot; see the initialize instructions for
+a worked example.";
+
+/// The `acas://syntax` resource body, rendered once on first read: the app's syntax help page —
+/// title, section headings and rows of example, meaning and rule id — as markdown.
+pub(crate) static SYNTAX_TEXT: LazyLock<String> = LazyLock::new(render_syntax_text);
+
+/// Renders the app's syntax help page as markdown.
+fn render_syntax_text() -> String {
+    use std::fmt::Write as _;
+
+    let page = acas_commands::syntax_page();
+    let mut out = String::new();
+    writeln!(out, "# {}", page.title).unwrap();
+    for section in &page.sections {
+        writeln!(out, "\n## {}", section.heading).unwrap();
+        for row in &section.rows {
+            write!(out, "\n- `{}` — {}", row.keys, row.label).unwrap();
+            if !row.detail.is_empty() {
+                write!(out, " ({})", row.detail).unwrap();
+            }
+        }
+    }
+    out.push('\n');
+    out
+}

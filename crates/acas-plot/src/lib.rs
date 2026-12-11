@@ -10,6 +10,7 @@ mod eval;
 mod explicit;
 mod implicit;
 mod parametric;
+pub mod png;
 pub mod svg;
 mod view;
 
@@ -20,4 +21,5 @@ pub use eval::{Angle, Compiled, compile, eval_const, param_range};
 pub use explicit::sample_explicit;
 pub use implicit::sample_implicit;
 pub use parametric::sample_parametric;
+pub use svg::PALETTE;
 pub use view::{Polyline, View};

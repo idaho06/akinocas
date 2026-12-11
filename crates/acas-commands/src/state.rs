@@ -191,7 +191,7 @@ impl AppState {
     /// Appends `expr` as the result of the command `command` run on `inputs` and highlights the
     /// new entry: no input, provenance `Command { command, inputs, selection, args, settings:
     /// the session's current }`, where `selection` is the selected part of the input the command
-    /// ran on (`None` for the whole entry).
+    /// ran on (`None` for the whole entry). Returns the appended entry's id.
     pub(crate) fn append_command(
         &mut self,
         expr: Expr,
@@ -199,7 +199,7 @@ impl AppState {
         inputs: Vec<EntryId>,
         args: BTreeMap<String, ArgValue>,
         selection: Option<Path>,
-    ) {
+    ) -> EntryId {
         let id = self.session.append(
             expr,
             None,
@@ -212,6 +212,7 @@ impl AppState {
             },
         );
         self.highlight = Some(id);
+        id
     }
 }
 

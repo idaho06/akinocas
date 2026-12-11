@@ -19,6 +19,16 @@ fn main() -> eframe::Result {
     if cli.engine_worker {
         std::process::exit(acas_app::worker::run());
     }
+    // `--mcp` serves the MCP server on stdio: windowless when forced with `--headless` or when
+    // no display is available, otherwise the window opens below and the server runs on a
+    // thread against the window's session.
+    let windowed_mcp = cli.mcp && !cli.headless && acas_app::mcp::display_available();
+    if cli.mcp && !windowed_mcp {
+        std::process::exit(acas_mcp::serve_stdio(cli.file));
+    }
+    if let Some(expr) = &cli.eval {
+        std::process::exit(acas_app::eval::run(expr));
+    }
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
@@ -28,7 +38,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     prefer_dx12_on_windows(&mut options);
-    eframe::run_native(
+    let result = eframe::run_native(
         "akinocas",
         options,
         Box::new(|cc| {
@@ -42,9 +52,23 @@ fn main() -> eframe::Result {
                 Some(path) => app.with_open(path),
                 None => app.with_welcome(),
             };
+            // The windowed `--mcp` mode: the server runs on a thread against the window's
+            // session; its requests reach the app on a channel, drained each frame in `show`,
+            // and the app pings it on every session change for the update notifications.
+            let app = if windowed_mcp {
+                let (requests, notify) = acas_app::mcp::spawn_windowed_server(cc.egui_ctx.clone());
+                app.with_mcp_requests(requests).with_mcp_notify(notify)
+            } else {
+                app
+            };
             Ok(Box::new(app))
         }),
-    )
+    );
+    // The windowed `--mcp` mode ends with its window; the server thread dies with the process.
+    if windowed_mcp {
+        std::process::exit(0);
+    }
+    result
 }
 
 /// The default wgpu backend draws a black window in the Windows VM; DX12 works.

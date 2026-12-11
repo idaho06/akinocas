@@ -22,10 +22,10 @@
 
 ```
                      acas-app  (eframe/egui: windows, menus, forms, painting, glyph raster, runtime)
-                    /         |                       \
-            acas-keys    acas-symplex (impl Engine)    acas-render (AST → MathML → layout)
-                |             |                         |
-          acas-commands       |                         |
+                    /         |          |                \
+            acas-keys    acas-symplex   acas-mcp         acas-render (AST → MathML → layout)
+                |       (impl Engine) (MCP server      |
+          acas-commands                on stdio)       |
          /      |      \      |                         |
   acas-session acas-plot acas-engine                    |
          \      |      /                                |
@@ -45,6 +45,7 @@ An arrow means "depends on"; `acas-app` also depends on every crate directly.
 | `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary` | egui |
 | `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational` | egui, symplex |
 | `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia` | — |
+| `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 20 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing-subscriber` | acas-app |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
 that crate's dependencies change. Spike S4 measured it: a one-line edit rebuilds `acas-expr` in

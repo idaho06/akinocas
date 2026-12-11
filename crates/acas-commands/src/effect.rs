@@ -61,4 +61,10 @@ pub enum Effect {
         /// SVG or PNG.
         format: crate::export::PlotFormat,
     },
+    /// Write a PNG screenshot of the window's view to `path`; the runtime answers with
+    /// [`crate::Action::FileWritten`] or [`crate::Action::FileFailed`], purpose `ExportView`.
+    ExportView {
+        /// The file to write.
+        path: PathBuf,
+    },
 }

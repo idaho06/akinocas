@@ -74,6 +74,44 @@ just          # list every recipe
 The design documents are in [`.docs/`](.docs/README.md): the vision, the architecture, the input
 syntax, the interaction model and every decision (ADRs).
 
+## MCP server (LLM access)
+
+`akinocas --mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) on stdio:
+one stateful CAS session per server process, with tools for the engine operations (`simplify`,
+`expand`, `factor`, `approximate`, `solve`, `check`), the calculus wrappers (`derivative`,
+`integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
+canonical, LaTeX and MathML forms without changing the session), `plot` (plots the `exprs` list
+into one SVG, with optional `transient` — curves but no entries — and `set_view` — point the
+window's plot pane at the same region), `screenshot` (a PNG picture of the `window`, the
+`entries` pane or the `plot` pane — headless only `plot`, the session's curves rasterized), and
+the session itself
+(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `steps`, `save`,
+`open`). `steps(n)` shows how entry `#n` was obtained — its `#n` line and a `from: …` line naming
+the tool and the `#k` entries it referenced, or `from: typed` for a typed entry. The
+engine tools
+and `plot` take an optional `format` argument: `"json"` adds a machine-readable
+`structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
+engine result, `{curves, exprs, svg}` for `plot` — next to the usual text blocks. With a display the
+window opens too and mirrors the session as the tools work; `--mcp --headless` (or no display)
+serves windowless. `akinocas --mcp FILE.acas` starts from a session file.
+
+Any MCP client that launches a stdio server can use it — command `akinocas`, args `["--mcp"]`:
+
+- **Claude Code:** `claude mcp add akinocas -- akinocas --mcp`
+- **VS Code:** `.vscode/mcp.json`:
+
+  ```json
+  {"mcpServers": {"akinocas": {"command": "akinocas", "args": ["--mcp"]}}}
+  ```
+
+- **Pi** and **Hermes:** the same `command`/`args` pair in their MCP server config (`mcpServers`
+  in `~/.pi/agent/settings.json`, `mcp_servers` in `~/.hermes/config.yaml`).
+
+The server sends its usage manual in the `initialize` instructions, the input syntax as the
+`acas://syntax` resource, the live session entries as the `acas://entries` resource (a JSON array
+of the `#n` lines; `resources/subscribe` to it sends `notifications/resources/updated` on every
+change, including typing in the mirrored window), and a `start_session` prompt.
+
 ## Status
 
 0.1.0 is the first release: everything above works and is tested on Linux and Windows. Not yet

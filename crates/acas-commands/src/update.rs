@@ -17,6 +17,7 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
+use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
@@ -168,6 +169,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::FileRead(path, text) => files::read(state, path, &text),
         Action::FileFailed(purpose, path, message) => files::failed(state, purpose, path, &message),
         Action::CloseRequested => files::close_requested(state),
+        Action::Mcp(request) => mcp::apply(state, registry, request),
     }
 }
 
@@ -270,8 +272,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         }
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
-        "edit.undo" => undo_redo(state, true),
-        "edit.redo" => undo_redo(state, false),
+        "edit.undo" => {
+            undo_redo(state, true);
+        }
+        "edit.redo" => {
+            undo_redo(state, false);
+        }
         // The menu bar.
         "menu.open" => enter_mode(state, Mode::Menu),
         "menu.close" => leave_mode(state),
@@ -284,6 +290,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         // The menu items' App commands.
         "export.latex" => return export::run(state),
         "export.plot" => return export::run_plot(state),
+        "export.view" => return export::run_view(state),
         "app.preferences" => prefs_form::open(state),
         "app.reset_preferences" => prefs_form::open_reset(state),
         "app.quit"
@@ -365,6 +372,7 @@ fn apply_command(
         source,
         selection,
         args,
+        refs: Vec::new(),
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -376,6 +384,7 @@ fn apply_command(
                 source,
                 selection,
                 args,
+                ..
             } = job_target;
             state.append_command(
                 built,
@@ -963,8 +972,8 @@ fn delete_highlighted(state: &mut AppState) {
 /// `edit.undo`/`edit.redo` (`undo` picks which): undoes or redoes the last change, saying so
 /// when there is none (`Nothing to undo` / `Nothing to redo`); a highlight whose entry no
 /// longer exists moves to the last entry; in Select mode the app leaves Select (mode Home,
-/// selection `None`).
-fn undo_redo(state: &mut AppState, undo: bool) {
+/// selection `None`). Returns whether the session changed.
+pub(crate) fn undo_redo(state: &mut AppState, undo: bool) -> bool {
     let changed = if undo {
         state.session.undo()
     } else {
@@ -979,6 +988,7 @@ fn undo_redo(state: &mut AppState, undo: bool) {
     }
     repair_highlight(state);
     select::leave_if_select(state);
+    changed
 }
 
 /// Moves a highlight whose entry no longer exists to the last entry (`None` when there are no
