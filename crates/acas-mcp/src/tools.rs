@@ -340,6 +340,15 @@ struct EntryArgs {
     n: u32,
 }
 
+/// The arguments of the `steps` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct StepsArgs {
+    /// The 1-based position of the entry to show (`#n`).
+    n: u32,
+}
+
 /// The arguments of the `entries` tool: none.
 #[derive(Deserialize, JsonSchema)]
 #[serde(crate = "rmcp::serde")]
@@ -712,6 +721,18 @@ impl AkinoServer {
         Parameters(args): Parameters<EntryArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(&context, McpRequestKind::Entry { n: args.n as usize })
+            .await
+    }
+
+    #[tool(
+        description = "Show how session entry `#n` was obtained: its `#n` line and a `from: <tool>(#k, …)` line naming the command and the source entries it used, or `from: typed` for a typed entry; an unknown position is a tool error."
+    )]
+    async fn steps(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<StepsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Steps { n: args.n as usize })
             .await
     }
 

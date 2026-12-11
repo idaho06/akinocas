@@ -43,8 +43,10 @@ Read the `acas://syntax` resource for the input syntax (implicit multiplication 
 start. The session entries are also served as the subscribable resource `acas://entries` — a
 JSON array of the `#n` lines; `resources/subscribe` to it sends
 `notifications/resources/updated` on every change — and `undo`/`redo` undo/redo the last session
-change and return the new entries list. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" —
-the result lands as `#2`.
+change and return the new entries list. `steps` shows how an entry was obtained: `steps(n)`
+returns entry `#n`'s `#n` line and a `from: …` line naming the command and the `#k` entries it
+referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then `simplify`
+\"#1 + 2x\" — the result lands as `#2`.
 
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
@@ -73,7 +75,9 @@ and MathML forms without changing the session, `plot` draws a curve and returns 
 persist the session under the server's working directory. The entries are also served as the
 subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
 `notifications/resources/updated` on every change after `resources/subscribe` — and
-`undo`/`redo` undo/redo the last session change and return the new entries list. The engine
+`undo`/`redo` undo/redo the last session change and return the new entries list. `steps` shows
+how an entry was obtained: `steps(n)` returns its `#n` line and a `from: …` origin line, or
+`from: typed` for a typed entry. The engine
 tools and `plot` take `format: \"json\"` for a machine-readable `structuredContent` reply —
 `{entry, canonical, latex, mathml, note}` for an engine result, `{curve, expr, svg}` for
 `plot` — alongside the text blocks. Expressions use the input syntax in the

@@ -367,9 +367,21 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             Some(entry) => send(reply, McpReply::Text(Ok(entry_text(*n, entry)))),
             None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
         },
-        McpRequestKind::Steps { .. } => {
-            send(reply, McpReply::Text(Err("unimplemented".to_owned())))
-        }
+        // The entry's `#n` line, then its origin as a `from: …` line: the command's name with
+        // its inputs' positions, or `typed` for an authored entry.
+        McpRequestKind::Steps { n } => match state.session.by_position(*n) {
+            Some(entry) => {
+                let origin = state
+                    .session
+                    .origin_text(entry.id, |command: &str| command.to_owned())
+                    .unwrap_or_else(|| "typed".to_owned());
+                send(
+                    reply,
+                    McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(*n, entry), origin))),
+                );
+            }
+            None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
+        },
         McpRequestKind::Reset => {
             state.session = Session::new();
             send(reply, McpReply::Text(Ok("session reset".to_owned())));
