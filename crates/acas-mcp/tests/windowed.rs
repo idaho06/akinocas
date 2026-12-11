@@ -258,6 +258,7 @@ fn tools_list_has_all_the_tools_over_the_channel() {
             "redo",
             "reset",
             "save",
+            "screenshot",
             "simplify",
             "solve",
             "steps",
