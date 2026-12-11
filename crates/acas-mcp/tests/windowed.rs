@@ -371,6 +371,59 @@ fn resources_and_prompts_are_served_over_the_windowed_backend() {
 }
 
 #[test]
+fn json_format_adds_structured_content_over_the_channel() {
+    let mut rig = Rig::new(vec![ok(&["-1/2"])]);
+    rig.handshake();
+    let res = rig.call(
+        2,
+        "limit",
+        json!({"expr": "(1-x)/(2x)", "var": "x", "at": "inf", "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["entry"], json!("#1"), "{res}");
+    assert_eq!(sc["canonical"], json!("-1/2"), "{res}");
+    assert!(
+        sc["mathml"].as_str().expect("mathml").starts_with("<math"),
+        "{res}"
+    );
+    // The text blocks are unchanged and the result landed as an entry.
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        2,
+        "{res}"
+    );
+    assert_eq!(rig.state.session.entries().len(), 1, "the result landed");
+}
+
+#[test]
+fn the_default_format_has_no_structured_content_over_the_channel() {
+    let mut rig = Rig::new(vec![ok(&["5*x"])]);
+    rig.handshake();
+    let res = rig.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        2,
+        "{res}"
+    );
+}
+
+#[test]
+fn json_format_on_plot_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "plot", json!({"expr": "x^2", "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("curve #1"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curve"], json!("#1"), "{res}");
+    assert_eq!(sc["expr"], json!("x^2"), "{res}");
+    assert!(sc["svg"].as_str().expect("svg").contains("<svg"), "{res}");
+}
+
+#[test]
 fn a_parse_error_is_a_tool_error_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();

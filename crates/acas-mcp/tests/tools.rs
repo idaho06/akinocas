@@ -284,6 +284,106 @@ fn an_unknown_tool_is_a_json_rpc_error() {
     s.finish();
 }
 
+// ---------------------------------------------------------------- structured replies (format: "json")
+
+#[test]
+fn json_format_adds_structured_content_to_an_engine_tool() {
+    let mut s = Server::spawn(ok_script(&["-1/2"]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "limit",
+        json!({"expr": "(1-x)/(2x)", "var": "x", "at": "inf", "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The text blocks are unchanged: canonical, then LaTeX.
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 2, "{res}");
+    assert!(
+        content[0]["text"].as_str().unwrap().contains("-1/2"),
+        "{res}"
+    );
+    // The structured content carries the entry reference and all printed forms.
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["entry"], json!("#1"), "{res}");
+    assert_eq!(sc["canonical"], json!("-1/2"), "{res}");
+    assert!(!sc["latex"].as_str().expect("latex").is_empty(), "{res}");
+    assert!(
+        sc["mathml"].as_str().expect("mathml").starts_with("<math"),
+        "{res}"
+    );
+    // The result still landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn json_format_joins_multiple_results_with_newlines() {
+    let mut s = Server::spawn(ok_script(&["1", "2"]));
+    s.handshake();
+    let res = s.call(2, "solve", json!({"expr": "x^2 = 4", "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["canonical"], json!("1\n2"), "{res}");
+    assert_eq!(sc["entry"], json!("#1"), "{res}");
+    // Both results landed as entries.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#2"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn the_default_format_has_no_structured_content() {
+    let script = json!([
+        {"Ok": {"results": ["5*x"], "note": null}},
+        {"Ok": {"results": ["5*x"], "note": null}}
+    ]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    // No `format` at all.
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        2,
+        "{res}"
+    );
+    // An explicit `text` is the same as the default.
+    let res = s.call(3, "simplify", json!({"expr": "2x+3x", "format": "text"}));
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    s.finish();
+}
+
+#[test]
+fn an_unknown_format_is_a_params_error_and_runs_no_job() {
+    let mut s = Server::spawn(ok_script(&["x"]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "x", "format": "bogus"}));
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn json_format_on_plot_returns_curve_expr_and_svg() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"expr": "x^2", "format": "json"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The text pair is unchanged: the curve line, then the SVG.
+    assert!(Server::text(&res).contains("curve #1"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curve"], json!("#1"), "{res}");
+    assert_eq!(sc["expr"], json!("x^2"), "{res}");
+    assert!(sc["svg"].as_str().expect("svg").contains("<svg"), "{res}");
+    // The plotted expression still landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
 // ---------------------------------------------------------------- session tools
 
 #[test]

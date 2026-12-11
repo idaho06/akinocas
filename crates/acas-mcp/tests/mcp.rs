@@ -143,6 +143,36 @@ fn tools_list_has_the_engine_and_substitute_tools() {
 }
 
 #[test]
+fn the_engine_and_plot_tools_advertise_the_format_argument() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    for name in [
+        "simplify",
+        "expand",
+        "factor",
+        "approximate",
+        "solve",
+        "check",
+        "derivative",
+        "integrate",
+        "limit",
+        "taylor",
+        "plot",
+    ] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == json!(name))
+            .unwrap_or_else(|| panic!("{name} in {list}"));
+        assert!(
+            tool["inputSchema"]["properties"].get("format").is_some(),
+            "{name} lacks the format argument: {tool}"
+        );
+    }
+}
+
+#[test]
 fn initialize_advertises_resources_and_prompts_and_a_manual() {
     let mut s = Server::spawn();
     let init = s.request(1, "initialize", init_params());
