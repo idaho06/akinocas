@@ -91,7 +91,7 @@ struct SimplifyArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `expand` tool.
@@ -109,7 +109,7 @@ struct ExpandArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `factor` tool.
@@ -131,7 +131,7 @@ struct FactorArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `approximate` tool.
@@ -149,7 +149,7 @@ struct ApproximateArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `solve` tool.
@@ -167,7 +167,7 @@ struct SolveArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `check` tool.
@@ -182,7 +182,7 @@ struct CheckArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `derivative` tool.
@@ -202,7 +202,7 @@ struct DerivativeArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `integrate` tool.
@@ -225,7 +225,7 @@ struct IntegrateArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `limit` tool.
@@ -247,7 +247,7 @@ struct LimitArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `taylor` tool.
@@ -268,7 +268,7 @@ struct TaylorArgs {
     time_limit_ms: Option<u64>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `substitute` tool.
@@ -318,7 +318,7 @@ struct PlotArgs {
     height: Option<u32>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
-    format: Option<ReplyFormat>,
+    format: ReplyFormat,
 }
 
 /// The arguments of the `append` tool.
@@ -871,7 +871,7 @@ impl AkinoServer {
         op: McpOp,
         command: &'static str,
         time_limit_ms: Option<u64>,
-        format: Option<ReplyFormat>,
+        format: ReplyFormat,
     ) -> Result<CallToolResult, ErrorData> {
         let kind = McpRequestKind::RunOp {
             expr,
@@ -920,16 +920,22 @@ impl AkinoServer {
 /// [`engine_structured`]; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
 /// parse and settings errors of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success,
 /// and any other reply is a tool error naming its kind.
-fn engine_reply(reply: McpReply, format: Option<ReplyFormat>) -> CallToolResult {
+fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
     match reply {
         McpReply::Engine {
             response: Ok(output),
             entry,
         } => {
-            let mut result = success_result(&output.results, output.note.as_deref());
-            if format == Some(ReplyFormat::Json) {
-                result.structured_content = Some(engine_structured(&output, entry));
-            }
+            // The text blocks and the `structuredContent` share the printed strings, so they
+            // are computed once.
+            let (canonical, latex) = result_texts(&output.results, output.note.as_deref());
+            let structured = (format == ReplyFormat::Json)
+                .then(|| engine_structured(&output, entry, &canonical, &latex));
+            let mut result = CallToolResult::success(vec![
+                ContentBlock::text(canonical),
+                ContentBlock::text(latex),
+            ]);
+            result.structured_content = structured;
             result
         }
         McpReply::Engine {
@@ -960,20 +966,21 @@ fn text_reply(reply: McpReply) -> CallToolResult {
 /// The `plot` tool's reply: the curve's line and its SVG picture — with `format` `json`, the
 /// reply also carries the `structuredContent` object (the curve, the expression and the SVG) —
 /// or the tool error; any other reply variant does not fit.
-fn plot_reply(reply: McpReply, label: &str, format: Option<ReplyFormat>) -> CallToolResult {
+fn plot_reply(reply: McpReply, label: &str, format: ReplyFormat) -> CallToolResult {
     match reply {
         McpReply::Plot(Ok((index, svg))) => {
-            let mut result = CallToolResult::success(vec![
-                ContentBlock::text(format!("curve #{index}: {label}")),
-                ContentBlock::text(svg.clone()),
-            ]);
-            if format == Some(ReplyFormat::Json) {
-                result.structured_content = Some(json!({
+            let structured = (format == ReplyFormat::Json).then(|| {
+                json!({
                     "curve": format!("#{index}"),
                     "expr": label,
-                    "svg": svg,
-                }));
-            }
+                    "svg": &svg,
+                })
+            });
+            let mut result = CallToolResult::success(vec![
+                ContentBlock::text(format!("curve #{index}: {label}")),
+                ContentBlock::text(svg),
+            ]);
+            result.structured_content = structured;
             result
         }
         McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
@@ -997,16 +1004,6 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
             tool_error("the reply is not a parse result")
         }
     }
-}
-
-/// The two-block success result: the canonical texts of the results joined by newlines (with
-/// the note on its own line when there is one), then their LaTeX forms.
-fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
-    let (canonical, latex) = result_texts(results, note);
-    CallToolResult::success(vec![
-        ContentBlock::text(canonical),
-        ContentBlock::text(latex),
-    ])
 }
 
 /// The two text strings of an engine result, as the text blocks carry them: the canonical texts
@@ -1034,10 +1031,14 @@ fn result_texts(results: &[Expr], note: Option<&str>) -> (String, String) {
 
 /// The `structuredContent` object of a `json`-format engine reply: the first result entry's
 /// `#n` line (`null` when the results did not land as entries), the canonical and LaTeX texts
-/// of the text blocks, every result's MathML form joined by newlines, and the note (`null`
-/// when there is none).
-fn engine_structured(output: &EngineOutput, entry: Option<usize>) -> Value {
-    let (canonical, latex) = result_texts(&output.results, output.note.as_deref());
+/// of the text blocks (`canonical` and `latex`), every result's MathML form joined by newlines,
+/// and the note (`null` when there is none).
+fn engine_structured(
+    output: &EngineOutput,
+    entry: Option<usize>,
+    canonical: &str,
+    latex: &str,
+) -> Value {
     json!({
         "entry": entry.map(|n| format!("#{n}")),
         "canonical": canonical,

@@ -568,7 +568,7 @@ fn plot_add_svg(state: &mut AppState, kind: &McpRequestKind) -> Result<(usize, S
 
 /// Sends `message` on the request's reply channel; a closed channel (the requester is gone) is
 /// ignored.
-fn send(reply: &Sender<McpReply>, message: McpReply) {
+pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
     let _ = reply.send(message);
 }
 
