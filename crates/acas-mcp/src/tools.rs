@@ -1,11 +1,12 @@
-//! The MCP tools: the twenty-one `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the twenty-three `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
 //! four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests
 //! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and `parse`
-//! (the three printed forms, no entry, no engine job) and the eight session tools (`append`,
-//! `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`) as text replies, and
+//! (the three printed forms, no entry, no engine job) and the ten session tools (`append`,
+//! `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`) as text
+//! replies, and
 //! `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture. The ten engine
 //! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
 //! and with `json` the reply carries a machine-readable `structuredContent` object next to the
@@ -373,6 +374,18 @@ struct DeclareArgs {
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct ResetArgs {}
+
+/// The arguments of the `undo` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct UndoArgs {}
+
+/// The arguments of the `redo` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct RedoArgs {}
 
 /// The arguments of the `save` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -761,6 +774,28 @@ impl AkinoServer {
     }
 
     #[tool(
+        description = "Undo the last session change and return the new entries list; when there is nothing to undo the reply is \"nothing to undo\"."
+    )]
+    async fn undo(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<UndoArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Undo).await
+    }
+
+    #[tool(
+        description = "Redo the last undone session change and return the new entries list; when there is nothing to redo the reply is \"nothing to redo\"."
+    )]
+    async fn redo(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<RedoArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, McpRequestKind::Redo).await
+    }
+
+    #[tool(
         description = "Save the session to a `*.acas` file under the server's working directory; any other path is refused. Returns the entry count and the path."
     )]
     async fn save(
@@ -787,16 +822,22 @@ impl AkinoServer {
     /// Sends `kind` through the server's backend and waits for the reply. Headless, the request
     /// is applied in-process on a blocking thread (the state lock is held for the whole call,
     /// so tool calls serialize), with the job's cancel token wired to
-    /// `notifications/cancelled`. Windowed, the request goes out on the channel to the app,
+    /// `notifications/cancelled`; when the call moved the session's revision, subscribed
+    /// clients get a `notifications/resources/updated` for the entries resource, sent once
+    /// rmcp has written the reply so the notification follows it. Windowed, the request goes
+    /// out on the channel to the app,
     /// which answers on the reply channel — and a cancellation sends a `CancelRun` after it, so
     /// the app stops the pending job. A channel failure is a protocol error.
-    async fn dispatch(
+    pub(crate) async fn dispatch(
         &self,
         context: &RequestContext<RoleServer>,
         kind: McpRequestKind,
     ) -> Result<McpReply, ErrorData> {
         match self.backend.clone() {
             Backend::Headless(headless) => {
+                // The revision before the call tells whether the session changed, so subscribed
+                // clients can be notified.
+                let before = headless.revision();
                 // A cancelled request gets no reply (rmcp drops it), but the job must still
                 // stop, so the request's cancellation token cancels the engine job from a
                 // detached task.
@@ -808,12 +849,25 @@ impl AkinoServer {
                     cancel_on_notify.cancel();
                 });
                 // The backend is synchronous, so the request runs on a blocking thread.
-                match tokio::task::spawn_blocking(move || headless.call(kind, &cancel)).await {
-                    Ok(reply) => Ok(reply),
-                    Err(err) => Ok(McpReply::Text(Err(format!(
-                        "the request did not finish: {err}"
-                    )))),
+                let caller = headless.clone();
+                let reply =
+                    match tokio::task::spawn_blocking(move || caller.call(kind, &cancel)).await {
+                        Ok(reply) => Ok(reply),
+                        Err(err) => Ok(McpReply::Text(Err(format!(
+                            "the request did not finish: {err}"
+                        )))),
+                    };
+                if headless.revision() != before {
+                    // rmcp cancels the request's token once it has sent the reply, so the
+                    // update notification goes out after the reply, not before it.
+                    let server = self.clone();
+                    let ct = context.ct.clone();
+                    tokio::spawn(async move {
+                        ct.cancelled().await;
+                        server.notify_entries_changed().await;
+                    });
                 }
+                reply
             }
             Backend::Windowed(sender) => {
                 let (tx, rx) = std::sync::mpsc::channel();

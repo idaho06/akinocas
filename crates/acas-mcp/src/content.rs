@@ -40,7 +40,11 @@ with its `curve #n` line and the SVG picture.
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
-start. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" — the result lands as `#2`.
+start. The session entries are also served as the subscribable resource `acas://entries` — a
+JSON array of the `#n` lines; `resources/subscribe` to it sends
+`notifications/resources/updated` on every change — and `undo`/`redo` undo/redo the last session
+change and return the new entries list. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" —
+the result lands as `#2`.
 
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
@@ -66,9 +70,13 @@ expression, `define` and `declare` add definitions and assumptions, and `simplif
 engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
 pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
 and MathML forms without changing the session, `plot` draws a curve and returns SVG, `save`/`open`
-persist the session under the server's working directory. The engine tools and `plot` take
-`format: \"json\"` for a machine-readable `structuredContent` reply — `{entry, canonical, latex,
-mathml, note}` for an engine result, `{curve, expr, svg}` for `plot` — alongside the text blocks. Expressions use the input syntax in the
+persist the session under the server's working directory. The entries are also served as the
+subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
+`notifications/resources/updated` on every change after `resources/subscribe` — and
+`undo`/`redo` undo/redo the last session change and return the new entries list. The engine
+tools and `plot` take `format: \"json\"` for a machine-readable `structuredContent` reply —
+`{entry, canonical, latex, mathml, note}` for an engine result, `{curve, expr, svg}` for
+`plot` — alongside the text blocks. Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
 the session, then work entry by entry. Solve step by step, one entry per step — declare, define,

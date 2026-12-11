@@ -26,6 +26,7 @@ use rmcp::{
         ListPromptsResult, ListResourcesResult, PaginatedRequestParams, Prompt, PromptMessage,
         ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
         ResourceContents, ResourceUpdatedNotificationParam, Role, ServerCapabilities, ServerConfig,
+        SubscribeRequestParams, UnsubscribeRequestParams,
     },
     service::RequestContext,
     tool_handler,
@@ -153,6 +154,15 @@ impl Headless {
             ))
         })
     }
+
+    /// The session's current revision: the counter the entries-update notification watches — a
+    /// tool call that moved it changed the session.
+    pub(crate) fn revision(&self) -> u64 {
+        self.state
+            .lock()
+            .map(|state| state.session.revision())
+            .unwrap_or(0)
+    }
 }
 
 /// The handler served over stdio: the tool router built in the `tools` module, and the backend
@@ -201,6 +211,27 @@ impl AkinoServer {
         }
         server
     }
+
+    /// Sends `notifications/resources/updated` for the entries resource when the client
+    /// subscribed to it and the peer is known; a send failure is ignored.
+    pub(crate) async fn notify_entries_changed(&self) {
+        let subscribed = self
+            .subscriptions
+            .lock()
+            .map(|set| set.contains(content::ENTRIES_URI))
+            .unwrap_or(false);
+        if !subscribed {
+            return;
+        }
+        let peer = self.peer.lock().ok().and_then(|slot| slot.clone());
+        if let Some(peer) = peer {
+            let _ = peer
+                .notify_resource_updated(ResourceUpdatedNotificationParam::new(
+                    content::ENTRIES_URI,
+                ))
+                .await;
+        }
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -210,6 +241,7 @@ impl ServerHandler for AkinoServer {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
+                .enable_resources_subscribe()
                 .enable_prompts()
                 .build(),
         )
@@ -222,20 +254,24 @@ impl ServerHandler for AkinoServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, ErrorData> {
-        Ok(ListResourcesResult::with_all_items(vec![Resource::new(
-            content::SYNTAX_URI,
-            "Input syntax",
-        )
-        .with_description(
-            "AkinoCAS's input syntax: numbers, names, operators, functions, #n entry references, definitions.",
-        )
-        .with_mime_type("text/markdown")]))
+        Ok(ListResourcesResult::with_all_items(vec![
+            Resource::new(content::SYNTAX_URI, "Input syntax")
+                .with_description(
+                    "AkinoCAS's input syntax: numbers, names, operators, functions, #n entry references, definitions.",
+                )
+                .with_mime_type("text/markdown"),
+            Resource::new(content::ENTRIES_URI, "Session entries")
+                .with_description(
+                    "The session's entries as a JSON array of their `#n` lines; subscribe for `notifications/resources/updated` on every change.",
+                )
+                .with_mime_type("application/json"),
+        ]))
     }
 
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         if request.uri == content::SYNTAX_URI {
             Ok(ReadResourceResult::new(vec![ResourceContents::text(
@@ -243,6 +279,61 @@ impl ServerHandler for AkinoServer {
                 content::SYNTAX_URI,
             )])
             .into())
+        } else if request.uri == content::ENTRIES_URI {
+            // The live entries list goes through the backend like the `entries` tool, and the
+            // reply's lines become the JSON array body (an empty list is the empty string,
+            // which encodes as `[]`).
+            let reply = self.dispatch(&context, McpRequestKind::Entries).await?;
+            let body = match reply {
+                McpReply::Text(Ok(list)) => {
+                    serde_json::to_string(&list.lines().collect::<Vec<_>>()).map_err(|err| {
+                        ErrorData::internal_error(format!("cannot encode the entries: {err}"), None)
+                    })?
+                }
+                McpReply::Text(Err(err)) => return Err(ErrorData::internal_error(err, None)),
+                _ => {
+                    return Err(ErrorData::internal_error(
+                        "the entries request did not answer with a text list",
+                        None,
+                    ));
+                }
+            };
+            Ok(
+                ReadResourceResult::new(vec![ResourceContents::text(body, content::ENTRIES_URI)])
+                    .into(),
+            )
+        } else {
+            Err(unknown_name("resource", &request.uri))
+        }
+    }
+
+    #[allow(deprecated)]
+    async fn subscribe(
+        &self,
+        request: SubscribeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        if request.uri == content::ENTRIES_URI || request.uri == content::SYNTAX_URI {
+            if let Ok(mut subscriptions) = self.subscriptions.lock() {
+                subscriptions.insert(request.uri);
+            }
+            Ok(())
+        } else {
+            Err(unknown_name("resource", &request.uri))
+        }
+    }
+
+    #[allow(deprecated)]
+    async fn unsubscribe(
+        &self,
+        request: UnsubscribeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        if request.uri == content::ENTRIES_URI || request.uri == content::SYNTAX_URI {
+            if let Ok(mut subscriptions) = self.subscriptions.lock() {
+                subscriptions.remove(&request.uri);
+            }
+            Ok(())
         } else {
             Err(unknown_name("resource", &request.uri))
         }
@@ -419,36 +510,14 @@ pub(crate) fn wire_notifications(server: &AkinoServer, peer: Peer<RoleServer>) {
     let Some(rx) = notify else {
         return;
     };
-    let subscriptions = Arc::clone(&server.subscriptions);
-    let peer_slot = Arc::clone(&server.peer);
+    let server = server.clone();
     tokio::spawn(async move {
         let (ping_tx, mut ping_rx) = tokio::sync::mpsc::channel::<()>(64);
         tokio::task::spawn_blocking(move || {
             while rx.recv().is_ok() && ping_tx.blocking_send(()).is_ok() {}
         });
         while ping_rx.recv().await.is_some() {
-            notify_entries_changed(&subscriptions, &peer_slot).await;
+            server.notify_entries_changed().await;
         }
     });
-}
-
-/// Sends `notifications/resources/updated` for the entries resource when the client subscribed
-/// to it and the peer is known.
-async fn notify_entries_changed(
-    subscriptions: &Mutex<HashSet<String>>,
-    peer_slot: &Mutex<Option<Peer<RoleServer>>>,
-) {
-    let subscribed = subscriptions
-        .lock()
-        .map(|set| set.contains(content::ENTRIES_URI))
-        .unwrap_or(false);
-    if !subscribed {
-        return;
-    }
-    let peer = peer_slot.lock().ok().and_then(|slot| slot.clone());
-    if let Some(peer) = peer {
-        let _ = peer
-            .notify_resource_updated(ResourceUpdatedNotificationParam::new(content::ENTRIES_URI))
-            .await;
-    }
 }

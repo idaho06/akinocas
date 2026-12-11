@@ -115,9 +115,9 @@ impl Rig {
             if remaining.is_zero() {
                 return None;
             }
-            let read = self
-                .client_rt
-                .block_on(tokio::time::timeout(remaining, async {
+            let read = self.client_rt.block_on(async {
+                // The timeout is created inside the runtime: a Sleep needs a reactor.
+                tokio::time::timeout(remaining, async {
                     let mut line = Vec::new();
                     loop {
                         let mut byte = [0u8; 1];
@@ -129,7 +129,9 @@ impl Rig {
                         }
                     }
                     line
-                }));
+                })
+                .await
+            });
             let Ok(line) = read else {
                 return None;
             };
@@ -173,6 +175,18 @@ impl Rig {
             .requests
             .recv_timeout(Duration::from_secs(10))
             .expect("the tool call reaches the app as a request");
+        self.drain(request);
+        self.reply()
+    }
+
+    /// Sends a protocol request that the server forwards to the app (like `resources/read`
+    /// of the entries resource), drains the request app-side, and returns the reply.
+    fn request_app(&mut self, id: i64, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        let request = self
+            .requests
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the request reaches the app");
         self.drain(request);
         self.reply()
     }
@@ -510,8 +524,9 @@ fn a_subscribed_client_is_notified_when_the_app_session_changes() {
         })
         .expect("the resources/updated notification arrives");
     assert_eq!(note["params"]["uri"], json!("acas://entries"), "{note}");
-    // Reading the resource now returns the new entry, as a JSON array of lines.
-    let read = rig.request(4, "resources/read", json!({"uri": "acas://entries"}));
+    // Reading the resource now returns the new entry, as a JSON array of lines. The read
+    // goes through the backend, so like a tool call it reaches the app as a request.
+    let read = rig.request_app(4, "resources/read", json!({"uri": "acas://entries"}));
     let text = read["result"]["contents"][0]["text"]
         .as_str()
         .expect("a text content");
