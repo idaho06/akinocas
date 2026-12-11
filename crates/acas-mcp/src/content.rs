@@ -32,7 +32,22 @@ job. `plot` samples a curve over the view (`xmin`/`xmax`/`ymin`/`ymax`, default 
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
-start. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" — the result lands as `#2`.";
+start. Example: `append` \"x^2\", then `simplify` \"#1 + 2x\" — the result lands as `#2`.
+
+How to solve a problem — step by step, one entry per step, so the session reads as the solution:
+1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
+2. `append` the governing equation or relation.
+3. Derive with `solve`, `simplify`, `expand`, …, referencing earlier entries as `#n`.
+4. For calculus, write the setup as its own entry before evaluating: `int(f, x, a, b)`,
+   `diff(f, x, n)`, `lim(f, x, p)`, `sum(f, x, a, b)`.
+5. Evaluate (`simplify`, `integrate`, `derivative`, …), then `check` the result against a known
+   formula; `approximate` for a decimal.
+6. `plot` the geometry or the result.
+Worked pattern — the area of an ellipse with horizontal diameter 4 and vertical diameter 3:
+`declare` x and y real, `define` `a := 2`, `define` `b := 3/2`, `append` `x^2/a^2 + y^2/b^2 = 1`,
+`solve` it for `y`, `append` the upper half `3/4*sqrt(4-x^2)`, `append` the integral
+`int(2*#8, x, -2, 2)`, `simplify` that entry (→ `3*pi`), `check` it equals `pi*a*b`, `approximate`
+it, and `plot` both halves. (`#n` numbers are illustrative.)";
 
 /// The `start_session` prompt's message text.
 pub(crate) const START_SESSION_TEXT: &str = "\
@@ -45,7 +60,9 @@ pairs in the expression tree, `plot` draws a curve and returns SVG, `save`/`open
 session under the server's working directory. Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
-the session, then work entry by entry.";
+the session, then work entry by entry. Solve step by step, one entry per step — declare, define,
+equation, derive, set up, evaluate, check, approximate, plot; see the initialize instructions for
+a worked example.";
 
 /// The `acas://syntax` resource body, rendered once on first read: the app's syntax help page —
 /// title, section headings and rows of example, meaning and rule id — as markdown.
