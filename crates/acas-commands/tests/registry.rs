@@ -111,6 +111,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("session.save_as", App, &[], &[Home, Select, Plot]),
     ("export.latex", App, &[], &[Home, Select, Plot]),
     ("export.plot", App, &[], &[Home, Select, Plot]),
+    ("export.view", App, &[], &[Home, Select, Plot]),
     ("app.preferences", App, &[], &[Home, Select, Plot]),
     ("app.reset_preferences", App, &[], &[Home, Select, Plot]),
     ("app.quit", App, &["Ctrl+Q"], &[Home, Select, Plot]),
