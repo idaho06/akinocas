@@ -397,16 +397,16 @@ fn substitute_entry(
     }
 }
 
-/// The MCP `parse`: parses `expr` in the session's parse context and replies its three printed
+/// The MCP `parse`: parses `text` in the session's parse context and replies its three printed
 /// forms — canonical text, LaTeX and MathML — without appending an entry or starting a job;
 /// the parse error's message is the reply on failure.
-fn parse_forms(state: &AppState, expr: &str, reply: &Sender<McpReply>) {
-    let result = parse_expr(state, expr).map(|expr| ParsedForms {
+fn parse_forms(state: &AppState, text: &str, reply: &Sender<McpReply>) {
+    let forms = parse_expr(state, text).map(|expr| ParsedForms {
         canonical: print_canonical(&expr),
         latex: print_latex(&expr),
         mathml: print_mathml(&expr, None, &MathTheme::default()),
     });
-    send(reply, McpReply::Parse(result));
+    send(reply, McpReply::Parse(forms));
 }
 
 /// The MCP `append` and `define`: parses `text` and appends it as an authored entry with `text`

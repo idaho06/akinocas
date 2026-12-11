@@ -779,27 +779,31 @@ impl AkinoServer {
 
 /// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX),
 /// `Engine(Err)` and `Text(Err)` are tool errors (the backend answers parse and settings errors
-/// of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success, and a plot reply does not fit
-/// an engine tool.
+/// of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success, and any other reply is a tool
+/// error naming its kind.
 fn engine_reply(reply: McpReply) -> CallToolResult {
     match reply {
         McpReply::Engine(Ok(output)) => success_result(&output.results, output.note.as_deref()),
         McpReply::Engine(Err(err)) => tool_error(err.to_string()),
         McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
         McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Plot(_) => tool_error("a plot reply does not answer an engine tool"),
-        McpReply::Parse(_) => tool_error("a parse reply does not answer an engine tool"),
+        other => tool_error(format!(
+            "{} does not answer an engine tool",
+            reply_kind(&other)
+        )),
     }
 }
 
-/// A session tool's reply: a `Text` success or error; an engine or plot reply does not fit.
+/// A session tool's reply: a `Text` success or error; any other reply is a tool error naming its
+/// kind.
 fn text_reply(reply: McpReply) -> CallToolResult {
     match reply {
         McpReply::Text(Ok(text)) => CallToolResult::success(vec![ContentBlock::text(text)]),
         McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Engine(_) => tool_error("an engine reply does not answer a session tool"),
-        McpReply::Plot(_) => tool_error("a plot reply does not answer a session tool"),
-        McpReply::Parse(_) => tool_error("a parse reply does not answer a session tool"),
+        other => tool_error(format!(
+            "{} does not answer a session tool",
+            reply_kind(&other)
+        )),
     }
 }
 
@@ -811,10 +815,10 @@ fn plot_reply(reply: McpReply, label: &str) -> CallToolResult {
             ContentBlock::text(format!("curve #{index}: {label}")),
             ContentBlock::text(svg),
         ]),
-        McpReply::Plot(Err(err)) => tool_error(err),
-        McpReply::Text(Err(err)) => tool_error(err),
-        McpReply::Text(Ok(_)) | McpReply::Engine(_) => tool_error("the reply is not a plot result"),
-        McpReply::Parse(_) => tool_error("the reply is not a plot result"),
+        McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Parse(_) => {
+            tool_error("the reply is not a plot result")
+        }
     }
 }
 
@@ -827,8 +831,7 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
             ContentBlock::text(forms.latex),
             ContentBlock::text(forms.mathml),
         ]),
-        McpReply::Parse(Err(err)) => tool_error(err),
-        McpReply::Text(Err(err)) => tool_error(err),
+        McpReply::Parse(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Plot(_) => {
             tool_error("the reply is not a parse result")
         }
@@ -863,6 +866,18 @@ fn success_result(results: &[Expr], note: Option<&str>) -> CallToolResult {
 /// A tool error result with one text block.
 fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message.into())])
+}
+
+/// The reply's kind as a noun phrase — `a text reply`, `a parse reply`, `an engine reply`,
+/// `a plot reply` — for the does-not-answer tool errors. The exhaustive match keeps a new
+/// [`McpReply`] variant a compile error here.
+fn reply_kind(reply: &McpReply) -> &'static str {
+    match reply {
+        McpReply::Text(_) => "a text reply",
+        McpReply::Parse(_) => "a parse reply",
+        McpReply::Engine(_) => "an engine reply",
+        McpReply::Plot(_) => "a plot reply",
+    }
 }
 
 /// The server process's working directory, canonicalized once: the process CWD never changes, so
