@@ -737,8 +737,7 @@ fn append_result(
         command,
         target
             .source
-            .iter()
-            .copied()
+            .into_iter()
             .chain(target.refs.iter().copied())
             .collect(),
         target.args.clone(),

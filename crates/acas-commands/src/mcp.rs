@@ -256,17 +256,17 @@ pub(crate) fn apply(
             op,
             command,
             time_limit_ms,
-        } => {
-            let refs = entry_refs(state, &expr);
-            match engine_op(state, &expr, &op) {
-                // No reply yet: the started job's answer goes out on the channel (run::engine_done).
-                Ok(op) => run::start_mcp(state, op, &command, refs, time_limit_ms, reply),
-                Err(error) => {
-                    send(&reply, McpReply::Text(Err(error)));
-                    Vec::new()
-                }
+        } => match engine_op(state, &expr, &op) {
+            // No reply yet: the started job's answer goes out on the channel (run::engine_done).
+            Ok(op) => {
+                let refs = entry_refs(state, &expr);
+                run::start_mcp(state, op, &command, refs, time_limit_ms, reply)
             }
-        }
+            Err(error) => {
+                send(&reply, McpReply::Text(Err(error)));
+                Vec::new()
+            }
+        },
         McpRequestKind::CancelRun => {
             let effects = run::cancel(state);
             send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
@@ -367,25 +367,18 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
         McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
         McpRequestKind::EntriesLines => send(reply, McpReply::Lines(entries_lines(state))),
-        McpRequestKind::Entry { n } => match state.session.by_position(*n) {
-            Some(entry) => send(reply, McpReply::Text(Ok(entry_text(*n, entry)))),
-            None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
-        },
+        McpRequestKind::Entry { n } => entry_reply(state, *n, reply, |n, entry| {
+            McpReply::Text(Ok(entry_text(n, entry)))
+        }),
         // The entry's `#n` line, then its origin as a `from: …` line: the command's name with
         // its inputs' positions, or `typed` for an authored entry.
-        McpRequestKind::Steps { n } => match state.session.by_position(*n) {
-            Some(entry) => {
-                let origin = state
-                    .session
-                    .origin_text(entry.id, |command: &str| command.to_owned())
-                    .unwrap_or_else(|| "typed".to_owned());
-                send(
-                    reply,
-                    McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(*n, entry), origin))),
-                );
-            }
-            None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
-        },
+        McpRequestKind::Steps { n } => entry_reply(state, *n, reply, |n, entry| {
+            let origin = state
+                .session
+                .origin_text(entry.id, str::to_owned)
+                .unwrap_or_else(|| "typed".to_owned());
+            McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(n, entry), origin)))
+        }),
         McpRequestKind::Reset => {
             state.session = Session::new();
             send(reply, McpReply::Text(Ok("session reset".to_owned())));
@@ -395,6 +388,20 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
+    }
+}
+
+/// Sends the reply for the entry at the 1-based position `n`: `make(n, entry)` builds it from the
+/// entry, and a position with no entry gets the `no entry #n` error.
+fn entry_reply(
+    state: &AppState,
+    n: usize,
+    reply: &Sender<McpReply>,
+    make: impl FnOnce(usize, &Entry) -> McpReply,
+) {
+    match state.session.by_position(n) {
+        Some(entry) => send(reply, make(n, entry)),
+        None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
     }
 }
 
@@ -631,10 +638,10 @@ fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
     let mut refs = Vec::new();
     for token in &tokens {
         if let TokenKind::EntryRef(n) = token.kind
-            && let Some(id) = state.session.by_position(n).map(|entry| entry.id)
-            && !refs.contains(&id)
+            && let Some(entry) = state.session.by_position(n)
+            && !refs.contains(&entry.id)
         {
-            refs.push(id);
+            refs.push(entry.id);
         }
     }
     refs
