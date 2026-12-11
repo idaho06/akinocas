@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpRequest, Menu, MessageKind,
-    Mode, Preferences, Registry, Theme,
+    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpRequest, McpRequestKind, Menu,
+    MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -382,6 +382,13 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 break;
             };
             self.welcome = false;
+            // A screenshot is captured from the app's own pixels, so it is intercepted here
+            // instead of going through `update()`: [`Self::mcp_shot`] starts the shot (or
+            // answers the error at once) and [`Self::finish_shot`] replies the PNG.
+            if let McpRequestKind::Screenshot { target } = &request.kind {
+                self.mcp_shot(&ctx, target.clone(), request.reply.clone());
+                continue;
+            }
             self.dispatch(&ctx, Action::Mcp(request));
         }
         // The windowed `--mcp` mode's entries-change ping, after the drain loop so a request
@@ -757,6 +764,19 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
+    /// Answers an MCP `screenshot` request for `target` (`window`, `entries` or `plot`): an
+    /// unknown target, a target that is not on screen (the plot pane hidden, the welcome screen
+    /// over the entries) or an already pending shot is answered at once as a
+    /// [`McpReply::Text`] error; otherwise the shot starts as [`ShotTarget::Mcp`] and
+    /// [`Self::finish_shot`] replies the cropped PNG as [`McpReply::Image`].
+    fn mcp_shot(&mut self, _ctx: &egui::Context, target: String, reply: ReplyTx) {
+        let pending = ShotTarget::Mcp { target, reply };
+        if let ShotTarget::Mcp { target, reply } = &pending {
+            let _ = (target, reply);
+        }
+        todo!()
+    }
+
     /// Starts a plot screenshot for `target` (PNG export, Copy plot as image): asks egui for a
     /// screenshot of the window — the callback stores the image in [`Self::shot`] and asks for
     /// a repaint, so the next frame's [`Self::show`] finishes the shot. While a shot is pending
@@ -793,6 +813,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     MessageKind::Error,
                     "Copy plot: the plot pane is hidden".into(),
                 ),
+                Some((ShotTarget::Mcp { .. }, _)) => todo!(),
                 None => return,
             };
             self.dispatch(ctx, answer);
@@ -820,6 +841,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     Action::Notice(MessageKind::Info, "Copied the plot".into()),
                 );
             }
+            ShotTarget::Mcp { .. } => todo!(),
         }
     }
 
@@ -1150,13 +1172,21 @@ type ShotSlot = Arc<Mutex<Option<Arc<egui::ColorImage>>>>;
 
 /// What a pending plot screenshot is for:
 /// see [`AkinoApp::request_shot`].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) enum ShotTarget {
     /// Encode the cropped screenshot as a PNG and write it to this path, answering
     /// `Action::FileWritten`/`Action::FileFailed` with purpose `FilePurpose::ExportPlot`.
     Png(PathBuf),
     /// Put the cropped screenshot on the clipboard (`Context::copy_image`).
     Clipboard,
+    /// An MCP `screenshot` request: capture `target` (`window`, `entries` or `plot`) and
+    /// reply the cropped PNG's bytes as [`McpReply::Image`] on `reply`.
+    Mcp {
+        /// What to capture.
+        target: String,
+        /// Where the reply goes.
+        reply: ReplyTx,
+    },
 }
 
 /// Locks `mutex`, treating a poisoned lock as unlocked: the screenshot slot and the fake

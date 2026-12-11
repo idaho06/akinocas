@@ -220,3 +220,63 @@ fn display_detection_follows_the_environment() {
     ));
     assert!(!acas_app::mcp::display_available_in(None, None));
 }
+
+#[test]
+fn a_screenshot_request_with_an_unknown_target_is_answered_with_an_error() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::Screenshot {
+            target: "menu".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Text(Err(err)) => assert!(err.contains("unknown screenshot target"), "{err}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_screenshot_of_the_hidden_plot_pane_is_answered_with_an_error() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::Screenshot {
+            target: "plot".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    match await_reply(rrx) {
+        McpReply::Text(Err(err)) => assert!(err.contains("hidden"), "{err}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_screenshot_starts_a_shot_and_a_second_request_reports_it_pending() {
+    let (mut h, tx) = app_with_channel(vec![]);
+    let first = send(
+        &tx,
+        McpRequestKind::Screenshot {
+            target: "window".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    // kittest has no renderer, so the shot stays pending and no reply comes yet.
+    assert!(
+        first.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the first screenshot is pending, not answered"
+    );
+    let second = send(
+        &tx,
+        McpRequestKind::Screenshot {
+            target: "window".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    match await_reply(second) {
+        McpReply::Text(Err(err)) => assert!(err.contains("already"), "{err}"),
+        other => panic!("{other:?}"),
+    }
+}
