@@ -128,6 +128,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "redo",
             "reset",
             "save",
+            "screenshot",
             "simplify",
             "solve",
             "steps",
