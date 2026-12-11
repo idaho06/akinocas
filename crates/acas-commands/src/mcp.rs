@@ -16,7 +16,7 @@ use acas_expr::{
 };
 use acas_plot::svg::{SvgCurve, render};
 use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve};
-use acas_session::{Body, Curve, Entry, EntryId, Provenance, Session};
+use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
 
 use crate::env::env_from;
 use crate::{AppState, Effect, Registry, plot_angle, run};
@@ -176,6 +176,8 @@ pub enum McpRequestKind {
     },
     /// Append each of `exprs` as an entry and add it as a plot curve, when each is plottable,
     /// and render them together; the reply is the 1-based curve indices and the SVG document.
+    /// With `transient`, no entry is appended and the curves' source is `None`; with
+    /// `set_view`, the requested view is also written into the session's plot view.
     PlotAdd {
         /// The expressions, in input syntax.
         exprs: Vec<String>,
@@ -191,6 +193,10 @@ pub enum McpRequestKind {
         width: Option<u32>,
         /// The picture's height in pixels; 400 by default.
         height: Option<u32>,
+        /// Add the curves without appending an authored entry per expression.
+        transient: bool,
+        /// Write the requested view into the session's plot view.
+        set_view: bool,
     },
 }
 
@@ -553,10 +559,13 @@ fn open(state: &mut AppState, path: &str) -> Result<String, String> {
 
 /// The MCP `plot add`: parses every expression, expands the session's definitions, classifies
 /// and compiles each curve first — a failure anywhere is the reply and adds nothing — then
-/// samples each over the requested view and size, appends each typed expression as an authored
-/// entry and adds the expanded expression as a curve pointing at that entry, and renders all
-/// the curves in one SVG; the reply is the curves' 1-based indices and the SVG picture. A
-/// parametric curve needs a parameter range the request does not carry, so it is refused.
+/// samples each over the requested view and size and renders all the curves in one SVG; the
+/// reply is the curves' 1-based indices and the SVG picture. Each typed expression also lands
+/// as an authored entry the curve points at, unless `transient` is set — then the curve's
+/// source is `None` and no entry is appended. With `set_view` the requested view is written
+/// into the session's plot view, keeping its pane options, so a mirrored window shows the same
+/// region as the SVG. A parametric curve needs a parameter range the request does not carry,
+/// so it is refused.
 fn plot_add_svg(
     state: &mut AppState,
     kind: &McpRequestKind,
@@ -569,6 +578,8 @@ fn plot_add_svg(
         ymax,
         width,
         height,
+        transient,
+        set_view,
     } = kind
     else {
         return Err("not a plot request".to_owned());
@@ -599,13 +610,20 @@ fn plot_add_svg(
     for (text, expr, expanded, curve) in compiled {
         let polylines = curve.sample(view.x, &view, size);
         // Like plotting a typed entry in the window: the typed expression lands as an authored
-        // entry first and the curve's source points at it, so the legend shows `#n: …`.
-        let id = state
-            .session
-            .append(expr, Some(text.clone()), Provenance::Authored);
+        // entry first and the curve's source points at it, so the legend shows `#n: …` —
+        // unless the plot is transient, when no entry is appended and the source stays `None`.
+        let source = if *transient {
+            None
+        } else {
+            Some(
+                state
+                    .session
+                    .append(expr, Some(text.clone()), Provenance::Authored),
+            )
+        };
         state.session.add_curve(Curve {
             expr: expanded,
-            source: Some(id),
+            source,
             range: None,
         });
         // The curve lands in the session before its SvgCurve is built, so its index is the
@@ -616,6 +634,17 @@ fn plot_add_svg(
             polylines,
             rgb: PALETTE[(index - 1) % PALETTE.len()],
             label: text.clone(),
+        });
+    }
+    // `set_view` makes the session's plot show the requested region, so a mirrored window
+    // pane matches the returned SVG; the pane options (aspect lock, grid) are kept.
+    if *set_view {
+        let current = *state.session.plot_view();
+        state.session.set_plot_view(PlotView {
+            x: view.x,
+            y: view.y,
+            lock_aspect: current.lock_aspect,
+            grid: current.grid,
         });
     }
     // A mirrored window shows the new curves: setting the last-shown place reveals a hidden

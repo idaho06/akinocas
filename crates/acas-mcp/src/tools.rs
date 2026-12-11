@@ -7,7 +7,10 @@
 //! (the three printed forms, no entry, no engine job) and the ten session tools (`append`,
 //! `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`) as text
 //! replies, and
-//! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture. The ten engine
+//! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture (a
+//! `transient plot: …` line naming the expressions when `transient` added the curves without
+//! entries, and with `set_view` the requested view written into the session's plot view, so a
+//! mirrored window pane shows the same region). The ten engine
 //! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
 //! and with `json` the reply carries a machine-readable `structuredContent` object next to the
 //! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
@@ -319,6 +322,16 @@ struct PlotArgs {
     /// The picture's height in pixels (400 by default).
     #[serde(default)]
     height: Option<u32>,
+    /// Add the curves without appending each expression as an authored entry (the curves'
+    /// source stays `None`); false by default.
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
+    /// Write the requested view into the session's plot view, so a mirrored window pane shows
+    /// the same region as the returned SVG; false by default.
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    set_view: Option<bool>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
     format: ReplyFormat,
@@ -678,7 +691,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves; no engine job runs."
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves; `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
     )]
     async fn plot(
         &self,
@@ -693,12 +706,16 @@ impl AkinoServer {
             ymax,
             width,
             height,
+            transient,
+            set_view,
             format,
         } = args;
         // An empty or missing list is refused here, before anything is dispatched.
         let Some(exprs) = exprs.filter(|exprs| !exprs.is_empty()) else {
             return Ok(tool_error("give at least one expression in exprs"));
         };
+        let transient = transient.unwrap_or(false);
+        let set_view = set_view.unwrap_or(false);
         let reply = self
             .dispatch(
                 &context,
@@ -710,10 +727,12 @@ impl AkinoServer {
                     ymax,
                     width,
                     height,
+                    transient,
+                    set_view,
                 },
             )
             .await?;
-        Ok(plot_reply(reply, &exprs, format))
+        Ok(plot_reply(reply, &exprs, format, transient))
     }
 
     #[tool(
@@ -1075,13 +1094,30 @@ fn text_reply(reply: McpReply) -> CallToolResult {
 
 /// The `plot` tool's reply: the curves' line and their one SVG picture — with `format` `json`,
 /// the reply also carries the `structuredContent` object (the curves, the expressions and the
-/// SVG, always as arrays) — or the tool error; any other reply variant does not fit.
-fn plot_reply(reply: McpReply, labels: &[String], format: ReplyFormat) -> CallToolResult {
+/// SVG, always as arrays) — or the tool error; any other reply variant does not fit. A
+/// `transient` plot added its curves without entries, so its line is a `transient plot: …`
+/// naming the expressions and its `curves` array is empty.
+fn plot_reply(
+    reply: McpReply,
+    labels: &[String],
+    format: ReplyFormat,
+    transient: bool,
+) -> CallToolResult {
     match reply {
         McpReply::Plot(Ok((curves, svg))) => {
-            let tags = curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
-            let numbers = tags.join(", ");
-            let noun = if curves.len() == 1 { "curve" } else { "curves" };
+            // A transient plot's curves point at no entry, so the reply names no `#n` tags.
+            let tags = if transient {
+                Vec::new()
+            } else {
+                curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>()
+            };
+            let line = if transient {
+                format!("transient plot: {}", labels.join(", "))
+            } else {
+                let numbers = tags.join(", ");
+                let noun = if curves.len() == 1 { "curve" } else { "curves" };
+                format!("{noun} {numbers}: {}", labels.join(", "))
+            };
             let structured = (format == ReplyFormat::Json).then(|| {
                 json!({
                     "curves": tags,
@@ -1089,10 +1125,8 @@ fn plot_reply(reply: McpReply, labels: &[String], format: ReplyFormat) -> CallTo
                     "svg": &svg,
                 })
             });
-            let mut result = CallToolResult::success(vec![
-                ContentBlock::text(format!("{noun} {numbers}: {}", labels.join(", "))),
-                ContentBlock::text(svg),
-            ]);
+            let mut result =
+                CallToolResult::success(vec![ContentBlock::text(line), ContentBlock::text(svg)]);
             result.structured_content = structured;
             result
         }
