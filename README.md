@@ -82,7 +82,9 @@ one stateful CAS session per server process, with tools for the engine operation
 `integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
 canonical, LaTeX and MathML forms without changing the session), `plot` (returns SVG), and the
 session itself
-(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`). The
+(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `steps`, `save`,
+`open`). `steps(n)` shows how entry `#n` was obtained — its `#n` line and a `from: …` line naming
+the tool and the `#k` entries it referenced, or `from: typed` for a typed entry. The
 engine tools
 and `plot` take an optional `format` argument: `"json"` adds a machine-readable
 `structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
