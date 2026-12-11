@@ -123,6 +123,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "integrate",
             "limit",
             "open",
+            "parse",
             "plot",
             "reset",
             "save",

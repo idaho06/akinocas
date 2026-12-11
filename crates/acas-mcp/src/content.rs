@@ -27,8 +27,10 @@ default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `orde
 left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
-job. `plot` samples a curve over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture
-`width`/`height` 600×400 px) and replies with its `curve #n` line and the SVG picture.
+job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
+forms — no entry is added and no engine job runs. `plot` samples a curve over the view
+(`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px) and replies
+with its `curve #n` line and the SVG picture.
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
@@ -56,8 +58,9 @@ session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` add
 expression, `define` and `declare` add definitions and assumptions, and `simplify`, `expand`,
 `factor`, `approximate`, `solve`, `check`, `derivative`, `integrate`, `limit`, `taylor` run
 engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
-pairs in the expression tree, `plot` draws a curve and returns SVG, `save`/`open` persist the
-session under the server's working directory. Expressions use the input syntax in the
+pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
+and MathML forms without changing the session, `plot` draws a curve and returns SVG, `save`/`open`
+persist the session under the server's working directory. Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
 the session, then work entry by entry. Solve step by step, one entry per step — declare, define,

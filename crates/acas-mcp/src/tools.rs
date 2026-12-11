@@ -819,10 +819,14 @@ fn plot_reply(reply: McpReply, label: &str) -> CallToolResult {
 }
 
 /// The `parse` tool's reply: the canonical text, the LaTeX form and the MathML form as three
-/// text blocks, or the tool error.
+/// text blocks, or the tool error; any other reply variant does not fit.
 fn parse_reply(reply: McpReply) -> CallToolResult {
     match reply {
-        McpReply::Parse(Ok(_)) => todo!(),
+        McpReply::Parse(Ok(forms)) => CallToolResult::success(vec![
+            ContentBlock::text(forms.canonical),
+            ContentBlock::text(forms.latex),
+            ContentBlock::text(forms.mathml),
+        ]),
         McpReply::Parse(Err(err)) => tool_error(err),
         McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Text(Ok(_)) | McpReply::Engine(_) | McpReply::Plot(_) => {

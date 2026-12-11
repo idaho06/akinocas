@@ -10,7 +10,9 @@ use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
 use acas_expr::parser::parse;
-use acas_expr::{Expr, Head, Name, build, print_canonical, substitute};
+use acas_expr::{
+    Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
+};
 use acas_plot::svg::{SvgCurve, render};
 use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve};
 use acas_session::{Body, Curve, Entry, EntryId, Provenance, Session};
@@ -332,7 +334,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         // Started as jobs in `apply`; their replies go out in `run::engine_done`.
         McpRequestKind::RunOp { .. } | McpRequestKind::CancelRun => {}
         McpRequestKind::Substitute { expr, pairs } => substitute_entry(state, expr, pairs, reply),
-        McpRequestKind::Parse { .. } => todo!(),
+        McpRequestKind::Parse { expr } => parse_forms(state, expr, reply),
         McpRequestKind::Append { text } => append_typed(state, text, reply),
         McpRequestKind::Define { lhs, rhs } => {
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
@@ -393,6 +395,18 @@ fn substitute_entry(
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
     }
+}
+
+/// The MCP `parse`: parses `expr` in the session's parse context and replies its three printed
+/// forms — canonical text, LaTeX and MathML — without appending an entry or starting a job;
+/// the parse error's message is the reply on failure.
+fn parse_forms(state: &AppState, expr: &str, reply: &Sender<McpReply>) {
+    let result = parse_expr(state, expr).map(|expr| ParsedForms {
+        canonical: print_canonical(&expr),
+        latex: print_latex(&expr),
+        mathml: print_mathml(&expr, None, &MathTheme::default()),
+    });
+    send(reply, McpReply::Parse(result));
 }
 
 /// The MCP `append` and `define`: parses `text` and appends it as an authored entry with `text`
