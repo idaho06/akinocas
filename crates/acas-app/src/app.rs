@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpRequest, McpRequestKind, Menu,
-    MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
+    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpReply, McpRequest,
+    McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
@@ -130,10 +130,13 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// or a wheel step, seen in [`Self::keyboard`] — clears it. The executable sets it when
     /// started without a session file ([`Self::with_welcome`]).
     welcome: bool,
-    /// The pending plot screenshot: what it
-    /// is for, and the slot [`Self::request_shot`]'s `request_screenshot` callback fills;
-    /// [`Self::finish_shot`] takes it on a later frame. While one is pending a second request
-    /// is ignored.
+    /// The entries pane's rect as last drawn, for the MCP screenshot's "entries" target;
+    /// `None` while the welcome screen takes the central panel.
+    entries_rect: Option<egui::Rect>,
+    /// The pending screenshot: what it
+    /// is for (a plot export, the clipboard or an MCP request), and the slot
+    /// [`Self::request_shot`]'s `request_screenshot` callback fills; [`Self::finish_shot`] takes
+    /// it on a later frame. While one is pending a second request is ignored.
     shot: Option<(ShotTarget, ShotSlot)>,
     /// Whether the app asked the window to close (File ▸ Quit, or the close button once the
     /// unsaved changes are settled).
@@ -239,6 +242,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             dialog: None,
             open_on_start: None,
             welcome: false,
+            entries_rect: None,
             shot: None,
             quitting: false,
             sent_title: None,
@@ -503,22 +507,28 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let welcome = self.welcome;
         let welcome_font = self.font.font().name;
         let welcome_size = self.state.prefs.math_size as f32;
-        let entry_actions = egui::CentralPanel::default()
-            .show(ui, |ui| {
-                if welcome {
-                    crate::welcome::show(ui, welcome_font, welcome_size);
-                    Vec::new()
-                } else {
-                    crate::entries::show(
-                        &self.state,
-                        &mut self.scrolled_to,
-                        &mut self.rows,
-                        &mut painter,
-                        ui,
-                    )
-                }
-            })
-            .inner;
+        let central = egui::CentralPanel::default().show(ui, |ui| {
+            if welcome {
+                crate::welcome::show(ui, welcome_font, welcome_size);
+                Vec::new()
+            } else {
+                crate::entries::show(
+                    &self.state,
+                    &mut self.scrolled_to,
+                    &mut self.rows,
+                    &mut painter,
+                    ui,
+                )
+            }
+        });
+        // The entries pane's rect as last drawn, for the MCP screenshot's "entries" target;
+        // `None` while the welcome screen takes the central panel.
+        self.entries_rect = if welcome {
+            None
+        } else {
+            Some(central.response.rect)
+        };
+        let entry_actions = central.inner;
         for action in entry_actions
             .into_iter()
             .chain(plot_actions)
@@ -769,18 +779,50 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// over the entries) or an already pending shot is answered at once as a
     /// [`McpReply::Text`] error; otherwise the shot starts as [`ShotTarget::Mcp`] and
     /// [`Self::finish_shot`] replies the cropped PNG as [`McpReply::Image`].
-    fn mcp_shot(&mut self, _ctx: &egui::Context, target: String, reply: ReplyTx) {
-        let pending = ShotTarget::Mcp { target, reply };
-        if let ShotTarget::Mcp { target, reply } = &pending {
-            let _ = (target, reply);
+    fn mcp_shot(&mut self, ctx: &egui::Context, target: String, reply: ReplyTx) {
+        // An unknown target is answered at once.
+        if !matches!(target.as_str(), "window" | "entries" | "plot") {
+            let _ = reply.0.send(McpReply::Text(Err(format!(
+                "unknown screenshot target \"{target}\": expected window, entries or plot"
+            ))));
+            return;
         }
-        todo!()
+        // A known target that is not on screen — the plot pane hidden, the welcome screen over
+        // the entries — is answered at once too.
+        if self.shot_rect(ctx, &target).is_none() {
+            let reason = match target.as_str() {
+                "plot" => "the plot pane is hidden".to_owned(),
+                _ => format!("the {target} pane is not on screen"),
+            };
+            let _ = reply.0.send(McpReply::Text(Err(reason)));
+            return;
+        }
+        // While a shot is pending, a second request is answered at once instead of queueing.
+        if self.shot.is_some() {
+            let _ = reply.0.send(McpReply::Text(Err(
+                "a screenshot is already in progress".to_owned()
+            )));
+            return;
+        }
+        self.request_shot(ctx, ShotTarget::Mcp { target, reply });
     }
 
-    /// Starts a plot screenshot for `target` (PNG export, Copy plot as image): asks egui for a
-    /// screenshot of the window — the callback stores the image in [`Self::shot`] and asks for
-    /// a repaint, so the next frame's [`Self::show`] finishes the shot. While a shot is pending
-    /// a second request is ignored.
+    /// The screen rect of the screenshot target `target`: the whole window for `window`, the
+    /// entries pane as last drawn for `entries`, the plot pane's data area for `plot`; `None`
+    /// for any other target, or when the pane is not on screen.
+    fn shot_rect(&self, ctx: &egui::Context, target: &str) -> Option<egui::Rect> {
+        match target {
+            "window" => Some(ctx.content_rect()),
+            "entries" => self.entries_rect,
+            "plot" => self.plot.frame(),
+            _ => None,
+        }
+    }
+
+    /// Starts a screenshot for `target` (PNG export, Copy plot as image, an MCP request): asks
+    /// egui for a screenshot of the window — the callback stores the image in [`Self::shot`]
+    /// and asks for a repaint, so the next frame's [`Self::show`] finishes the shot. While a
+    /// shot is pending a second request is ignored.
     fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
         if self.shot.is_some() {
             return;
@@ -796,13 +838,25 @@ impl<E: Engine + 'static> AkinoApp<E> {
         ctx.request_repaint();
     }
 
-    /// Finishes a pending plot screenshot once egui delivered it and the pane's rect is known:
-    /// the image is cropped to the pane, then encoded and written as a PNG — answered
-    /// `FileWritten`/`FileFailed` (purpose `ExportPlot`) — or put on the clipboard.
+    /// Finishes a pending screenshot once egui delivered it and the rect to crop is known: the
+    /// plot exports crop to the plot pane's frame — the image is then encoded and written as a
+    /// PNG, answered `FileWritten`/`FileFailed` (purpose `ExportPlot`), or put on the
+    /// clipboard — while an MCP shot crops its own target's rect and its PNG's bytes are
+    /// replied as [`McpReply::Image`] (or a [`McpReply::Text`] error when the target is not on
+    /// screen or the encoding fails).
     fn finish_shot(&mut self, ctx: &egui::Context) {
-        let Some(rect) = self.plot.frame() else {
-            // The pane was hidden before the shot arrived: drop the shot, so later
-            // ones are not ignored and this one is not finished later with a wrong crop.
+        // The plot exports crop to the plot pane's frame, so a pane hidden before the shot
+        // arrived drops the shot at once — answered as a failed export or a status error — so
+        // later shots are not ignored by it and it is not finished later with a wrong crop. An
+        // MCP shot is not dropped here: it crops its own target's rect, computed below once the
+        // image has arrived.
+        let plot_rect = self.plot.frame();
+        if plot_rect.is_none()
+            && self
+                .shot
+                .as_ref()
+                .is_some_and(|(target, _)| !matches!(target, ShotTarget::Mcp { .. }))
+        {
             let answer = match self.shot.take() {
                 Some((ShotTarget::Png(path), _)) => Action::FileFailed(
                     FilePurpose::ExportPlot,
@@ -813,12 +867,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     MessageKind::Error,
                     "Copy plot: the plot pane is hidden".into(),
                 ),
-                Some((ShotTarget::Mcp { .. }, _)) => todo!(),
-                None => return,
+                _ => return,
             };
             self.dispatch(ctx, answer);
             return;
-        };
+        }
         let Some(image) = self.shot.as_ref().and_then(|(_, slot)| lock(slot).take()) else {
             return;
         };
@@ -828,6 +881,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let ppp = ctx.pixels_per_point();
         match target {
             ShotTarget::Png(path) => {
+                // The pane is on screen, as checked above, so its frame is known.
+                let Some(rect) = plot_rect else { return };
                 let answer = match crate::export::png_of(&image, rect, ppp) {
                     Ok(bytes) => write_answer(FilePurpose::ExportPlot, path, &bytes),
                     Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
@@ -835,13 +890,28 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 self.dispatch(ctx, answer);
             }
             ShotTarget::Clipboard => {
+                let Some(rect) = plot_rect else { return };
                 ctx.copy_image(image.region(&rect, Some(ppp)));
                 self.dispatch(
                     ctx,
                     Action::Notice(MessageKind::Info, "Copied the plot".into()),
                 );
             }
-            ShotTarget::Mcp { .. } => todo!(),
+            ShotTarget::Mcp { target, reply } => match self.shot_rect(ctx, &target) {
+                Some(rect) => match crate::export::png_of(&image, rect, ppp) {
+                    Ok(bytes) => {
+                        let _ = reply.0.send(McpReply::Image(bytes));
+                    }
+                    Err(error) => {
+                        let _ = reply.0.send(McpReply::Text(Err(error)));
+                    }
+                },
+                None => {
+                    let _ = reply.0.send(McpReply::Text(Err(format!(
+                        "the {target} is not on screen"
+                    ))));
+                }
+            },
         }
     }
 
@@ -1170,7 +1240,7 @@ impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
 /// The slot a `request_screenshot` callback fills with the window's picture.
 type ShotSlot = Arc<Mutex<Option<Arc<egui::ColorImage>>>>;
 
-/// What a pending plot screenshot is for:
+/// What a pending screenshot is for:
 /// see [`AkinoApp::request_shot`].
 #[derive(Clone, Debug)]
 pub(crate) enum ShotTarget {
