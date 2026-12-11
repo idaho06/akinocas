@@ -26,7 +26,10 @@ default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `orde
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
-running job. `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
+running job. Each also takes `format`: `text` (the default) or `json`, which adds a
+machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
+note}` for an engine result, and `plot` with `json` replies `{curve, expr, svg}`.
+`substitute` rewrites `[from, to]` pairs in the expression tree without an engine
 job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
 forms — no entry is added and no engine job runs. `plot` samples a curve over the view
 (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px) and replies
@@ -60,7 +63,9 @@ expression, `define` and `declare` add definitions and assumptions, and `simplif
 engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
 pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
 and MathML forms without changing the session, `plot` draws a curve and returns SVG, `save`/`open`
-persist the session under the server's working directory. Expressions use the input syntax in the
+persist the session under the server's working directory. The engine tools and `plot` take
+`format: \"json\"` for a machine-readable `structuredContent` reply — `{entry, canonical, latex,
+mathml, note}` for an engine result, `{curve, expr, svg}` for `plot` — alongside the text blocks. Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
 the session, then work entry by entry. Solve step by step, one entry per step — declare, define,

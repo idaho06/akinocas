@@ -82,7 +82,10 @@ one stateful CAS session per server process, with tools for the engine operation
 `integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
 canonical, LaTeX and MathML forms without changing the session), `plot` (returns SVG), and the
 session itself
-(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`). With a display the
+(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`). The engine tools
+and `plot` take an optional `format` argument: `"json"` adds a machine-readable
+`structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
+engine result, `{curve, expr, svg}` for `plot` — next to the usual text blocks. With a display the
 window opens too and mirrors the session as the tools work; `--mcp --headless` (or no display)
 serves windowless. `akinocas --mcp FILE.acas` starts from a session file.
 
