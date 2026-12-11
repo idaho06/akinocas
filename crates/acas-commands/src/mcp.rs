@@ -15,7 +15,7 @@ use acas_expr::{
     Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
 };
 use acas_plot::svg::{SvgCurve, render};
-use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve};
+use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
 use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
 
 use crate::env::env_from;
@@ -404,7 +404,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
-        McpRequestKind::Screenshot { .. } => todo!(),
+        McpRequestKind::Screenshot { target } => screenshot_reply(state, target, reply),
     }
 }
 
@@ -661,6 +661,64 @@ fn plot_add_svg(
     state.session.set_pane(state.session.last_pane());
     let svg = render(&svg_curves, &view, size, true);
     Ok((indices, svg))
+}
+
+/// The MCP `screenshot`: captures `target` and replies its PNG bytes. Headless there is no
+/// window to capture, so only `plot` is answered — the session's curves, each classified,
+/// compiled in the session's angle unit and sampled over the session's plot view at
+/// [`acas_plot::png::DEFAULT_SIZE`], rasterized by [`acas_plot::png::render_png`] with the
+/// view's grid flag. A curve that fails to classify or compile is skipped, as the plot pane
+/// does; its colour follows its position in the session, and the label stays empty because
+/// the PNG draws no legend. `window` and `entries` reply an error pointing at the `entries`
+/// tool, and any other target is unknown.
+fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
+    match target {
+        "plot" => {
+            let plot_view = state.session.plot_view();
+            let view = View {
+                x: plot_view.x,
+                y: plot_view.y,
+            };
+            let size = acas_plot::png::DEFAULT_SIZE;
+            let angle = plot_angle(state.session.settings().angle_unit);
+            let svg_curves = state
+                .session
+                .curves()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, curve)| {
+                    let kind = classify(&curve.expr).ok()?;
+                    let compiled = compile_curve(&kind, angle).ok()?;
+                    Some(SvgCurve {
+                        polylines: compiled.sample(
+                            param_range(curve.range.as_ref(), angle),
+                            &view,
+                            size,
+                        ),
+                        rgb: PALETTE[index % PALETTE.len()],
+                        label: String::new(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            match acas_plot::png::render_png(&svg_curves, &view, size, plot_view.grid) {
+                Ok(bytes) => send(reply, McpReply::Image(bytes)),
+                Err(error) => send(reply, McpReply::Text(Err(error))),
+            }
+        }
+        "window" | "entries" => send(
+            reply,
+            McpReply::Text(Err(format!(
+                "the headless server has no window, so \"{target}\" cannot be captured; \
+                 use the entries tool for the session's text"
+            ))),
+        ),
+        other => send(
+            reply,
+            McpReply::Text(Err(format!(
+                "unknown screenshot target \"{other}\": expected window, entries or plot"
+            ))),
+        ),
+    }
 }
 
 /// Sends `message` on the request's reply channel; a closed channel (the requester is gone) is
