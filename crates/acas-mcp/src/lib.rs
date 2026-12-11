@@ -66,10 +66,15 @@ pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
 
 /// Serves MCP over stdin/stdout with the windowed backend: the server owns no session and no
 /// engine — every tool call is forwarded as an [`McpRequest`] on `requests`, which the windowed
-/// app drains each frame with `acas_commands::update()`. Returns the process exit code.
-pub fn serve_stdio_windowed(requests: Sender<McpRequest>) -> i32 {
+/// app drains each frame with `acas_commands::update()`. Every ping on `notify` — the app sends
+/// one per frame in which the session revision changed — becomes a
+/// `notifications/resources/updated` for subscribed clients. Returns the process exit code.
+pub fn serve_stdio_windowed(
+    requests: Sender<McpRequest>,
+    notify: std::sync::mpsc::Receiver<()>,
+) -> i32 {
     install_tracing();
-    serve_on_thread(move || server::run_windowed(requests))
+    serve_on_thread(move || server::run_windowed(requests, notify))
 }
 
 /// Serves MCP over stdin/stdout with the app's own `--engine-worker` as the engine. `file`, when

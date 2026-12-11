@@ -2,7 +2,7 @@
 //! environment once, here), and the threads that feed the app's request channel when it does.
 
 use std::ffi::OsStr;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use acas_commands::McpRequest;
 use eframe::egui;
@@ -26,17 +26,21 @@ pub fn display_available() -> bool {
     )
 }
 
-/// Starts the windowed `--mcp` mode's server against `ctx` and returns the receiver for
-/// [`crate::app::AkinoApp::with_mcp_requests`]: the server thread forwards every request on a
+/// Starts the windowed `--mcp` mode's server against `ctx` and returns the app end of the
+/// request channel for [`crate::app::AkinoApp::with_mcp_requests`] plus the sender for
+/// [`crate::app::AkinoApp::with_mcp_notify`]: the server thread forwards every request on a
 /// channel, and a relay thread passes it to the returned receiver after asking `ctx` for a
 /// repaint — the window repaints on engine replies and input only, so without the nudge an
-/// idle window would not drain the channel until the next input. Both threads end when the
-/// process exits after the window closes.
-pub fn spawn_windowed_server(ctx: egui::Context) -> Receiver<McpRequest> {
+/// idle window would not drain the channel until the next input. The app pings the returned
+/// sender once per frame in which the session revision changed, so subscribed MCP clients
+/// get `notifications/resources/updated` for typing in the window too. Both threads end when
+/// the process exits after the window closes.
+pub fn spawn_windowed_server(ctx: egui::Context) -> (Receiver<McpRequest>, Sender<()>) {
     let (server_tx, forward_rx) = mpsc::channel::<McpRequest>();
+    let (notify_tx, notify_rx) = mpsc::channel::<()>();
     std::thread::spawn(move || {
         // The exit code is irrelevant once the window is up: the thread ends on stdin EOF.
-        acas_mcp::serve_stdio_windowed(server_tx);
+        acas_mcp::serve_stdio_windowed(server_tx, notify_rx);
     });
     let (app_tx, app_rx) = mpsc::channel::<McpRequest>();
     std::thread::spawn(move || {
@@ -47,5 +51,5 @@ pub fn spawn_windowed_server(ctx: egui::Context) -> Receiver<McpRequest> {
             }
         }
     });
-    app_rx
+    (app_rx, notify_tx)
 }

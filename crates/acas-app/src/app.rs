@@ -7,7 +7,7 @@
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -146,6 +146,14 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// the server's engine jobs run on this app's engine host. `None` in the plain window
     /// (and in the headless server, which has no window at all).
     mcp_requests: Option<Receiver<McpRequest>>,
+    /// The app end of the windowed `--mcp` mode's notify channel: [`Self::show`] sends one
+    /// ping per frame in which the session revision changed, and the server thread turns each
+    /// ping into `notifications/resources/updated` for subscribed MCP clients. `None` in the
+    /// plain window.
+    mcp_notify: Option<Sender<()>>,
+    /// The session revision last pinged on `mcp_notify`, so a frame pings only when the
+    /// session actually changed since the last ping.
+    notified_revision: u64,
     /// Keeps the app tied to its engine type; the host itself is not generic.
     engine: PhantomData<E>,
 }
@@ -235,6 +243,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
             quitting: false,
             sent_title: None,
             mcp_requests: None,
+            mcp_notify: None,
+            notified_revision: 0,
             engine: PhantomData,
         })
     }
@@ -332,6 +342,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
+    /// The app with the app end of the windowed `--mcp` mode's notify channel:
+    /// [`Self::show`] sends one ping per frame in which the session revision changed, and the
+    /// server thread turns each ping into `notifications/resources/updated` for subscribed
+    /// clients. The last-pinged revision starts at the session's current revision, so changes
+    /// made before the channel was attached are not replayed.
+    pub fn with_mcp_notify(mut self, notify: Sender<()>) -> Self {
+        self.mcp_notify = Some(notify);
+        self.notified_revision = self.state.session.revision();
+        self
+    }
+
     /// Draws the whole window into `ui`, after opening the session file given on the command
     /// line, if any, draining the engine host's replies and the MCP request channel, and
     /// running the key machine on this frame's events.
@@ -351,6 +372,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // without any input; cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
         self.collect_replies(&ctx);
+        // The windowed `--mcp` mode's session-change ping: when the session revision moved
+        // since the last pinged one, send one ping on the notify channel — the server thread's
+        // drain task turns it into `notifications/resources/updated` for subscribed MCP
+        // clients, so typing in the window notifies them too, not only tool calls.
+        let revision = self.state.session.revision();
+        if revision != self.notified_revision {
+            self.notified_revision = revision;
+            if let Some(notify) = &self.mcp_notify {
+                let _ = notify.send(());
+            }
+        }
         // The windowed `--mcp` mode: drain the server thread's request channel, dispatching
         // each request as `Action::Mcp` through the normal path — its engine jobs go to the
         // host like any other command's, and the reply leaves on the request's channel when

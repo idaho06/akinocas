@@ -125,12 +125,14 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "open",
             "parse",
             "plot",
+            "redo",
             "reset",
             "save",
             "simplify",
             "solve",
             "substitute",
-            "taylor"
+            "taylor",
+            "undo"
         ],
         "{list}"
     );

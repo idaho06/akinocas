@@ -26,6 +26,24 @@ fn app_with_channel(responses: Vec<EngineResponse>) -> (App<FakeEngine>, mpsc::S
     (harness(app), tx)
 }
 
+/// An app with the scripted engine and both windowed MCP channels: the app end of the request
+/// channel, the request sender, and the notify (session-change ping) receiver.
+fn app_with_channels(
+    responses: Vec<EngineResponse>,
+) -> (
+    App<FakeEngine>,
+    mpsc::Sender<McpRequest>,
+    mpsc::Receiver<()>,
+) {
+    let (tx, rx) = mpsc::channel();
+    let (notify_tx, notify_rx) = mpsc::channel();
+    let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
+        .expect("app")
+        .with_mcp_requests(rx)
+        .with_mcp_notify(notify_tx);
+    (harness(app), tx, notify_rx)
+}
+
 /// Sends one request with a fresh reply channel and returns the reply receiver.
 fn send(tx: &mpsc::Sender<McpRequest>, kind: McpRequestKind) -> mpsc::Receiver<McpReply> {
     let (rtx, rrx) = mpsc::channel();
@@ -66,6 +84,31 @@ fn an_append_request_lands_as_an_entry_and_is_answered() {
         other => panic!("{other:?}"),
     }
     assert_eq!(h.state().session().entries().len(), 1, "the entry landed");
+}
+
+#[test]
+fn a_session_change_pings_the_notify_channel_and_a_quiet_frame_does_not() {
+    let (mut h, tx, notify) = app_with_channels(vec![]);
+    // Frames with no session change send no ping.
+    h.run_steps(2);
+    assert!(notify.try_recv().is_err(), "no ping without a change");
+    let rrx = send(
+        &tx,
+        McpRequestKind::Append {
+            text: "38*42".to_owned(),
+        },
+    );
+    h.run_steps(2);
+    let _ = await_reply(rrx);
+    // The append moved the session revision, so a frame pinged the server thread's notify
+    // channel — that ping becomes the client's `notifications/resources/updated`.
+    notify
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a ping after the append");
+    // Drain any further pings from the frames above, then a frame with no change sends none.
+    while notify.try_recv().is_ok() {}
+    h.run_steps(2);
+    assert!(notify.try_recv().is_err(), "no ping on a quiet frame");
 }
 
 #[test]

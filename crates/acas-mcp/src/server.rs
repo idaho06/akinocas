@@ -193,12 +193,6 @@ impl AkinoServer {
         }
     }
 
-    /// Builds the handler with the windowed backend: every tool call is sent as an
-    /// [`McpRequest`] on `requests`.
-    pub(crate) fn windowed(requests: Sender<McpRequest>) -> Self {
-        Self::windowed_with_notify(requests, None)
-    }
-
     /// Builds the windowed handler with the app→server ping channel: `notify`, when given, is
     /// drained once the service runs and turns pings into update notifications.
     pub(crate) fn windowed_with_notify(
@@ -419,9 +413,13 @@ pub(crate) fn run(file: Option<PathBuf>, source: EngineSource) -> i32 {
 
 /// Runs the windowed server on a dedicated current-thread runtime until stdin reaches EOF,
 /// returning the process exit code: 0 on a clean quit, 1 on any error. Every tool call goes
-/// out on `requests` for the app to drain with `update()`.
-pub(crate) fn run_windowed(requests: Sender<McpRequest>) -> i32 {
-    exit_code(serve_blocking(AkinoServer::windowed(requests)))
+/// out on `requests` for the app to drain with `update()`, and every ping on `notify` becomes a
+/// `notifications/resources/updated` for subscribed clients.
+pub(crate) fn run_windowed(requests: Sender<McpRequest>, notify: Receiver<()>) -> i32 {
+    exit_code(serve_blocking(AkinoServer::windowed_with_notify(
+        requests,
+        Some(notify),
+    )))
 }
 
 /// Serves `server` over the stdio transport on a fresh current-thread runtime, blocking until

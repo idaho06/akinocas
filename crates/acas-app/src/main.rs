@@ -53,9 +53,11 @@ fn main() -> eframe::Result {
                 None => app.with_welcome(),
             };
             // The windowed `--mcp` mode: the server runs on a thread against the window's
-            // session; its requests reach the app on a channel, drained each frame in `show`.
+            // session; its requests reach the app on a channel, drained each frame in `show`,
+            // and the app pings it on every session change for the update notifications.
             let app = if windowed_mcp {
-                app.with_mcp_requests(acas_app::mcp::spawn_windowed_server(cc.egui_ctx.clone()))
+                let (requests, notify) = acas_app::mcp::spawn_windowed_server(cc.egui_ctx.clone());
+                app.with_mcp_requests(requests).with_mcp_notify(notify)
             } else {
                 app
             };
