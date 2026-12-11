@@ -1,8 +1,8 @@
 # ADR 0039 — MCP ergonomics for LLM runners: `screenshot`, better `plot`, structured replies, `parse`, `steps`, live `acas://entries`, `undo`/`redo`
 
-- **Status:** Proposed (written by Vibe after driving three live MCP sessions on 2026-12-11;
-  owner to confirm each item). Each item **P1–P8** below is self-contained and shippable in its
-  own vibe session; run the sessions in the order given under "Ordering" to avoid merge conflicts.
+- **Status:** Decided (owner, 2026-12-11): all six items shipped — P6, P4, P8, P7 and P2 landed
+  first, P1 (`screenshot`) last and was live-verified on a Wayland display. The deferred ideas
+  (a `batch` tool, non-blocking job submit/poll) stay out of scope.
 - **Date:** 2026-12-11
 
 ## Context
