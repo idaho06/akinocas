@@ -643,8 +643,7 @@ fn plot_add_svg(
         state.session.set_plot_view(PlotView {
             x: view.x,
             y: view.y,
-            lock_aspect: current.lock_aspect,
-            grid: current.grid,
+            ..current
         });
     }
     // A mirrored window shows the new curves: setting the last-shown place reveals a hidden

@@ -1106,17 +1106,17 @@ fn plot_reply(
     match reply {
         McpReply::Plot(Ok((curves, svg))) => {
             // A transient plot's curves point at no entry, so the reply names no `#n` tags.
+            let exprs = labels.join(", ");
             let tags = if transient {
                 Vec::new()
             } else {
                 curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>()
             };
             let line = if transient {
-                format!("transient plot: {}", labels.join(", "))
+                format!("transient plot: {exprs}")
             } else {
-                let numbers = tags.join(", ");
                 let noun = if curves.len() == 1 { "curve" } else { "curves" };
-                format!("{noun} {numbers}: {}", labels.join(", "))
+                format!("{noun} {}: {exprs}", tags.join(", "))
             };
             let structured = (format == ReplyFormat::Json).then(|| {
                 json!({
