@@ -194,6 +194,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "int(",
         "ellipse",
         "parse",
+        "json",
     ] {
         assert!(
             instructions.contains(needle),
@@ -280,6 +281,7 @@ fn getting_start_session_returns_its_messages() {
     assert!(text.contains("simplify"), "{text}");
     assert!(text.contains("step by step"), "{text}");
     assert!(text.contains("parse"), "{text}");
+    assert!(text.contains("json"), "{text}");
 }
 
 #[test]
