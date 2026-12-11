@@ -134,7 +134,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// `None` while the welcome screen takes the central panel.
     entries_rect: Option<egui::Rect>,
     /// The pending screenshot: what it
-    /// is for (a plot export, the clipboard or an MCP request), and the slot
+    /// is for (a plot export, a view export, the clipboard or an MCP request), and the slot
     /// [`Self::request_shot`]'s `request_screenshot` callback fills; [`Self::finish_shot`] takes
     /// it on a later frame. While one is pending a second request is ignored.
     shot: Option<(ShotTarget, ShotSlot)>,
@@ -678,11 +678,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// directory, and [`acas_commands::Effect::SavePreferences`] applies the math font and size
     /// at once and writes the preferences file, and
     /// [`acas_commands::Effect::ExportPlot`] / [`acas_commands::Effect::CopyPlotImage`] write the
-    /// plot's picture: the SVG is built from the pane's curves and written at once, answered with
-    /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export and the clipboard
-    /// copy need a screenshot, so they start one ([`Self::request_shot`]) and are finished on a
-    /// later frame in [`Self::show`]. An accept of the author line that fails to parse is marked,
-    /// so the line shows the error.
+    /// plot's picture and [`acas_commands::Effect::ExportView`] writes the window's view as a
+    /// PNG: the SVG is built from the pane's curves and written at once, answered with
+    /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export, the clipboard
+    /// copy and the view export need a screenshot, so they start one ([`Self::request_shot`]) and
+    /// are finished on a later frame in [`Self::show`]. An accept of the author line that
+    /// fails to parse is marked, so the line shows the error.
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // Whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
@@ -747,9 +748,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
                         follow_ups.push(Action::Notice(MessageKind::Error, issues.join("; ")));
                     }
                 }
-                // The SVG is built from the pane's curves and written at once; the PNG and the
-                // clipboard copy need a screenshot, finished on a later frame
-                // ([`Self::finish_shot`]).
+                // The SVG is built from the pane's curves and written at once; the PNG, the
+                // clipboard copy and the view export need a screenshot, finished on a later
+                // frame ([`Self::finish_shot`]).
                 Effect::ExportPlot { path, format } => match format {
                     PlotFormat::Svg => {
                         let svg = crate::plot::svg_of(&self.state, &mut self.plot);
@@ -762,7 +763,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     PlotFormat::Png => self.request_shot(ctx, ShotTarget::Png(path)),
                 },
                 Effect::CopyPlotImage => self.request_shot(ctx, ShotTarget::Clipboard),
-                Effect::ExportView { .. } => todo!(),
+                // File ▸ Export view as PNG: a screenshot of the whole window.
+                Effect::ExportView { path } => self.request_shot(ctx, ShotTarget::ViewPng(path)),
                 // Run by the runtime itself, never returned.
                 Effect::RunEngine(..)
                 | Effect::CancelEngine(_)
@@ -821,10 +823,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// Starts a screenshot for `target` (PNG export, Copy plot as image, an MCP request): asks
-    /// egui for a screenshot of the window — the callback stores the image in [`Self::shot`]
-    /// and asks for a repaint, so the next frame's [`Self::show`] finishes the shot. While a
-    /// shot is pending a second request is ignored.
+    /// Starts a screenshot for `target` (plot PNG export, view PNG export, Copy plot as image,
+    /// an MCP request): asks egui for a screenshot of the window — the callback stores the
+    /// image in [`Self::shot`] and asks for a repaint, so the next frame's [`Self::show`]
+    /// finishes the shot. While a shot is pending a second request is ignored.
     fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
         if self.shot.is_some() {
             return;
@@ -843,14 +845,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Finishes a pending screenshot once egui delivered it and the rect to crop is known: the
     /// plot exports crop to the plot pane's frame — the image is then encoded and written as a
     /// PNG, answered `FileWritten`/`FileFailed` (purpose `ExportPlot`), or put on the
-    /// clipboard — while an MCP shot crops its own target's rect and its PNG's bytes are
-    /// replied as [`McpReply::Image`] (or a [`McpReply::Text`] error when the target is not on
-    /// screen or the encoding fails).
+    /// clipboard — the view export crops to the whole window and its PNG is written the same way
+    /// (purpose `ExportView`), while an MCP shot crops its own target's rect and its PNG's
+    /// bytes are replied as [`McpReply::Image`] (or a [`McpReply::Text`] error when the target
+    /// is not on screen or the encoding fails).
     fn finish_shot(&mut self, ctx: &egui::Context) {
-        // The pending shot's crop rect — the plot pane's frame for the exports, the MCP
-        // target's own rect for a screenshot request — and whether it is an MCP shot.
+        // The pending shot's crop rect — the plot pane's frame for the plot exports, the whole
+        // window for the view export, the MCP target's own rect for a screenshot request — and
+        // whether it is an MCP shot.
         let (rect, is_mcp) = match &self.shot {
             Some((ShotTarget::Mcp { target, .. }, _)) => (self.shot_rect(ctx, target), true),
+            Some((ShotTarget::ViewPng(_), _)) => (self.shot_rect(ctx, "window"), false),
             Some(_) => (self.plot.frame(), false),
             None => return,
         };
@@ -888,6 +893,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 let answer = match crate::export::png_of(&image, rect, ppp) {
                     Ok(bytes) => write_answer(FilePurpose::ExportPlot, path, &bytes),
                     Err(error) => Action::FileFailed(FilePurpose::ExportPlot, path, error),
+                };
+                self.dispatch(ctx, answer);
+            }
+            ShotTarget::ViewPng(path) => {
+                // The whole window is always on screen, so its rect is known.
+                let Some(rect) = rect else { return };
+                let answer = match crate::export::png_of(&image, rect, ppp) {
+                    Ok(bytes) => write_answer(FilePurpose::ExportView, path, &bytes),
+                    Err(error) => Action::FileFailed(FilePurpose::ExportView, path, error),
                 };
                 self.dispatch(ctx, answer);
             }
@@ -1247,6 +1261,10 @@ pub(crate) enum ShotTarget {
     /// Encode the cropped screenshot as a PNG and write it to this path, answering
     /// `Action::FileWritten`/`Action::FileFailed` with purpose `FilePurpose::ExportPlot`.
     Png(PathBuf),
+    /// Encode the screenshot cropped to the whole window as a PNG and write it to this path,
+    /// answering `Action::FileWritten`/`Action::FileFailed` with purpose
+    /// `FilePurpose::ExportView`.
+    ViewPng(PathBuf),
     /// Put the cropped screenshot on the clipboard (`Context::copy_image`).
     Clipboard,
     /// An MCP `screenshot` request: capture `target` (`window`, `entries` or `plot`) and
