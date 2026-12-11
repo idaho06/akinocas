@@ -40,6 +40,8 @@ struct Rig {
     client_rt: tokio::runtime::Runtime,
     /// The app side's end of the request channel.
     requests: mpsc::Receiver<McpRequest>,
+    /// The app→server ping the app's frame loop sends when the session revision changes.
+    app_notify: mpsc::Sender<()>,
     /// The app's state the receiver loop updates.
     state: AppState,
     /// The app's command registry.
@@ -52,7 +54,8 @@ impl Rig {
     /// Starts the server with the windowed backend and the scripted engine.
     fn new(script: Vec<EngineResponse>) -> Self {
         let (sender, requests) = mpsc::channel::<McpRequest>();
-        let server = acas_mcp::testing::windowed_server(sender);
+        let (app_notify, notify_rx) = mpsc::channel::<()>();
+        let server = acas_mcp::testing::windowed_server(sender, notify_rx);
         let (server_io, client) = tokio::io::duplex(64 * 1024);
         let io = tokio::io::split(server_io);
         std::thread::spawn(move || {
@@ -70,6 +73,7 @@ impl Rig {
                 .build()
                 .expect("the client runtime starts"),
             requests,
+            app_notify,
             state: AppState::new(),
             registry: Registry::builtin(),
             engine: SyncRunner::new(FakeEngine::with_responses(script)),
@@ -100,6 +104,40 @@ impl Rig {
             }
         });
         serde_json::from_slice(&line).expect("the reply line is one JSON value")
+    }
+
+    /// Waits up to `secs` for a protocol line `pred` accepts, skipping the others; None on
+    /// timeout — so a missing notification fails the test instead of hanging it.
+    fn await_line(&mut self, secs: u64, pred: impl Fn(&Value) -> bool) -> Option<Value> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let read = self
+                .client_rt
+                .block_on(tokio::time::timeout(remaining, async {
+                    let mut line = Vec::new();
+                    loop {
+                        let mut byte = [0u8; 1];
+                        let read = self.client.read(&mut byte).await.expect("read");
+                        assert!(read > 0, "the server closed the pipe");
+                        line.push(byte[0]);
+                        if byte[0] == b'\n' {
+                            break;
+                        }
+                    }
+                    line
+                }));
+            let Ok(line) = read else {
+                return None;
+            };
+            let value: Value = serde_json::from_slice(&line).expect("one JSON value per line");
+            if pred(&value) {
+                return Some(value);
+            }
+        }
     }
 
     /// Sends a request and reads its reply.
@@ -174,7 +212,7 @@ impl Rig {
 }
 
 #[test]
-fn tools_list_has_the_twenty_one_tools_over_the_channel() {
+fn tools_list_has_all_the_tools_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
     let list = rig.request(2, "tools/list", json!({}));
@@ -203,12 +241,14 @@ fn tools_list_has_the_twenty_one_tools_over_the_channel() {
             "open",
             "parse",
             "plot",
+            "redo",
             "reset",
             "save",
             "simplify",
             "solve",
             "substitute",
-            "taylor"
+            "taylor",
+            "undo"
         ],
         "{list}"
     );
@@ -344,8 +384,12 @@ fn resources_and_prompts_are_served_over_the_windowed_backend() {
     let resources = list["result"]["resources"]
         .as_array()
         .expect("a resources array");
-    assert_eq!(resources.len(), 1, "{list}");
-    assert_eq!(resources[0]["uri"], json!("acas://syntax"), "{list}");
+    let mut uris: Vec<&str> = resources
+        .iter()
+        .map(|r| r["uri"].as_str().expect("a uri"))
+        .collect();
+    uris.sort_unstable();
+    assert_eq!(uris, ["acas://entries", "acas://syntax"], "{list}");
     let read = rig.request(3, "resources/read", json!({"uri": "acas://syntax"}));
     let text = read["result"]["contents"][0]["text"]
         .as_str()
@@ -431,4 +475,48 @@ fn a_parse_error_is_a_tool_error_over_the_channel() {
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     assert!(!Rig::text(&res).is_empty(), "{res}");
     assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
+
+#[test]
+fn undo_and_redo_cross_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "append", json!({"expr": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = rig.call(3, "undo", json!({}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(rig.state.session.entries().is_empty(), "the entry is gone");
+    let res = rig.call(4, "undo", json!({}));
+    assert_eq!(Rig::text(&res), "nothing to undo", "{res}");
+    let res = rig.call(5, "redo", json!({}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("#1"), "{res}");
+    assert_eq!(rig.state.session.entries().len(), 1);
+}
+
+#[test]
+fn a_subscribed_client_is_notified_when_the_app_session_changes() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let sub = rig.request(2, "resources/subscribe", json!({"uri": "acas://entries"}));
+    assert!(sub["result"].is_object(), "{sub}");
+    let res = rig.call(3, "append", json!({"expr": "x^2"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The app's frame loop pings the server when the session revision changed.
+    rig.app_notify.send(()).expect("the ping goes through");
+    let note = rig
+        .await_line(5, |line| {
+            line["method"] == json!("notifications/resources/updated")
+        })
+        .expect("the resources/updated notification arrives");
+    assert_eq!(note["params"]["uri"], json!("acas://entries"), "{note}");
+    // Reading the resource now returns the new entry, as a JSON array of lines.
+    let read = rig.request(4, "resources/read", json!({"uri": "acas://entries"}));
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("a text content");
+    let lines: Vec<&str> = serde_json::from_str(text).expect("a JSON array of lines");
+    assert_eq!(lines.len(), 1, "{text}");
+    assert!(lines[0].contains("#1"), "{text}");
+    assert!(lines[0].contains("x^2"), "{text}");
 }

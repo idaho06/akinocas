@@ -3,8 +3,12 @@
 //! Invariant: stdout is the protocol channel, so only rmcp writes to it; diagnostics go to
 //! stderr through the subscriber [`crate::serve_stdio`] installs.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc::Sender};
+use std::sync::{
+    Arc, Mutex,
+    mpsc::{Receiver, Sender},
+};
 
 use acas_commands::{
     Action, AppState, Effect, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
@@ -15,13 +19,13 @@ use acas_engine::{
 };
 use acas_session::Session;
 use rmcp::{
-    RoleServer, ServerHandler, ServiceExt,
+    Peer, RoleServer, ServerHandler, ServiceExt,
     handler::server::router::tool::ToolRouter,
     model::{
         ErrorData, GetPromptRequestParams, GetPromptResponse, GetPromptResult, Implementation,
         ListPromptsResult, ListResourcesResult, PaginatedRequestParams, Prompt, PromptMessage,
         ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, Role, ServerCapabilities, ServerConfig,
+        ResourceContents, ResourceUpdatedNotificationParam, Role, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
     tool_handler,
@@ -158,6 +162,13 @@ pub struct AkinoServer {
     tool_router: ToolRouter<Self>,
     /// Where the tool calls are answered: in-process (headless) or by the app (windowed).
     pub(crate) backend: Backend,
+    /// The resource URIs the client subscribed to with `resources/subscribe`.
+    subscriptions: Arc<Mutex<HashSet<String>>>,
+    /// The peer of the running service, set once it serves; out-of-band notifications go through
+    /// it.
+    peer: Arc<Mutex<Option<Peer<RoleServer>>>>,
+    /// Windowed mode's app→server channel: the app sends one ping per session change.
+    notify_rx: Arc<Mutex<Option<Receiver<()>>>>,
 }
 
 impl AkinoServer {
@@ -166,13 +177,29 @@ impl AkinoServer {
         Self {
             tool_router: Self::tool_router(),
             backend,
+            subscriptions: Arc::new(Mutex::new(HashSet::new())),
+            peer: Arc::new(Mutex::new(None)),
+            notify_rx: Arc::new(Mutex::new(None)),
         }
     }
 
     /// Builds the handler with the windowed backend: every tool call is sent as an
     /// [`McpRequest`] on `requests`.
     pub(crate) fn windowed(requests: Sender<McpRequest>) -> Self {
-        Self::new(Backend::Windowed(requests))
+        Self::windowed_with_notify(requests, None)
+    }
+
+    /// Builds the windowed handler with the app→server ping channel: `notify`, when given, is
+    /// drained once the service runs and turns pings into update notifications.
+    pub(crate) fn windowed_with_notify(
+        requests: Sender<McpRequest>,
+        notify: Option<Receiver<()>>,
+    ) -> Self {
+        let server = Self::new(Backend::Windowed(requests));
+        if let Ok(mut slot) = server.notify_rx.lock() {
+            *slot = notify;
+        }
+        server
     }
 }
 
@@ -370,7 +397,58 @@ fn write_record(engine: &Mutex<EngineSlot>) {
 async fn serve(server: AkinoServer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // stdio_pipes drives the streams through the tokio IO reactor when both are FIFOs — the way
     // MCP clients launch stdio servers — and falls back to blocking stdio handles otherwise.
+    let wiring = server.clone();
     let service = server.serve(rmcp::transport::stdio_pipes()).await?;
+    wire_notifications(&wiring, service.peer().clone());
     service.waiting().await?;
     Ok(())
+}
+
+/// Wires `server`'s notification plumbing to a running service: remembers the `peer`, and when
+/// a notify receiver is set (windowed mode), spawns the task that turns the app's session-change
+/// pings into `notifications/resources/updated` for subscribed clients.
+pub(crate) fn wire_notifications(server: &AkinoServer, peer: Peer<RoleServer>) {
+    if let Ok(mut slot) = server.peer.lock() {
+        *slot = Some(peer);
+    }
+    let notify = server
+        .notify_rx
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take());
+    let Some(rx) = notify else {
+        return;
+    };
+    let subscriptions = Arc::clone(&server.subscriptions);
+    let peer_slot = Arc::clone(&server.peer);
+    tokio::spawn(async move {
+        let (ping_tx, mut ping_rx) = tokio::sync::mpsc::channel::<()>(64);
+        tokio::task::spawn_blocking(move || {
+            while rx.recv().is_ok() && ping_tx.blocking_send(()).is_ok() {}
+        });
+        while ping_rx.recv().await.is_some() {
+            notify_entries_changed(&subscriptions, &peer_slot).await;
+        }
+    });
+}
+
+/// Sends `notifications/resources/updated` for the entries resource when the client subscribed
+/// to it and the peer is known.
+async fn notify_entries_changed(
+    subscriptions: &Mutex<HashSet<String>>,
+    peer_slot: &Mutex<Option<Peer<RoleServer>>>,
+) {
+    let subscribed = subscriptions
+        .lock()
+        .map(|set| set.contains(content::ENTRIES_URI))
+        .unwrap_or(false);
+    if !subscribed {
+        return;
+    }
+    let peer = peer_slot.lock().ok().and_then(|slot| slot.clone());
+    if let Some(peer) = peer {
+        let _ = peer
+            .notify_resource_updated(ResourceUpdatedNotificationParam::new(content::ENTRIES_URI))
+            .await;
+    }
 }

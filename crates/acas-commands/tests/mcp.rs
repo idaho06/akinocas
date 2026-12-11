@@ -444,3 +444,52 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
     // A mirrored window shows the new curve: the pane is no longer hidden.
     assert_ne!(state.session.pane(), PanePlace::Hidden);
 }
+
+#[test]
+fn undo_removes_the_last_entry_and_replies_the_new_entries_list() {
+    let mut state = AppState::new();
+    for text in ["x", "y"] {
+        let (req, rx) = request(McpRequestKind::Append {
+            text: text.to_owned(),
+        });
+        apply(&mut state, req);
+        rx.recv().expect("a reply");
+    }
+    let (req, rx) = request(McpRequestKind::Undo);
+    apply(&mut state, req);
+    let list = text_reply(&rx).expect("ok");
+    assert_eq!(state.session.entries().len(), 1);
+    assert!(list.contains("#1"), "{list}");
+    assert!(!list.contains("#2"), "{list}");
+}
+
+#[test]
+fn undo_without_a_change_is_a_normal_success() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Undo);
+    apply(&mut state, req);
+    assert_eq!(text_reply(&rx).expect("ok"), "nothing to undo");
+    let (req, rx) = request(McpRequestKind::Redo);
+    apply(&mut state, req);
+    assert_eq!(text_reply(&rx).expect("ok"), "nothing to redo");
+}
+
+#[test]
+fn redo_reapplies_the_undone_entry() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Undo);
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    assert!(state.session.entries().is_empty());
+    let (req, rx) = request(McpRequestKind::Redo);
+    apply(&mut state, req);
+    let list = text_reply(&rx).expect("ok");
+    assert_eq!(state.session.entries().len(), 1);
+    assert!(list.contains("#1"), "{list}");
+    assert!(list.contains("x^2"), "{list}");
+}

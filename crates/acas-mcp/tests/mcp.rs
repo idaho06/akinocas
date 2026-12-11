@@ -4,7 +4,9 @@
 #![cfg(feature = "test-serve")]
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -12,7 +14,8 @@ use serde_json::{Value, json};
 struct Server {
     child: Child,
     stdin: Option<ChildStdin>,
-    lines: BufReader<ChildStdout>,
+    /// Every stdout line, forwarded by a reader thread so reads can time out.
+    lines: Receiver<String>,
 }
 
 /// The `initialize` params the tests send.
@@ -34,10 +37,23 @@ impl Server {
             .expect("the server binary starts");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = child.stdout.take().expect("stdout");
+        let (line_tx, lines): (Sender<String>, Receiver<String>) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                match line {
+                    Ok(line) => {
+                        if line_tx.send(line).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
         Self {
             child,
             stdin: Some(stdin),
-            lines: BufReader::new(stdout),
+            lines,
         }
     }
 
@@ -61,10 +77,28 @@ impl Server {
     }
 
     fn reply(&mut self) -> Value {
-        let mut line = String::new();
-        let read = self.lines.read_line(&mut line).expect("a reply line");
-        assert!(read > 0, "the server closed stdout");
+        let line = self.lines.recv().expect("a reply line");
         serde_json::from_str(&line).expect("every stdout line is one JSON value")
+    }
+
+    /// Waits up to `secs` for a stdout line `pred` accepts, skipping the others; None on
+    /// timeout — so a missing notification fails the test instead of hanging it.
+    fn await_line(&mut self, secs: u64, pred: impl Fn(&Value) -> bool) -> Option<Value> {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let Ok(line) = self.lines.recv_timeout(remaining) else {
+                return None;
+            };
+            let value: Value =
+                serde_json::from_str(&line).expect("every stdout line is one JSON value");
+            if pred(&value) {
+                return Some(value);
+            }
+        }
     }
 
     /// Performs the handshake up to `notifications/initialized`.
@@ -131,12 +165,14 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "open",
             "parse",
             "plot",
+            "redo",
             "reset",
             "save",
             "simplify",
             "solve",
             "substitute",
-            "taylor"
+            "taylor",
+            "undo"
         ],
         "{list}"
     );
@@ -195,6 +231,8 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "ellipse",
         "parse",
         "json",
+        "acas://entries",
+        "undo",
     ] {
         assert!(
             instructions.contains(needle),
@@ -204,20 +242,134 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
 }
 
 #[test]
-fn resources_list_has_the_syntax_resource() {
+fn resources_list_has_the_syntax_and_entries_resources() {
     let mut s = Server::spawn();
     s.handshake();
     let list = s.request(2, "resources/list", json!({}));
     let resources = list["result"]["resources"]
         .as_array()
         .expect("a resources array");
-    assert_eq!(resources.len(), 1, "{list}");
-    assert_eq!(resources[0]["uri"], json!("acas://syntax"), "{list}");
-    assert_eq!(resources[0]["mimeType"], json!("text/markdown"), "{list}");
+    let mut uris: Vec<&str> = resources
+        .iter()
+        .map(|r| r["uri"].as_str().expect("a uri"))
+        .collect();
+    uris.sort_unstable();
+    assert_eq!(uris, ["acas://entries", "acas://syntax"], "{list}");
+    let syntax = resources
+        .iter()
+        .find(|r| r["uri"] == json!("acas://syntax"))
+        .expect("the syntax resource");
+    assert_eq!(syntax["mimeType"], json!("text/markdown"), "{list}");
+    let entries = resources
+        .iter()
+        .find(|r| r["uri"] == json!("acas://entries"))
+        .expect("the entries resource");
+    assert_eq!(entries["mimeType"], json!("application/json"), "{list}");
     assert!(
-        !resources[0]["name"].as_str().expect("a name").is_empty(),
+        !entries["name"].as_str().expect("a name").is_empty(),
         "{list}"
     );
+}
+
+#[test]
+fn reading_the_entries_resource_returns_the_entries_as_json() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let appended = s.request(
+        2,
+        "tools/call",
+        json!({"name": "append", "arguments": {"expr": "x^2"}}),
+    );
+    assert_ne!(appended["result"]["isError"], json!(true), "{appended}");
+    let read = s.request(3, "resources/read", json!({"uri": "acas://entries"}));
+    let contents = read["result"]["contents"]
+        .as_array()
+        .expect("a contents array");
+    assert_eq!(contents.len(), 1, "{read}");
+    let text = contents[0]["text"].as_str().expect("a text content");
+    let lines: Vec<&str> = serde_json::from_str(text).expect("the body is a JSON array");
+    assert_eq!(lines.len(), 1, "{text}");
+    assert!(lines[0].contains("#1"), "{text}");
+    assert!(lines[0].contains("x^2"), "{text}");
+}
+
+#[test]
+fn subscribing_to_entries_then_appending_sends_a_resources_updated_notification() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let sub = s.request(2, "resources/subscribe", json!({"uri": "acas://entries"}));
+    assert!(sub["result"].is_object(), "{sub}");
+    let unsub = s.request(3, "resources/unsubscribe", json!({"uri": "acas://entries"}));
+    assert!(unsub["result"].is_object(), "{unsub}");
+    let sub = s.request(4, "resources/subscribe", json!({"uri": "acas://entries"}));
+    assert!(sub["result"].is_object(), "{sub}");
+    s.send(json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {"name": "append", "arguments": {"expr": "x^2"}}
+    }));
+    // The append's reply and the update notification both arrive as lines.
+    let reply = s
+        .await_line(5, |line| line["id"] == json!(5))
+        .expect("the append reply arrived");
+    assert!(reply["result"].is_object(), "{reply}");
+    let notification = s
+        .await_line(5, |line| {
+            line["method"] == json!("notifications/resources/updated")
+        })
+        .expect("the resources/updated notification arrived");
+    assert_eq!(
+        notification["params"]["uri"],
+        json!("acas://entries"),
+        "{notification}"
+    );
+}
+
+#[test]
+fn subscribing_to_an_unknown_resource_is_a_json_rpc_error() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let res = s.request(2, "resources/subscribe", json!({"uri": "acas://bogus"}));
+    assert!(res["error"].is_object(), "{res}");
+}
+
+#[test]
+fn undo_and_redo_tools_over_pipes() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let appended = s.request(
+        2,
+        "tools/call",
+        json!({"name": "append", "arguments": {"expr": "x^2"}}),
+    );
+    assert!(
+        appended["result"]["content"][0]["text"]
+            .as_str()
+            .expect("a text block")
+            .contains("#1"),
+        "{appended}"
+    );
+    let undo = s.request(3, "tools/call", json!({"name": "undo", "arguments": {}}));
+    assert_ne!(undo["result"]["isError"], json!(true), "{undo}");
+    let text = undo["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(!text.contains("#1"), "the entry is gone: {text}");
+    let undo_again = s.request(4, "tools/call", json!({"name": "undo", "arguments": {}}));
+    assert_ne!(undo_again["result"]["isError"], json!(true), "{undo_again}");
+    assert_eq!(
+        undo_again["result"]["content"][0]["text"],
+        json!("nothing to undo"),
+        "{undo_again}"
+    );
+    let redo = s.request(5, "tools/call", json!({"name": "redo", "arguments": {}}));
+    assert_ne!(redo["result"]["isError"], json!(true), "{redo}");
+    let text = redo["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("#1"), "{text}");
+    assert!(text.contains("x^2"), "{text}");
 }
 
 #[test]

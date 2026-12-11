@@ -101,9 +101,13 @@ pub mod testing {
     use crate::server::AkinoServer;
 
     /// Builds the server with the windowed backend: every tool call goes out on `requests` for
-    /// the test's app-side loop to drain with `update()`.
-    pub fn windowed_server(requests: Sender<McpRequest>) -> AkinoServer {
-        AkinoServer::windowed(requests)
+    /// the test's app-side loop to drain with `update()`, and `notify` carries the app→server
+    /// session-change pings the app's frame loop sends.
+    pub fn windowed_server(
+        requests: Sender<McpRequest>,
+        notify: std::sync::mpsc::Receiver<()>,
+    ) -> AkinoServer {
+        AkinoServer::windowed_with_notify(requests, Some(notify))
     }
 
     /// Serves `server` over the `io` pair until the peer closes; Ok means the service quit
@@ -116,7 +120,9 @@ pub mod testing {
         R: tokio::io::AsyncRead + Send + Unpin + 'static,
         W: tokio::io::AsyncWrite + Send + Unpin + 'static,
     {
+        let wiring = server.clone();
         let service = server.serve(io).await?;
+        crate::server::wire_notifications(&wiring, service.peer().clone());
         service.waiting().await?;
         Ok(())
     }

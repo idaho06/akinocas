@@ -150,6 +150,10 @@ pub enum McpRequestKind {
     },
     /// Clear the session.
     Reset,
+    /// Undo the last session change and reply the new entries list.
+    Undo,
+    /// Redo the last undone change and reply the new entries list.
+    Redo,
     /// Save the session to `path` (the caller checked the path policy).
     Save {
         /// The file path.
@@ -365,6 +369,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             state.session = Session::new();
             send(reply, McpReply::Text(Ok("session reset".to_owned())));
         }
+        McpRequestKind::Undo | McpRequestKind::Redo => todo!(),
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),

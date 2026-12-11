@@ -7,6 +7,9 @@ use std::sync::LazyLock;
 /// The URI of the input-syntax resource.
 pub(crate) const SYNTAX_URI: &str = "acas://syntax";
 
+/// The URI of the live session-entries resource.
+pub(crate) const ENTRIES_URI: &str = "acas://entries";
+
 /// The name of the start prompt.
 pub(crate) const START_SESSION: &str = "start_session";
 
