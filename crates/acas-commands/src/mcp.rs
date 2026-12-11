@@ -151,6 +151,12 @@ pub enum McpRequestKind {
         /// The 1-based position.
         n: usize,
     },
+    /// Show how the entry at the 1-based position `n` was obtained: its `#n` line and its
+    /// provenance as a `from: …` line.
+    Steps {
+        /// The 1-based position.
+        n: usize,
+    },
     /// Clear the session.
     Reset,
     /// Undo the last session change and reply the new entries list.
@@ -361,6 +367,9 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             Some(entry) => send(reply, McpReply::Text(Ok(entry_text(*n, entry)))),
             None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
         },
+        McpRequestKind::Steps { .. } => {
+            send(reply, McpReply::Text(Err("unimplemented".to_owned())))
+        }
         McpRequestKind::Reset => {
             state.session = Session::new();
             send(reply, McpReply::Text(Ok("session reset".to_owned())));

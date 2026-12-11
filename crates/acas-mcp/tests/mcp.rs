@@ -170,6 +170,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "save",
             "simplify",
             "solve",
+            "steps",
             "substitute",
             "taylor",
             "undo"
@@ -233,6 +234,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "json",
         "acas://entries",
         "undo",
+        "`steps`",
     ] {
         assert!(
             instructions.contains(needle),
@@ -373,6 +375,31 @@ fn undo_and_redo_tools_over_pipes() {
 }
 
 #[test]
+fn steps_tool_over_pipes_shows_the_entry_and_its_origin() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let appended = s.request(
+        2,
+        "tools/call",
+        json!({"name": "append", "arguments": {"expr": "x^2"}}),
+    );
+    assert_ne!(appended["result"]["isError"], json!(true), "{appended}");
+    let steps = s.request(3, "tools/call", json!({"name": "steps", "arguments": {"n": 1}}));
+    assert_ne!(steps["result"]["isError"], json!(true), "{steps}");
+    let text = steps["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("#1: x^2"), "{text}");
+    assert!(text.contains("from: typed"), "{text}");
+    let unknown = s.request(4, "tools/call", json!({"name": "steps", "arguments": {"n": 9}}));
+    assert_eq!(unknown["result"]["isError"], json!(true), "{unknown}");
+    let err = unknown["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(err.contains("no entry #9"), "{err}");
+}
+
+#[test]
 fn reading_the_syntax_resource_returns_the_reference() {
     let mut s = Server::spawn();
     s.handshake();
@@ -434,6 +461,7 @@ fn getting_start_session_returns_its_messages() {
     assert!(text.contains("step by step"), "{text}");
     assert!(text.contains("parse"), "{text}");
     assert!(text.contains("json"), "{text}");
+    assert!(text.contains("`steps`"), "{text}");
 }
 
 #[test]

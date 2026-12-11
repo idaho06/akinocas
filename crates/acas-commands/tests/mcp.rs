@@ -210,6 +210,56 @@ fn entries_lists_and_entry_picks_one() {
 }
 
 #[test]
+fn steps_replies_the_entry_line_and_its_origin() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Steps { n: 1 });
+    apply(&mut state, req);
+    let text = text_reply(&rx).expect("ok");
+    assert!(text.contains("#1: x^2"), "{text}");
+    assert!(text.contains("from: typed"), "{text}");
+    let (req, rx) = request(McpRequestKind::Steps { n: 9 });
+    apply(&mut state, req);
+    assert_eq!(text_reply(&rx), Err("no entry #9".to_owned()));
+}
+
+#[test]
+fn steps_of_a_command_result_names_the_tool() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: "2x+3x".to_owned(),
+        op: McpOp::Simplify,
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            *job,
+            Ok(EngineOutput {
+                results: vec![int(5)],
+                note: None,
+            }),
+        ),
+    );
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Steps { n: 1 });
+    apply(&mut state, req);
+    let text = text_reply(&rx).expect("ok");
+    assert!(text.contains("#1: 5"), "{text}");
+    assert!(text.contains("from: simplify(typed)"), "{text}");
+}
+
+#[test]
 fn reset_clears_the_session() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::Append {
