@@ -290,6 +290,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         // The menu items' App commands.
         "export.latex" => return export::run(state),
         "export.plot" => return export::run_plot(state),
+        "export.view" => return export::run_view(state),
         "app.preferences" => prefs_form::open(state),
         "app.reset_preferences" => prefs_form::open_reset(state),
         "app.quit"

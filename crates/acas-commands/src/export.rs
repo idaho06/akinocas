@@ -157,3 +157,15 @@ pub(crate) fn plot_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     }
     vec![Effect::ExportPlot { path, format }]
 }
+
+/// `export.view` (stub).
+pub(crate) fn run_view(state: &mut AppState) -> Vec<Effect> {
+    let _ = state;
+    todo!()
+}
+
+/// `FileChosen(ExportView, path)` (stub).
+pub(crate) fn view_chosen(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    let _ = (state, path);
+    todo!()
+}

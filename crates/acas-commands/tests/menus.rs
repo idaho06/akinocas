@@ -41,6 +41,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Save as…", "session.save_as"),
             ("Export LaTeX…", "export.latex"),
             ("Export plot as SVG/PNG…", "export.plot"),
+            ("Export view as PNG…", "export.view"),
             ("Preferences…", "app.preferences"),
             ("Reset preferences", "app.reset_preferences"),
             ("Quit", "app.quit"),
@@ -485,7 +486,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
     assert_eq!(letters("Edit"), "urcopyldia");
-    assert_eq!(letters("File"), "nopsaexrtq");
+    assert_eq!(letters("File"), "nopsaexrftq");
     // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");
     assert_eq!(letters("Session"), "imdae");

@@ -762,6 +762,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                     PlotFormat::Png => self.request_shot(ctx, ShotTarget::Png(path)),
                 },
                 Effect::CopyPlotImage => self.request_shot(ctx, ShotTarget::Clipboard),
+                Effect::ExportView { .. } => todo!(),
                 // Run by the runtime itself, never returned.
                 Effect::RunEngine(..)
                 | Effect::CancelEngine(_)

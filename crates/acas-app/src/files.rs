@@ -71,6 +71,7 @@ fn run_dialog(request: &FileRequest) -> Option<PathBuf> {
         FilePurpose::ExportPlot => dialog
             .add_filter("SVG image", &["svg"])
             .add_filter("PNG image", &["png"]),
+        FilePurpose::ExportView => dialog.add_filter("PNG image", &["png"]),
     };
     if let Some(suggested) = &request.suggested {
         if let Some(parent) = suggested.parent() {
