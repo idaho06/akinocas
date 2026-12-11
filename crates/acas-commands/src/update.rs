@@ -966,7 +966,7 @@ fn delete_highlighted(state: &mut AppState) {
 /// when there is none (`Nothing to undo` / `Nothing to redo`); a highlight whose entry no
 /// longer exists moves to the last entry; in Select mode the app leaves Select (mode Home,
 /// selection `None`).
-fn undo_redo(state: &mut AppState, undo: bool) {
+pub(crate) fn undo_redo(state: &mut AppState, undo: bool) {
     let changed = if undo {
         state.session.undo()
     } else {

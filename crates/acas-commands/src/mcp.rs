@@ -350,17 +350,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
         }
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
-        McpRequestKind::Entries => {
-            let list = state
-                .session
-                .entries()
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| entry_text(index + 1, entry))
-                .collect::<Vec<_>>()
-                .join("\n");
-            send(reply, McpReply::Text(Ok(list)));
-        }
+        McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
         McpRequestKind::Entry { n } => match state.session.by_position(*n) {
             Some(entry) => send(reply, McpReply::Text(Ok(entry_text(*n, entry)))),
             None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
@@ -369,11 +359,28 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             state.session = Session::new();
             send(reply, McpReply::Text(Ok("session reset".to_owned())));
         }
-        McpRequestKind::Undo | McpRequestKind::Redo => todo!(),
+        McpRequestKind::Undo => undo_redo_reply(state, true, reply),
+        McpRequestKind::Redo => undo_redo_reply(state, false, reply),
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
     }
+}
+
+/// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
+/// replies the new entries list; when the session's revision did not move there was nothing to
+/// undo or redo, and the reply says so.
+fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
+    let before = state.session.revision();
+    crate::update::undo_redo(state, undo);
+    let text = if state.session.revision() != before {
+        entries_text(state)
+    } else if undo {
+        "nothing to undo".to_owned()
+    } else {
+        "nothing to redo".to_owned()
+    };
+    send(reply, McpReply::Text(Ok(text)));
 }
 
 /// The MCP `substitute`: parses `expr` and every pair first — the parse context borrows the
@@ -601,6 +608,19 @@ fn entry_line(state: &AppState, id: EntryId) -> String {
         return "#?".to_owned();
     };
     entry_text(position, entry)
+}
+
+/// The entries list of the MCP `entries` request and of the undo/redo replies: one `#n: …`
+/// line per entry, joined by newlines.
+fn entries_text(state: &AppState) -> String {
+    state
+        .session
+        .entries()
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| entry_text(index + 1, entry))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed: the
