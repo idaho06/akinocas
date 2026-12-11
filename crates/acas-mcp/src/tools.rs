@@ -7,11 +7,11 @@
 //! (the three printed forms, no entry, no engine job) and the ten session tools (`append`,
 //! `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`) as text
 //! replies, and
-//! `plot` as a `PlotAdd` whose reply is the curve's line and its SVG picture. The ten engine
+//! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture. The ten engine
 //! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
 //! and with `json` the reply carries a machine-readable `structuredContent` object next to the
 //! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
-//! MathML forms and the note, for `plot` the curve, the expression and the SVG.
+//! MathML forms and the note, for `plot` the curves, the expressions and the SVG.
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
@@ -297,8 +297,10 @@ struct ParseArgs {
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct PlotArgs {
-    /// The expression to plot, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    /// The expressions to plot, in the session's input syntax (`#n` is entry n); at least one is required.
+    #[serde(default)]
+    #[schemars(with = "Vec<String>")]
+    exprs: Option<Vec<String>>,
     /// The left edge of the view, in data coordinates (-10 by default).
     #[serde(default)]
     xmin: Option<f64>,
@@ -676,28 +678,42 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Plot an expression over the given view: sample it with acas-plot, add it as a curve of the session's plot (so a mirrored window shows it) and return the curve's line and the SVG picture; no engine job runs."
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves; no engine job runs."
     )]
     async fn plot(
         &self,
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<PlotArgs>,
     ) -> Result<CallToolResult, ErrorData> {
+        let PlotArgs {
+            exprs,
+            xmin,
+            xmax,
+            ymin,
+            ymax,
+            width,
+            height,
+            format,
+        } = args;
+        // An empty or missing list is refused here, before anything is dispatched.
+        let Some(exprs) = exprs.filter(|exprs| !exprs.is_empty()) else {
+            return Ok(tool_error("give at least one expression in exprs"));
+        };
         let reply = self
             .dispatch(
                 &context,
                 McpRequestKind::PlotAdd {
-                    expr: args.expr.clone(),
-                    xmin: args.xmin,
-                    xmax: args.xmax,
-                    ymin: args.ymin,
-                    ymax: args.ymax,
-                    width: args.width,
-                    height: args.height,
+                    exprs: exprs.clone(),
+                    xmin,
+                    xmax,
+                    ymin,
+                    ymax,
+                    width,
+                    height,
                 },
             )
             .await?;
-        Ok(plot_reply(reply, &args.expr, args.format))
+        Ok(plot_reply(reply, &exprs, format))
     }
 
     #[tool(
@@ -1057,21 +1073,27 @@ fn text_reply(reply: McpReply) -> CallToolResult {
     }
 }
 
-/// The `plot` tool's reply: the curve's line and its SVG picture — with `format` `json`, the
-/// reply also carries the `structuredContent` object (the curve, the expression and the SVG) —
-/// or the tool error; any other reply variant does not fit.
-fn plot_reply(reply: McpReply, label: &str, format: ReplyFormat) -> CallToolResult {
+/// The `plot` tool's reply: the curves' line and their one SVG picture — with `format` `json`,
+/// the reply also carries the `structuredContent` object (the curves, the expressions and the
+/// SVG, always as arrays) — or the tool error; any other reply variant does not fit.
+fn plot_reply(reply: McpReply, labels: &[String], format: ReplyFormat) -> CallToolResult {
     match reply {
-        McpReply::Plot(Ok((index, svg))) => {
+        McpReply::Plot(Ok((curves, svg))) => {
+            let numbers = curves
+                .iter()
+                .map(|n| format!("#{n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let noun = if curves.len() == 1 { "curve" } else { "curves" };
             let structured = (format == ReplyFormat::Json).then(|| {
                 json!({
-                    "curve": format!("#{index}"),
-                    "expr": label,
+                    "curves": curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>(),
+                    "exprs": labels,
                     "svg": &svg,
                 })
             });
             let mut result = CallToolResult::success(vec![
-                ContentBlock::text(format!("curve #{index}: {label}")),
+                ContentBlock::text(format!("{noun} {numbers}: {}", labels.join(", "))),
                 ContentBlock::text(svg),
             ]);
             result.structured_content = structured;

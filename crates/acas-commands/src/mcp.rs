@@ -174,11 +174,11 @@ pub enum McpRequestKind {
         /// The file path.
         path: String,
     },
-    /// Append `expr` as an entry and add it as a plot curve, when it is plottable, and render
-    /// it; the reply is the 1-based curve index and the SVG document.
+    /// Append each of `exprs` as an entry and add it as a plot curve, when each is plottable,
+    /// and render them together; the reply is the 1-based curve indices and the SVG document.
     PlotAdd {
-        /// The expression, in input syntax.
-        expr: String,
+        /// The expressions, in input syntax.
+        exprs: Vec<String>,
         /// The view's left edge; -10 by default.
         xmin: Option<f64>,
         /// The view's right edge; 10 by default.
@@ -235,8 +235,9 @@ pub enum McpReply {
         /// The first result entry's 1-based position, when results were appended.
         entry: Option<usize>,
     },
-    /// A plotted curve's 1-based index and its SVG document, or why it is not plottable.
-    Plot(Result<(usize, String), String>),
+    /// The plotted curves' 1-based indices and their shared SVG document, or why they are not
+    /// plottable.
+    Plot(Result<(Vec<usize>, String), String>),
     /// The entries list as its `#n: …` lines, one per entry.
     Lines(Vec<String>),
 }
@@ -550,15 +551,18 @@ fn open(state: &mut AppState, path: &str) -> Result<String, String> {
     }
 }
 
-/// The MCP `plot add`: parses the expression, expands the session's definitions, classifies and
-/// compiles the curve, samples it over the requested view and size, then appends the typed
-/// expression as an authored entry, adds the expanded expression as a curve pointing at that
-/// entry, and returns the curve's 1-based index and the SVG picture; a failure before that
-/// point is the reply and adds nothing. A parametric curve needs a parameter range the request
-/// does not carry, so it is refused.
-fn plot_add_svg(state: &mut AppState, kind: &McpRequestKind) -> Result<(usize, String), String> {
+/// The MCP `plot add`: parses every expression, expands the session's definitions, classifies
+/// and compiles each curve first — a failure anywhere is the reply and adds nothing — then
+/// samples each over the requested view and size, appends each typed expression as an authored
+/// entry and adds the expanded expression as a curve pointing at that entry, and renders all
+/// the curves in one SVG; the reply is the curves' 1-based indices and the SVG picture. A
+/// parametric curve needs a parameter range the request does not carry, so it is refused.
+fn plot_add_svg(
+    state: &mut AppState,
+    kind: &McpRequestKind,
+) -> Result<(Vec<usize>, String), String> {
     let McpRequestKind::PlotAdd {
-        expr,
+        exprs,
         xmin,
         xmax,
         ymin,
@@ -569,50 +573,56 @@ fn plot_add_svg(state: &mut AppState, kind: &McpRequestKind) -> Result<(usize, S
     else {
         return Err("not a plot request".to_owned());
     };
-    let text = expr;
-    let expr = parse_expr(state, text)?;
-    let expanded = env_from(state.session.definitions())
-        .expand(&expr)
-        .map_err(|error| error.to_string())?;
-    let kind = classify(&expanded).map_err(|error| error.to_string())?;
-    if !matches!(kind, CurveKind::Explicit { .. }) {
-        return Err("parametric curves need a parameter range".to_owned());
-    }
-    let compiled = compile_curve(&kind, plot_angle(state.session.settings().angle_unit))
-        .map_err(|error| error.to_string())?;
     let view = View {
         x: (xmin.unwrap_or(-10.0), xmax.unwrap_or(10.0)),
         y: (ymin.unwrap_or(-10.0), ymax.unwrap_or(10.0)),
     };
     let size = (width.unwrap_or(600), height.unwrap_or(400));
-    let polylines = compiled.sample(view.x, &view, size);
-    // Like plotting a typed entry in the window: the typed expression lands as an authored
-    // entry first and the curve's source points at it, so the legend shows `#n: …`.
-    let id = state
-        .session
-        .append(expr, Some(text.to_owned()), Provenance::Authored);
-    state.session.add_curve(Curve {
-        expr: expanded,
-        source: Some(id),
-        range: None,
-    });
-    // A mirrored window shows the new curve: setting the last-shown place reveals a hidden
-    // pane and changes nothing while the pane is already visible.
-    state.session.set_pane(state.session.last_pane());
-    // The curve lands in the session before the reply is built, so its index is the 1-based
-    // count of curves and its colour follows that position.
-    let index = state.session.curves().len();
-    let svg = render(
-        &[SvgCurve {
+    // The parse context borrows the session, so every text is parsed, expanded, classified
+    // and compiled before anything is appended: a failure leaves the session untouched.
+    let mut compiled = Vec::with_capacity(exprs.len());
+    for text in exprs {
+        let expr = parse_expr(state, text)?;
+        let expanded = env_from(state.session.definitions())
+            .expand(&expr)
+            .map_err(|error| error.to_string())?;
+        let curve_kind = classify(&expanded).map_err(|error| error.to_string())?;
+        if !matches!(curve_kind, CurveKind::Explicit { .. }) {
+            return Err("parametric curves need a parameter range".to_owned());
+        }
+        let curve = compile_curve(&curve_kind, plot_angle(state.session.settings().angle_unit))
+            .map_err(|error| error.to_string())?;
+        compiled.push((text, expr, expanded, curve));
+    }
+    let mut indices = Vec::with_capacity(compiled.len());
+    let mut svg_curves = Vec::with_capacity(compiled.len());
+    for (text, expr, expanded, curve) in compiled {
+        let polylines = curve.sample(view.x, &view, size);
+        // Like plotting a typed entry in the window: the typed expression lands as an authored
+        // entry first and the curve's source points at it, so the legend shows `#n: …`.
+        let id = state
+            .session
+            .append(expr, Some(text.clone()), Provenance::Authored);
+        state.session.add_curve(Curve {
+            expr: expanded,
+            source: Some(id),
+            range: None,
+        });
+        // The curve lands in the session before its SvgCurve is built, so its index is the
+        // 1-based count of curves and its colour follows that position.
+        let index = state.session.curves().len();
+        indices.push(index);
+        svg_curves.push(SvgCurve {
             polylines,
             rgb: PALETTE[(index - 1) % PALETTE.len()],
-            label: text.to_owned(),
-        }],
-        &view,
-        size,
-        true,
-    );
-    Ok((index, svg))
+            label: text.clone(),
+        });
+    }
+    // A mirrored window shows the new curves: setting the last-shown place reveals a hidden
+    // pane and changes nothing while the pane is already visible.
+    state.session.set_pane(state.session.last_pane());
+    let svg = render(&svg_curves, &view, size, true);
+    Ok((indices, svg))
 }
 
 /// Sends `message` on the request's reply channel; a closed channel (the requester is gone) is
