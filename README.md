@@ -82,7 +82,8 @@ one stateful CAS session per server process, with tools for the engine operation
 `integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
 canonical, LaTeX and MathML forms without changing the session), `plot` (returns SVG), and the
 session itself
-(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `save`, `open`). The engine tools
+(`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`). The
+engine tools
 and `plot` take an optional `format` argument: `"json"` adds a machine-readable
 `structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
 engine result, `{curve, expr, svg}` for `plot` — next to the usual text blocks. With a display the
@@ -102,7 +103,9 @@ Any MCP client that launches a stdio server can use it — command `akinocas`, a
   in `~/.pi/agent/settings.json`, `mcp_servers` in `~/.hermes/config.yaml`).
 
 The server sends its usage manual in the `initialize` instructions, the input syntax as the
-`acas://syntax` resource, and a `start_session` prompt.
+`acas://syntax` resource, the live session entries as the `acas://entries` resource (a JSON array
+of the `#n` lines; `resources/subscribe` to it sends `notifications/resources/updated` on every
+change, including typing in the mirrored window), and a `start_session` prompt.
 
 ## Status
 
