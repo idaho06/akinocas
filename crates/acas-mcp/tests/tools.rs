@@ -484,6 +484,25 @@ fn reset_clears_the_session() {
 }
 
 #[test]
+fn steps_mentions_the_tool_and_the_source_entries() {
+    let mut s = Server::spawn(ok_script(&["-1/2"]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "x^2"}));
+    let res = s.call(
+        3,
+        "limit",
+        json!({"expr": "#1+1", "var": "x", "at": "inf"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let steps = s.call(4, "steps", json!({"n": 2}));
+    assert_ne!(steps["result"]["isError"], json!(true), "{steps}");
+    let text = Server::text(&steps);
+    assert!(text.contains("#2: -1/2"), "{text}");
+    assert!(text.contains("from: limit(#1)"), "{text}");
+    s.finish();
+}
+
+#[test]
 fn entry_of_an_unknown_position_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
