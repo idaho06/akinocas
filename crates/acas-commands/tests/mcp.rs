@@ -476,6 +476,8 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::PlotAdd {
         exprs: vec!["x^2".to_owned()],
+        transient: false,
+        set_view: false,
         xmin: None,
         xmax: None,
         ymin: None,
@@ -501,6 +503,8 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     assert_eq!(state.session.curves()[0].source, Some(entry.id));
     let (req, rx) = request(McpRequestKind::PlotAdd {
         exprs: vec!["x > 1".to_owned()],
+        transient: false,
+        set_view: false,
         xmin: None,
         xmax: None,
         ymin: None,
@@ -527,6 +531,8 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
     assert_eq!(state.session.pane(), PanePlace::Hidden);
     let (req, rx) = request(McpRequestKind::PlotAdd {
         exprs: vec!["x^2".to_owned()],
+        transient: false,
+        set_view: false,
         xmin: None,
         xmax: None,
         ymin: None,
@@ -545,6 +551,8 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::PlotAdd {
         exprs: vec!["x^2".to_owned(), "x^3".to_owned()],
+        transient: false,
+        set_view: false,
         xmin: None,
         xmax: None,
         ymin: None,
@@ -566,6 +574,8 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
     // A failure anywhere in the list is the reply and adds nothing: no entry, no curve.
     let (req, rx) = request(McpRequestKind::PlotAdd {
         exprs: vec!["x".to_owned(), "x > 1".to_owned()],
+        transient: false,
+        set_view: false,
         xmin: None,
         xmax: None,
         ymin: None,
@@ -580,6 +590,74 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
     ));
     assert_eq!(state.session.curves().len(), 2);
     assert_eq!(state.session.entries().len(), 2);
+}
+
+#[test]
+fn plot_add_transient_adds_curves_without_entries() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x^2".to_owned(), "x^3".to_owned()],
+        transient: true,
+        set_view: false,
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    match rx.recv().expect("a reply") {
+        McpReply::Plot(Ok((curves, svg))) => {
+            assert_eq!(curves, vec![1, 2]);
+            assert_eq!(svg.matches("<path class=\"curve\"").count(), 2, "{svg}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // The curves are there, but no expression landed as an entry and the curves point at none.
+    assert_eq!(state.session.curves().len(), 2);
+    assert!(state.session.entries().is_empty());
+    assert!(state.session.curves().iter().all(|c| c.source.is_none()));
+}
+
+#[test]
+fn plot_add_set_view_writes_the_session_plot_view() {
+    let mut state = AppState::new();
+    let before = *state.session.plot_view();
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x^2".to_owned()],
+        transient: false,
+        set_view: true,
+        xmin: Some(-10.0),
+        xmax: Some(10.0),
+        ymin: Some(-100.0),
+        ymax: Some(200.0),
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
+    let view = state.session.plot_view();
+    assert_eq!(view.x, (-10.0, 10.0), "{view:?}");
+    assert_eq!(view.y, (-100.0, 200.0), "{view:?}");
+    // The pane options are kept, only the region changes.
+    assert_eq!(view.lock_aspect, before.lock_aspect);
+    assert_eq!(view.grid, before.grid);
+    // Without set_view the session's view is untouched.
+    let (req, rx) = request(McpRequestKind::PlotAdd {
+        exprs: vec!["x^3".to_owned()],
+        transient: false,
+        set_view: false,
+        xmin: Some(0.0),
+        xmax: Some(1.0),
+        ymin: Some(0.0),
+        ymax: Some(1.0),
+        width: None,
+        height: None,
+    });
+    apply(&mut state, req);
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
+    assert_eq!(state.session.plot_view().x, (-10.0, 10.0));
 }
 
 #[test]

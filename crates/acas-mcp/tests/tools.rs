@@ -696,6 +696,35 @@ fn plot_without_exprs_is_a_tool_error() {
 }
 
 #[test]
+fn transient_plot_adds_curves_but_no_entries() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["x^2", "x^3"], "transient": true, "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(
+        Server::text(&res).contains("transient plot: x^2, x^3"),
+        "{res}"
+    );
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!([]), "{res}");
+    assert_eq!(sc["exprs"], json!(["x^2", "x^3"]), "{res}");
+    let svg = sc["svg"].as_str().expect("svg");
+    assert_eq!(
+        svg.matches("<path class=\"curve\"").count(),
+        2,
+        "the svg still shows both curves: {svg}"
+    );
+    // No expression landed as an entry.
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
 fn plot_of_an_unplottable_expr_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();

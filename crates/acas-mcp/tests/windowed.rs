@@ -383,6 +383,32 @@ fn plot_returns_svg_over_the_channel() {
 }
 
 #[test]
+fn plot_set_view_writes_the_session_view_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(
+        2,
+        "plot",
+        json!({"exprs": ["x^2"], "xmin": -10.0, "xmax": 10.0, "ymin": -100.0, "ymax": 200.0, "set_view": true}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let view = rig.state.session.plot_view();
+    assert_eq!(view.x, (-10.0, 10.0), "{view:?}");
+    assert_eq!(view.y, (-100.0, 200.0), "{view:?}");
+}
+
+#[test]
+fn transient_plot_over_the_channel_adds_no_entry() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let res = rig.call(2, "plot", json!({"exprs": ["x^2"], "transient": true}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("transient plot: x^2"), "{res}");
+    assert_eq!(rig.state.session.curves().len(), 1);
+    assert!(rig.state.session.entries().is_empty());
+}
+
+#[test]
 fn an_engine_error_is_a_tool_error_over_the_channel() {
     let mut rig = Rig::new(vec![Err(EngineError::Math("boom".to_owned()))]);
     rig.handshake();

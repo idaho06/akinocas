@@ -230,6 +230,21 @@ fn plot_advertises_the_exprs_argument_and_not_a_single_expr() {
 }
 
 #[test]
+fn plot_advertises_transient_and_set_view() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("plot"))
+        .expect("the plot tool");
+    let properties = &tool["inputSchema"]["properties"];
+    assert_eq!(properties["transient"]["type"], json!("boolean"), "{tool}");
+    assert_eq!(properties["set_view"]["type"], json!("boolean"), "{tool}");
+}
+
+#[test]
 fn initialize_advertises_resources_and_prompts_and_a_manual() {
     let mut s = Server::spawn();
     let init = s.request(1, "initialize", init_params());
