@@ -580,6 +580,7 @@ fn plot_add_svg(
     let size = (width.unwrap_or(600), height.unwrap_or(400));
     // The parse context borrows the session, so every text is parsed, expanded, classified
     // and compiled before anything is appended: a failure leaves the session untouched.
+    let angle = plot_angle(state.session.settings().angle_unit);
     let mut compiled = Vec::with_capacity(exprs.len());
     for text in exprs {
         let expr = parse_expr(state, text)?;
@@ -590,8 +591,7 @@ fn plot_add_svg(
         if !matches!(curve_kind, CurveKind::Explicit { .. }) {
             return Err("parametric curves need a parameter range".to_owned());
         }
-        let curve = compile_curve(&curve_kind, plot_angle(state.session.settings().angle_unit))
-            .map_err(|error| error.to_string())?;
+        let curve = compile_curve(&curve_kind, angle).map_err(|error| error.to_string())?;
         compiled.push((text, expr, expanded, curve));
     }
     let mut indices = Vec::with_capacity(compiled.len());

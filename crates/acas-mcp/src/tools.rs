@@ -1079,15 +1079,12 @@ fn text_reply(reply: McpReply) -> CallToolResult {
 fn plot_reply(reply: McpReply, labels: &[String], format: ReplyFormat) -> CallToolResult {
     match reply {
         McpReply::Plot(Ok((curves, svg))) => {
-            let numbers = curves
-                .iter()
-                .map(|n| format!("#{n}"))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let tags = curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>();
+            let numbers = tags.join(", ");
             let noun = if curves.len() == 1 { "curve" } else { "curves" };
             let structured = (format == ReplyFormat::Json).then(|| {
                 json!({
-                    "curves": curves.iter().map(|n| format!("#{n}")).collect::<Vec<_>>(),
+                    "curves": tags,
                     "exprs": labels,
                     "svg": &svg,
                 })
