@@ -656,7 +656,11 @@ fn plot_returns_svg_and_adds_the_curve_to_the_session() {
 fn plot_with_several_exprs_returns_one_svg_with_all_curves() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"exprs": ["x^2", "x^3"], "format": "json"}));
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["x^2", "x^3"], "format": "json"}),
+    );
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Server::text(&res).contains("curves #1, #2"), "{res}");
     let sc = &res["result"]["structuredContent"];
