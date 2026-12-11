@@ -80,7 +80,9 @@ syntax, the interaction model and every decision (ADRs).
 one stateful CAS session per server process, with tools for the engine operations (`simplify`,
 `expand`, `factor`, `approximate`, `solve`, `check`), the calculus wrappers (`derivative`,
 `integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
-canonical, LaTeX and MathML forms without changing the session), `plot` (returns SVG), and the
+canonical, LaTeX and MathML forms without changing the session), `plot` (plots the `exprs` list
+into one SVG, with optional `transient` — curves but no entries — and `set_view` — point the
+window's plot pane at the same region), and the
 session itself
 (`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `steps`, `save`,
 `open`). `steps(n)` shows how entry `#n` was obtained — its `#n` line and a `from: …` line naming
@@ -88,7 +90,7 @@ the tool and the `#k` entries it referenced, or `from: typed` for a typed entry.
 engine tools
 and `plot` take an optional `format` argument: `"json"` adds a machine-readable
 `structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
-engine result, `{curve, expr, svg}` for `plot` — next to the usual text blocks. With a display the
+engine result, `{curves, exprs, svg}` for `plot` — next to the usual text blocks. With a display the
 window opens too and mirrors the session as the tools work; `--mcp --headless` (or no display)
 serves windowless. `akinocas --mcp FILE.acas` starts from a session file.
 

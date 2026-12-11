@@ -31,12 +31,15 @@ left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. Each also takes `format`: `text` (the default) or `json`, which adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
-note}` for an engine result, and `plot` with `json` replies `{curve, expr, svg}`.
+note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
 job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
-forms — no entry is added and no engine job runs. `plot` samples a curve over the view
-(`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px) and replies
-with its `curve #n` line and the SVG picture.
+forms — no entry is added and no engine job runs. `plot` samples the expressions in `exprs`
+over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px)
+into one picture and replies with its `curve #n` line — `curves #1, #2: …` for several, or
+`transient plot: …` when `transient` is true — and the SVG; each expression also lands as an
+entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
+the same region.
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
@@ -79,8 +82,10 @@ subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
 how an entry was obtained: `steps(n)` returns its `#n` line and a `from: …` origin line, or
 `from: typed` for a typed entry. The engine
 tools and `plot` take `format: \"json\"` for a machine-readable `structuredContent` reply —
-`{entry, canonical, latex, mathml, note}` for an engine result, `{curve, expr, svg}` for
-`plot` — alongside the text blocks. Expressions use the input syntax in the
+`{entry, canonical, latex, mathml, note}` for an engine result, `{curves, exprs, svg}` for
+`plot` — alongside the text blocks. `plot` draws the expressions in `exprs` into one SVG and
+takes `transient` (add the curves but no entries) and `set_view` (point the window's plot pane
+at the same region). Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
 the session, then work entry by entry. Solve step by step, one entry per step — declare, define,
