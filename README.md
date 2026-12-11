@@ -82,8 +82,9 @@ one stateful CAS session per server process, with tools for the engine operation
 `integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
 canonical, LaTeX and MathML forms without changing the session), `plot` (plots the `exprs` list
 into one SVG, with optional `transient` — curves but no entries — and `set_view` — point the
-window's plot pane at the same region), and the
-session itself
+window's plot pane at the same region), `screenshot` (a PNG picture of the `window`, the
+`entries` pane or the `plot` pane — headless only `plot`, the session's curves rasterized), and
+the session itself
 (`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `steps`, `save`,
 `open`). `steps(n)` shows how entry `#n` was obtained — its `#n` line and a `from: …` line naming
 the tool and the `#k` entries it referenced, or `from: typed` for a typed entry. The

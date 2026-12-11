@@ -1,4 +1,4 @@
-//! The MCP tools: the twenty-three `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the twenty-four `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
@@ -10,7 +10,8 @@
 //! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture (a
 //! `transient plot: …` line naming the expressions when `transient` added the curves without
 //! entries, and with `set_view` the requested view written into the session's plot view, so a
-//! mirrored window pane shows the same region). The ten engine
+//! mirrored window pane shows the same region), and `screenshot` as a `Screenshot` whose reply
+//! is the one PNG image block of the window, the entries pane or the plot pane. The ten engine
 //! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
 //! and with `json` the reply carries a machine-readable `structuredContent` object next to the
 //! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
@@ -29,6 +30,7 @@ use std::sync::{Arc, LazyLock};
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{CancelToken, EngineOutput};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
+use base64::Engine as _;
 use rmcp::{
     RoleServer,
     handler::server::{common::FromContextPart, tool::ToolCallContext},
@@ -429,6 +431,16 @@ struct OpenArgs {
     /// The `*.acas` session file to load as the new session; only paths under the server's
     /// working directory are accepted.
     path: String,
+}
+
+/// The arguments of the `screenshot` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ScreenshotArgs {
+    /// What to capture: `window` (the whole app window), `entries` (the entries pane) or
+    /// `plot` (the plot pane).
+    target: String,
 }
 
 /// The server's tools; [`AkinoServer::new`] builds the router from this impl.
@@ -872,6 +884,25 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_file(&context, &args.path, false).await
     }
+
+    #[tool(
+        description = "Capture a picture of the window, the entries pane or the plot pane as a PNG image (headless: only \"plot\" works, rasterized from the session's curves)."
+    )]
+    async fn screenshot(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ScreenshotArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(screenshot_reply(
+            self.dispatch(
+                &context,
+                McpRequestKind::Screenshot {
+                    target: args.target,
+                },
+            )
+            .await?,
+        ))
+    }
 }
 
 impl AkinoServer {
@@ -1154,6 +1185,23 @@ fn parse_reply(reply: McpReply) -> CallToolResult {
         | McpReply::Plot(_)
         | McpReply::Lines(_)
         | McpReply::Image(_) => tool_error("the reply is not a parse result"),
+    }
+}
+
+/// The `screenshot` tool's reply: an `Image` success is the one image content block (the PNG
+/// bytes, base64-encoded, as `image/png`); a `Text` error is the tool error, and any other reply
+/// is a tool error naming its kind.
+fn screenshot_reply(reply: McpReply) -> CallToolResult {
+    match reply {
+        McpReply::Image(bytes) => CallToolResult::success(vec![ContentBlock::image(
+            base64::engine::general_purpose::STANDARD.encode(bytes),
+            "image/png",
+        )]),
+        McpReply::Text(Err(err)) => tool_error(err),
+        other => tool_error(format!(
+            "{} does not answer the screenshot tool",
+            reply_kind(&other)
+        )),
     }
 }
 

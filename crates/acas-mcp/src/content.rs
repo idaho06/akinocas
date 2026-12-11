@@ -39,7 +39,9 @@ over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`
 into one picture and replies with its `curve #n` line — `curves #1, #2: …` for several, or
 `transient plot: …` when `transient` is true — and the SVG; each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
-the same region.
+the same region. `screenshot` takes `target` (`window`, `entries` or `plot`) and replies a
+PNG image of it — headless only `plot` works (the session's curves at 1200x800); windowed the
+app captures its own pixels.
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
@@ -74,7 +76,10 @@ expression, `define` and `declare` add definitions and assumptions, and `simplif
 `factor`, `approximate`, `solve`, `check`, `derivative`, `integrate`, `limit`, `taylor` run
 engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
 pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
-and MathML forms without changing the session, `plot` draws a curve and returns SVG, `save`/`open`
+and MathML forms without changing the session, `plot` draws a curve and returns SVG, `screenshot`
+takes `target` (`window`, `entries` or `plot`) and replies a PNG image of it — headless only
+`plot` works (the session's curves at 1200x800), windowed the app captures its own pixels —
+and `save`/`open`
 persist the session under the server's working directory. The entries are also served as the
 subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
 `notifications/resources/updated` on every change after `resources/subscribe` — and
