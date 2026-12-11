@@ -384,14 +384,22 @@ fn steps_tool_over_pipes_shows_the_entry_and_its_origin() {
         json!({"name": "append", "arguments": {"expr": "x^2"}}),
     );
     assert_ne!(appended["result"]["isError"], json!(true), "{appended}");
-    let steps = s.request(3, "tools/call", json!({"name": "steps", "arguments": {"n": 1}}));
+    let steps = s.request(
+        3,
+        "tools/call",
+        json!({"name": "steps", "arguments": {"n": 1}}),
+    );
     assert_ne!(steps["result"]["isError"], json!(true), "{steps}");
     let text = steps["result"]["content"][0]["text"]
         .as_str()
         .expect("a text block");
     assert!(text.contains("#1: x^2"), "{text}");
     assert!(text.contains("from: typed"), "{text}");
-    let unknown = s.request(4, "tools/call", json!({"name": "steps", "arguments": {"n": 9}}));
+    let unknown = s.request(
+        4,
+        "tools/call",
+        json!({"name": "steps", "arguments": {"n": 9}}),
+    );
     assert_eq!(unknown["result"]["isError"], json!(true), "{unknown}");
     let err = unknown["result"]["content"][0]["text"]
         .as_str()

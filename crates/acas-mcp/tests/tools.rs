@@ -488,11 +488,7 @@ fn steps_mentions_the_tool_and_the_source_entries() {
     let mut s = Server::spawn(ok_script(&["-1/2"]));
     s.handshake();
     s.call(2, "append", json!({"expr": "x^2"}));
-    let res = s.call(
-        3,
-        "limit",
-        json!({"expr": "#1+1", "var": "x", "at": "inf"}),
-    );
+    let res = s.call(3, "limit", json!({"expr": "#1+1", "var": "x", "at": "inf"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     let steps = s.call(4, "steps", json!({"n": 2}));
     assert_ne!(steps["result"]["isError"], json!(true), "{steps}");
