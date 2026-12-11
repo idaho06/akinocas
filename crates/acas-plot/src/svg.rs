@@ -266,7 +266,7 @@ const LABEL_ROOM: f64 = 24.0;
 
 /// Curve path coordinates are clamped to `±CLAMP ×` the larger picture side, keeping
 /// near-pole samples within a few picture sizes of the picture.
-const CLAMP: f64 = 4.0;
+pub(crate) const CLAMP: f64 = 4.0;
 
 /// The distance between consecutive ticks, or `1.0` when there are fewer than two.
 fn step_of(ts: &[f64]) -> f64 {
@@ -275,7 +275,7 @@ fn step_of(ts: &[f64]) -> f64 {
 
 /// The maximal runs of at least two consecutive points of `polyline` whose both coordinates
 /// are finite (a non-finite point splits the run).
-fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
+pub(crate) fn finite_runs(polyline: &Polyline) -> Vec<&[[f64; 2]]> {
     let mut runs = Vec::new();
     let mut start = 0usize;
     for (i, p) in polyline.iter().enumerate() {
@@ -311,7 +311,7 @@ fn path_d(points: &[[f64; 2]], view: &View, size: (u32, u32)) -> Option<String> 
 /// The pixel position of `p`, clamped to `±CLAMP ×` the larger picture side, or `None` when a
 /// pixel is not finite. A finite but extreme point (a near-pole sample) would otherwise emit
 /// a huge coordinate that breaks external rasterizers, and the clipPath hides the clamped part.
-fn clamped_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> Option<[f64; 2]> {
+pub(crate) fn clamped_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> Option<[f64; 2]> {
     let bound = CLAMP * f64::from(size.0.max(size.1));
     let [px, py] = to_pixel(view, size, p);
     if !px.is_finite() || !py.is_finite() {
