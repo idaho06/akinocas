@@ -26,7 +26,7 @@ pub fn run(expr: &str) -> i32 {
         },
         env: Env::default(),
         settings: EvalSettings::default(),
-        time_limit_ms: 60_000,
+        time_limit_ms: acas_mcp::DEFAULT_TIME_LIMIT_MS,
     };
     // The engine runs in a worker process of this same executable, so a hang or a crash in it
     // is reported as an engine error instead of taking the command line down.

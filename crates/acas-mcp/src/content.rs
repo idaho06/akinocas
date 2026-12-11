@@ -53,14 +53,17 @@ pub(crate) static SYNTAX_TEXT: LazyLock<String> = LazyLock::new(render_syntax_te
 
 /// Renders the app's syntax help page as markdown.
 fn render_syntax_text() -> String {
+    use std::fmt::Write as _;
+
     let page = acas_commands::syntax_page();
-    let mut out = format!("# {}\n", page.title);
+    let mut out = String::new();
+    writeln!(out, "# {}", page.title).unwrap();
     for section in &page.sections {
-        out.push_str(&format!("\n## {}\n", section.heading));
+        writeln!(out, "\n## {}", section.heading).unwrap();
         for row in &section.rows {
-            out.push_str(&format!("\n- `{}` — {}", row.keys, row.label));
+            write!(out, "\n- `{}` — {}", row.keys, row.label).unwrap();
             if !row.detail.is_empty() {
-                out.push_str(&format!(" ({})", row.detail));
+                write!(out, " ({})", row.detail).unwrap();
             }
         }
     }

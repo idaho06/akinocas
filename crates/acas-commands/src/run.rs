@@ -545,12 +545,13 @@ fn branch(label: Option<&str>) -> Branch {
 }
 
 /// Factor's amount label as a [`FactorAmount`]; Rational (or anything else) is the default.
-fn factor_amount(label: Option<&str>) -> FactorAmount {
-    match label {
-        Some("Trivial") => FactorAmount::Trivial,
-        Some("Squarefree") => FactorAmount::Squarefree,
-        Some("raDical") => FactorAmount::Radical,
-        Some("Complex") => FactorAmount::Complex,
+/// Case-insensitive, so the form's labels (`Trivial`) and the MCP words (`trivial`) share it.
+pub(crate) fn factor_amount(label: Option<&str>) -> FactorAmount {
+    match label.map(str::to_lowercase).as_deref() {
+        Some("trivial") => FactorAmount::Trivial,
+        Some("squarefree") => FactorAmount::Squarefree,
+        Some("radical") => FactorAmount::Radical,
+        Some("complex") => FactorAmount::Complex,
         _ => FactorAmount::Rational,
     }
 }

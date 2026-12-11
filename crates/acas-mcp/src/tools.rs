@@ -14,7 +14,7 @@
 
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::CancelToken;
@@ -29,10 +29,8 @@ use rmcp::{
     tool, tool_router,
 };
 
+use crate::DEFAULT_TIME_LIMIT_MS;
 use crate::server::{AkinoServer, Backend};
-
-/// The per-call time limit of an engine job when the caller does not override it.
-const DEFAULT_TIME_LIMIT_MS: u64 = 60_000;
 
 /// The arguments of the `simplify` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -609,8 +607,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SaveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_file(&context, &args.path, |path| McpRequestKind::Save { path })
-            .await
+        self.call_file(&context, &args.path, true).await
     }
 
     #[tool(
@@ -621,8 +618,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<OpenArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_file(&context, &args.path, |path| McpRequestKind::Open { path })
-            .await
+        self.call_file(&context, &args.path, false).await
     }
 }
 
@@ -734,21 +730,26 @@ impl AkinoServer {
         Ok(text_reply(self.dispatch(context, kind).await?))
     }
 
-    /// Dispatches a `Save`/`Open` request, built by `kind` from the path: the path policy
+    /// Dispatches a `Save` (`save` is true) or `Open` request for the path: the path policy
     /// stays here — the backend writes whatever path it is given — so `raw` goes through
     /// [`session_path`] first and its tool error is the answer when the path is refused.
     async fn call_file(
         &self,
         context: &RequestContext<RoleServer>,
         raw: &str,
-        kind: impl FnOnce(String) -> McpRequestKind,
+        save: bool,
     ) -> Result<CallToolResult, ErrorData> {
         let path = match session_path(raw) {
             Ok(path) => path,
             Err(result) => return Ok(result),
         };
-        self.call_text(context, kind(path.to_string_lossy().into_owned()))
-            .await
+        let path = path.to_string_lossy().into_owned();
+        let kind = if save {
+            McpRequestKind::Save { path }
+        } else {
+            McpRequestKind::Open { path }
+        };
+        self.call_text(context, kind).await
     }
 }
 
@@ -820,6 +821,16 @@ fn tool_error(message: impl Into<String>) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message.into())])
 }
 
+/// The server process's working directory, canonicalized once: the process CWD never changes, so
+/// the two syscalls run a single time, not per `save`/`open` call.
+static CWD: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
+    std::env::current_dir()
+        .map_err(|err| format!("cannot read the working directory: {err}"))
+        // `current_dir` is already absolute and canonical on a normal setup; canonicalizing
+        // again keeps the prefix check right if the CWD is reached through a symlink.
+        .map(|cwd| std::fs::canonicalize(&cwd).unwrap_or(cwd))
+});
+
 /// The `*.acas` path a `save`/`open` argument resolves to: the file must carry the `acas`
 /// extension and, after lexical normalization against the working directory, stay under the
 /// server process's CWD — so an absolute path elsewhere, a `..` escape or a non-`.acas` file is
@@ -835,11 +846,10 @@ fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
     let absolute = std::path::absolute(candidate)
         .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?;
     let normalized = normalize_lexically(&absolute);
-    let cwd = std::env::current_dir()
-        .map_err(|err| tool_error(format!("cannot read the working directory: {err}")))?;
-    // `current_dir` is already absolute and canonical on a normal setup; canonicalizing again
-    // keeps the prefix check right if the CWD is reached through a symlink.
-    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    let cwd = match CWD.as_ref() {
+        Ok(cwd) => cwd.clone(),
+        Err(message) => return Err(tool_error(message.clone())),
+    };
     if !normalized.starts_with(&cwd) {
         return Err(tool_error(format!(
             "\"{path}\" is outside the working directory {}",

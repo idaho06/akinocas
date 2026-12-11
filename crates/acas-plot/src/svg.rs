@@ -25,6 +25,18 @@ use std::fmt::Write as _;
 
 use crate::view::{Polyline, View};
 
+/// The fixed curve palette, in curve order, as RGB triples — the one place the app's plot
+/// colours are defined, so an SVG export and a window's pane agree.
+pub const PALETTE: &[[u8; 3]] = &[
+    [0x42, 0x79, 0xE0], // blue
+    [0xE0, 0x51, 0x2E], // red
+    [0x2C, 0xA0, 0x2C], // green
+    [0x94, 0x6B, 0xC8], // purple
+    [0xE0, 0x9F, 0x3E], // orange
+    [0x00, 0x9E, 0xD0], // cyan
+    [0xD5, 0x5E, 0x00], // vermillion
+];
+
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgCurve {

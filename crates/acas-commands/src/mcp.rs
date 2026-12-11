@@ -8,37 +8,21 @@ use std::sync::{Arc, mpsc::Sender};
 
 use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
+use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
 use acas_expr::parser::parse;
 use acas_expr::{Expr, Head, Name, build, print_canonical, substitute};
 use acas_plot::svg::{SvgCurve, render};
-use acas_plot::{CurveKind, View, classify, compile_curve};
+use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve};
 use acas_session::{Body, Curve, Entry, EntryId, Provenance, Session};
 
 use crate::env::env_from;
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
-/// The plot's curve colours, in curve order: the app's fixed plot palette as RGB triples, so
-/// the returned SVG and a mirrored window's pane agree.
-const PALETTE: &[[u8; 3]] = &[
-    [0x42, 0x79, 0xE0],
-    [0xE0, 0x51, 0x2E],
-    [0x2C, 0xA0, 0x2C],
-    [0x94, 0x6B, 0xC8],
-    [0xE0, 0x9F, 0x3E],
-    [0x00, 0x9E, 0xD0],
-    [0xD5, 0x5E, 0x00],
-];
-
-/// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; equality ignores
-/// the channel (two requests with different channels are the same request).
+/// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
+/// equal when their [`McpRequestKind`]s are (see [`McpRequest`]'s `PartialEq`), regardless of the
+/// channel.
 #[derive(Clone, Debug)]
 pub struct ReplyTx(pub Arc<Sender<McpReply>>);
-
-impl PartialEq for ReplyTx {
-    fn eq(&self, _other: &Self) -> bool {
-        true
-    }
-}
 
 /// The engine operation an MCP tool asks for, with its arguments in input syntax; `apply`
 /// parses them with the session's context and builds the [`acas_engine::EngineOp`].
@@ -189,12 +173,18 @@ pub enum McpRequestKind {
 }
 
 /// One request from the MCP server.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct McpRequest {
     /// What to do.
     pub kind: McpRequestKind,
     /// Where the answer goes.
     pub reply: ReplyTx,
+}
+
+impl PartialEq for McpRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
 }
 
 /// The answer to an [`McpRequest`].
@@ -349,48 +339,8 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         }
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
-        McpRequestKind::PlotAdd {
-            expr,
-            xmin,
-            xmax,
-            ymin,
-            ymax,
-            width,
-            height,
-        } => send(
-            reply,
-            McpReply::Plot(plot_add_svg(
-                state,
-                expr,
-                &PlotViewArgs {
-                    xmin: *xmin,
-                    xmax: *xmax,
-                    ymin: *ymin,
-                    ymax: *ymax,
-                    width: *width,
-                    height: *height,
-                },
-            )),
-        ),
+        McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
     }
-}
-
-/// The view and picture size a `plot add` request asks for; `None` fields take the defaults
-/// in [`plot_add_svg`].
-#[derive(Clone, Copy, Debug)]
-struct PlotViewArgs {
-    /// The view's left edge.
-    xmin: Option<f64>,
-    /// The view's right edge.
-    xmax: Option<f64>,
-    /// The view's bottom edge.
-    ymin: Option<f64>,
-    /// The view's top edge.
-    ymax: Option<f64>,
-    /// The picture's width in pixels.
-    width: Option<u32>,
-    /// The picture's height in pixels.
-    height: Option<u32>,
 }
 
 /// The MCP `substitute`: parses `expr` and every pair first — the parse context borrows the
@@ -441,23 +391,34 @@ fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
 }
 
 /// The MCP `declare`: the sign domains are intervals of the real line, so they declare `real`
-/// plus the interval; anything else replies an error listing what is accepted.
+/// plus the interval; anything else replies an error listing what is accepted — the canonical
+/// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists.
 fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpReply>) {
     let domain = domain.to_lowercase();
-    let expr = match domain.as_str() {
-        "real" | "complex" | "integer" => build::declare(name, &domain, "all"),
-        "positive" | "nonnegative" | "negative" | "nonpositive" => {
-            build::declare(name, "real", &domain)
-        }
-        _ => {
-            send(
-                reply,
-                McpReply::Text(Err(format!(
-                    "unknown domain \"{domain}\": expected real, complex, integer, positive, nonnegative, negative or nonpositive"
-                ))),
-            );
-            return;
-        }
+    let word = domain.as_str();
+    let expr = if DECLARATION_DOMAINS.contains(&word) {
+        build::declare(name, word, "all")
+    } else if word != "all" && DECLARATION_INTERVALS.contains(&word) {
+        build::declare(name, "real", word)
+    } else {
+        let accepted = DECLARATION_DOMAINS
+            .iter()
+            .copied()
+            .chain(
+                DECLARATION_INTERVALS
+                    .iter()
+                    .copied()
+                    .filter(|interval| *interval != "all"),
+            )
+            .collect::<Vec<_>>()
+            .join(", ");
+        send(
+            reply,
+            McpReply::Text(Err(format!(
+                "unknown domain \"{domain}\": expected {accepted}"
+            ))),
+        );
+        return;
     };
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
@@ -506,11 +467,20 @@ fn open(state: &mut AppState, path: &str) -> Result<String, String> {
 /// entry, and returns the curve's 1-based index and the SVG picture; a failure before that
 /// point is the reply and adds nothing. A parametric curve needs a parameter range the request
 /// does not carry, so it is refused.
-fn plot_add_svg(
-    state: &mut AppState,
-    text: &str,
-    view_args: &PlotViewArgs,
-) -> Result<(usize, String), String> {
+fn plot_add_svg(state: &mut AppState, kind: &McpRequestKind) -> Result<(usize, String), String> {
+    let McpRequestKind::PlotAdd {
+        expr,
+        xmin,
+        xmax,
+        ymin,
+        ymax,
+        width,
+        height,
+    } = kind
+    else {
+        return Err("not a plot request".to_owned());
+    };
+    let text = expr;
     let expr = parse_expr(state, text)?;
     let expanded = env_from(state.session.definitions())
         .expand(&expr)
@@ -522,19 +492,10 @@ fn plot_add_svg(
     let compiled = compile_curve(&kind, plot_angle(state.session.settings().angle_unit))
         .map_err(|error| error.to_string())?;
     let view = View {
-        x: (
-            view_args.xmin.unwrap_or(-10.0),
-            view_args.xmax.unwrap_or(10.0),
-        ),
-        y: (
-            view_args.ymin.unwrap_or(-10.0),
-            view_args.ymax.unwrap_or(10.0),
-        ),
+        x: (xmin.unwrap_or(-10.0), xmax.unwrap_or(10.0)),
+        y: (ymin.unwrap_or(-10.0), ymax.unwrap_or(10.0)),
     };
-    let size = (
-        view_args.width.unwrap_or(600),
-        view_args.height.unwrap_or(400),
-    );
+    let size = (width.unwrap_or(600), height.unwrap_or(400));
     let polylines = compiled.sample(view.x, &view, size);
     // Like plotting a typed entry in the window: the typed expression lands as an authored
     // entry first and the curve's source points at it, so the legend shows `#n: …`.
@@ -581,16 +542,10 @@ fn names(vars: &[String]) -> Vec<Name> {
     vars.iter().map(|var| Name::new(var.as_str())).collect()
 }
 
-/// The factor `amount` word as a [`FactorAmount`]; anything unrecognized is the default
-/// Rational.
+/// The factor `amount` word as a [`FactorAmount`]; the shared parser in [`run`] (anything
+/// unrecognized is the default Rational).
 fn factor_amount(amount: Option<&str>) -> FactorAmount {
-    match amount {
-        Some("trivial") => FactorAmount::Trivial,
-        Some("squarefree") => FactorAmount::Squarefree,
-        Some("radical") => FactorAmount::Radical,
-        Some("complex") => FactorAmount::Complex,
-        _ => FactorAmount::Rational,
-    }
+    run::factor_amount(amount)
 }
 
 /// One entry's line from its id, for a reply after an append: the `#n: <body>` line of the entry

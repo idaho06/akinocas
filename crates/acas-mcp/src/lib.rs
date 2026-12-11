@@ -14,6 +14,9 @@ use std::sync::mpsc::Sender;
 use acas_commands::McpRequest;
 use acas_engine::WorkerCommand;
 
+/// The per-call time limit of an engine job when the caller does not override it (60 s).
+pub const DEFAULT_TIME_LIMIT_MS: u64 = 60_000;
+
 /// Where a server process runs its engine jobs.
 #[derive(Clone, Debug)]
 pub enum EngineSource {
