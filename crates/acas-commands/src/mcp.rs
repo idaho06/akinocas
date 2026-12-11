@@ -8,6 +8,7 @@ use std::sync::{Arc, mpsc::Sender};
 
 use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
+use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
 use acas_expr::parser::parse;
 use acas_expr::{
@@ -255,14 +256,17 @@ pub(crate) fn apply(
             op,
             command,
             time_limit_ms,
-        } => match engine_op(state, &expr, &op) {
-            // No reply yet: the started job's answer goes out on the channel (run::engine_done).
-            Ok(op) => run::start_mcp(state, op, &command, time_limit_ms, reply),
-            Err(error) => {
-                send(&reply, McpReply::Text(Err(error)));
-                Vec::new()
+        } => {
+            let refs = entry_refs(state, &expr);
+            match engine_op(state, &expr, &op) {
+                // No reply yet: the started job's answer goes out on the channel (run::engine_done).
+                Ok(op) => run::start_mcp(state, op, &command, refs, time_limit_ms, reply),
+                Err(error) => {
+                    send(&reply, McpReply::Text(Err(error)));
+                    Vec::new()
+                }
             }
-        },
+        }
         McpRequestKind::CancelRun => {
             let effects = run::cancel(state);
             send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
@@ -613,6 +617,27 @@ pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
 /// Parses `text` in the session's parse context; the parse error's message on failure.
 fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
     parse(text, &state.session.parse_context()).map_err(|error| error.to_string())
+}
+
+/// The `#n` entry references of the input `text`: every `EntryRef` token resolved to its
+/// entry's id through the session, skipping the ones whose position resolves to no entry and
+/// deduplicated in first-appearance order — the entries an MCP run's results record as their
+/// provenance inputs, so `steps` can name them. A text that does not lex gives none (`apply`
+/// parses the same text first, so that does not happen there).
+fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
+    let Ok(tokens) = lex(text) else {
+        return Vec::new();
+    };
+    let mut refs = Vec::new();
+    for token in &tokens {
+        if let TokenKind::EntryRef(n) = token.kind
+            && let Some(id) = state.session.by_position(n).map(|entry| entry.id)
+            && !refs.contains(&id)
+        {
+            refs.push(id);
+        }
+    }
+    refs
 }
 
 /// The variable names given as strings, as the engine's names.

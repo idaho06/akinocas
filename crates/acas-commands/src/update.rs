@@ -371,6 +371,7 @@ fn apply_command(
         source,
         selection,
         args,
+        refs: Vec::new(),
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -382,6 +383,7 @@ fn apply_command(
                 source,
                 selection,
                 args,
+                ..
             } = job_target;
             state.append_command(
                 built,

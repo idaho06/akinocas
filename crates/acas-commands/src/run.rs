@@ -90,8 +90,9 @@ pub(crate) struct Pending {
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
-/// command ran on, and the arguments. Travels through [`run_op`], [`start`] and [`start_job`]
-/// together, and is kept on the pending job as its `target`.
+/// command ran on, the arguments, and the `#n` entry references of an MCP run's input text.
+/// Travels through [`run_op`], [`start`] and [`start_job`] together, and is kept on the
+/// pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
@@ -102,6 +103,9 @@ pub(crate) struct JobTarget {
     pub(crate) selection: Option<Path>,
     /// The arguments recorded in the results' provenance.
     pub(crate) args: BTreeMap<String, ArgValue>,
+    /// The `#n` entry references of an MCP run's input text, recorded in the results' provenance
+    /// inputs; empty for jobs the UI started.
+    pub(crate) refs: Vec<EntryId>,
 }
 
 /// What a pending job computes.
@@ -275,6 +279,7 @@ pub(crate) fn start_guess(
             source: None,
             selection: None,
             args,
+            refs: Vec::new(),
         },
         op,
         kind,
@@ -299,6 +304,7 @@ pub(crate) fn start_plot_simplify(
                 source,
                 selection: None,
                 args: BTreeMap::new(),
+                refs: Vec::new(),
             },
             PendingKind::Plot,
             request,
@@ -313,13 +319,16 @@ pub(crate) fn start_plot_simplify(
 
 /// An MCP run request: starts the engine job for `op` with the request's own time limit
 /// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
-/// source entry; the answer goes to `reply` when the job finishes (see [`engine_done`]).
-/// Returns the one [`Effect::RunEngine`]; when the session's settings do not evaluate, sets
-/// `<command>: <error>`, replies the error on `reply` and returns no effects.
+/// source entry, with the input text's `#n` references `refs` recorded in the results'
+/// provenance inputs; the answer goes to `reply` when the job finishes (see
+/// [`engine_done`]). Returns the one [`Effect::RunEngine`]; when the session's settings do
+/// not evaluate, sets `<command>: <error>`, replies the error on `reply` and returns no
+/// effects.
 pub(crate) fn start_mcp(
     state: &mut AppState,
     op: EngineOp,
     command: &str,
+    refs: Vec<EntryId>,
     time_limit_ms: u64,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
@@ -333,6 +342,7 @@ pub(crate) fn start_mcp(
                     source: None,
                     selection: None,
                     args: BTreeMap::new(),
+                    refs,
                 },
                 PendingKind::Command {
                     rewrite: false,
@@ -714,8 +724,8 @@ fn show_note(state: &mut AppState, note: Option<String>) {
 }
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
-/// source, selection and arguments in its provenance — and highlights it. Returns the appended
-/// entry's id.
+/// source, the `#n` references, the selection and the arguments in its provenance — and
+/// highlights it. Returns the appended entry's id.
 fn append_result(
     state: &mut AppState,
     command: &CommandId,
@@ -725,7 +735,12 @@ fn append_result(
     state.append_command(
         expr,
         command,
-        target.source.iter().copied().collect(),
+        target
+            .source
+            .iter()
+            .copied()
+            .chain(target.refs.iter().copied())
+            .collect(),
         target.args.clone(),
         target.selection.clone(),
     )
