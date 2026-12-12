@@ -55,6 +55,15 @@ fn the_definitions_name_user_names() {
 }
 
 #[test]
+fn a_declaration_names_its_variable_for_the_parser() {
+    let mut s = Session::new();
+    typed(&mut s, declare("myvar", "integer", "positive"));
+    let ctx = s.parse_context();
+    // In the default (character) mode, the declared multi-letter name parses as one name.
+    assert_eq!(parse("2myvar", &ctx), Ok(mul(vec![int(2), sym("myvar")])));
+}
+
+#[test]
 fn hash_n_reads_the_entries() {
     let mut s = Session::new();
     typed(&mut s, add(vec![sym("a"), sym("b")]));

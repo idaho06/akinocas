@@ -1,6 +1,6 @@
 //! The definitions environment: every `definition` entry in the
 //! session, the later entry (higher position) winning for a name defined twice. It also gives
-//! the parser the names the definitions introduce.
+//! the parser the names the definitions and declarations introduce.
 
 use std::collections::BTreeMap;
 
@@ -38,9 +38,18 @@ impl Definitions {
         defs
     }
 
-    /// Records `entry` if it is a definition, replacing any earlier definition of its name.
+    /// Records `entry` if it is a definition or a declaration: a definition replaces any earlier
+    /// definition of its name, and a declaration registers the declared name for the parser as
+    /// a variable, so a declared multi-letter name parses as one name in character mode too.
     fn record(&mut self, entry: &Entry) {
-        let Some(Expr::Node(Head::Define, sides)) = entry.expr() else {
+        let Some(expr) = entry.expr() else {
+            return;
+        };
+        if let Some((name, _, _)) = expr.declaration() {
+            self.user_names.define(name.as_str(), UserName::Variable);
+            return;
+        }
+        let Expr::Node(Head::Define, sides) = expr else {
             return;
         };
         let [target, value] = sides.as_slice() else {

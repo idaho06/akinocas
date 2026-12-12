@@ -78,3 +78,30 @@ fn deleting_the_declaration_drops_it() {
     simplify_first(&mut h);
     assert_eq!(last(&h), "abs(x)");
 }
+
+#[test]
+fn an_integer_positive_declaration_applies_to_a_multi_letter_name() {
+    let mut h = app();
+    // Declare ▸ Variable…: name `myvar`, domain Integer (i), interval Positive (p).
+    alt_letter(&mut h, 'd');
+    letter(&mut h, 'v');
+    type_text(&mut h, "myvar");
+    press(&mut h, Key::Tab);
+    letter(&mut h, 'i');
+    letter(&mut h, 'p');
+    press(&mut h, Key::Enter);
+    h.run_steps(3);
+    assert_eq!(last(&h), "myvar :∈ Integer (0, inf)");
+    // The declared name parses as one name, so the assumptions reach the engine:
+    // sin(pi·myvar) = 0 for an integer, sqrt(myvar²) = myvar for a positive one.
+    author(&mut h, "sin(pi*myvar)");
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    settle(&mut h);
+    assert_eq!(last(&h), "0");
+    author(&mut h, "sqrt(myvar^2)");
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    settle(&mut h);
+    assert_eq!(last(&h), "myvar");
+}
