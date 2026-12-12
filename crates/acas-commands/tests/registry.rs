@@ -131,7 +131,10 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("session.multiplication", App, &[], &[Home, Select]),
     ("session.domain", App, &[], &[Home, Select]),
     ("session.angles", App, &[], &[Home, Select]),
-    ("session.declare", App, &[], &[Home, Select]),
+    ("declare.variable", App, &["D V"], &[Home, Select]),
+    ("declare.function", App, &["D F"], &[Home, Select]),
+    ("declare.vector", App, &["D R"], &[Home, Select]),
+    ("declare.matrix", App, &["D M"], &[Home, Select]),
     ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
     // Esc in the menu bar closes it.

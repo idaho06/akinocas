@@ -62,7 +62,7 @@ fn click_at(h: &mut App, x: f32, y: f32) {
 fn the_bar_shows_every_menu() {
     let h = app();
     for title in [
-        "File", "Edit", "View", "Algebra", "Calculus", "Matrix", "Plot", "Session", "Help",
+        "File", "Edit", "View", "Algebra", "Calculus", "Matrix", "Declare", "Plot", "Session", "Help",
     ] {
         assert!(h.query_by_label(title).is_some(), "{title}");
     }

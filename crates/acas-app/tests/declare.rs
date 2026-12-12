@@ -1,4 +1,4 @@
-//! Session ▸ Declare variable… in the whole app with the real symplex engine: declared
+//! Declare ▸ Variable… in the whole app with the real symplex engine: declared
 //! Positive, `|x|` simplifies to `x`; declared Negative, to `-x`; with every declaration
 //! deleted it stays `abs(x)`.
 
@@ -22,7 +22,7 @@ fn last(h: &App) -> String {
     print_canonical(&expr)
 }
 
-/// Session ▸ Declare variable… with the variable the form starts with (the highlighted entry's),
+/// Declare ▸ Variable… with the variable the form starts with (the highlighted entry's),
 /// then the domain and interval letters, then Enter.
 fn declare(h: &mut App, domain: char, interval: char) {
     alt_letter(h, 's');

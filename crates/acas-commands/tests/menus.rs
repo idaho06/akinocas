@@ -107,6 +107,15 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Declare",
+        &[
+            ("Variable…", "declare.variable"),
+            ("Function…", "declare.function"),
+            ("Vector…", "declare.vector"),
+            ("Matrix…", "declare.matrix"),
+        ],
+    ),
+    (
         "Plot",
         &[
             ("Plot selection", "plot.add"),
@@ -121,7 +130,6 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Implicit multiplication", "session.multiplication"),
             ("Domain", "session.domain"),
             ("Angles", "session.angles"),
-            ("Declare variable…", "session.declare"),
         ],
     ),
     (
@@ -233,7 +241,7 @@ fn the_session_submenus_list_each_setting_s_values() {
             ("Degrees".to_string(), Setting::Angles(AngleUnit::Degree)),
         ]
     );
-    assert!(values("session.declare").is_empty());
+    assert!(values("declare.variable").is_empty());
 }
 
 #[test]
@@ -448,7 +456,7 @@ fn a_menu_opened_from_a_form_returns_to_the_form() {
 fn menus_and_items_have_unique_mnemonics_from_their_labels() {
     let menus = registry().menus();
     let titles: Vec<char> = menus.iter().map(|m| m.mnemonic).collect();
-    assert_eq!(titles, ['f', 'e', 'v', 'a', 'c', 'm', 'p', 's', 'h']);
+    assert_eq!(titles, ['f', 'e', 'v', 'a', 'c', 'm', 'd', 'p', 's', 'h']);
     for menu in &menus {
         let mut seen = Vec::new();
         for item in &menu.items {
@@ -485,10 +493,11 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("Algebra"), "sefluxk");
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
+    assert_eq!(letters("Declare"), "vfrm");
     assert_eq!(letters("Edit"), "urcopyldia");
     assert_eq!(letters("File"), "nopsaexrftq");
     // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");
-    assert_eq!(letters("Session"), "imdae");
+    assert_eq!(letters("Session"), "imda");
     assert_eq!(letters("Help"), "kia");
 }

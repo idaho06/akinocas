@@ -1,4 +1,4 @@
-//! Session ▸ Declare variable…. The form follows Derive's three prompts: the variable, then
+//! Declare ▸ Variable…. The form follows Derive's three prompts: the variable, then
 //! Value / Integer / Real / Complex (Real first), then the interval All / Positive / Negative /
 //! nonpoSitive / nonneGative (All first), with Derive's letters; a Value field for Value.
 //! Nonscalar and Interval with bounds are not offered. The variable starts as the highlighted
@@ -71,7 +71,7 @@ fn options(state: &AppState, name: &str) -> Vec<(String, char)> {
 
 /// Declares through the form: the name, then the domain and interval letters.
 fn declare_via_form(state: &mut AppState, name: &str, domain: &str, interval: &str) {
-    run(state, "session.declare");
+    run(state, "declare.variable");
     edit(state, "name", name);
     edit(state, "domain", domain);
     edit(state, "interval", interval);
@@ -99,14 +99,14 @@ fn job(effects: Vec<Effect>) -> EngineRequest {
 #[test]
 fn declare_variable_is_available_and_nothing_is_greyed_any_more() {
     let registry = Registry::builtin();
-    assert!(registry.is_available("session.declare"));
+    assert!(registry.is_available("declare.variable"));
     assert!(registry.iter().all(|spec| spec.available));
 }
 
 #[test]
 fn the_form_has_derives_prompts_and_letters() {
     let mut state = with_entry("abs(y)");
-    assert!(run(&mut state, "session.declare").is_empty());
+    assert!(run(&mut state, "declare.variable").is_empty());
     assert_eq!(state.mode, Mode::Form);
     let form = state.form.as_ref().unwrap();
     let fields: Vec<(String, String)> = form
@@ -155,7 +155,7 @@ fn the_form_has_derives_prompts_and_letters() {
 #[test]
 fn with_no_entry_the_name_starts_blank() {
     let mut state = AppState::new();
-    run(&mut state, "session.declare");
+    run(&mut state, "declare.variable");
     assert_eq!(text(&state, "name"), "");
 }
 
@@ -209,7 +209,7 @@ fn a_multi_letter_name_is_one_name_in_character_mode() {
 fn value_appends_a_definition() {
     // Value appends `x := 5`.
     let mut state = AppState::new();
-    run(&mut state, "session.declare");
+    run(&mut state, "declare.variable");
     edit(&mut state, "name", "a");
     edit(&mut state, "domain", "v");
     edit(&mut state, "value", "5");
@@ -221,7 +221,7 @@ fn value_appends_a_definition() {
 #[test]
 fn value_without_an_expression_is_refused() {
     let mut state = AppState::new();
-    run(&mut state, "session.declare");
+    run(&mut state, "declare.variable");
     edit(&mut state, "name", "a");
     edit(&mut state, "domain", "v");
     assert!(run(&mut state, "form.submit").is_empty());
@@ -234,7 +234,7 @@ fn value_without_an_expression_is_refused() {
 fn a_bad_name_is_refused_on_its_field() {
     for name in ["", "x + 1", "pi", "2"] {
         let mut state = AppState::new();
-        run(&mut state, "session.declare");
+        run(&mut state, "declare.variable");
         edit(&mut state, "name", name);
         assert!(run(&mut state, "form.submit").is_empty(), "{name:?}");
         assert_eq!(state.mode, Mode::Form, "{name:?}");
@@ -249,7 +249,7 @@ fn a_bad_name_is_refused_on_its_field() {
 #[test]
 fn complex_takes_no_interval() {
     let mut state = AppState::new();
-    run(&mut state, "session.declare");
+    run(&mut state, "declare.variable");
     edit(&mut state, "name", "z");
     edit(&mut state, "domain", "c");
     edit(&mut state, "interval", "p");
@@ -266,7 +266,7 @@ fn the_form_shows_the_names_current_declaration() {
     let mut state = AppState::new();
     declare_via_form(&mut state, "x", "r", "p");
     declare_via_form(&mut state, "n", "i", "a");
-    run(&mut state, "session.declare");
+    run(&mut state, "declare.variable");
     edit(&mut state, "name", "x");
     assert_eq!(text(&state, "domain"), "Real");
     assert_eq!(text(&state, "interval"), "Positive");
