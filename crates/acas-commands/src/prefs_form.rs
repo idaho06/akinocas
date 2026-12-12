@@ -162,16 +162,7 @@ fn font_field(current: &str) -> FormField {
 /// One integer field of the form: `name`/`label`, the kind an [`ArgKind::Int`] in `range` with
 /// `value` as its default, showing `value` as decimal text.
 fn int_field(name: &str, label: &str, value: i64, range: RangeInclusive<i64>) -> FormField {
-    form::field(
-        name,
-        label,
-        FieldKind::Arg(ArgKind::Int {
-            default: value,
-            min: *range.start(),
-            max: *range.end(),
-        }),
-        value.to_string(),
-    )
+    form::int_field(name, label, value, *range.start(), *range.end())
 }
 
 // ---------------------------------------------------------------- reading the fields back
@@ -187,10 +178,10 @@ fn int_value(form: &mut FormState, name: &str) -> Option<i64> {
         return None;
     };
     let (min, max) = (*min, *max);
-    match field.text.trim().parse::<i64>() {
-        Ok(value) if (min..=max).contains(&value) => Some(value),
-        _ => {
-            field.error = Some(format!("a whole number from {min} to {max}"));
+    match form::parse_int(&field.text, min, max) {
+        Ok(value) => Some(value),
+        Err(message) => {
+            field.error = Some(message);
             None
         }
     }

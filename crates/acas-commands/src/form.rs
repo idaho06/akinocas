@@ -233,6 +233,25 @@ pub(crate) fn expr_field(name: &str, label: &str, text: impl Into<String>) -> Fo
     )
 }
 
+/// One integer argument field in `min..=max`, showing `default` as decimal text.
+pub(crate) fn int_field(name: &str, label: &str, default: i64, min: i64, max: i64) -> FormField {
+    field(
+        name,
+        label,
+        FieldKind::Arg(ArgKind::Int { default, min, max }),
+        default.to_string(),
+    )
+}
+
+/// The trimmed `text` parsed as a whole number in `min..=max`: `Ok(value)`, else the error
+/// `a whole number from <min> to <max>`.
+pub(crate) fn parse_int(text: &str, min: i64, max: i64) -> Result<i64, String> {
+    match text.trim().parse::<i64>() {
+        Ok(value) if (min..=max).contains(&value) => Ok(value),
+        _ => Err(format!("a whole number from {min} to {max}")),
+    }
+}
+
 /// The fields an [`ArgKind::Bindings`] argument expands into when the form opens: when the
 /// selection `selection` is a non-root path
 /// inside the highlighted entry, `target` is the selected part and there is ONE `value` field
@@ -543,10 +562,9 @@ fn convert_field(
     match kind {
         FieldKind::Target => Ok(None),
         FieldKind::Arg(ArgKind::Choice { .. }) => Ok(Some(ArgValue::Text(text.to_string()))),
-        FieldKind::Arg(ArgKind::Int { min, max, .. }) => match text.trim().parse::<i64>() {
-            Ok(value) if (*min..=*max).contains(&value) => Ok(Some(ArgValue::Int(value))),
-            _ => Err(format!("a whole number from {min} to {max}")),
-        },
+        FieldKind::Arg(ArgKind::Int { min, max, .. }) => {
+            parse_int(text, *min, *max).map(|value| Some(ArgValue::Int(value)))
+        }
         FieldKind::Arg(ArgKind::Var) => parse_sym(text, ctx)
             .map(|name| Some(ArgValue::Text(name)))
             .ok_or_else(|| "a variable name".to_string()),
@@ -571,7 +589,7 @@ fn convert_field(
 
 /// The trimmed `text` parsed as one variable name: `Some(name)` when it parses to
 /// `Expr::Sym`, `None` otherwise (a parse error or another expression).
-fn parse_sym(text: &str, ctx: &ParseContext) -> Option<String> {
+pub(crate) fn parse_sym(text: &str, ctx: &ParseContext) -> Option<String> {
     match parse(text.trim(), ctx) {
         Ok(Expr::Sym(name)) => Some(name.as_str().to_string()),
         _ => None,
@@ -580,7 +598,7 @@ fn parse_sym(text: &str, ctx: &ParseContext) -> Option<String> {
 
 /// The `text` as a comma-separated list of variable names: each part trimmed, empty parts
 /// skipped; `Some(names)` when every part is a variable name, `None` otherwise.
-fn parse_syms(text: &str, ctx: &ParseContext) -> Option<Vec<String>> {
+pub(crate) fn parse_syms(text: &str, ctx: &ParseContext) -> Option<Vec<String>> {
     let mut names = Vec::new();
     for part in text.split(',') {
         let part = part.trim();

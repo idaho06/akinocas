@@ -16,7 +16,7 @@ use acas_engine::{
 };
 use acas_expr::build::eq;
 use acas_expr::{Expr, Path};
-use acas_session::{ArgValue, EntryId, Provenance};
+use acas_session::{ArgValue, EntryId};
 
 use crate::args::{default_args, int, text, vars};
 use crate::effect::{Effect, JobId};
@@ -27,7 +27,7 @@ use crate::registry::Registry;
 use crate::settings::eval_settings;
 use crate::spec::{CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
-use crate::update::entry_expr_ref;
+use crate::update::{append_authored, entry_expr_ref};
 
 /// The id of the Simplify command (`algebra.simplify`): the one command referenced outside its
 /// dispatch — `author.accept_simplify` and a trailing `=` run it by name.
@@ -620,13 +620,11 @@ fn finish_ok(
             finish_command(state, registry, &command, target, rewrite, then, output)
         }
         PendingKind::Guess { expr, input } => {
-            let first = output.results.into_iter().next().map(|result| {
-                let id = state
-                    .session
-                    .append(eq(expr, result), Some(input), Provenance::Authored);
-                state.highlight = Some(id);
-                id
-            });
+            let first = output
+                .results
+                .into_iter()
+                .next()
+                .map(|result| append_authored(state, eq(expr, result), Some(input)));
             show_note(state, output.note);
             (Vec::new(), first)
         }

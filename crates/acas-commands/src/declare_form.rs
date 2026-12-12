@@ -14,7 +14,9 @@
 //!   name as a function of that arity, so `f(…)` parses as a call afterwards.
 //! - Vector and Matrix ask the dimensions first (`size`, or `rows` and `cols`), then open a
 //!   second form with one field per component (`v[1]`…) or cell (`A[1,2]`…), pre-filled `0`;
-//!   submit appends `v := [a, b, …]` / `A := [[…], …]`.
+//!   submit appends `v := [a, b, …]` / `A := [[…], …]`. A components form's cell fields are
+//!   named `e:<row>` / `e:<row>:<col>` (0-based, [`CELL_PREFIX`]) — only that form's fields
+//!   carry the prefix, which is how the two forms are told apart.
 //!
 //! On every form the name must parse to one `Expr::Sym` that is not a reserved constant (`pi`,
 //! `e`, `i`, `inf`) — a function's name also not a built-in function — else the `name` field
@@ -29,17 +31,16 @@ use acas_expr::build::{call, declare, define, matrix, sym, vector};
 use acas_expr::names::{
     CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first, is_builtin_function,
 };
-use acas_expr::parser::parse;
+use acas_expr::parser::{InputMode, ParseContext, parse};
 use acas_expr::{Expr, print_canonical};
-use acas_session::Provenance;
 
 use crate::defaults::preferred_variable;
 use crate::effect::Effect;
-use crate::form::{self, FieldKind, FormField, FormState};
+use crate::form::{self, FormField, FormState};
 use crate::registry::opt;
-use crate::spec::{ArgKind, ChoiceOption, CommandId, CommandSpec};
+use crate::spec::{ChoiceOption, CommandId, CommandSpec};
 use crate::state::AppState;
-use crate::update::highlighted_expr_ref;
+use crate::update::{append_authored, highlighted_expr_ref};
 
 /// The id of Declare ▸ Variable….
 pub(crate) const VARIABLE_ID: &str = "declare.variable";
@@ -50,18 +51,72 @@ pub(crate) const VECTOR_ID: &str = "declare.vector";
 /// The id of Declare ▸ Matrix….
 pub(crate) const MATRIX_ID: &str = "declare.matrix";
 
-/// Whether `id` is one of the Declare menu's commands.
-fn is_declare(id: &str) -> bool {
-    matches!(id, VARIABLE_ID | FUNCTION_ID | VECTOR_ID | MATRIX_ID)
+/// The vector form's Size field: `(default, min, max)`.
+const SIZE_FIELD: (i64, i64, i64) = (2, 1, 100);
+/// The matrix form's Rows and Cols fields: `(default, min, max)`.
+const DIM_FIELD: (i64, i64, i64) = (2, 1, 10);
+/// The components form's cell fields' name prefix: `e:<row>` for a vector, `e:<row>:<col>`
+/// for a matrix (0-based). Only the components form's fields carry it.
+const CELL_PREFIX: &str = "e:";
+
+/// The Declare kind of a command id.
+#[derive(Clone, Copy)]
+enum Kind {
+    Variable,
+    Function,
+    Grid(Grid),
+}
+
+/// The Declare kind of the command `id`: `None` for any other command.
+fn kind_of(id: &str) -> Option<Kind> {
+    Some(match id {
+        VARIABLE_ID => Kind::Variable,
+        FUNCTION_ID => Kind::Function,
+        VECTOR_ID => Kind::Grid(Grid::Vector),
+        MATRIX_ID => Kind::Grid(Grid::Matrix),
+        _ => return None,
+    })
+}
+
+/// A grid declaration: a vector (one dimension) or a matrix (rows × cols).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Grid {
+    Vector,
+    Matrix,
+}
+
+impl Grid {
+    /// The command id of this grid's declare form.
+    fn id(self) -> &'static str {
+        match self {
+            Grid::Vector => VECTOR_ID,
+            Grid::Matrix => MATRIX_ID,
+        }
+    }
+
+    /// The name field's label of this grid's forms.
+    fn label(self) -> &'static str {
+        match self {
+            Grid::Vector => "Vector",
+            Grid::Matrix => "Matrix",
+        }
+    }
+
+    /// The `(default, min, max)` of this grid's dimension fields.
+    fn dim_range(self) -> (i64, i64, i64) {
+        match self {
+            Grid::Vector => SIZE_FIELD,
+            Grid::Matrix => DIM_FIELD,
+        }
+    }
 }
 
 /// Opens the Declare form of the command `id` — Variable, Function, Vector or Matrix (see the
 /// module docs); any other id opens the variable form.
 pub(crate) fn open(state: &mut AppState, id: &str) {
-    match id {
-        FUNCTION_ID => open_function(state),
-        VECTOR_ID => open_size(state, Grid::Vector),
-        MATRIX_ID => open_size(state, Grid::Matrix),
+    match kind_of(id) {
+        Some(Kind::Function) => open_function(state),
+        Some(Kind::Grid(grid)) => open_size(state, grid),
         _ => open_variable(state),
     }
 }
@@ -73,28 +128,32 @@ pub(crate) fn edit_name(state: &mut AppState, index: usize) {
     let Some(form) = state.form.as_ref() else {
         return;
     };
-    let command = form.command.as_str().to_string();
-    let is_name = form
+    let Some(kind) = kind_of(form.command.as_str()) else {
+        return;
+    };
+    if !form
         .fields
         .get(index)
-        .is_some_and(|field| field.name == "name");
-    let components = is_components_form(form);
-    if !is_declare(&command) || !is_name {
+        .is_some_and(|field| field.name == "name")
+    {
         return;
     }
-    match command.as_str() {
-        VARIABLE_ID => edit_variable_name(state, index),
-        VECTOR_ID | MATRIX_ID if components => edit_grid_name(state, index),
-        _ => {}
+    match kind {
+        Kind::Variable => edit_variable_name(state, index),
+        Kind::Grid(grid) => {
+            if state.form.as_ref().is_some_and(is_components_form) {
+                edit_grid_name(state, index, grid);
+            }
+        }
+        Kind::Function => {}
     }
 }
 
 /// `form.submit` of a Declare form (see the module docs), dispatched on the form's command.
 pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, form: FormState) -> Vec<Effect> {
-    match spec.id.as_str() {
-        FUNCTION_ID => submit_function(state, spec, form),
-        VECTOR_ID => submit_size(state, spec, form, Grid::Vector),
-        MATRIX_ID => submit_size(state, spec, form, Grid::Matrix),
+    match kind_of(spec.id.as_str()) {
+        Some(Kind::Function) => submit_function(state, spec, form),
+        Some(Kind::Grid(grid)) => submit_size(state, spec, form, grid),
         _ => submit_variable(state, spec, form),
     }
 }
@@ -137,13 +196,8 @@ fn edit_variable_name(state: &mut AppState, index: usize) {
 /// `declare(name, domain, interval)` is appended.
 fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
     let ctx = state.session.parse_context();
-    let name_text = form::field_text(&form, "name");
-    let name = match checked_name_text(state, &name_text, false) {
-        Ok(name) => name,
-        Err(()) => {
-            set_error(&mut form, "name", "a variable name");
-            return form::refuse_submit(state, spec, form);
-        }
+    let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
+        return form::refuse_submit(state, spec, form);
     };
     let domain = form::field_text(&form, "domain");
     let expr = if domain == "Value" {
@@ -166,7 +220,7 @@ fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState
             word_of(&interval, DECLARATION_INTERVALS, "all"),
         )
     };
-    append_entry(state, expr);
+    append(state, expr);
     form::close(state);
     Vec::new()
 }
@@ -192,26 +246,28 @@ fn submit_function(state: &mut AppState, spec: &CommandSpec, mut form: FormState
     let Some(name) = checked_name(state, &mut form, "name", true, "a function name") else {
         return form::refuse_submit(state, spec, form);
     };
-    let mut params: Vec<String> = Vec::new();
-    for part in form::field_text(&form, "params").split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        match checked_name_text(state, part, true) {
-            Ok(param) if !params.contains(&param) => params.push(param),
-            _ => {
-                set_error(
-                    &mut form,
-                    "params",
-                    "distinct variable names separated by commas",
-                );
-                return form::refuse_submit(state, spec, form);
-            }
-        }
-    }
+    let params_text = form::field_text(&form, "params");
+    let Some(params) = form::parse_syms(&params_text, &word_ctx(state)) else {
+        set_error(&mut form, "params", "variable names separated by commas");
+        return form::refuse_submit(state, spec, form);
+    };
+    let mut sorted = params.clone();
+    sorted.sort();
+    sorted.dedup();
     if params.is_empty() {
         set_error(&mut form, "params", "at least one parameter");
+        return form::refuse_submit(state, spec, form);
+    }
+    if sorted.len() != params.len()
+        || params
+            .iter()
+            .any(|param| CONSTANTS.contains(&param.as_str()) || is_builtin_function(param))
+    {
+        set_error(
+            &mut form,
+            "params",
+            "distinct variable names separated by commas",
+        );
         return form::refuse_submit(state, spec, form);
     }
     let ctx = state.session.parse_context();
@@ -226,35 +282,29 @@ fn submit_function(state: &mut AppState, spec: &CommandSpec, mut form: FormState
         call(&name, params.iter().map(|param| sym(param)).collect()),
         body,
     );
-    append_entry(state, expr);
+    append(state, expr);
     form::close(state);
     Vec::new()
 }
 
 // ---------------------------------------------------------------- Vector and Matrix
 
-/// A grid declaration: a vector (one dimension) or a matrix (rows × cols).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Grid {
-    Vector,
-    Matrix,
-}
-
 /// Declare ▸ Vector…/Matrix… first form: name — size, or name — rows — cols.
 fn open_size(state: &mut AppState, grid: Grid) {
-    let (label, id) = match grid {
-        Grid::Vector => ("Vector", VECTOR_ID),
-        Grid::Matrix => ("Matrix", MATRIX_ID),
-    };
-    let mut fields = vec![form::expr_field("name", label, preferred_name(state))];
+    let (default, min, max) = grid.dim_range();
+    let mut fields = vec![form::expr_field(
+        "name",
+        grid.label(),
+        preferred_name(state),
+    )];
     match grid {
-        Grid::Vector => fields.push(int_field("size", "Size", 2, 1, 100)),
+        Grid::Vector => fields.push(form::int_field("size", "Size", default, min, max)),
         Grid::Matrix => {
-            fields.push(int_field("rows", "Rows", 2, 1, 10));
-            fields.push(int_field("cols", "Cols", 2, 1, 10));
+            fields.push(form::int_field("rows", "Rows", default, min, max));
+            fields.push(form::int_field("cols", "Cols", default, min, max));
         }
     }
-    form::open_fields(state, CommandId::new(id), fields);
+    form::open_fields(state, CommandId::new(grid.id()), fields);
 }
 
 /// `form.submit` of a Vector/Matrix form: the dimensions form (name — size / rows — cols) opens
@@ -271,22 +321,20 @@ fn submit_size(
     let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
         return form::refuse_submit(state, spec, form);
     };
-    let rows = match grid {
-        Grid::Vector => match checked_int(&mut form, "size") {
-            Some(size) => usize::try_from(size).unwrap_or(usize::MAX),
-            None => return form::refuse_submit(state, spec, form),
-        },
-        Grid::Matrix => match checked_int(&mut form, "rows") {
-            Some(rows) => usize::try_from(rows).unwrap_or(usize::MAX),
-            None => return form::refuse_submit(state, spec, form),
-        },
+    let (_, min, max) = grid.dim_range();
+    let (rows_field, cols_field) = match grid {
+        Grid::Vector => ("size", None),
+        Grid::Matrix => ("rows", Some("cols")),
     };
-    let cols = match grid {
-        Grid::Vector => None,
-        Grid::Matrix => match checked_int(&mut form, "cols") {
-            Some(cols) => Some(usize::try_from(cols).unwrap_or(usize::MAX)),
+    let Some(rows) = checked_int(&mut form, rows_field, min, max) else {
+        return form::refuse_submit(state, spec, form);
+    };
+    let cols = match cols_field {
+        Some(field) => match checked_int(&mut form, field, min, max) {
+            Some(cols) => Some(cols),
             None => return form::refuse_submit(state, spec, form),
         },
+        None => None,
     };
     form::open_fields(
         state,
@@ -298,7 +346,8 @@ fn submit_size(
 
 /// `form.submit` of a Vector/Matrix components form: every cell must parse to an expression
 /// (else its field's error `an expression`); the definition `v := […]` / `A := [[…]]` is
-/// appended as one undo step, highlighted, and the form closes.
+/// appended as one undo step, highlighted, and the form closes. The cell fields come in
+/// row-major order, so a matrix's rows are filled in column order without sorting.
 fn submit_components(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -309,18 +358,27 @@ fn submit_components(
         return form::refuse_submit(state, spec, form);
     };
     let ctx = state.session.parse_context();
-    let cells: Vec<(usize, usize, usize, String)> = form
+    let cells: Vec<(usize, usize, String)> = form
         .fields
         .iter()
         .enumerate()
         .filter_map(|(index, field)| {
-            cell_coords(&field.name).map(|(row, col)| (index, row, col, field.text.clone()))
+            cell_coords(&field.name).map(|(row, _)| (index, row, field.text.clone()))
         })
         .collect();
-    let mut parsed: Vec<(usize, usize, Expr)> = Vec::with_capacity(cells.len());
-    for (index, row, col, text) in cells {
+    let mut items: Vec<Expr> = Vec::with_capacity(cells.len());
+    let mut rows: Vec<Vec<Expr>> = Vec::new();
+    for (index, row, text) in cells {
         match parse(text.trim(), &ctx) {
-            Ok(expr) => parsed.push((row, col, expr)),
+            Ok(expr) => match grid {
+                Grid::Vector => items.push(expr),
+                Grid::Matrix => {
+                    while rows.len() <= row {
+                        rows.push(Vec::new());
+                    }
+                    rows[row].push(expr);
+                }
+            },
             Err(_) => {
                 let field_name = form.fields[index].name.clone();
                 set_error(&mut form, &field_name, "an expression");
@@ -329,39 +387,17 @@ fn submit_components(
         }
     }
     let expr = match grid {
-        Grid::Vector => define(
-            sym(&name),
-            vector(parsed.into_iter().map(|(_, _, expr)| expr).collect()),
-        ),
-        Grid::Matrix => {
-            let rows_count = parsed.iter().map(|(row, _, _)| row + 1).max().unwrap_or(0);
-            let mut rows: Vec<Vec<(usize, Expr)>> = vec![Vec::new(); rows_count];
-            for (row, col, expr) in parsed {
-                rows[row].push((col, expr));
-            }
-            let rows = rows
-                .into_iter()
-                .map(|mut row| {
-                    row.sort_by_key(|(col, _)| *col);
-                    row.into_iter().map(|(_, expr)| expr).collect()
-                })
-                .collect();
-            define(sym(&name), matrix(rows))
-        }
+        Grid::Vector => define(sym(&name), vector(items)),
+        Grid::Matrix => define(sym(&name), matrix(rows)),
     };
-    append_entry(state, expr);
+    append(state, expr);
     form::close(state);
     Vec::new()
 }
 
 /// The components form's `name` edit: the cell fields' labels show the new name (`v[1]`,
 /// `A[1,2]`).
-fn edit_grid_name(state: &mut AppState, index: usize) {
-    let grid = match state.form.as_ref().map(|form| form.command.as_str()) {
-        Some(VECTOR_ID) => Grid::Vector,
-        Some(MATRIX_ID) => Grid::Matrix,
-        _ => return,
-    };
+fn edit_grid_name(state: &mut AppState, index: usize, grid: Grid) {
     let name = state
         .form
         .as_ref()
@@ -377,38 +413,38 @@ fn edit_grid_name(state: &mut AppState, index: usize) {
     }
 }
 
-/// Whether `form` is a Vector/Matrix components form (its cells are `e:…` fields) rather than
-/// the dimensions form.
+/// Whether `form` is a Vector/Matrix components form (its cells carry [`CELL_PREFIX`]) rather
+/// than the dimensions form.
 fn is_components_form(form: &FormState) -> bool {
-    form.fields.iter().any(|field| field.name.starts_with("e:"))
+    form.fields
+        .iter()
+        .any(|field| field.name.starts_with(CELL_PREFIX))
 }
 
-/// The components form's fields: the name, then one field per component (`e:i`) or cell
-/// (`e:r:c`), labeled `v[i]` / `A[r,c]` (1-based) and pre-filled `0`.
+/// The components form's fields: the name, then one field per component (`e:<i>`) or cell
+/// (`e:<r>:<c>`), labeled `v[i]` / `A[r,c]` (1-based) and pre-filled `0`.
 fn components_fields(grid: Grid, name: &str, rows: usize, cols: Option<usize>) -> Vec<FormField> {
-    let label = match grid {
-        Grid::Vector => "Vector",
-        Grid::Matrix => "Matrix",
-    };
-    let mut fields = vec![form::expr_field("name", label, name)];
+    let mut fields = vec![form::expr_field("name", grid.label(), name)];
     match grid {
         Grid::Vector => {
             for i in 0..rows {
                 fields.push(form::expr_field(
-                    &format!("e:{i}"),
+                    &format!("{CELL_PREFIX}{i}"),
                     &cell_label(name, grid, i, 0),
                     "0",
                 ));
             }
         }
         Grid::Matrix => {
-            for r in 0..rows {
-                for c in 0..cols.unwrap_or(0) {
-                    fields.push(form::expr_field(
-                        &format!("e:{r}:{c}"),
-                        &cell_label(name, grid, r, c),
-                        "0",
-                    ));
+            if let Some(cols) = cols {
+                for r in 0..rows {
+                    for c in 0..cols {
+                        fields.push(form::expr_field(
+                            &format!("{CELL_PREFIX}{r}:{c}"),
+                            &cell_label(name, grid, r, c),
+                            "0",
+                        ));
+                    }
                 }
             }
         }
@@ -425,13 +461,17 @@ fn cell_label(name: &str, grid: Grid, row: usize, col: usize) -> String {
     }
 }
 
-/// The `(row, col)` a components field's name carries — `e:r:c` for a matrix, `e:i` (col 0) for
-/// a vector — or `None` for any other field.
+/// The `(row, col)` a cell field's name carries — `e:<row>:<col>` for a matrix, `e:<row>` (col
+/// 0) for a vector — or `None` for any other name. Only [`components_fields`] builds cell
+/// names, so both parts parse.
 fn cell_coords(name: &str) -> Option<(usize, usize)> {
-    let rest = name.strip_prefix("e:")?;
+    let rest = name.strip_prefix(CELL_PREFIX)?;
     let mut parts = rest.split(':');
     let row = parts.next()?.parse().ok()?;
-    let col = parts.next().map_or(0, |part| part.parse().unwrap_or(0));
+    let col = match parts.next() {
+        Some(part) => part.parse().ok()?,
+        None => 0,
+    };
     Some((row, col))
 }
 
@@ -444,27 +484,13 @@ fn preferred_name(state: &AppState) -> String {
         .map_or_else(String::new, |name| name.as_str().to_string())
 }
 
-/// An integer field in `min..=max`, showing `default`.
-fn int_field(name: &str, label: &str, default: i64, min: i64, max: i64) -> FormField {
-    form::field(
-        name,
-        label,
-        FieldKind::Arg(ArgKind::Int { default, min, max }),
-        default.to_string(),
-    )
-}
-
-/// The integer field `name`'s value, within its `min..=max`; on a bad text its error is set to
-/// `a whole number from <min> to <max>` and `None` is returned.
-fn checked_int(form: &mut FormState, name: &str) -> Option<i64> {
-    let (min, max) = match form.fields.iter().find(|f| f.name == name).map(|f| &f.kind) {
-        Some(FieldKind::Arg(ArgKind::Int { min, max, .. })) => (*min, *max),
-        _ => (i64::MIN, i64::MAX),
-    };
-    match form::field_text(form, name).parse::<i64>() {
-        Ok(value) if (min..=max).contains(&value) => Some(value),
-        _ => {
-            set_error(form, name, &format!("a whole number from {min} to {max}"));
+/// The integer field `name`'s value within `min..=max`, as `usize`; on a bad text its error is
+/// set (see [`form::parse_int`]) and `None` is returned.
+fn checked_int(form: &mut FormState, name: &str, min: i64, max: i64) -> Option<usize> {
+    match form::parse_int(&form::field_text(form, name), min, max) {
+        Ok(value) => usize::try_from(value).ok(),
+        Err(message) => {
+            set_error(form, name, &message);
             None
         }
     }
@@ -495,12 +521,12 @@ pub(crate) fn checked_name_text(
     text: &str,
     reject_builtin: bool,
 ) -> Result<String, ()> {
-    match parse_name(state, text) {
-        Ok(Expr::Sym(name))
+    match form::parse_sym(text, &word_ctx(state)) {
+        Some(name)
             if !CONSTANTS.contains(&name.as_str())
                 && !(reject_builtin && is_builtin_function(name.as_str())) =>
         {
-            Ok(name.as_str().to_string())
+            Ok(name)
         }
         _ => Err(()),
     }
@@ -508,23 +534,23 @@ pub(crate) fn checked_name_text(
 
 /// Appends `expr` as an authored entry with its canonical text as input — one undo step — and
 /// highlights it.
-fn append_entry(state: &mut AppState, expr: Expr) {
-    let id = state.session.append(
-        expr.clone(),
-        Some(print_canonical(&expr)),
-        Provenance::Authored,
-    );
-    state.highlight = Some(id);
+fn append(state: &mut AppState, expr: Expr) {
+    let input = print_canonical(&expr);
+    append_authored(state, expr, Some(input));
 }
 
-/// The name field's text parsed as a name: in word mode, as the left side of `:=` is, so
-/// `rate` is one name in character mode too.
-pub(crate) fn parse_name(state: &AppState, text: &str) -> Result<Expr, acas_expr::ParseError> {
-    let ctx = acas_expr::parser::ParseContext {
-        input_mode: acas_expr::parser::InputMode::Word,
+/// The parse context in word mode, as the left side of `:=` is parsed, so `rate` is one name in
+/// character mode too.
+fn word_ctx(state: &AppState) -> ParseContext<'_> {
+    ParseContext {
+        input_mode: InputMode::Word,
         ..state.session.parse_context()
-    };
-    parse(text.trim(), &ctx)
+    }
+}
+
+/// The name field's text parsed as a name, in word mode (see [`word_ctx`]).
+pub(crate) fn parse_name(state: &AppState, text: &str) -> Result<Expr, acas_expr::ParseError> {
+    parse(text.trim(), &word_ctx(state))
 }
 
 // ---------------------------------------------------------------- the fields

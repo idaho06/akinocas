@@ -654,19 +654,25 @@ enum Parsed {
     Guess(Expr, String),
 }
 
+/// Appends `expr` as an authored entry with `input` as its input text — one undo step — and
+/// highlights it; returns the entry's id.
+pub(crate) fn append_authored(state: &mut AppState, expr: Expr, input: Option<String>) -> EntryId {
+    let id = state.session.append(expr, input, Provenance::Authored);
+    state.highlight = Some(id);
+    id
+}
+
 /// Parses `text` with the session's parse context and accepts it as a typed entry, without any
 /// busy check: an expression is appended (input kept, provenance Authored) and highlighted; a
 /// trailing `=` gives its expression and the whole line for the guess job. The error is
 /// `text`'s parse error when it does not parse.
 fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     match parse_input(text, &state.session.parse_context()) {
-        Ok(Input::Expr(expr)) => {
-            let id = state
-                .session
-                .append(expr, Some(text.to_string()), Provenance::Authored);
-            state.highlight = Some(id);
-            Ok(Parsed::Appended(id))
-        }
+        Ok(Input::Expr(expr)) => Ok(Parsed::Appended(append_authored(
+            state,
+            expr,
+            Some(text.to_string()),
+        ))),
         Ok(Input::Guess(expr)) => Ok(Parsed::Guess(expr, text.to_string())),
         Err(error) => Err(error),
     }
