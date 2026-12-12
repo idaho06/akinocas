@@ -130,8 +130,7 @@ const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 /// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
 
-/// The commands of later phases, not available yet:
-/// none in 0.1.0 — Declare variable was the last one. The mechanism is
+/// The commands of later phases, not available yet: none in 0.1.0. The mechanism is
 /// kept for later features: the tests grey a command with
 /// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
 const LATER_PHASES: &[&str] = &[];
@@ -370,8 +369,15 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT, Always, no_args),
     ("session.angles", "Angles", "Switch between radians and degrees.",
         App, &[], HOME_SELECT, Always, no_args),
-    ("session.declare", "Declare variable", "Declare the properties of a variable.",
-        App, &[], HOME_SELECT, Always, no_args),
+    // The Declare menu, on the D prefix (Derive's letters: V variable, F function, R vector, M matrix).
+    ("declare.variable", "Declare variable", "Declare the properties of a variable.",
+        App, &["D V"], HOME_SELECT, Always, no_args),
+    ("declare.function", "Declare function", "Define a function f(x, y) := ….",
+        App, &["D F"], HOME_SELECT, Always, no_args),
+    ("declare.vector", "Declare vector", "Define a vector v := [a, b, …].",
+        App, &["D R"], HOME_SELECT, Always, no_args),
+    ("declare.matrix", "Declare matrix", "Define a matrix A := [[…], …].",
+        App, &["D M"], HOME_SELECT, Always, no_args),
     ("help.syntax", "Input syntax", "Show the input syntax reference.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",

@@ -25,8 +25,8 @@ fn last(h: &App) -> String {
 /// Declare ▸ Variable… with the variable the form starts with (the highlighted entry's),
 /// then the domain and interval letters, then Enter.
 fn declare(h: &mut App, domain: char, interval: char) {
-    alt_letter(h, 's');
-    letter(h, 'e');
+    alt_letter(h, 'd');
+    letter(h, 'v');
     assert_eq!(h.state().mode(), Mode::Form);
     press(h, Key::Tab);
     letter(h, domain);

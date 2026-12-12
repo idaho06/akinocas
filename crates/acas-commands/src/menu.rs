@@ -199,6 +199,14 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Eigenvalues", "matrix.eigen", &[]),
         ("Row reduce", "matrix.rref", &[]),
     ]),
+    // Declare: the four declare forms, on the D prefix (Derive's letters:
+    // V variable, F function, R row vector, M matrix).
+    ("Declare", &[
+        ("Variable…", "declare.variable", &[]),
+        ("Function…", "declare.function", &[]),
+        ("Vector…", "declare.vector", &[]),
+        ("Matrix…", "declare.matrix", &[]),
+    ]),
     // Plot.
     ("Plot", &[
         ("Plot selection", "plot.add", &[]),
@@ -206,8 +214,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Clear plot", "plot.clear", &[]),
     ]),
     // Session: the four settings' submenus list their values
-    // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees); Declare variable stays
-    // greyed while its command is unavailable.
+    // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees).
     ("Session", &[
         ("Input mode", "session.input_mode", &[
             ("Character", Setting::InputMode(InputMode::Character)),
@@ -225,7 +232,6 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Radians", Setting::Angles(AngleUnit::Radian)),
             ("Degrees", Setting::Angles(AngleUnit::Degree)),
         ]),
-        ("Declare variable…", "session.declare", &[]),
     ]),
     // Help: the help pages.
     ("Help", &[

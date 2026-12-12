@@ -241,7 +241,12 @@ fn the_session_submenus_list_each_setting_s_values() {
             ("Degrees".to_string(), Setting::Angles(AngleUnit::Degree)),
         ]
     );
-    assert!(values("declare.variable").is_empty());
+    // The Declare menu's items list no values.
+    let declare = menus
+        .iter()
+        .find(|m| m.title == "Declare")
+        .expect("Declare");
+    assert!(declare.items.iter().all(|item| item.values.is_empty()));
 }
 
 #[test]

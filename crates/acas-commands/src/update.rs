@@ -116,7 +116,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::FormEdit(field, text) => {
             let submit_now = form::edit_field(state, field, text);
-            // The Declare form's name field re-reads the name's current declaration.
+            // A Declare form's name field re-reads the current declaration or renames the cells.
             declare_form::edit_name(state, field);
             // An option letter picked on the form's last field accepts the form at once,
             // exactly as `form.submit` (Enter) would.
@@ -315,8 +315,10 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
-        // Session ▸ Declare variable….
-        "session.declare" => declare_form::open(state),
+        // Declare ▸ ….
+        "declare.variable" | "declare.function" | "declare.vector" | "declare.matrix" => {
+            declare_form::open(state, id.as_str())
+        }
         _ => not_available(state, &spec.name),
     }
     Vec::new()
@@ -511,7 +513,9 @@ fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -
     match spec.id.as_str() {
         "app.preferences" => prefs_form::submit(state, spec, form),
         "app.reset_preferences" => prefs_form::submit_reset(state, &form),
-        "session.declare" => declare_form::submit(state, spec, form),
+        "declare.variable" | "declare.function" | "declare.vector" | "declare.matrix" => {
+            declare_form::submit(state, spec, form)
+        }
         id @ ("session.new" | "session.open" | "session.open_recent" | "app.quit") => {
             files::submit(state, id, &form)
         }

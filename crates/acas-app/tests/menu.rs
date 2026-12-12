@@ -17,8 +17,9 @@ const FILE: usize = 0;
 const ALGEBRA: usize = 3;
 const CALCULUS: usize = 4;
 const VIEW: usize = 2;
-const SESSION: usize = 7;
-const HELP: usize = 8;
+const DECLARE: usize = 6;
+const SESSION: usize = 8;
+const HELP: usize = 9;
 
 fn open_menu(h: &App) -> Option<usize> {
     h.state().open_menu(&h.ctx)
@@ -62,7 +63,8 @@ fn click_at(h: &mut App, x: f32, y: f32) {
 fn the_bar_shows_every_menu() {
     let h = app();
     for title in [
-        "File", "Edit", "View", "Algebra", "Calculus", "Matrix", "Declare", "Plot", "Session", "Help",
+        "File", "Edit", "View", "Algebra", "Calculus", "Matrix", "Declare", "Plot", "Session",
+        "Help",
     ] {
         assert!(h.query_by_label(title).is_some(), "{title}");
     }
@@ -243,6 +245,8 @@ fn alt_letter_in_an_open_menu_switches_menus() {
     press(&mut h, Key::F10);
     alt_letter(&mut h, 'c');
     assert_eq!(open_menu(&h), Some(CALCULUS));
+    alt_letter(&mut h, 'd');
+    assert_eq!(open_menu(&h), Some(DECLARE));
     assert_eq!(h.state().mode(), Mode::Menu);
 }
 
