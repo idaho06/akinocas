@@ -471,7 +471,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // mutated while they borrow it.
         let form_actions = if self.state.form.is_some() {
             egui::Panel::bottom("form")
-                .show(ui, |ui| self.form.show(&self.state, &self.registry, ui))
+                .show(ui, |ui| {
+                    // A long form (a matrix's cells) scrolls; a short one is unchanged.
+                    egui::ScrollArea::vertical()
+                        .show(ui, |ui| self.form.show(&self.state, &self.registry, ui))
+                        .inner
+                })
                 .inner
         } else {
             Vec::new()
