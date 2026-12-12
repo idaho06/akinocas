@@ -66,13 +66,12 @@ impl Form {
                 // The focused field's label is marked: a choice row has no caret, so without
                 // it nothing shows which field takes the keys.
                 let label = egui::RichText::new(&field.label);
-                let label_response = if index == form.focus {
+                let label_id = if index == form.focus {
                     let color = ui.visuals().selection.stroke.color;
-                    ui.label(label.strong().color(color))
+                    ui.label(label.strong().color(color)).id
                 } else {
-                    ui.label(label)
+                    ui.label(label).id
                 };
-                let label_id = label_response.id;
                 match &field.kind {
                     FieldKind::Arg(ArgKind::Choice { options, .. }) => {
                         for option in options {
@@ -82,11 +81,6 @@ impl Form {
                             if ui.selectable_label(current, text).clicked() {
                                 actions.push(Action::FormEdit(index, option.letter.to_string()));
                             }
-                        }
-                        // A long form scrolls: the focused row is scrolled into view, so
-                        // Tab always lands on a visible field.
-                        if index == form.focus {
-                            label_response.scroll_to_me(None);
                         }
                     }
                     FieldKind::Target | FieldKind::Arg(_) => {
@@ -106,10 +100,6 @@ impl Form {
                         // the keys back for the old one.
                         if response.clicked() && index != form.focus {
                             actions.push(Action::FormFocus(index));
-                        }
-                        // Same as for a choice row: the focused field is scrolled into view.
-                        if index == form.focus {
-                            response.scroll_to_me(None);
                         }
                     }
                 }

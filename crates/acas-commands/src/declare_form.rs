@@ -51,10 +51,13 @@ pub(crate) const VECTOR_ID: &str = "declare.vector";
 /// The id of Declare ▸ Matrix….
 pub(crate) const MATRIX_ID: &str = "declare.matrix";
 
-/// The vector form's Size field: `(default, min, max)`.
-const SIZE_FIELD: (i64, i64, i64) = (2, 1, 100);
-/// The matrix form's Rows and Cols fields: `(default, min, max)`.
-const DIM_FIELD: (i64, i64, i64) = (2, 1, 10);
+/// The vector form's Size field: `(default, min, max)`. The max keeps the components form
+/// within a normal window's height (the form panel sizes to its content and clips what exceeds
+/// the window).
+const SIZE_FIELD: (i64, i64, i64) = (2, 1, 16);
+/// The matrix form's Rows and Cols fields: `(default, min, max)`. The max keeps the cells
+/// form within a normal window's height (see [`SIZE_FIELD`]).
+const DIM_FIELD: (i64, i64, i64) = (2, 1, 4);
 /// The components form's cell fields' name prefix: `e:<row>` for a vector, `e:<row>:<col>`
 /// for a matrix (0-based). Only the components form's fields carry it.
 const CELL_PREFIX: &str = "e:";

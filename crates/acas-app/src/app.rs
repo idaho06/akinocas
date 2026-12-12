@@ -470,18 +470,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // collected while drawing and dispatched after the panels, so the state is not
         // mutated while they borrow it.
         let form_actions = if self.state.form.is_some() {
-            // A panel sizes itself to its content's full height and then clips at the visible
-            // edge, so a long form (a matrix's cells) needs an explicit height cap to scroll
-            // at all; half of what is left keeps the entry list usable. A short form is
-            // unchanged (the area shrinks to its content).
-            let max_form_height = ui.available_height() * 0.5;
             egui::Panel::bottom("form")
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(max_form_height)
-                        .show(ui, |ui| self.form.show(&self.state, &self.registry, ui))
-                        .inner
-                })
+                .show(ui, |ui| self.form.show(&self.state, &self.registry, ui))
                 .inner
         } else {
             Vec::new()

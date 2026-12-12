@@ -43,9 +43,10 @@ Home/Select), as the Calculus (`C …`) and Matrix (`M …`) menus do:
   (`name`, `params`, `body`), `declare_vector` (`name`, `values`), `declare_matrix` (`name`,
   `rows`) map to new `McpRequestKind` variants and share the forms' name validation. Over MCP
   there are no phases: `values`/`rows` carry the dimensions directly.
-- The form panel is capped at half the remaining window height and scrolls vertically, and the
-  focused field is scrolled into view, so a 10×10 matrix's 100 cell fields stay reachable by
-  keyboard (egui panels clip at the visible edge, so the cap is what makes the area scroll).
+- The form panel sizes to its form's content (egui bottom panels do that natively); the
+  vector/matrix dimension fields are capped (size 1..=16, rows/cols 1..=4) so the largest
+  components form still fits a normal window — a panel clips what exceeds the window, and a
+  scroll area inside a content-sized panel defeats the sizing, so there is none.
 
 ## Consequences
 

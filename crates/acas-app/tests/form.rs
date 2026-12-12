@@ -374,12 +374,12 @@ fn clicking_a_text_field_takes_the_typed_text() {
     assert_eq!(field_texts(&h)[0], "x^2-4");
 }
 
-// ---------------------------------------------------------------- long forms in a small window
+// ---------------------------------------------------------------- the panel sizes to its form
 
-/// The app in a small window, where the form panel is capped and must scroll.
+/// The app in a small window.
 fn small_app() -> App {
     egui_kittest::Harness::builder()
-        .with_size([475.0, 215.0])
+        .with_size([475.0, 260.0])
         .with_max_steps(60)
         .with_context_setup(acas_app::fonts::install_fonts)
         .build_ui_state(
@@ -389,9 +389,9 @@ fn small_app() -> App {
 }
 
 #[test]
-fn in_a_small_window_the_focused_field_scrolls_into_view() {
+fn the_form_panel_is_as_tall_as_its_form_in_a_small_window() {
     let mut h = small_app();
-    letters(&mut h, "df"); // Declare ▸ Function…
+    letters(&mut h, "dv"); // Declare ▸ Variable…: a title and four field rows
     assert_eq!(h.state().mode(), Mode::Form);
     // The author line's top is the form panel's bottom edge.
     let author_top = h
@@ -400,14 +400,20 @@ fn in_a_small_window_the_focused_field_scrolls_into_view() {
         .expect("the author line")
         .rect()
         .top();
-    // Tab to the last field (Definition): it must scroll into the visible band, not clip.
-    press(&mut h, Key::Tab);
-    press(&mut h, Key::Tab);
-    h.run_steps(20);
-    assert_eq!(focus(&h), 2);
-    let rect = h.query_by_label("Definition").expect("Definition").rect();
+    // The panel sizes to its content: the last field row is inside the panel, not clipped.
+    let inputs: Vec<_> = h.query_all_by_role(eframe::egui::Role::TextInput).collect();
+    let last_field = inputs.last().expect("the form's last field");
     assert!(
-        rect.bottom() <= author_top,
-        "{rect:?} is below the form panel's bottom {author_top}"
+        last_field.rect().bottom() <= author_top,
+        "{:?} is below the panel's bottom {author_top}",
+        last_field.rect()
     );
+    for label in ["Domain", "Interval"] {
+        let row = h.query_all_by_label(label).next().expect(label);
+        assert!(
+            row.rect().bottom() <= author_top,
+            "{label}: {:?} is below the panel's bottom {author_top}",
+            row.rect()
+        );
+    }
 }

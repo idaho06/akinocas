@@ -443,7 +443,7 @@ fn the_vector_form_refuses_a_bad_name_size_or_cell() {
     run(&mut state, "form.submit");
     assert_eq!(
         error(&state, "size").as_deref(),
-        Some("a whole number from 1 to 100")
+        Some("a whole number from 1 to 16")
     );
     assert!(
         state
@@ -510,11 +510,11 @@ fn the_matrix_form_refuses_a_bad_dim() {
     let mut state = AppState::new();
     run(&mut state, "declare.matrix");
     edit(&mut state, "name", "A");
-    edit(&mut state, "rows", "11");
+    edit(&mut state, "rows", "5");
     run(&mut state, "form.submit");
     assert_eq!(
         error(&state, "rows").as_deref(),
-        Some("a whole number from 1 to 10")
+        Some("a whole number from 1 to 4")
     );
     assert!(state.form.is_some());
     assert!(state.session.entries().is_empty());
