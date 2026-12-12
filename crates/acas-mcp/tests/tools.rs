@@ -780,3 +780,39 @@ fn save_and_open_refuse_paths_outside_the_cwd_or_not_acas() {
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     s.finish();
 }
+
+#[test]
+fn declare_function_vector_and_matrix_append_definitions() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "declare_function",
+        json!({"name": "f", "params": ["x"], "body": "x^2"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(
+        3,
+        "declare_vector",
+        json!({"name": "v", "values": ["1", "x"]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(
+        4,
+        "declare_matrix",
+        json!({"name": "A", "rows": [["1", "2"], ["3", "4"]]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(
+        5,
+        "declare_matrix",
+        json!({"name": "B", "rows": [["1"], ["1", "2"]]}),
+    );
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(6, "entries", json!({}));
+    let text = Server::text(&res);
+    assert!(text.contains("f(x) := x^2"), "{text}");
+    assert!(text.contains("v := [1, x]"), "{text}");
+    assert!(text.contains("A := [[1, 2], [3, 4]]"), "{text}");
+    assert!(!text.contains("B :="), "{text}");
+}

@@ -362,6 +362,129 @@ fn declare_unknown_domain_is_an_error() {
 }
 
 #[test]
+fn declare_function_appends_a_definition_and_registers_the_name() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::DeclareFunction {
+        name: "f".to_owned(),
+        params: vec!["x".to_owned(), "y".to_owned()],
+        body: "x^2 + y".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    let last = state
+        .session
+        .entries()
+        .last()
+        .and_then(|e| e.expr().cloned())
+        .expect("an expression entry");
+    assert_eq!(print_canonical(&last), "f(x, y) := x^2 + y");
+    let call = parse("f(3, 4)", &state.session.parse_context()).expect("parses");
+    assert!(
+        matches!(&call, Expr::Node(acas_expr::Head::Call(name), _) if name.as_str() == "f"),
+        "{call:?}"
+    );
+}
+
+#[test]
+fn declare_function_refuses_a_bad_name_params_or_body() {
+    let mut state = AppState::new();
+    for (name, params) in [
+        ("pi", vec!["x"]),
+        ("sin", vec!["x"]),
+        ("f", vec![]),
+        ("f", vec!["x", "x"]),
+    ] {
+        let (req, rx) = request(McpRequestKind::DeclareFunction {
+            name: name.to_owned(),
+            params: params.iter().map(|p| p.to_string()).collect(),
+            body: "x".to_owned(),
+        });
+        apply(&mut state, req);
+        assert!(text_reply(&rx).is_err(), "{name} {params:?}");
+    }
+    let (req, rx) = request(McpRequestKind::DeclareFunction {
+        name: "f".to_owned(),
+        params: vec!["x".to_owned()],
+        body: "x +".to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn declare_vector_appends_a_vector_definition() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::DeclareVector {
+        name: "v".to_owned(),
+        values: vec!["1".to_owned(), "x".to_owned()],
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    let last = state
+        .session
+        .entries()
+        .last()
+        .and_then(|e| e.expr().cloned())
+        .expect("an expression entry");
+    assert_eq!(print_canonical(&last), "v := [1, x]");
+
+    for values in [vec![], vec!["1 +".to_owned()]] {
+        let (req, rx) = request(McpRequestKind::DeclareVector {
+            name: "w".to_owned(),
+            values,
+        });
+        apply(&mut state, req);
+        assert!(text_reply(&rx).is_err());
+    }
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "only the good one was appended"
+    );
+}
+
+#[test]
+fn declare_matrix_appends_a_matrix_definition() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::DeclareMatrix {
+        name: "A".to_owned(),
+        rows: vec![
+            vec!["1".to_owned(), "2".to_owned()],
+            vec!["3".to_owned(), "4".to_owned()],
+        ],
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    let last = state
+        .session
+        .entries()
+        .last()
+        .and_then(|e| e.expr().cloned())
+        .expect("an expression entry");
+    assert_eq!(print_canonical(&last), "A := [[1, 2], [3, 4]]");
+
+    // Ragged rows, an empty row and a bad cell are errors.
+    for rows in [
+        vec![vec!["1".to_owned()], vec!["1".to_owned(), "2".to_owned()]],
+        vec![vec![]],
+        vec![vec!["1 +".to_owned()]],
+    ] {
+        let (req, rx) = request(McpRequestKind::DeclareMatrix {
+            name: "B".to_owned(),
+            rows,
+        });
+        apply(&mut state, req);
+        assert!(text_reply(&rx).is_err());
+    }
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "only the good one was appended"
+    );
+}
+
+#[test]
 fn save_and_open_round_trip() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("s.acas");
