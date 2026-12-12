@@ -373,3 +373,41 @@ fn clicking_a_text_field_takes_the_typed_text() {
     type_text(&mut h, "x^2-4");
     assert_eq!(field_texts(&h)[0], "x^2-4");
 }
+
+// ---------------------------------------------------------------- long forms in a small window
+
+/// The app in a small window, where the form panel is capped and must scroll.
+fn small_app() -> App {
+    egui_kittest::Harness::builder()
+        .with_size([475.0, 215.0])
+        .with_max_steps(60)
+        .with_context_setup(acas_app::fonts::install_fonts)
+        .build_ui_state(
+            |ui, app: &mut acas_app::app::AkinoApp| app.show(ui),
+            acas_app::app::AkinoApp::new().expect("app"),
+        )
+}
+
+#[test]
+fn in_a_small_window_the_focused_field_scrolls_into_view() {
+    let mut h = small_app();
+    letters(&mut h, "df"); // Declare ▸ Function…
+    assert_eq!(h.state().mode(), Mode::Form);
+    // The author line's top is the form panel's bottom edge.
+    let author_top = h
+        .query_all_by_role(eframe::egui::Role::TextInput)
+        .next()
+        .expect("the author line")
+        .rect()
+        .top();
+    // Tab to the last field (Definition): it must scroll into the visible band, not clip.
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Tab);
+    h.run_steps(20);
+    assert_eq!(focus(&h), 2);
+    let rect = h.query_by_label("Definition").expect("Definition").rect();
+    assert!(
+        rect.bottom() <= author_top,
+        "{rect:?} is below the form panel's bottom {author_top}"
+    );
+}
