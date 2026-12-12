@@ -574,6 +574,41 @@ fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpRep
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
+/// The `name` of a `declare_*` request as a declarable name — a function name when
+/// `reject_builtin`, else a variable name — sending the error reply and returning `None` when
+/// it is not one.
+fn declared_name(
+    state: &AppState,
+    name: &str,
+    reject_builtin: bool,
+    error: &'static str,
+    reply: &Sender<McpReply>,
+) -> Option<String> {
+    match crate::declare_form::checked_name_text(state, name, reject_builtin) {
+        Ok(name) => Some(name),
+        Err(()) => {
+            send(reply, McpReply::Text(Err(error.to_owned())));
+            None
+        }
+    }
+}
+
+/// Every `texts` parsed with the session's context: `Some(exprs)`, or the first parse error's
+/// reply sent and `None` returned.
+fn parse_all(state: &AppState, texts: &[String], reply: &Sender<McpReply>) -> Option<Vec<Expr>> {
+    let mut exprs = Vec::with_capacity(texts.len());
+    for text in texts {
+        match parse_expr(state, text) {
+            Ok(expr) => exprs.push(expr),
+            Err(error) => {
+                send(reply, McpReply::Text(Err(error)));
+                return None;
+            }
+        }
+    }
+    Some(exprs)
+}
+
 /// The MCP `declare_function`: appends `name(params…) := body`, which registers the name as a
 /// function of that arity. The name must be a function name (not a reserved constant or a
 /// built-in function) and the parameters distinct variable names, and `body` must parse —
@@ -585,9 +620,8 @@ fn declare_function(
     body: &str,
     reply: &Sender<McpReply>,
 ) {
-    let name = match crate::declare_form::checked_name_text(state, name, true) {
-        Ok(name) => name,
-        Err(()) => return send(reply, McpReply::Text(Err("a function name".to_owned()))),
+    let Some(name) = declared_name(state, name, true, "a function name", reply) else {
+        return;
     };
     let mut checked: Vec<String> = Vec::with_capacity(params.len());
     for param in params {
@@ -621,20 +655,15 @@ fn declare_function(
 /// The MCP `declare_vector`: appends `name := [values…]`. The name must be a variable name, every
 /// value must parse — and there must be at least one — else an error reply and no entry.
 fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &Sender<McpReply>) {
-    let name = match crate::declare_form::checked_name_text(state, name, false) {
-        Ok(name) => name,
-        Err(()) => return send(reply, McpReply::Text(Err("a variable name".to_owned()))),
+    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+        return;
     };
     if values.is_empty() {
         return send(reply, McpReply::Text(Err("at least one value".to_owned())));
     }
-    let mut items = Vec::with_capacity(values.len());
-    for value in values {
-        match parse_expr(state, value) {
-            Ok(expr) => items.push(expr),
-            Err(error) => return send(reply, McpReply::Text(Err(error))),
-        }
-    }
+    let Some(items) = parse_all(state, values, reply) else {
+        return;
+    };
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::vector(items));
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
@@ -648,9 +677,8 @@ fn declare_matrix(
     rows: &[Vec<String>],
     reply: &Sender<McpReply>,
 ) {
-    let name = match crate::declare_form::checked_name_text(state, name, false) {
-        Ok(name) => name,
-        Err(()) => return send(reply, McpReply::Text(Err("a variable name".to_owned()))),
+    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+        return;
     };
     let Some(cols) = rows.first().map(Vec::len) else {
         return send(reply, McpReply::Text(Err("at least one row".to_owned())));
@@ -663,13 +691,9 @@ fn declare_matrix(
     }
     let mut parsed: Vec<Vec<Expr>> = Vec::with_capacity(rows.len());
     for row in rows {
-        let mut cells = Vec::with_capacity(cols);
-        for cell in row {
-            match parse_expr(state, cell) {
-                Ok(expr) => cells.push(expr),
-                Err(error) => return send(reply, McpReply::Text(Err(error))),
-            }
-        }
+        let Some(cells) = parse_all(state, row, reply) else {
+            return;
+        };
         parsed.push(cells);
     }
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::matrix(parsed));
