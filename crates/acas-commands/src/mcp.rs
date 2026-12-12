@@ -143,6 +143,30 @@ pub enum McpRequestKind {
         /// The domain word.
         domain: String,
     },
+    /// Append a function definition `name(params…) := body`, registering `name` as a function of
+    /// that arity.
+    DeclareFunction {
+        /// The function name.
+        name: String,
+        /// The parameter names.
+        params: Vec<String>,
+        /// The body, in input syntax.
+        body: String,
+    },
+    /// Append a vector definition `name := [values…]`.
+    DeclareVector {
+        /// The vector name.
+        name: String,
+        /// The components, in input syntax.
+        values: Vec<String>,
+    },
+    /// Append a matrix definition `name := [[…], …]` — rows of equal length.
+    DeclareMatrix {
+        /// The matrix name.
+        name: String,
+        /// The rows, each a list of cells in input syntax.
+        rows: Vec<Vec<String>>,
+    },
     /// List the entries, one `#n: …` line each.
     Entries,
     /// List the entries as a vector of their `#n: …` lines, for the `acas://entries`
@@ -395,6 +419,13 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
         }
         McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
+        McpRequestKind::DeclareFunction { name, params, body } => {
+            declare_function(state, name, params, body, reply)
+        }
+        McpRequestKind::DeclareVector { name, values } => {
+            declare_vector(state, name, values, reply)
+        }
+        McpRequestKind::DeclareMatrix { name, rows } => declare_matrix(state, name, rows, reply),
         McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
         McpRequestKind::EntriesLines => send(reply, McpReply::Lines(entries_lines(state))),
         McpRequestKind::Entry { n } => entry_reply(state, *n, reply, |n, entry| {
@@ -540,6 +571,108 @@ fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpRep
         );
         return;
     };
+    append_and_reply(state, expr, None, Provenance::Authored, reply);
+}
+
+/// The MCP `declare_function`: appends `name(params…) := body`, which registers the name as a
+/// function of that arity. The name must be a function name (not a reserved constant or a
+/// built-in function) and the parameters distinct variable names, and `body` must parse —
+/// else an error reply and no entry.
+fn declare_function(
+    state: &mut AppState,
+    name: &str,
+    params: &[String],
+    body: &str,
+    reply: &Sender<McpReply>,
+) {
+    let name = match crate::declare_form::checked_name_text(state, name, true) {
+        Ok(name) => name,
+        Err(()) => return send(reply, McpReply::Text(Err("a function name".to_owned()))),
+    };
+    let mut checked: Vec<String> = Vec::with_capacity(params.len());
+    for param in params {
+        match crate::declare_form::checked_name_text(state, param, true) {
+            Ok(param) if !checked.contains(&param) => checked.push(param),
+            _ => {
+                return send(
+                    reply,
+                    McpReply::Text(Err("distinct variable names as parameters".to_owned())),
+                );
+            }
+        }
+    }
+    if checked.is_empty() {
+        return send(
+            reply,
+            McpReply::Text(Err("at least one parameter".to_owned())),
+        );
+    }
+    let body = match parse_expr(state, body) {
+        Ok(body) => body,
+        Err(error) => return send(reply, McpReply::Text(Err(error))),
+    };
+    let expr = acas_expr::build::define(
+        acas_expr::build::call(&name, checked.iter().map(|param| sym(param)).collect()),
+        body,
+    );
+    append_and_reply(state, expr, None, Provenance::Authored, reply);
+}
+
+/// The MCP `declare_vector`: appends `name := [values…]`. The name must be a variable name, every
+/// value must parse — and there must be at least one — else an error reply and no entry.
+fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &Sender<McpReply>) {
+    let name = match crate::declare_form::checked_name_text(state, name, false) {
+        Ok(name) => name,
+        Err(()) => return send(reply, McpReply::Text(Err("a variable name".to_owned()))),
+    };
+    if values.is_empty() {
+        return send(reply, McpReply::Text(Err("at least one value".to_owned())));
+    }
+    let mut items = Vec::with_capacity(values.len());
+    for value in values {
+        match parse_expr(state, value) {
+            Ok(expr) => items.push(expr),
+            Err(error) => return send(reply, McpReply::Text(Err(error))),
+        }
+    }
+    let expr = acas_expr::build::define(sym(&name), acas_expr::build::vector(items));
+    append_and_reply(state, expr, None, Provenance::Authored, reply);
+}
+
+/// The MCP `declare_matrix`: appends `name := [[…], …]`. The name must be a variable name, the
+/// rows non-empty and of equal length, and every cell must parse — else an error reply and no
+/// entry.
+fn declare_matrix(
+    state: &mut AppState,
+    name: &str,
+    rows: &[Vec<String>],
+    reply: &Sender<McpReply>,
+) {
+    let name = match crate::declare_form::checked_name_text(state, name, false) {
+        Ok(name) => name,
+        Err(()) => return send(reply, McpReply::Text(Err("a variable name".to_owned()))),
+    };
+    let Some(cols) = rows.first().map(Vec::len) else {
+        return send(reply, McpReply::Text(Err("at least one row".to_owned())));
+    };
+    if cols == 0 || rows.iter().any(|row| row.len() != cols) {
+        return send(
+            reply,
+            McpReply::Text(Err("rows of equal, non-empty length".to_owned())),
+        );
+    }
+    let mut parsed: Vec<Vec<Expr>> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let mut cells = Vec::with_capacity(cols);
+        for cell in row {
+            match parse_expr(state, cell) {
+                Ok(expr) => cells.push(expr),
+                Err(error) => return send(reply, McpReply::Text(Err(error))),
+            }
+        }
+        parsed.push(cells);
+    }
+    let expr = acas_expr::build::define(sym(&name), acas_expr::build::matrix(parsed));
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 

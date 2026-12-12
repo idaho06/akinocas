@@ -396,6 +396,41 @@ struct DeclareArgs {
     domain: String,
 }
 
+/// The arguments of the `declare_function` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DeclareFunctionArgs {
+    /// The function name.
+    name: String,
+    /// The parameter names.
+    params: Vec<String>,
+    /// The body of the definition, in input syntax.
+    body: String,
+}
+
+/// The arguments of the `declare_vector` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DeclareVectorArgs {
+    /// The vector name.
+    name: String,
+    /// The components, in input syntax.
+    values: Vec<String>,
+}
+
+/// The arguments of the `declare_matrix` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct DeclareMatrixArgs {
+    /// The matrix name.
+    name: String,
+    /// The rows, each a list of cells in input syntax; all rows must have equal length.
+    rows: Vec<Vec<String>>,
+}
+
 /// The arguments of the `reset` tool: none.
 #[derive(Deserialize, JsonSchema)]
 #[serde(crate = "rmcp::serde")]
@@ -826,6 +861,61 @@ impl AkinoServer {
             McpRequestKind::Declare {
                 name: args.name,
                 domain: args.domain,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Declare a function `name(params…) := body` as a session entry, registering the name as a function of that arity, so `name(…)` calls parse; returns the entry's `#n` line."
+    )]
+    async fn declare_function(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DeclareFunctionArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::DeclareFunction {
+                name: args.name,
+                params: args.params,
+                body: args.body,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Declare a vector `name := [values…]` as a session entry; returns the entry's `#n` line."
+    )]
+    async fn declare_vector(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DeclareVectorArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::DeclareVector {
+                name: args.name,
+                values: args.values,
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Declare a matrix `name := [[…], …]` as a session entry, rows of equal length; returns the entry's `#n` line."
+    )]
+    async fn declare_matrix(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<DeclareMatrixArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            McpRequestKind::DeclareMatrix {
+                name: args.name,
+                rows: args.rows,
             },
         )
         .await
