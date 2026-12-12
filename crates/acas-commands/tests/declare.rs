@@ -14,7 +14,7 @@ use acas_commands::{
 use acas_engine::{Assumption, EngineRequest, VarDomain};
 use acas_expr::build::*;
 use acas_expr::parser::parse;
-use acas_expr::{Expr, Name};
+use acas_expr::{Expr, Head, Name, print_canonical};
 use acas_session::Provenance;
 
 fn act(state: &mut AppState, action: Action) -> Vec<Effect> {
@@ -324,4 +324,216 @@ fn a_command_can_still_be_greyed() {
         Action::Run(CommandId::new("algebra.check")),
     );
     assert_eq!(state.status_text(&registry), "Check: not available yet");
+}
+
+// ---------------------------------------------------------------- Function
+
+#[test]
+fn the_function_form_defines_a_function() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.function");
+    assert_eq!(state.mode, Mode::Form);
+    let names: Vec<String> = state
+        .form
+        .as_ref()
+        .unwrap()
+        .fields
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert_eq!(names, ["name", "params", "body"]);
+    edit(&mut state, "name", "f");
+    edit(&mut state, "params", "x, y");
+    edit(&mut state, "body", "x^2 + y");
+    run(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(print_canonical(&last_expr(&state)), "f(x, y) := x^2 + y");
+    // The name is now a function: f(3, 4) parses as a call.
+    let call = parse("f(3, 4)", &state.session.parse_context()).expect("parses");
+    assert!(
+        matches!(&call, Expr::Node(Head::Call(name), _) if name.as_str() == "f"),
+        "{call:?}"
+    );
+}
+
+#[test]
+fn the_function_form_refuses_a_bad_name_params_or_body() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.function");
+    edit(&mut state, "name", "pi"); // a reserved constant
+    edit(&mut state, "params", "x");
+    edit(&mut state, "body", "x");
+    run(&mut state, "form.submit");
+    assert_eq!(error(&state, "name").as_deref(), Some("a function name"));
+    assert!(state.form.is_some(), "the form stays open");
+
+    edit(&mut state, "name", "sin"); // a built-in function
+    run(&mut state, "form.submit");
+    assert_eq!(error(&state, "name").as_deref(), Some("a function name"));
+
+    edit(&mut state, "name", "f");
+    edit(&mut state, "params", "");
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "params").as_deref(),
+        Some("at least one parameter")
+    );
+
+    edit(&mut state, "params", "x, x"); // repeated
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "params").as_deref(),
+        Some("distinct variable names separated by commas")
+    );
+
+    edit(&mut state, "params", "x, pi"); // a constant as a parameter
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "params").as_deref(),
+        Some("distinct variable names separated by commas")
+    );
+
+    edit(&mut state, "params", "x");
+    edit(&mut state, "body", "x +");
+    run(&mut state, "form.submit");
+    assert_eq!(error(&state, "body").as_deref(), Some("an expression"));
+    assert!(state.form.is_some(), "the form stays open");
+    assert!(state.session.entries().is_empty(), "nothing was appended");
+}
+
+// ---------------------------------------------------------------- Vector
+
+#[test]
+fn the_vector_form_asks_the_size_then_the_components() {
+    let mut state = with_entry("abs(y)");
+    run(&mut state, "declare.vector");
+    // The name starts as the highlighted entry's preferred variable; Size defaults to 2.
+    assert_eq!(text(&state, "name"), "y");
+    assert_eq!(text(&state, "size"), "2");
+    edit(&mut state, "name", "v");
+    edit(&mut state, "size", "3");
+    run(&mut state, "form.submit");
+    // The components form: one field per component, pre-filled 0, labeled v[1]…
+    let form = state.form.as_ref().expect("a form is open");
+    assert_eq!(form.command.as_str(), "declare.vector");
+    let names: Vec<&str> = form.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["name", "e:0", "e:1", "e:2"]);
+    let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(labels, ["Vector", "v[1]", "v[2]", "v[3]"]);
+    assert_eq!(text(&state, "e:1"), "0");
+    edit(&mut state, "e:0", "1");
+    edit(&mut state, "e:1", "x");
+    edit(&mut state, "e:2", "3");
+    run(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(print_canonical(&last_expr(&state)), "v := [1, x, 3]");
+}
+
+#[test]
+fn the_vector_form_refuses_a_bad_name_size_or_cell() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.vector");
+    edit(&mut state, "name", "pi");
+    edit(&mut state, "size", "2");
+    run(&mut state, "form.submit");
+    assert_eq!(error(&state, "name").as_deref(), Some("a variable name"));
+
+    edit(&mut state, "name", "v");
+    edit(&mut state, "size", "0");
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "size").as_deref(),
+        Some("a whole number from 1 to 100")
+    );
+    assert!(
+        state
+            .form
+            .as_ref()
+            .unwrap()
+            .fields
+            .iter()
+            .all(|f| !f.name.starts_with("e:")),
+        "still the dimensions form"
+    );
+
+    edit(&mut state, "size", "2");
+    run(&mut state, "form.submit");
+    edit(&mut state, "e:0", "1 +");
+    run(&mut state, "form.submit");
+    assert_eq!(error(&state, "e:0").as_deref(), Some("an expression"));
+    assert!(state.form.is_some(), "the form stays open");
+    assert!(state.session.entries().is_empty(), "nothing was appended");
+}
+
+// ---------------------------------------------------------------- Matrix
+
+#[test]
+fn the_matrix_form_asks_the_dims_then_the_cells() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.matrix");
+    let names: Vec<String> = state
+        .form
+        .as_ref()
+        .unwrap()
+        .fields
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    assert_eq!(names, ["name", "rows", "cols"]);
+    assert_eq!(text(&state, "rows"), "2");
+    assert_eq!(text(&state, "cols"), "2");
+    edit(&mut state, "name", "A");
+    edit(&mut state, "cols", "3");
+    run(&mut state, "form.submit");
+    let form = state.form.as_ref().expect("a form is open");
+    assert_eq!(form.fields.len(), 1 + 2 * 3);
+    let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Matrix", "A[1,1]", "A[1,2]", "A[1,3]", "A[2,1]", "A[2,2]", "A[2,3]"
+        ]
+    );
+    for (i, value) in ["1", "2", "3", "4", "5", "6"].iter().enumerate() {
+        edit(&mut state, &format!("e:{}:{}", i / 3, i % 3), value);
+    }
+    run(&mut state, "form.submit");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(
+        print_canonical(&last_expr(&state)),
+        "A := [[1, 2, 3], [4, 5, 6]]"
+    );
+}
+
+#[test]
+fn the_matrix_form_refuses_a_bad_dim() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.matrix");
+    edit(&mut state, "name", "A");
+    edit(&mut state, "rows", "11");
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "rows").as_deref(),
+        Some("a whole number from 1 to 10")
+    );
+    assert!(state.form.is_some());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn editing_the_components_name_relabels_the_cells() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.matrix");
+    edit(&mut state, "name", "A");
+    run(&mut state, "form.submit"); // 2x2 by default
+    edit(&mut state, "name", "B");
+    let labels: Vec<String> = state
+        .form
+        .as_ref()
+        .unwrap()
+        .fields
+        .iter()
+        .map(|f| f.label.clone())
+        .collect();
+    assert_eq!(labels, ["Matrix", "B[1,1]", "B[1,2]", "B[2,1]", "B[2,2]"]);
 }
