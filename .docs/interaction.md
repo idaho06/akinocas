@@ -81,6 +81,10 @@ command the app is in Home with the whole new entry highlighted, also when it ra
 | `C` → `S` | `calculus.sum` | sum (form: variable, from, to) |
 | `C` → `P` | `calculus.product` | product (form: variable, from, to) |
 | `M` → `D/I/T/E/R` | `matrix.det` / `.inverse` / `.transpose` / `.eigen` / `.rref` | matrix operations |
+| `D` → `V` | `declare.variable` | declare a variable (form: name, domain, interval, value) |
+| `D` → `F` | `declare.function` | define a function (form: name, parameters, definition) |
+| `D` → `R` | `declare.vector` | define a vector (forms: name, size; then one field per component) |
+| `D` → `M` | `declare.matrix` | define a matrix (forms: name, rows, cols; then one field per cell) |
 | `P` | `plot.add` | plot the highlighted entry/selection (opens Plot mode) |
 | `F6` | `view.plot_pane` | show/hide the plot pane — reopens where it was last shown (ADR 0037) |
 | `R` | `entry.reevaluate` | re-evaluate the entry from its provenance |
@@ -156,19 +160,20 @@ bar in Home and Select (`menu.open`) and zooms out in Plot (ADR 0028 §10; ADR 0
 | Algebra | Simplify, Expand, Factor, Solve…, Substitute…, Approximate…, Check |
 | Calculus | Differentiate…, Integrate…, Limit…, Taylor…, Sum…, Product… |
 | Matrix | Determinant, Inverse, Transpose, Eigenvalues, Row reduce |
+| Declare | Variable…, Function…, Vector…, Matrix… (`D V` / `D F` / `D R` / `D M`) |
 | Plot | Plot selection, Plot options…, Clear plot |
-| Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸, Declare variable… (no Digits: ADR 0019) |
+| Session | Input mode ▸ (Character / Word), Implicit multiplication ▸ (Normal / Tight), Domain ▸, Angles ▸ |
 | Help | Key reference, Input syntax, About |
 
-The three Copy items after Copy as text come with P8.5 (ADR 0029 §4). Declare variable comes in
-Phase 9 (P9.7; ADR 0029 §5).
+The three Copy items after Copy as text come with P8.5 (ADR 0029 §4).
 
-Items whose command belongs to a later phase (export, preferences, plot, themes, help pages, Declare
-variable) are shown greyed and say "not available yet". The Session submenus pick a setting's value,
+Items whose command belongs to a later phase (export, preferences, plot, themes, help pages) are
+shown greyed and say "not available yet". The Session submenus pick a setting's value,
 with undo; their commands cycle the value from the keys or the palette. Every menu item is a command (ADR 0006); its key binding is shown next to it. New App
 commands for the items: `session.save_as`, `app.quit`, `entry.copy_text`, `view.plot_pane`,
 `view.plot_pane_location`, `view.zoom_in`, `view.zoom_out`, `view.theme`, `session.input_mode`, `session.multiplication`,
-`session.domain`, `session.angles`, `session.declare`, `help.about`. Menus must be fully
+`session.domain`, `session.angles`, `declare.variable`, `declare.function`, `declare.vector`,
+`declare.matrix`, `help.about`. Menus must be fully
 operable with the keyboard (mnemonics + arrows). egui 0.38 navigates inside an open menu; opening
 the bar (`Alt`; `F10` is the key map's `menu.open`, so `keymap.toml` can move it, ADR 0030 §4),
 `Alt+letter`, `←`/`→` between menus, mnemonics and `Esc` one level back
@@ -202,6 +207,11 @@ Implemented in P6.4 (Proposed where marked P):
   for expression fields).
 - **Every form can be completed with `Enter` alone (P)**, because every field has a default. The
   "one letter + Enter" rhythm of Derive's keystroke recipes depends on this.
+- **The Declare forms (ADR 0040)** are App commands' forms without an expression field:
+  Variable… keeps Derive's prompts (name, domain, interval, value); Function… asks name,
+  parameters, definition and appends `f(x, y) := body`; Vector…/Matrix… ask the dimensions
+  first (size, or rows and cols), then open a second form with one field per component/cell
+  (`v[1]`, `A[1,2]`, pre-filled `0`), and append `v := […]` / `A := [[…]]` — one undo step each.
 - **`Ctrl+Enter` = run and simplify the result (P)**, in every form and on the author line, as in
   Derive. Example: Integrate + `Ctrl+Enter` evaluates it at once instead of leaving the unevaluated
   integral.
