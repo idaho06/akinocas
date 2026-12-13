@@ -8,7 +8,7 @@ use common::*;
 use acas_app::app::AUTHOR_ID;
 use acas_commands::Mode;
 use acas_expr::build::*;
-use acas_expr::parser::parse;
+use acas_expr::parser::{InputMode, parse};
 use acas_session::Provenance;
 use eframe::egui::{self, Key};
 use egui_kittest::kittest::Queryable;
@@ -175,6 +175,61 @@ fn a_chained_relation_with_a_trailing_equals_still_shows_its_error() {
         h.query_by_label_contains("relations cannot be chained")
             .is_some()
     );
+}
+
+/// The preview's glyphs as the sizes of their quads: the same text reads as the same glyphs at
+/// whatever offset the field sits.
+fn preview_glyph_sizes(h: &App) -> Vec<(f32, f32)> {
+    glyph_meshes(h)
+        .iter()
+        .map(|m| {
+            let (mut lo, mut hi) = (
+                egui::pos2(f32::MAX, f32::MAX),
+                egui::pos2(f32::MIN, f32::MIN),
+            );
+            for v in &m.vertices {
+                lo = lo.min(v.pos);
+                hi = hi.max(v.pos);
+            }
+            ((hi.x - lo.x), (hi.y - lo.y))
+        })
+        .collect()
+}
+
+fn switch_input_mode(h: &mut App) {
+    alt_letter(h, 's');
+    letter(h, 'i');
+    press(h, Key::ArrowRight);
+    letter(h, 'w');
+}
+
+#[test]
+fn the_preview_follows_a_settings_change_that_keeps_the_entry_count() {
+    // The reference: the same text typed after the switch.
+    let mut word = app();
+    switch_input_mode(&mut word);
+    assert_eq!(
+        word.state().session().settings().input_mode,
+        InputMode::Word
+    );
+    letter(&mut word, 'a');
+    type_text(&mut word, "a2");
+    let word_sizes = preview_glyph_sizes(&word);
+
+    let mut h = app();
+    letter(&mut h, 'a');
+    type_text(&mut h, "a2");
+    let char_sizes = preview_glyph_sizes(&h);
+    assert_ne!(
+        char_sizes, word_sizes,
+        "the two modes read `a2` differently"
+    );
+
+    switch_input_mode(&mut h);
+    assert_eq!(h.state().session().settings().input_mode, InputMode::Word);
+    assert_eq!(h.state().author_text(), "a2", "the text stays");
+    h.run_steps(3);
+    assert_eq!(preview_glyph_sizes(&h), word_sizes);
 }
 
 #[test]
