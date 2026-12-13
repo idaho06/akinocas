@@ -16,3 +16,6 @@ num-bigint = "0.4.8"
 num-rational = "0.4.2"
 symplex = "=0.60.1"
 thiserror = "2.0.21"
+
+[dev-dependencies]
+insta = "1.49.0"

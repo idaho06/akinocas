@@ -10,6 +10,7 @@ use acas_engine::{
 };
 use acas_expr::Name;
 use acas_symplex::SymplexEngine;
+use insta::assert_snapshot;
 
 fn simplify_with(text: &str, options: SimplifyOptions) -> EngineOp {
     EngineOp::Simplify {
@@ -98,4 +99,32 @@ fn every_option_value_is_listed() {
     ] {
         assert!(caps.supports(&cap), "{cap:?}");
     }
+}
+
+#[test]
+fn the_capability_table() {
+    let caps = SymplexEngine::new().capabilities();
+    let lines: Vec<String> = caps.0.iter().map(|cap| format!("{cap:?}")).collect();
+    assert_snapshot!(lines.join("\n"), @"
+    Op(Simplify)
+    Op(Expand)
+    Op(Factor)
+    Op(Approximate)
+    Op(Solve)
+    Op(Check)
+    Trig(Auto)
+    Trig(Collect)
+    Trig(Expand)
+    Log(Auto)
+    Log(Collect)
+    Log(Expand)
+    Branch(Principal)
+    Branch(Real)
+    Branch(Any)
+    Factor(Trivial)
+    Factor(Squarefree)
+    Factor(Rational)
+    Factor(Radical)
+    Factor(Complex)
+    ");
 }

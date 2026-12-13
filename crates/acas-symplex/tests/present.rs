@@ -4,6 +4,7 @@
 use acas_expr::build::*;
 use acas_expr::{Expr, is_normal_form};
 use acas_symplex::present;
+use insta::assert_snapshot;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 
@@ -688,4 +689,39 @@ fn the_new_rules_are_idempotent() {
         let once = present(e);
         assert_eq!(present(once.clone()), once);
     }
+}
+
+/// One line per case, `input  =>  presented`, both as canonical text.
+#[test]
+fn a_presentation_corpus() {
+    let f = call("f", vec![x()]);
+    let cases: Vec<Expr> = vec![
+        add(vec![int(1), pow(x(), int(2)), mul(vec![int(2), x()])]),
+        add(vec![neg(x()), int(5)]),
+        mul(vec![int(2), sym("b"), sym("a")]),
+        mul(vec![neg(half()), pow(x(), neg(int(2)))]),
+        add(vec![rational(1, 2), x()]),
+        diff(diff(f.clone(), "x", 1), "x", 1),
+        diff(diff(f.clone(), "x", 500), "x", 500),
+        diff(diff(f, "x", 1000), "x", 1000),
+        node(acas_expr::Head::Opaque("Piecewise".into()), vec![x()]),
+    ];
+    let lines: Vec<String> = cases
+        .into_iter()
+        .map(|e| {
+            let before = acas_expr::print_canonical(&e);
+            format!("{before}  =>  {}", acas_expr::print_canonical(&present(e)))
+        })
+        .collect();
+    assert_snapshot!(lines.join("\n"), @"
+    1 + x^2 + 2*x  =>  x^2 + 2*x + 1
+    -x + 5  =>  5 - x
+    2*b*a  =>  2*a*b
+    -(1/2)*x^-2  =>  -(1/(2*x^2))
+    1/2 + x  =>  x + 1/2
+    diff(diff(f(x), x), x)  =>  diff(f(x), x, 2)
+    diff(diff(f(x), x, 500), x, 500)  =>  diff(f(x), x, 1000)
+    diff(diff(f(x), x, 1000), x, 1000)  =>  diff(diff(f(x), x, 1000), x, 1000)
+    Piecewise(x)  =>  Piecewise(x)
+    ");
 }
