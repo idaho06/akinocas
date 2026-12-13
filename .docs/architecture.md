@@ -38,20 +38,20 @@ An arrow means "depends on"; `acas-app` also depends on every crate directly.
 |---|---|---|---|
 | `acas-expr` | AST, `Path` (subexpression address), lexer, parser (+ `ParseContext`), canonical printer, LaTeX printer, MathML printer (structure only, no layout); optional `serde` feature that (de)serializes `Expr` **as canonical text** | `num-bigint`, `num-rational`, `thiserror`, `serde` (optional) | egui, symplex, serde_json |
 | `acas-session` | `Session`, entries, definitions environment, provenance, settings, undo/redo, JSON (de)serialization with migrations | expr, `serde`, `serde_json` | egui, symplex |
-| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde`, `serde_json` | egui, symplex |
+| `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde`, `serde_json`, `thiserror`, `tracing` | egui, symplex |
 | `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `num-bigint`, `num-rational`, `symplex` (exact pin) | egui |
 | `acas-commands` | Command registry and metadata, argument schemas, applicability, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr, plot, `serde`, `toml` | egui, symplex |
 | `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands, `toml` | egui (uses its own `KeyChord` type) |
-| `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary` | egui |
-| `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational` | egui, symplex |
-| `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia` | — |
-| `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 20 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing-subscriber` | acas-app |
+| `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary`, `thiserror` | egui |
+| `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational`, `num-traits`, `thiserror`, `tiny-skia` | egui, symplex |
+| `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime, glyph pixel snapping (`snap.rs`), the main-thread stack size (`stack.rs`), the welcome screen (`welcome.rs`), logging init (`logging.rs`) | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia`, `clap`, `winit`, `tracing`, `tracing-subscriber` | — |
+| `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 20 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing` | acas-app |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
 that crate's dependencies change. Spike S4 measured it: a one-line edit rebuilds `acas-expr` in
 0.4 s, and symplex costs about 40 s on a clean build only ([research/spike-s4-build.md](research/spike-s4-build.md)).
 
-The table was checked against the Cargo.toml files on 2026-12-07 (ADR 0030).
+The table was checked against the Cargo.toml files on 2026-12-13 (ADR 0042). Test-only crates (`insta`, `proptest`, `skrifa` in `acas-render`) are listed in §6.
 
 Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-session` → `acas-expr`.
 
@@ -258,7 +258,11 @@ Details: [`plotting.md`](plotting.md).
 
 - **Errors:** `thiserror` enums in libraries; `anyhow` only in `acas-app`. No `unwrap()` in library
   code outside tests (clippy `unwrap_used` = warn in libs, Proposed).
-- **Logging:** `tracing`; `tracing-subscriber` in `acas-app`; `RUST_LOG` honored.
+- **Logging:** `tracing`. `acas_app::logging::init` installs the one subscriber first in `main`, before
+  the worker and MCP branches; it writes to stderr only (stdout is the protocol of the worker and
+  of MCP), honours `RUST_LOG` and defaults to `warn`. The `log` records of eframe and wgpu are
+  bridged. The worker inherits stderr and `RUST_LOG`. Events carry ids, kinds and durations,
+  never expressions or file contents.
 - **Numbers:** `num-bigint` / `num-rational` (already in symplex's tree → no duplicate dependency).
 - **Serialization:** `serde` derives on session, settings, engine requests; `serde_json`, `toml`.
 - **Config paths:** `directories` crate.
@@ -272,12 +276,12 @@ Details: [`plotting.md`](plotting.md).
 | Layer | Test style | Tooling |
 |---|---|---|
 | `acas-expr` | table-driven parser tests from [`input-syntax.md`](input-syntax.md); printer snapshots; **property test: parse(print(e)) == e** | `insta`, `proptest` |
-| `acas-session` | unit tests for entries, definitions, undo; JSON round-trip; migration fixtures | `insta` |
+| `acas-session` | unit tests for entries, definitions, undo; JSON round-trip; migration fixtures; the file format as an inline snapshot | `insta` |
 | `acas-engine` | runner tests with a `SlowEngine` (timeout, cancel, abandon) | std |
-| `acas-symplex` | **golden math tests**: input → expected result checked independently (by hand or another CAS); AST round-trip corpus | `insta` |
+| `acas-symplex` | **golden math tests**: input → expected result checked independently (by hand or another CAS); AST round-trip corpus; the capability table and a presentation corpus as inline snapshots | `insta` |
 | `acas-commands` | `update()` tests with `FakeEngine`: state + action ⇒ state + effects | std |
 | `acas-keys` | key sequences ⇒ outcomes; TOML override merge | std |
-| `acas-render` | MathML snapshots; layout snapshots as SVG (`formulary` `svg` feature) | `insta` |
+| `acas-render` | layout of a formula corpus as an inline text snapshot (lengths rounded to 0.1 px) | `insta` |
 | `acas-plot` | sampling on known functions (poles, oscillation, implicit circles) | std |
 | `acas-app` | a few smoke tests; live screenshots by the owner on request | `egui_kittest` |
 
