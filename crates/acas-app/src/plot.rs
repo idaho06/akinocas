@@ -247,10 +247,6 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
             });
         }
     }
-    // The pointer's data position, for the wheel zoom and the click alike.
-    let pointer = plot_response
-        .interact_pointer_pos()
-        .map(|pos| transform.value_from_position(pos));
     if plot_response.hovered() {
         let wheel: f32 = ui.input(|i| {
             i.events
@@ -261,8 +257,12 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
                 })
                 .sum()
         });
+        // The wheel zooms at the hover position: `interact_pointer_pos` is only set while the
+        // widget is clicked or dragged, never on a plain hover.
         if wheel != 0.0
-            && let Some(point) = pointer
+            && let Some(point) = plot_response
+                .hover_pos()
+                .map(|pos| transform.value_from_position(pos))
         {
             let factor = if wheel > 0.0 { 0.5 } else { 2.0 };
             actions.push(Action::PlotZoomAt {
@@ -273,7 +273,9 @@ fn mouse(response: &PlotResponse<()>, ui: &egui::Ui) -> Vec<Action> {
         }
     }
     if plot_response.clicked()
-        && let Some(point) = pointer
+        && let Some(point) = plot_response
+            .interact_pointer_pos()
+            .map(|pos| transform.value_from_position(pos))
     {
         actions.push(Action::PlotSetCross {
             x: point.x,
