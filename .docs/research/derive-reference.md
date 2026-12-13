@@ -728,6 +728,44 @@ rational coefficients only. Derive answers instead. Each run solves the last ent
     `x^10+p*x^2+q=0` is echoed as `x^10+p*x^2=-q`: in y = x² it is a quintic.
 60. **`SIN(x)^3+a*SIN(x)+1=0`** had no answer after 120 s at 300000 cycles (not read further).
 
+## 2j. Checks for Phase 11, the Exploring Derive chapters 1–2 replay (Claude, 2026-12-13, with `just derive`; Unverified until a test pins each)
+
+One entry per run unless said; Simplify is `s n enter`. Several runs chained two or three commands; a run
+that printed nothing is not a result.
+
+61. **`VECTOR` forms.** `VECTOR(k^2,k,1,5)` → `[1,4,9,16,25]`; `VECTOR(k^2,k,2,10,3)` → `[4,25,64]` (step 3:
+    2, 5, 8); `VECTOR(k,k,5)` → `[1,2,3,4,5]` (the three-argument form counts 1..n);
+    `VECTOR(k,k,5,1)` → `[]` (a descending range with the default step is the empty vector, not an error).
+    `VECTOR(k,k,1,2000)` gave no answer in 120 s headless, so Derive's own length limit is unknown.
+62. **`ITERATES(1+1/x,x,1,4)`** → `[1,2,3/2,5/3,8/5]`: the start value and four applications, five terms.
+63. **Commands apply to each list element.** `DIF([x,x^2,SIN(x)],x)` → `[1,2*x,COS(x)]`;
+    `INT([x,x^2],x)` → `[x^2/2,x^3/3]`; `LIM([x,SIN(x)/x],x,0)` → `[0,1]`: one entry, one list. soLve of a
+    list `[x^2-1=0,x^2-4=0]` gave no answer (a list of equations is a system there), so Solve is not mapped.
+64. **`deg` and the Angle setting.** `SIN(30 deg)` → `1/2` with Angle Radian, shown as `SIN(30*deg)`.
+    With `Angle:=Degree` entered and simplified first, both `SIN(30 deg)` and `SIN(30)` → `1/2`: `deg` does not
+    convert twice. A faithful `deg` therefore stands for π/180 in radian mode and for 1 in degree mode.
+65. **Solve ignores a Real declaration.** With `x :∈ Real` declared (`d v x enter enter enter`), `l 1 enter`
+    on `x^2+1=0` still gives `x=#i` and `x=-#i`. The replay gap 11 is not a gap.
+66. **Matrices.** With `p:=[[1,2],[3,4]]`: `1/p` → `[[-2,1],[3/2,-1/2]]`; `p.p` → `[[7,10],[15,22]]`, equal to
+    `p*p`.
+67. **Complex power and nested fractions.** `(1+#i)^13` → `-64-64*#i`. With `phi(x):=1+1/x`,
+    `phi(phi(x))` → **`2-1/(x+1)`**, not a single fraction: the replay note was wrong, and the single fraction
+    `(2x+1)/(x+1)` is Factor Rational's answer.
+68. **Large approximations** (`x n enter`, precision 6): `123456.0` → `1.23456*10^5`; `1234567.0` →
+    `1.234567*10^6`; `123456789012.0` → `1.23456789012*10^11`; `2^43*1.0` → `8.796093022208*10^12`;
+    `100000.0` → `10^5`; `0.0000012` → `1.2*10^(-6)`; `2^100` → `1.267650600228229401496703205376*10^30`.
+    `0.01234` → `0.01234` and `0.00123` → `0.00123`, `12345.6` → `12345.6` stay plain; `99999.5` →
+    `9.99995*10^4` (the switch is not exactly at 10^5). The mantissa has one digit before the point and no
+    trailing zeros; the notation is `*10^n`, with a negative exponent in parentheses. The saved-file text
+    has no `e`.
+69. **Trigonometry Expand** (`m t e enter`, then `s 1 enter`): `SIN(x+y)` → `COS(x)*SIN(y)+SIN(x)*COS(y)`;
+    `SIN(2*x)` → `2*SIN(x)*COS(x)`; `COS(3*x)` → `COS(x)*(1-4*SIN(x)^2)`; `SIN(6*x)` →
+    `6*SIN(x)*COS(x)-32*SIN(x)^3*COS(x)^3` (the book's `(32 sin⁵x − 32 sin³x + 6 sin x) cos x` is the same
+    function written toward sines). The command appends an entry `Trigonometry:=Expand`. A run with three
+    entries and three Simplify commands printed nothing.
+70. **Not checked here.** Plotting a numeric pair, `[x(t),y(t)]` and a list of vectors (a GUI check); the
+    stray glyph above `x :∈ Real` in the replay (a screenshot check of AkinoCAS, not Derive).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
