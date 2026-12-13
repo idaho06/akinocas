@@ -677,21 +677,21 @@ fn rational_coefficient_quotient(numerator: &mut Vec<Expr>) -> Option<Expr> {
 // ---------------------------------------------------------------- rule 9: nested derivatives fold
 
 /// Rule 9: `Diff[Diff[f, x, m], x, n]` with the same variable `x` and integer orders `m`, `n`
-/// folds into `Diff[f, x, m + n]` (bottom-up, so deeper nests fold fully) as long as `m + n`
-/// stays within the engine's order cap [`MAX_DIFF_ORDER`]: the engine refuses a higher order,
-/// so a fold past the cap would produce an entry it cannot process, and clamping the order
-/// would change the value — above the cap the nesting stays. Different variables or non-`Int`
-/// orders stay nested.
+/// folds into `Diff[f, x, m + n]` (bottom-up, so deeper nests fold fully), but only while
+/// `m + n` is within [`MAX_DIFF_ORDER`]: the engine refuses a higher order, and clamping
+/// would change the value. Different variables or non-`Int` orders stay nested.
 fn fold_diff(children: Vec<Expr>) -> Expr {
     if let [Expr::Node(Head::Diff, inner), Expr::Sym(var), Expr::Int(n)] = children.as_slice()
         && let [f, Expr::Sym(inner_var), Expr::Int(m)] = inner.as_slice()
         && inner_var == var
-        && m + n <= BigInt::from(MAX_DIFF_ORDER)
     {
-        return Expr::Node(
-            Head::Diff,
-            vec![f.clone(), Expr::Sym(var.clone()), Expr::Int(m + n)],
-        );
+        let total = m + n;
+        if total <= BigInt::from(MAX_DIFF_ORDER) {
+            return Expr::Node(
+                Head::Diff,
+                vec![f.clone(), Expr::Sym(var.clone()), Expr::Int(total)],
+            );
+        }
     }
     Expr::Node(Head::Diff, children)
 }

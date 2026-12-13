@@ -131,10 +131,9 @@ impl Engine for ProcessRunner {
         self.capabilities.clone()
     }
 
-    /// Sends `req` as one line and waits for the reply. A line longer than
-    /// [`MAX_REQUEST_CHARS`] is refused with [`EngineError::TooLarge`] before anything is
-    /// sent: the receiving side buffers a whole line before it can look at it, so the cap
-    /// has to be enforced on the sending side.
+    /// Sends `req` as one line and waits for the reply. A line over [`MAX_REQUEST_CHARS`]
+    /// is refused with [`EngineError::TooLarge`] before anything is sent: the worker reads
+    /// a whole line before looking at it, so the sender enforces the cap.
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
         if self.worker.is_none() {
             self.respawn()?;
