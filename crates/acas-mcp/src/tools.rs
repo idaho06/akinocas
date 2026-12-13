@@ -21,7 +21,8 @@
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
 //! the cancelled call's reply itself; and `save`/`open` touch only `*.acas` files under the
-//! server process's working directory.
+//! server process's working directory, with symbolic links resolved first — the resolved path
+//! is checked before the file is used.
 
 use std::borrow::Cow;
 use std::ffi::OsStr;
@@ -1377,9 +1378,10 @@ static CWD: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
 });
 
 /// The `*.acas` path a `save`/`open` argument resolves to: the file must carry the `acas`
-/// extension and, after lexical normalization against the working directory, stay under the
-/// server process's CWD — so an absolute path elsewhere, a `..` escape or a non-`.acas` file is
-/// refused before any file is touched.
+/// extension and stay under the server process's CWD — checked after lexical normalization
+/// against the CWD, then again on the symlink-resolved path (a missing file resolves through
+/// its parent directory) — so an absolute path elsewhere, a `..` escape, a non-`.acas` file or
+/// a symbolic link leading out of the working directory is refused before any file is touched.
 fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
     let candidate = Path::new(path);
     if candidate.extension() != Some(OsStr::new("acas")) {
@@ -1401,7 +1403,37 @@ fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
             cwd.display()
         )));
     }
-    Ok(normalized)
+    // A lexical prefix says nothing about symlinks: a link under the CWD can lead outside it,
+    // so the path is resolved and both checks run again on the real location.
+    let resolved = if normalized.symlink_metadata().is_ok() {
+        // The path exists in some form — a dangling symlink included, and resolving that one
+        // fails here.
+        std::fs::canonicalize(&normalized)
+            .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?
+    } else {
+        // `save` creates a missing file, so resolve the parent directory and reattach the
+        // name; a missing parent cannot be created under the CWD, so its error is the answer.
+        let parent = normalized
+            .parent()
+            .ok_or_else(|| tool_error(format!("cannot resolve \"{path}\"")))?;
+        let name = normalized
+            .file_name()
+            .ok_or_else(|| tool_error(format!("cannot resolve \"{path}\"")))?;
+        std::fs::canonicalize(parent)
+            .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?
+            .join(name)
+    };
+    if !resolved.starts_with(&cwd) {
+        return Err(tool_error(format!(
+            "\"{path}\" is outside the working directory {}",
+            cwd.display()
+        )));
+    }
+    // A `.acas` link can still name a target without the extension.
+    if resolved.extension() != Some(OsStr::new("acas")) {
+        return Err(tool_error(format!("\"{path}\" is not an .acas file")));
+    }
+    Ok(resolved)
 }
 
 /// Lexically normalizes `path`: `.` components are dropped and each `..` cancels the
