@@ -118,6 +118,13 @@ pub fn syntax_page() -> HelpPage {
             ("[1, 2, 3]", "A vector.", "S1"),
             ("[[1, 2], [3, 4]]", "A matrix, by rows.", "S1"),
         ]),
+        ("Lists", &[
+            ("vector(k^2, k, 1, 5)", "The list of k^2 for k from 1 to 5.", "F6"),
+            ("vector(k, k, 2, 10, 4)", "The same with a step: 2, 6, 10.", "F6"),
+            ("vector(k, k, 5)", "The list 1 to 5.", "F6"),
+            ("iterates(1 + 1/x, x, 1, 4)", "The start value and four applications of the function.", "F6"),
+            ("diff([x, x^2], x)", "Differentiate, integrate, limit, taylor, sum and prod map over a list.", "F6"),
+        ]),
         ("Definitions and relations", &[
             ("a := 2", "Define the name a.", "S3"),
             ("x^2 = 4", "An equation.", "S2"),

@@ -127,6 +127,13 @@ gives the built-in function names, constants, Greek names and the session's **us
   any other fourth argument is the error `BadLimitDirection`. In character mode a word that is
   exactly `left` or `right` is not split (as `r·i·g·h·t` would be); inside a longer word the
   letters are split as usual. Decided by the owner on 2026-12-03 (Q9).
+- **F6 (D)** List generators: `vector(expr, k, n)` is the list of `expr` for `k` = 1 to `n`,
+  `vector(expr, k, a, b)` for `k` from `a` to `b`, `vector(expr, k, a, b, step)` with that step (a
+  negative step counts down), at most 1 000 elements; `iterates(f, x, x0, n)` is the list `x0`,
+  `f(x0)`, `f(f(x0))`, … of `n + 1` terms. `k` and `x` are bound in the expression, as in `sum`.
+  Simplify, Expand, Factor and approXimate evaluate a generator to a list whose elements are
+  simplified; a range with no element, a zero step and a count above the cap are errors. `diff`,
+  `int`, `lim`, `taylor`, `sum` and `prod` of a list apply to each element and give a list.
 - **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;

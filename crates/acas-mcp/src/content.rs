@@ -46,6 +46,10 @@ the same region. `screenshot` takes `target` (`window`, `entries` or `plot`) and
 PNG image of it — headless only `plot` works (the session's curves at 1200x800); windowed the
 app captures its own pixels.
 
+Lists: `vector(k^2, k, 1, 5)` builds `[1, 4, 9, 16, 25]` (`vector(e, k, n)` counts 1 to n, `vector(e, k, a, b, step)` takes a
+step, at most 1000 elements) and `iterates(f, x, x0, n)` the start value and n applications of f; the engine tools
+evaluate them, and `derivative`, `integrate`, `limit` and `taylor` apply to each element of a list.
+
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
 start. The session entries are also served as the subscribable resource `acas://entries` — a
