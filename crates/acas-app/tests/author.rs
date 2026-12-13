@@ -148,6 +148,36 @@ fn a_parse_error_is_shown_with_its_hint() {
 }
 
 #[test]
+fn a_trailing_equals_previews_like_enter_accepts_it() {
+    let mut h = app();
+    let rejected = parse("x+1=", &h.state().session().parse_context())
+        .expect_err("plain parse refuses a trailing `=`")
+        .kind
+        .to_string();
+    letter(&mut h, 'a');
+    type_text(&mut h, "x+1=");
+    assert!(
+        h.query_by_label_contains(&rejected).is_none(),
+        "the guess form is not an error"
+    );
+    assert!(
+        h.state().glyphs().atlas().rasterized() > 0,
+        "the preview is typeset"
+    );
+}
+
+#[test]
+fn a_chained_relation_with_a_trailing_equals_still_shows_its_error() {
+    let mut h = app();
+    letter(&mut h, 'a');
+    type_text(&mut h, "x=1=");
+    assert!(
+        h.query_by_label_contains("relations cannot be chained")
+            .is_some()
+    );
+}
+
+#[test]
 fn enter_on_bad_input_keeps_the_author_line() {
     let mut h = app();
     letter(&mut h, 'a');
