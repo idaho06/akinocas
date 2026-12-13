@@ -7,7 +7,10 @@ mod common;
 use common::*;
 
 use acas_commands::Mode;
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape};
+use eframe::egui::{
+    Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, Shape,
+    TouchPhase, Vec2,
+};
 
 /// The app with `texts` authored, the last one plotted with `P`.
 fn plotted(texts: &[&str]) -> App {
@@ -126,6 +129,46 @@ fn plus_and_minus_zoom_too() {
     assert_eq!(view(&h), ([-2.5, 2.5], [-2.5, 2.5]));
     press_with(&mut h, Key::Minus, Some("-"));
     assert_eq!(view(&h), ([-5.0, 5.0], [-5.0, 5.0]));
+}
+
+/// One wheel notch with the pointer resting at `at`, no button pressed.
+fn wheel(h: &mut App, at: Pos2, y: f32) {
+    h.event(Event::PointerMoved(at));
+    h.run_steps(2);
+    h.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, y),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+}
+
+fn span(h: &App) -> (f64, f64) {
+    let ([x0, x1], [y0, y1]) = view(h);
+    (x1 - x0, y1 - y0)
+}
+
+#[test]
+fn the_wheel_over_the_pane_zooms_in_and_out_at_the_pointer() {
+    let mut h = plotted(&["x^2"]);
+    let at = rect(&h).center();
+    let (w0, t0) = span(&h);
+    wheel(&mut h, at, 1.0);
+    let (w, t) = span(&h);
+    assert!(
+        (w - w0 / 2.0).abs() < 1e-6 && (t - t0 / 2.0).abs() < 1e-6,
+        "{:?}",
+        view(&h)
+    );
+    wheel(&mut h, at, -1.0);
+    let (w, t) = span(&h);
+    assert!(
+        (w - w0).abs() < 1e-6 && (t - t0).abs() < 1e-6,
+        "{:?}",
+        view(&h)
+    );
 }
 
 #[test]
