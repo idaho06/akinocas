@@ -4,12 +4,17 @@ use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
 };
+use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
+use symplex::context::Context;
+use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
-use crate::context::{all_names, declare, declared_context, from_ex, math, new_context, to_ex};
+use crate::context::{
+    all_names, declare, declared_context, free_names, from_ex, math, new_context, single_var, to_ex,
+};
 use crate::{present, to_tree};
 
 /// What Simplify can do: the operation itself, with every Trigonometry and Logarithm mode and
@@ -68,11 +73,13 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the Branch rewrite of numeric roots, then for
-/// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then — in the main
-/// context — the conversion with trig arguments in radians (see [`to_ex`]), `simplify()`,
-/// the Trigonometry step, the Logarithm step, convert back, present. The roots are rewritten
-/// first so that their values are simplified with the rest (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`).
-/// The time limit is enforced by the worker process.
+/// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then the evaluation of
+/// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), then —
+/// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
+/// `simplify()`, the Trigonometry step, the Logarithm step, the quotient-plus-remainder
+/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), convert back,
+/// present. The roots are rewritten first so that their values are simplified with the rest
+/// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
 /// simplify would collect `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is
@@ -101,6 +108,7 @@ fn simplify_one(
         Branch::Any => force_denest(&rewritten, settings)?,
         _ => rewritten,
     };
+    let rewritten = eval_complex_powers(&rewritten);
     let ctx = declared_context(&rewritten, settings)?;
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {
@@ -114,6 +122,10 @@ fn simplify_one(
         LogMode::Collect => ex.log_combine().simplify(),
     };
     let expr = from_ex(&ex)?;
+    let expr = match expand_quotient_sum(&ctx, &ex, &expr) {
+        Some(expanded) => from_ex(&expanded)?,
+        None => expr,
+    };
     Ok(present(expr))
 }
 
@@ -288,6 +300,190 @@ fn numeric_value(expr: &Expr) -> Option<BigRational> {
             }
             _ => None,
         },
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------- numeric complex powers
+
+/// The largest exponent of a numeric complex power that is evaluated exactly: symplex's own
+/// evaluation of `(1 + i)^n` stops where its size heuristic prefers the unexpanded power, so
+/// the value is computed here instead.
+const MAX_COMPLEX_POWER: u64 = 1000;
+
+/// Evaluates every `Pow` node whose base is a numeric complex number and whose exponent is a
+/// positive integer of at most [`MAX_COMPLEX_POWER`], bottom-up, with exact rational complex
+/// arithmetic: `(1 + i)^5` → `-4 - 4*i`. Anything else keeps its node.
+fn eval_complex_powers(expr: &Expr) -> Expr {
+    match expr {
+        Expr::Node(head, children) => {
+            let children: Vec<Expr> = children.iter().map(eval_complex_powers).collect();
+            let node = Expr::Node(head.clone(), children);
+            match pow_parts(&node) {
+                Some((base, exp)) => match complex_power(base, exp) {
+                    Some(value) => value,
+                    None => node,
+                },
+                None => node,
+            }
+        }
+        leaf => leaf.clone(),
+    }
+}
+
+/// The value of `base^exp` as an expression, when the base is a numeric complex number and
+/// `exp` a positive integer of at most [`MAX_COMPLEX_POWER`]; `None` otherwise.
+fn complex_power(base: &Expr, exp: &Expr) -> Option<Expr> {
+    let exp = numeric_value(exp)?;
+    if !exp.is_integer() || exp.numer().sign() != Sign::Plus {
+        return None;
+    }
+    let n = u64::try_from(exp.numer()).ok()?;
+    if n > MAX_COMPLEX_POWER || n == 0 {
+        return None;
+    }
+    let (re, im) = complex_value(base)?;
+    let (re, im) = complex_pow(re, im, n);
+    Some(complex_expr(re, im))
+}
+
+/// The exact value of a numeric complex expression as `(re, im)`: a number literal, the
+/// imaginary unit `i`, and `Neg`, `Add`, `Mul`, `Div` and positive integer powers of those.
+/// `None` for anything else — a free variable, `pi`, `e`, `inf`, a function call, a
+/// non-integer power — so those expressions keep their nodes.
+fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
+    let zero = || BigRational::from_integer(BigInt::from(0));
+    match expr {
+        Expr::Int(n) => Some((BigRational::from_integer(n.clone()), zero())),
+        Expr::Rational(q) => Some((q.clone(), zero())),
+        Expr::Decimal(d) => d.value().map(|v| (v, zero())),
+        Expr::Sym(name) if name.as_str() == "i" => {
+            Some((zero(), BigRational::from_integer(BigInt::from(1))))
+        }
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [inner] => complex_value(inner).map(|(re, im)| (-re, -im)),
+            _ => None,
+        },
+        Expr::Node(Head::Add, terms) => {
+            terms
+                .iter()
+                .map(complex_value)
+                .try_fold((zero(), zero()), |(ar, ai), v| {
+                    let (re, im) = v?;
+                    Some((ar + re, ai + im))
+                })
+        }
+        Expr::Node(Head::Mul, factors) => factors.iter().map(complex_value).try_fold(
+            (BigRational::from_integer(BigInt::from(1)), zero()),
+            |(ar, ai), v| {
+                let (re, im) = v?;
+                Some(complex_mul(ar, ai, re, im))
+            },
+        ),
+        Expr::Node(Head::Div, children) => match children.as_slice() {
+            [a, b] => {
+                let (ar, ai) = complex_value(a)?;
+                let (br, bi) = complex_value(b)?;
+                let denom = &br * &br + &bi * &bi;
+                if denom.numer().sign() == Sign::NoSign {
+                    None
+                } else {
+                    Some((
+                        (&ar * &br + &ai * &bi) / &denom,
+                        (&ai * &br - &ar * &bi) / &denom,
+                    ))
+                }
+            }
+            _ => None,
+        },
+        Expr::Node(Head::Pow, children) => match children.as_slice() {
+            [base, exp] => {
+                let exp = numeric_value(exp)?;
+                if !exp.is_integer() || exp.numer().sign() != Sign::Plus {
+                    return None;
+                }
+                let n = u64::try_from(exp.numer()).ok()?;
+                if n > MAX_COMPLEX_POWER || n == 0 {
+                    return None;
+                }
+                let (re, im) = complex_value(base)?;
+                Some(complex_pow(re, im, n))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The product `(ar + ai·i)·(br + bi·i)`.
+fn complex_mul(
+    ar: BigRational,
+    ai: BigRational,
+    br: BigRational,
+    bi: BigRational,
+) -> (BigRational, BigRational) {
+    (&ar * &br - &ai * &bi, &ar * &bi + &ai * &br)
+}
+
+/// `(re + im·i)^n` for a positive `n` of at most [`MAX_COMPLEX_POWER`], by repeated
+/// multiplication.
+fn complex_pow(re: BigRational, im: BigRational, n: u64) -> (BigRational, BigRational) {
+    let mut acc = (
+        BigRational::from_integer(BigInt::from(1)),
+        BigRational::from_integer(BigInt::from(0)),
+    );
+    for _ in 0..n {
+        acc = complex_mul(acc.0, acc.1, re.clone(), im.clone());
+    }
+    acc
+}
+
+/// The expression `re + im·i`, with a zero part dropped: a lone `Int 0` when both are zero.
+fn complex_expr(re: BigRational, im: BigRational) -> Expr {
+    let real = rational_expr(re);
+    let imag = rational_expr(im).map(|coefficient| mul(vec![coefficient, sym("i")]));
+    match (real, imag) {
+        (Some(real), Some(imag)) => add(vec![real, imag]),
+        (Some(real), None) => real,
+        (None, Some(imag)) => imag,
+        (None, None) => int(0),
+    }
+}
+
+/// A non-zero rational as a literal expression: `Int` when integral, else `Rational`, wrapped
+/// in `Neg` when negative (the normal form of a negative literal). `None` for zero.
+fn rational_expr(q: BigRational) -> Option<Expr> {
+    if q.numer().sign() == Sign::NoSign {
+        return None;
+    }
+    let negative = q.numer().sign() == Sign::Minus;
+    let magnitude = if negative { -q } else { q };
+    let literal = if magnitude.is_integer() {
+        Expr::Int(magnitude.to_integer())
+    } else {
+        Expr::Rational(magnitude)
+    };
+    Some(if negative { neg(literal) } else { literal })
+}
+
+// ---------------------------------------------------------------- sum with a quotient term
+
+/// A simplified sum in the one free variable is put in the quotient-plus-remainder form Derive
+/// gives when the sum, read as one reduced fraction, has a numerator and a denominator of the
+/// same degree — a quotient plus a number, as `x/(x + 1) + 1 = (2x + 1)/(x + 1)`: the partial
+/// fractions of the reduced fraction (`2 - 1/(x + 1)`). A sum whose fraction is proper keeps
+/// its form, so `1/x + 1 = (x + 1)/x` comes back as `1/x + 1` unchanged, as does the expansion's
+/// own result. Returns `None` when the simplified result is no such sum, so it stands as it is.
+fn expand_quotient_sum(ctx: &Context, ex: &Ex, expr: &Expr) -> Option<Ex> {
+    let ExprTree::Add { .. } = ex.to_tree() else {
+        return None;
+    };
+    let name = single_var(&free_names(expr))?;
+    let var = ctx.symbol(name);
+    let rational = ex.ratsimp();
+    let (numer, denom) = rational.as_numer_denom();
+    match (numer.degree(&var), denom.degree(&var)) {
+        (Some(n), Some(d)) if d >= 1 && n == d => Some(rational.partial_fractions(&var)),
         _ => None,
     }
 }
