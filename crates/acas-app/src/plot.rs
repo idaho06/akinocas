@@ -26,17 +26,6 @@ pub(crate) const PANE_FRACTION: f32 = 0.5;
 /// The picture size of an SVG export while the pane is hidden: 800×600.
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 
-/// The fixed curve palette, in curve order.
-const PALETTE: [egui::Color32; 7] = [
-    egui::Color32::from_rgb(0x42, 0x79, 0xE0), // blue
-    egui::Color32::from_rgb(0xE0, 0x51, 0x2E), // red
-    egui::Color32::from_rgb(0x2C, 0xA0, 0x2C), // green
-    egui::Color32::from_rgb(0x94, 0x6B, 0xC8), // purple
-    egui::Color32::from_rgb(0xE0, 0x9F, 0x3E), // orange
-    egui::Color32::from_rgb(0x00, 0x9E, 0xD0), // cyan
-    egui::Color32::from_rgb(0xD5, 0x5E, 0x00), // vermillion
-];
-
 /// One curve's polylines as plot points.
 type Polylines = Vec<Vec<PlotPoint>>;
 
@@ -101,6 +90,8 @@ struct CompiledCache {
 
 /// One curve compiled for sampling.
 struct CompiledEntry {
+    /// The curve's position in the session's curve list, which picks its palette colour.
+    index: usize,
     /// The compiled curve.
     curve: CompiledCurve,
     /// The parametric curve's parameter range, evaluated (ignored by the other kinds).
@@ -149,9 +140,10 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 
 /// Draws the plot into the pane's `ui`: the bounds from the session's plot view, set
 /// every frame; the grid and the aspect lock from the view; one `Line` per cached polyline,
-/// coloured from the fixed palette in curve order, all of a curve under its one legend name; the
-/// cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the data rect for
-/// [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
+/// coloured by the curve's session position in the palette, all of a curve under its one legend
+/// name; the cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the
+/// data rect for [`PlotPane::frame`] and reports its pixel size when it changed. Returns the
+/// mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
     let session_view = *state.session.plot_view();
     let view = stored_view(state);
@@ -186,8 +178,8 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             [view.x.0, view.y.0],
             [view.x.1, view.y.1],
         ));
-        for (i, (entry, points)) in entries.iter().zip(polylines).enumerate() {
-            let color = colour(i);
+        for (entry, points) in entries.iter().zip(polylines) {
+            let color = colour(entry.index);
             for polyline in points {
                 plot_ui.line(
                     // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
@@ -343,17 +335,19 @@ fn stored_view(state: &AppState) -> View {
     }
 }
 
-/// The colour of curve `i`: the fixed palette, in curve order.
+/// The colour of the curve at session position `i`: the plot crate's palette, indexed by
+/// session position, so the window agrees with the SVG export and MCP pictures.
 fn colour(i: usize) -> egui::Color32 {
-    PALETTE[i % PALETTE.len()]
+    let [r, g, b] = acas_plot::PALETTE[i % acas_plot::PALETTE.len()];
+    egui::Color32::from_rgb(r, g, b)
 }
 
 /// The plot as an SVG document: the session's curves —
 /// from the pane's compiled cache, brought up to date first — each sampled at the picture's size
 /// over the session's stored view (not the aspect-widened one the pane draws), then drawn by
-/// [`acas_plot::svg::render`] with the pane's palette colour and legend name per curve and the
-/// view's grid flag. The picture's size is the pane's pixel size while it is shown, else
-/// [`FALLBACK_SIZE`].
+/// [`acas_plot::svg::render`] with the palette colour of the curve's session position and its
+/// legend name per curve and the view's grid flag. The picture's size is the pane's pixel size
+/// while it is shown, else [`FALLBACK_SIZE`].
 pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     let size = pane.frame().map(pixel_size).unwrap_or(FALLBACK_SIZE);
     sync_compiled(pane, state);
@@ -364,9 +358,8 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     };
     let curves = entries
         .iter()
-        .enumerate()
-        .map(|(i, entry)| {
-            let colour = colour(i);
+        .map(|entry| {
+            let colour = colour(entry.index);
             SvgCurve {
                 polylines: entry.curve.sample(entry.range, &view, size),
                 rgb: [colour.r(), colour.g(), colour.b()],
@@ -382,9 +375,11 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
 fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
     let entries = curves
         .iter()
-        .filter_map(|curve| {
+        .enumerate()
+        .filter_map(|(index, curve)| {
             let compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
             Some(CompiledEntry {
+                index,
                 curve: compiled,
                 range: param_range(curve.range.as_ref(), angle),
                 name: legend_name(session, curve),
