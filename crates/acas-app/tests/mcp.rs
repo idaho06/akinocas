@@ -213,6 +213,32 @@ fn a_runaway_job_hits_the_per_call_time_limit() {
 }
 
 #[test]
+fn innermost_first_returns_the_partial_result_of_a_runaway_power() {
+    // The inner 9^9 reduces at once; the outer power hits the per-call limit, and the walk
+    // replies with the tree so far and a note instead of an error.
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(
+        &mut s,
+        2,
+        "simplify",
+        json!({
+            "expr": "9^9^9",
+            "time_limit_ms": 1500,
+            "evaluation_order": "innermost_first"
+        }),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("9^387420489"), "{text}");
+    assert!(text.contains("partial result"), "{text}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
 fn a_cancelled_notification_suppresses_the_reply_and_the_server_stays_alive() {
     let mut s = Server::spawn(&[]);
     s.handshake();

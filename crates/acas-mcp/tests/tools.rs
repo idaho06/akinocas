@@ -206,6 +206,47 @@ fn the_time_limit_is_overridable_per_call() {
 }
 
 #[test]
+fn the_evaluation_order_is_overridable_per_call() {
+    let script = json!([
+        {"Ok": {"results": ["2"], "note": null}},
+        {"Ok": {"results": ["2"], "note": null}},
+        {"Ok": {"results": ["2"], "note": null}}
+    ]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    s.call(2, "simplify", json!({"expr": "1+1"}));
+    s.call(
+        3,
+        "simplify",
+        json!({"expr": "1+1", "evaluation_order": "innermost_first"}),
+    );
+    s.call(
+        4,
+        "expand",
+        json!({"expr": "1+1", "evaluation_order": "whole"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(record[0]["order"], json!("whole"), "{record}");
+    assert_eq!(record[1]["order"], json!("innermost_first"), "{record}");
+    assert_eq!(record[2]["order"], json!("whole"), "{record}");
+}
+
+#[test]
+fn an_unknown_evaluation_order_is_refused() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "simplify",
+        json!({"expr": "1+1", "evaluation_order": "sideways"}),
+    );
+    assert!(
+        res.get("error").is_some() || res["result"]["isError"] == json!(true),
+        "{res}"
+    );
+}
+
+#[test]
 fn substitute_runs_in_the_tree_without_the_engine() {
     let mut s = Server::spawn(json!([]));
     s.handshake();

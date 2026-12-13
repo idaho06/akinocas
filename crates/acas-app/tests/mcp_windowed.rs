@@ -124,6 +124,7 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
             op: McpOp::Simplify,
             command: "simplify".to_owned(),
             time_limit_ms: 60_000,
+            order: None,
         },
     );
     h.run_steps(2);

@@ -8,7 +8,7 @@ use acas_commands::{
     Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms,
     Preferences, Registry, ReplyTx, update,
 };
-use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, EngineOutput, EvalOrder, SimplifyOptions};
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
@@ -49,6 +49,39 @@ fn parse_reply(rx: &Receiver<McpReply>) -> Result<ParsedForms, String> {
 }
 
 #[test]
+fn run_op_takes_the_given_order_over_the_preference() {
+    let order_of = |preferred: EvalOrder, given: Option<EvalOrder>| {
+        let mut state = AppState::new();
+        state.prefs.evaluation_order = preferred;
+        let (req, _rx) = request(McpRequestKind::RunOp {
+            expr: "2x+3x".to_owned(),
+            op: McpOp::Simplify,
+            command: "simplify".to_owned(),
+            time_limit_ms: 5000,
+            order: given,
+        });
+        let effects = apply(&mut state, req);
+        let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        engine_req.order
+    };
+    assert_eq!(order_of(EvalOrder::Whole, None), EvalOrder::Whole);
+    assert_eq!(
+        order_of(EvalOrder::InnermostFirst, None),
+        EvalOrder::InnermostFirst
+    );
+    assert_eq!(
+        order_of(EvalOrder::Whole, Some(EvalOrder::InnermostFirst)),
+        EvalOrder::InnermostFirst
+    );
+    assert_eq!(
+        order_of(EvalOrder::InnermostFirst, Some(EvalOrder::Whole)),
+        EvalOrder::Whole
+    );
+}
+
+#[test]
 fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
@@ -56,6 +89,7 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, engine_req)] = effects.as_slice() else {
@@ -108,6 +142,7 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -235,6 +270,7 @@ fn steps_of_a_command_result_names_the_tool() {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -273,6 +309,7 @@ fn run_op_records_the_referenced_entries_as_the_results_inputs() {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -695,6 +732,7 @@ fn run_op_builds_the_calculus_node_and_parses_with_the_session() {
         },
         command: "derivative".to_owned(),
         time_limit_ms: 60_000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
@@ -720,6 +758,7 @@ fn cancel_run_cancels_the_pending_job() {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
+        order: None,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -763,6 +802,7 @@ fn simplify_request(expr: &str) -> (McpRequest, Receiver<McpReply>) {
         op: McpOp::Simplify,
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
+        order: None,
     })
 }
 

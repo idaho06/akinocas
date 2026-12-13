@@ -214,6 +214,39 @@ fn the_engine_and_plot_tools_advertise_the_format_argument() {
 }
 
 #[test]
+fn simplify_and_expand_advertise_the_evaluation_order() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    for name in ["simplify", "expand"] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == json!(name))
+            .unwrap_or_else(|| panic!("{name} in {list}"));
+        let property = &tool["inputSchema"]["properties"]["evaluation_order"];
+        assert!(
+            property.is_object(),
+            "{name} lacks evaluation_order: {tool}"
+        );
+        assert!(
+            property.to_string().contains("innermost_first"),
+            "{name}: {property}"
+        );
+    }
+    let factor = tools
+        .iter()
+        .find(|t| t["name"] == json!("factor"))
+        .expect("the factor tool");
+    assert!(
+        factor["inputSchema"]["properties"]
+            .get("evaluation_order")
+            .is_none(),
+        "{factor}"
+    );
+}
+
+#[test]
 fn plot_advertises_the_exprs_argument_and_not_a_single_expr() {
     let mut s = Server::spawn();
     s.handshake();
