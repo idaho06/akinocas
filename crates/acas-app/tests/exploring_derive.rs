@@ -152,14 +152,50 @@ fn simplify_reduces_a_complex_power_and_a_nested_fraction() {
 }
 
 #[test]
+fn list_generators_and_commands_over_lists_give_the_books_answers() {
+    let mut chat = Chat::new();
+    let text = chat.ok("simplify", json!({"expr": "vector(k^2, k, 1, 5)"}));
+    assert!(text.contains("[1, 4, 9, 16, 25]"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "vector(2^n, n, 1, 12)"}));
+    assert!(
+        text.contains("[2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096]"),
+        "{text}"
+    );
+    let text = chat.ok("simplify", json!({"expr": "iterates(1+1/x, x, 1, 4)"}));
+    assert!(text.contains("[1, 2, 3/2, 5/3, 8/5]"), "{text}");
+    let text = chat.ok(
+        "approximate",
+        json!({"expr": "iterates(cos x, x, 0.3, 4)", "digits": 10}),
+    );
+    assert!(
+        text.contains("0.9553364891") && text.contains("0.5773340445"),
+        "{text}"
+    );
+    let text = chat.ok("expand", json!({"expr": "vector((a+b)^n, n, 5)"}));
+    assert!(text.contains("a^5 + 5*a^4*b"), "{text}");
+    let text = chat.ok(
+        "derivative",
+        json!({"expr": "vector(x^n, n, 4)", "var": "x"}),
+    );
+    assert!(text.contains("[1, 2*x, 3*x^2, 4*x^3]"), "{text}");
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "vector(x^n, n, 3)", "var": "x"}),
+    );
+    assert!(text.contains("[x^2/2, x^3/3, x^4/4]"), "{text}");
+    let text = chat.ok(
+        "approximate",
+        json!({"expr": "vector([n, 1/n], n, 23, 25)", "digits": 33}),
+    );
+    assert!(
+        text.contains("0.043478260869565217391304347826087"),
+        "{text}"
+    );
+}
+
+#[test]
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
-
-    // Lists: the commands do not map over a literal list.
-    assert!(
-        chat.tool("derivative", json!({"expr": "[x, x^2]", "var": "x"}))
-            .error
-    );
 
     // `deg` is read as the product d·e·g.
     let reply = chat.tool("simplify", json!({"expr": "sin(30deg)"}));
