@@ -260,8 +260,8 @@ fn show_curve(state: &mut AppState, index: usize) {
     state.message = None;
 }
 
-/// Enters Plot mode: the selection is dropped — the plot shows whole curves, not a selected
-/// part — and the mode becomes Plot.
+/// Enters Plot mode, dropping the selection — the plot shows whole curves, not a selected
+/// part.
 pub(crate) fn enter_plot(state: &mut AppState) {
     state.selection = None;
     state.mode = Mode::Plot;

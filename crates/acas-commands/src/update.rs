@@ -893,7 +893,7 @@ pub(crate) fn leave_mode(state: &mut AppState) {
 
 /// Closes every overlay at once — the open form, the palette and the help pane — and forgets
 /// the modes they would return to: `saved_return_modes` is cleared and `return_mode` becomes
-/// Home, so no stale return target survives. The mode itself is the caller's to set.
+/// Home. The mode itself is the caller's to set.
 pub(crate) fn leave_overlays(state: &mut AppState) {
     state.form = None;
     state.palette = None;
