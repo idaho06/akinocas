@@ -1,0 +1,20 @@
+# Calculus commands applied to each element of a list, vector or matrix: a list in gives a
+# list out. Line: `input ==> Simplify result`.
+
+diff([x, x^2, sin(x)], x)  ==>  [1, 2*x, cos(x)]
+diff([x^3, x^4], x, 2)  ==>  [6*x, 12*x^2]
+int([x, x^2], x)  ==>  [x^2/2, x^3/3]
+int([x, x^2], x, 0, 1)  ==>  [1/2, 1/3]
+lim([x, sin(x)/x], x, 0)  ==>  [0, 1]
+taylor([sin(x), cos(x)], x, 0, 3)  ==>  [x - x^3/6, 1 - x^2/2]
+sum([k, k^2], k, 1, 3)  ==>  [6, 14]
+prod([k, k + 1], k, 1, 3)  ==>  [6, 24]
+
+# A matrix body maps entry by entry and keeps its shape
+diff([[x, x^2], [x^3, 1]], x)  ==>  [[1, 2*x], [3*x^2, 0]]
+
+# The list may come from a generator
+diff(vector(x^k, k, 3), x)  ==>  [1, 2*x, 3*x^2]
+
+# An element the command cannot evaluate stays as the command applied to it
+int([x, x^x], x)  ==>  [x^2/2, int(x^x, x)]
