@@ -30,7 +30,9 @@ default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `orde
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
-running job. Each also takes `format`: `text` (the default) or `json`, which adds a
+running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the preference's default) or
+`innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an
+error stops it, replies with the tree so far and a `partial result` note. Each also takes `format`: `text` (the default) or `json`, which adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
 note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
