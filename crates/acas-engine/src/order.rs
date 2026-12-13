@@ -30,18 +30,16 @@ pub fn run_ordered(
     if sends_whole(req) {
         return engine.run(req, cancel);
     }
-    let start = Instant::now();
-    let expand_with = expand_vars(req);
     let original = req.op.expr().clone();
     let mut tree = original.clone();
-    let walked = walk(
+    let mut walker = Walker {
         engine,
         req,
-        &mut tree,
-        start,
-        expand_with.as_deref(),
+        start: Instant::now(),
+        expand_with: expand_vars(req),
         cancel,
-    );
+    };
+    let walked = walker.walk(&mut tree);
     match walked {
         Ok(response) => response,
         Err(failure) => {
@@ -93,64 +91,57 @@ fn expand_vars(req: &EngineRequest) -> Option<Vec<Name>> {
     None
 }
 
-/// Walks `root` in post-order, reducing its children and then sending the root itself; returns
-/// the root's own response when it succeeds with exactly one result.
-fn walk(
-    engine: &mut impl Engine,
-    req: &EngineRequest,
-    root: &mut Expr,
+/// The pieces every node request shares: the engine to send to, the request each node request
+/// is cloned from, the deadline every sub-request's time limit is cut to, the variables an
+/// Expand fills in, and the cancellation token.
+struct Walker<'a, E: Engine> {
+    engine: &'a mut E,
+    req: &'a EngineRequest,
     start: Instant,
-    expand_with: Option<&[Name]>,
-    cancel: &CancelToken,
-) -> Result<EngineResponse, WalkError> {
-    if let Expr::Node(_, children) = root {
-        for child in children.iter_mut() {
-            reduce(engine, req, child, start, expand_with, cancel)?;
-        }
-    }
-    let response = send(engine, req, root.clone(), start, expand_with, cancel);
-    single(&response)?;
-    Ok(response)
+    expand_with: Option<Vec<Name>>,
+    cancel: &'a CancelToken,
 }
 
-/// Replaces `node` by the engine's result for it, after reducing its children. A leaf is left
-/// alone and never sent.
-fn reduce(
-    engine: &mut impl Engine,
-    req: &EngineRequest,
-    node: &mut Expr,
-    start: Instant,
-    expand_with: Option<&[Name]>,
-    cancel: &CancelToken,
-) -> Result<(), WalkError> {
-    if let Expr::Node(_, children) = node {
-        for child in children.iter_mut() {
-            reduce(engine, req, child, start, expand_with, cancel)?;
+impl<E: Engine> Walker<'_, E> {
+    /// Walks `root` in post-order, reducing its children and then sending the root itself;
+    /// returns the root's own response when it succeeds with exactly one result.
+    fn walk(&mut self, root: &mut Expr) -> Result<EngineResponse, WalkError> {
+        if let Expr::Node(_, children) = root {
+            for child in children.iter_mut() {
+                self.reduce(child)?;
+            }
         }
-        let response = send(engine, req, node.clone(), start, expand_with, cancel);
-        *node = single(&response)?;
+        let response = self.send(root.clone());
+        single(&response)?;
+        Ok(response)
     }
-    Ok(())
-}
 
-/// Sends one node as a request cloned from `req`, with only the time that is left.
-fn send(
-    engine: &mut impl Engine,
-    req: &EngineRequest,
-    node: Expr,
-    start: Instant,
-    expand_with: Option<&[Name]>,
-    cancel: &CancelToken,
-) -> EngineResponse {
-    let mut sub = req.clone();
-    *sub.op.expr_mut() = node;
-    if let Some(vars) = expand_with
-        && let EngineOp::Expand { vars: slot, .. } = &mut sub.op
-    {
-        *slot = vars.to_vec();
+    /// Replaces `node` by the engine's result for it, after reducing its children. A leaf is
+    /// left alone and never sent.
+    fn reduce(&mut self, node: &mut Expr) -> Result<(), WalkError> {
+        if let Expr::Node(_, children) = node {
+            for child in children.iter_mut() {
+                self.reduce(child)?;
+            }
+            let response = self.send(node.clone());
+            *node = single(&response)?;
+        }
+        Ok(())
     }
-    sub.time_limit_ms = remaining_ms(req.time_limit_ms, start);
-    engine.run(&sub, cancel)
+
+    /// Sends one node as a request cloned from the walker's request, with only the time that is
+    /// left.
+    fn send(&mut self, node: Expr) -> EngineResponse {
+        let mut sub = self.req.clone();
+        *sub.op.expr_mut() = node;
+        if let Some(vars) = self.expand_with.as_deref()
+            && let EngineOp::Expand { vars: slot, .. } = &mut sub.op
+        {
+            *slot = vars.to_vec();
+        }
+        sub.time_limit_ms = remaining_ms(self.req.time_limit_ms, self.start);
+        self.engine.run(&sub, self.cancel)
+    }
 }
 
 /// The one result a node response must hold, or why it cannot replace the node.
