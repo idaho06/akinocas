@@ -24,17 +24,19 @@ impl SymplexEngine {
 
 impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
-    /// definition is not a command target), then dispatches the expanded operation to its
-    /// module in [`ops`]. `Simplify` gives one result; a relation is simplified side by side
-    /// and keeps the head the user typed. Every operation gets the request's settings;
-    /// the cancel token is not used yet (the worker enforces the time limit). After a
-    /// successful operation the definitions are expanded again in each result and a result
-    /// that changed is simplified once more. Conversion
-    /// errors map to `Unsupported` (the engine cannot hold the
-    /// input) and `Internal` (a malformed tree).
+    /// definition is not a command target), then — for the operations that work on an
+    /// expression — replaces every evaluable `vector`/`iterates` generator in it by the list
+    /// it builds (see [`ops::lists`]); Solve and Check keep their expression as expanded. The
+    /// operation is dispatched to its module in [`ops`]. `Simplify` gives one result; a relation
+    /// is simplified side by side and keeps the head the user typed. Every operation gets the
+    /// request's settings; the cancel token is not used yet (the worker enforces the time
+    /// limit). After a successful operation the definitions are expanded again in each result
+    /// and a result that changed is simplified once more. Conversion errors map to `Unsupported`
+    /// (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         let settings = &req.settings;
+        let op = evaluate_lists(op, settings)?;
         let output = match &op {
             EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
             EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
@@ -74,6 +76,24 @@ impl From<ConvertError> for EngineError {
             ConvertError::Unsupported(message) => EngineError::Unsupported(message),
             ConvertError::Malformed(message) => EngineError::Internal(message),
         }
+    }
+}
+
+/// The operation with every evaluable list generator in its expression replaced by the list it
+/// builds, for the operations that work on an expression (Simplify, Expand, Factor, Approximate);
+/// Solve and Check keep their expression as expanded.
+fn evaluate_lists(op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
+    match op {
+        EngineOp::Simplify { .. }
+        | EngineOp::Expand { .. }
+        | EngineOp::Factor { .. }
+        | EngineOp::Approximate { .. } => {
+            let mut op = op;
+            let expr = ops::lists::evaluate(op.expr(), settings)?;
+            *op.expr_mut() = expr;
+            Ok(op)
+        }
+        EngineOp::Solve { .. } | EngineOp::Check(_) => Ok(op),
     }
 }
 
