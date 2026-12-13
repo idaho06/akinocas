@@ -187,6 +187,94 @@ fn append_parse_error_replies_err_and_adds_nothing() {
     assert!(state.session.entries().is_empty());
 }
 
+/// Starts `append` of `text` and returns the engine job it started, with the reply receiver.
+fn append_job(state: &mut AppState, text: &str) -> (acas_commands::JobId, Receiver<McpReply>) {
+    let (req, rx) = request(McpRequestKind::Append {
+        text: text.to_owned(),
+    });
+    let effects = apply(state, req);
+    let [Effect::RunEngine(job, engine_req)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(
+        engine_req.op,
+        EngineOp::Simplify {
+            expr: typed("38*42"),
+            options: SimplifyOptions::default()
+        },
+        "{engine_req:?}"
+    );
+    (*job, rx)
+}
+
+#[test]
+fn append_with_a_trailing_equals_stores_the_expression_equal_to_its_simplification() {
+    let mut state = AppState::new();
+    let (job, rx) = append_job(&mut state, "38*42 =");
+    // Nothing is appended and nothing is replied before the engine answers.
+    assert!(state.session.entries().is_empty());
+    assert!(rx.try_recv().is_err());
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            job,
+            Ok(EngineOutput {
+                results: vec![int(1596)],
+                note: None,
+            }),
+        ),
+    );
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("#1"), "{line}");
+    assert!(line.contains("38*42 = 1596"), "{line}");
+    let entries = state.session.entries();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0].expr(), Some(&eq(typed("38*42"), int(1596))));
+    assert_eq!(entries[0].input.as_deref(), Some("38*42 ="));
+    assert_eq!(entries[0].provenance, Provenance::Authored);
+}
+
+#[test]
+fn append_with_a_trailing_equals_replies_the_engine_error_and_appends_nothing() {
+    let mut state = AppState::new();
+    let (job, rx) = append_job(&mut state, "38*42 =");
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(job, Err(EngineError::Timeout)),
+    );
+    assert!(text_reply(&rx).is_err());
+    assert!(state.session.entries().is_empty());
+    assert!(!state.busy());
+}
+
+#[test]
+fn append_with_a_trailing_equals_is_refused_while_a_job_runs() {
+    let mut state = AppState::new();
+    let (_job, _rx) = append_job(&mut state, "38*42 =");
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "38*42 =".to_owned(),
+    });
+    let effects = apply(&mut state, req);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(text_reply(&rx).is_err());
+}
+
+#[test]
+fn append_with_an_equals_after_a_relation_or_definition_is_an_error_and_starts_no_job() {
+    for text in ["x = 2 =", "f := 3 =", "="] {
+        let mut state = AppState::new();
+        let (req, rx) = request(McpRequestKind::Append {
+            text: text.to_owned(),
+        });
+        let effects = apply(&mut state, req);
+        assert!(effects.is_empty(), "{text}: {effects:?}");
+        assert!(text_reply(&rx).is_err(), "{text}");
+        assert!(state.session.entries().is_empty(), "{text}");
+    }
+}
+
 #[test]
 fn parse_returns_the_three_forms_and_adds_nothing() {
     let mut state = AppState::new();
