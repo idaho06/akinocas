@@ -654,6 +654,21 @@ fn nested_derivatives_fold() {
 }
 
 #[test]
+fn nested_derivatives_fold_up_to_the_engine_order_cap_and_no_further() {
+    let f = call("f", vec![x()]);
+    // 500 + 500 = 1000 is the cap itself: it folds.
+    assert_eq!(
+        p(diff(diff(f.clone(), "x", 500), "x", 500)),
+        diff(f.clone(), "x", 1000)
+    );
+    // One more would give an order the engine refuses: the nesting stays, and the value too.
+    let over = diff(diff(f.clone(), "x", 501), "x", 500);
+    assert_eq!(p(over.clone()), over);
+    let two_thousand = diff(diff(f, "x", 1000), "x", 1000);
+    assert_eq!(p(two_thousand.clone()), two_thousand);
+}
+
+#[test]
 fn derivatives_in_different_variables_stay_nested() {
     let f = call("f", vec![x(), y()]);
     let e = diff(diff(f, "y", 1), "x", 1);
