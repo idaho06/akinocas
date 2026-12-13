@@ -116,11 +116,44 @@ fn chapter_two_decimals_and_matrices_give_the_books_answers() {
 }
 
 #[test]
+fn a_trailing_equals_stores_the_expression_equal_to_its_simplification() {
+    let mut chat = Chat::new();
+    let text = chat.ok("append", json!({"expr": "38*42 ="}));
+    assert!(
+        text.contains("#1") && text.contains("38*42 = 1596"),
+        "{text}"
+    );
+}
+
+#[test]
+fn one_over_a_matrix_is_its_inverse_and_the_dot_is_the_product() {
+    let mut chat = Chat::new();
+    chat.ok(
+        "declare_matrix",
+        json!({"name": "p", "rows": [["1", "2"], ["3", "4"]]}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "1/p"}));
+    assert!(text.contains("[[-2, 1], [3/2, -1/2]]"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "p.p"}));
+    assert!(text.contains("[[7, 10], [15, 22]]"), "{text}");
+}
+
+#[test]
+fn simplify_reduces_a_complex_power_and_a_nested_fraction() {
+    let mut chat = Chat::new();
+    let text = chat.ok("simplify", json!({"expr": "(1+i)^13"}));
+    assert!(text.contains("-64 - 64*i"), "{text}");
+    chat.ok(
+        "declare_function",
+        json!({"name": "phi", "params": ["x"], "body": "1+1/x"}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "phi(phi(x))"}));
+    assert!(text.contains("2 - 1/(x + 1)"), "{text}");
+}
+
+#[test]
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
-
-    // A trailing `=` stores the simplified product.
-    assert!(chat.tool("append", json!({"expr": "38*42 ="})).error);
 
     // Lists: the generators do not parse, and the commands do not map over a literal list.
     assert!(
@@ -135,25 +168,6 @@ fn every_gap_of_the_replay_still_fails() {
         chat.tool("derivative", json!({"expr": "[x, x^2]", "var": "x"}))
             .error
     );
-
-    // Simplify keeps a complex power and a nested fraction as they are.
-    let text = chat.ok("simplify", json!({"expr": "(1+i)^13"}));
-    assert!(!text.contains("-64 - 64*i"), "{text}");
-    chat.ok(
-        "declare_function",
-        json!({"name": "phi", "params": ["x"], "body": "1+1/x"}),
-    );
-    let text = chat.ok("simplify", json!({"expr": "phi(phi(x))"}));
-    assert!(!text.contains("2 - 1/(x + 1)"), "{text}");
-
-    // A matrix: `1/p` stays unevaluated, and `.` is not an operator.
-    chat.ok(
-        "declare_matrix",
-        json!({"name": "p", "rows": [["1", "2"], ["3", "4"]]}),
-    );
-    let text = chat.ok("simplify", json!({"expr": "1/p"}));
-    assert!(!text.contains("[[-2, 1], [3/2, -1/2]]"), "{text}");
-    assert!(chat.tool("simplify", json!({"expr": "p.p"})).error);
 
     // `deg` is read as the product d·e·g.
     let reply = chat.tool("simplify", json!({"expr": "sin(30deg)"}));
