@@ -1,0 +1,254 @@
+//! `run_ordered`: the innermost-first walk sends one request per node that is not a leaf, in
+//! post-order, and keeps the last good tree when a node fails.
+
+mod common;
+
+use acas_engine::{
+    CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, EvalOrder, FactorAmount,
+    FakeEngine, SimplifyOptions, run_ordered,
+};
+use acas_expr::build::*;
+use acas_expr::{Expr, Name};
+use common::out;
+
+fn request(op: EngineOp, order: EvalOrder) -> EngineRequest {
+    EngineRequest {
+        op,
+        env: Default::default(),
+        settings: Default::default(),
+        time_limit_ms: 10_000,
+        order,
+    }
+}
+
+fn simplify(expr: Expr) -> EngineOp {
+    EngineOp::Simplify {
+        expr,
+        options: SimplifyOptions::default(),
+    }
+}
+
+fn expand(expr: Expr, vars: &[&str]) -> EngineOp {
+    EngineOp::Expand {
+        expr,
+        vars: vars.iter().map(|v| Name::new(*v)).collect(),
+    }
+}
+
+fn run(engine: &mut FakeEngine, req: &EngineRequest) -> Result<EngineOutput, EngineError> {
+    run_ordered(engine, req, &CancelToken::new())
+}
+
+/// `(1 + 1) * (2 + 3)`.
+fn product_of_sums() -> Expr {
+    mul(vec![add(vec![int(1), int(1)]), add(vec![int(2), int(3)])])
+}
+
+fn sent(engine: &FakeEngine) -> Vec<Expr> {
+    engine
+        .requests()
+        .iter()
+        .map(|req| req.op.expr().clone())
+        .collect()
+}
+
+#[test]
+fn whole_sends_the_request_once_and_unchanged() {
+    let req = request(simplify(product_of_sums()), EvalOrder::Whole);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(10)]))]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.results, vec![int(10)]);
+    assert_eq!(engine.requests(), [req]);
+}
+
+#[test]
+fn operations_that_do_not_compose_are_sent_once_in_either_order() {
+    let e = product_of_sums();
+    let ops = [
+        EngineOp::Factor {
+            expr: e.clone(),
+            amount: FactorAmount::Rational,
+            vars: vec![],
+        },
+        EngineOp::Approximate {
+            expr: e.clone(),
+            digits: 6,
+        },
+        EngineOp::Solve {
+            expr: e.clone(),
+            vars: vec![],
+        },
+        EngineOp::Check(e.clone()),
+    ];
+    for op in ops {
+        let req = request(op, EvalOrder::InnermostFirst);
+        let mut engine = FakeEngine::with_responses([Ok(out(vec![int(10)]))]);
+        run(&mut engine, &req).expect("runs");
+        assert_eq!(engine.requests(), [req]);
+    }
+}
+
+#[test]
+fn innermost_first_sends_the_nodes_in_post_order_and_returns_the_roots_answer() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![int(2)])),
+        Ok(out(vec![int(5)])),
+        Ok(EngineOutput {
+            results: vec![int(10)],
+            note: Some("root note".into()),
+        }),
+    ]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(
+        sent(&engine),
+        vec![
+            add(vec![int(1), int(1)]),
+            add(vec![int(2), int(3)]),
+            mul(vec![int(2), int(5)]),
+        ]
+    );
+    assert_eq!(result.results, vec![int(10)]);
+    assert_eq!(result.note.as_deref(), Some("root note"));
+}
+
+#[test]
+fn a_leaf_root_is_sent_once() {
+    let req = request(simplify(sym("x")), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![sym("x")]))]);
+    run(&mut engine, &req).expect("runs");
+    assert_eq!(engine.requests(), [req]);
+}
+
+#[test]
+fn a_definition_at_the_root_is_sent_whole() {
+    let definition = define(sym("x"), add(vec![int(1), int(1)]));
+    let req = request(simplify(definition), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Err(EngineError::Unsupported("define".into()))]);
+    let result = run(&mut engine, &req);
+    assert_eq!(result, Err(EngineError::Unsupported("define".into())));
+    assert_eq!(engine.requests(), [req]);
+}
+
+#[test]
+fn a_timeout_at_the_root_keeps_the_children_results_with_a_note() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![int(2)])),
+        Ok(out(vec![int(5)])),
+        Err(EngineError::Timeout),
+    ]);
+    let result = run(&mut engine, &req).expect("a partial result");
+    assert_eq!(result.results, vec![mul(vec![int(2), int(5)])]);
+    assert_eq!(
+        result.note.as_deref(),
+        Some("time limit reached; partial result")
+    );
+}
+
+#[test]
+fn a_timeout_before_any_progress_is_the_error() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Err(EngineError::Timeout)]);
+    assert_eq!(run(&mut engine, &req), Err(EngineError::Timeout));
+}
+
+#[test]
+fn a_node_that_changes_nothing_is_no_progress() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![add(vec![int(1), int(1)])])),
+        Err(EngineError::Timeout),
+    ]);
+    assert_eq!(run(&mut engine, &req), Err(EngineError::Timeout));
+}
+
+#[test]
+fn another_error_after_progress_names_itself_in_the_note() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine =
+        FakeEngine::with_responses([Ok(out(vec![int(2)])), Err(EngineError::Math("boom".into()))]);
+    let result = run(&mut engine, &req).expect("a partial result");
+    assert_eq!(
+        result.results,
+        vec![mul(vec![int(2), add(vec![int(2), int(3)])])]
+    );
+    assert_eq!(
+        result.note.as_deref(),
+        Some("math error: boom; partial result")
+    );
+}
+
+#[test]
+fn cancelled_is_an_error_even_after_progress() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine =
+        FakeEngine::with_responses([Ok(out(vec![int(2)])), Err(EngineError::Cancelled)]);
+    assert_eq!(run(&mut engine, &req), Err(EngineError::Cancelled));
+}
+
+#[test]
+fn a_node_that_gives_no_single_result_stops_the_walk() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(2), int(3)]))]);
+    assert!(matches!(
+        run(&mut engine, &req),
+        Err(EngineError::Internal(_))
+    ));
+}
+
+#[test]
+fn every_node_gets_at_most_the_time_that_is_left() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![int(2)])),
+        Ok(out(vec![int(5)])),
+        Ok(out(vec![int(10)])),
+    ]);
+    run(&mut engine, &req).expect("runs");
+    let limits: Vec<u64> = engine.requests().iter().map(|r| r.time_limit_ms).collect();
+    assert_eq!(limits.len(), 3);
+    assert!(limits.iter().all(|&ms| ms <= 10_000), "{limits:?}");
+    assert!(limits.windows(2).all(|w| w[0] >= w[1]), "{limits:?}");
+}
+
+/// `(x + 1)^2 / (x + 2)`: one free variable.
+fn one_variable() -> Expr {
+    div(
+        pow(add(vec![sym("x"), int(1)]), int(2)),
+        add(vec![sym("x"), int(2)]),
+    )
+}
+
+fn echo(count: usize) -> Vec<Result<EngineOutput, EngineError>> {
+    (0..count).map(|_| Ok(out(vec![sym("r")]))).collect()
+}
+
+#[test]
+fn expand_names_the_roots_only_variable_in_every_node_request() {
+    let req = request(expand(one_variable(), &[]), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses(echo(10));
+    run(&mut engine, &req).expect("runs");
+    assert_eq!(engine.requests().len(), 4);
+    for sent in engine.requests() {
+        assert_eq!(sent.op, expand(sent.op.expr().clone(), &["x"]));
+    }
+}
+
+#[test]
+fn expand_leaves_the_variables_alone_with_two_free_variables_or_a_given_list() {
+    let two = add(vec![div(int(1), add(vec![sym("x"), int(1)])), sym("y")]);
+    let req = request(expand(two, &[]), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses(echo(10));
+    run(&mut engine, &req).expect("runs");
+    for sent in engine.requests() {
+        assert_eq!(sent.op, expand(sent.op.expr().clone(), &[]));
+    }
+
+    let req = request(expand(one_variable(), &["y"]), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses(echo(10));
+    run(&mut engine, &req).expect("runs");
+    for sent in engine.requests() {
+        assert_eq!(sent.op, expand(sent.op.expr().clone(), &["y"]));
+    }
+}
