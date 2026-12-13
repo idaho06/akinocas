@@ -2,7 +2,7 @@
 //! saved files stay readable and independent of the tree's internal layout. A [`Name`] is stored
 //! as its text.
 
-use crate::{Expr, Name, parse_canonical, print_canonical};
+use crate::{Expr, Name, is_valid_name, parse_canonical, print_canonical};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 impl Serialize for Expr {
@@ -29,6 +29,9 @@ impl<'de> Deserialize<'de> for Name {
         let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
         if text.is_empty() {
             return Err(D::Error::custom("empty name"));
+        }
+        if !is_valid_name(&text) {
+            return Err(D::Error::custom("invalid name"));
         }
         Ok(Name::new(text))
     }

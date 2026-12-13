@@ -194,6 +194,17 @@ fn is_superscript_or_modifier(c: char) -> bool {
     )
 }
 
+/// Whether `text` is a name the lexer accepts: non-empty, at most [`MAX_NAME_LEN`] characters,
+/// starting with a name-start char and continuing with name chars only. Anything else cannot
+/// come out of [`lex`] as a single name token.
+pub fn is_valid_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    is_name_start(first) && text.chars().count() <= MAX_NAME_LEN && chars.all(is_name_char)
+}
+
 /// A cursor over the input: a peekable char iterator with byte indices, plus the byte offset just
 /// past the last consumed char.
 struct Lexer<'a> {

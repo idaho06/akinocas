@@ -2,7 +2,7 @@
 //! depend on this crate, so the caller converts.
 
 use crate::EngineError;
-use acas_expr::Name;
+use acas_expr::{Name, is_valid_name};
 use serde::{Deserialize, Serialize};
 
 /// The variables' domain (same variants as `acas_session::Domain`).
@@ -66,7 +66,7 @@ impl Assumption {
             .find(|c: char| !(c.is_alphanumeric() || c == '_'))
             .unwrap_or(input.len());
         let (name, tail) = input.split_at(name_end);
-        if !name.starts_with(|c: char| c.is_alphabetic()) {
+        if !is_valid_name(name) {
             return Err(refused(text));
         }
         let tail = tail.trim_start();
