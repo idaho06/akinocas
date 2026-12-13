@@ -532,6 +532,43 @@ fn save_and_open_round_trip() {
     assert_eq!(state.session.entries().len(), 1);
 }
 
+#[test]
+fn save_adopts_the_file_like_save_as() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("adopted.acas");
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "38*42".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    assert!(state.dirty(), "the append made the session dirty");
+    let (req, rx) = request(McpRequestKind::Save {
+        path: path.to_str().expect("utf-8").to_owned(),
+    });
+    apply(&mut state, req);
+    text_reply(&rx).expect("saved");
+    assert_eq!(state.file.as_deref(), Some(path.as_path()));
+    assert!(!state.dirty(), "the saved session is clean");
+    assert!(state.title().contains("adopted.acas"), "{}", state.title());
+}
+
+#[test]
+fn a_failed_save_leaves_the_file_and_the_dirty_marker_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("no-such-dir").join("s.acas");
+    let mut state = state_with_an_entry();
+    let file = state.file.clone();
+    assert!(state.dirty());
+    let (req, rx) = request(McpRequestKind::Save {
+        path: missing.to_str().expect("utf-8").to_owned(),
+    });
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_err());
+    assert_eq!(state.file, file);
+    assert!(state.dirty());
+}
+
 /// A state with `x` appended and highlighted, a file name and a degree-angle preference.
 fn state_with_an_entry() -> AppState {
     let mut state = AppState::new();
