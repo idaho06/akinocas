@@ -404,10 +404,18 @@ fn save_as(state: &mut AppState) -> Vec<Effect> {
 /// Asks the runtime to write the session's JSON to `path`, remembering the revision being
 /// written (so an edit during the write stays dirty).
 fn write_session(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    let text = match state.session.to_json() {
+        Ok(text) => text,
+        Err(error) => {
+            state.after_save = None;
+            state.error(format!("{}: {error}", FilePurpose::Save.label()));
+            return Vec::new();
+        }
+    };
     state.writing = Some(state.session.revision());
     vec![Effect::WriteFile {
         path,
-        text: state.session.to_json(),
+        text,
         purpose: FilePurpose::Save,
     }]
 }

@@ -97,9 +97,10 @@ fn io_error(err: io::Error) -> FileError {
 
 impl Session {
     /// Saves the session to `path` as its JSON text ([`Session::to_json`]), atomically
-    /// ([`write_atomic`]). An I/O error is [`FileError::Io`].
+    /// ([`write_atomic`]). An I/O error is [`FileError::Io`]; nothing is written when the text
+    /// cannot be produced.
     pub fn save_to(&self, path: &Path) -> Result<(), FileError> {
-        write_atomic(path, self.to_json().as_bytes()).map_err(io_error)
+        write_atomic(path, self.to_json()?.as_bytes()).map_err(io_error)
     }
 
     /// Reads the session file at `path` ([`Session::from_json`]). An I/O error, a missing file

@@ -291,7 +291,7 @@ fn a_session_file_on_the_command_line_shows_no_welcome() {
     let mut session = Session::new();
     session.append(sym("x"), None, Provenance::Authored);
     session.append(int(2), None, Provenance::Authored);
-    fs::write(&path, session.to_json()).unwrap();
+    fs::write(&path, session.to_json().expect("serializes")).unwrap();
     let mut h = harness(
         AkinoApp::new()
             .expect("app")

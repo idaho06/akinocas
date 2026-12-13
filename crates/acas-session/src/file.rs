@@ -65,6 +65,9 @@ pub enum FileError {
     /// `FileError` stays `Clone + Eq`).
     #[error("{0}")]
     Io(String),
+    /// The session could not be turned into JSON text; holds the serializer's message.
+    #[error("cannot write the session: {0}")]
+    Serialize(String),
 }
 
 /// The migration chain: carries a session file's JSON from format version `from` to
@@ -86,8 +89,10 @@ pub fn migrate(value: Value, from: u32) -> Result<Value, FileError> {
 impl Session {
     /// Saves the session as pretty-printed JSON text (the `*.acas` file, format version 1):
     /// the header, the settings, the entries in display order and the plot, expressions as
-    /// canonical text. The `plots` field is written only when the plot is not the default.
-    pub fn to_json(&self) -> String {
+    /// canonical text. The `plots` field is written only when the plot is not the default. A
+    /// serializer failure is [`FileError::Serialize`], so a save never writes a placeholder over
+    /// a good file.
+    pub fn to_json(&self) -> Result<String, FileError> {
         let file = FileV1 {
             format: FORMAT,
             format_version: FORMAT_VERSION,
@@ -101,10 +106,8 @@ impl Session {
             plots: plot_file(self),
         };
         // Written from the structs, not a `Value`, so the keys keep their declaration order
-        // (a `Value` sorts them). Serializing these plain mirror types cannot fail (no custom
-        // serializers, no non-string map keys); the fallback only keeps the no-panic rule
-        // should that ever change.
-        serde_json::to_string_pretty(&file).unwrap_or_else(|_| "null".to_string())
+        // (a `Value` sorts them).
+        serde_json::to_string_pretty(&file).map_err(|err| FileError::Serialize(err.to_string()))
     }
 
     /// Loads a session from `*.acas` JSON text: parses it, checks the `format` field, reads

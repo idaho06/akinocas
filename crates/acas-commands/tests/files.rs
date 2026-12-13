@@ -70,7 +70,7 @@ fn file_text(texts: &[&str]) -> String {
         let expr = parse(text, &s.parse_context()).expect("parses");
         s.append(expr, None, Provenance::Authored);
     }
-    s.to_json()
+    s.to_json().expect("serializes")
 }
 
 /// Picks `choice` (`Save`, `Discard`, `Cancel`) in the unsaved form by its letter, as a key
@@ -187,7 +187,7 @@ fn a_chosen_path_is_written_with_the_sessions_json() {
         effects,
         [Effect::WriteFile {
             path: p("/w/b.acas"),
-            text: state.session.to_json(),
+            text: state.session.to_json().expect("serializes"),
             purpose: FilePurpose::Save
         }]
     );
@@ -236,7 +236,7 @@ fn save_with_a_file_writes_it_at_once() {
         run(&mut state, "session.save"),
         [Effect::WriteFile {
             path: p("/w/a.acas"),
-            text: state.session.to_json(),
+            text: state.session.to_json().expect("serializes"),
             purpose: FilePurpose::Save
         }]
     );
@@ -739,7 +739,10 @@ fn a_file_with_an_unusable_plot_view_opens_with_the_default_view() {
         ..Default::default()
     });
     let mut state = AppState::new();
-    act(&mut state, Action::FileRead(p("/w/v.acas"), s.to_json()));
+    act(
+        &mut state,
+        Action::FileRead(p("/w/v.acas"), s.to_json().expect("serializes")),
+    );
     assert_eq!(state.session.entries().len(), 1);
     assert_eq!(
         *state.session.plot_view(),

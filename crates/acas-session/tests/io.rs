@@ -112,7 +112,10 @@ fn save_then_load_gives_the_same_session() {
     let mut s = sample();
     s.set_pane(PanePlace::Under);
     s.save_to(&path).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), s.to_json());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        s.to_json().expect("serializes")
+    );
     let loaded = Session::load_from(&path).unwrap();
     assert_eq!(loaded, s);
     assert_eq!(loaded.pane(), PanePlace::Under);
@@ -128,7 +131,11 @@ fn the_fixtures_load_and_save_back_unchanged() {
         let out = dir.path().join(name);
         s.save_to(&out).unwrap();
         assert_eq!(Session::load_from(&out).unwrap(), s, "{name}");
-        assert_eq!(fs::read_to_string(&out).unwrap(), s.to_json(), "{name}");
+        assert_eq!(
+            fs::read_to_string(&out).unwrap(),
+            s.to_json().expect("serializes"),
+            "{name}"
+        );
     }
 }
 
@@ -165,7 +172,7 @@ fn a_new_session_starts_at_some_revision_and_reads_do_not_change_it() {
     let r = s.revision();
     let _ = (
         s.entries(),
-        s.to_json(),
+        s.to_json().expect("serializes"),
         s.plot_view(),
         s.pane(),
         s.by_position(1),

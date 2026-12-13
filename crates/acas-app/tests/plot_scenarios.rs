@@ -135,7 +135,7 @@ fn trace_reads_points_off_the_curve() {
 fn the_plot_survives_a_save() {
     let mut h = plot("x^2");
     press(&mut h, Key::F9);
-    let saved = h.state().session().to_json();
+    let saved = h.state().session().to_json().expect("serializes");
     let loaded = Session::from_json(&saved).expect("loads");
     assert_eq!(loaded.curves(), h.state().session().curves());
     assert_eq!(loaded.plot_view(), h.state().session().plot_view());

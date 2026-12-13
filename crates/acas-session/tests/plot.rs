@@ -50,7 +50,7 @@ fn plotted() -> Session {
 const PLOT_FILE: &str = include_str!("fixtures/v1-plot.acas");
 
 fn saved(s: &Session) -> Value {
-    serde_json::from_str(&s.to_json()).expect("valid JSON")
+    serde_json::from_str(&s.to_json().expect("serializes")).expect("valid JSON")
 }
 
 fn load(v: &Value) -> Result<Session, FileError> {
@@ -232,7 +232,7 @@ fn the_plot_is_written_after_the_entries() {
             "pane": "beside"
         }])
     );
-    let text = plotted().to_json();
+    let text = plotted().to_json().expect("serializes");
     assert!(text.find("\"entries\"") < text.find("\"plots\""));
 }
 
@@ -266,7 +266,7 @@ fn the_last_pane_place_reloads() {
     let mut s = Session::new();
     s.set_pane(PanePlace::Under);
     s.set_pane(PanePlace::Hidden);
-    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
     assert_eq!(loaded.pane(), PanePlace::Hidden);
     assert_eq!(loaded.last_pane(), PanePlace::Under);
 }
@@ -290,7 +290,7 @@ fn a_file_without_last_pane_reads_beside() {
 #[test]
 fn the_plot_reloads() {
     let s = plotted();
-    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
     assert_eq!(loaded, s);
     assert_eq!(loaded.curves(), s.curves());
     assert_eq!(*loaded.plot_view(), zoomed());
@@ -421,7 +421,10 @@ fn the_golden_plot_file_loads_and_saves_byte_for_byte() {
         "\"app_version\": \"0.0.0\"",
         &format!("\"app_version\": \"{}\"", env!("CARGO_PKG_VERSION")),
     );
-    assert_eq!(plotted().to_json().trim_end(), expected.trim_end());
+    assert_eq!(
+        plotted().to_json().expect("serializes").trim_end(),
+        expected.trim_end()
+    );
 }
 
 #[test]

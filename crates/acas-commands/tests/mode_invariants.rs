@@ -33,7 +33,7 @@ fn file_text() -> String {
     let mut session = Session::new();
     let expr = parse("y", &session.parse_context()).expect("parses");
     session.append(expr, None, Provenance::Authored);
-    session.to_json()
+    session.to_json().expect("serializes")
 }
 
 // ---------------------------------------------------------------- the plot click

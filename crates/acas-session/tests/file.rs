@@ -49,7 +49,7 @@ fn sample() -> Session {
 }
 
 fn saved(s: &Session) -> Value {
-    serde_json::from_str(&s.to_json()).expect("the file is JSON")
+    serde_json::from_str(&s.to_json().expect("serializes")).expect("the file is JSON")
 }
 
 fn load(value: &Value) -> Result<Session, FileError> {
@@ -190,7 +190,7 @@ fn a_nested_group_is_written_with_its_parentheses() {
 #[test]
 fn save_then_load_gives_the_same_session() {
     let s = sample();
-    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
     assert_eq!(loaded, s);
     assert_eq!(loaded.entries()[1].provenance, s.entries()[1].provenance);
     assert_eq!(loaded.entries()[0].input, s.entries()[0].input);
@@ -209,7 +209,7 @@ fn a_nested_group_loads_nested() {
     let nested = add(vec![int(2), int(3), add(vec![sym("x"), int(1)])]);
     let mut s = Session::new();
     s.append(nested.clone(), None, Provenance::Authored);
-    let loaded = Session::from_json(&s.to_json()).expect("loads");
+    let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
     assert_eq!(loaded.entries()[0].expr(), Some(&nested));
 }
 
@@ -386,5 +386,5 @@ fn every_expression_reloads() {
     for e in &exprs {
         s.append(e.clone(), None, Provenance::Authored);
     }
-    assert_eq!(Session::from_json(&s.to_json()), Ok(s));
+    assert_eq!(Session::from_json(&s.to_json().expect("serializes")), Ok(s));
 }

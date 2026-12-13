@@ -90,7 +90,10 @@ fn saving_writes_the_golden_file() {
         "\"app_version\": \"0.0.0\"",
         &format!("\"app_version\": \"{}\"", env!("CARGO_PKG_VERSION")),
     );
-    assert_eq!(basic().to_json().trim_end(), expected.trim_end());
+    assert_eq!(
+        basic().to_json().expect("serializes").trim_end(),
+        expected.trim_end()
+    );
 }
 
 // ---- properties ----
@@ -144,22 +147,22 @@ proptest! {
     #[test]
     fn parser_output_reloads_exactly(exprs in proptest::collection::vec(top(), 0..6)) {
         let s = session_of(&exprs);
-        let loaded = Session::from_json(&s.to_json()).expect("loads");
+        let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
         prop_assert_eq!(loaded, s);
     }
 
     #[test]
     fn nested_groups_reload_exactly(exprs in proptest::collection::vec(grouped(), 1..6)) {
         let s = session_of(&exprs);
-        let loaded = Session::from_json(&s.to_json()).expect("loads");
+        let loaded = Session::from_json(&s.to_json().expect("serializes")).expect("loads");
         prop_assert_eq!(loaded, s);
     }
 
     #[test]
     fn engine_only_nodes_reach_a_text_fixpoint(exprs in proptest::collection::vec(engine_tree(), 1..4)) {
         // The value is kept but not the tree, so compare files, not sessions
-        let first = session_of(&exprs).to_json();
-        let reloaded = Session::from_json(&first).expect("loads").to_json();
+        let first = session_of(&exprs).to_json().expect("serializes");
+        let reloaded = Session::from_json(&first).expect("loads").to_json().expect("serializes");
         prop_assert_eq!(reloaded, first);
     }
 }

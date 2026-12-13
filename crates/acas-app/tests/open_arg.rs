@@ -119,7 +119,7 @@ fn the_app_opens_the_file_on_its_first_frame() {
     let mut session = Session::new();
     session.append(sym("x"), None, Provenance::Authored);
     session.append(int(2), None, Provenance::Authored);
-    fs::write(&path, session.to_json()).unwrap();
+    fs::write(&path, session.to_json().expect("serializes")).unwrap();
     let mut h = harness(
         AkinoApp::new()
             .expect("app")

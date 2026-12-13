@@ -90,7 +90,7 @@ fn a_declaration_round_trips_through_the_file_at_version_1() {
     let mut s = Session::new();
     append(&mut s, declare("x", "real", "positive"));
     append(&mut s, abs_of_x());
-    let text = s.to_json();
+    let text = s.to_json().expect("serializes");
     assert!(text.contains("\"kind\": \"declaration\""), "{text}");
     assert!(text.contains("x :∈ Real (0, inf)"), "{text}");
     assert_eq!(FORMAT_VERSION, 1);
