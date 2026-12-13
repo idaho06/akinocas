@@ -362,6 +362,25 @@ fn declare_unknown_domain_is_an_error() {
 }
 
 #[test]
+fn declare_refuses_a_name_that_is_not_one_variable() {
+    let mut state = AppState::new();
+    for name in ["2+x", "", "a b", "pi"] {
+        let (req, rx) = request(McpRequestKind::Declare {
+            name: name.to_owned(),
+            domain: "positive".to_owned(),
+        });
+        apply(&mut state, req);
+        assert_eq!(
+            text_reply(&rx),
+            Err("a variable name".to_owned()),
+            "{name:?}"
+        );
+    }
+    assert!(state.session.entries().is_empty());
+    assert!(state.session.assumptions().is_empty());
+}
+
+#[test]
 fn declare_function_appends_a_definition_and_registers_the_name() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::DeclareFunction {
