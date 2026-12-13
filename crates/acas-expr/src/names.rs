@@ -35,6 +35,19 @@ pub const MATRIX_FUNCTIONS: &[&str] = &[
     "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
 ];
 
+/// The list-generating built-in functions: `vector(expr, k, n)`, `vector(expr, k, a, b)` and
+/// `vector(expr, k, a, b, step)` build the list of `expr` over `k`, and `iterates(f, x, x0, n)`
+/// the first `n` iterates of `f` starting at `x0`. Like the calculus binders, the first
+/// argument is a body and the second the variable bound in it (see
+/// [`Expr::binder_role`](crate::ast::Expr::binder_role)). They are built-in functions like the
+/// ones in [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `vector` is
+/// the function, not `v·e·c·t·o·r`.
+#[rustfmt::skip]
+pub const LIST_GENERATORS: &[&str] = &[
+    // list generators
+    "vector", "iterates",
+];
+
 /// Reserved constant names.
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
 
@@ -76,10 +89,16 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
     "omega",
 ];
 
-/// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`] or the matrix
-/// functions [`MATRIX_FUNCTIONS`].
+/// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
+/// [`MATRIX_FUNCTIONS`], or a list generator [`LIST_GENERATORS`].
 pub fn is_builtin_function(name: &str) -> bool {
-    BUILTIN_FUNCTIONS.contains(&name) || MATRIX_FUNCTIONS.contains(&name)
+    BUILTIN_FUNCTIONS.contains(&name) || MATRIX_FUNCTIONS.contains(&name) || is_list_generator(name)
+}
+
+/// Whether `name` is a list generator ([`LIST_GENERATORS`]): a built-in function whose first
+/// argument is a body and whose second is the variable bound in it.
+pub fn is_list_generator(name: &str) -> bool {
+    LIST_GENERATORS.contains(&name)
 }
 
 /// Whether the built-in function `name` is a function only when `(` follows it, because it is
@@ -90,7 +109,9 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 
 /// Whether the built-in function `name` accepts `n` arguments. `false` for names that
 /// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
-/// `lim(f, x, p, left|right)`.
+/// `lim(f, x, p, left|right)`; `vector` takes 3, 4 or 5 (`vector(expr, k, n)`,
+/// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`) and `iterates` exactly 4
+/// (`iterates(f, x, x0, n)`).
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -100,6 +121,8 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "int" => n == 2 || n == 4,
         "lim" => n == 3 || n == 4,
         "sum" | "prod" | "taylor" => n == 4,
+        "vector" => (3..=5).contains(&n),
+        "iterates" => n == 4,
         _ => is_builtin_function(name) && n == 1,
     }
 }
@@ -220,12 +243,13 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode: the longest built-in
-/// function (the matrix functions included), constant, character-mode Greek name, or
-/// user-defined name.
+/// function (the matrix functions and list generators included), constant, character-mode
+/// Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
         .chain(MATRIX_FUNCTIONS.iter())
+        .chain(LIST_GENERATORS.iter())
         .chain(CONSTANTS.iter())
         .chain(CHARACTER_MODE_GREEK.iter())
         .map(|name| name.len())

@@ -14,6 +14,8 @@
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
+use crate::names::is_list_generator;
+
 /// A mathematical expression.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expr {
@@ -138,7 +140,9 @@ pub enum Head {
     /// `real`, `integer` or `complex` and the interval `all`, `positive`, `negative`,
     /// `nonnegative` or `nonpositive`. Only at the top level.
     Declare,
-    /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity.
+    /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity. The list
+    /// generators `vector`/`iterates` ([`is_list_generator`]) are `Fn` nodes too, and they bind
+    /// child 1 in child 0 like the calculus heads (see [`Expr::binder_role`]).
     Fn(Name),
     /// A user-defined function application `f(x)`.
     Call(Name),
@@ -188,9 +192,10 @@ impl Head {
     }
 }
 
-/// The role a child of a binder node plays ([`Head::is_binder`]): child 0 is the body the
-/// bound variable (child 1) is bound in, a `Limit`'s child 3 is the direction, and every other
-/// child (bounds, point, order) is outside the binding.
+/// The role a child of a binder node plays — a calculus binder ([`Head::is_binder`]) or a list
+/// generator application ([`is_list_generator`]): child 0 is the body the bound variable
+/// (child 1) is bound in, a `Limit`'s child 3 is the direction, and every other child (bounds,
+/// point, order, step) is outside the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinderRole {
     /// Child 0: the body, in which the bound variable is bound.
@@ -201,6 +206,14 @@ pub enum BinderRole {
     Direction,
     /// Any other child: outside the binding.
     Outside,
+}
+
+/// Whether a node with this head binds child 1 as a variable in its body (child 0): one of the
+/// calculus binders ([`Head::is_binder`]) or a list generator application
+/// ([`is_list_generator`]), whose first argument is a body and whose second is the variable
+/// bound in it.
+fn binds_variable(head: &Head) -> bool {
+    head.is_binder() || matches!(head, Head::Fn(name) if is_list_generator(name.as_str()))
 }
 
 impl Expr {
@@ -218,11 +231,13 @@ impl Expr {
         deepest
     }
 
-    /// The variable this node binds, if it is a binder ([`Head::is_binder`]) with a `Sym` in
-    /// child 1: in `Diff [f, x, n]` that is `x`, and the body (child 0) treats it as bound.
+    /// The variable this node binds, if it is a binder — a calculus head ([`Head::is_binder`])
+    /// or a list generator application ([`is_list_generator`]) — with a `Sym` in child 1: in
+    /// `Diff [f, x, n]` that is `x`, in `Sum [f, k, a, b]` and in `vector(f, k, a, b)` that is
+    /// `k`, and the body (child 0) treats it as bound.
     pub fn bound_variable(&self) -> Option<&Name> {
         match self {
-            Expr::Node(head, children) if head.is_binder() => match children.get(1) {
+            Expr::Node(head, children) if binds_variable(head) => match children.get(1) {
                 Some(Expr::Sym(name)) => Some(name),
                 _ => None,
             },
@@ -230,7 +245,8 @@ impl Expr {
         }
     }
 
-    /// The role of child `child` of this node, when it is a binder ([`Head::is_binder`]);
+    /// The role of child `child` of this node, when it is a binder — a calculus head
+    /// ([`Head::is_binder`]) or a list generator application ([`is_list_generator`]);
     /// `None` when it is not a binder. Child 0 is [`BinderRole::Body`], child 1
     /// [`BinderRole::BoundVariable`], child 3 of a `Limit` [`BinderRole::Direction`], and any
     /// other child [`BinderRole::Outside`].
@@ -244,11 +260,15 @@ impl Expr {
     /// assert_eq!(limit.binder_role(1), Some(BinderRole::BoundVariable));
     /// assert_eq!(limit.binder_role(2), Some(BinderRole::Outside));
     /// assert_eq!(limit.binder_role(3), Some(BinderRole::Direction));
+    /// let vector = build::func("vector", vec![build::sym("k"), build::sym("k"), build::int(1), build::int(5)]);
+    /// assert_eq!(vector.binder_role(0), Some(BinderRole::Body));
+    /// assert_eq!(vector.binder_role(1), Some(BinderRole::BoundVariable));
+    /// assert_eq!(vector.binder_role(3), Some(BinderRole::Outside));
     /// assert_eq!(Expr::Sym(acas_expr::Name::new("x")).binder_role(0), None);
     /// ```
     pub fn binder_role(&self, child: usize) -> Option<BinderRole> {
         match self {
-            Expr::Node(head, _) if head.is_binder() => Some(match child {
+            Expr::Node(head, _) if binds_variable(head) => Some(match child {
                 0 => BinderRole::Body,
                 1 => BinderRole::BoundVariable,
                 3 if matches!(head, Head::Limit) => BinderRole::Direction,

@@ -12,7 +12,8 @@ use crate::ast::{BinderRole, Expr, Head, Name};
 /// - **Structural:** a pattern matches subtrees equal to it (`==`). A symbol pattern matches only
 ///   `Sym` leaves, never a function's name.
 /// - **Bound variables** (P): in `Diff [f, x, n]`, `Integral [f, x, (a, b)]`, `Limit [f, x, p,
-///   (dir)]`, `Sum`/`Product [f, k, a, b]` and `Taylor [f, x, p, n]`, child 1 is the bound
+///   (dir)]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]` and the list generators
+///   `vector(f, k, …)` / `iterates(f, x, …)`, child 1 is the bound
 ///   variable. It is never replaced, and inside the body (child 0) no pattern containing that
 ///   variable matches. The other children (bounds, point, order) are outside the binding and
 ///   are substituted. A limit's direction (`left`/`right`) is never replaced.
