@@ -903,6 +903,66 @@ fn plot_add_set_view_writes_the_session_plot_view() {
     assert_eq!(state.session.plot_view().x, (-10.0, 10.0));
 }
 
+/// A plot request for `x^2` with the given view bounds (`xmin`, `xmax`, `ymin`, `ymax`) and picture size.
+fn plot_with(
+    bounds: [Option<f64>; 4],
+    size: (Option<u32>, Option<u32>),
+    set_view: bool,
+) -> McpRequestKind {
+    McpRequestKind::PlotAdd {
+        exprs: vec!["x^2".to_owned()],
+        transient: false,
+        set_view,
+        xmin: bounds[0],
+        xmax: bounds[1],
+        ymin: bounds[2],
+        ymax: bounds[3],
+        width: size.0,
+        height: size.1,
+    }
+}
+
+#[test]
+fn plot_add_refuses_an_unusable_view_or_size_and_changes_nothing() {
+    let nan = f64::NAN;
+    let inf = f64::INFINITY;
+    let cases = [
+        ([Some(5.0), Some(-5.0), None, None], (None, None)),
+        ([Some(1.0), Some(1.0), None, None], (None, None)),
+        ([None, None, Some(nan), Some(1.0)], (None, None)),
+        ([None, Some(inf), None, None], (None, None)),
+        ([None, None, None, None], (Some(0), None)),
+        ([None, None, None, None], (None, Some(5000))),
+        ([None, None, None, None], (Some(u32::MAX), None)),
+    ];
+    for (bounds, size) in cases {
+        for set_view in [false, true] {
+            let mut state = AppState::new();
+            let before = *state.session.plot_view();
+            let (req, rx) = request(plot_with(bounds, size, set_view));
+            apply(&mut state, req);
+            assert!(
+                matches!(rx.recv().expect("a reply"), McpReply::Plot(Err(_))),
+                "{bounds:?} {size:?} set_view={set_view}"
+            );
+            assert!(state.session.entries().is_empty(), "{bounds:?} {size:?}");
+            assert_eq!(*state.session.plot_view(), before, "{bounds:?} {size:?}");
+        }
+    }
+}
+
+#[test]
+fn plot_add_accepts_the_largest_picture() {
+    let mut state = AppState::new();
+    let (req, rx) = request(plot_with(
+        [None, None, None, None],
+        (Some(4096), Some(1)),
+        false,
+    ));
+    apply(&mut state, req);
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
+}
+
 #[test]
 fn undo_removes_the_last_entry_and_replies_the_new_entries_list() {
     let mut state = AppState::new();
