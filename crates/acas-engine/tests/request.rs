@@ -2,8 +2,8 @@
 
 use acas_engine::{
     AngleUnit, Assumption, Branch, Domain, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, Env, EnvDef, EvalSettings, FactorAmount, LogMode, SimplifyOptions, TrigMode,
-    VarDomain,
+    EngineResponse, Env, EnvDef, EvalOrder, EvalSettings, FactorAmount, LogMode, SimplifyOptions,
+    TrigMode, VarDomain,
 };
 use acas_expr::build::*;
 use acas_expr::{Expr, Name, print_canonical};
@@ -23,6 +23,7 @@ fn request(op: EngineOp) -> EngineRequest {
         env: Env::default(),
         settings: EvalSettings::default(),
         time_limit_ms: 5000,
+        order: EvalOrder::Whole,
     }
 }
 
@@ -99,6 +100,7 @@ fn a_full_request_round_trips() {
             }],
         },
         time_limit_ms: 30_000,
+        order: EvalOrder::Whole,
     };
     round_trip(&req);
 }
@@ -163,4 +165,26 @@ fn errors_have_messages() {
     assert!(!EngineError::Timeout.to_string().is_empty());
     let msg = EngineError::TooLarge("result nests too deeply".into()).to_string();
     assert!(msg.contains("result nests too deeply"), "{msg}");
+}
+
+#[test]
+fn a_request_without_an_order_reads_as_whole() {
+    let mut value = serde_json::to_value(request(EngineOp::Check(int(1)))).expect("serializes");
+    value.as_object_mut().expect("an object").remove("order");
+    let back: EngineRequest = serde_json::from_value(value).expect("deserializes");
+    assert_eq!(back.order, EvalOrder::Whole);
+}
+
+#[test]
+fn the_order_round_trips_with_snake_case_names() {
+    for (order, name) in [
+        (EvalOrder::Whole, "whole"),
+        (EvalOrder::InnermostFirst, "innermost_first"),
+    ] {
+        let mut req = request(EngineOp::Check(int(1)));
+        req.order = order;
+        let value = serde_json::to_value(&req).expect("serializes");
+        assert_eq!(value["order"], name);
+        round_trip(&req);
+    }
 }

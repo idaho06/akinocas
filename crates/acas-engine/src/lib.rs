@@ -23,7 +23,7 @@ pub use capabilities::{Capabilities, Capability, OpKind};
 pub use engine::Engine;
 pub use env::{Env, EnvDef};
 pub use fake::FakeEngine;
-pub use options::{Branch, FactorAmount, LogMode, SimplifyOptions, TrigMode};
+pub use options::{Branch, EvalOrder, FactorAmount, LogMode, SimplifyOptions, TrigMode};
 pub use process::{ProcessRunner, WorkerCommand};
 pub use protocol::{PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest};
 pub use request::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};

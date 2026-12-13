@@ -86,6 +86,7 @@ fn the_worker_simplifies_through_the_process_runner() {
         env: Default::default(),
         settings: Default::default(),
         time_limit_ms: 30_000,
+        order: acas_engine::EvalOrder::Whole,
     };
     // The worker gives what symplex gives in this process: `x + 1` up to term order, which the
     // presentation pass settles.
@@ -114,6 +115,7 @@ fn a_runaway_integer_is_stopped_by_the_time_limit() {
         env: Default::default(),
         settings: Default::default(),
         time_limit_ms,
+        order: acas_engine::EvalOrder::Whole,
     };
     let start = Instant::now();
     let got = runner.run(&request("9^9^9", 2_000), &CancelToken::new());
@@ -141,6 +143,7 @@ fn a_runaway_expansion_is_stopped_and_the_next_request_works() {
         env: Default::default(),
         settings: Default::default(),
         time_limit_ms,
+        order: acas_engine::EvalOrder::Whole,
     };
     let expand = EngineOp::Expand {
         expr: typed("(x + y + z + w + 1)^60"),

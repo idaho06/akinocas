@@ -526,6 +526,7 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
         env: env_from(state.session.definitions()),
         settings: eval_settings(&settings)?,
         time_limit_ms: state.prefs.time_limit_ms(),
+        order: acas_engine::EvalOrder::Whole,
     })
 }
 

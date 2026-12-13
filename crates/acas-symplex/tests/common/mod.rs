@@ -22,6 +22,7 @@ pub fn request(op: EngineOp, settings: EvalSettings) -> EngineRequest {
         env: Default::default(),
         settings,
         time_limit_ms: 30_000,
+        order: acas_engine::EvalOrder::Whole,
     }
 }
 

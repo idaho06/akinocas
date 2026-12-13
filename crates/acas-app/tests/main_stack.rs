@@ -36,6 +36,7 @@ fn pipeline(text: &str) {
         env: Default::default(),
         settings: Default::default(),
         time_limit_ms: 10_000,
+        order: acas_engine::EvalOrder::Whole,
     };
     // An engine error is fine here; only a stack overflow is not.
     let _ = SymplexEngine::new().run(&request, &CancelToken::new());

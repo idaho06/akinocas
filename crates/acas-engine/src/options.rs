@@ -73,3 +73,17 @@ pub struct SimplifyOptions {
     /// Branch.
     pub branch: Branch,
 }
+
+/// How an operation walks its expression: all at once, or from the innermost sub-expressions
+/// outward.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum EvalOrder {
+    /// The whole expression goes to the operation at once.
+    #[default]
+    Whole,
+    /// Every sub-expression is reduced before its parent, the leaves first and the root last.
+    InnermostFirst,
+}

@@ -20,6 +20,7 @@ pub fn simplify_with(expr: Expr, time_limit_ms: u64) -> EngineRequest {
         env: Default::default(),
         settings: Default::default(),
         time_limit_ms,
+        order: acas_engine::EvalOrder::Whole,
     }
 }
 

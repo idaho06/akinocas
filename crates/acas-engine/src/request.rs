@@ -1,7 +1,7 @@
 //! Requests and responses. Both serialize with serde; every [`Expr`] inside is stored as its
 //! canonical text.
 
-use crate::{Env, EvalSettings, FactorAmount, SimplifyOptions};
+use crate::{Env, EvalOrder, EvalSettings, FactorAmount, SimplifyOptions};
 use acas_expr::{Expr, Name};
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,10 @@ pub struct EngineRequest {
     pub settings: EvalSettings,
     /// The time limit in milliseconds. Only a process runner can enforce it.
     pub time_limit_ms: u64,
+    /// How to walk the expression. Missing in older request text, it reads as
+    /// [`EvalOrder::Whole`].
+    #[serde(default)]
+    pub order: EvalOrder,
 }
 
 /// Why the engine gave no result.
