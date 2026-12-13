@@ -3,7 +3,7 @@
 //! the whole path lives in egui-free `update()` and is unit-tested.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::Sender};
 
 use acas_engine::{EngineOp, EngineResponse, FactorAmount};
@@ -20,6 +20,8 @@ use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
 use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
 
 use crate::env::env_from;
+use crate::files;
+use crate::update::BUSY_MESSAGE;
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
 /// The reply channel of an [`McpRequest`]. The `Arc` keeps the request `Clone`; two requests are
@@ -183,7 +185,8 @@ pub enum McpRequestKind {
         /// The 1-based position.
         n: usize,
     },
-    /// Clear the session.
+    /// Start a new session like the window's New command, without the unsaved-changes form;
+    /// refused while an engine job runs.
     Reset,
     /// Undo the last session change and reply the new entries list.
     Undo,
@@ -194,7 +197,9 @@ pub enum McpRequestKind {
         /// The file path.
         path: String,
     },
-    /// Replace the session with the file at `path` (the caller checked the path policy).
+    /// Install the session saved at `path` like the window's Open command, without the
+    /// unsaved-changes form (the caller checked the path policy); refused while an engine job
+    /// runs.
     Open {
         /// The file path.
         path: String,
@@ -440,10 +445,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
                 .unwrap_or_else(|| "typed".to_owned());
             McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(n, entry), origin)))
         }),
-        McpRequestKind::Reset => {
-            state.session = Session::new();
-            send(reply, McpReply::Text(Ok("session reset".to_owned())));
-        }
+        McpRequestKind::Reset => reset_reply(state, reply),
         McpRequestKind::Undo => undo_redo_reply(state, true, reply),
         McpRequestKind::Redo => undo_redo_reply(state, false, reply),
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
@@ -728,15 +730,38 @@ fn save(state: &AppState, path: &str) -> Result<String, String> {
     }
 }
 
-/// The MCP `open`: replaces the session with the file at `path`, replying
-/// `opened {path}: N entries` — or the error. The file is read before the session is touched,
-/// so a failure leaves it unchanged.
+/// The MCP `reset`: starts a new session like the window's New command
+/// ([`files::new_session`]), without the unsaved-changes form, and replies `session reset`;
+/// while an engine job runs the request is refused with the busy message and the session is
+/// left alone.
+fn reset_reply(state: &mut AppState, reply: &Sender<McpReply>) {
+    if state.busy() {
+        send(reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+        return;
+    }
+    files::new_session(state);
+    send(reply, McpReply::Text(Ok("session reset".to_owned())));
+}
+
+/// The MCP `open`: installs the file at `path` like the window's Open command
+/// ([`files::install`]), without the unsaved-changes form, and replies
+/// `opened {path}: N entries` — with ` (plot view reset)` appended when the file's plot view
+/// was not usable and was reset to the default view. The file is loaded before the state is
+/// touched, so a failure leaves everything unchanged; while an engine job runs the request is
+/// refused with the busy message and nothing is read.
 fn open(state: &mut AppState, path: &str) -> Result<String, String> {
+    if state.busy() {
+        return Err(BUSY_MESSAGE.to_owned());
+    }
     match Session::load_from(Path::new(path)) {
         Ok(session) => {
             let count = session.entries().len();
-            state.session = session;
-            Ok(format!("opened {path}: {count} entries"))
+            let view_reset = files::install(state, session, PathBuf::from(path));
+            let mut message = format!("opened {path}: {count} entries");
+            if view_reset {
+                message.push_str(" (plot view reset)");
+            }
+            Ok(message)
         }
         Err(error) => Err(error.to_string()),
     }

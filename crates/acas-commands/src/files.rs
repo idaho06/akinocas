@@ -237,25 +237,20 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
     effects
 }
 
-/// `Action::FileRead(path, text)`: the session's JSON parsed and replaced (`replace_all`,
-/// undoable). When the file's plot view is not usable ([`PlotView::is_usable`]), it is reset to
-/// the default view and the status line says `Opened <name> (plot view reset)` instead of
-/// `Opened <name>`.
+/// `Action::FileRead(path, text)`: the session's JSON parsed and installed as [`install`]
+/// does; `read` adds the status message, built from whether the plot view was reset:
+/// `Opened <name>`, or `Opened <name> (plot view reset)` when the file's plot view was not
+/// usable ([`PlotView::is_usable`]) and was reset to the default view. On a parse error it
+/// says `Open: <error>` and changes nothing.
 pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effect> {
     match Session::from_json(text) {
         Ok(session) => {
-            state.session.replace_all(session);
-            state.file = Some(path.clone());
-            state.saved_revision = state.session.revision();
-            state.mode = Mode::Home;
-            reset_view(state);
-            remember(&mut state.recent, &path);
+            let view_reset = install(state, session, path.clone());
             let name = file_name(&path);
-            let message = if state.session.plot_view().is_usable() {
-                format!("Opened {name}")
-            } else {
-                state.session.set_plot_view(PlotView::default());
+            let message = if view_reset {
                 format!("Opened {name} (plot view reset)")
+            } else {
+                format!("Opened {name}")
             };
             state.info(message);
             vec![Effect::SaveRecent(state.recent.clone())]
@@ -265,6 +260,28 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
             Vec::new()
         }
     }
+}
+
+/// Installs `session` opened from `path`, as the window's Open does once the file is parsed:
+/// replaces the session (`replace_all`, undoable), sets `file`, goes to [`Mode::Home`], resets
+/// the highlight, the selection and the plot state ([`reset_view`]), and remembers `path` in
+/// the recent list. A plot view that is not usable ([`PlotView::is_usable`]) is reset to the
+/// default view, and `true` is returned to say the caller's message should mention it. The
+/// revision the session ends with — the plot-view reset included — is marked saved.
+pub(crate) fn install(state: &mut AppState, session: Session, path: PathBuf) -> bool {
+    state.session.replace_all(session);
+    state.file = Some(path.clone());
+    state.mode = Mode::Home;
+    reset_view(state);
+    remember(&mut state.recent, &path);
+    let view_reset = if state.session.plot_view().is_usable() {
+        false
+    } else {
+        state.session.set_plot_view(PlotView::default());
+        true
+    };
+    state.saved_revision = state.session.revision();
+    view_reset
 }
 
 /// `Action::FileFailed(purpose, path, message)`.
@@ -335,21 +352,28 @@ fn continuation_of(id: &str) -> Continuation {
 }
 
 /// Continues a command after its unsaved form answered `Discard`, or after the save it asked for
-/// finished ([`written`]): New replaces the session, Open asks for a file, Open recent opens the
-/// recent form, Quit quits.
+/// finished ([`written`]): New starts a new session ([`new_session`]), Open asks for a file,
+/// Open recent opens the recent form, Quit quits.
 fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
     match cont {
         Continuation::New => {
-            state.session.replace_all(state.prefs.new_session());
-            state.file = None;
-            state.saved_revision = state.session.revision();
-            reset_view(state);
+            new_session(state);
             Vec::new()
         }
         Continuation::Open => choose(state, FilePurpose::Open),
         Continuation::OpenRecent => open_recent(state),
         Continuation::Quit => vec![Effect::Quit],
     }
+}
+
+/// Starts a new session, as the New command does: replaces the session with
+/// `prefs.new_session()` (`replace_all`, undoable), clears the file, marks the new revision
+/// saved and resets the highlight, the selection and the plot state ([`reset_view`]).
+pub(crate) fn new_session(state: &mut AppState) {
+    state.session.replace_all(state.prefs.new_session());
+    state.file = None;
+    state.saved_revision = state.session.revision();
+    reset_view(state);
 }
 
 /// Resets the highlight, the selection and the plot state, keeping the pane's size.
