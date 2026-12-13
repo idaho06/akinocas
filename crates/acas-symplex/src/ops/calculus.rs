@@ -1,5 +1,7 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
-//! `Product` nodes. Every other node passes through unchanged.
+//! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
+//! (a matrix through its row vectors), keeping the body's head and shape; every other node
+//! passes through unchanged.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
@@ -11,11 +13,21 @@ use crate::context::{declared_context, from_ex, to_ex};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
-/// already evaluated: Simplify's walk is bottom-up). A node symplex cannot evaluate — an
+/// already evaluated: Simplify's walk is bottom-up). A node whose body is a vector or a matrix
+/// is mapped element by element (see [`eval_elementwise`]). A node symplex cannot evaluate — an
 /// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
 /// was.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     match &expr {
+        Expr::Node(head, children)
+            if head.is_binder()
+                && matches!(
+                    children.first(),
+                    Some(Expr::Node(Head::Vector | Head::Matrix, _))
+                ) =>
+        {
+            eval_elementwise(&expr, head, children, settings)
+        }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
         Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
@@ -31,6 +43,68 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
 /// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
+}
+
+/// A calculus node whose body (child 0) is a vector or a matrix, mapped element by element:
+/// every element of the body becomes the body of the same node (same head, same other
+/// children), evaluated recursively — so a matrix maps entry by entry through its row vectors
+/// and a vector inside a vector maps too — and the results keep the body's head and shape. An
+/// element the command cannot evaluate stays as the command applied to that element.
+fn eval_elementwise(
+    node: &Expr,
+    head: &Head,
+    children: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let Some(Expr::Node(body_head, elements)) = children.first() else {
+        return Ok(node.clone());
+    };
+    let name = command_name(head);
+    let mut results = Vec::with_capacity(elements.len());
+    for (index, element) in elements.iter().enumerate() {
+        let mut element_children = children.to_vec();
+        element_children[0] = element.clone();
+        let element_node = Expr::Node(head.clone(), element_children);
+        let result =
+            eval(element_node, settings).map_err(|error| element_error(name, index + 1, error))?;
+        results.push(result);
+    }
+    Ok(Expr::Node(body_head.clone(), results))
+}
+
+/// The command name of a calculus head, for naming a failing element: `diff`, `int`, `lim`,
+/// `taylor`, `sum`, `prod`.
+fn command_name(head: &Head) -> &'static str {
+    match head {
+        Head::Diff => "diff",
+        Head::Integral => "int",
+        Head::Limit => "lim",
+        Head::Taylor => "taylor",
+        Head::Sum => "sum",
+        Head::Product => "prod",
+        _ => "calculus",
+    }
+}
+
+/// Names the failing element in a calculus command's `Unsupported` or `Math` message:
+/// `diff: element 1: <m>`. An error that already names an element — a nested list's inner
+/// level wrapped it first — keeps that innermost index; every other error kind passes
+/// through unchanged.
+fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
+    let prefix = format!("{name}: element {index}: ");
+    let named = format!("{name}: element ");
+    let wrap = |m: String| {
+        if m.contains(&named) {
+            m
+        } else {
+            format!("{prefix}{m}")
+        }
+    };
+    match error {
+        EngineError::Unsupported(m) => EngineError::Unsupported(wrap(m)),
+        EngineError::Math(m) => EngineError::Math(wrap(m)),
+        other => other,
+    }
 }
 
 /// `Diff [f, x, n]`: the `n`th derivative of `f` with respect to `x` (`n = 0` is `f` itself). A
