@@ -3,6 +3,7 @@
 use acas_expr::build::*;
 use acas_expr::{Expr, Path};
 use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
+use insta::assert_snapshot;
 use skrifa::raw::{FontRef, TableProvider};
 
 const SIZE: f32 = 20.0;
@@ -187,4 +188,108 @@ fn selecting_the_root_highlights_everything() {
     for (id, x, ..) in glyphs(&list) {
         assert!(x >= bx - 0.01 && x < bx + bw, "glyph {id} outside");
     }
+}
+
+/// The display list as text, one item per line, every length rounded to a tenth of a pixel so
+/// the snapshot does not depend on the platform's float rounding.
+fn dump(list: &DisplayList) -> String {
+    let mut out = format!(
+        "width {:.1} ascent {:.1} descent {:.1}\n",
+        list.width, list.ascent, list.descent
+    );
+    for item in &list.items {
+        let line = match *item {
+            DisplayItem::Glyph { id, x, y, size } => {
+                format!("glyph {id} at ({x:.1}, {y:.1}) size {size:.1}")
+            }
+            DisplayItem::Rule { x, y, w, h } => format!("rule ({x:.1}, {y:.1}) {w:.1} x {h:.1}"),
+            DisplayItem::Background { x, y, w, h } => {
+                format!("background ({x:.1}, {y:.1}) {w:.1} x {h:.1}")
+            }
+        };
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn the_corpus_layout_in_the_default_font() {
+    let font = MathFont::default();
+    let text: String = corpus()
+        .iter()
+        .map(|expr| {
+            format!(
+                "== {}\n{}",
+                acas_expr::print_canonical(expr),
+                dump(&lay(expr, None, &font))
+            )
+        })
+        .collect();
+    assert_snapshot!(text, @"
+    == x
+    width 11.2 ascent 9.6 descent 0.2
+    glyph 3354 at (0.0, 0.0) size 20.0
+    == x^2 + 1
+    width 52.5 ascent 16.6 descent 0.8
+    glyph 3354 at (0.0, 0.0) size 20.0
+    glyph 4275 at (11.2, -7.2) size 14.0
+    glyph 1196 at (23.8, 0.0) size 20.0
+    glyph 1138 at (42.6, 0.0) size 20.0
+    == (a + b)/2
+    width 44.7 ascent 26.9 descent 12.8
+    glyph 3326 at (0.0, -12.8) size 20.0
+    glyph 1196 at (15.5, -12.8) size 20.0
+    glyph 3327 at (34.4, -12.8) size 20.0
+    glyph 1139 at (17.4, 12.8) size 20.0
+    rule (0.0, -5.8) 44.7 x 1.4
+    == sqrt(x)
+    width 27.1 ascent 20.5 descent 4.8
+    glyph 1657 at (0.0, -0.5) size 20.0
+    rule (15.9, -18.9) 11.2 x 1.4
+    glyph 3354 at (15.9, 0.0) size 20.0
+    == sin(2*x)
+    width 61.4 ascent 17.0 descent 6.7
+    glyph 274 at (0.0, 0.0) size 20.0
+    glyph 263 at (7.9, 0.0) size 20.0
+    glyph 269 at (13.6, 0.0) size 20.0
+    glyph 1 at (25.1, 0.0) size 20.0
+    glyph 1301 at (25.1, 0.2) size 20.0
+    glyph 1139 at (32.7, 0.0) size 20.0
+    glyph 1 at (42.6, 0.0) size 20.0
+    glyph 3354 at (42.6, 0.0) size 20.0
+    glyph 1313 at (53.8, 0.2) size 20.0
+    == y = -x
+    width 61.3 ascent 9.6 descent 4.4
+    glyph 3355 at (0.0, 0.0) size 20.0
+    glyph 1202 at (15.8, 0.0) size 20.0
+    glyph 1197 at (35.7, 0.0) size 20.0
+    glyph 3354 at (50.1, 0.0) size 20.0
+    == [1, 2, 3]
+    width 60.1 ascent 14.5 descent 4.2
+    glyph 1066 at (0.0, 0.2) size 20.0
+    glyph 1138 at (7.0, 0.0) size 20.0
+    glyph 1048 at (16.9, 0.0) size 20.0
+    glyph 1139 at (25.1, 0.0) size 20.0
+    glyph 1048 at (35.0, 0.0) size 20.0
+    glyph 1140 at (43.2, 0.0) size 20.0
+    glyph 1067 at (53.1, 0.2) size 20.0
+    == [[1, 0], [0, 1]]
+    width 71.6 ascent 29.0 descent 18.7
+    glyph 1306 at (0.0, 0.2) size 20.0
+    glyph 1138 at (17.9, -10.1) size 20.0
+    glyph 1137 at (43.8, -10.1) size 20.0
+    glyph 1137 at (17.9, 12.4) size 20.0
+    glyph 1138 at (43.8, 12.4) size 20.0
+    glyph 1318 at (61.7, 0.2) size 20.0
+    == n!
+    width 17.0 ascent 13.4 descent 0.2
+    glyph 3341 at (0.0, 0.0) size 20.0
+    glyph 1054 at (11.3, 0.0) size 20.0
+    == 2.5
+    width 24.7 ascent 12.9 descent 0.3
+    glyph 1139 at (0.0, 0.0) size 20.0
+    glyph 1052 at (9.9, 0.0) size 20.0
+    glyph 1142 at (14.8, 0.0) size 20.0
+    ");
 }
