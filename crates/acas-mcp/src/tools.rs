@@ -307,22 +307,26 @@ struct PlotArgs {
     #[serde(default)]
     #[schemars(with = "Vec<String>")]
     exprs: Option<Vec<String>>,
-    /// The left edge of the view, in data coordinates (-10 by default).
+    /// The left edge of the view, in data coordinates (-10 by default); the range must be
+    /// finite with min < max.
     #[serde(default)]
     xmin: Option<f64>,
-    /// The right edge of the view, in data coordinates (10 by default).
+    /// The right edge of the view, in data coordinates (10 by default); the range must be
+    /// finite with min < max.
     #[serde(default)]
     xmax: Option<f64>,
-    /// The bottom edge of the view, in data coordinates (-10 by default).
+    /// The bottom edge of the view, in data coordinates (-10 by default); the range must be
+    /// finite with min < max.
     #[serde(default)]
     ymin: Option<f64>,
-    /// The top edge of the view, in data coordinates (10 by default).
+    /// The top edge of the view, in data coordinates (10 by default); the range must be
+    /// finite with min < max.
     #[serde(default)]
     ymax: Option<f64>,
-    /// The picture's width in pixels (600 by default).
+    /// The picture's width in pixels, from 1 to 4096 (600 by default).
     #[serde(default)]
     width: Option<u32>,
-    /// The picture's height in pixels (400 by default).
+    /// The picture's height in pixels, from 1 to 4096 (400 by default).
     #[serde(default)]
     height: Option<u32>,
     /// Add the curves without appending each expression as an authored entry (the curves'

@@ -742,15 +742,22 @@ fn open(state: &mut AppState, path: &str) -> Result<String, String> {
     }
 }
 
-/// The MCP `plot add`: parses every expression, expands the session's definitions, classifies
-/// and compiles each curve first — a failure anywhere is the reply and adds nothing — then
-/// samples each over the requested view and size and renders all the curves in one SVG; the
-/// reply is the curves' 1-based indices and the SVG picture. Each typed expression also lands
-/// as an authored entry the curve points at, unless `transient` is set — then the curve's
-/// source is `None` and no entry is appended. With `set_view` the requested view is written
-/// into the session's plot view, keeping its pane options, so a mirrored window shows the same
-/// region as the SVG. A parametric curve needs a parameter range the request does not carry,
-/// so it is refused.
+/// The largest side of the picture the MCP `plot` renders, in pixels; each side runs from 1
+/// to this.
+const MAX_PICTURE_SIDE: u32 = 4096;
+
+/// The MCP `plot add`: a picture side outside 1 to [`MAX_PICTURE_SIDE`] pixels or a view
+/// range that is not usable (not finite with `min < max`) is refused before any expression
+/// is parsed, adding nothing and leaving the session untouched; otherwise every expression
+/// is parsed, the session's definitions expanded, and each curve classified and compiled
+/// first — a failure anywhere is the reply and adds nothing — then each curve is sampled
+/// over the requested view and size and all the curves are rendered in one SVG; the reply is
+/// the curves' 1-based indices and the SVG picture. Each typed expression also lands as an
+/// authored entry the curve points at, unless `transient` is set — then the curve's source is
+/// `None` and no entry is appended. With `set_view` the requested view is written into the
+/// session's plot view, keeping its pane options, so a mirrored window shows the same region
+/// as the SVG. A parametric curve needs a parameter range the request does not carry, so it
+/// is refused.
 fn plot_add_svg(
     state: &mut AppState,
     kind: &McpRequestKind,
@@ -769,11 +776,25 @@ fn plot_add_svg(
     else {
         return Err("not a plot request".to_owned());
     };
+    let size = (width.unwrap_or(600), height.unwrap_or(400));
+    if !(1..=MAX_PICTURE_SIDE).contains(&size.0) || !(1..=MAX_PICTURE_SIDE).contains(&size.1) {
+        return Err("width and height must be 1 to 4096 pixels".to_owned());
+    }
     let view = View {
         x: (xmin.unwrap_or(-10.0), xmax.unwrap_or(10.0)),
         y: (ymin.unwrap_or(-10.0), ymax.unwrap_or(10.0)),
     };
-    let size = (width.unwrap_or(600), height.unwrap_or(400));
+    // The requested ranges on the session's current plot view; an unusable range — NaN,
+    // infinite, reversed, or too narrow to move in f64 — is refused before any expression
+    // is parsed, so nothing is appended and the session's view stays untouched.
+    let plot_view = PlotView {
+        x: view.x,
+        y: view.y,
+        ..*state.session.plot_view()
+    };
+    if !plot_view.is_usable() {
+        return Err("the plot range must be finite with min < max".to_owned());
+    }
     // The parse context borrows the session, so every text is parsed, expanded, classified
     // and compiled before anything is appended: a failure leaves the session untouched.
     let angle = plot_angle(state.session.settings().angle_unit);
@@ -821,15 +842,10 @@ fn plot_add_svg(
             label: text.clone(),
         });
     }
-    // `set_view` makes the session's plot show the requested region, so a mirrored window
-    // pane matches the returned SVG; the pane options (aspect lock, grid) are kept.
+    // `set_view` writes the validated view into the session's plot, so a mirrored window pane
+    // matches the returned SVG; the pane options (aspect lock, grid) are kept.
     if *set_view {
-        let current = *state.session.plot_view();
-        state.session.set_plot_view(PlotView {
-            x: view.x,
-            y: view.y,
-            ..current
-        });
+        state.session.set_plot_view(plot_view);
     }
     // A mirrored window shows the new curves: setting the last-shown place reveals a hidden
     // pane and changes nothing while the pane is already visible.
