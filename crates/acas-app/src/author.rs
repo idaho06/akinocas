@@ -2,7 +2,7 @@
 //! current text below it — typeset when it parses, the parse error with its hint when it does
 //! not. Error display: a failed accept underlines the error span in the error colour
 //! (see [`ErrorMark`]). Per-frame cost: the preview is parsed and laid out once per edit,
-//! keyed by the author text, the session's entry count and the math size.
+//! keyed by the author text, the session's entries revision and settings and the math size.
 //!
 //! The field's hint (`Enter: append · Esc: cancel`) is set only while the mode is
 //! Author, and a click on the field is reported to the caller (see [`Output`]), which
@@ -15,7 +15,7 @@ use acas_commands::{CommandId, Mode};
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
-use acas_session::Session;
+use acas_session::{Session, SessionSettings};
 use eframe::egui;
 use egui::text::{ByteIndex, CCursor, CharIndex};
 use egui::text_selection::text_cursor_state::char_index_from_byte_index;
@@ -43,8 +43,9 @@ pub(crate) struct Output {
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// [`author_id`] in Author mode), the error underline under it when `mark` is
 /// set, and below it the preview of the current text when it is not blank — from
-/// `preview`'s cache while the text, the session's entry count and the math size are
-/// unchanged, re-parsed and re-laid out (through `painter`, so counted) when any changes.
+/// `preview`'s cache while the text, the session's entries revision and settings and the
+/// math size are unchanged, re-parsed and re-laid out (through `painter`, so counted) when
+/// any changes.
 ///
 /// The text field edits a copy of `author`: the edited text and the click are returned in the
 /// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
@@ -83,11 +84,20 @@ pub(crate) fn show(
         underline_span(ui, &output, &mark.span);
     }
     if !text.trim().is_empty() {
-        let entries = session.entries().len();
+        let entries_revision = session.entries_revision();
         if preview.as_ref().is_none_or(|cached| {
-            cached.text != text || cached.entries != entries || cached.size != painter.size_bits()
+            cached.text != text
+                || cached.entries_revision != entries_revision
+                || cached.settings != *session.settings()
+                || cached.size != painter.size_bits()
         }) {
-            *preview = Some(Preview::build(&text, entries, session, painter));
+            *preview = Some(Preview::build(
+                &text,
+                entries_revision,
+                session.settings().clone(),
+                session,
+                painter,
+            ));
         }
         if let Some(cached) = preview.as_ref() {
             match (&cached.parsed, &cached.list) {
@@ -178,13 +188,18 @@ fn underline_span(
 }
 
 /// The author preview's cached state: the last preview, keyed by the author text, the
-/// session's entry count (the `#n` references resolve against it) and the math size, so an
-/// unchanged text at the same size is neither re-parsed nor re-laid out.
+/// session's entries revision and settings (what the parse depends on: `#n` references,
+/// names, input mode) and the math size, so an unchanged text at the same size is neither
+/// re-parsed nor re-laid out.
 pub(crate) struct Preview {
     /// The author text this preview was computed from.
     text: String,
-    /// The session's entry count when this preview was computed.
-    entries: usize,
+    /// The session's entries revision when this preview was computed — it moves on every
+    /// entries change, so an edit that keeps the entry count still re-parses.
+    entries_revision: u64,
+    /// The session's settings when this preview was computed — the parse reads the input
+    /// mode and the implicit multiplication precedence from them.
+    settings: SessionSettings,
     /// The math size this preview was laid out at, as bits (f32 is not `Eq`) — another zoom
     /// step re-lays the preview out.
     size: u32,
@@ -198,10 +213,12 @@ pub(crate) struct Preview {
 
 impl Preview {
     /// Parses `author` in `session`'s context and lays the result out through `painter` at its
-    /// em size (counted in [`crate::app::AkinoApp::layouts`]).
+    /// em size (counted in [`crate::app::AkinoApp::layouts`]), cached under the key
+    /// (`author`, `entries_revision`, `settings`, size).
     fn build(
         author: &str,
-        entries: usize,
+        entries_revision: u64,
+        settings: SessionSettings,
         session: &Session,
         painter: &mut FormulaPainter<'_>,
     ) -> Self {
@@ -212,7 +229,8 @@ impl Preview {
         };
         Self {
             text: author.to_string(),
-            entries,
+            entries_revision,
+            settings,
             size: painter.size_bits(),
             parsed,
             list,
