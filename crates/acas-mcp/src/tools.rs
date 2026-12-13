@@ -1,21 +1,22 @@
-//! The MCP tools: the twenty-four `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the twenty-eight `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
-//! channel — and maps the [`McpReply`] back to the tool result: the six engine operations and the
-//! four calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests
-//! whose engine reply becomes the two-block canonical+LaTeX result, `substitute` and `parse`
-//! (the three printed forms, no entry, no engine job) and the ten session tools (`append`,
-//! `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `save`, `open`) as text
-//! replies, and
-//! `plot` as a `PlotAdd` whose reply is the curves' line and their SVG picture (a
-//! `transient plot: …` line naming the expressions when `transient` added the curves without
-//! entries, and with `set_view` the requested view written into the session's plot view, so a
-//! mirrored window pane shows the same region), and `screenshot` as a `Screenshot` whose reply
-//! is the one PNG image block of the window, the entries pane or the plot pane. The ten engine
-//! tools and `plot` also take an optional `format` argument — `text` (the default) or `json` —
-//! and with `json` the reply carries a machine-readable `structuredContent` object next to the
-//! unchanged text blocks: for an engine tool the result entry's `#n`, the canonical, LaTeX and
-//! MathML forms and the note, for `plot` the curves, the expressions and the SVG.
+//! channel — and maps the [`McpReply`] back to the tool result: the six engine operations
+//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the four calculus wrappers
+//! (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests whose engine reply becomes
+//! the two-block canonical+LaTeX result, `substitute` and `parse` (the three printed forms, no
+//! entry, no engine job) and the fourteen session tools (`append`, `entry`, `steps`, `entries`,
+//! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
+//! `redo`, `save`, `open`) as text replies, `plot` as a `PlotAdd` whose reply is the curves' line
+//! and their SVG picture (a `transient plot: …` line naming the expressions when `transient`
+//! added the curves without entries, and with `set_view` the requested view written into the
+//! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
+//! `Screenshot` whose reply is the one PNG image block of the window, the entries pane or the
+//! plot pane. The ten engine tools and `plot` also take an optional `format` argument — `text`
+//! (the default) or `json` — and with `json` the reply carries a machine-readable
+//! `structuredContent` object next to the unchanged text blocks: for an engine tool the result
+//! entry's `#n`, the canonical, LaTeX and MathML forms and the note, for `plot` the curves, the
+//! expressions and the SVG.
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
@@ -1002,14 +1003,13 @@ impl AkinoServer {
 
 impl AkinoServer {
     /// Sends `kind` through the server's backend and waits for the reply. Headless, the request
-    /// is applied in-process on a blocking thread (the state lock is held for the whole call,
-    /// so tool calls serialize), with the job's cancel token wired to
-    /// `notifications/cancelled`; when the call changed the entries document, subscribed
-    /// clients get a `notifications/resources/updated` for the entries resource, sent once
-    /// rmcp has written the reply so the notification follows it. Windowed, the request goes
-    /// out on the channel to the app,
-    /// which answers on the reply channel — and a cancellation sends a `CancelRun` after it, so
-    /// the app stops the pending job. A channel failure is a protocol error.
+    /// is applied in-process on a blocking thread (the state lock is held for the whole call, so
+    /// tool calls serialize), with the job's cancel token wired to `notifications/cancelled`;
+    /// when the call changed the entries document, subscribed clients get a
+    /// `notifications/resources/updated` for the entries resource, sent once rmcp has written
+    /// the reply so the notification follows it. Windowed, the request goes out on the channel to
+    /// the app, which answers on the reply channel — and a cancellation sends a `CancelRun`
+    /// after it, so the app stops the pending job. A channel failure is a protocol error.
     async fn dispatch(
         &self,
         context: &RequestContext<RoleServer>,
