@@ -322,7 +322,7 @@ pub(crate) fn apply(
             }
         },
         McpRequestKind::CancelRun => {
-            let effects = run::cancel(state);
+            let effects = run::cancel_mcp(state);
             send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
             effects
         }

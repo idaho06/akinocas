@@ -35,8 +35,9 @@ use crate::status::MessageKind;
 pub const DEFAULT_TIME_LIMIT_MS: u64 = 30_000;
 
 /// The status message while an engine job runs: a second engine command is
-/// refused with it, and Esc cancels the job.
-const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
+/// refused with it, and Esc cancels the job. An MCP run request refused while a job runs is
+/// answered with it on its reply channel instead (see [`crate::run::start_mcp`]).
+pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
 /// While an engine job runs, refuses what would start a second one: sets the busy
 /// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
