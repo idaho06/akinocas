@@ -3581,5 +3581,25 @@ good tree, with a partial-result note, when the time limit or an error stops the
 - **Acceptance:** `just ci` green on Linux and the Windows VM; the `whole` goldens unchanged; the
   owner's live check of the preferences form and `9^9^9`.
 
+## Code-review follow-ups (ADR 0042)
+
+Decided to plan 2026-12-13, from [code_review_20261210.md](code_review_20261210.md). Details of the
+choices are in [ADR 0042](adr/0042-code-review-follow-ups.md).
+
+- **Executor (every step):** Claude writes the tests, vibe implements, then vibe `simplify`; the
+  insta and docs steps are Claude's own.
+- **Commits:** `test(<crate>): …`, then `fix(<crate>): …` or `feat(<crate>): …`, then optionally
+  `refactor(<crate>): …`.
+- **Acceptance:** `just ci`, `just doc` and `just mcp-smoke` green; the owner's live check.
+- **A** Session replacement closes the overlays; entering Plot clears the selection
+  (`acas-commands`).
+- **B** `fold_diff` respects the derivative cap (`acas-symplex`); a request line cap
+  (`acas-engine`).
+- **C** `is_usable` span, one plot per file, `to_json` returns a `Result`, `Name` validation
+  (`acas-session`, `acas-expr`, `acas-engine`).
+- **D** Tracing: one stderr subscriber, `RUST_LOG`, events in the engine, app and MCP.
+- **E** Insta snapshots in `acas-session`, `acas-symplex`, `acas-render`.
+- **F** Architecture §2, §5 and §6 match the code.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

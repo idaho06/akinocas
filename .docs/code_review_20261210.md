@@ -1,5 +1,7 @@
 # Code review — 2026-12-10
 
+> **Historical.** The open findings are planned in [ADR 0042](adr/0042-code-review-follow-ups.md).
+
 - **Status:** record of a full-workspace review at HEAD `ebdbbb9` (branch `main`). Findings were
   produced by seven parallel read-only passes (one per crate area plus one architecture pass,
   navigating with Serena's semantic tools) and then re-verified line-by-line against the code by

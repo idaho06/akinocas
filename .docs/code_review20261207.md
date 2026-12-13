@@ -1,5 +1,7 @@
 # Code review — 2026-12-07
 
+> **Historical.** Every finding is fixed or refuted: see [code_review_20261210.md](code_review_20261210.md) and [ADR 0030](adr/0030-code-review-fixes.md).
+
 - **Status:** record of a full-workspace review at HEAD `c7a00cf` (branch `main`). Findings were
   verified line-by-line against the code by the reviewer; `cargo clippy --workspace
   --all-targets --all-features` is clean and `cargo test --workspace --all-features` passes.

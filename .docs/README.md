@@ -66,6 +66,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0037](adr/0037-plot-pane-show-hide.md) | Show/hide the plot pane on F6, location switch separate | Decided |
 | [0038](adr/0038-mcp-server-and-eval.md) | LLM access: `akinocas --mcp` MCP server over stdio (rmcp) with one stateful session, live-window mirror, plot tool, 60 s limit; plus the `akinocas --eval` one-shot | Decided |
 | [0039](adr/0039-mcp-llm-ergonomics.md) | MCP ergonomics for LLM runners, six self-contained items (P1 screenshot PNG, P2 plot multi/transient/set-view/raster-safe SVG, P4 structured replies, P6 `parse` dry-run, P7 `steps` show-work, P8 live `acas://entries` resource + `undo`/`redo`) | Decided |
+| [0042](adr/0042-code-review-follow-ups.md) | Code-review follow-ups (2026-12-10): session replacement closes overlays, request-line cap, `fold_diff` within the derivative cap, tracing with `RUST_LOG`, insta snapshots | Proposed |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
