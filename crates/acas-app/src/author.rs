@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use acas_commands::{CommandId, Mode};
-use acas_expr::parser::parse;
+use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
 use acas_session::Session;
@@ -220,8 +220,11 @@ impl Preview {
     }
 }
 
-/// Parses the author line's text `author` in the session's context: its settings, the names its
-/// definitions introduce and its entries (`#n` references).
+/// Parses the author line's text `author` in the session's context — its settings, the names its
+/// definitions introduce and its entries (`#n` references) — like Enter does, so a trailing `=`
+/// (the guess form) previews as the expression before it.
 pub(crate) fn parse_author(author: &str, session: &Session) -> Result<Expr, ParseError> {
-    parse(author, &session.parse_context())
+    parse_input(author, &session.parse_context()).map(|input| match input {
+        Input::Expr(expr) | Input::Guess(expr) => expr,
+    })
 }
