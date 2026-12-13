@@ -3,7 +3,7 @@
 //! engine's time limit, the Approximate form's default and a new session.
 
 use acas_commands::{Action, AppState, CommandId, Effect, Preferences, Registry, Theme, update};
-use acas_engine::{EngineOp, EngineRequest};
+use acas_engine::{EngineOp, EngineRequest, EvalOrder};
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
 use acas_session::{AngleUnit, Domain, Provenance, SessionSettings};
 
@@ -24,6 +24,7 @@ theme = "dark"
 
 [engine]
 time_limit_seconds = 5
+evaluation_order = "innermost_first"
 
 [plot]
 simplify_first = true
@@ -43,6 +44,7 @@ fn full() -> Preferences {
         math_size: 28,
         theme: Theme::Dark,
         time_limit_seconds: 5,
+        evaluation_order: EvalOrder::InnermostFirst,
         simplify_first: true,
     }
 }
@@ -58,6 +60,7 @@ fn the_defaults_are_derives_and_the_apps() {
     assert_eq!(p.math_size, 22);
     assert_eq!(p.theme, Theme::System);
     assert_eq!(p.time_limit_seconds, 30);
+    assert_eq!(p.evaluation_order, EvalOrder::Whole);
     assert!(!p.simplify_first);
 }
 
@@ -135,6 +138,11 @@ fn a_bad_value_keeps_that_keys_default_and_names_the_key() {
             "time_limit_seconds",
         ),
         ("[plot]\nsimplify_first = \"yes\"\n", "simplify_first"),
+        (
+            "[engine]\nevaluation_order = \"sideways\"\n",
+            "evaluation_order",
+        ),
+        ("[engine]\nevaluation_order = 2\n", "evaluation_order"),
     ];
     for (text, key) in cases {
         let (p, issues) = Preferences::from_toml(text);
@@ -266,6 +274,32 @@ fn engine_jobs_take_the_preferred_time_limit() {
     run(&mut state, "algebra.simplify");
     let request = job(run(&mut state, "form.submit"));
     assert_eq!(request.time_limit_ms, 5_000);
+}
+
+#[test]
+fn engine_jobs_take_the_preferred_evaluation_order() {
+    let mut state = with_entry(full(), "x + x");
+    run(&mut state, "algebra.simplify");
+    let request = job(run(&mut state, "form.submit"));
+    assert_eq!(request.order, EvalOrder::InnermostFirst);
+
+    let mut state = with_entry(Preferences::default(), "x + x");
+    run(&mut state, "algebra.simplify");
+    let request = job(run(&mut state, "form.submit"));
+    assert_eq!(request.order, EvalOrder::Whole);
+}
+
+#[test]
+fn each_evaluation_order_is_read() {
+    for (text, order) in [
+        ("whole", EvalOrder::Whole),
+        ("innermost_first", EvalOrder::InnermostFirst),
+    ] {
+        let (p, issues) =
+            Preferences::from_toml(&format!("[engine]\nevaluation_order = \"{text}\"\n"));
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(p.evaluation_order, order);
+    }
 }
 
 #[test]

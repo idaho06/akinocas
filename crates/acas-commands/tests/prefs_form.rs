@@ -7,6 +7,7 @@ use acas_commands::{
     Action, AppState, ArgKind, CommandId, Effect, FieldKind, Mode, Preferences, Registry, Theme,
     update,
 };
+use acas_engine::EvalOrder;
 use acas_expr::parser::InputMode;
 use acas_session::AngleUnit;
 
@@ -79,6 +80,7 @@ fn the_form_shows_the_current_preferences() {
             s("approximate_digits", "Digits", "9"),
             s("math_size", "Math size", "22"),
             s("time_limit_seconds", "Time limit (s)", "30"),
+            s("evaluation_order", "Evaluation order", "Whole"),
         ]
     );
 }
@@ -117,6 +119,10 @@ fn the_choices_have_their_letters() {
         .collect();
     assert_eq!(options(&state, "math_font"), fonts);
     assert_eq!(
+        options(&state, "evaluation_order"),
+        o(&[("Whole", 'w'), ("Innermost first", 'i')])
+    );
+    assert_eq!(
         options(&state, "theme"),
         o(&[("System", 's'), ("Light", 'l'), ("Dark", 'd')])
     );
@@ -135,6 +141,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     edit(&mut state, "approximate_digits", "12");
     edit(&mut state, "math_size", "30");
     edit(&mut state, "time_limit_seconds", "5");
+    edit(&mut state, "evaluation_order", "i");
     let effects = run(&mut state, "form.submit");
     let want = Preferences {
         session_defaults: acas_session::SessionSettings {
@@ -147,6 +154,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
         math_size: 30,
         theme: Theme::Dark,
         time_limit_seconds: 5,
+        evaluation_order: EvalOrder::InnermostFirst,
         simplify_first: true,
     };
     assert_eq!(effects, [Effect::SavePreferences(want.clone())]);
