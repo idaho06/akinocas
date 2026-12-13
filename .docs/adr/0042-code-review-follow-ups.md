@@ -1,10 +1,9 @@
 # ADR 0042 — Code-review follow-ups (2026-12-10)
 
-- **Status:** Proposed (Claude, 2026-12-13); the owner chose to implement tracing and insta. Each
-  choice marked **(P)** is confirmed in its step's test commit.
+- **Status:** Proposed (Claude, 2026-12-13); the owner chose to implement tracing and insta. Done
+  2026-12-13: steps A–F below. The choices marked **(P)** wait for the owner's confirmation.
 - **Date:** 2026-12-13
-- **Amends:** [architecture.md](../architecture.md) §2, §5, §6;
-  [document-model.md](../document-model.md) (a file with more than one plot is refused)
+- **Amends:** [architecture.md](../architecture.md) §2, §5, §6
 - **Background:** [code_review_20261210.md](../code_review_20261210.md),
   [ADR 0030](0030-code-review-fixes.md)
 
@@ -33,11 +32,13 @@ still open:
 3. **`fold_diff` folds only when the summed order stays within the engine cap.** Otherwise the
    nesting stays. Clamping would change the value.
 4. **A request line has a cap, checked by the sender (P).** `MAX_REQUEST_CHARS` is 64 times
-   the result cap (64 million characters). `ProcessEngine::run` refuses a larger request as
+   the result cap (64 million characters). `ProcessRunner::run` refuses a larger request as
    `TooLarge` before sending, and the worker stays alive.
 5. **`PlotView::is_usable` also needs a span of at least `1e-12` (P).** A file with a narrower
    view loads with the default view, as any unusable view does.
-6. **A file with more than one plot is refused (P),** as the format has one plot in v1.
+6. **A file with more than one plot keeps loading the first.** The format is forward-tolerant on
+   purpose (the `plots` array is kept for later), and a test pins it; the review's "silently drops
+   the rest" is accepted behaviour, not a bug.
 7. **`Session::to_json` returns a `Result`,** so a failed serialization cannot replace the saved
    file with `null`.
 8. **A `Name` is checked when deserialized (P):** the lexer's charset and its 255-character
@@ -60,6 +61,7 @@ still open:
 
 - The `F10` close path in `menu.rs` (needs the owner's live check).
 - The canonical round trip of engine-only nodes (`Opaque`, a negative `Rational`).
+- A status note when a file's extra plots are dropped (the load has no notes channel).
 - `distinct_by_tree` is O(n²), the matrix `powi` and `taylor` order have no cap before the work,
   implicit contouring memory is unbounded, and `svg.rs` can overflow on a denormal span in debug
   builds.

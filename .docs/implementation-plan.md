@@ -3595,11 +3595,13 @@ choices are in [ADR 0042](adr/0042-code-review-follow-ups.md).
   (`acas-commands`).
 - **B** `fold_diff` respects the derivative cap (`acas-symplex`); a request line cap
   (`acas-engine`).
-- **C** `is_usable` span, one plot per file, `to_json` returns a `Result`, `Name` validation
-  (`acas-session`, `acas-expr`, `acas-engine`).
+- **C** `is_usable` span, `to_json` returns a `Result`, `Name` validation (`acas-session`,
+  `acas-expr`, `acas-engine`). A second plot in a file stays ignored (forward-tolerant format).
 - **D** Tracing: one stderr subscriber, `RUST_LOG`, events in the engine, app and MCP.
 - **E** Insta snapshots in `acas-session`, `acas-symplex`, `acas-render`.
 - **F** Architecture §2, §5 and §6 match the code.
+- **Status:** A–F done 2026-12-13. Open: the owner's live check, `just ci` on the Windows VM (the
+  render snapshot rounds to 0.1 px; confirm it is stable there).
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
