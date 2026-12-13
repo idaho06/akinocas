@@ -32,4 +32,4 @@ pub use protocol::{PROTOCOL_VERSION, Ready, WorkerReply, WorkerRequest};
 pub use request::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};
 pub use runner::SyncRunner;
 pub use settings::{AngleUnit, Assumption, Domain, EvalSettings, VarDomain};
-pub use worker::{MAX_RESULT_DEPTH, ServeConfig, serve, serve_with};
+pub use worker::{MAX_REQUEST_CHARS, MAX_RESULT_DEPTH, ServeConfig, serve, serve_with};

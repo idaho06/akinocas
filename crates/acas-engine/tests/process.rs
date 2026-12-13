@@ -7,8 +7,8 @@ mod common;
 use common::*;
 
 use acas_engine::{
-    CancelToken, Capabilities, Capability, Engine, EngineError, EngineResponse, OpKind,
-    ProcessRunner, TrigMode, WorkerCommand,
+    CancelToken, Capabilities, Capability, Engine, EngineError, EngineResponse, MAX_REQUEST_CHARS,
+    OpKind, ProcessRunner, TrigMode, WorkerCommand,
 };
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -56,6 +56,21 @@ fn gone_within(pid: u32, limit: Duration) -> bool {
 
 /// How far past the deadline a timeout or cancel may answer (covers kill and respawn).
 const SLACK: Duration = Duration::from_millis(250);
+
+// ---------------------------------------------------------------- the request cap
+
+#[test]
+fn a_request_line_over_the_cap_is_refused_and_the_worker_stays() {
+    let mut r = runner();
+    let pid = r.worker_id().expect("a worker is running");
+    let huge = sym(&"a".repeat(MAX_REQUEST_CHARS + 1));
+    assert!(matches!(
+        run(&mut r, huge, 1000),
+        Err(EngineError::TooLarge(_))
+    ));
+    assert_eq!(r.worker_id(), Some(pid), "the worker was not restarted");
+    assert_eq!(run(&mut r, sym("x"), 1000), echoed(sym("x")));
+}
 
 // ---------------------------------------------------------------- start
 

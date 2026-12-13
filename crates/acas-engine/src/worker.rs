@@ -26,6 +26,11 @@ impl ServeConfig {
     pub const DEFAULT_MAX_CHARS: usize = 1_000_000;
 }
 
+/// The most characters one request line may have: 64 times the default result cap, which leaves
+/// room for a definition environment and the JSON framing around an expression that was itself a
+/// result. [`crate::ProcessRunner`] refuses a larger request before sending it.
+pub const MAX_REQUEST_CHARS: usize = 64 * ServeConfig::DEFAULT_MAX_CHARS;
+
 impl Default for ServeConfig {
     fn default() -> Self {
         Self {
