@@ -71,13 +71,20 @@ impl ProcessRunner {
         self.worker.as_ref().map(|worker| worker.child.id())
     }
 
-    /// Starts a worker and stores it with the capabilities it announced; the error goes back to
-    /// the caller.
+    /// Starts a worker and stores it with the capabilities it announced; a failure is logged
+    /// and goes back to the caller.
     fn respawn(&mut self) -> Result<(), EngineError> {
-        let (worker, capabilities) = spawn_worker(&self.cmd)?;
-        self.capabilities = capabilities;
-        self.worker = Some(worker);
-        Ok(())
+        match spawn_worker(&self.cmd) {
+            Ok((worker, capabilities)) => {
+                self.capabilities = capabilities;
+                self.worker = Some(worker);
+                Ok(())
+            }
+            Err(err) => {
+                warn!(error = %err, "worker respawn failed");
+                Err(err)
+            }
+        }
     }
 
     /// Kills the current worker, if any, and starts a new one right away. When the new one cannot
@@ -86,9 +93,20 @@ impl ProcessRunner {
         if let Some(worker) = self.worker.take() {
             worker.kill();
         }
-        if let Err(err) = self.respawn() {
-            warn!(error = %err, "worker respawn failed");
-        }
+        let _ = self.respawn();
+    }
+
+    /// Logs `reason` for job `job`, kills the current worker and starts a new one, and answers
+    /// with `error`.
+    fn kill_worker(
+        &mut self,
+        job: u64,
+        reason: &'static str,
+        error: EngineError,
+    ) -> EngineResponse {
+        warn!(job, reason, "worker killed");
+        self.replace_worker();
+        Err(error)
     }
 
     /// Waits for the reply with job id `job` until `time_limit_ms` passes or `cancel` is set;
@@ -103,16 +121,12 @@ impl ProcessRunner {
         let deadline = Instant::now().checked_add(Duration::from_millis(time_limit_ms));
         loop {
             if cancel.is_cancelled() {
-                warn!(job, reason = "cancelled", "worker killed");
-                self.replace_worker();
-                return Err(EngineError::Cancelled);
+                return self.kill_worker(job, "cancelled", EngineError::Cancelled);
             }
             let now = Instant::now();
             let wait = match deadline {
                 Some(deadline) if now >= deadline => {
-                    warn!(job, reason = "timeout", "worker killed");
-                    self.replace_worker();
-                    return Err(EngineError::Timeout);
+                    return self.kill_worker(job, "timeout", EngineError::Timeout);
                 }
                 Some(deadline) => Self::POLL.min(deadline - now),
                 None => Self::POLL,
@@ -135,9 +149,11 @@ impl ProcessRunner {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
-                    warn!(job, reason = "worker stopped", "worker killed");
-                    self.replace_worker();
-                    return Err(EngineError::Internal("engine worker stopped".into()));
+                    return self.kill_worker(
+                        job,
+                        "worker stopped",
+                        EngineError::Internal("engine worker stopped".into()),
+                    );
                 }
             }
         }
@@ -153,11 +169,8 @@ impl Engine for ProcessRunner {
     /// is refused with [`EngineError::TooLarge`] before anything is sent: the worker reads
     /// a whole line before looking at it, so the sender enforces the cap.
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
-        if self.worker.is_none()
-            && let Err(err) = self.respawn()
-        {
-            warn!(error = %err, "worker respawn failed");
-            return Err(err);
+        if self.worker.is_none() {
+            self.respawn()?;
         }
         let job = self.next_job;
         self.next_job += 1;
@@ -175,9 +188,11 @@ impl Engine for ProcessRunner {
             .as_mut()
             .is_some_and(|worker| send(worker, &line).is_ok());
         if !sent {
-            warn!(job, reason = "worker stopped", "worker killed");
-            self.replace_worker();
-            return Err(EngineError::Internal("engine worker stopped".into()));
+            return self.kill_worker(
+                job,
+                "worker stopped",
+                EngineError::Internal("engine worker stopped".into()),
+            );
         }
         debug!(job, "job sent");
         self.wait_reply(job, req.time_limit_ms, cancel, start)
