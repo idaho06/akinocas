@@ -14,8 +14,8 @@ use acas_commands::{
     Action, AppState, Effect, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
 };
 use acas_engine::{
-    CancelToken, Engine, EngineError, EngineRequest, EngineResponse, FakeEngine, ProcessRunner,
-    SyncRunner, WorkerCommand,
+    CancelToken, EngineError, EngineRequest, EngineResponse, FakeEngine, ProcessRunner, SyncRunner,
+    WorkerCommand, run_ordered,
 };
 use acas_session::Session;
 use rmcp::{
@@ -68,14 +68,14 @@ impl EngineSlot {
                     }
                 }
                 match runner.as_mut() {
-                    Some(runner) => runner.run(request, cancel),
+                    Some(runner) => run_ordered(runner, request, cancel),
                     None => Err(EngineError::Internal(format!(
                         "engine worker unavailable: {}",
                         error.as_deref().unwrap_or("not started")
                     ))),
                 }
             }
-            EngineSlot::Fake(runner, _) => runner.run(request, cancel),
+            EngineSlot::Fake(runner, _) => run_ordered(runner, request, cancel),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! The in-process runner.
 
-use crate::{CancelToken, Engine, EngineRequest, EngineResponse};
+use crate::{CancelToken, Capabilities, Engine, EngineRequest, EngineResponse};
 
 /// Runs requests on an engine in the calling thread (tests).
 ///
@@ -31,5 +31,15 @@ impl<E: Engine> SyncRunner<E> {
     /// Gives the engine back.
     pub fn into_engine(self) -> E {
         self.engine
+    }
+}
+
+impl<E: Engine> Engine for SyncRunner<E> {
+    fn capabilities(&self) -> Capabilities {
+        self.engine.capabilities()
+    }
+
+    fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
+        SyncRunner::run(self, req, cancel)
     }
 }

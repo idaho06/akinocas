@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use acas_commands::JobId;
-use acas_engine::{CancelToken, Engine, EngineError, EngineRequest, EngineResponse};
+use acas_engine::{CancelToken, Engine, EngineError, EngineRequest, EngineResponse, run_ordered};
 use eframe::egui;
 
 use crate::status::JobClock;
@@ -170,9 +170,9 @@ fn thread_loop<E: Engine + 'static>(
         // Make the engine on the first job — and again after a failed attempt, which leaves
         // the slot empty — then run the job on it.
         let result = match slot.as_mut() {
-            Some(engine) => Ok(engine.run(&job.request, &job.cancel)),
+            Some(engine) => Ok(run_ordered(engine, &job.request, &job.cancel)),
             None => match factory() {
-                Ok(made) => Ok(slot.insert(made).run(&job.request, &job.cancel)),
+                Ok(made) => Ok(run_ordered(slot.insert(made), &job.request, &job.cancel)),
                 Err(reason) => Err(reason),
             },
         };
