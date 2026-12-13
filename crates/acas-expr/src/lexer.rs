@@ -1,7 +1,9 @@
 //! Lexer: input text → tokens with byte spans.
 //!
 //! Names are lexed as maximal runs (`xy2` is one name token); splitting them into single-letter
-//! variables in character mode is the parser's job.
+//! variables in character mode is the parser's job. A `.` followed by a digit starts a decimal
+//! literal; a `.` that directly follows a name, `)` or `]` is the product operator, exactly as
+//! `*`; any other `.` is a malformed number.
 
 use crate::ast::Decimal;
 use num_bigint::BigInt;
@@ -36,7 +38,7 @@ pub enum TokenKind {
     Plus,
     /// `-` or `−`
     Minus,
-    /// `*`, `·` or `×`
+    /// `*`, `·`, `×`, or a `.` between two operands (`m.m` = `m·m`)
     Star,
     /// `/`
     Slash,
@@ -148,6 +150,9 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
                 '.' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
                     lexer.number(start, c)?
                 }
+                // A `.` that cannot start a number and directly follows a token that can end
+                // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
+                '.' if dot_is_product(tokens.last()) => lexer.dot_product(),
                 _ if is_name_start(c) => lexer.name()?,
                 '#' => lexer.entry_ref(start)?,
                 _ => lexer.operator(start, c)?,
@@ -181,6 +186,17 @@ fn is_name_start(c: char) -> bool {
 /// Whether `c` can continue a name: a name start, an ASCII digit or `_`.
 fn is_name_char(c: char) -> bool {
     is_name_start(c) || c.is_ascii_digit() || c == '_'
+}
+
+/// Whether a `.` directly after `tok` is the product operator rather than a malformed number:
+/// `tok` must be a token that can end an operand — a name, `)` or `]`. Whitespace between them
+/// is fine, because whitespace never becomes a token. A number before the dot keeps the error
+/// (`2.[1, 2]`): there the dot reads as the number's own decimal point.
+fn dot_is_product(tok: Option<&Token>) -> bool {
+    matches!(
+        tok.map(|t| &t.kind),
+        Some(TokenKind::Name(_) | TokenKind::RParen | TokenKind::RBracket)
+    )
 }
 
 /// Whether `c` is a superscript, subscript or modifier letter: U+2070..=U+209F (superscripts
@@ -433,10 +449,19 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// Consumes the `.` at the cursor and returns it as the product operator
+    /// ([`TokenKind::Star`]): the dot is not followed by a digit, so it cannot start a
+    /// decimal, and it directly follows a token that can end an operand.
+    fn dot_product(&mut self) -> TokenKind {
+        self.bump();
+        TokenKind::Star
+    }
+
     /// Lexes the operator or punctuation starting with `c` at byte `start`. Two-char operators
     /// (`<=`, `>=`, `/=`, `:=`) win over their one-char prefixes; a `.` reaching here has no
-    /// digit after it. `∞` (U+221E) is a Unicode synonym of the name `inf`, like `π` is of
-    /// `pi`: it lexes as the single name token `inf`.
+    /// digit after it and does not follow an operand, so it is a malformed number. `∞`
+    /// (U+221E) is a Unicode synonym of the name `inf`, like `π` is of `pi`: it lexes as the
+    /// single name token `inf`.
     fn operator(&mut self, start: usize, c: char) -> Result<TokenKind, LexError> {
         self.bump();
         let kind = match c {
