@@ -2,7 +2,7 @@
 
 use crate::{
     CancelToken, Capabilities, Engine, EngineError, EngineRequest, EngineResponse,
-    PROTOCOL_VERSION, Ready, WorkerReply,
+    MAX_REQUEST_CHARS, PROTOCOL_VERSION, Ready, WorkerReply,
 };
 use serde::Serialize;
 use std::io::{self, BufRead, BufReader, Write};
@@ -131,6 +131,10 @@ impl Engine for ProcessRunner {
         self.capabilities.clone()
     }
 
+    /// Sends `req` as one line and waits for the reply. A line longer than
+    /// [`MAX_REQUEST_CHARS`] is refused with [`EngineError::TooLarge`] before anything is
+    /// sent: the receiving side buffers a whole line before it can look at it, so the cap
+    /// has to be enforced on the sending side.
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
         if self.worker.is_none() {
             self.respawn()?;
@@ -139,6 +143,12 @@ impl Engine for ProcessRunner {
         self.next_job += 1;
         let line = serde_json::to_string(&WorkerRequestRef { job, request: req })
             .map_err(|e| EngineError::Internal(format!("cannot serialize request: {e}")))?;
+        if line.len() > MAX_REQUEST_CHARS {
+            let chars = line.chars().count();
+            return Err(EngineError::TooLarge(format!(
+                "request has {chars} characters"
+            )));
+        }
         let sent = self
             .worker
             .as_mut()
