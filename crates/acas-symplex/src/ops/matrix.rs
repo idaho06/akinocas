@@ -2,7 +2,8 @@
 //!
 //! Only a node with a vector or matrix operand is rewritten: `Add` (same-shape matrices sum,
 //! a `Neg(M)` operand subtracts), `Neg` (every entry negated), `Mul` (scalars are a scalar
-//! factor, the matrix operands multiply left to right in the typed order), `Pow` (a positive
+//! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
+//! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
 //! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, and the
 //! transpose ``M` `` (`Head::Transpose`, Derive's postfix backquote). Everything else is
@@ -22,8 +23,9 @@ use crate::context::{declared_context, from_ex, math, to_ex};
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
 /// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
-/// matrix and a scalar, a non-integer matrix power and a singular matrix inverse stay
-/// unchanged; a shape mismatch is a math error.
+/// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
+/// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
+/// a shape mismatch is a math error.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     if let Some(child) = negated_matrix(&expr) {
         return eval_neg(child, settings);
@@ -37,6 +39,11 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         }
         Expr::Node(Head::Pow, children) if children.len() == 2 && is_matrix(&children[0]) => {
             eval_pow(&children[0], &children[1], settings)
+        }
+        Expr::Node(Head::Div, children)
+            if children.len() == 2 && is_matrix(&children[1]) && !is_matrix(&children[0]) =>
+        {
+            eval_div(&expr, &children[0], &children[1], settings)
         }
         Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_transpose(&children[0], settings)
@@ -223,6 +230,35 @@ fn eval_pow(base: &Expr, exp: &Expr, settings: &EvalSettings) -> Result<Expr, En
         inverse.powi(k).map_err(math)?
     };
     from_matrix(&result, is_vector)
+}
+
+// ---------------------------------------------------------------- Div
+
+/// `Div(n, M)` with a scalar numerator `n` and a matrix denominator `M`: `n * M^(-1)`, with the
+/// same inverse as the power `-1` (see [`eval_pow`]) — for `n = 1` exactly the inverse matrix. A
+/// vector denominator has no matrix inverse, and neither has a singular or non-square matrix, so
+/// the quotient stays as typed.
+fn eval_div(
+    node: &Expr,
+    numerator: &Expr,
+    denominator: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let echo = || Ok(node.clone());
+    if !matches!(denominator, Expr::Node(Head::Matrix, _)) {
+        // A vector denominator is not inverted: the quotient stays as typed.
+        return echo();
+    }
+    // The numerator can carry free variables of its own, so the node's names are declared, not
+    // the denominator's alone.
+    let ctx = declared_context(node, settings)?;
+    let n = to_ex(&ctx, numerator, settings)?;
+    let (m, _) = to_matrix(&ctx, denominator, settings)?;
+    let Ok(inverse) = m.inv() else {
+        // A singular (or non-square) matrix has no inverse: the input comes back.
+        return echo();
+    };
+    from_matrix(&inverse.scale(&n), false)
 }
 
 // ---------------------------------------------------------------- matrix functions
