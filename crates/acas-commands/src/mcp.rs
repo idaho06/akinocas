@@ -192,7 +192,9 @@ pub enum McpRequestKind {
     Undo,
     /// Redo the last undone change and reply the new entries list.
     Redo,
-    /// Save the session to `path` (the caller checked the path policy).
+    /// Save the session to `path` (the caller checked the path policy); a successful save
+    /// adopts `path` as the session's file and marks the session clean, a failed one changes
+    /// nothing.
     Save {
         /// The file path.
         path: String,
@@ -723,13 +725,20 @@ fn append_and_reply(
 }
 
 /// The MCP `save`: saves the session to `path`, replying `saved N entries to {path}` — or the
-/// error.
-fn save(state: &AppState, path: &str) -> Result<String, String> {
+/// error. On success only, `path` is adopted as the session's file and the session is marked
+/// clean, so a mirrored window's title and dirty marker follow, like the window's Save As; a
+/// failed save changes nothing. The recent-files list is left alone and nothing is persisted,
+/// since a headless MCP server must not write the user's recent-files.
+fn save(state: &mut AppState, path: &str) -> Result<String, String> {
     match state.session.save_to(Path::new(path)) {
-        Ok(()) => Ok(format!(
-            "saved {} entries to {path}",
-            state.session.entries().len()
-        )),
+        Ok(()) => {
+            state.file = Some(PathBuf::from(path));
+            state.saved_revision = state.session.revision();
+            Ok(format!(
+                "saved {} entries to {path}",
+                state.session.entries().len()
+            ))
+        }
         Err(error) => Err(error.to_string()),
     }
 }
