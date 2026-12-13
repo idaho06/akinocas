@@ -9,6 +9,7 @@ use acas_session::{
     AngleUnit, ArgValue, Domain, EntryId, FORMAT_VERSION, FileError, MAX_ENTRY_ID, Provenance,
     Session, SessionSettings, migrate,
 };
+use insta::assert_snapshot;
 use serde_json::{Value, json};
 
 /// `#1: f(x) := x^2*sin(x)` (typed), `#2: diff(f(x), x)` (Differentiate of #1, on part [1]),
@@ -46,6 +47,75 @@ fn sample() -> Session {
     );
     s.append_comment("now simplify".into());
     s
+}
+
+/// The whole file of the sample session: the field names, their order and the canonical text of
+/// every expression are the reviewed format. The app version is masked.
+#[test]
+fn the_sample_session_file() {
+    let text = sample().to_json().expect("serializes");
+    assert_snapshot!(text.replace(env!("CARGO_PKG_VERSION"), "<version>"), @r#"
+    {
+      "format": "akinocas-session",
+      "format_version": 1,
+      "app_version": "<version>",
+      "settings": {
+        "input_mode": "character",
+        "implicit_mul": "normal",
+        "domain": "real",
+        "angle_unit": "radian",
+        "assumptions": []
+      },
+      "entries": [
+        {
+          "id": 1,
+          "kind": "definition",
+          "text": "f(x) := x^2*sin(x)",
+          "input": "f(x):=x^2sin(x)",
+          "provenance": {
+            "type": "authored"
+          }
+        },
+        {
+          "id": 2,
+          "kind": "expression",
+          "text": "diff(f(x), x)",
+          "provenance": {
+            "type": "command",
+            "command": "calculus.diff",
+            "inputs": [
+              1
+            ],
+            "selection": [
+              1
+            ],
+            "args": {
+              "order": 1,
+              "point": {
+                "expr": "1/2"
+              },
+              "var": "x"
+            },
+            "settings": {
+              "input_mode": "character",
+              "implicit_mul": "normal",
+              "domain": "real",
+              "angle_unit": "degree",
+              "assumptions": []
+            }
+          }
+        },
+        {
+          "id": 3,
+          "kind": "comment",
+          "text": "now simplify",
+          "provenance": {
+            "type": "authored"
+          }
+        }
+      ]
+    }
+    "#);
 }
 
 fn saved(s: &Session) -> Value {

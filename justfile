@@ -50,6 +50,10 @@ deny:
 snap:
     cargo insta review
 
+# Run the tests and accept every changed insta snapshot (review the diff before committing)
+snap-accept:
+    cargo insta test --workspace --all-features --accept
+
 # Run the app
 run:
     cargo run -p acas-app

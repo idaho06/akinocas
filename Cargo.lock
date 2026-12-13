@@ -136,6 +136,7 @@ name = "acas-session"
 version = "0.1.0"
 dependencies = [
  "acas-expr",
+ "insta",
  "num-bigint",
  "num-rational",
  "proptest",
