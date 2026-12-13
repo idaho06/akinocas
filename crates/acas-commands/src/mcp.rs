@@ -10,7 +10,7 @@ use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
-use acas_expr::parser::parse;
+use acas_expr::parser::{Input, parse, parse_input};
 use acas_expr::{
     Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
 };
@@ -128,7 +128,8 @@ pub enum McpRequestKind {
         /// The expression, in input syntax.
         expr: String,
     },
-    /// Parse `text` and append it as an authored entry.
+    /// Parse `text` and append it as an authored entry; a trailing `=` starts the guess job,
+    /// which appends `expr = result` and replies that entry's line when it answers.
     Append {
         /// The input text.
         text: String,
@@ -306,11 +307,7 @@ pub enum McpReply {
 
 /// Applies an [`McpRequest`] in `update()`: mutates `state`, starts jobs as effects, and sends
 /// the reply (immediately, or when the started job answers).
-pub(crate) fn apply(
-    state: &mut AppState,
-    _registry: &Registry,
-    request: McpRequest,
-) -> Vec<Effect> {
+pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpRequest) -> Vec<Effect> {
     let McpRequest { kind, reply } = request;
     let reply = (*reply.0).clone();
     match kind {
@@ -336,6 +333,8 @@ pub(crate) fn apply(
             send(&reply, McpReply::Text(Ok("cancelled".to_owned())));
             effects
         }
+        // A trailing `=` starts the guess job and the reply goes out when the job answers.
+        McpRequestKind::Append { text } => append_mcp(state, registry, text, reply),
         kind => {
             answer(state, &kind, &reply);
             Vec::new()
@@ -416,15 +415,19 @@ fn node_op(head: Head, children: Vec<Expr>) -> EngineOp {
     run::simplify_op(node(head, children))
 }
 
-/// Applies a request that answers at once — every kind but `RunOp` and `CancelRun`, which
-/// [`apply`] routes to the job paths: mutates `state` and sends the one reply on `reply`.
+/// Applies a request that answers at once — every kind but `RunOp`, `CancelRun` and `Append`,
+/// which [`apply`] routes to the job or append paths: mutates `state` and sends the one reply
+/// on `reply`.
 fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>) {
     match kind {
-        // Started as jobs in `apply`; their replies go out in `run::engine_done`.
-        McpRequestKind::RunOp { .. } | McpRequestKind::CancelRun => {}
+        // Started or answered in `apply` itself: a run's or cancel's reply goes out in
+        // `run::engine_done`, a plain append is answered at once there, and a trailing `=`
+        // starts the guess job whose reply goes out when it answers.
+        McpRequestKind::RunOp { .. }
+        | McpRequestKind::CancelRun
+        | McpRequestKind::Append { .. } => {}
         McpRequestKind::Substitute { expr, pairs } => substitute_entry(state, expr, pairs, reply),
         McpRequestKind::Parse { expr } => parse_forms(state, expr, reply),
-        McpRequestKind::Append { text } => append_typed(state, text, reply),
         McpRequestKind::Define { lhs, rhs } => {
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
         }
@@ -537,8 +540,39 @@ fn parse_forms(state: &AppState, text: &str, reply: &Sender<McpReply>) {
     send(reply, McpReply::Parse(forms));
 }
 
-/// The MCP `append` and `define`: parses `text` and appends it as an authored entry with `text`
-/// as its input, replying the new entry's `#n` line — or the parse error.
+/// The MCP `append`: `text` parsed with the session's parse context. A trailing `=` with nothing
+/// after it (`Input::Guess`) starts the Simplify guess job like the window's trailing `=` does,
+/// with the request's reply channel on the pending job — nothing is appended and nothing is
+/// replied before the job answers (see `run::engine_done`); while a job already runs the busy
+/// message is the reply and no job starts. Any other text keeps the plain append: parsed,
+/// appended as an authored entry and replied its `#n` line — or the parse error.
+fn append_mcp(
+    state: &mut AppState,
+    registry: &Registry,
+    text: String,
+    reply: Sender<McpReply>,
+) -> Vec<Effect> {
+    match parse_input(&text, &state.session.parse_context()) {
+        Ok(Input::Guess(expr)) => {
+            if state.busy() {
+                send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+                Vec::new()
+            } else if let Some(spec) = registry.get(run::SIMPLIFY_ID) {
+                run::start_guess_mcp(state, spec, expr, text, reply)
+            } else {
+                Vec::new()
+            }
+        }
+        Ok(Input::Expr(_)) | Err(_) => {
+            append_typed(state, &text, &reply);
+            Vec::new()
+        }
+    }
+}
+
+/// The plain MCP `append` — a text without a trailing `=` — and the `define`: parses `text`
+/// and appends it as an authored entry with `text` as its input, replying the new entry's
+/// `#n` line — or the parse error.
 fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
     match parse_expr(state, text) {
         Ok(expr) => append_and_reply(
@@ -986,7 +1020,7 @@ fn factor_amount(amount: Option<&str>) -> FactorAmount {
 
 /// One entry's line from its id, for a reply after an append: the `#n: <body>` line of the entry
 /// at the id's current position, or `#?` when the id is not in the session any more.
-fn entry_line(state: &AppState, id: EntryId) -> String {
+pub(crate) fn entry_line(state: &AppState, id: EntryId) -> String {
     let (Some(position), Some(entry)) = (state.session.position_of(id), state.session.get(id))
     else {
         return "#?".to_owned();

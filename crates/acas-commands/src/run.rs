@@ -21,7 +21,7 @@ use acas_session::{ArgValue, EntryId};
 use crate::args::{default_args, int, text, vars};
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
-use crate::mcp::{McpReply, send};
+use crate::mcp::{McpReply, entry_line, send};
 use crate::plot;
 use crate::registry::Registry;
 use crate::settings::eval_settings;
@@ -95,7 +95,8 @@ pub(crate) struct Pending {
     /// What the job computes.
     kind: PendingKind,
     /// The MCP reply channel, when an MCP request started the job: the engine's answer goes to
-    /// it in [`engine_done`], success or failure, with the first appended result entry's
+    /// it in [`engine_done`], success or failure — an engine reply for a run request, the new
+    /// entry's `#n` line for a trailing-`=` append — with the first appended result entry's
     /// 1-based position when the results landed. `None` for jobs the UI started.
     pub(crate) mcp_reply: Option<Sender<McpReply>>,
 }
@@ -238,6 +239,7 @@ pub(crate) fn run_op(
             rewrite: spec.kind == CommandKind::Rewrite,
             then: if then { Then::Own } else { Then::None },
         },
+        None,
     )
 }
 
@@ -262,6 +264,7 @@ pub(crate) fn run_built_then(
             rewrite: false,
             then: Then::None,
         },
+        None,
     )
 }
 
@@ -273,6 +276,33 @@ pub(crate) fn start_guess(
     spec: &CommandSpec,
     expr: Expr,
     input: String,
+) -> Vec<Effect> {
+    guess_job(state, spec, expr, input, None)
+}
+
+/// The MCP `append` of a text with a trailing `=`: the guess job of [`start_guess`], with the
+/// request's reply channel on the pending job — the new entry's `#n` line is replied when the
+/// job answers (see [`engine_done`]); nothing is appended or replied before.
+pub(crate) fn start_guess_mcp(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    expr: Expr,
+    input: String,
+    reply: Sender<McpReply>,
+) -> Vec<Effect> {
+    guess_job(state, spec, expr, input, Some(reply))
+}
+
+/// The trailing `=`'s guess job: a Simplify of `expr` decoded from the `algebra.simplify` spec
+/// `spec`'s default arguments exactly as [`command_op`] does; when it is done,
+/// `expr = result` is appended as typed. `mcp_reply` rides on the pending job when an MCP
+/// `append` started the job, so its reply channel gets the answer in [`engine_done`].
+fn guess_job(
+    state: &mut AppState,
+    spec: &CommandSpec,
+    expr: Expr,
+    input: String,
+    mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
     let args = default_args(spec, &expr);
     let mut target = Some(expr);
@@ -294,6 +324,7 @@ pub(crate) fn start_guess(
         },
         op,
         kind,
+        mcp_reply,
     )
 }
 
@@ -386,7 +417,8 @@ pub(crate) fn start_mcp(
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
 /// when a "run and simplify" chain is cancelled. An MCP request waiting on the job gets its
 /// reply after the results have landed as entries, so it can name the first one (see
-/// [`send_engine_reply`]). Returns
+/// [`send_engine_reply`]) — except a trailing-`=` append, which gets the new entry's `#n`
+/// line as a text reply (see [`guess_done`]). Returns
 /// no effects, except when a chain continues: then the next Simplify job's one
 /// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
@@ -401,6 +433,11 @@ pub(crate) fn engine_done(
     let mcp_reply = pending.mcp_reply.clone();
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
+    // A trailing `=` append that started this job waits with a text reply, not the engine
+    // reply of a run request.
+    if let (PendingKind::Guess { .. }, Some(reply)) = (&pending.kind, &mcp_reply) {
+        return guess_done(state, registry, pending, reply.clone(), response);
+    }
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
@@ -444,8 +481,56 @@ fn send_engine_reply(
     }
 }
 
+/// `EngineDone` of a trailing-`=` append's guess job with an MCP request waiting on `reply`:
+/// on success [`finish_ok`] appended `expr = result` as one authored entry and the reply is
+/// that entry's `#n` line; on any failure nothing is appended and the reply is the error's
+/// text. The pending entry is already taken out, so the session is not busy any more.
+fn guess_done(
+    state: &mut AppState,
+    registry: &Registry,
+    pending: Pending,
+    reply: Sender<McpReply>,
+    response: EngineResponse,
+) -> Vec<Effect> {
+    match response {
+        Ok(output) if output.results.is_empty() && output.note.is_none() => {
+            fail(state, registry, &pending, "the engine gave no result");
+            send(
+                &reply,
+                McpReply::Text(Err("the engine gave no result".to_owned())),
+            );
+            Vec::new()
+        }
+        Ok(output) => {
+            let (effects, first) = finish_ok(state, registry, pending, output);
+            match first {
+                Some(id) => send(&reply, McpReply::Text(Ok(entry_line(state, id)))),
+                None => send(
+                    &reply,
+                    McpReply::Text(Err("the engine gave no result".to_owned())),
+                ),
+            }
+            effects
+        }
+        Err(EngineError::Cancelled) => {
+            fail(state, registry, &pending, "aborted");
+            send(
+                &reply,
+                McpReply::Text(Err(EngineError::Cancelled.to_string())),
+            );
+            Vec::new()
+        }
+        Err(error) => {
+            fail(state, registry, &pending, &error);
+            send(&reply, McpReply::Text(Err(error.to_string())));
+            Vec::new()
+        }
+    }
+}
+
 /// `EngineUnavailable(job, reason)`: the pending job `job` could not run because there is no
-/// engine; sets `<Name>(#n): engine not available: <reason>`. Any other job changes nothing.
+/// engine; sets `<Name>(#n): engine not available: <reason>` — replied as a text error on the
+/// channel of a trailing-`=` append waiting on the job. Any other job changes nothing.
 pub(crate) fn engine_unavailable(
     state: &mut AppState,
     registry: &Registry,
@@ -454,6 +539,9 @@ pub(crate) fn engine_unavailable(
 ) -> Vec<Effect> {
     if let Some(pending) = take_pending(state, job) {
         let error = format!("engine not available: {reason}");
+        if let (PendingKind::Guess { .. }, Some(reply)) = (&pending.kind, &pending.mcp_reply) {
+            send(reply, McpReply::Text(Err(error.clone())));
+        }
         fail(state, registry, &pending, &error);
     }
     Vec::new()
@@ -495,16 +583,19 @@ fn fail(
 /// Builds the request for `op` and starts the job `kind` for the command `spec` on what `target`
 /// says — the source entry, the selected part and the arguments to record:
 /// returns the one [`Effect::RunEngine`]. When the session's settings do not evaluate, sets
-/// `<Name>(#n): <error>` (see [`error_message`]) and returns no effects.
+/// `<Name>(#n): <error>` (see [`error_message`]) — replied on `mcp_reply` when an MCP request
+/// started the job, so it does not wait for an answer that never comes — and returns no
+/// effects.
 fn start(
     state: &mut AppState,
     spec: &CommandSpec,
     target: JobTarget,
     op: EngineOp,
     kind: PendingKind,
+    mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
     match request(state, op) {
-        Ok(request) => start_job(state, &spec.id, target, kind, request, None),
+        Ok(request) => start_job(state, &spec.id, target, kind, request, mcp_reply),
         Err(error) => {
             state.error(error_message(
                 state,
@@ -513,6 +604,9 @@ fn start(
                 target.selection.as_ref(),
                 &error,
             ));
+            if let Some(reply) = &mcp_reply {
+                send(reply, McpReply::Text(Err(error.to_string())));
+            }
             Vec::new()
         }
     }
@@ -796,6 +890,7 @@ fn simplify_next(
             rewrite,
             then: Then::Simplifying { rest: raw, note },
         },
+        None,
     )
 }
 
