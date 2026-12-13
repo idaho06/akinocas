@@ -83,6 +83,12 @@ fn parse_ignores_spacing() {
 }
 
 #[test]
+fn parse_refuses_a_name_longer_than_the_lexer_allows() {
+    assert!(Assumption::parse(&format!("{} > 0", "a".repeat(255))).is_ok());
+    assert!(Assumption::parse(&format!("{} > 0", "a".repeat(256))).is_err());
+}
+
+#[test]
 fn parse_refuses_anything_else() {
     for text in [
         "",

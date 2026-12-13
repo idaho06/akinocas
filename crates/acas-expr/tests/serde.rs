@@ -107,3 +107,31 @@ fn empty_name_is_refused() {
     assert!(serde_json::from_str::<acas_expr::Name>("\"\"").is_err());
     assert!(serde_json::from_str::<acas_expr::Name>("3").is_err());
 }
+
+// ---- names ----
+
+fn name_from_json(text: &str) -> Result<acas_expr::Name, serde_json::Error> {
+    serde_json::from_str(&serde_json::to_string(text).expect("a string"))
+}
+
+#[test]
+fn a_name_reads_back_when_the_lexer_would_accept_it() {
+    for text in ["x", "x_1", "alpha_2", "αβ", &"a".repeat(255)] {
+        assert_eq!(name_from_json(text).expect("accepted").as_str(), text);
+    }
+}
+
+#[test]
+fn a_name_the_lexer_would_refuse_is_refused() {
+    for text in [
+        "",
+        "1x",
+        "a b",
+        "a\\mathrm{b}",
+        "a}b",
+        "a<b",
+        &"a".repeat(256),
+    ] {
+        assert!(name_from_json(text).is_err(), "{text:?}");
+    }
+}
