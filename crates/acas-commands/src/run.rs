@@ -535,8 +535,8 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
 /// A second job is never started while one is pending: the callers
 /// refuse an engine command while the app is busy — [`start_mcp`] replies the busy message on
 /// the request's reply channel — except the "run and simplify" chain, which starts its next
-/// Simplify job only after the previous
-/// job's answer took the pending entry out (see [`simplify_next`]).
+/// Simplify job only after the previous job's answer took the pending entry out
+/// (see [`simplify_next`]).
 fn start_job(
     state: &mut AppState,
     command: &CommandId,
