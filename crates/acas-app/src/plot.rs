@@ -438,3 +438,38 @@ fn legend_name(session: &Session, curve: &Curve) -> String {
         None => text,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use acas_expr::parser::{ParseContext, parse};
+
+    fn curve(text: &str) -> Curve {
+        Curve {
+            expr: parse(text, &ParseContext::default()).expect("parses"),
+            source: None,
+            range: None,
+        }
+    }
+
+    #[test]
+    fn a_curve_keeps_its_session_colour_when_an_earlier_one_fails_to_compile() {
+        let curves = [curve("x<1"), curve("x^2"), curve("x+1")];
+        assert!(
+            classify(&curves[0].expr).is_err(),
+            "an inequality does not plot"
+        );
+        let cache = compile_all(&Session::new(), &curves, Angle::Radian);
+        let indices: Vec<usize> = cache.entries.iter().map(|e| e.index).collect();
+        assert_eq!(
+            indices,
+            [1, 2],
+            "the session positions of the compiled curves"
+        );
+        let [r, g, b] = acas_plot::PALETTE[1];
+        assert_eq!(
+            colour(cache.entries[0].index),
+            egui::Color32::from_rgb(r, g, b)
+        );
+    }
+}
