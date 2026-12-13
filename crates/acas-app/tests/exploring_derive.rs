@@ -155,15 +155,7 @@ fn simplify_reduces_a_complex_power_and_a_nested_fraction() {
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
 
-    // Lists: the generators do not parse, and the commands do not map over a literal list.
-    assert!(
-        chat.tool("append", json!({"expr": "vector(k^2, k, 1, 5)"}))
-            .error
-    );
-    assert!(
-        chat.tool("append", json!({"expr": "iterates(1+1/x, x, 1, 4)"}))
-            .error
-    );
+    // Lists: the commands do not map over a literal list.
     assert!(
         chat.tool("derivative", json!({"expr": "[x, x^2]", "var": "x"}))
             .error
