@@ -594,6 +594,107 @@ fn cancel_run_cancels_the_pending_job() {
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Text(Ok(_))));
 }
 
+/// Starts a Simplify from the window on a fresh entry and returns its job.
+fn start_ui_job(state: &mut AppState) -> acas_commands::JobId {
+    let expr = typed("x+x");
+    let id = state
+        .session
+        .append(expr, Some("x+x".to_owned()), Provenance::Authored);
+    state.highlight = Some(id);
+    let registry = Registry::builtin();
+    let mut effects = update(
+        state,
+        &registry,
+        Action::Run(acas_commands::CommandId::new("algebra.simplify")),
+    );
+    if state.mode == acas_commands::Mode::Form {
+        effects = update(
+            state,
+            &registry,
+            Action::Run(acas_commands::CommandId::new("form.submit")),
+        );
+    }
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    *job
+}
+
+fn simplify_request(expr: &str) -> (McpRequest, Receiver<McpReply>) {
+    request(McpRequestKind::RunOp {
+        expr: expr.to_owned(),
+        op: McpOp::Simplify,
+        command: "simplify".to_owned(),
+        time_limit_ms: 60_000,
+    })
+}
+
+#[test]
+fn run_op_while_a_window_job_runs_is_refused_and_keeps_that_job() {
+    let mut state = AppState::new();
+    let job = start_ui_job(&mut state);
+    let (req, rx) = simplify_request("y");
+    let effects = apply(&mut state, req);
+    assert!(effects.is_empty(), "{effects:?}");
+    let Err(error) = text_reply(&rx) else {
+        panic!("the busy app refuses the request");
+    };
+    assert!(error.contains("computing"), "{error}");
+    assert!(state.busy(), "the window job is still pending");
+    let cancel = update(
+        &mut state,
+        &Registry::builtin(),
+        Action::Run(acas_commands::CommandId::new("job.cancel")),
+    );
+    assert_eq!(cancel, vec![Effect::CancelEngine(job)], "{cancel:?}");
+}
+
+#[test]
+fn a_second_run_op_is_refused_and_the_first_still_gets_its_reply() {
+    let mut state = AppState::new();
+    let (first, first_rx) = simplify_request("x");
+    let effects = apply(&mut state, first);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    let (second, second_rx) = simplify_request("y");
+    let effects = apply(&mut state, second);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(text_reply(&second_rx).is_err());
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            *job,
+            Ok(EngineOutput {
+                results: vec![int(1)],
+                note: None,
+            }),
+        ),
+    );
+    assert!(matches!(
+        first_rx.recv().expect("a reply"),
+        McpReply::Engine { .. }
+    ));
+}
+
+#[test]
+fn cancel_run_leaves_a_window_job_alone() {
+    let mut state = AppState::new();
+    let job = start_ui_job(&mut state);
+    let (req, rx) = request(McpRequestKind::CancelRun);
+    let effects = apply(&mut state, req);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert!(matches!(rx.recv().expect("a reply"), McpReply::Text(Ok(_))));
+    assert!(state.busy(), "the window job is still pending");
+    let cancel = update(
+        &mut state,
+        &Registry::builtin(),
+        Action::Run(acas_commands::CommandId::new("job.cancel")),
+    );
+    assert_eq!(cancel, vec![Effect::CancelEngine(job)], "{cancel:?}");
+}
+
 #[test]
 fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
     let mut state = AppState::new();
