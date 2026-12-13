@@ -1,0 +1,184 @@
+//! The problems of chapters 1–2 of *Exploring Derive* replayed through the headless MCP server
+//! with the real engine. A problem that works asserts the book's answer; a gap asserts only that
+//! the reply is an error or is not the book's answer, so the step that closes a gap flips its
+//! assertion to the book's answer and no test depends on the wording of an error.
+
+mod mcp_server;
+use mcp_server::Server;
+
+use serde_json::{Value, json};
+
+/// A server session: tool calls with their own request ids.
+struct Chat {
+    server: Server,
+    next_id: i64,
+}
+
+/// The reply of one tool call.
+struct Reply {
+    error: bool,
+    text: String,
+}
+
+impl Chat {
+    fn new() -> Self {
+        let mut server = Server::spawn(&[]);
+        server.handshake();
+        Self { server, next_id: 2 }
+    }
+
+    /// Calls the tool `name` with `arguments`.
+    fn tool(&mut self, name: &str, arguments: Value) -> Reply {
+        let id = self.next_id;
+        self.next_id += 1;
+        let res = self.server.request(
+            id,
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+        );
+        let text = res["result"]["content"]
+            .as_array()
+            .and_then(|blocks| blocks.first())
+            .and_then(|block| block["text"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let error = res["result"]["isError"] == json!(true) || res.get("error").is_some();
+        Reply { error, text }
+    }
+
+    /// The text of a successful call.
+    fn ok(&mut self, name: &str, arguments: Value) -> String {
+        let reply = self.tool(name, arguments.clone());
+        assert!(!reply.error, "{name} {arguments} failed: {}", reply.text);
+        reply.text
+    }
+}
+
+impl Drop for Chat {
+    fn drop(&mut self) {
+        let (code, _) = self.server.finish();
+        assert_eq!(code, Some(0));
+    }
+}
+
+#[test]
+fn chapter_one_algebra_problems_give_the_books_answers() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "factor",
+        json!({"expr": "x^2-12x+35", "amount": "rational"}),
+    );
+    assert!(text.contains("(x - 5)*(x - 7)"), "{text}");
+    let text = chat.ok("factor", json!({"expr": "123454321"}));
+    assert!(text.contains("41^2*271^2"), "{text}");
+    let text = chat.ok("solve", json!({"expr": "x^2-23x+132=0"}));
+    assert!(text.contains("x = 11") && text.contains("x = 12"), "{text}");
+    let text = chat.ok("expand", json!({"expr": "(y-13)(y+5)"}));
+    assert!(text.contains("y^2 - 8*y - 65"), "{text}");
+    let text = chat.ok("solve", json!({"expr": "x^6-1=0"}));
+    assert!(
+        text.contains("x = -1") && text.contains("sqrt(3)*i/2"),
+        "{text}"
+    );
+    let text = chat.ok("solve", json!({"expr": "3x+5=21"}));
+    assert!(text.contains("x = 16/3"), "{text}");
+    let text = chat.ok("factor", json!({"expr": "x^4+1", "amount": "radical"}));
+    assert!(text.contains("sqrt(2)*x"), "{text}");
+    let text = chat.ok("expand", json!({"expr": "(1+i)^13"}));
+    assert!(text.contains("-64 - 64*i"), "{text}");
+    let text = chat.ok(
+        "limit",
+        json!({"expr": "(sin(x+h)-sin x)/(x+h-x)", "var": "h", "at": "0", "side": "right"}),
+    );
+    assert!(text.contains("cos(x)"), "{text}");
+}
+
+#[test]
+fn chapter_two_decimals_and_matrices_give_the_books_answers() {
+    let mut chat = Chat::new();
+    let text = chat.ok("approximate", json!({"expr": "1/7", "digits": 40}));
+    assert!(
+        text.contains("0.1428571428571428571428571428571428571429"),
+        "{text}"
+    );
+    let text = chat.ok("approximate", json!({"expr": "37/99", "digits": 12}));
+    assert!(text.contains("0.373737373737"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "sum(37/100*(1/100)^k,k,0,inf)"}));
+    assert!(text.contains("37/99"), "{text}");
+    chat.ok(
+        "declare_matrix",
+        json!({"name": "m", "rows": [["1", "2"], ["3", "4"]]}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "m*m"}));
+    assert!(text.contains("[[7, 10], [15, 22]]"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "m^-1"}));
+    assert!(text.contains("[[-2, 1], [3/2, -1/2]]"), "{text}");
+}
+
+#[test]
+fn every_gap_of_the_replay_still_fails() {
+    let mut chat = Chat::new();
+
+    // A trailing `=` stores the simplified product.
+    assert!(chat.tool("append", json!({"expr": "38*42 ="})).error);
+
+    // Lists: the generators do not parse, and the commands do not map over a literal list.
+    assert!(
+        chat.tool("append", json!({"expr": "vector(k^2, k, 1, 5)"}))
+            .error
+    );
+    assert!(
+        chat.tool("append", json!({"expr": "iterates(1+1/x, x, 1, 4)"}))
+            .error
+    );
+    assert!(
+        chat.tool("derivative", json!({"expr": "[x, x^2]", "var": "x"}))
+            .error
+    );
+
+    // Simplify keeps a complex power and a nested fraction as they are.
+    let text = chat.ok("simplify", json!({"expr": "(1+i)^13"}));
+    assert!(!text.contains("-64 - 64*i"), "{text}");
+    chat.ok(
+        "declare_function",
+        json!({"name": "phi", "params": ["x"], "body": "1+1/x"}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "phi(phi(x))"}));
+    assert!(!text.contains("2 - 1/(x + 1)"), "{text}");
+
+    // A matrix: `1/p` stays unevaluated, and `.` is not an operator.
+    chat.ok(
+        "declare_matrix",
+        json!({"name": "p", "rows": [["1", "2"], ["3", "4"]]}),
+    );
+    let text = chat.ok("simplify", json!({"expr": "1/p"}));
+    assert!(!text.contains("[[-2, 1], [3/2, -1/2]]"), "{text}");
+    assert!(chat.tool("simplify", json!({"expr": "p.p"})).error);
+
+    // `deg` is read as the product d·e·g.
+    let reply = chat.tool("simplify", json!({"expr": "sin(30deg)"}));
+    assert!(reply.error || !reply.text.contains("1/2"), "{}", reply.text);
+
+    // Word mode: a multi-letter name is split into single letters.
+    let reply = chat.tool(
+        "solve",
+        json!({"expr": "force=mass*acceleration", "vars": ["mass"]}),
+    );
+    assert!(
+        reply.error || !reply.text.contains("force/acceleration"),
+        "{}",
+        reply.text
+    );
+
+    // A parametric curve and a point need a parameter range or are not plotted.
+    assert!(
+        chat.tool("plot", json!({"exprs": ["[cos t, sin t]"]}))
+            .error
+    );
+
+    // `lambertw(x, k)` does not parse, so a root cannot be approximated.
+    assert!(
+        chat.tool("approximate", json!({"expr": "lambertw(1, 0)"}))
+            .error
+    );
+}
