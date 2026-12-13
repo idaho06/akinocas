@@ -11,8 +11,8 @@ use std::fmt::Display;
 use std::sync::mpsc::Sender;
 
 use acas_engine::{
-    Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount,
-    LogMode, SimplifyOptions, TrigMode,
+    Branch, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse, EvalOrder,
+    FactorAmount, LogMode, SimplifyOptions, TrigMode,
 };
 use acas_expr::build::eq;
 use acas_expr::{Expr, Path};
@@ -329,7 +329,8 @@ pub(crate) fn start_plot_simplify(
 }
 
 /// An MCP run request: starts the engine job for `op` with the request's own time limit
-/// `time_limit_ms` instead of the preference, recorded under the tool's `command` name on no
+/// `time_limit_ms` and, when given, the evaluation order `order` instead of the preferences,
+/// recorded under the tool's `command` name on no
 /// source entry, with the input text's `#n` references `refs` recorded in the results'
 /// provenance inputs; the answer goes to `reply` when the job finishes (see
 /// [`engine_done`]). Returns the one [`Effect::RunEngine`]; when the session's settings do
@@ -342,6 +343,7 @@ pub(crate) fn start_mcp(
     command: &str,
     refs: Vec<EntryId>,
     time_limit_ms: u64,
+    order: Option<EvalOrder>,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
     if state.busy() {
@@ -351,6 +353,9 @@ pub(crate) fn start_mcp(
     match request(state, op) {
         Ok(mut engine_request) => {
             engine_request.time_limit_ms = time_limit_ms;
+            if let Some(order) = order {
+                engine_request.order = order;
+            }
             start_job(
                 state,
                 &CommandId::new(command),
@@ -526,7 +531,7 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
         env: env_from(state.session.definitions()),
         settings: eval_settings(&settings)?,
         time_limit_ms: state.prefs.time_limit_ms(),
-        order: acas_engine::EvalOrder::Whole,
+        order: state.prefs.evaluation_order,
     })
 }
 

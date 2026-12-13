@@ -4,6 +4,7 @@
 
 use std::ops::RangeInclusive;
 
+use acas_engine::EvalOrder;
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, Session, SessionSettings};
 
@@ -77,6 +78,13 @@ impl Theme {
     }
 }
 
+/// The `evaluation_order` values as the preferences file spells them; the preferences form
+/// shows them as `Whole` and `Innermost first`.
+pub(crate) const EVAL_ORDERS: [(&str, EvalOrder); 2] = [
+    ("whole", EvalOrder::Whole),
+    ("innermost_first", EvalOrder::InnermostFirst),
+];
+
 /// The `theme` values as the preferences file spells them; the preferences form offers them
 /// capitalized as labels ([`Theme::name`]).
 pub(crate) const THEMES: [(&str, Theme); 3] = [
@@ -102,6 +110,8 @@ pub struct Preferences {
     pub theme: Theme,
     /// The engine's time limit in seconds (`[engine] time_limit_seconds`).
     pub time_limit_seconds: i64,
+    /// How Simplify and Expand walk an expression (`[engine] evaluation_order`).
+    pub evaluation_order: EvalOrder,
     /// Whether `P` simplifies with the engine before plotting (`[plot] simplify_first`).
     pub simplify_first: bool,
 }
@@ -115,6 +125,7 @@ impl Default for Preferences {
             math_size: 22,
             theme: Theme::System,
             time_limit_seconds: 30,
+            evaluation_order: EvalOrder::Whole,
             simplify_first: false,
         }
     }
@@ -164,11 +175,15 @@ impl Preferences {
                 prefs.theme = value;
             }
         }
-        if let Some(table) = sub_table(&table, "engine", &mut issues)
-            && let Some(value) =
+        if let Some(table) = sub_table(&table, "engine", &mut issues) {
+            if let Some(value) =
                 bounded_int(table, "time_limit_seconds", &TIME_LIMIT_RANGE, &mut issues)
-        {
-            prefs.time_limit_seconds = value;
+            {
+                prefs.time_limit_seconds = value;
+            }
+            if let Some(value) = choice(table, "evaluation_order", &EVAL_ORDERS, &mut issues) {
+                prefs.evaluation_order = value;
+            }
         }
         if let Some(table) = sub_table(&table, "plot", &mut issues)
             && let Some(value) = flag(table, "simplify_first", &mut issues)
@@ -199,6 +214,7 @@ impl Preferences {
              \n\
              [engine]\n\
              time_limit_seconds = {}\n\
+             evaluation_order = {:?}\n\
              \n\
              [plot]\n\
              simplify_first = {}\n",
@@ -211,6 +227,7 @@ impl Preferences {
             self.math_size,
             name_of(&THEMES, self.theme),
             self.time_limit_seconds,
+            name_of(&EVAL_ORDERS, self.evaluation_order),
             self.simplify_first,
         )
     }

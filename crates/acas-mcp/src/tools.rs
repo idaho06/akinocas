@@ -30,7 +30,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::{CancelToken, EngineOutput};
+use acas_engine::{CancelToken, EngineOutput, EvalOrder};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -58,6 +58,36 @@ enum ReplyFormat {
     Text,
     /// The text blocks plus a machine-readable `structuredContent` object.
     Json,
+}
+
+/// The `evaluation_order` argument of `simplify` and `expand`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+enum EvaluationOrderArg {
+    /// The whole expression goes to the engine at once.
+    Whole,
+    /// Every sub-expression is reduced before its parent; a time limit or an error returns the
+    /// tree so far with a partial-result note.
+    InnermostFirst,
+}
+
+impl From<EvaluationOrderArg> for EvalOrder {
+    fn from(arg: EvaluationOrderArg) -> Self {
+        match arg {
+            EvaluationOrderArg::Whole => EvalOrder::Whole,
+            EvaluationOrderArg::InnermostFirst => EvalOrder::InnermostFirst,
+        }
+    }
+}
+
+/// The per-call options of an engine tool.
+#[derive(Clone, Copy, Debug)]
+struct CallOptions {
+    /// The job's time limit in milliseconds, or the default.
+    time_limit_ms: Option<u64>,
+    /// The evaluation order, or the preference.
+    order: Option<EvaluationOrderArg>,
 }
 
 /// The tool arguments of a `tools/call`: the request's `arguments` object deserialized into
@@ -95,6 +125,9 @@ where
 struct SimplifyArgs {
     /// The expression to simplify, in the session's input syntax (`#n` is entry n).
     expr: String,
+    /// The evaluation order for this call: `whole` or `innermost_first` (the preference by default).
+    #[serde(default)]
+    evaluation_order: Option<EvaluationOrderArg>,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -113,6 +146,9 @@ struct ExpandArgs {
     /// The variables to expand with respect to; empty means all.
     #[serde(default)]
     vars: Option<Vec<String>>,
+    /// The evaluation order for this call: `whole` or `innermost_first` (the preference by default).
+    #[serde(default)]
+    evaluation_order: Option<EvaluationOrderArg>,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -496,12 +532,15 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SimplifyArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_op(
+        self.run_op_with(
             &context,
             args.expr,
             McpOp::Simplify,
             "simplify",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: args.evaluation_order,
+            },
             args.format,
         )
         .await
@@ -518,12 +557,15 @@ impl AkinoServer {
         let op = McpOp::Expand {
             vars: args.vars.unwrap_or_default(),
         };
-        self.run_op(
+        self.run_op_with(
             &context,
             args.expr,
             op,
             "expand",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: args.evaluation_order,
+            },
             args.format,
         )
         .await
@@ -1097,10 +1139,8 @@ impl AkinoServer {
         }
     }
 
-    /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
-    /// `command` name and its optional per-call time limit (default
-    /// [`DEFAULT_TIME_LIMIT_MS`]), and maps the reply as an engine tool's — with `format`
-    /// `json` the reply also carries a `structuredContent` object: see [`engine_reply`].
+    /// Dispatches an engine tool's `RunOp` request with the default evaluation order: see
+    /// [`AkinoServer::run_op_with`].
     async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
@@ -1110,11 +1150,34 @@ impl AkinoServer {
         time_limit_ms: Option<u64>,
         format: ReplyFormat,
     ) -> Result<CallToolResult, ErrorData> {
+        let call = CallOptions {
+            time_limit_ms,
+            order: None,
+        };
+        self.run_op_with(context, expr, op, command, call, format)
+            .await
+    }
+
+    /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
+    /// `command` name and the per-call `call` options (time limit default
+    /// [`DEFAULT_TIME_LIMIT_MS`], evaluation order default the preference), and maps the reply
+    /// as an engine tool's — with `format` `json` the reply also carries a `structuredContent`
+    /// object: see [`engine_reply`].
+    async fn run_op_with(
+        &self,
+        context: &RequestContext<RoleServer>,
+        expr: String,
+        op: McpOp,
+        command: &'static str,
+        call: CallOptions,
+        format: ReplyFormat,
+    ) -> Result<CallToolResult, ErrorData> {
         let kind = McpRequestKind::RunOp {
             expr,
             op,
             command: command.to_owned(),
-            time_limit_ms: time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
+            time_limit_ms: call.time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
+            order: call.order.map(EvalOrder::from),
         };
         Ok(engine_reply(self.dispatch(context, kind).await?, format))
     }

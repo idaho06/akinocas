@@ -10,6 +10,7 @@
 //! - `math_font` — `Math font` — one option per [`crate::prefs::MATH_FONTS`], letters `1`, `2`, …;
 //! - `theme` — `Theme` — System (s) / Light (l) / Dark (d);
 //! - `simplify_first` — `Simplify before plotting` — No (n) / Yes (y);
+//! - `evaluation_order` — `Evaluation order` — Whole (w) / Innermost first (i);
 //! - `approximate_digits` — `Digits` — an integer in [`crate::prefs::DIGITS_RANGE`];
 //! - `math_size` — `Math size` — an integer in [`crate::prefs::MATH_SIZE_RANGE`];
 //! - `time_limit_seconds` — `Time limit (s)` — an integer in
@@ -28,8 +29,8 @@ use acas_expr::names::capitalize_first;
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormField, FormState};
 use crate::prefs::{
-    ANGLE_UNITS, DIGITS_RANGE, DOMAINS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS, MATH_SIZE_RANGE,
-    Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
+    ANGLE_UNITS, DIGITS_RANGE, DOMAINS, EVAL_ORDERS, IMPLICIT_MULS, INPUT_MODES, MATH_FONTS,
+    MATH_SIZE_RANGE, Preferences, THEMES, TIME_LIMIT_RANGE, name_of,
 };
 use crate::registry::opt;
 use crate::spec::{ArgKind, CommandId, CommandSpec};
@@ -70,6 +71,13 @@ pub(crate) fn open(state: &mut AppState) {
             "simplify_first",
             "Simplify before plotting",
             prefs.simplify_first,
+        ),
+        table_field(
+            "evaluation_order",
+            "Evaluation order",
+            EVAL_ORDERS,
+            ['w', 'i'],
+            prefs.evaluation_order,
         ),
         int_field(
             "approximate_digits",
@@ -120,6 +128,12 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     apply_choice(&mut prefs.theme, &THEMES, &form, "theme");
     prefs.math_size = math_size;
     prefs.time_limit_seconds = time_limit;
+    apply_choice(
+        &mut prefs.evaluation_order,
+        &EVAL_ORDERS,
+        &form,
+        "evaluation_order",
+    );
     prefs.simplify_first = form::field_text(&form, "simplify_first") == "Yes";
     state.prefs = prefs.clone();
     form::close(state);
@@ -143,7 +157,7 @@ fn table_field<T: Copy + PartialEq, const N: usize>(
     let options = table
         .iter()
         .zip(letters)
-        .map(|((n, _), letter)| opt(&capitalize_first(n), letter, None))
+        .map(|((n, _), letter)| opt(&label_of(n), letter, None))
         .collect();
     form::choice_field(name, label, options, &current_label)
 }
@@ -187,9 +201,15 @@ fn int_value(form: &mut FormState, name: &str) -> Option<i64> {
     }
 }
 
+/// The form label of a table name: capitalized, with each `_` shown as a space
+/// (`innermost_first` → `Innermost first`).
+fn label_of(name: &str) -> String {
+    capitalize_first(&name.replace('_', " "))
+}
+
 /// The form label of `value` among `table`'s (name, value) pairs: its capitalized name.
 fn table_label<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> String {
-    capitalize_first(name_of(table, value))
+    label_of(name_of(table, value))
 }
 
 /// The value of the form label `label` among `table`'s (name, value) pairs, or `None` when no
@@ -197,7 +217,7 @@ fn table_label<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> St
 fn table_value<T: Copy + PartialEq>(table: &[(&'static str, T)], label: &str) -> Option<T> {
     table
         .iter()
-        .find(|(name, _)| capitalize_first(name) == label)
+        .find(|(name, _)| label_of(name) == label)
         .map(|(_, value)| *value)
 }
 

@@ -77,10 +77,10 @@ fn the_form_shows_the_current_preferences() {
             s("math_font", "Math font", "STIX Two Math"),
             s("theme", "Theme", "System"),
             s("simplify_first", "Simplify before plotting", "Yes"),
+            s("evaluation_order", "Evaluation order", "Whole"),
             s("approximate_digits", "Digits", "9"),
             s("math_size", "Math size", "22"),
             s("time_limit_seconds", "Time limit (s)", "30"),
-            s("evaluation_order", "Evaluation order", "Whole"),
         ]
     );
 }

@@ -110,6 +110,8 @@ pub enum McpRequestKind {
         command: String,
         /// The job's time limit in milliseconds.
         time_limit_ms: u64,
+        /// The evaluation order for this call, or `None` for the preference.
+        order: Option<acas_engine::EvalOrder>,
     },
     /// Cancel the pending engine job, if any.
     CancelRun,
@@ -317,11 +319,12 @@ pub(crate) fn apply(
             op,
             command,
             time_limit_ms,
+            order,
         } => match engine_op(state, &expr, &op) {
             // No reply yet: the started job's answer goes out on the channel (run::engine_done).
             Ok(op) => {
                 let refs = entry_refs(state, &expr);
-                run::start_mcp(state, op, &command, refs, time_limit_ms, reply)
+                run::start_mcp(state, op, &command, refs, time_limit_ms, order, reply)
             }
             Err(error) => {
                 send(&reply, McpReply::Text(Err(error)));
