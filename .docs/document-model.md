@@ -145,6 +145,7 @@ math_size = 22
 
 [engine]
 time_limit_seconds = 30
+evaluation_order = "whole"   # or "innermost_first" (ADR 0041)
 
 [plot]
 simplify_first = false       # ADR 0028 §1

@@ -3567,5 +3567,19 @@ One sub-step per item, each with a red test first where a test can show it.
 - **Acceptance:** `just ci`; snapshot of `initialize` result and `tools/list`; README renders.
 - **Commits:** `docs: MCP manual, runner snippets, architecture row`.
 
+## Evaluation order (ADR 0041)
+
+Decided 2026-12-13: a preference `[engine] evaluation_order = "whole" | "innermost_first"` (default
+`whole`). Simplify and Expand can reduce every sub-expression before its parent and keep the last
+good tree, with a partial-result note, when the time limit or an error stops the walk.
+
+- **Executor (every step):** Claude (tests) → vibe (implementation) → vibe `simplify`, unless the
+  step says otherwise.
+- **S1** `EvalOrder` and `EngineRequest.order` (`acas-engine`, with the struct literals in the other
+  crates; done). **S2** `run_ordered` in `acas-engine`. **S3** the app and MCP hosts call it.
+  **S4** the preference and its form (`acas-commands`). **S5** the MCP `evaluation_order` argument.
+- **Acceptance:** `just ci` green on Linux and the Windows VM; the `whole` goldens unchanged; the
+  owner's live check of the preferences form and `9^9^9`.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
