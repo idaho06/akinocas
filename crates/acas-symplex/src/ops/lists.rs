@@ -65,36 +65,8 @@ fn eval_vector(
     let Expr::Sym(var) = var else {
         return Ok(node.clone());
     };
-    let one = || BigRational::from_integer(BigInt::from(1));
-    let (a, b, step) = match rest {
-        [n] => {
-            let Some(n) = reduce_number(n, settings) else {
-                return Ok(node.clone());
-            };
-            // The one-bound form counts from 1, so `n` must be an integer.
-            if !n.is_integer() {
-                return Ok(node.clone());
-            }
-            (one(), n, one())
-        }
-        [a, b] => {
-            let (Some(a), Some(b)) = (reduce_number(a, settings), reduce_number(b, settings))
-            else {
-                return Ok(node.clone());
-            };
-            (a, b, one())
-        }
-        [a, b, step] => {
-            let (Some(a), Some(b), Some(step)) = (
-                reduce_number(a, settings),
-                reduce_number(b, settings),
-                reduce_number(step, settings),
-            ) else {
-                return Ok(node.clone());
-            };
-            (a, b, step)
-        }
-        _ => return Ok(node.clone()),
+    let Some((a, b, step)) = reduce_bounds(rest, settings) else {
+        return Ok(node.clone());
     };
     if step.numer().sign() == Sign::NoSign {
         return Err(EngineError::Unsupported(
@@ -117,14 +89,35 @@ fn eval_vector(
         EngineError::Internal("an element count of at most 1000 does not fit a usize".to_owned())
     })?;
     let mut elements = Vec::with_capacity(count);
-    for j in 0..count {
-        let value = &a + BigRational::from_integer(BigInt::from(j)) * &step;
+    let mut value = a.clone();
+    for _ in 0..count {
         let substituted = substitute(body, &[(Expr::Sym(var.clone()), literal(&value))]);
         // The element is simplified like Derive's VECTOR, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
         elements.push(simplify_one(&substituted, settings)?);
+        value += &step;
     }
     Ok(list_node(elements))
+}
+
+/// The `(a, b, step)` of a `vector` call's trailing arguments: `n` — the range counts from 1
+/// with step 1, so `n` must be an integer — `a, b` (step 1), or `a, b, step`. `None` when an
+/// argument does not reduce to an exact number or the count is not an integer, in which case
+/// the call is left unchanged.
+fn reduce_bounds(
+    rest: &[Expr],
+    settings: &EvalSettings,
+) -> Option<(BigRational, BigRational, BigRational)> {
+    let numbers = rest
+        .iter()
+        .map(|arg| reduce_number(arg, settings))
+        .collect::<Option<Vec<_>>>()?;
+    match numbers.as_slice() {
+        [n] if n.is_integer() => Some((one(), n.clone(), one())),
+        [a, b] => Some((a.clone(), b.clone(), one())),
+        [a, b, step] => Some((a.clone(), b.clone(), step.clone())),
+        _ => None,
+    }
 }
 
 /// The number of elements of the range `a, a + step, …` while not past `b`, as an exact
@@ -190,41 +183,18 @@ fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 // ---------------------------------------------------------------- helpers
 
 /// The exact value of `expr` reduced to a literal number: `expr` simplified with the default
-/// options, then read as a literal (see [`literal_value`]). `None` when it does not reduce to a
-/// number — a symbol, a non-numeric expression, a failed simplification — in which case the
-/// generator is left unchanged.
+/// options (see [`simplify_one`]), then read as a literal (see
+/// [`super::simplify::numeric_value`]). `None` when it does not reduce to a number — a symbol,
+/// a non-numeric expression, a failed simplification — in which case the generator is left
+/// unchanged.
 fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
-    let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
-    let [result] = output.results.as_slice() else {
-        return None;
-    };
-    literal_value(result)
+    let result = simplify_one(expr, settings).ok()?;
+    super::simplify::numeric_value(&result)
 }
 
-/// The exact value of a literal number: an `Int`, `Rational` or `Decimal`, or a `Neg` or `Div` of
-/// those (`-2`, `1/2`). `None` for anything else.
-fn literal_value(expr: &Expr) -> Option<BigRational> {
-    match expr {
-        Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
-        Expr::Rational(q) => Some(q.clone()),
-        Expr::Decimal(d) => d.value(),
-        Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [inner] => literal_value(inner).map(|v| -v),
-            _ => None,
-        },
-        Expr::Node(Head::Div, children) => match children.as_slice() {
-            [a, b] => {
-                let (x, y) = (literal_value(a)?, literal_value(b)?);
-                if y.numer().sign() == Sign::NoSign {
-                    None
-                } else {
-                    Some(x / y)
-                }
-            }
-            _ => None,
-        },
-        _ => None,
-    }
+/// The exact rational 1: the default step and the start of a one-bound range.
+fn one() -> BigRational {
+    BigRational::from_integer(BigInt::from(1))
 }
 
 /// The exact value `q` as a literal expression: an `Int` when integral, else a `Rational`,

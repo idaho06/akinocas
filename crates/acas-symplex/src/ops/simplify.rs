@@ -272,9 +272,10 @@ fn has_symbol(expr: &Expr) -> bool {
 
 /// The exact value of a literal number: an `Int`, `Rational` or `Decimal`, or a `Neg`, `Mul` or
 /// `Div` of those (`-8`, `-1/8`, `1/3` as typed). A decimal past the power-of-ten cap has no
-/// exact value here ([`acas_expr::Decimal::value`]), so it is not a numeric literal for the
-/// branch rewrite; the conversion of the whole expression refuses it later.
-fn numeric_value(expr: &Expr) -> Option<BigRational> {
+/// exact value ([`acas_expr::Decimal::value`]), so it is not a number here. `None` for anything
+/// else. Shared with the list generators, which read a bound the same way
+/// ([`super::lists`]).
+pub(crate) fn numeric_value(expr: &Expr) -> Option<BigRational> {
     match expr {
         Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
         Expr::Rational(q) => Some(q.clone()),

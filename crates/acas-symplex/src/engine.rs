@@ -82,13 +82,12 @@ impl From<ConvertError> for EngineError {
 /// The operation with every evaluable list generator in its expression replaced by the list it
 /// builds, for the operations that work on an expression (Simplify, Expand, Factor, Approximate);
 /// Solve and Check keep their expression as expanded.
-fn evaluate_lists(op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
+fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
     match op {
         EngineOp::Simplify { .. }
         | EngineOp::Expand { .. }
         | EngineOp::Factor { .. }
         | EngineOp::Approximate { .. } => {
-            let mut op = op;
             let expr = ops::lists::evaluate(op.expr(), settings)?;
             *op.expr_mut() = expr;
             Ok(op)

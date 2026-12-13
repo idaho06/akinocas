@@ -19,13 +19,7 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     match &expr {
-        Expr::Node(head, children)
-            if head.is_binder()
-                && matches!(
-                    children.first(),
-                    Some(Expr::Node(Head::Vector | Head::Matrix, _))
-                ) =>
-        {
+        Expr::Node(head, children) if head.is_binder() && children.first().is_some_and(is_list) => {
             eval_elementwise(&expr, head, children, settings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
@@ -43,6 +37,11 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
 /// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
+}
+
+/// Whether `expr` is a list: a `Vector` or a `Matrix`.
+fn is_list(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
 }
 
 /// A calculus node whose body (child 0) is a vector or a matrix, mapped element by element:
@@ -65,8 +64,15 @@ fn eval_elementwise(
         let mut element_children = children.to_vec();
         element_children[0] = element.clone();
         let element_node = Expr::Node(head.clone(), element_children);
-        let result =
-            eval(element_node, settings).map_err(|error| element_error(name, index + 1, error))?;
+        // A list element maps again inside, where the failing element is named at that inner
+        // level, so only a plain element's error gets this level's index.
+        let result = eval(element_node, settings).map_err(|error| {
+            if is_list(element) {
+                error
+            } else {
+                element_error(name, index + 1, error)
+            }
+        })?;
         results.push(result);
     }
     Ok(Expr::Node(body_head.clone(), results))
@@ -87,22 +93,13 @@ fn command_name(head: &Head) -> &'static str {
 }
 
 /// Names the failing element in a calculus command's `Unsupported` or `Math` message:
-/// `diff: element 1: <m>`. An error that already names an element — a nested list's inner
-/// level wrapped it first — keeps that innermost index; every other error kind passes
-/// through unchanged.
+/// `diff: element 1: <m>`. Only a plain element's error reaches this — a nested list's error
+/// already names the innermost element — and every other error kind passes through unchanged.
 fn element_error(name: &str, index: usize, error: EngineError) -> EngineError {
     let prefix = format!("{name}: element {index}: ");
-    let named = format!("{name}: element ");
-    let wrap = |m: String| {
-        if m.contains(&named) {
-            m
-        } else {
-            format!("{prefix}{m}")
-        }
-    };
     match error {
-        EngineError::Unsupported(m) => EngineError::Unsupported(wrap(m)),
-        EngineError::Math(m) => EngineError::Math(wrap(m)),
+        EngineError::Unsupported(m) => EngineError::Unsupported(format!("{prefix}{m}")),
+        EngineError::Math(m) => EngineError::Math(format!("{prefix}{m}")),
         other => other,
     }
 }
