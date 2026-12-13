@@ -7,8 +7,8 @@ use common::*;
 use acas_app::app::AkinoApp;
 use acas_app::worker;
 use acas_engine::{
-    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, ProcessRunner,
-    SimplifyOptions, WorkerCommand,
+    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, EvalOrder,
+    ProcessRunner, SimplifyOptions, WorkerCommand, run_ordered,
 };
 use acas_expr::Expr;
 use acas_expr::build::*;
@@ -130,6 +130,42 @@ fn a_runaway_integer_is_stopped_by_the_time_limit() {
             .run(&request("1 + 1", 30_000), &CancelToken::new())
             .is_ok()
     );
+}
+
+#[test]
+fn innermost_first_keeps_the_inner_power_when_the_outer_one_times_out() {
+    // The inner 9^9 reduces to 387420489 at once; the outer power then runs into the time limit,
+    // and the walk returns the tree so far with a partial-result note.
+    let mut runner = ProcessRunner::new(worker_command()).expect("the worker starts");
+    let request = EngineRequest {
+        op: EngineOp::Simplify {
+            expr: typed("9^9^9"),
+            options: SimplifyOptions::default(),
+        },
+        env: Default::default(),
+        settings: Default::default(),
+        time_limit_ms: 2_000,
+        order: EvalOrder::InnermostFirst,
+    };
+    let start = Instant::now();
+    let got = run_ordered(&mut runner, &request, &CancelToken::new());
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let output = got.expect("a partial result");
+    assert_eq!(output.results, vec![pow(int(9), int(387_420_489))]);
+    assert_eq!(
+        output.note.as_deref(),
+        Some("time limit reached; partial result")
+    );
+    let again = EngineRequest {
+        order: EvalOrder::Whole,
+        time_limit_ms: 30_000,
+        op: EngineOp::Simplify {
+            expr: typed("1 + 1"),
+            options: SimplifyOptions::default(),
+        },
+        ..request
+    };
+    assert!(run_ordered(&mut runner, &again, &CancelToken::new()).is_ok());
 }
 
 #[test]
