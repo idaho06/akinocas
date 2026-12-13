@@ -371,6 +371,15 @@ fn a_non_finite_range_or_span_is_not_usable() {
 }
 
 #[test]
+fn a_span_below_one_e_minus_12_is_not_usable_however_small_the_bounds() {
+    // The relative rule alone would accept a span of 5e-13 around 0 (5e-13 >= 1e-12 * 5e-13).
+    assert!(!view((0.0, 5e-13), (-5.0, 5.0)).is_usable());
+    assert!(!view((-5.0, 5.0), (1e-300, 2e-300)).is_usable());
+    // The bound itself is usable.
+    assert!(view((0.0, 1e-12), (-5.0, 5.0)).is_usable());
+}
+
+#[test]
 fn a_span_below_float_spacing_is_not_usable() {
     assert!(!view((1e16, 1e16 + 2.0), (-5.0, 5.0)).is_usable());
     assert!(!view((-5.0, 5.0), (-1e20, -1e20 + 1e7)).is_usable());
