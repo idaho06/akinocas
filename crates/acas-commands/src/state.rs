@@ -52,8 +52,9 @@ pub struct AppState {
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
     /// The selected part of the highlighted entry (`Path::root()` = the whole entry); `Some`
-    /// in Select mode and in Author mode when entered from Select, so that
-    /// F3/F4 paste the selected part into the author line; `None` in every other mode.
+    /// in Select mode, in Author mode entered from Select, and in an overlay (menu, palette,
+    /// form, help) opened from Select, so that F3/F4 paste the selected part into the author
+    /// line; `None` otherwise — entering Plot mode drops it.
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,

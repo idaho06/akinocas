@@ -16,9 +16,9 @@
 //!   does nothing; `Save` closes the form and saves as `session.save` does, and the command
 //!   continues after `FileWritten` — not after a cancelled dialog or a failed write.
 //! - **Continuing** a command: New replaces the session with `prefs.new_session()` (undoable),
-//!   clears the file, marks it saved, and resets the highlight, the selection and the plot
-//!   state; Open asks for a file (`ChooseFile(Open)`); Open recent opens the recent form; Quit
-//!   returns [`Effect::Quit`].
+//!   clears the file, marks it saved, closes every overlay, and resets the highlight, the
+//!   selection and the plot state; Open asks for a file (`ChooseFile(Open)`); Open recent opens
+//!   the recent form; Quit returns [`Effect::Quit`].
 //! - **Save** writes to `file` (`WriteFile { purpose: Save }`, the session's JSON); with no file
 //!   it acts as Save as. **Save as** asks for a file (`ChooseFile(Save)`, suggesting `file`).
 //!   A chosen path with no extension gets `.acas`. `FileWritten(Save, path)` sets `file`, marks
@@ -26,8 +26,9 @@
 //!   `Saved <name>` and emits `SaveRecent`.
 //! - **Open**: `FileChosen(Open, path)` → `ReadFile(path)`. `FileRead(path, text)` parses the
 //!   JSON: on success the session is replaced (`replace_all`, undoable), `file` is set, the
-//!   new revision is marked saved, the highlight, selection and plot state are reset, the path
-//!   is remembered, `Opened <name>` is said and `SaveRecent` emitted; on a parse error
+//!   new revision is marked saved, every overlay is closed and the highlight, selection and
+//!   plot state are reset, the path is remembered, `Opened <name>` is said and `SaveRecent`
+//!   emitted; on a parse error
 //!   `Open: <error>` is said and nothing changes. A file whose plot view is not usable
 //!   ([`PlotView::is_usable`]) opens with the default view instead, and the message says
 //!   `Opened <name> (plot view reset)`.
@@ -55,7 +56,7 @@ use crate::plot::PlotState;
 use crate::registry::opt;
 use crate::spec::{ChoiceOption, CommandId, Mode};
 use crate::state::AppState;
-use crate::update::refuse_if_busy;
+use crate::update::{leave_overlays, refuse_if_busy};
 
 /// The command ids of the file commands this module runs ([`run`]).
 const NEW: &str = "session.new";
@@ -261,11 +262,12 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
 }
 
 /// Installs `session` opened from `path`, as the window's Open does once the file is parsed:
-/// replaces the session (`replace_all`, undoable), sets `file`, goes to [`Mode::Home`], resets
-/// the highlight, the selection and the plot state ([`reset_view`]), and remembers `path` in
-/// the recent list. A plot view that is not usable ([`PlotView::is_usable`]) is reset to the
-/// default view, and `true` is returned to say the caller's message should mention it. The
-/// revision the session ends with — the plot-view reset included — is marked saved.
+/// replaces the session (`replace_all`, undoable), sets `file`, goes to [`Mode::Home`], closes
+/// every overlay and resets the highlight, the selection and the plot state ([`reset_view`]),
+/// and remembers `path` in the recent list. A plot view that is not usable
+/// ([`PlotView::is_usable`]) is reset to the default view, and `true` is returned to say the
+/// caller's message should mention it. The revision the session ends with — the plot-view
+/// reset included — is marked saved.
 pub(crate) fn install(state: &mut AppState, session: Session, path: PathBuf) -> bool {
     state.session.replace_all(session);
     state.file = Some(path.clone());
@@ -364,7 +366,8 @@ fn continue_with(state: &mut AppState, cont: Continuation) -> Vec<Effect> {
 
 /// Starts a new session, as the New command does: replaces the session with
 /// `prefs.new_session()` (`replace_all`, undoable), clears the file, marks the new revision
-/// saved and resets the highlight, the selection and the plot state ([`reset_view`]).
+/// saved, closes every overlay and resets the highlight, the selection and the plot state
+/// ([`reset_view`]).
 pub(crate) fn new_session(state: &mut AppState) {
     state.session.replace_all(state.prefs.new_session());
     state.file = None;
@@ -372,8 +375,10 @@ pub(crate) fn new_session(state: &mut AppState) {
     reset_view(state);
 }
 
-/// Resets the highlight, the selection and the plot state, keeping the pane's size.
+/// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), then
+/// resets the highlight, the selection and the plot state, keeping the pane's size.
 fn reset_view(state: &mut AppState) {
+    leave_overlays(state);
     state.highlight = None;
     state.selection = None;
     state.plot = PlotState {

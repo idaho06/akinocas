@@ -248,17 +248,23 @@ fn finish_add(state: &mut AppState, curve: Curve) {
 }
 
 /// Makes the curve at `index` the current one and shows the plot: the pane opens where it was
-/// last visible when it is Hidden, Beside at first, the selection is cleared and
-/// the mode becomes Plot.
+/// last visible when it is Hidden, Beside at first, then [`enter_plot`], and the message is
+/// cleared.
 fn show_curve(state: &mut AppState, index: usize) {
     state.plot.current = index;
     if state.session.pane() == PanePlace::Hidden {
         let place = state.session.last_pane();
         state.session.set_pane(place);
     }
+    enter_plot(state);
+    state.message = None;
+}
+
+/// Enters Plot mode: the selection is dropped — the plot shows whole curves, not a selected
+/// part — and the mode becomes Plot.
+pub(crate) fn enter_plot(state: &mut AppState) {
     state.selection = None;
     state.mode = Mode::Plot;
-    state.message = None;
 }
 
 /// The plot evaluator's angle unit of the session's angle setting.

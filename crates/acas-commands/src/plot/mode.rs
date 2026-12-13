@@ -7,7 +7,7 @@ use acas_session::PlotView;
 use crate::spec::Mode;
 use crate::state::AppState;
 
-use super::angle;
+use super::{angle, enter_plot};
 
 /// One arrow direction of the cross keys (`plot.cross_*`).
 #[derive(Clone, Copy, Debug)]
@@ -82,7 +82,7 @@ pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
     } else {
         state.plot.cross[1] = y;
     }
-    state.mode = Mode::Plot;
+    enter_plot(state);
 }
 
 /// A cross arrow (`plot.cross_*`): `pixels` pixels of the pane — one, ten with `Shift`. Not
