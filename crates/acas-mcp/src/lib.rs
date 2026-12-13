@@ -33,16 +33,6 @@ pub enum EngineSource {
     },
 }
 
-/// Installs the stderr-only tracing subscriber: stdout carries the JSON-RPC protocol, so logs
-/// go to stderr only; `try_init` leaves an already installed subscriber in charge instead of
-/// failing.
-fn install_tracing() {
-    let _ = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .try_init();
-}
-
 /// Runs `serve` on a dedicated thread and returns its exit code. rmcp drives stdin/stdout
 /// through tokio, so the service runs on its own current-thread runtime inside the thread;
 /// this call stays a plain blocking function for any caller. A panicking thread is exit code 1.
@@ -58,9 +48,9 @@ fn serve_on_thread(serve: impl FnOnce() -> i32 + Send + 'static) -> i32 {
 
 /// Serves MCP over stdin/stdout until the client disconnects, running engine jobs on `source`.
 /// `file`, when given, is the session file the server validates and loads before serving.
-/// Returns the process exit code.
+/// Returns the process exit code. The caller installs the tracing subscriber: stdout carries
+/// the JSON-RPC protocol, so the subscriber writes to stderr only.
 pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
-    install_tracing();
     serve_on_thread(move || server::run(file, source))
 }
 
@@ -69,17 +59,19 @@ pub fn serve_stdio_with(file: Option<PathBuf>, source: EngineSource) -> i32 {
 /// app drains each frame with `acas_commands::update()`. Every ping on `notify` — the app sends
 /// one per frame in which the entries document changed — becomes a
 /// `notifications/resources/updated` for subscribed clients. Returns the process exit code.
+/// The caller installs the tracing subscriber: stdout carries the JSON-RPC protocol, so the
+/// subscriber writes to stderr only.
 pub fn serve_stdio_windowed(
     requests: Sender<McpRequest>,
     notify: std::sync::mpsc::Receiver<()>,
 ) -> i32 {
-    install_tracing();
     serve_on_thread(move || server::run_windowed(requests, notify))
 }
 
 /// Serves MCP over stdin/stdout with the app's own `--engine-worker` as the engine. `file`, when
 /// given, is the session file the server validates and loads before serving. Returns the process
-/// exit code.
+/// exit code. The caller installs the tracing subscriber: stdout carries the JSON-RPC protocol,
+/// so the subscriber writes to stderr only.
 pub fn serve_stdio(file: Option<PathBuf>) -> i32 {
     let worker = match std::env::current_exe() {
         Ok(program) => WorkerCommand {

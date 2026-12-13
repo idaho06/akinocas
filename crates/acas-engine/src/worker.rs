@@ -9,6 +9,8 @@ use acas_expr::{parse_canonical, print_canonical};
 use std::any::Any;
 use std::io::{self, BufRead, Write};
 use std::thread;
+use std::time::Instant;
+use tracing::{debug, warn};
 
 /// How [`serve_with`] runs jobs and caps results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,13 +80,23 @@ pub fn serve_with<E: Engine>(
         }
         let (job, response) = match serde_json::from_str::<WorkerRequest>(&line) {
             Ok(req) => {
+                let start = Instant::now();
                 let response = run_job(&mut engine, &req.request, config)?;
+                debug!(
+                    job = req.job,
+                    elapsed_ms = start.elapsed().as_millis() as u64,
+                    "job done"
+                );
                 (req.job, response)
             }
-            Err(e) => (
-                job_id_of(&line),
-                Err(EngineError::Internal(format!("cannot read request: {e}"))),
-            ),
+            Err(e) => {
+                let job = job_id_of(&line);
+                warn!(job, error = %e, "cannot read request line");
+                (
+                    job,
+                    Err(EngineError::Internal(format!("cannot read request: {e}"))),
+                )
+            }
         };
         let reply = WorkerReply { job, response };
         let text = serde_json::to_string(&reply).map_err(io::Error::other)?;
@@ -123,10 +135,9 @@ fn run_job<E: Engine>(
                 check_caps(engine.run(req, &CancelToken::new()), config.max_chars)
             })?;
         Ok(job.join().unwrap_or_else(|payload| {
-            Err(EngineError::Internal(format!(
-                "panic: {}",
-                panic_message(&*payload)
-            )))
+            let message = panic_message(&*payload);
+            warn!(error = %message, "job panicked");
+            Err(EngineError::Internal(format!("panic: {message}")))
         }))
     })
 }

@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use acas_commands::{Action, AppState, Effect, FilePurpose, Registry, update};
+use tracing::{debug, warn};
 
 use crate::engine_host::EngineHost;
 
@@ -37,6 +38,7 @@ pub(crate) fn dispatch(
     while let Some(effect) = queue.pop_front() {
         match effect {
             Effect::RunEngine(job, request) => {
+                debug!(kind = "run_engine", ?job, "effect handled");
                 if let Err(reason) = host.submit(job, request) {
                     queue.extend(update(
                         state,
@@ -45,16 +47,21 @@ pub(crate) fn dispatch(
                     ));
                 }
             }
-            Effect::CancelEngine(job) => host.cancel(job),
+            Effect::CancelEngine(job) => {
+                debug!(kind = "cancel_engine", ?job, "effect handled");
+                host.cancel(job)
+            }
             Effect::WriteFile {
                 path,
                 text,
                 purpose,
             } => {
+                debug!(kind = "write_file", ?purpose, "effect handled");
                 let answer = write_answer(purpose, path, text.as_bytes());
                 queue.extend(update(state, registry, answer));
             }
             Effect::ReadFile(path) => {
+                debug!(kind = "read_file", "effect handled");
                 let answer = read_answer(path);
                 queue.extend(update(state, registry, answer));
             }
@@ -69,7 +76,11 @@ pub(crate) fn dispatch(
 pub(crate) fn write_answer(purpose: FilePurpose, path: PathBuf, bytes: &[u8]) -> Action {
     match acas_session::write_atomic(&path, bytes) {
         Ok(()) => Action::FileWritten(purpose, path),
-        Err(error) => Action::FileFailed(purpose, path, error.to_string()),
+        Err(error) => {
+            let message = error.to_string();
+            warn!(?purpose, error = %message, "file write failed");
+            Action::FileFailed(purpose, path, message)
+        }
     }
 }
 
@@ -80,6 +91,10 @@ pub(crate) fn write_answer(purpose: FilePurpose, path: PathBuf, bytes: &[u8]) ->
 pub(crate) fn read_answer(path: PathBuf) -> Action {
     match std::fs::read_to_string(&path) {
         Ok(text) => Action::FileRead(path, text),
-        Err(error) => Action::FileFailed(FilePurpose::Open, path, error.to_string()),
+        Err(error) => {
+            let message = error.to_string();
+            warn!(error = %message, "file read failed");
+            Action::FileFailed(FilePurpose::Open, path, message)
+        }
     }
 }

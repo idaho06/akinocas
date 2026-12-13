@@ -28,6 +28,7 @@ use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock};
+use std::time::Instant;
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{CancelToken, EngineOutput, EvalOrder};
@@ -44,6 +45,7 @@ use rmcp::{
     tool, tool_router,
 };
 use serde_json::{Value, json};
+use tracing::debug;
 
 use crate::DEFAULT_TIME_LIMIT_MS;
 use crate::server::{AkinoServer, Backend};
@@ -764,6 +766,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "substitute",
             McpRequestKind::Substitute {
                 expr: args.expr,
                 pairs: args.pairs,
@@ -781,7 +784,7 @@ impl AkinoServer {
         Parameters(args): Parameters<ParseArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         Ok(parse_reply(
-            self.dispatch(&context, McpRequestKind::Parse { expr: args.expr })
+            self.dispatch_tool(&context, "parse", McpRequestKind::Parse { expr: args.expr })
                 .await?,
         ))
     }
@@ -813,8 +816,9 @@ impl AkinoServer {
         let transient = transient.unwrap_or(false);
         let set_view = set_view.unwrap_or(false);
         let reply = self
-            .dispatch(
+            .dispatch_tool(
                 &context,
+                "plot",
                 McpRequestKind::PlotAdd {
                     exprs: exprs.clone(),
                     xmin,
@@ -839,8 +843,12 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<AppendArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Append { text: args.expr })
-            .await
+        self.call_text(
+            &context,
+            "append",
+            McpRequestKind::Append { text: args.expr },
+        )
+        .await
     }
 
     #[tool(
@@ -851,8 +859,12 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<EntryArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Entry { n: args.n as usize })
-            .await
+        self.call_text(
+            &context,
+            "entry",
+            McpRequestKind::Entry { n: args.n as usize },
+        )
+        .await
     }
 
     #[tool(
@@ -863,8 +875,12 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<StepsArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Steps { n: args.n as usize })
-            .await
+        self.call_text(
+            &context,
+            "steps",
+            McpRequestKind::Steps { n: args.n as usize },
+        )
+        .await
     }
 
     #[tool(
@@ -875,7 +891,8 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<EntriesArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Entries).await
+        self.call_text(&context, "entries", McpRequestKind::Entries)
+            .await
     }
 
     #[tool(
@@ -888,6 +905,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "define",
             McpRequestKind::Define {
                 lhs: args.lhs,
                 rhs: args.rhs,
@@ -906,6 +924,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "declare",
             McpRequestKind::Declare {
                 name: args.name,
                 domain: args.domain,
@@ -924,6 +943,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "declare_function",
             McpRequestKind::DeclareFunction {
                 name: args.name,
                 params: args.params,
@@ -943,6 +963,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "declare_vector",
             McpRequestKind::DeclareVector {
                 name: args.name,
                 values: args.values,
@@ -961,6 +982,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(
             &context,
+            "declare_matrix",
             McpRequestKind::DeclareMatrix {
                 name: args.name,
                 rows: args.rows,
@@ -977,7 +999,8 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<ResetArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Reset).await
+        self.call_text(&context, "reset", McpRequestKind::Reset)
+            .await
     }
 
     #[tool(
@@ -988,7 +1011,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<UndoArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Undo).await
+        self.call_text(&context, "undo", McpRequestKind::Undo).await
     }
 
     #[tool(
@@ -999,7 +1022,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(_args): Parameters<RedoArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(&context, McpRequestKind::Redo).await
+        self.call_text(&context, "redo", McpRequestKind::Redo).await
     }
 
     #[tool(
@@ -1010,7 +1033,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SaveArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_file(&context, &args.path, true).await
+        self.call_file(&context, "save", &args.path, true).await
     }
 
     #[tool(
@@ -1021,7 +1044,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<OpenArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_file(&context, &args.path, false).await
+        self.call_file(&context, "open", &args.path, false).await
     }
 
     #[tool(
@@ -1033,8 +1056,9 @@ impl AkinoServer {
         Parameters(args): Parameters<ScreenshotArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         Ok(screenshot_reply(
-            self.dispatch(
+            self.dispatch_tool(
                 &context,
+                "screenshot",
                 McpRequestKind::Screenshot {
                     target: args.target,
                 },
@@ -1179,7 +1203,10 @@ impl AkinoServer {
             time_limit_ms: call.time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
             order: call.order.map(EvalOrder::from),
         };
-        Ok(engine_reply(self.dispatch(context, kind).await?, format))
+        Ok(engine_reply(
+            self.dispatch_tool(context, command, kind).await?,
+            format,
+        ))
     }
 
     /// The entries list as its `#n: …` lines: dispatches an `EntriesLines` request through
@@ -1206,9 +1233,10 @@ impl AkinoServer {
     async fn call_text(
         &self,
         context: &RequestContext<RoleServer>,
+        tool: &str,
         kind: McpRequestKind,
     ) -> Result<CallToolResult, ErrorData> {
-        Ok(text_reply(self.dispatch(context, kind).await?))
+        Ok(text_reply(self.dispatch_tool(context, tool, kind).await?))
     }
 
     /// Dispatches a `Save` (`save` is true) or `Open` request for the path: the path policy
@@ -1217,6 +1245,7 @@ impl AkinoServer {
     async fn call_file(
         &self,
         context: &RequestContext<RoleServer>,
+        tool: &str,
         raw: &str,
         save: bool,
     ) -> Result<CallToolResult, ErrorData> {
@@ -1230,7 +1259,21 @@ impl AkinoServer {
         } else {
             McpRequestKind::Open { path }
         };
-        self.call_text(context, kind).await
+        self.call_text(context, tool, kind).await
+    }
+
+    /// Dispatches one tool call named `tool` through [`AkinoServer::dispatch`] — the single
+    /// place every `tools/call` passes through — and logs the call with its duration.
+    async fn dispatch_tool(
+        &self,
+        context: &RequestContext<RoleServer>,
+        tool: &str,
+        kind: McpRequestKind,
+    ) -> Result<McpReply, ErrorData> {
+        let start = Instant::now();
+        let result = self.dispatch(context, kind).await;
+        debug!(tool = %tool, elapsed_ms = start.elapsed().as_millis() as u64, "tool call");
+        result
     }
 }
 

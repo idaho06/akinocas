@@ -20,8 +20,8 @@ base64 = "0.23"
 rmcp = { version = "=3.13.0", features = ["server", "macros", "transport-io"] }
 serde_json = "1.0.154"
 tokio = { version = "=1.54.1", features = ["io-std", "rt", "sync", "time"] }
-# stderr-only logging for the stdio server: stdout stays protocol-only, so ansi stays off
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "std"] }
+# Structured events for the tool calls; the caller installs the stderr subscriber.
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
 
 [features]
 # Builds the thin `acas-mcp-serve` binary the handshake tests drive. `just test` runs with

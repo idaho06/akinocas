@@ -40,6 +40,16 @@ rfd = "0.18.0"
 clap = { version = "4.6.10", features = ["derive"] }
 # The platform's config directory.
 directories = "6.0.0"
+# Structured logging to stderr only (stdout is protocol in the worker and MCP modes);
+# `RUST_LOG` sets the filter and the default level is WARN. `tracing-log` bridges `log`
+# records (eframe, wgpu) into the subscriber.
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = [
+    "fmt",
+    "std",
+    "env-filter",
+    "tracing-log",
+] }
 toml = "1.2.3"
 tiny-skia = "0.11"
 # Only for its default features (Wayland client-side decorations, wayland-dlopen), which eframe's

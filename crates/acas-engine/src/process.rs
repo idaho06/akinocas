@@ -11,6 +11,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
+use tracing::{debug, info, warn};
 
 /// How to start a worker: `program args…`. The worker speaks the line protocol of
 /// [`crate::serve`] on stdin and stdout; its stderr is inherited.
@@ -85,20 +86,31 @@ impl ProcessRunner {
         if let Some(worker) = self.worker.take() {
             worker.kill();
         }
-        let _ = self.respawn();
+        if let Err(err) = self.respawn() {
+            warn!(error = %err, "worker respawn failed");
+        }
     }
 
-    /// Waits for the reply with job id `job` until `time_limit_ms` passes or `cancel` is set.
-    fn wait_reply(&mut self, job: u64, time_limit_ms: u64, cancel: &CancelToken) -> EngineResponse {
+    /// Waits for the reply with job id `job` until `time_limit_ms` passes or `cancel` is set;
+    /// `start` is when the job was sent, for the reply's elapsed time.
+    fn wait_reply(
+        &mut self,
+        job: u64,
+        time_limit_ms: u64,
+        cancel: &CancelToken,
+        start: Instant,
+    ) -> EngineResponse {
         let deadline = Instant::now().checked_add(Duration::from_millis(time_limit_ms));
         loop {
             if cancel.is_cancelled() {
+                warn!(job, reason = "cancelled", "worker killed");
                 self.replace_worker();
                 return Err(EngineError::Cancelled);
             }
             let now = Instant::now();
             let wait = match deadline {
                 Some(deadline) if now >= deadline => {
+                    warn!(job, reason = "timeout", "worker killed");
                     self.replace_worker();
                     return Err(EngineError::Timeout);
                 }
@@ -112,12 +124,18 @@ impl ProcessRunner {
             match received {
                 Ok(line) => {
                     if let Some(response) = reply_for(&line, job) {
+                        debug!(
+                            job,
+                            elapsed_ms = start.elapsed().as_millis() as u64,
+                            "reply received"
+                        );
                         return response;
                     }
                     // A stale reply or a junk line: drop it and keep waiting.
                 }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => {
+                    warn!(job, reason = "worker stopped", "worker killed");
                     self.replace_worker();
                     return Err(EngineError::Internal("engine worker stopped".into()));
                 }
@@ -135,8 +153,11 @@ impl Engine for ProcessRunner {
     /// is refused with [`EngineError::TooLarge`] before anything is sent: the worker reads
     /// a whole line before looking at it, so the sender enforces the cap.
     fn run(&mut self, req: &EngineRequest, cancel: &CancelToken) -> EngineResponse {
-        if self.worker.is_none() {
-            self.respawn()?;
+        if self.worker.is_none()
+            && let Err(err) = self.respawn()
+        {
+            warn!(error = %err, "worker respawn failed");
+            return Err(err);
         }
         let job = self.next_job;
         self.next_job += 1;
@@ -148,15 +169,18 @@ impl Engine for ProcessRunner {
                 "request has {chars} characters"
             )));
         }
+        let start = Instant::now();
         let sent = self
             .worker
             .as_mut()
             .is_some_and(|worker| send(worker, &line).is_ok());
         if !sent {
+            warn!(job, reason = "worker stopped", "worker killed");
             self.replace_worker();
             return Err(EngineError::Internal("engine worker stopped".into()));
         }
-        self.wait_reply(job, req.time_limit_ms, cancel)
+        debug!(job, "job sent");
+        self.wait_reply(job, req.time_limit_ms, cancel, start)
     }
 }
 
@@ -235,7 +259,10 @@ fn spawn_worker(cmd: &WorkerCommand) -> Result<(Worker, Capabilities), EngineErr
         child,
     };
     match worker.await_ready() {
-        Ok(capabilities) => Ok((worker, capabilities)),
+        Ok(capabilities) => {
+            info!(pid = worker.child.id(), "worker spawned");
+            Ok((worker, capabilities))
+        }
         Err(e) => {
             worker.kill();
             Err(e)

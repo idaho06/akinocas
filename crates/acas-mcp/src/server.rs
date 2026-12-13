@@ -1,7 +1,7 @@
 //! The MCP server: the rmcp handler for one server process and the stdio loop that runs it.
 //!
 //! Invariant: stdout is the protocol channel, so only rmcp writes to it; diagnostics go to
-//! stderr through the subscriber [`crate::serve_stdio`] installs.
+//! stderr through the subscriber the caller installs.
 
 use std::collections::HashSet;
 use std::path::PathBuf;

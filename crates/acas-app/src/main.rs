@@ -12,6 +12,9 @@ use acas_app::fonts::install_fonts;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // The subscriber first, before any branch: the worker and the MCP server log to stderr
+    // only, because their stdout is protocol.
+    acas_app::logging::init();
     // The command line first: `--version`, `--help`
     // and a bad argument are clap's errors, printed with their exit code; the hidden
     // `--engine-worker` runs the engine worker instead of opening a window.
