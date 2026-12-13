@@ -246,12 +246,10 @@ pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effec
     match Session::from_json(text) {
         Ok(session) => {
             let view_reset = install(state, session, path.clone());
-            let name = file_name(&path);
-            let message = if view_reset {
-                format!("Opened {name} (plot view reset)")
-            } else {
-                format!("Opened {name}")
-            };
+            let mut message = format!("Opened {}", file_name(&path));
+            if view_reset {
+                message.push_str(" (plot view reset)");
+            }
             state.info(message);
             vec![Effect::SaveRecent(state.recent.clone())]
         }
@@ -274,12 +272,10 @@ pub(crate) fn install(state: &mut AppState, session: Session, path: PathBuf) -> 
     state.mode = Mode::Home;
     reset_view(state);
     remember(&mut state.recent, &path);
-    let view_reset = if state.session.plot_view().is_usable() {
-        false
-    } else {
+    let view_reset = !state.session.plot_view().is_usable();
+    if view_reset {
         state.session.set_plot_view(PlotView::default());
-        true
-    };
+    }
     state.saved_revision = state.session.revision();
     view_reset
 }

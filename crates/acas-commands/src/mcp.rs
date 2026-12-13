@@ -445,6 +445,10 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
                 .unwrap_or_else(|| "typed".to_owned());
             McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(n, entry), origin)))
         }),
+        // Reset and Open are refused while an engine job runs: the busy message is the reply.
+        McpRequestKind::Reset | McpRequestKind::Open { .. } if state.busy() => {
+            send(reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+        }
         McpRequestKind::Reset => reset_reply(state, reply),
         McpRequestKind::Undo => undo_redo_reply(state, true, reply),
         McpRequestKind::Redo => undo_redo_reply(state, false, reply),
@@ -731,14 +735,8 @@ fn save(state: &AppState, path: &str) -> Result<String, String> {
 }
 
 /// The MCP `reset`: starts a new session like the window's New command
-/// ([`files::new_session`]), without the unsaved-changes form, and replies `session reset`;
-/// while an engine job runs the request is refused with the busy message and the session is
-/// left alone.
+/// ([`files::new_session`]), without the unsaved-changes form, and replies `session reset`.
 fn reset_reply(state: &mut AppState, reply: &Sender<McpReply>) {
-    if state.busy() {
-        send(reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
-        return;
-    }
     files::new_session(state);
     send(reply, McpReply::Text(Ok("session reset".to_owned())));
 }
@@ -747,12 +745,8 @@ fn reset_reply(state: &mut AppState, reply: &Sender<McpReply>) {
 /// ([`files::install`]), without the unsaved-changes form, and replies
 /// `opened {path}: N entries` — with ` (plot view reset)` appended when the file's plot view
 /// was not usable and was reset to the default view. The file is loaded before the state is
-/// touched, so a failure leaves everything unchanged; while an engine job runs the request is
-/// refused with the busy message and nothing is read.
+/// touched, so a failure leaves everything unchanged.
 fn open(state: &mut AppState, path: &str) -> Result<String, String> {
-    if state.busy() {
-        return Err(BUSY_MESSAGE.to_owned());
-    }
     match Session::load_from(Path::new(path)) {
         Ok(session) => {
             let count = session.entries().len();
