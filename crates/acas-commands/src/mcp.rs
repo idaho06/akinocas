@@ -541,16 +541,20 @@ fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
     }
 }
 
-/// The MCP `declare`: the sign domains are intervals of the real line, so they declare `real`
+/// The MCP `declare`: the name must be a variable name — an invalid one replies an error and
+/// appends nothing; the sign domains are intervals of the real line, so they declare `real`
 /// plus the interval; anything else replies an error listing what is accepted — the canonical
 /// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists.
 fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpReply>) {
+    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+        return;
+    };
     let domain = domain.to_lowercase();
     let word = domain.as_str();
     let expr = if DECLARATION_DOMAINS.contains(&word) {
-        build::declare(name, word, "all")
+        build::declare(&name, word, "all")
     } else if word != "all" && DECLARATION_INTERVALS.contains(&word) {
-        build::declare(name, "real", word)
+        build::declare(&name, "real", word)
     } else {
         let accepted = DECLARATION_DOMAINS
             .iter()
