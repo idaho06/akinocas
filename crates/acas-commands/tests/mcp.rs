@@ -5,14 +5,14 @@
 use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, Registry,
-    ReplyTx, update,
+    Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms,
+    Preferences, Registry, ReplyTx, update,
 };
 use acas_engine::{EngineError, EngineOp, EngineOutput, SimplifyOptions};
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
-use acas_session::{PanePlace, Provenance};
+use acas_session::{AngleUnit, PanePlace, PlotView, Provenance};
 
 fn typed(text: &str) -> Expr {
     parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
@@ -530,6 +530,87 @@ fn save_and_open_round_trip() {
     apply(&mut state, req);
     assert!(text_reply(&rx).is_ok());
     assert_eq!(state.session.entries().len(), 1);
+}
+
+/// A state with `x` appended and highlighted, a file name and a degree-angle preference.
+fn state_with_an_entry() -> AppState {
+    let mut state = AppState::new();
+    let (prefs, issues) = Preferences::from_toml("[session_defaults]\nangle_unit = \"degree\"\n");
+    assert!(issues.is_empty(), "{issues:?}");
+    state.prefs = prefs;
+    let id = state
+        .session
+        .append(typed("x"), Some("x".to_owned()), Provenance::Authored);
+    state.highlight = Some(id);
+    state.file = Some("old.acas".into());
+    state
+}
+
+#[test]
+fn reset_starts_a_new_session_like_the_new_command() {
+    let mut state = state_with_an_entry();
+    let (req, rx) = request(McpRequestKind::Reset);
+    apply(&mut state, req);
+    assert!(text_reply(&rx).is_ok());
+    assert!(state.session.entries().is_empty());
+    assert_eq!(state.session.settings().angle_unit, AngleUnit::Degree);
+    assert_eq!(state.highlight, None);
+    assert_eq!(state.file, None);
+    assert!(!state.dirty(), "the new session is the saved one");
+    // The replacement is one undo step, so the old entries come back.
+    let (req, rx) = request(McpRequestKind::Undo);
+    apply(&mut state, req);
+    text_reply(&rx).expect("ok");
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn open_installs_the_file_like_the_open_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.acas");
+    let mut saved = acas_session::Session::new();
+    saved.append(typed("y"), Some("y".to_owned()), Provenance::Authored);
+    saved.set_plot_view(PlotView {
+        x: (5.0, 1.0),
+        ..PlotView::default()
+    });
+    saved.save_to(&path).expect("saved");
+    let mut state = state_with_an_entry();
+    let (req, rx) = request(McpRequestKind::Open {
+        path: path.to_str().expect("utf-8").to_owned(),
+    });
+    apply(&mut state, req);
+    let line = text_reply(&rx).expect("ok");
+    assert!(line.contains("plot view reset"), "{line}");
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(state.file.as_deref(), Some(path.as_path()));
+    assert!(!state.dirty(), "the opened session is the saved one");
+    assert_eq!(state.highlight, None);
+    assert_eq!(*state.session.plot_view(), PlotView::default());
+}
+
+#[test]
+fn reset_and_open_are_refused_while_a_job_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("q.acas");
+    acas_session::Session::new().save_to(&path).expect("saved");
+    let mut state = AppState::new();
+    start_ui_job(&mut state);
+    for kind in [
+        McpRequestKind::Reset,
+        McpRequestKind::Open {
+            path: path.to_str().expect("utf-8").to_owned(),
+        },
+    ] {
+        let (req, rx) = request(kind);
+        let effects = apply(&mut state, req);
+        assert!(effects.is_empty(), "{effects:?}");
+        let Err(error) = text_reply(&rx) else {
+            panic!("a busy app refuses");
+        };
+        assert!(error.contains("computing"), "{error}");
+        assert_eq!(state.session.entries().len(), 1, "the session is kept");
+    }
 }
 
 #[test]
