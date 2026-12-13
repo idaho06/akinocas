@@ -3603,100 +3603,100 @@ choices are in [ADR 0042](adr/0042-code-review-follow-ups.md).
 - **Status:** A–F done 2026-12-13. Open: the owner's live check, `just ci` on the Windows VM (the
   render snapshot rounds to 0.1 px; confirm it is stable there).
 
-## Phase 11 — Exploring Derive follow-ups (ADRs 0043–0045, Proposed)
+## Phase 11 — Exploring Derive follow-ups (ADRs 0043–0044, Proposed; tiers 2 and 1)
 
 From [research/exploring-derive-ch1-2-gaps.md](research/exploring-derive-ch1-2-gaps.md): replaying
-chapters 1–2 of *Exploring Derive* through `akinocas --mcp` left the gaps below. **Proposed**: the
-owner confirms the order and the three ADRs before any step starts.
+chapters 1–2 of *Exploring Derive* through `akinocas --mcp` left the gaps below. Scope decided by the
+owner 2026-12-13: the small fixes and the whole exercises (P11.1–P11.10); radix (ADR 0045), the
+step-by-step Build tool and the plot-window controls over MCP are a backlog. The Derive checks that decide
+the forms are 61–70 of [research/derive-reference.md](research/derive-reference.md) §2j.
 
 - **Executor (every step unless noted):** Claude writes the tests, vibe implements, then vibe
   `simplify` (a Claude-only step is marked). Vibe sees only the committed HEAD: name the base commit.
 - **Commits:** `test(<crate>): …`, then `fix|feat(<crate>): …`, then optionally `refactor(<crate>): …`.
 - **Acceptance (every step):** `just test <crate>`, `just lint`, and the step's own check; the phase
-  ends with `just ci`, `just doc`, `just mcp-smoke` and a replay of chapters 1–2 (the transcript
-  file in `research/`) with no workaround left.
-- **Regression baseline (first):** turn the transcript into `crates/acas-mcp/tests/exploring_derive.rs`,
-  with the gap calls marked `#[ignore]`/expected-failure; each step below un-ignores its calls.
+  ends with `just ci`, `just doc`, `just mcp-smoke`, the Windows VM and a replay of chapters 1–2 with
+  no workaround left.
+- **Regression baseline (S1):** `crates/acas-app/tests/exploring_derive.rs` replays the transcript over
+  the headless MCP binary with the real engine (`acas-mcp` has no symplex dependency, so its tests cannot).
+  A gap test asserts only "is an error" or "is not the book answer"; the step flips it to the book answer.
+  No `#[ignore]`: `just test-slow` runs every ignored test.
+- **Order:** S0 docs → owner confirms ADRs 0043–0044 → S1 baseline → P11.1, P11.2, P11.3 (parallel vibe jobs,
+  disjoint scopes) and P11.6 → P11.7 a–d → P11.8 → P11.9 → P11.10 (with P11.4) → P11.5 → phase check.
 
 ### Tier 2 — wrong or missing results (small, independent; do first)
 
-### P11.1 Trailing `=` entries work in `append` (bug)
-- **Scope:** `acas-expr` (parser), `acas-commands`.
-- **Spec:** `38*42 =` (rule R1 in `input-syntax.md`) stores `expr = Simplify(expr)`; today `append`
-  replies "unexpected end of input".
-- **Acceptance:** `just test acas-expr`; `append("38*42 =")` → `38*42 = 1596`.
+### P11.1 Trailing `=` entries work in `append` (bug in the MCP path)
+- **Scope:** `acas-commands` (`mcp.rs` `apply`, `run.rs`). The parser already has `parse_input` →
+  `Input::Guess` and the GUI uses it; the MCP `append` calls plain `parse`.
+- **Spec:** `38*42 =` (rule R1 in `input-syntax.md`) starts the Guess job and replies the new entry's `#n`
+  line (`38*42 = 1596`) through both MCP backends; a failed job replies the error and appends nothing.
+- **Acceptance:** `just test acas-commands`; `append("38*42 =")` over the real engine.
 
 ### P11.2 Simplify reduces complex powers and nested fractions
-- **Scope:** `acas-symplex`.
-- **Spec:** `simplify((1+i)^13)` → `-64 - 64i` (`expand` already does); `simplify(phi(phi(x)))` with
-  `phi(x) := 1+1/x` → `(2x+1)/(x+1)`.
+- **Executor:** Claude spike (which symplex call), then vibe. **Scope:** `acas-symplex` (`ops/simplify.rs`,
+  `present.rs`).
+- **Spec (Derive checks 67):** `simplify((1+i)^13)` → `-64 - 64i`; with `phi(x) := 1+1/x`,
+  `simplify(phi(phi(x)))` → `2 - 1/(x+1)` (not a single fraction; `factor` gives `(2x+1)/(x+1)`).
 - **Acceptance:** `just test acas-symplex` (goldens); book P11 and P25.
 
 ### P11.3 Matrix `1/p` inverts, `.` is the matrix product
-- **Scope:** `acas-expr` (`.` must not clash with decimals: `m.m` vs `1.5`), `acas-symplex`.
-- **Acceptance:** `1/p` = `p^-1`; `m.m` = `m*m`.
-
-### P11.4 Degree unit and angle mode
-- **Executor:** Claude spike (does symplex handle degrees?), then vibe. Needs the `angle` option of ADR 0044.
-- **Scope:** `acas-expr`, `acas-session`, `acas-symplex`.
-- **Acceptance:** `sin(30°)` = `1/2`; `30deg` parses as the unit, not 30·d·e·g.
-
-### P11.5 Numeric roots and `LambertW`
-- **Scope:** `acas-symplex`/`acas-engine`; parser: `lambertw(x, k)` round-trips.
-- **Acceptance:** `approximate(solve(x^10=2^x))` gives numbers; `approximate(LambertW(…))` works.
+- **Scope:** `acas-expr` (`lexer.rs`, `parser.rs`: `.` must not clash with decimals, `m.m` vs `1.5`),
+  `acas-symplex` (`ops/matrix.rs`).
+- **Acceptance (check 66):** `1/p` = `p^-1`; `m.m` = `m*m`.
 
 ### P11.6 Large approximations print as `1.024·10^13`
-- **Scope:** `acas-expr` printers, `acas-render`.
-- **Acceptance:** snapshot (`insta`) of the P26 table; no `1024e10`.
+- **Scope:** `acas-expr` printers (canonical, LaTeX, MathML), `acas-render`. Canonical text is the serde
+  format and every MCP reply shows it, so the invariant is **round trip**: a property test (any `Decimal`
+  prints and lexes back to itself) comes first; the lexer already reads `1.024e13` as `{1024, 10}`.
+- **Spec (check 68):** a mantissa with one digit before the point, no trailing zeros, switching at about 10^5
+  (and below 10^-5); LaTeX `1.024\cdot 10^{13}`.
+- **Acceptance:** `insta` snapshot of the P26 table; no `1024e10`; the owner's live check of the entries pane.
 
 ### Tier 1 — whole exercises (ADR 0043 first; the chain is sequential)
 
-### P11.7 ADR 0043 steps: generic calls → `vector` → `iterates` → element-wise commands
-- **Executor:** Claude (confirm ADR) → vibe, four sub-steps, each its own test/feat commits.
-- **Scope:** `acas-expr` (generic call node), then `acas-engine`/`acas-symplex` (`vector`,
-  `iterates`), then `acas-engine` (mapping over lists), then `acas-mcp` (replies).
-- **Acceptance:** book P7, P25 (`iterates`), P26, P27 as typed; `derivative([x,x^2],x)` = `[1, 2x]`;
-  a command that cannot map names the command and the element.
+### P11.7 ADR 0043 steps: `vector`/`iterates` names → evaluation → element-wise commands → replies
+- **P11.7a (`acas-expr`):** Claude spike on the representation (a name-aware binder test on `Head::Fn`, or
+  two new heads: about 12 files in 4 crates), then tests and vibe; split into compile-fix and behaviour
+  steps if new heads win. Parse, canonical round trip, free variables, substitution, printers.
+- **P11.7b (`acas-symplex`, new `ops/lists.rs`):** evaluate both (checks 61–62), cap 1 000, empty range.
+- **P11.7c (same module):** `derivative`, `integrate`, `limit`, `taylor`, `sum`/`prod` over a list body map
+  element-wise (check 63); `solve` does not; a message that names the command and the element.
+- **P11.7d (`acas-commands`, `acas-mcp`):** replies, tool descriptions, the `acas://syntax` manual.
+- **Acceptance:** book P7, P25 (`iterates`), P26, P27 as typed; `derivative([x,x^2],x)` = `[1, 2x]`.
 
 ### P11.8 Plot points and parametric curves
-- **Scope:** `acas-plot`, `acas-mcp` (`plot`), `acas-session` (plot view).
-- **Spec:** `[x(t), y(t)]` plots over a parameter range (default: the view); `[a, b]` plots a
-  point/segment; one curve per list element (ADR 0043 §5).
+- **Scope:** `acas-plot` (`classify.rs`, a point kind), `acas-mcp` (`plot` gets `t_min`/`t_max`, default
+  −π..π as the GUI), `acas-commands` (`mcp.rs::plot_add_svg`), `acas-session` (plot view).
+- **Spec:** a 2-vector in one free variable is a parametric curve in that variable (`[1,y]` is a vertical
+  line); a numeric pair is a point; one curve per element of a list of such vectors (ADR 0043 §5). Plotting
+  the result of `vector(…)` stays append, simplify, plot `#n`.
 - **Acceptance:** `plot(["[cos t, sin t]","[1,y]"])` succeeds; P22 picture and the circle.
 
-### P11.9 Trig expand (`Manage Trigonometry Expand`)
-- **Executor:** Claude spike first (does symplex expose multiple-angle expansion?), then vibe.
-- **Scope:** `acas-symplex`; a command/menu entry (`Manage ▸ Trig ▸ Expand`) and an MCP `expand`
-  mode (`trig`), because plain `expand` must keep its current meaning.
-- **Acceptance:** `sin(6x)` → `(32 sin⁵x − 32 sin³x + 6 sin x) cos x`; `sin(x+y)` expands.
+### P11.9 Trig expand
+- **Executor:** Claude spike first, then vibe. **Scope:** `acas-mcp` (`simplify` gets `trig`), `acas-commands`
+  (`mcp.rs::engine_op`), `acas-symplex` only if the printed form differs. Trigonometry is a command option
+  (ADR 0019) and the GUI form already has it: no menu entry and no `set_option`.
+- **Acceptance (check 69, Derive's own forms):** `sin(x+y)` → `cos x sin y + sin x cos y`; `sin(2x)` →
+  `2 sin x cos x`; `cos(3x)` → `cos x (1 − 4 sin²x)`; `sin(6x)` → `6 sin x cos x − 32 sin³x cos³x`.
 
-### P11.10 ADR 0044: session options, Word input mode, `set_option`/`get_options`
-- **Executor:** Claude (confirm ADR) → vibe.
-- **Scope:** `acas-expr` (mode argument to parse), `acas-session` (options, `.acas`), `acas-commands`,
-  `acas-app` (Options menu), `acas-mcp` (tools).
-- **Acceptance:** book P15 end to end; options survive `save`/`open`; `reset` and `undo` handle them.
+### P11.10 ADR 0044: `set_option`/`get_options`, session `digits`, then `deg` (P11.4)
+- **Executor:** Claude (confirm ADR) → vibe, two commits.
+- **Scope:** `acas-session` (`digits`, file), `acas-commands` and `acas-mcp` (the tools), `acas-expr` and
+  `acas-symplex` (`deg`).
+- **Acceptance:** book P15 end to end; options survive `save`/`open`; `undo` reverts an option; `sin(30°)` =
+  `1/2` in radian and in degree mode (check 64); `30deg` parses as the unit, not 30·d·e·g.
 
-### P11.11 ADR 0045: radix (low priority)
-- **Scope:** `acas-expr`, `acas-session`, `acas-mcp`. **Acceptance:** book P23.
+### P11.5 Numeric roots and `LambertW`
+- **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
+- **Scope:** `acas-expr` (`lambertw(x, k)` round-trips), `acas-symplex`.
+- **Acceptance:** `approximate(solve(x^10=2^x))` gives numbers; `approximate(LambertW(…))` works.
 
-### Tier 3 — polish and tooling
-
-### P11.12 Step-by-step Build tool
-- **Executor:** Claude (design; ADR 0013 defers step-by-step explanations) → vibe.
-- **Spec:** `apply_step(entry, op, operand)` applies an operation to both sides of an equation and
-  lands the result as an entry (P9 without hand-written `3x+5-5=21-5`).
-
-### P11.13 Plot-window controls over MCP
-- **Scope:** `acas-mcp`, `acas-session`. Cursor, zoom (F9/F10), per-axis scale and ticks, reading
-  the coordinates under the cursor. After P11.8.
-
-### P11.14 Checks before deciding
-- **Executor:** Claude. Run `just derive` to see whether Solve restricts to real roots under a Real
-  declaration (today `solve` ignores it); reproduce the stray glyph above `x :∈ Real` (entry #62 in
-  the replay) with a screenshot test before filing it.
-
-**Order:** the regression baseline → P11.1, P11.2, P11.3 (independent, parallel vibe jobs with disjoint
-scopes) → P11.7 → P11.8 → P11.9 → P11.10 (with P11.4) → P11.5, P11.6 → P11.11–P11.14.
+### Backlog (not in this phase)
+- ADR 0045 radix (book P23); the step-by-step Build tool `apply_step(entry, op, operand)` (ADR 0013 defers
+  step-by-step explanations); plot-window controls over MCP (cursor, per-axis scale and ticks).
+- To reproduce before filing: the stray glyph above `x :∈ Real` (entry #62 of the replay), with a screenshot
+  test. Closed: Solve under a Real declaration (Derive ignores it too, check 65).
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

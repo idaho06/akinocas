@@ -1,39 +1,50 @@
-# ADR 0044 — Word input mode, a session precision, and an options tool for MCP
+# ADR 0044 — `set_option`/`get_options` for MCP, a session `digits`, and the `deg` unit
 
-- **Status:** Proposed (Claude, 2026-12-13; confirm before relying on it). Touches the input-syntax
-  rules N2, N3 and N4 and the open-behaviour rule of [ADR 0020](0020-derive-behaviour-by-default.md).
+- **Status:** Proposed (Claude, 2026-12-13, revised the same day against the code and the Derive checks
+  64–65 of [research/derive-reference.md](../research/derive-reference.md) §2j; confirm before relying on
+  it). **Amends** [ADR 0019](0019-command-options-not-global-settings.md) and the `digits` sentence of
+  [ADR 0009](0009-file-formats.md) for `digits` only, on the owner's decision of 2026-12-13.
 - **Date:** 2026-12-13
 
 ## Context
 
 *Exploring Derive* P15 starts with `Options Input Word`, then authors `force=mass*acceleration`.
-AkinoCAS only has Character mode: a run of letters is split into single-letter names, so
-`force` parses as f·o·r·c·e and `solve … vars=["mass"]` fails with a misleading error; only a
-subscripted name (`F=m_a*a`) works. `approximate` takes `digits` per call, where Derive has a
-session `Options Precision` the book changes and restores repeatedly (chapters 1–2).
+Word input mode, the angle unit, the domain and the precedence of implicit multiplication already are
+session settings (`acas-session` `SessionSettings`): they are in the preferences, the Settings menu
+and the `.acas` file. What is missing is the MCP side: no tool reads or sets them, so
+`solve force=mass*acceleration` fails with a misleading error in an MCP session. `approximate` takes
+`digits` per call, where Derive has a session `Options Precision` that the book changes and restores
+repeatedly (chapters 1–2). Derive also has the constant `deg` (π/180): `sin(30 deg)` is `1/2`; with
+`Angle := Degree` both `sin(30 deg)` and `sin(30)` are `1/2` (check 64), so `deg` does not convert twice.
 
 ## Decision (Proposed)
 
-1. **Input mode** is a session option `input = character | word`, default `character` (Derive's
-   default, ADR 0020). In `word`, a maximal run of letters is one name (rule N2 is skipped), `2xy`
-   becomes the name `xy` times 2 as in Derive; known function names (`sin`, `sqrt`, …) still win.
-   Rules N3, N4 and M1 are otherwise unchanged. The mode is saved in the `.acas` session (see
-   [document-model.md](../document-model.md)).
-2. **Precision** is a session option, `digits` (default 6 in the GUI as in Derive; the MCP default
-   stays 10 and `approximate`'s `digits` argument overrides it for one call).
-3. **MCP:** one new tool, `set_option(name, value)` for `input` (`character`/`word`), `digits`
-   (integer), `angle` (`rad`/`deg`, see the plan's degree step) and `radix` (ADR 0045), and
-   `get_options`. Options are session state, so `undo` and `reset` treat them like entries.
-4. **GUI:** the same options appear in `Options` (Input, Precision), which already exists as menu
-   names; this ADR only fixes their semantics.
+1. **MCP:** two tools, `set_option(name, value)` and `get_options`, covering the session settings that
+   exist: `input` (`character`/`word`), `angle` (`rad`/`deg`), `domain` (`real`/`complex`),
+   `implicit_mul`, and the new `digits`. Setting an option is an undoable session change (the
+   session's own `set_settings` already is one). Trigonometry, Logarithm and Branch stay command
+   options (ADR 0019) and are exposed as arguments of the MCP `simplify` tool, not as options.
+2. **`digits`** is a session setting, an optional integer: absent means the surface's own default
+   (the GUI preference, 6 as in Derive; the MCP, 10), so no existing result changes. It is saved in the
+   `.acas` file only when set. An explicit `digits` argument of `approximate` overrides it for one call.
+   This amends ADR 0019, whose list names "Approximate: digits" a command option: the argument stays,
+   and the session value is the default the argument falls back to.
+3. **`deg`** is a constant that stands for π/180 in radian mode and for 1 in degree mode, so
+   `sin(30 deg)` is `1/2` in both. It is recognised in character mode as one name (it is not split into
+   `d·e·g`), printed as `°`, and in the engine converted by the angle setting. The exact tree form is
+   chosen by the step's spike.
+4. **Word mode** is the existing `input_mode`; its semantics (a maximal run of letters is one name, known
+   function names win) are unchanged. `set_option(input, word)` followed by
+   `solve force=mass*acceleration` for `mass` is the acceptance case.
 
 ## Consequences
 
-- The parser takes a mode argument; every call site of `parse` passes the session's mode.
+- `acas-session` gains `digits`; `acas-commands` the two requests; `acas-mcp` the two tools.
 - Entries typed before a mode change keep their parsed tree; the typed text is shown as typed.
-- Open (owner): whether the `.acas` format records the mode per file or per entry.
+- Open (owner): whether the `.acas` format records the mode per file (today) or per entry.
 
 ## Tests
 
-`acas-expr`: N2 in both modes; `acas-session`: save/open round trip of options;
-`acas-mcp`: P15 (`solve force=mass*acceleration` for `mass`) after `set_option(input, word)`.
+`acas-session`: the `digits` round trip and its absence from files that never set it; `acas-commands`
+and `acas-mcp`: `set_option`/`get_options`, undo of an option, what `reset` does to options;
+`acas-expr`/`acas-symplex`: `deg` in both angle modes; `acas-app`: P15 over the real engine.

@@ -54,15 +54,14 @@ Partly: P7 (lists, only as literals), P11, P15, P22 (graph), P26, P27.
 **B. Different results from Derive**
 7. `simplify((1+i)^13)` stays `(1 + i)^13`; Derive returns −64 − 64i (P11). `expand` and `approximate` do
    give it. Complex arithmetic should be reduced by Simplify.
-8. `simplify(phi(phi(x)))` gives `1/(1/x+1) + 1`; Derive combines it to a single fraction. `factor` does
-   (P25).
+8. `simplify(phi(phi(x)))` gives `1/(1/x+1) + 1`; Derive's Simplify gives `2-1/(x+1)` (check 67), and
+   the single fraction `(2x+1)/(x+1)` is Factor Rational's answer, which `factor` already gives (P25).
 9. `1/p` for a matrix stays `1/[[…]]` (P7: "1/p or p^-1 for inverses"); `p^-1` works. A dot operator for
    matrix product (`m.m`, P7) is a parse error; `m*p` already does the product.
 10. `sin(30deg)` is read as 30·d·e·g; there is no degree unit or degree mode toggle for angles in input
     (P7 trig table, Chapter 9 later). Only `pi/6` works.
 11. `solve` ignores a `Real` declaration: with `x :∈ Real` in the session, `x^6-1=0` still returns all six
-    complex roots and `x^2+1=0` returns ±i. The book's P6 ("for all roots") matches the output; whether
-    Derive 3.14 restricts to real roots under a Real declaration is unverified (`just derive` can check).
+    complex roots and `x^2+1=0` returns ±i. Derive 3.14 does the same (check 65): **not a gap**.
 12. `solve(x^10=2^x)` returns symbolic LambertW branches and the lambertw spelling does not round-trip
     (parse error) or approximate; P26 expects a numeric crossing (between 58 and 59, from the table).
     The solver offers no numeric root finder.

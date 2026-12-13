@@ -67,9 +67,9 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0038](adr/0038-mcp-server-and-eval.md) | LLM access: `akinocas --mcp` MCP server over stdio (rmcp) with one stateful session, live-window mirror, plot tool, 60 s limit; plus the `akinocas --eval` one-shot | Decided |
 | [0039](adr/0039-mcp-llm-ergonomics.md) | MCP ergonomics for LLM runners, six self-contained items (P1 screenshot PNG, P2 plot multi/transient/set-view/raster-safe SVG, P4 structured replies, P6 `parse` dry-run, P7 `steps` show-work, P8 live `acas://entries` resource + `undo`/`redo`) | Decided |
 | [0042](adr/0042-code-review-follow-ups.md) | Code-review follow-ups (2026-12-10): session replacement closes overlays, request-line cap, `fold_diff` within the derivative cap, tracing with `RUST_LOG`, insta snapshots | Proposed |
-| [0043](adr/0043-list-generators-and-elementwise-commands.md) | `vector`/`iterates` list generators, generic multi-argument calls, and commands applied to each list element (supersedes the ADR 0012 deferral) | Proposed |
-| [0044](adr/0044-word-input-mode-and-session-options.md) | Word input mode, a session precision and a `set_option` MCP tool | Proposed |
-| [0045](adr/0045-radix-options.md) | `Options Radix` for integer input and output, no literal base syntax | Proposed |
+| [0043](adr/0043-list-generators-and-elementwise-commands.md) | `vector`/`iterates` list generators and commands applied to each list element (supersedes the ADR 0012 deferral) | Proposed |
+| [0044](adr/0044-word-input-mode-and-session-options.md) | `set_option`/`get_options` for MCP, a session `digits`, the `deg` unit | Proposed |
+| [0045](adr/0045-radix-options.md) | `Options Radix` for integer input and output, no literal base syntax (deferred) | Proposed |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
