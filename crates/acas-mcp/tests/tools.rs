@@ -781,6 +781,51 @@ fn save_and_open_refuse_paths_outside_the_cwd_or_not_acas() {
     s.finish();
 }
 
+#[cfg(unix)]
+#[test]
+fn save_and_open_refuse_symlinks_that_leave_the_cwd() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_owned();
+    let outside = tempfile::tempdir().unwrap();
+    // A directory link: `out/x.acas` is lexically under the CWD but lands outside it.
+    symlink(outside.path(), cwd.join("out")).unwrap();
+    // A file link to a file that is not an `.acas` file, outside the CWD.
+    let target = outside.path().join("target.txt");
+    std::fs::write(&target, "precious").unwrap();
+    symlink(&target, cwd.join("f.acas")).unwrap();
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    for path in ["out/x.acas", "f.acas"] {
+        let res = s.call(2, "save", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "save {path}: {res}");
+        let res = s.call(3, "open", json!({"path": path}));
+        assert_eq!(res["result"]["isError"], json!(true), "open {path}: {res}");
+    }
+    assert!(
+        !outside.path().join("x.acas").exists(),
+        "nothing was written outside"
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "precious");
+    s.finish();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_inside_the_cwd_still_works() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_owned();
+    let mut s = Server::spawn_in_cwd(json!([]), dir);
+    s.handshake();
+    let res = s.call(2, "save", json!({"path": "real.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    symlink(cwd.join("real.acas"), cwd.join("link.acas")).unwrap();
+    let res = s.call(3, "open", json!({"path": "link.acas"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
 #[test]
 fn declare_function_vector_and_matrix_append_definitions() {
     let mut s = Server::spawn(json!([]));
