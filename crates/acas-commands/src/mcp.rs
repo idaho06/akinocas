@@ -553,15 +553,14 @@ fn append_mcp(
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
     match parse_input(&text, &state.session.parse_context()) {
-        Ok(Input::Guess(expr)) => {
-            if state.busy() {
-                send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
-                Vec::new()
-            } else if let Some(spec) = registry.get(run::SIMPLIFY_ID) {
-                run::start_guess_mcp(state, spec, expr, text, reply)
-            } else {
-                Vec::new()
-            }
+        Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
+            Some(spec) => run::start_guess_mcp(state, spec, expr, text, reply),
+            None => Vec::new(),
+        },
+        // While a job already runs the busy message is the reply and no job starts.
+        Ok(Input::Guess(_)) => {
+            send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+            Vec::new()
         }
         Ok(Input::Expr(_)) | Err(_) => {
             append_typed(state, &text, &reply);

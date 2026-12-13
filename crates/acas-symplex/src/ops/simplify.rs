@@ -317,49 +317,46 @@ const MAX_COMPLEX_POWER: u64 = 1000;
 fn eval_complex_powers(expr: &Expr) -> Expr {
     match expr {
         Expr::Node(head, children) => {
-            let children: Vec<Expr> = children.iter().map(eval_complex_powers).collect();
-            let node = Expr::Node(head.clone(), children);
-            match pow_parts(&node) {
-                Some((base, exp)) => match complex_power(base, exp) {
-                    Some(value) => value,
-                    None => node,
-                },
-                None => node,
+            let node = Expr::Node(
+                head.clone(),
+                children.iter().map(eval_complex_powers).collect(),
+            );
+            // Only a `Pow` node is evaluated — as the complex value `complex_value` computes
+            // for it — any other node keeps its shape.
+            if let Expr::Node(Head::Pow, _) = &node
+                && let Some((re, im)) = complex_value(&node)
+            {
+                return complex_expr(re, im);
             }
+            node
         }
         leaf => leaf.clone(),
     }
 }
 
-/// The value of `base^exp` as an expression, when the base is a numeric complex number and
-/// `exp` a positive integer of at most [`MAX_COMPLEX_POWER`]; `None` otherwise.
-fn complex_power(base: &Expr, exp: &Expr) -> Option<Expr> {
+/// The exponent of a numeric complex power as a `u64`: a positive integer of at most
+/// [`MAX_COMPLEX_POWER`]; `None` for anything else.
+fn complex_exponent(exp: &Expr) -> Option<u64> {
     let exp = numeric_value(exp)?;
     if !exp.is_integer() || exp.numer().sign() != Sign::Plus {
         return None;
     }
     let n = u64::try_from(exp.numer()).ok()?;
-    if n > MAX_COMPLEX_POWER || n == 0 {
-        return None;
-    }
-    let (re, im) = complex_value(base)?;
-    let (re, im) = complex_pow(re, im, n);
-    Some(complex_expr(re, im))
+    (n <= MAX_COMPLEX_POWER).then_some(n)
 }
 
-/// The exact value of a numeric complex expression as `(re, im)`: a number literal, the
-/// imaginary unit `i`, and `Neg`, `Add`, `Mul`, `Div` and positive integer powers of those.
-/// `None` for anything else — a free variable, `pi`, `e`, `inf`, a function call, a
-/// non-integer power — so those expressions keep their nodes.
+/// The exact value of a numeric complex expression as `(re, im)`: a number literal (its real
+/// value, see [`numeric_value`]), the imaginary unit `i`, and `Neg`, `Add`, `Mul`, `Div` and
+/// positive integer powers of those. `None` for anything else — a free variable, `pi`, `e`,
+/// `inf`, a function call, a non-integer power — so those expressions keep their nodes.
 fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
     let zero = || BigRational::from_integer(BigInt::from(0));
+    let one = || BigRational::from_integer(BigInt::from(1));
+    if let Some(re) = numeric_value(expr) {
+        return Some((re, zero()));
+    }
     match expr {
-        Expr::Int(n) => Some((BigRational::from_integer(n.clone()), zero())),
-        Expr::Rational(q) => Some((q.clone(), zero())),
-        Expr::Decimal(d) => d.value().map(|v| (v, zero())),
-        Expr::Sym(name) if name.as_str() == "i" => {
-            Some((zero(), BigRational::from_integer(BigInt::from(1))))
-        }
+        Expr::Sym(name) if name.as_str() == "i" => Some((zero(), one())),
         Expr::Node(Head::Neg, children) => match children.as_slice() {
             [inner] => complex_value(inner).map(|(re, im)| (-re, -im)),
             _ => None,
@@ -373,13 +370,15 @@ fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
                     Some((ar + re, ai + im))
                 })
         }
-        Expr::Node(Head::Mul, factors) => factors.iter().map(complex_value).try_fold(
-            (BigRational::from_integer(BigInt::from(1)), zero()),
-            |(ar, ai), v| {
-                let (re, im) = v?;
-                Some(complex_mul(ar, ai, re, im))
-            },
-        ),
+        Expr::Node(Head::Mul, factors) => {
+            factors
+                .iter()
+                .map(complex_value)
+                .try_fold((one(), zero()), |(ar, ai), v| {
+                    let (re, im) = v?;
+                    Some(complex_mul(&ar, &ai, &re, &im))
+                })
+        }
         Expr::Node(Head::Div, children) => match children.as_slice() {
             [a, b] => {
                 let (ar, ai) = complex_value(a)?;
@@ -398,14 +397,7 @@ fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
         },
         Expr::Node(Head::Pow, children) => match children.as_slice() {
             [base, exp] => {
-                let exp = numeric_value(exp)?;
-                if !exp.is_integer() || exp.numer().sign() != Sign::Plus {
-                    return None;
-                }
-                let n = u64::try_from(exp.numer()).ok()?;
-                if n > MAX_COMPLEX_POWER || n == 0 {
-                    return None;
-                }
+                let n = complex_exponent(exp)?;
                 let (re, im) = complex_value(base)?;
                 Some(complex_pow(re, im, n))
             }
@@ -417,23 +409,30 @@ fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
 
 /// The product `(ar + ai·i)·(br + bi·i)`.
 fn complex_mul(
-    ar: BigRational,
-    ai: BigRational,
-    br: BigRational,
-    bi: BigRational,
+    ar: &BigRational,
+    ai: &BigRational,
+    br: &BigRational,
+    bi: &BigRational,
 ) -> (BigRational, BigRational) {
-    (&ar * &br - &ai * &bi, &ar * &bi + &ai * &br)
+    (ar * br - ai * bi, ar * bi + ai * br)
 }
 
-/// `(re + im·i)^n` for a positive `n` of at most [`MAX_COMPLEX_POWER`], by repeated
-/// multiplication.
+/// `(re + im·i)^n` for a positive `n` of at most [`MAX_COMPLEX_POWER`], by repeated squaring.
 fn complex_pow(re: BigRational, im: BigRational, n: u64) -> (BigRational, BigRational) {
     let mut acc = (
         BigRational::from_integer(BigInt::from(1)),
         BigRational::from_integer(BigInt::from(0)),
     );
-    for _ in 0..n {
-        acc = complex_mul(acc.0, acc.1, re.clone(), im.clone());
+    let mut factor = (re, im);
+    let mut n = n;
+    while n > 0 {
+        if n & 1 == 1 {
+            acc = complex_mul(&acc.0, &acc.1, &factor.0, &factor.1);
+        }
+        n >>= 1;
+        if n > 0 {
+            factor = complex_mul(&factor.0, &factor.1, &factor.0, &factor.1);
+        }
     }
     acc
 }
@@ -453,10 +452,11 @@ fn complex_expr(re: BigRational, im: BigRational) -> Expr {
 /// A non-zero rational as a literal expression: `Int` when integral, else `Rational`, wrapped
 /// in `Neg` when negative (the normal form of a negative literal). `None` for zero.
 fn rational_expr(q: BigRational) -> Option<Expr> {
-    if q.numer().sign() == Sign::NoSign {
+    let sign = q.numer().sign();
+    if sign == Sign::NoSign {
         return None;
     }
-    let negative = q.numer().sign() == Sign::Minus;
+    let negative = sign == Sign::Minus;
     let magnitude = if negative { -q } else { q };
     let literal = if magnitude.is_integer() {
         Expr::Int(magnitude.to_integer())
@@ -478,8 +478,7 @@ fn expand_quotient_sum(ctx: &Context, ex: &Ex, expr: &Expr) -> Option<Ex> {
     let ExprTree::Add { .. } = ex.to_tree() else {
         return None;
     };
-    let name = single_var(&free_names(expr))?;
-    let var = ctx.symbol(name);
+    let var = ctx.symbol(single_var(&free_names(expr))?);
     let rational = ex.ratsimp();
     let (numer, denom) = rational.as_numer_denom();
     match (numer.degree(&var), denom.degree(&var)) {

@@ -416,9 +416,9 @@ pub(crate) fn start_mcp(
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
 /// when a "run and simplify" chain is cancelled. An MCP request waiting on the job gets its
-/// reply after the results have landed as entries, so it can name the first one (see
-/// [`send_engine_reply`]) — except a trailing-`=` append, which gets the new entry's `#n`
-/// line as a text reply (see [`guess_done`]). Returns
+/// reply after the results have landed as entries, so it can name the first one: the engine
+/// reply for a run request, the new entry's `#n` line as a text reply for a trailing-`=`
+/// append (see [`send_done_reply`]). Returns
 /// no effects, except when a chain continues: then the next Simplify job's one
 /// [`Effect::RunEngine`].
 pub(crate) fn engine_done(
@@ -433,15 +433,13 @@ pub(crate) fn engine_done(
     let mcp_reply = pending.mcp_reply.clone();
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
-    // A trailing `=` append that started this job waits with a text reply, not the engine
+    // A trailing-`=` append that started this job waits with a text reply, not the engine
     // reply of a run request.
-    if let (PendingKind::Guess { .. }, Some(reply)) = (&pending.kind, &mcp_reply) {
-        return guess_done(state, registry, pending, reply.clone(), response);
-    }
+    let guess = matches!(&pending.kind, PendingKind::Guess { .. });
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
-            send_engine_reply(&mcp_reply, Ok(output), None);
+            send_done_reply(state, &mcp_reply, guess, &Ok(output), None);
             Vec::new()
         }
         Ok(output) => {
@@ -449,82 +447,54 @@ pub(crate) fn engine_done(
             // an MCP request is actually waiting for it.
             let reply_output = mcp_reply.as_ref().map(|_| output.clone());
             let (effects, first) = finish_ok(state, registry, pending, output);
-            let entry = first.and_then(|id| state.session.position_of(id));
             if let Some(output) = reply_output {
-                send_engine_reply(&mcp_reply, Ok(output), entry);
+                send_done_reply(state, &mcp_reply, guess, &Ok(output), first);
             }
             effects
         }
         Err(EngineError::Cancelled) => {
             fail(state, registry, &pending, "aborted");
-            send_engine_reply(&mcp_reply, Err(EngineError::Cancelled), None);
+            send_done_reply(state, &mcp_reply, guess, &Err(EngineError::Cancelled), None);
             Vec::new()
         }
         Err(error) => {
             fail(state, registry, &pending, &error);
-            send_engine_reply(&mcp_reply, Err(error), None);
+            send_done_reply(state, &mcp_reply, guess, &Err(error), None);
             Vec::new()
         }
     }
 }
 
-/// Sends the reply of a finished MCP run job when an MCP request started it: the engine's
-/// `response` and the first appended result entry's 1-based position `entry` (`None` when no
-/// results landed as entries). With no waiting request there is nothing to send.
-fn send_engine_reply(
+/// Sends the reply of the finished job to the MCP request waiting on `reply`, when there is
+/// one. A run request's reply is the engine `response`, with the first appended result entry's
+/// 1-based position when `first` landed as an entry; a trailing-`=` append's reply is a text —
+/// the new entry's `#n` line when `first` landed, the error's text otherwise.
+fn send_done_reply(
+    state: &AppState,
     reply: &Option<Sender<McpReply>>,
-    response: EngineResponse,
-    entry: Option<usize>,
+    guess: bool,
+    response: &EngineResponse,
+    first: Option<EntryId>,
 ) {
-    if let Some(reply) = reply {
-        send(reply, McpReply::Engine { response, entry });
-    }
-}
-
-/// `EngineDone` of a trailing-`=` append's guess job with an MCP request waiting on `reply`:
-/// on success [`finish_ok`] appended `expr = result` as one authored entry and the reply is
-/// that entry's `#n` line; on any failure nothing is appended and the reply is the error's
-/// text. The pending entry is already taken out, so the session is not busy any more.
-fn guess_done(
-    state: &mut AppState,
-    registry: &Registry,
-    pending: Pending,
-    reply: Sender<McpReply>,
-    response: EngineResponse,
-) -> Vec<Effect> {
-    match response {
-        Ok(output) if output.results.is_empty() && output.note.is_none() => {
-            fail(state, registry, &pending, "the engine gave no result");
-            send(
-                &reply,
-                McpReply::Text(Err("the engine gave no result".to_owned())),
-            );
-            Vec::new()
-        }
-        Ok(output) => {
-            let (effects, first) = finish_ok(state, registry, pending, output);
-            match first {
-                Some(id) => send(&reply, McpReply::Text(Ok(entry_line(state, id)))),
-                None => send(
-                    &reply,
-                    McpReply::Text(Err("the engine gave no result".to_owned())),
-                ),
-            }
-            effects
-        }
-        Err(EngineError::Cancelled) => {
-            fail(state, registry, &pending, "aborted");
-            send(
-                &reply,
-                McpReply::Text(Err(EngineError::Cancelled.to_string())),
-            );
-            Vec::new()
-        }
-        Err(error) => {
-            fail(state, registry, &pending, &error);
-            send(&reply, McpReply::Text(Err(error.to_string())));
-            Vec::new()
-        }
+    let Some(reply) = reply else {
+        return;
+    };
+    if guess {
+        let text = match (response, first) {
+            (Ok(_), Some(id)) => Ok(entry_line(state, id)),
+            (Ok(_), None) => Err("the engine gave no result".to_owned()),
+            (Err(error), _) => Err(error.to_string()),
+        };
+        send(reply, McpReply::Text(text));
+    } else {
+        let entry = first.and_then(|id| state.session.position_of(id));
+        send(
+            reply,
+            McpReply::Engine {
+                response: response.clone(),
+                entry,
+            },
+        );
     }
 }
 
@@ -539,7 +509,9 @@ pub(crate) fn engine_unavailable(
 ) -> Vec<Effect> {
     if let Some(pending) = take_pending(state, job) {
         let error = format!("engine not available: {reason}");
-        if let (PendingKind::Guess { .. }, Some(reply)) = (&pending.kind, &pending.mcp_reply) {
+        if matches!(&pending.kind, PendingKind::Guess { .. })
+            && let Some(reply) = &pending.mcp_reply
+        {
             send(reply, McpReply::Text(Err(error.clone())));
         }
         fail(state, registry, &pending, &error);
