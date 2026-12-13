@@ -1,10 +1,9 @@
 # ADR 0043 — List generators (`vector`, `iterates`) and commands applied to each list element
 
-- **Status:** Proposed (Claude, 2026-12-13, from the replay in
+- **Status:** Decided (owner confirmed 2026-12-13; drafted by Claude, from the replay in
   [research/exploring-derive-ch1-2-gaps.md](../research/exploring-derive-ch1-2-gaps.md), revised the same
   day against the code and the Derive checks 61–63 of
-  [research/derive-reference.md](../research/derive-reference.md) §2j; confirm before relying on it). If
-  accepted, it supersedes the "`vector(…)` tables and commands applied to each element of a list" bullet of
+  [research/derive-reference.md](../research/derive-reference.md) §2j). It supersedes the "`vector(…)` tables and commands applied to each element of a list" bullet of
   [ADR 0012](0012-v1-scope.md) "Not in v1".
 - **Date:** 2026-12-13
 

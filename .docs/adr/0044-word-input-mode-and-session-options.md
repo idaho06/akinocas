@@ -1,8 +1,8 @@
 # ADR 0044 — `set_option`/`get_options` for MCP, a session `digits`, and the `deg` unit
 
-- **Status:** Proposed (Claude, 2026-12-13, revised the same day against the code and the Derive checks
-  64–65 of [research/derive-reference.md](../research/derive-reference.md) §2j; confirm before relying on
-  it). **Amends** [ADR 0019](0019-command-options-not-global-settings.md) and the `digits` sentence of
+- **Status:** Decided (owner confirmed 2026-12-13; drafted by Claude, revised the same day against the code and the Derive checks
+  64–65 of [research/derive-reference.md](../research/derive-reference.md) §2j).
+  **Amends** [ADR 0019](0019-command-options-not-global-settings.md) and the `digits` sentence of
   [ADR 0009](0009-file-formats.md) for `digits` only, on the owner's decision of 2026-12-13.
 - **Date:** 2026-12-13
 
