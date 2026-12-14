@@ -138,3 +138,74 @@ fn a_bound_variable_is_no_candidate_for_the_unknown() {
     // The index `k` of the sum is bound, so `x` is the only variable and needs no choice.
     assert_eq!(solve("x = sum(k, k, 1, 3)", &[]), "x = 6");
 }
+
+// ---- Linear systems with symbolic coefficients ----
+
+/// The `value` of `name = value` in a one-vector solution, in the order of the vector.
+fn entries(text: &str, vars: &[&str]) -> Vec<String> {
+    let Ok(EngineOutput {
+        results,
+        note: None,
+    }) = run_in(EvalSettings::default(), text, vars)
+    else {
+        panic!("{text}: no solution vector");
+    };
+    assert_eq!(results.len(), 1, "{text}: one solution vector");
+    let acas_expr::Expr::Node(acas_expr::Head::Vector, items) = &results[0] else {
+        panic!("{text}: {:?}", results[0]);
+    };
+    items.iter().map(print_canonical).collect()
+}
+
+#[test]
+fn two_free_unknowns_are_numbered_in_the_order_of_the_unknowns() {
+    let items = entries("[x + y + z = 1, 2*x + 2*y + 2*z = 2]", &["x", "y", "z"]);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0], "x = @1");
+    assert_eq!(items[1], "y = @2");
+    // The dependent unknown is `1 - @1 - @2` in whatever term order the printer gives it.
+    assert!(items[2].starts_with("z = "), "{items:?}");
+    for part in ["1", "@1", "@2"] {
+        assert!(items[2].contains(part), "{items:?}");
+    }
+}
+
+#[test]
+fn unknowns_are_given_in_any_order_and_answered_in_that_order() {
+    assert_eq!(
+        entries("[x + y = 27, 2*x + 2*y = 54]", &["y", "x"]),
+        ["y = @1", "x = 27 - @1"]
+    );
+}
+
+#[test]
+fn a_system_with_more_names_than_equations_needs_the_unknowns() {
+    match run_in(
+        EvalSettings::default(),
+        "[a*x + b*y = c, d*x + h*y = f]",
+        &[],
+    ) {
+        Err(EngineError::Unsupported(message)) => assert_eq!(
+            message,
+            "name the unknowns: the system has more variables than equations (use vars)"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_nonlinear_system_is_still_solved() {
+    assert_eq!(
+        solve("[x^2 + y^2 = 1, y = x]", &["x", "y"]),
+        "[x = sqrt(2)/2, y = sqrt(2)/2] ; [x = -(sqrt(2)/2), y = -(sqrt(2)/2)]"
+    );
+}
+
+#[test]
+fn a_numeric_system_keeps_its_answer_with_or_without_the_unknowns() {
+    assert_eq!(solve("[x + y = 27, x - y = 5]", &[]), "[x = 16, y = 11]");
+    assert_eq!(
+        solve("[x + y = 27, x - y = 5]", &["x", "y"]),
+        "[x = 16, y = 11]"
+    );
+}
