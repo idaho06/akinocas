@@ -10,7 +10,7 @@ use acas_engine::{
 };
 use acas_expr::build::*;
 use acas_expr::parser::MAX_DEPTH;
-use acas_expr::{Expr, print_canonical};
+use acas_expr::{Expr, Head, print_canonical};
 use std::io::Cursor;
 
 // ---------------------------------------------------------------- helpers
@@ -91,6 +91,22 @@ impl Engine for Deep {
             e = func("sin", vec![e]);
         }
         Ok(out(vec![e]))
+    }
+}
+
+/// Answers every request with a childless engine node, which has no canonical text that parses back.
+struct Unprintable;
+
+impl Engine for Unprintable {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    fn run(&mut self, _req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
+        Ok(out(vec![Expr::Node(
+            Head::Opaque("Mystery".into()),
+            vec![],
+        )]))
     }
 }
 
@@ -324,6 +340,21 @@ fn a_result_nesting_too_deeply_is_too_large() {
         got[0].response,
         Err(EngineError::TooLarge("result nests too deeply".into()))
     );
+}
+
+#[test]
+fn a_result_that_does_not_parse_back_is_an_internal_error_not_a_depth_error() {
+    let input = format!("{}\n", line(&simplify(9, sym("x"))));
+    let got = replies(&run(Unprintable, &input));
+    assert_eq!(got[0].job, 9);
+    let Err(EngineError::Internal(message)) = &got[0].response else {
+        panic!("{:?}", got[0].response);
+    };
+    assert!(
+        message.starts_with("result does not parse back"),
+        "{message}"
+    );
+    assert!(!message.contains("nests too deeply"), "{message}");
 }
 
 #[test]
