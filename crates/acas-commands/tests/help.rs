@@ -202,6 +202,28 @@ fn the_syntax_page_names_the_infinity_and_undefined_constants_and_their_aliases(
     }
 }
 
+#[test]
+fn the_syntax_page_names_the_angle_units() {
+    let page = syntax_page();
+    let rows: Vec<&HelpRow> = page.sections.iter().flat_map(|s| s.rows.iter()).collect();
+    let deg = rows
+        .iter()
+        .find(|r| r.keys == "deg")
+        .expect("no syntax row for deg");
+    assert!(
+        deg.label.contains('°'),
+        "the deg row does not show °: {deg:?}"
+    );
+    let rad = rows
+        .iter()
+        .find(|r| r.keys == "rad")
+        .expect("no syntax row for rad");
+    assert!(
+        rad.label.contains("radian"),
+        "the rad row does not say radian: {rad:?}"
+    );
+}
+
 // ---------------------------------------------------------------- the AUTHOR mode's extra sections
 
 /// All rows of the AUTHOR mode's extra sections, flattened.

@@ -197,10 +197,6 @@ fn list_generators_and_commands_over_lists_give_the_books_answers() {
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
 
-    // `deg` is read as the product d·e·g.
-    let reply = chat.tool("simplify", json!({"expr": "sin(30deg)"}));
-    assert!(reply.error || !reply.text.contains("1/2"), "{}", reply.text);
-
     // Word mode: a multi-letter name is split into single letters.
     let reply = chat.tool(
         "solve",
@@ -266,4 +262,50 @@ fn the_trigonometric_table_of_problem_seven_has_its_poles() {
         !text.contains("uinf") && !text.contains("ComplexInfinity"),
         "{text}"
     );
+}
+
+#[test]
+fn degrees_and_radians_are_units_in_both_angle_modes() {
+    let mut chat = Chat::new();
+    for (expr, expected) in [
+        ("sin(30deg)", "1/2"),
+        ("sin(30°)", "1/2"),
+        ("30°", "pi/6"),
+        ("xdeg", "pi*x/180"),
+        ("cos(180 deg)", "-1"),
+        ("3rad", "3"),
+    ] {
+        let text = chat.ok("simplify", json!({"expr": expr}));
+        assert_eq!(text.lines().next(), Some(expected), "{expr}: {text}");
+    }
+    chat.ok(
+        "set_setting",
+        json!({"name": "angle_unit", "value": "degree"}),
+    );
+    for (expr, expected) in [
+        ("sin(30deg)", "1/2"),
+        ("30°", "30"),
+        ("1rad", "180/pi"),
+        ("sin(pi/6 rad)", "1/2"),
+    ] {
+        let text = chat.ok("simplify", json!({"expr": expr}));
+        assert_eq!(text.lines().next(), Some(expected), "{expr}: {text}");
+    }
+}
+
+#[test]
+fn the_trigonometric_table_of_problem_seven_typed_as_in_the_book() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "vector([sin(n*30deg),cos(n*30deg),tan(n*30deg),cot(n*30deg)],n,0,6)"}),
+    );
+    // Seven rows of four cells; `cot(0)`, `tan(90°)` and `cot(180°)` are the three poles.
+    let first = text.lines().next().unwrap();
+    assert_eq!(first.matches("zoo").count(), 3, "{text}");
+    assert!(
+        first.starts_with("[[0, 1, 0, zoo], [1/2, sqrt(3)/2,"),
+        "{text}"
+    );
+    assert!(!first.contains("deg"), "{text}");
 }
