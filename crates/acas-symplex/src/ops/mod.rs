@@ -14,6 +14,7 @@ pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod trig;
 
 use acas_engine::EngineError;
 use acas_expr::{Expr, Head};

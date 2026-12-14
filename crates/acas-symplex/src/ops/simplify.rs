@@ -83,9 +83,12 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// are rewritten first so that their values are simplified with the rest
 /// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
 ///
-/// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
-/// simplify would collect `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is
-/// `trig_combine().simplify()`. Logarithm: Auto adds nothing; Expand is `expand_log()`, valid
+/// Trigonometry: Auto adds nothing; Expand is the fixed-point trig expander (see
+/// [`super::trig::expand`]), which reaches sines and cosines of single symbols — `tan`/`cot` of
+/// sums and integer multiples become quotients of `sin` and `cos`, parity and the trig functions
+/// of numbers are folded — with no `simplify()` on the whole expansion (a simplify would collect
+/// `2*sin(x)*cos(x)` back into `sin(2*x)`); Collect is `trig_combine().simplify()`. Logarithm:
+/// Auto adds nothing; Expand is `expand_log()`, valid
 /// only for the declared domains (`ln(a*b)` splits when `a, b > 0` are declared, else it
 /// stays); Collect is `log_combine().simplify()`.
 fn simplify_one(
@@ -120,7 +123,7 @@ fn simplify_one(
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {
         TrigMode::Auto => ex,
-        TrigMode::Expand => ex.expand_trig(),
+        TrigMode::Expand => super::trig::expand(&ctx, &ex),
         TrigMode::Collect => ex.trig_combine().simplify(),
     };
     ex = match options.log {
