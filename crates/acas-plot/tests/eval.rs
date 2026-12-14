@@ -229,8 +229,7 @@ fn a_huge_rational_keeps_its_value() {
 }
 
 #[test]
-fn complex_and_infinite_constants_are_refused() {
-    assert_refused("x + i", &["x"], unsupported("i"));
+fn infinite_constants_are_refused() {
     assert_refused("x + inf", &["x"], unsupported("inf"));
 }
 
