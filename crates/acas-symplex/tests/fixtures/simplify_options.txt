@@ -59,3 +59,13 @@ trig=expand | - | cos(x + y)  ==>  cos(x)*cos(y) - sin(x)*sin(y)
 trig=expand | - | sin(n*x)  ==>  sin(n*x)
 trig=expand | - | sin(x/2)  ==>  sin(x/2)
 trig=expand | - | sin(2*x)/sin(x)  ==>  2*cos(x)
+
+# The fixed-point expander: parity and numbers folded, multiples opened, tan and cot as quotients
+trig=expand | - | sin(x - y)  ==>  sin(x)*cos(y) - sin(y)*cos(x)
+trig=expand | - | sin(x + pi/6)  ==>  sqrt(3)*sin(x)/2 + cos(x)/2
+trig=expand | - | sin(2*x + y)  ==>  2*sin(x)*cos(x)*cos(y) + (cos(x)^2 - sin(x)^2)*sin(y)
+trig=expand | - | tan(x + y)  ==>  (sin(x)*cos(y) + sin(y)*cos(x))/(cos(x)*cos(y) - sin(x)*sin(y))
+trig=expand | - | tan(2*x)  ==>  2*sin(x)*cos(x)/(cos(x)^2 - sin(x)^2)
+trig=expand | - | cot(x + y)  ==>  (cos(x)*cos(y) - sin(x)*sin(y))/(sin(x)*cos(y) + sin(y)*cos(x))
+trig=expand | - | [sin(x + y), cos(2*x)]  ==>  [sin(x)*cos(y) + sin(y)*cos(x), cos(x)^2 - sin(x)^2]
+trig=expand | - | sin(2*x) = cos(x + y)  ==>  2*sin(x)*cos(x) = cos(x)*cos(y) - sin(x)*sin(y)
