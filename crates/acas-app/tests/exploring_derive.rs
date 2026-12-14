@@ -18,6 +18,8 @@ struct Chat {
 struct Reply {
     error: bool,
     text: String,
+    /// The second text block, the SVG picture of a `plot` reply.
+    svg: String,
 }
 
 impl Chat {
@@ -36,14 +38,20 @@ impl Chat {
             "tools/call",
             json!({"name": name, "arguments": arguments}),
         );
-        let text = res["result"]["content"]
-            .as_array()
-            .and_then(|blocks| blocks.first())
-            .and_then(|block| block["text"].as_str())
-            .unwrap_or_default()
-            .to_owned();
+        let block = |index: usize| {
+            res["result"]["content"]
+                .as_array()
+                .and_then(|blocks| blocks.get(index))
+                .and_then(|block| block["text"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
         let error = res["result"]["isError"] == json!(true) || res.get("error").is_some();
-        Reply { error, text }
+        Reply {
+            error,
+            text: block(0),
+            svg: block(1),
+        }
     }
 
     /// The text of a successful call.
@@ -208,12 +216,6 @@ fn every_gap_of_the_replay_still_fails() {
         reply.text
     );
 
-    // A parametric curve and a point need a parameter range or are not plotted.
-    assert!(
-        chat.tool("plot", json!({"exprs": ["[cos t, sin t]"]}))
-            .error
-    );
-
     // `lambertw(x, k)` does not parse, so a root cannot be approximated.
     assert!(
         chat.tool("approximate", json!({"expr": "lambertw(1, 0)"}))
@@ -345,4 +347,79 @@ fn the_trigonometric_table_of_problem_seven_typed_as_in_the_book() {
         "{text}"
     );
     assert!(!first.contains("deg"), "{text}");
+}
+
+#[test]
+fn chapter_eight_nine_and_eleven_plots_draw() {
+    let mut chat = Chat::new();
+    let plot = |chat: &mut Chat, args: Value| {
+        let reply = chat.tool("plot", args.clone());
+        assert!(!reply.error, "plot {args} failed: {}", reply.text);
+        reply
+    };
+    // Chapter 8: the circle of i^n and the spiral of (1+i)^n, simplified to cos and sin first.
+    let text = chat.ok("simplify", json!({"expr": "[re(i^n), im(i^n)]"}));
+    assert!(text.contains("cos") && text.contains("sin"), "{text}");
+    let reply = plot(
+        &mut chat,
+        json!({"exprs": ["[cos(pi*n/2), sin(pi*n/2)]"], "t_min": "0", "t_max": "4"}),
+    );
+    assert_eq!(
+        reply.svg.matches("<path class=\"curve\"").count(),
+        1,
+        "{}",
+        reply.svg
+    );
+    plot(
+        &mut chat,
+        json!({"exprs": ["[2^(n/2) cos(pi*n/4), 2^(n/2) sin(pi*n/4)]"], "t_min": "0", "t_max": "8"}),
+    );
+    // Chapter 9: the unit circle as thirteen dots, a ruler of eleven, and the radian circle.
+    let reply = plot(
+        &mut chat,
+        json!({"exprs": ["[cos(x deg), sin(x deg)]"], "t_min": "0", "t_max": "360", "points": 13}),
+    );
+    assert_eq!(
+        reply.svg.matches("class=\"dot\"").count(),
+        13,
+        "{}",
+        reply.svg
+    );
+    let reply = plot(
+        &mut chat,
+        json!({"exprs": ["[cos(90 deg), x sin(90 deg)]"], "t_min": "0", "t_max": "1", "points": 11}),
+    );
+    assert_eq!(
+        reply.svg.matches("class=\"dot\"").count(),
+        11,
+        "{}",
+        reply.svg
+    );
+    plot(
+        &mut chat,
+        json!({"exprs": ["[cos(x), sin(x)]"], "t_min": "0", "t_max": "2pi"}),
+    );
+    // Chapter 11: sin x between -1.57 and 1.57 drawn parametrically, with the line y = 1/2.
+    plot(
+        &mut chat,
+        json!({"exprs": ["[x, sin(x)]", "[x, 1/2]"], "t_min": "-1.57", "t_max": "1.57"}),
+    );
+    // Chapter 3 and 16: a family of parabolas and a table of points.
+    let reply = plot(
+        &mut chat,
+        json!({"exprs": ["vector(x^2 - b*x + 1, b, -3, 3, 0.5)"]}),
+    );
+    assert_eq!(
+        reply.svg.matches("<path class=\"curve\"").count(),
+        13,
+        "{}",
+        reply.svg
+    );
+    let reply = plot(&mut chat, json!({"exprs": ["[[2, 3], [-1, 1]]"]}));
+    assert_eq!(
+        reply.svg.matches("class=\"dot\"").count(),
+        2,
+        "{}",
+        reply.svg
+    );
 }
