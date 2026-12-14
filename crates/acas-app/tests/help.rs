@@ -43,7 +43,10 @@ fn f1_in_author_mode_also_lists_the_reserved_names_and_how_to_define() {
     assert!(h.query_by_label("Keys in AUTHOR mode").is_some());
     // The key rows first, then the reserved names and the define/declare examples.
     assert!(h.query_by_label("Accept").is_some());
-    assert!(h.query_by_label("pi, e, i, inf").is_some());
+    assert!(
+        h.query_by_label(&acas_expr::names::CONSTANTS.join(", "))
+            .is_some()
+    );
     // Both reserved rows say so: the constants and the built-in function words.
     assert!(h.query_all_by_label_contains("reserved").count() >= 2);
     assert!(h.query_by_label("a := 2").is_some());
