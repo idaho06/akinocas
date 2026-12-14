@@ -263,6 +263,10 @@ fn one_arg_builtin(name: &str) -> Option<fn(Box<ExprTree>) -> ExprTree> {
         "atanh" => |arg| ExprTree::Atanh { arg },
         "erf" => |arg| ExprTree::Erf { arg },
         "gamma" => |arg| ExprTree::Gamma { arg },
+        "re" => |arg| ExprTree::Re { arg },
+        "im" => |arg| ExprTree::Im { arg },
+        "conj" => |arg| ExprTree::Conjugate { arg },
+        "phase" => |arg| ExprTree::Arg { arg },
         _ => return None,
     })
 }
