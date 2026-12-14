@@ -363,6 +363,8 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "transient",
         "set_view",
         "screenshot",
+        "`zoo`",
+        "`nan`",
     ] {
         assert!(
             instructions.contains(needle),

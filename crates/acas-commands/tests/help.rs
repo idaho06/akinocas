@@ -186,6 +186,22 @@ fn the_syntax_page_covers_the_main_topics() {
     }
 }
 
+#[test]
+fn the_syntax_page_names_the_infinity_and_undefined_constants_and_their_aliases() {
+    let page = syntax_page();
+    let rows: Vec<&HelpRow> = page.sections.iter().flat_map(|s| s.rows.iter()).collect();
+    for (name, alias) in [("zoo", "uinf"), ("nan", "undef")] {
+        let row = rows
+            .iter()
+            .find(|r| r.keys == name)
+            .unwrap_or_else(|| panic!("no syntax row for {name}"));
+        assert!(
+            row.label.contains(alias) || row.detail.contains(alias),
+            "the row for {name} does not mention {alias}: {row:?}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------- the AUTHOR mode's extra sections
 
 /// All rows of the AUTHOR mode's extra sections, flattened.
