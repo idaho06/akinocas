@@ -123,15 +123,15 @@ a worked example.";
 /// title, section headings and rows of example, meaning and rule id — as markdown.
 pub(crate) static SYNTAX_TEXT: LazyLock<String> = LazyLock::new(render_syntax_text);
 
-/// The paragraph the `acas://syntax` resource renders after the names section's rows: the
-/// arbitrary constants solving names the free unknowns of a dependent system or an identity
-/// with. The app's help page has no row for them, so the resource carries the text itself.
+/// The paragraph the `acas://syntax` resource renders after the names section's rows. The
+/// arbitrary constants are ordinary names, so the names section is where they belong; the
+/// app's help page has no row for them, so the resource carries the text itself.
 const ARBITRARY_CONSTANTS: &str = "\
 `@1` is an arbitrary constant: `@` followed by digits is one ordinary name, so it can be typed
-back (`@1`, `@007`) and is never split in character mode. Solving names the free unknowns of a
-dependent system or an identity with such arbitrary constants, `@1`, `@2`, … in the order of
-the unknowns: `[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`, and
-`3*x + 1 = 3*x + 1` gives `x = @1`. An inconsistent system answers `No solutions found`.";
+back (`@1`, `@007`) and never splits in character mode. Solving names the free unknowns of a
+dependent system or an identity with `@1`, `@2`, … in the order of the unknowns:
+`[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`; `3*x + 1 = 3*x + 1` gives `x = @1`.
+An inconsistent system answers `No solutions found`.";
 
 /// Renders the app's syntax help page as markdown.
 fn render_syntax_text() -> String {
@@ -148,8 +148,6 @@ fn render_syntax_text() -> String {
                 write!(out, " ({})", row.detail).unwrap();
             }
         }
-        // The arbitrary constants are ordinary names, so the paragraph belongs to the names
-        // section, right after its rows.
         if section.heading == "Numbers and names" {
             write!(out, "\n\n{ARBITRARY_CONSTANTS}").unwrap();
         }
