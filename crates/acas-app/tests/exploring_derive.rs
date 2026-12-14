@@ -218,12 +218,52 @@ fn every_gap_of_the_replay_still_fails() {
             .error
     );
 
-    // `1/0` is the engine's undirected infinity, which has no canonical text yet.
-    assert!(chat.tool("simplify", json!({"expr": "1/0"})).error);
-
     // `lambertw(x, k)` does not parse, so a root cannot be approximated.
     assert!(
         chat.tool("approximate", json!({"expr": "lambertw(1, 0)"}))
             .error
+    );
+}
+
+#[test]
+fn infinite_and_undefined_results_are_zoo_and_nan() {
+    let mut chat = Chat::new();
+    for (tool, expr, expected) in [
+        ("simplify", "1/0", "zoo"),
+        ("simplify", "tan(pi/2)", "zoo"),
+        ("simplify", "cot(0)", "zoo"),
+        ("simplify", "0/0", "nan"),
+        ("simplify", "inf-inf", "nan"),
+        ("simplify", "uinf + 1", "zoo"),
+        ("simplify", "undef", "nan"),
+        ("approximate", "1/0", "zoo"),
+        ("approximate", "0/0", "nan"),
+    ] {
+        let text = chat.ok(tool, json!({"expr": expr}));
+        assert_eq!(text.lines().next(), Some(expected), "{tool} {expr}: {text}");
+    }
+}
+
+#[test]
+fn the_trigonometric_table_of_problem_seven_has_its_poles() {
+    let mut chat = Chat::new();
+    chat.ok(
+        "set_setting",
+        json!({"name": "angle_unit", "value": "degree"}),
+    );
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "vector([sin(n*30),cos(n*30),tan(n*30),cot(n*30)],n,0,6)"}),
+    );
+    // `cot(0)`, `tan(90)` and `cot(180)` are poles; the other cells are finite.
+    assert_eq!(
+        text.lines().next().unwrap().matches("zoo").count(),
+        3,
+        "{text}"
+    );
+    assert!(text.contains("sqrt(3)/2"), "{text}");
+    assert!(
+        !text.contains("uinf") && !text.contains("ComplexInfinity"),
+        "{text}"
     );
 }
