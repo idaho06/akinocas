@@ -9,7 +9,7 @@
 symplex computes the undirected infinity (`zoo`) and undefined (`nan`) with SymPy's arithmetic, and Derive
 agrees on every case run with `just derive` (checks 71 and 75–77 of
 [research/derive-reference.md](../research/derive-reference.md) §2j): `1/0`, `1/0+1`, `2*(1/0)`, `TAN(90 DEG)` and
-`COT(0)` give `±inf`; `0/0`, `1/0-1/0`, `inf-inf` and `0*(1/0)` give `?`; `LN(0)` gives `-inf`.
+`COT(0)` give `±inf`; `0/0`, `1/0-1/0`, `inf-inf` and `0*(1/0)` give `?`; `LN(0)` gives `-inf` (symplex: `zoo`, see below).
 
 Our adapter loses both values: `from_tree` turns them into childless `Opaque` nodes, whose canonical text
 (`ComplexInfinity()`) does not parse back, so the worker refuses the result with the wrong message ("result
@@ -38,6 +38,7 @@ the book's whole P7 trig table, and `approximate` of an infinity is a math error
 
 ## Out of scope
 
+- `ln(0)`: symplex answers `zoo`, Derive `-inf`; the adapter does not special-case it.
 - Typing `?` or `±∞` (Derive's glyphs); the other nullary engine constants (`EulerGamma`, `Catalan`,
   `GoldenRatio`, `BoolTrue`, `BoolFalse`), which fail the same way (`integrate(ln(x)e^-x, x, 0, inf)`) and
   can reuse this mapping; plotting the constants; two-sided limits such as `lim(1/x, x, 0)`, which stay
