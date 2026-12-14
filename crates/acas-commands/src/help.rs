@@ -89,6 +89,8 @@ pub fn syntax_page() -> HelpPage {
             ("pi", "A constant, with e, i and inf.", "N5"),
             ("zoo", "The undirected infinity ±∞, what 1/0 gives; uinf is accepted too.", "N5"),
             ("nan", "Undefined ?, what 0/0 gives; undef is accepted too.", "N5"),
+            ("deg", "The angle unit degrees, also typed °: π/180 in radian mode, as in 30°.", "N5"),
+            ("rad", "The angle unit radians: 1 in radian mode, 180/π in degree mode.", "N5"),
         ]),
         ("Multiplication", &[
             ("2x", "Implicit multiplication: 2·x.", "M1"),
