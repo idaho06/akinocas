@@ -30,36 +30,18 @@ const MAX_GROWTH: usize = 8;
 /// when it was not in lowest terms. Returns `ex` unchanged when no term has a non-numeric
 /// denominator or nothing improves. Never fails.
 pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
-    let mut parts: Vec<Part> = Vec::new();
-    let mut symbolic = false;
-    for term in terms_of(ex) {
-        let (numer, denom) = term.as_numer_denom();
-        symbolic |= !denom.is_constant();
-        parts.push(Part { term, numer, denom });
-    }
-    if !symbolic {
+    let parts: Vec<Part> = top_level_terms(ex)
+        .into_iter()
+        .map(|term| {
+            let (numer, denom) = term.as_numer_denom();
+            Part { term, numer, denom }
+        })
+        .collect();
+    if parts.iter().all(|part| part.denom.is_constant()) {
         // No non-numeric denominator anywhere: nothing for this pass to cancel.
         return ex.clone();
     }
-    // Group the terms with a non-numeric denominator by their denominator; the arena interns
-    // equal structures, so equal ids mean structurally equal denominators.
-    let mut groups: Vec<(Ex, Vec<usize>)> = Vec::new();
-    let mut group_of: Vec<Option<usize>> = vec![None; parts.len()];
-    for (i, part) in parts.iter().enumerate() {
-        if part.denom.is_constant() {
-            continue;
-        }
-        match groups.iter().position(|(d, _)| d.id() == part.denom.id()) {
-            Some(gi) => {
-                groups[gi].1.push(i);
-                group_of[i] = Some(gi);
-            }
-            None => {
-                groups.push((part.denom.clone(), vec![i]));
-                group_of[i] = Some(groups.len() - 1);
-            }
-        }
-    }
+    let (groups, group_of) = groups_by_denominator(&parts);
     let mut out: Vec<Ex> = Vec::with_capacity(parts.len());
     let mut changed = false;
     for (i, part) in parts.iter().enumerate() {
@@ -68,11 +50,11 @@ pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
             out.push(part.term.clone());
             continue;
         };
-        if groups[gi].1[0] != i {
+        if groups[gi][0] != i {
             // Already emitted with the group's first term.
             continue;
         }
-        let members: Vec<&Part> = groups[gi].1.iter().map(|&j| &parts[j]).collect();
+        let members: Vec<&Part> = groups[gi].iter().map(|&j| &parts[j]).collect();
         let replaced = if members.len() == 1 {
             cancel_lone(ctx, members[0])
         } else {
@@ -91,30 +73,51 @@ pub(crate) fn pass(ctx: &Context, ex: &Ex) -> Ex {
     }
     // The arena's own addition combines like terms, so a cancelled quotient joins the rest
     // of the sum: `(x^2 - y^2)/(x - y) + 2*(x + y)` comes back as `3*x + 3*y`.
-    let mut result = out[0].clone();
-    for term in &out[1..] {
-        result = &result + term;
-    }
-    result
+    out.into_iter()
+        .reduce(|sum, term| &sum + &term)
+        .unwrap_or_else(|| ex.clone())
 }
 
 /// One top-level term of the sum, split into its numerator and denominator.
 struct Part {
-    /// The term as it stands in the sum.
     term: Ex,
-    /// Its numerator, from `Ex::as_numer_denom`.
     numer: Ex,
-    /// Its denominator, from `Ex::as_numer_denom`.
     denom: Ex,
 }
 
 /// The top-level terms of `ex`: the summands of a sum, else `ex` itself as the one term.
-fn terms_of(ex: &Ex) -> Vec<Ex> {
+pub(crate) fn top_level_terms(ex: &Ex) -> Vec<Ex> {
     if ex.term_count() > 1 {
         ex.args()
     } else {
         vec![ex.clone()]
     }
+}
+
+/// The parts with a non-numeric denominator, grouped by their denominator: each group's
+/// member indices into `parts`, and the group index of each part (`None` when its
+/// denominator is numeric). The arena interns equal structures, so equal ids mean
+/// structurally equal denominators.
+fn groups_by_denominator(parts: &[Part]) -> (Vec<Vec<usize>>, Vec<Option<usize>>) {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut group_of: Vec<Option<usize>> = vec![None; parts.len()];
+    for (i, part) in parts.iter().enumerate() {
+        if part.denom.is_constant() {
+            continue;
+        }
+        let id = part.denom.id();
+        match groups.iter().position(|g| parts[g[0]].denom.id() == id) {
+            Some(gi) => {
+                groups[gi].push(i);
+                group_of[i] = Some(gi);
+            }
+            None => {
+                groups.push(vec![i]);
+                group_of[i] = Some(groups.len() - 1);
+            }
+        }
+    }
+    (groups, group_of)
 }
 
 /// Sums a group of terms that share one non-numeric denominator into the single fraction
@@ -128,25 +131,29 @@ fn cancel_group(ctx: &Context, members: &[&Part]) -> Option<Ex> {
     }
     let cancelled = (&numer / &members[0].denom).ratsimp();
     let input_ops: usize = members.iter().map(|m| m.term.count_ops()).sum();
-    if cancelled.count_ops() > MAX_GROWTH * input_ops.max(1) {
-        return None;
-    }
-    Some(pull_out(ctx, &cancelled).unwrap_or(cancelled))
+    replace_if(ctx, cancelled, input_ops)
 }
 
 /// Cancels a lone term — one whose non-numeric denominator no other term shares — but only
 /// when it was not in lowest terms (see [`not_lowest_terms`]); an already-reduced fraction
-/// keeps its exact current form. `None` also when the cancellation would be a blow-up (see
-/// [`MAX_GROWTH`]).
+/// keeps its exact current form. `None` also when the cancellation would be a blow-up.
 fn cancel_lone(ctx: &Context, part: &Part) -> Option<Ex> {
     let cancelled = part.term.ratsimp();
     if !not_lowest_terms(part, &cancelled) {
         return None;
     }
-    if cancelled.count_ops() > MAX_GROWTH * part.term.count_ops().max(1) {
+    replace_if(ctx, cancelled, part.term.count_ops())
+}
+
+/// The cancelled `form` as the replacement for the original terms when it stays within
+/// [`MAX_GROWTH`] of their `input_ops` size, pulled out in our AST when it has a common
+/// non-numeric factor (see [`pull_out`]); `None` when the cancellation would be a blow-up
+/// and the original terms stand.
+fn replace_if(ctx: &Context, form: Ex, input_ops: usize) -> Option<Ex> {
+    if form.count_ops() > MAX_GROWTH * input_ops.max(1) {
         return None;
     }
-    Some(pull_out(ctx, &cancelled).unwrap_or(cancelled))
+    Some(pull_out(ctx, &form).unwrap_or(form))
 }
 
 /// Whether the lone fraction `part` was not in lowest terms, so its `ratsimp` form replaces it:

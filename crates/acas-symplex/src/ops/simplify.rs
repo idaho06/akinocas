@@ -79,7 +79,8 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
 /// `simplify()`, the Trigonometry step, the Logarithm step, the rational pass
 /// (see [`super::rational::pass`]), convert back, the quotient-plus-remainder
-/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots are rewritten first so that their values are simplified with the rest
+/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots
+/// are rewritten first so that their values are simplified with the rest
 /// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a

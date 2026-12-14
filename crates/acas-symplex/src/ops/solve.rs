@@ -285,12 +285,7 @@ fn clean_value(ctx: &Context, value: &Ex) -> Result<Expr, EngineError> {
 /// sum is one fraction (see [`clean_value`]). The arena interns equal structures, so equal
 /// ids mean structurally equal denominators.
 fn shares_one_denominator(ex: &Ex, denom: &Ex) -> bool {
-    let terms = if ex.term_count() > 1 {
-        ex.args()
-    } else {
-        vec![ex.clone()]
-    };
-    terms
+    rational::top_level_terms(ex)
         .iter()
         .all(|term| term.as_numer_denom().1.id() == denom.id())
 }
