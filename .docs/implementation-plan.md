@@ -3747,6 +3747,28 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   `ops/complex.rs`), S4 (help rows, MCP manual, the plot refusal pinned, the chapter 8 replay test), each test commit before
   its feat commit. Open: the vibe `simplify` pass review and the owner's live GUI check. Out of scope (ADR 0048): `sqrt(i)`.
 
+### P11.14 Rational pass in Simplify (ADR 0050 §1, Proposed)
+- **Executor:** Claude (tests, Derive checks) → vibe (`acas-symplex/src/ops/rational.rs`, the hook in `ops/simplify.rs`), then vibe `simplify`.
+- **Spec:** after `simplify()`, sum the fractions of a sum that share a denominator, cancel each fraction over all variables
+  (`ratsimp`; a lone term only when its denominator changes), pull a common factor out of the numerator in our AST; fractions with
+  different denominators stay apart; a failure or an oversized result keeps the term. Factor Rational inherits it.
+- **Acceptance:** `just test acas-symplex`, `just lint`; golden rows for derive-reference checks 89–92 (`(x^2-y^2)/(x-y)` → `x+y`,
+  `(a*c*g-b*c*d)/(a*g-b*d)` → `c`, `4*(3*x+2)/(4*(2*x+1))` → `(3*x+2)/(2*x+1)`, `(a*c*g-b*c*d)/(a*g-b*e)` →
+  `c*(a*g-b*d)/(a*g-b*e)`, `1/x+1/y` unchanged); every existing golden still passes or its change is checked against Derive.
+- **Status:** open.
+
+### P11.15 Symbolic and dependent linear systems, `@n` names (ADR 0050 §2–§4, Proposed)
+- **Executor:** Claude (tests) → vibe (`acas-expr/src/lexer.rs`; `acas-symplex/src/ops/solve.rs`; `acas-mcp` texts), then vibe `simplify`.
+- **Spec:** `@` + digits is one name (input-syntax N8); `solve` of a system tries `symplex::polysys::linsolve` with the unknowns
+  reversed (unique, parametric with `@1`, `@2`, … in the order of the unknowns, inconsistent → none), then falls back to
+  `solve_system_ex`; the identity `3x+1=3x+1` gives `x = @1`; a system with more free names than equations and no `vars` answers a
+  clear error; the values go through the P11.14 pass.
+- **Acceptance:** `just test acas-expr acas-symplex acas-commands acas-mcp acas-app`, `just lint`, `just mcp-smoke`; derive-reference
+  checks 93–95 as golden rows; chapter 6 in `exploring_derive.rs` (general 2×2 solution, its substituted check → `c = c`, `f = f`, the
+  dependent system); numeric systems unchanged.
+- **Order:** P11.14 and the `@n` lexer step first (independent), then the solve step, then the MCP texts and the replay test.
+- **Status:** open.
+
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
 - **Scope:** `acas-expr` (`lambertw(x, k)` round-trips), `acas-symplex`.
