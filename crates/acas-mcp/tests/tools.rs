@@ -1037,3 +1037,40 @@ fn declare_function_vector_and_matrix_append_definitions() {
     assert!(text.contains("A := [[1, 2], [3, 4]]"), "{text}");
     assert!(!text.contains("B :="), "{text}");
 }
+
+// ---------------------------------------------------------------- the trig argument of simplify
+
+#[test]
+fn simplify_passes_the_trig_argument_to_the_engine_options() {
+    for (arguments, expected) in [
+        (json!({"expr": "sin(2x)"}), "Auto"),
+        (json!({"expr": "sin(2x)", "trig": "auto"}), "Auto"),
+        (json!({"expr": "sin(2x)", "trig": "expand"}), "Expand"),
+        (json!({"expr": "sin(2x)", "trig": "collect"}), "Collect"),
+    ] {
+        let mut s = Server::spawn(ok_script(&["2*sin(x)*cos(x)"]));
+        s.handshake();
+        let res = s.call(2, "simplify", arguments.clone());
+        assert_ne!(res["result"]["isError"], json!(true), "{res}");
+        let (_, record) = s.finish();
+        assert_eq!(
+            record[0]["op"]["Simplify"]["options"]["trig"],
+            json!(expected),
+            "{arguments}: {record}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_trig_value_is_invalid_params_naming_the_choices() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "sin(2x)", "trig": "sines"}));
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let message = res["error"]["message"].as_str().expect("a message");
+    for choice in ["auto", "collect", "expand"] {
+        assert!(message.contains(choice), "{message}");
+    }
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}

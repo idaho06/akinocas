@@ -8,7 +8,7 @@ use acas_commands::{
     Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms,
     Preferences, Registry, ReplyTx, update,
 };
-use acas_engine::{EngineError, EngineOp, EngineOutput, EvalOrder, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, EngineOutput, EvalOrder, SimplifyOptions, TrigMode};
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
@@ -55,7 +55,9 @@ fn run_op_takes_the_given_order_over_the_preference() {
         state.prefs.evaluation_order = preferred;
         let (req, _rx) = request(McpRequestKind::RunOp {
             expr: "2x+3x".to_owned(),
-            op: McpOp::Simplify,
+            op: McpOp::Simplify {
+                trig: TrigMode::Auto,
+            },
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
             order: given,
@@ -86,7 +88,9 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "2x+3x".to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
@@ -139,7 +143,9 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "x".to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
@@ -355,7 +361,9 @@ fn steps_of_a_command_result_names_the_tool() {
     let mut state = AppState::new();
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "2x+3x".to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
@@ -394,7 +402,9 @@ fn run_op_records_the_referenced_entries_as_the_results_inputs() {
     let first_id = state.session.entries()[0].id;
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "#1 + #1 + 1".to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
@@ -843,7 +853,9 @@ fn cancel_run_cancels_the_pending_job() {
     let mut state = AppState::new();
     let (req, _rx) = request(McpRequestKind::RunOp {
         expr: "x".to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
         order: None,
@@ -887,7 +899,9 @@ fn start_ui_job(state: &mut AppState) -> acas_commands::JobId {
 fn simplify_request(expr: &str) -> (McpRequest, Receiver<McpReply>) {
     request(McpRequestKind::RunOp {
         expr: expr.to_owned(),
-        op: McpOp::Simplify,
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
         order: None,
@@ -1610,4 +1624,36 @@ fn the_plot_screenshot_honours_the_range_and_the_discrete_count() {
     let dots = png(Some(3));
     assert_eq!(&dots[..4], b"\x89PNG");
     assert_ne!(line, dots, "three dots are not a line");
+}
+
+#[test]
+fn run_op_simplify_carries_the_trigonometry_choice_into_the_engine_options() {
+    let options_of = |trig: TrigMode| {
+        let mut state = AppState::new();
+        let (req, _rx) = request(McpRequestKind::RunOp {
+            expr: "sin(2x)".to_owned(),
+            op: McpOp::Simplify { trig },
+            command: "simplify".to_owned(),
+            time_limit_ms: 5000,
+            order: None,
+        });
+        let effects = apply(&mut state, req);
+        let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        engine_req.op.clone()
+    };
+    for trig in [TrigMode::Auto, TrigMode::Collect, TrigMode::Expand] {
+        assert_eq!(
+            options_of(trig),
+            EngineOp::Simplify {
+                expr: typed("sin(2x)"),
+                options: SimplifyOptions {
+                    trig,
+                    ..SimplifyOptions::default()
+                },
+            },
+            "{trig:?}"
+        );
+    }
 }

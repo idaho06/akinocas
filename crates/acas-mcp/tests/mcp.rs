@@ -943,3 +943,38 @@ fn set_setting_is_one_undo_step_and_a_repeat_changes_nothing() {
     let undo_again = call(&mut s, 10, "undo", json!({}));
     assert_eq!(tool_text(&undo_again), "nothing to undo", "{undo_again}");
 }
+
+#[test]
+fn only_simplify_advertises_the_trig_argument() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let find = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == json!(name))
+            .unwrap_or_else(|| panic!("{name} in {list}"))
+    };
+    let simplify = find("simplify");
+    let trig = simplify["inputSchema"]["properties"]["trig"].to_string();
+    for choice in ["auto", "collect", "expand"] {
+        assert!(trig.contains(choice), "{trig}");
+    }
+    let description = simplify["inputSchema"]["properties"]["trig"]["description"]
+        .as_str()
+        .expect("the trig description");
+    assert!(description.contains("sin(x+y)"), "{description}");
+    for name in ["expand", "factor"] {
+        assert!(
+            find(name)["inputSchema"]["properties"]
+                .get("trig")
+                .is_none(),
+            "{name} must not take trig"
+        );
+    }
+    let expand = find("expand")["description"]
+        .as_str()
+        .expect("a description");
+    assert!(expand.contains("trig"), "{expand}");
+}
