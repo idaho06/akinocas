@@ -6,6 +6,7 @@ use acas_engine::{
 };
 use acas_expr::{Expr, Head};
 
+use crate::context::resolve_units;
 use crate::{ConvertError, ops};
 
 /// The symplex computer algebra engine.
@@ -24,18 +25,22 @@ impl SymplexEngine {
 
 impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
-    /// definition is not a command target), then — for the operations that work on an
-    /// expression — replaces every evaluable `vector`/`iterates` generator in it by the list
-    /// it builds (see [`ops::lists`]); Solve and Check keep their expression as expanded. The
-    /// operation is dispatched to its module in [`ops`]. `Simplify` gives one result; a relation
-    /// is simplified side by side and keeps the head the user typed. Every operation gets the
-    /// request's settings; the cancel token is not used yet (the worker enforces the time
-    /// limit). After a successful operation the definitions are expanded again in each result
-    /// and a result that changed is simplified once more. Conversion errors map to `Unsupported`
-    /// (the engine cannot hold the input) and `Internal` (a malformed tree).
+    /// definition is not a command target), then replaces every `deg`/`rad` leaf of it by its
+    /// value for the session angle unit (see [`resolve_units`], so an expanded `a := 30*deg`
+    /// carries no unit), then — for the operations that work on an expression — replaces every
+    /// evaluable `vector`/`iterates` generator in it by the list it builds, so a bound such as
+    /// `3*deg` is a number by then (see [`ops::lists`]); Solve and Check keep their expression as
+    /// expanded. The operation is dispatched to its module in [`ops`]. `Simplify` gives one
+    /// result; a relation is simplified side by side and keeps the head the user typed. Every
+    /// operation gets the request's settings; the cancel token is not used yet (the worker
+    /// enforces the time limit). After a successful operation the definitions are expanded
+    /// again in each result, the units resolve again and a result that changed is simplified
+    /// once more. Conversion errors map to `Unsupported` (the engine cannot hold the input) and
+    /// `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         let settings = &req.settings;
+        let op = resolve_units_op(op, settings);
         let op = evaluate_lists(op, settings)?;
         let output = match &op {
             EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
@@ -113,9 +118,20 @@ fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
     env.expand(expr)
 }
 
+/// The operation with every `deg`/`rad` leaf of its expression replaced by its value for the
+/// session angle unit (see [`resolve_units`]): the engine boundary where the units resolve, so no
+/// unit leaf reaches an operation, and a list bound is a number by the time the generators are
+/// evaluated.
+fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
+    let resolved = resolve_units(op.expr(), settings).into_owned();
+    *op.expr_mut() = resolved;
+    op
+}
+
 /// Derive's second pass: after a successful
-/// operation, expands `env`'s definitions in each result again, and simplifies a result that
-/// changed with the default options. With `x := 3`, `Integral(x, x)` is computed as `x^2/2`,
+/// operation, expands `env`'s definitions in each result again, resolves the `deg`/`rad`
+/// leaves a definition's value can bring back (see [`resolve_units`]), and simplifies a result
+/// that changed with the default options. With `x := 3`, `Integral(x, x)` is computed as `x^2/2`,
 /// which expands to `3^2/2` and simplifies to `9/2`. A result that did not change is kept as
 /// it is, and a changed result keeps its expanded form when the simplification does not give
 /// exactly one result. The note is kept as it was.
@@ -128,18 +144,19 @@ fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> E
     let mut expanded = Vec::with_capacity(results.len());
     for result in results {
         let again = env.expand(&result)?;
-        let result = if again == result {
-            again
+        let again = resolve_units(&again, settings);
+        let result = if *again == result {
+            again.into_owned()
         } else {
             match ops::simplify::run(&again, &SimplifyOptions::default(), settings) {
                 Ok(simplified) => {
                     let mut iter = simplified.results.into_iter();
                     match (iter.next(), iter.next()) {
                         (Some(only), None) => only,
-                        _ => again,
+                        _ => again.into_owned(),
                     }
                 }
-                Err(_) => again,
+                Err(_) => again.into_owned(),
             }
         };
         expanded.push(result);

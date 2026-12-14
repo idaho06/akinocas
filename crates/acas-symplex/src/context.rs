@@ -106,6 +106,47 @@ pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a,
     }
 }
 
+/// Replaces every `deg`/`rad` leaf of `expr` by its value for the session angle unit: in
+/// radian mode `deg` is `pi/180` and `rad` is 1, in degree mode `deg` is 1 and `rad` is
+/// `180/pi` — the unit of the current mode is 1, so nothing converts twice. An expression
+/// with neither leaf is borrowed unchanged.
+pub(crate) fn resolve_units<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
+    if !contains_unit(expr) {
+        return Cow::Borrowed(expr);
+    }
+    let (deg_value, rad_value) = match settings.angle_unit {
+        AngleUnit::Radian => (div(sym("pi"), int(180)), int(1)),
+        AngleUnit::Degree => (int(1), div(int(180), sym("pi"))),
+    };
+    Cow::Owned(with_unit_values(expr, &deg_value, &rad_value))
+}
+
+/// Whether `expr` has a `deg` or `rad` leaf anywhere.
+fn contains_unit(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(name) => matches!(name.as_str(), "deg" | "rad"),
+        Expr::Node(_, children) => children.iter().any(contains_unit),
+        _ => false,
+    }
+}
+
+/// Rebuilds `expr` bottom-up with every `deg` leaf replaced by `deg_value` and every `rad` leaf
+/// by `rad_value`.
+fn with_unit_values(expr: &Expr, deg_value: &Expr, rad_value: &Expr) -> Expr {
+    match expr {
+        Expr::Sym(name) if name.as_str() == "deg" => deg_value.clone(),
+        Expr::Sym(name) if name.as_str() == "rad" => rad_value.clone(),
+        Expr::Node(head, children) => Expr::Node(
+            head.clone(),
+            children
+                .iter()
+                .map(|child| with_unit_values(child, deg_value, rad_value))
+                .collect(),
+        ),
+        leaf => leaf.clone(),
+    }
+}
+
 /// Converts `expr` to a symplex value in `ctx`: the trig arguments go
 /// to radians (see [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
 pub(crate) fn to_ex(
