@@ -417,11 +417,16 @@ impl<'a> Lexer<'a> {
     }
 
     /// Lexes a name: a maximal run of name characters (the first char is a name start).
-    /// More than [`MAX_NAME_LEN`] characters is [`LexErrorKind::NameTooLong`]; the whole run
-    /// is consumed first, so the error spans the full name.
     fn name(&mut self) -> Result<TokenKind, LexError> {
         let start = self.pos();
-        while self.peek_char().is_some_and(is_name_char) {
+        self.name_run(start, is_name_char)
+    }
+
+    /// Lexes a maximal run of `is_char` chars starting at byte `start` as one name token.
+    /// More than [`MAX_NAME_LEN`] characters is [`LexErrorKind::NameTooLong`]; the whole run
+    /// is consumed first, so the error spans all of it.
+    fn name_run(&mut self, start: usize, is_char: fn(char) -> bool) -> Result<TokenKind, LexError> {
+        while self.peek_char().is_some_and(is_char) {
             self.bump();
         }
         let text = self.text(start, self.pos());
@@ -472,20 +477,11 @@ impl<'a> Lexer<'a> {
     }
 
     /// Lexes the arbitrary constant starting at byte `start`: `@` followed by a maximal run
-    /// of ASCII digits is one name token (`@1`, `@007`). The name ends after the digits, so
-    /// `@1x` lexes as `@1` then `x`, and `@1_2` errors on the `_`. More than [`MAX_NAME_LEN`]
-    /// characters is [`LexErrorKind::NameTooLong`]; the whole run is consumed first, so the
-    /// error spans all of it.
+    /// of ASCII digits (`@1`, `@007`). The name ends after the digits, so `@1x` lexes as `@1`
+    /// then `x`, and `@1_2` errors on the `_`.
     fn arbitrary_constant(&mut self, start: usize) -> Result<TokenKind, LexError> {
         self.bump(); // `@`
-        while self.peek_char().is_some_and(|c| c.is_ascii_digit()) {
-            self.bump();
-        }
-        let text = self.text(start, self.pos());
-        if text.chars().count() > MAX_NAME_LEN {
-            return Err(self.error(start, LexErrorKind::NameTooLong));
-        }
-        Ok(TokenKind::Name(text.to_string()))
+        self.name_run(start, |c| c.is_ascii_digit())
     }
 
     /// Consumes the `.` at the cursor and returns it as the product operator
