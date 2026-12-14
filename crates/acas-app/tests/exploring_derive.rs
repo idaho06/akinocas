@@ -245,7 +245,7 @@ fn chapter_eight_complex_numbers_give_the_books_answers() {
     );
     // Division of complex numbers, the modulus, the conjugate and the argument.
     let text = chat.ok("simplify", json!({"expr": "(3+4i)/(1-2i)"}));
-    assert!(text.contains("2*i") && text.contains("-1"), "{text}");
+    assert!(text.contains("2*i") && text.contains("- 1"), "{text}");
     assert!(!text.contains('/'), "{text}");
     let text = chat.ok("simplify", json!({"expr": "abs(3+4i)"}));
     assert!(text.contains('5'), "{text}");
