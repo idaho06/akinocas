@@ -222,6 +222,43 @@ fn every_gap_of_the_replay_still_fails() {
 }
 
 #[test]
+fn chapter_eight_complex_numbers_give_the_books_answers() {
+    let mut chat = Chat::new();
+    // Powers of i and of 1 + i.
+    let text = chat.ok("simplify", json!({"expr": "i^3"}));
+    assert!(text.contains("-i"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "(1+i)^3"}));
+    assert!(text.contains("2*i - 2"), "{text}");
+    // The real and imaginary parts of i^n, as a table.
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "vector([re(i^n), im(i^n)], n, 0, 3)"}),
+    );
+    assert!(
+        text.contains("[[1, 0], [0, 1], [-1, 0], [0, -1]]"),
+        "{text}"
+    );
+    let text = chat.ok("simplify", json!({"expr": "[re(i^n), im(i^n)]"}));
+    assert!(
+        text.contains("cos(pi*n/2)") && text.contains("sin(pi*n/2)"),
+        "{text}"
+    );
+    // Division of complex numbers, the modulus, the conjugate and the argument.
+    let text = chat.ok("simplify", json!({"expr": "(3+4i)/(1-2i)"}));
+    assert!(text.contains("2*i") && text.contains("-1"), "{text}");
+    assert!(!text.contains('/'), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "abs(3+4i)"}));
+    assert!(text.contains('5'), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "conjugate(3+4i)"}));
+    assert!(text.contains("4*i") && text.contains('3'), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "arg(1+i)"}));
+    assert!(text.contains("pi/4"), "{text}");
+    // A symbolic numerator comes out in rectangular form.
+    let text = chat.ok("simplify", json!({"expr": "(x+i)/(1-2i)"}));
+    assert!(!text.contains("1 - 2*i"), "{text}");
+}
+
+#[test]
 fn infinite_and_undefined_results_are_zoo_and_nan() {
     let mut chat = Chat::new();
     for (tool, expr, expected) in [
