@@ -155,8 +155,12 @@ fn squarefree(
 /// Rational: the content and the irreducible factors over the rationals — `factor(var)` with
 /// one variable, `factor_all()` with several. A quotient (a non-constant denominator) is
 /// simplified first — by the rational pass of Simplify (see [`super::rational::pass`]), which
-/// cancels common factors over all variables — and then numerator and denominator are
-/// factored separately and rebuilt as a quotient.
+/// cancels common factors over all variables — then put in lowest terms with `ratsimp`: the
+/// pass leaves a sum of fractions with different denominators alone, and `as_numer_denom` of
+/// such a sum carries a common integer factor (`1/(2*(2*x + 1)) + 3/2` reads `4*(3*x + 2)`
+/// over `4*(2*x + 1)`), so `ratsimp` combines the sum into the one quotient this operation
+/// answers and cancels over all variables, integer-primitive. Numerator and denominator of
+/// that pair are factored separately and rebuilt as a quotient.
 fn rational(
     ctx: &Context,
     ex: &Ex,
@@ -168,7 +172,7 @@ fn rational(
     let (_, denom) = ex.as_numer_denom();
     let quotient = !is_constant_ex(&denom)? || typed_quotient(input);
     let target = if quotient {
-        super::rational::pass(ctx, &ex.simplify())
+        super::rational::pass(ctx, &ex.simplify()).ratsimp()
     } else {
         ex.clone()
     };
