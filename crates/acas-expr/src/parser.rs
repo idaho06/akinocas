@@ -552,8 +552,8 @@ fn normalize_name(name: impl Into<String>) -> String {
 }
 
 /// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`,
-/// `nan`) may not be defined, used as a parameter or declared: `ReservedName` spanning that
-/// name's token. `i` is reserved too, though it is an ordinary variable in the real
+/// `nan`, `deg`, `rad`) may not be defined, used as a parameter or declared: `ReservedName`
+/// spanning that name's token. `i` is reserved too, though it is an ordinary variable in the real
 /// domain — Derive refuses to redefine its constants `pi` and `î`. The check runs on the
 /// normalized name, so an alias is refused on its own token's span.
 fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {

@@ -25,7 +25,7 @@ pub enum Expr {
     Rational(BigRational),
     /// An exact decimal: as typed (`1.5`, `2e3`) or an approximation result.
     Decimal(Decimal),
-    /// A variable or constant name (`x`, `pi`, `e`, `i`, `inf`, `zoo`, `nan`).
+    /// A variable or constant name (`x`, `pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`).
     Sym(Name),
     /// A node: a head applied to children.
     Node(Head, Vec<Expr>),

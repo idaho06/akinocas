@@ -460,8 +460,8 @@ impl<'a> Lexer<'a> {
     /// Lexes the operator or punctuation starting with `c` at byte `start`. Two-char operators
     /// (`<=`, `>=`, `/=`, `:=`) win over their one-char prefixes; a `.` reaching here has no
     /// digit after it and does not follow an operand, so it is a malformed number. `∞`
-    /// (U+221E) is a Unicode synonym of the name `inf`, like `π` is of `pi`: it lexes as the
-    /// single name token `inf`.
+    /// (U+221E) is a Unicode synonym of the name `inf`, like `π` is of `pi`, and `°` (U+00B0)
+    /// is one of `deg`: each lexes as the single name token of its constant.
     fn operator(&mut self, start: usize, c: char) -> Result<TokenKind, LexError> {
         self.bump();
         let kind = match c {
@@ -519,6 +519,8 @@ impl<'a> Lexer<'a> {
             '.' => return Err(self.error(start, LexErrorKind::BadNumber)),
             // `∞` (U+221E) is the name `inf`: the char is already consumed.
             '\u{221E}' => TokenKind::Name("inf".to_string()),
+            // `°` (U+00B0) is the name `deg`, the angle unit: the char is already consumed.
+            '\u{00B0}' => TokenKind::Name("deg".to_string()),
             _ => return Err(self.error(start, LexErrorKind::UnexpectedChar(c))),
         };
         Ok(kind)

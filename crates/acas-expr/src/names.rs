@@ -48,8 +48,9 @@ pub const LIST_GENERATORS: &[&str] = &[
     "vector", "iterates",
 ];
 
-/// Reserved constant names.
-pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan"];
+/// Reserved constant names. The angle units `deg` (also typed as the glyph `°`) and `rad`
+/// are constants like `pi`; the AST holds their names, never the glyph.
+pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan", "deg", "rad"];
 
 /// The input aliases of the constants and the canonical constant each stands for:
 /// `uinf` is the undirected infinity `zoo`, `undef` the undefined `nan`. The AST never

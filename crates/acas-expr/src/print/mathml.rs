@@ -401,15 +401,23 @@ impl Printer<'_> {
 
     /// Appends a `Mul`: the first factor at product level, the rest at power level,
     /// separated by invisible times — or by `<mo>·</mo>` when [`product_needs_dot`] says the
-    /// separator is a visible one.
+    /// separator is a visible one. A trailing `deg` (with at least one other factor) prints
+    /// as `<mo>°</mo>` directly after the other factors, with no separator.
     /// Levels as in [`factor_level`].
     fn write_product(&mut self, factors: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
         for (i, factor) in factors.iter().enumerate() {
+            // `deg` as the last factor of a product with at least one other factor is the
+            // degree sign, glued to the preceding factor.
+            let degree_sign = is_trailing_deg(factors, i);
             let min = factor_level(i, factor);
             let start = self.out.len();
-            if in_exp && is_frac(factor) {
+            if degree_sign {
+                self.path.push(i);
+                self.element(|p| p.token("mo", "°"));
+                self.path.pop();
+            } else if in_exp && is_frac(factor) {
                 // An inline `a/b` factor is bracketed, so `(a/b) c` cannot read as a/(b c).
                 self.path.push(i);
                 self.write_wrapped(factor, in_exp);
@@ -418,7 +426,7 @@ impl Printer<'_> {
                 self.write_child(i, factor, min, in_exp);
             }
             let numeric = self.starts_with_number_at(start);
-            if i > 0 {
+            if i > 0 && !degree_sign {
                 let cdot =
                     product_needs_dot(&factors[i - 1], factor, numeric, prev_numeric, in_exp);
                 self.out.insert_str(
@@ -780,6 +788,15 @@ impl Printer<'_> {
             _ => self.write_list(children, in_exp),
         }
     }
+}
+
+/// Whether `factors[i]` is `deg` as the last factor of a product with at least one other
+/// factor — the only position where `deg` prints as the degree sign rather than the word
+/// `deg` in an `<mi>`.
+fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
+    i > 0
+        && i == factors.len() - 1
+        && matches!(&factors[i], Expr::Sym(name) if name.as_str() == "deg")
 }
 
 /// The end of the tag name of the start tag whose `<` is at `lt`: the index of the first

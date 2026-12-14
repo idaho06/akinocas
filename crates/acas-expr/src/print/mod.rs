@@ -86,7 +86,9 @@ pub(crate) fn is_int_one(e: &Expr) -> bool {
 
 /// The name of a `Mul` factor that is a name factor: an `Expr::Sym` that is not a constant,
 /// or a `Pow` whose base is such a `Sym`
-/// (`t^2`). `None` for numbers, calls, sums and everything else.
+/// (`t^2`). `None` for numbers, calls, sums and everything else. The angle units `deg` and
+/// `rad` count too: unlike the other constants, which print as glyphs (`π`, `∞`, `?`), they
+/// print as words, so a neighbouring name factor still needs the visible sign between them.
 fn name_factor_name(expr: &Expr) -> Option<&str> {
     let base = match expr {
         Expr::Sym(name) => name,
@@ -97,7 +99,7 @@ fn name_factor_name(expr: &Expr) -> Option<&str> {
         _ => return None,
     };
     let name = base.as_str();
-    (!CONSTANTS.contains(&name)).then_some(name)
+    (!CONSTANTS.contains(&name) || matches!(name, "deg" | "rad")).then_some(name)
 }
 
 /// Whether a name shows as more than one letter: its base — the part
