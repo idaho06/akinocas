@@ -74,7 +74,8 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the Branch rewrite of numeric roots, then for
 /// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then the evaluation of
-/// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), then —
+/// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), the
+/// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
 /// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
 /// `simplify()`, the Trigonometry step, the Logarithm step, the quotient-plus-remainder
 /// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), convert back,
@@ -113,6 +114,7 @@ fn simplify_one(
     } else {
         rewritten
     };
+    let rewritten = super::complex::rectangular(&rewritten, settings)?;
     let ctx = declared_context(&rewritten, settings)?;
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {

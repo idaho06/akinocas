@@ -5,6 +5,7 @@
 pub(crate) mod approximate;
 pub(crate) mod calculus;
 pub(crate) mod check;
+pub(crate) mod complex;
 pub(crate) mod expand;
 pub(crate) mod factor;
 pub(crate) mod lists;
