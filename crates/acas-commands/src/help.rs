@@ -87,6 +87,8 @@ pub fn syntax_page() -> HelpPage {
             ("alpha", "A Greek letter name in character mode: α.", "N6"),
             ("α", "A typed Greek letter is the same name as its spelling.", "N6a"),
             ("pi", "A constant, with e, i and inf.", "N5"),
+            ("zoo", "The undirected infinity ±∞, what 1/0 gives; uinf is accepted too.", "N5"),
+            ("nan", "Undefined ?, what 0/0 gives; undef is accepted too.", "N5"),
         ]),
         ("Multiplication", &[
             ("2x", "Implicit multiplication: 2·x.", "M1"),

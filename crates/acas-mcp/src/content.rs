@@ -52,6 +52,10 @@ Lists: `vector(k^2, k, 1, 5)` builds `[1, 4, 9, 16, 25]` (`vector(e, k, n)` coun
 step, at most 1000 elements) and `iterates(f, x, x0, n)` the start value and n applications of f; the engine tools
 evaluate them, and `derivative`, `integrate`, `limit` and `taylor` apply to each element of a list.
 
+A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` gives), or `nan`,
+undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,
+and `approximate` keeps them.
+
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
 start. The session entries are also served as the subscribable resource `acas://entries` — a
