@@ -142,3 +142,42 @@ fn the_plot_survives_a_save() {
     assert_eq!(loaded.pane(), PanePlace::Beside);
     assert_eq!(loaded.last_pane(), PanePlace::Beside);
 }
+
+/// The number of dots (filled circles) drawn inside the plot's frame.
+fn dots(h: &App) -> usize {
+    let frame = rect(h).expand(1.0);
+    shapes(h)
+        .into_iter()
+        .filter(|s| matches!(s, Shape::Circle(c) if frame.contains(c.center)))
+        .count()
+}
+
+#[test]
+fn a_point_set_is_drawn_as_dots_and_not_as_a_line() {
+    let h = plot("[[2, 3], [-1, 1], [0, -2]]");
+    assert_eq!(h.state().mode(), Mode::Plot);
+    assert_eq!(dots(&h), 3);
+    assert!(curve_points(&h).is_empty(), "no line joins the points");
+}
+
+#[test]
+fn the_unit_circle_as_thirteen_dots() {
+    // Plot [cos(x deg), sin(x deg)] from 0 to 360, Discrete with 13 points.
+    let mut h = plot("[cos(x deg), sin(x deg)]");
+    assert_eq!(h.state().mode(), Mode::Form);
+    type_text(&mut h, "0");
+    press(&mut h, Key::Tab);
+    type_text(&mut h, "360");
+    press(&mut h, Key::Tab);
+    type_text(&mut h, "13");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().mode(), Mode::Plot);
+    assert_eq!(dots(&h), 13);
+}
+
+#[test]
+fn a_family_of_parabolas_is_thirteen_lines() {
+    let h = plot("vector(x^2 - b*x + 1, b, -3, 3, 0.5)");
+    assert_eq!(h.state().mode(), Mode::Plot);
+    assert_eq!(curve_points(&h).len(), 13);
+}
