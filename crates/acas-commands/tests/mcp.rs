@@ -973,6 +973,9 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     match rx.recv().expect("a reply") {
@@ -1000,6 +1003,9 @@ fn plot_add_replies_the_curve_index_and_svg_and_adds_the_curve() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     assert!(matches!(
@@ -1028,6 +1034,9 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
@@ -1048,6 +1057,9 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     match rx.recv().expect("a reply") {
@@ -1071,6 +1083,9 @@ fn plot_add_with_several_exprs_plots_them_in_one_svg() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     assert!(matches!(
@@ -1094,6 +1109,9 @@ fn plot_add_transient_adds_curves_without_entries() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     match rx.recv().expect("a reply") {
@@ -1123,6 +1141,9 @@ fn plot_add_set_view_writes_the_session_plot_view() {
         ymax: Some(200.0),
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
@@ -1143,6 +1164,9 @@ fn plot_add_set_view_writes_the_session_plot_view() {
         ymax: Some(1.0),
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
@@ -1165,6 +1189,9 @@ fn plot_with(
         ymax: bounds[3],
         width: size.0,
         height: size.1,
+        t_min: None,
+        t_max: None,
+        points: None,
     }
 }
 
@@ -1271,6 +1298,9 @@ fn screenshot_plot_replies_a_1200x800_png_of_the_session_curves() {
         ymax: None,
         width: None,
         height: None,
+        t_min: None,
+        t_max: None,
+        points: None,
     });
     apply(&mut state, req);
     rx.recv().expect("a reply");
@@ -1310,4 +1340,278 @@ fn screenshot_unknown_target_is_an_error() {
     });
     apply(&mut state, req);
     assert!(text_reply(&rx).is_err());
+}
+
+// ---- parametric curves, points, families and Discrete mode ----
+
+/// A plot request for `exprs` with the default view and the given parameter range and point
+/// count.
+fn plot_exprs(
+    exprs: &[&str],
+    range: (Option<&str>, Option<&str>),
+    points: Option<u32>,
+    transient: bool,
+) -> McpRequestKind {
+    McpRequestKind::PlotAdd {
+        exprs: exprs.iter().map(|text| (*text).to_owned()).collect(),
+        xmin: None,
+        xmax: None,
+        ymin: None,
+        ymax: None,
+        width: None,
+        height: None,
+        transient,
+        set_view: false,
+        t_min: range.0.map(str::to_owned),
+        t_max: range.1.map(str::to_owned),
+        points,
+    }
+}
+
+/// The reply of plotting `kind` on `state`: the curve numbers and the SVG, or the error.
+fn plotted(state: &mut AppState, kind: McpRequestKind) -> Result<(Vec<usize>, String), String> {
+    let (req, rx) = request(kind);
+    apply(state, req);
+    match rx.recv().expect("a reply") {
+        McpReply::Plot(reply) => reply,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn typed(text: &str) -> acas_expr::Expr {
+    acas_expr::parser::parse(text, &acas_expr::parser::ParseContext::default()).expect("parses")
+}
+
+#[test]
+fn plot_add_draws_a_parametric_curve_over_the_default_range() {
+    let mut state = AppState::new();
+    let (curves, svg) = plotted(
+        &mut state,
+        plot_exprs(&["[cos(t), sin(t)]"], (None, None), None, false),
+    )
+    .expect("plots");
+    assert_eq!(curves, vec![1]);
+    assert_eq!(svg.matches("<path class=\"curve\"").count(), 1, "{svg}");
+    let curve = &state.session.curves()[0];
+    assert_eq!(curve.range, None, "the default range is not stored");
+    assert_eq!(curve.discrete, None);
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn plot_add_keeps_the_typed_parameter_range() {
+    let mut state = AppState::new();
+    plotted(
+        &mut state,
+        plot_exprs(&["[x, sin(x)]"], (Some("-1.57"), Some("2 pi")), None, false),
+    )
+    .expect("plots");
+    assert_eq!(
+        state.session.curves()[0].range,
+        Some((typed("-1.57"), typed("2 pi")))
+    );
+}
+
+#[test]
+fn plot_add_a_discrete_curve_is_dots() {
+    let mut state = AppState::new();
+    let (curves, svg) = plotted(
+        &mut state,
+        plot_exprs(
+            &["[cos(x deg), sin(x deg)]"],
+            (Some("0"), Some("360")),
+            Some(13),
+            false,
+        ),
+    )
+    .expect("plots");
+    assert_eq!(curves, vec![1]);
+    assert_eq!(svg.matches("class=\"dot\"").count(), 13, "{svg}");
+    assert_eq!(svg.matches("<path class=\"curve\"").count(), 0, "{svg}");
+    assert_eq!(state.session.curves()[0].discrete, Some(13));
+}
+
+#[test]
+fn plot_add_a_family_adds_one_curve_per_element_and_one_entry() {
+    let mut state = AppState::new();
+    let (curves, svg) = plotted(
+        &mut state,
+        plot_exprs(
+            &["vector(x^2 - b*x + 1, b, -3, 3, 0.5)"],
+            (None, None),
+            None,
+            false,
+        ),
+    )
+    .expect("plots");
+    assert_eq!(curves, (1..=13).collect::<Vec<_>>());
+    assert_eq!(svg.matches("<path class=\"curve\"").count(), 13, "{svg}");
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "one authored entry for the typed text"
+    );
+    let id = state.session.entries()[0].id;
+    assert!(
+        state
+            .session
+            .curves()
+            .iter()
+            .all(|curve| curve.source == Some(id))
+    );
+}
+
+#[test]
+fn plot_add_a_transient_family_adds_no_entry() {
+    let mut state = AppState::new();
+    let (curves, _) = plotted(
+        &mut state,
+        plot_exprs(&["[x, x^2, x^3]"], (None, None), None, true),
+    )
+    .expect("plots");
+    assert_eq!(curves, vec![1, 2, 3]);
+    assert!(state.session.entries().is_empty());
+    assert!(
+        state
+            .session
+            .curves()
+            .iter()
+            .all(|curve| curve.source.is_none())
+    );
+}
+
+#[test]
+fn plot_add_points_are_dots() {
+    let mut state = AppState::new();
+    let (curves, svg) = plotted(
+        &mut state,
+        plot_exprs(&["[[2, 3], [-1, 1]]"], (None, None), None, false),
+    )
+    .expect("plots");
+    assert_eq!(curves, vec![1]);
+    assert_eq!(svg.matches("class=\"dot\"").count(), 2, "{svg}");
+    let (_, svg) = plotted(
+        &mut state,
+        plot_exprs(&["[2, 3]"], (None, None), None, false),
+    )
+    .expect("plots");
+    assert_eq!(svg.matches("class=\"dot\"").count(), 1, "{svg}");
+}
+
+#[test]
+fn plot_add_mixes_ordinary_and_parametric_expressions() {
+    let mut state = AppState::new();
+    let (curves, _) = plotted(
+        &mut state,
+        plot_exprs(
+            &["x^2", "[cos(t), sin(t)]"],
+            (Some("0"), Some("pi")),
+            None,
+            false,
+        ),
+    )
+    .expect("plots");
+    assert_eq!(curves, vec![1, 2]);
+    assert_eq!(
+        state.session.curves()[0].range,
+        None,
+        "an explicit curve has no range"
+    );
+    assert!(state.session.curves()[1].range.is_some());
+}
+
+#[test]
+fn plot_add_ignores_the_range_and_points_for_an_ordinary_curve() {
+    let mut state = AppState::new();
+    plotted(
+        &mut state,
+        plot_exprs(&["x^2"], (Some("0"), Some("1")), Some(5), false),
+    )
+    .expect("plots");
+    let curve = &state.session.curves()[0];
+    assert_eq!((curve.range.clone(), curve.discrete), (None, None));
+}
+
+#[test]
+fn plot_add_refuses_a_bad_range_or_count_and_changes_nothing() {
+    let cases = [
+        (Some("pi"), Some("0"), None),
+        (Some("1"), Some("1"), None),
+        (Some("x"), Some("1"), None),
+        (Some("0"), Some("zoo"), None),
+        (Some("0"), Some("1"), Some(1)),
+        (Some("0"), Some("1"), Some(10_001)),
+        (Some("not an expression ("), Some("1"), None),
+    ];
+    for (min, max, points) in cases {
+        let mut state = AppState::new();
+        let reply = plotted(
+            &mut state,
+            plot_exprs(&["[cos(t), sin(t)]"], (min, max), points, false),
+        );
+        assert!(reply.is_err(), "{min:?} {max:?} {points:?}");
+        assert!(
+            state.session.curves().is_empty(),
+            "{min:?} {max:?} {points:?}"
+        );
+        assert!(
+            state.session.entries().is_empty(),
+            "{min:?} {max:?} {points:?}"
+        );
+    }
+}
+
+#[test]
+fn plot_add_a_failure_anywhere_adds_nothing() {
+    let mut state = AppState::new();
+    for exprs in [
+        vec!["x^2", "vector(x^k, k, 1, 101)"],
+        vec!["x^2", "vector(x^k, k, 1, n)"],
+        vec!["x^2", "[x, y]"],
+        vec!["x^2", "iterates(cos(x), x, 0.3, 4)"],
+    ] {
+        assert!(
+            plotted(&mut state, plot_exprs(&exprs, (None, None), None, false)).is_err(),
+            "{exprs:?}"
+        );
+    }
+    assert!(state.session.curves().is_empty());
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn a_family_added_in_one_call_is_one_undo_step() {
+    let mut state = AppState::new();
+    plotted(
+        &mut state,
+        plot_exprs(&["[x, x^2, x^3]"], (None, None), None, true),
+    )
+    .expect("plots");
+    assert_eq!(state.session.curves().len(), 3);
+    assert!(state.session.undo());
+    assert!(state.session.curves().is_empty());
+}
+
+#[test]
+fn the_plot_screenshot_honours_the_range_and_the_discrete_count() {
+    let png = |points: Option<u32>| {
+        let mut state = AppState::new();
+        plotted(
+            &mut state,
+            plot_exprs(&["[t, 0]"], (Some("-5"), Some("5")), points, false),
+        )
+        .expect("plots");
+        let (req, rx) = request(McpRequestKind::Screenshot {
+            target: "plot".to_owned(),
+        });
+        apply(&mut state, req);
+        match rx.recv().expect("a reply") {
+            McpReply::Image(bytes) => bytes,
+            other => panic!("{other:?}"),
+        }
+    };
+    let line = png(None);
+    let dots = png(Some(3));
+    assert_eq!(&dots[..4], b"\x89PNG");
+    assert_ne!(line, dots, "three dots are not a line");
 }

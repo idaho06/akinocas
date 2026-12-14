@@ -792,6 +792,71 @@ fn plot_with_several_exprs_returns_one_svg_with_all_curves() {
 }
 
 #[test]
+fn plot_draws_a_parametric_curve_over_t_min_and_t_max() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["[cos(t), sin(t)]"], "t_min": "0", "t_max": "2pi"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("curve #1"), "{res}");
+    let svg = res["result"]["content"][1]["text"]
+        .as_str()
+        .expect("an svg block");
+    assert!(svg.contains("<path class=\"curve\""), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_with_points_draws_dots() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["[cos(x deg), sin(x deg)]"], "t_min": "0", "t_max": "360", "points": 13}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let svg = res["result"]["content"][1]["text"]
+        .as_str()
+        .expect("an svg block");
+    assert_eq!(svg.matches("class=\"dot\"").count(), 13, "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_of_a_family_replies_one_curve_number_per_element() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["vector(x^k, k, 3)"], "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("curves #1, #2, #3"), "{res}");
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["curves"], json!(["#1", "#2", "#3"]), "{res}");
+    assert_eq!(sc["exprs"], json!(["vector(x^k, k, 3)"]), "{res}");
+    s.finish();
+}
+
+#[test]
+fn plot_refuses_a_bad_parameter_range() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "plot",
+        json!({"exprs": ["[cos(t), sin(t)]"], "t_min": "pi", "t_max": "0"}),
+    );
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
 fn plot_without_exprs_is_a_tool_error() {
     let mut s = Server::spawn(json!([]));
     s.handshake();

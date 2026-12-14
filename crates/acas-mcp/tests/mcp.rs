@@ -334,6 +334,31 @@ fn plot_advertises_transient_and_set_view() {
 }
 
 #[test]
+fn plot_advertises_the_parameter_range_and_the_discrete_count() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("plot"))
+        .expect("the plot tool");
+    let properties = &tool["inputSchema"]["properties"];
+    assert!(
+        properties["t_min"]["type"].to_string().contains("string"),
+        "{tool}"
+    );
+    assert!(
+        properties["t_max"]["type"].to_string().contains("string"),
+        "{tool}"
+    );
+    assert!(
+        properties["points"]["type"].to_string().contains("integer"),
+        "{tool}"
+    );
+}
+
+#[test]
 fn initialize_advertises_resources_and_prompts_and_a_manual() {
     let mut s = Server::spawn();
     let init = s.request(1, "initialize", init_params());
