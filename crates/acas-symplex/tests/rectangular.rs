@@ -137,7 +137,7 @@ fn a_quotient_that_is_real_comes_out_real() {
 
 #[test]
 fn a_negative_power_of_a_complex_number_is_a_complex_number() {
-    assert_eq!(simplify_in("(1+i)^(-2)", real()), "-i/2");
+    assert_eq!(simplify_in("(1+i)^(-2)", real()), "-(i/2)");
     assert_eq!(simplify_in("i^(-1)", real()), "-i");
     let result = simplify_in("(1+2*i)^(-1)", real());
     assert_rectangular(&result, "(1+2*i)^(-1)");
