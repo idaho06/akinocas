@@ -26,7 +26,7 @@ missing feature; **n/a** Derive's screen, windows, cursor or files, no MCP equiv
 | 5 | Sums (59) | 26 | **✓** | none found; `F3`/`Ctrl-A` editing is n/a (pass the expression) |
 | 6 | Solving Linear Equations (67) | 19 | **✓ mostly** | symbolic system `[ax+by=c, dx+ey=f]` (✗, see below); Build is replaced by relation arithmetic (~) |
 | 7 | Many Ways to Solve a Quadratic (73) | 11 | **✓** | reading a crossing with the cursor (n/a) |
-| 8 | Complex Numbers (79) | 21 | **~ half** | `re`, `im`, `conj`, `phase`/`arg` are unknown names; `(3+4i)/(1-2i)` is not rationalised by Simplify (✗); parametric plot of `[re(iⁿ),im(iⁿ)]` and the unit circle (✗ P11.8) |
+| 8 | Complex Numbers (79) | 21 | **✓ except the plots** (since 2026-12-14, ADR 0048) | `re`, `im`, `conj`, `phase` (also `conjugate`, `arg`) and rectangular complex quotients work; parametric plot of `[re(iⁿ),im(iⁿ)]` and the unit circle (✗ P11.8); `sqrt(i)` stays unevaluated |
 | 9 | Trigonometry (87) | 14 | **~ half** | Manage Trigonometry Expand: `sin(x+30°)`, `vector(sin(nx),n,4)` (✗ P11.9); unit circle and `[cos(90°),x sin(90°)]` plots (✗ P11.8); `sin(30deg)`, `sin(-x)`, `sin(180°)=sin(π)` work |
 | 10 | Graphing Trig Functions (97) | 18 | **✓ for the curves, by picture only** | the whole chapter is plots: the check is a screenshot read by a person or an image model, no text answer; Taylor (`taylor sin x`, degree 7) works; cursor reading (n/a); parametric `[x,sin x]` (✗) |
 | 11 | Solving Trigonometric Equations (103) | 13 | **✓ mostly** | `solve sin x=1/2` gives two roots, Derive three (`-7π/6` too, check 82); `solve sin(x deg)=1/2` works; `abs` and declarations work; Declare Variable Real with an interval `(-inf,0)` is not accepted (`negative` is) |
@@ -47,11 +47,12 @@ Ordered by how much of the book each one unlocks. *P11.x* is the open step of th
    "parametric curves need a parameter range"; `vector(x^2-bx+1,b,-3,3,.5)` → "cannot plot vector"; `m.v` →
    "cannot plot a matrix"; `r=sin(5/6x)` → the same parametric message (polar is not planned). ADR 0012 lists
    parametric curves for v1, so this is also the biggest open v1 item.
-2. **Complex-part functions `re`, `im`, `conj`, `phase`/`arg` (✗, new).** They are not built-in names, so in
-   character mode `re(3+4i)` is `r*e*(3+4i)` **with no error**: `simplify [re(i^n),im(i^n)]` answers
-   `[e*r*i^n, m*i^(n+1)]`. This silent misparse is the same for every Appendix A name that is not known (below).
-3. **`(3+4i)/(1-2i)` is not rationalised by Simplify (✗, new).** Derive → `-1+2*#i` (check 81); `approximate`
-   gives `-1 + 2*i`; `expand` splits it into two fractions. Chapter 8 divides complex numbers.
+2. **Complex-part functions `re`, `im`, `conj`, `phase`/`arg` (closed 2026-12-14, ADR 0048).** They were not built-in
+   names, so in character mode `re(3+4i)` was `r*e*(3+4i)` with no error. They are built in now, with the aliases `arg` and
+   `conjugate`. The silent misparse remains for every other Appendix A name that is not known (finding 9).
+3. **`(3+4i)/(1-2i)` is not rationalised by Simplify (closed 2026-12-14, ADR 0048).** Derive → `-1+2*#i` (check 81); Simplify and
+   Expand now give `2*i - 1`, a symbolic numerator or denominator gives its real and imaginary parts, and `abs(x+i)` gives
+   `sqrt(x^2 + 1)`. `sqrt(i)` (check 87) is still unevaluated, on purpose.
 4. **Inequalities (✗, no plan step).** Chapter 12 opens with them. Out of v1 on purpose (ADR 0027), so a replay of
    Chapter 12 will always stop here (check 84).
 5. **`∫xⁿdx` (✗, new).** symplex returns a `Piecewise`; the adapter keeps it as an opaque node and refuses it:

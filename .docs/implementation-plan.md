@@ -3726,6 +3726,9 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Acceptance:** `just test acas-expr acas-symplex acas-plot`, `just lint`; `simplify (3+4i)/(1-2i)` = `-1 + 2*i`,
   `simplify [re(i^n), im(i^n)]` = `[cos(n*pi/2), sin(n*pi/2)]`, book chapter 8 in the replay test; `just mcp-smoke`; the
   owner's GUI check of `conj(z)` (overline) and `Re`/`Im` in the entries pane and the input preview.
+- **Status (2026-12-14):** done: S0 (ADR 0048), S1 (`acas-expr`), S2 (the symplex node mapping), S3 (the rectangular pass in
+  `ops/complex.rs`), S4 (help rows, MCP manual, the plot refusal pinned, the chapter 8 replay test), each test commit before
+  its feat commit. Open: the vibe `simplify` pass review and the owner's live GUI check. Out of scope (ADR 0048): `sqrt(i)`.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
