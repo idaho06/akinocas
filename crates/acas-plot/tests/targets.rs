@@ -3,7 +3,7 @@
 //! by their values, not by their shape.
 
 use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, Name};
+use acas_expr::{Expr, Name, build};
 use acas_plot::{Angle, CurveKind, classify, compile, plot_targets};
 
 fn typed(text: &str) -> Expr {
@@ -204,8 +204,14 @@ fn a_list_of_parametric_pairs_is_one_curve_per_pair() {
 
 #[test]
 fn a_mixed_list_is_one_target_per_element() {
-    // `[[2, 3], x, x^2]` is a family of three: a point, then two functions.
-    let found = kinds("[[2, 3], x, x^2]");
+    // The parser refuses a bracket list mixing lists and expressions, so the list is built:
+    // a point, then two functions, is a family of three.
+    let list = build::vector(vec![typed("[2, 3]"), typed("x"), typed("x^2")]);
+    let found: Vec<CurveKind> = plot_targets(&list)
+        .expect("splits")
+        .iter()
+        .map(|target| classify(target).expect("classifies"))
+        .collect();
     assert_eq!(found.len(), 3);
     assert!(matches!(&found[0], CurveKind::Points { pairs } if pairs.len() == 1));
     assert!(close(explicit_value(&found[2], 3.0), 9.0));
