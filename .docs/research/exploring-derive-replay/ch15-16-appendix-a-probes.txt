@@ -1,0 +1,79 @@
+# ===== CH16
+reset
+define {"lhs":"y","rhs":"sin(x)"}
+simplify [y,tangent(y,x,1),?]
+declare_function {"name":"f","params":["x"],"body":"3x^2"}
+simplify vector([x,f(x)],x,5)
+simplify vector([x,f(x),f(x+1)-f(x)],x,5)
+simplify vector([x,f(x),f(x+1)-f(x),f(x+2)-2f(x+1)+f(x)],x,5)
+simplify int(1/x^2,x,-1,1)
+integrate {"expr":"1/x^2","var":"x","lower":"-1","upper":"1"}
+integrate {"expr":"1/(x-1)^(2/3)","var":"x","lower":"0","upper":"3"}
+define {"lhs":"m","rhs":"[[0,-1],[1,0]]"}
+define {"lhs":"v","rhs":"[2x,x]"}
+simplify m.v
+plot {"exprs":["m.v"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+plot {"exprs":["r=sin(5/6 x)"],"xmin":-3,"xmax":3,"ymin":-3,"ymax":3}
+reset
+declare_function {"name":"f","params":["x"],"body":"cos(x)"}
+plot {"exprs":["f(x)","f(f(x))"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+# ===== Appendix A functions: which names exist
+reset
+simplify dif(x^3,x)
+simplify int(x^3,x)
+simplify lim(sin(x)/x,x,0)
+simplify product(n,n,1,5)
+simplify prod(n,n,1,5)
+simplify 5!
+simplify factorial(5)
+simplify gamma(5)
+simplify comb(5,2)
+simplify perm(5,2)
+simplify abs(-3)
+simplify sign(-3)
+simplify step(2)
+simplify max(1,2,3)
+simplify min(1,2,3)
+simplify asin(1)
+simplify asec(2)
+simplify acsc(2)
+simplify asinh(1)
+simplify acoth(2)
+simplify sinh(0)
+simplify average(1,2,3)
+simplify rms(1,2,3)
+simplify var(1,2,3)
+simplify stdev(1,2,3)
+simplify normal(0,0,1)
+simplify erfc(0)
+simplify erf(0)
+simplify dimension([1,2,3])
+simplify element([1,2,3],2)
+simplify cross([1,0,0],[0,1,0])
+simplify [1,0,0].[0,1,0]
+simplify outer([1,2],[3,4])
+simplify identity_matrix(2)
+simplify trace([[1,2],[3,4]])
+simplify det([[1,2],[3,4]])
+simplify charpoly([[1,2],[3,4]],x)
+simplify eigenvalues([[1,2],[3,4]])
+simplify row_reduce([[1,2],[3,4]],[[1],[0]])
+simplify [[1,2],[3,4]]^-1
+simplify [[1,2],[3,4]]`
+simplify grad(x^2 y,[x,y])
+simplify jacobian([x^2,y],[x,y])
+simplify potential([2x,2y])
+simplify pval(0.05,10,100,0,0)
+simplify mod(17,5)
+simplify gcd(12,18)
+simplify lcm(4,6)
+simplify floor(2.5)
+simplify ceil(2.5)
+simplify sqrt(2)^2
+simplify log(8,2)
+simplify ln(e^3)
+# Matrix/exp: more
+simplify atan(1,1)
+simplify [x,x^2,x^3]
+approximate pi
+approximate {"expr":"pi","digits":50}

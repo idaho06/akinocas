@@ -793,6 +793,22 @@ that printed nothing is not a result.
     (deg is 1; confirms check 64).
 80. **`rad` does not exist.** `SIN(1 rad)` → `SIN(rad)`: a free variable. AkinoCAS adds it as the symmetric unit
     (ADR 0047).
+81. **Complex quotients are rationalised by Simplify.** `(3+4#i)/(1-2#i)` → `-1+2*#i`. (AkinoCAS leaves the
+    quotient as typed under Simplify; only approximate gives `-1 + 2*i`.)
+82. **`SOLVE(SIN(x)=1/2,x)`** (Simplify of the function form) → `[x=pi/6,x=5*pi/6,x=-7*pi/6]`: three roots, the
+    third one outside `0..2*pi` (the book, ch. 11, also reports three roots). AkinoCAS gives two, `pi/6` and `5*pi/6`.
+83. **`INT(x^n,x)`** → `(x^(n+1)-1)/(n+1)`: one expression valid for every `n`, so the limit at `n=-1` is `LN(x)`
+    (the book, ch. 12). AkinoCAS refuses `integrate x^n` (`opaque node "Piecewise"`).
+84. **Inequalities are solved.** soLve of `2x<12` → `x<6` (`l 1 enter`). AkinoCAS: "solving inequalities is not
+    available yet".
+85. **Complex-part functions, Simplify, default variables.** Variables are real unless declared otherwise:
+    `RE(3+4#i)` → `3`, `IM(3+4#i)` → `4`, `CONJ(3+4#i)` → `3-4*#i`, `PHASE(1+#i)` → `pi/4`, `PHASE(-1)` → `pi`,
+    `PHASE(3+4#i)` → `pi/2-ATAN(3/4)`, `RE(x)` → `x`, `RE(x+#i*y)` → `x`, `IM(x+#i*y)` → `y`,
+    `CONJ(x+#i*y)` → `x-#i*y`, `ABS(x+#i)` → `SQRT(x^2+1)`, `ABS(3+4#i)` → `5`, `RE(#i^n)` → `COS(pi*n/2)`.
+    The names are `RE`, `IM`, `CONJ`, `PHASE`, `ABS`.
+86. **Complex quotients come out in rectangular form.** `(x+#i)/(1-2#i)` → `x/5-2/5+#i*(2*x/5+1/5)`;
+    `1/(1+#i)` → `1/2-#i/2`: the real and the imaginary part, each simplified.
+87. **`SQRT(#i)`** → `SQRT(2)/2+SQRT(2)*#i/2` (AkinoCAS leaves `sqrt(i)`).
 
 ## 3. Provenance: annotations (M 3.12)
 

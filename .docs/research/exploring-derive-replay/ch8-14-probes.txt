@@ -1,0 +1,100 @@
+# ===== CH8 leftover: complex arithmetic
+simplify (3+4i)/(1-2i)
+expand (3+4i)/(1-2i)
+approximate (3+4i)/(1-2i)
+simplify (1+i)^20
+simplify sqrt(i)
+simplify ln(-1)
+simplify abs(x)
+# Derive-named complex funcs (not in BUILTIN): what do they do?
+simplify re(3+4i)
+simplify real(3+4i)
+simplify im(3+4i)
+simplify conj(3+4i)
+simplify arg(1+i)
+# ===== CH9 trig
+reset
+simplify sin(-x)
+simplify cos(-x)
+simplify sin(180deg)=sin(pi)
+simplify sin(pi-x)
+simplify sin(x)^2+cos(x)^2
+expand sin(2x)
+expand sin(3x)
+expand cos(2x)
+expand sin(x+y)
+expand cos(x+y)
+expand tan(2x)
+simplify vector(sin(n x),n,4)
+expand vector(sin(n x),n,4)
+expand sin(2x)+cos(2x)
+simplify tan(x)
+simplify sec(x)
+simplify sin(pi/3)
+simplify cos(pi/12)
+approximate cos(pi/12)
+# ===== CH10 trig graphs
+plot {"exprs":["cos(x)","cos(x-1)","cos(x-1.5)","cos(x-1.7)"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+plot {"exprs":["cos(x)","cos(2x)","cos(3x)"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+taylor {"expr":"sin(x)","var":"x","at":"0","degree":7}
+plot {"exprs":["sin(x)","x-x^3/6+x^5/120-x^7/5040"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+substitute {"expr":"sin(x)=1/2","pairs":[["x","3"]]}
+approximate sin(3)=1/2
+plot {"exprs":["sin(x)","1/2"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+# ===== CH11 trig equations
+solve sin(x)=1/2
+approximate solve sin(x)=1/2
+solve sin(x deg)=1/2
+solve cos(x)=1/2
+solve tan(x)=1
+solve 2 sin(x)^2-1=0
+solve sin(x)=2
+simplify abs(x)
+simplify abs(4)
+simplify abs(-7)
+declare {"name":"x","domain":"positive"}
+simplify abs(x)
+declare {"name":"x","domain":"real"}
+simplify abs(x)
+# ===== CH12 subtleties
+reset
+solve 2x<12
+solve -2x<12
+solve k x<12
+declare {"name":"k","domain":"positive"}
+solve k x<12
+solve x^2>4
+solve (x-1)(x+2)>0
+solve abs(x)<3
+simplify (force)^2
+set_setting {"name":"input_mode","value":"word"}
+simplify (force)^2
+solve {"expr":"force=mass*acceleration","vars":["mass"]}
+solve {"expr":"(p1*v1)/t1=(p2*v2)/t2","vars":["t2"]}
+simplify (a b)^2
+set_setting {"name":"input_mode","value":"character"}
+integrate {"expr":"x^n","var":"x"}
+limit {"expr":"x^(n+1)/(n+1)","var":"n","at":"-1"}
+integrate {"expr":"1/x","var":"x"}
+plot {"exprs":["z=x^2-y^2"],"xmin":-3,"xmax":3,"ymin":-3,"ymax":3}
+plot {"exprs":["x^2-y^2"],"xmin":-3,"xmax":3,"ymin":-3,"ymax":3}
+# ===== CH14 calculus tour
+reset
+declare_function {"name":"line","params":["g","h","i","j"],"body":"(h-j)/(g-i)*x+h-(h-j)/(g-i)*g"}
+simplify line(0.8,0.6,i,j)
+substitute {"expr":"line(0.8,0.6,i,j)","pairs":[["i","0.7"],["j","sqrt(1-0.7^2)"]]}
+define {"lhs":"slope","rhs":"(sqrt(1-x^2)-0.6)/(x-0.8)"}
+substitute {"expr":"slope","pairs":[["x","0"]]}
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0,0.6,0.1)
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7,0.76,0.01)
+approximate {"expr":"vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7999,0.79996,0.00001)","digits":12}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8","side":"left"}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"4/5","side":"left"}
+derivative sqrt(1-x^2)
+substitute {"expr":"-x/sqrt(1-x^2)","pairs":[["x","0.8"]]}
+integrate sin(x)
+integrate {"expr":"sin(x)","var":"x","lower":"0","upper":"pi"}
+integrate 1/x
+plot {"exprs":["y=sin(x)"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+plot {"exprs":["y=x"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}
+plot {"exprs":["y=1/x"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}

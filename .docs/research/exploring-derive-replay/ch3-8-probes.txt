@@ -1,0 +1,95 @@
+# ===== CH3 graphs
+plot {"exprs":["2x+3","2x+2"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+plot {"exprs":["x^3+5x^2-33x+27"],"xmin":-10,"xmax":10,"ymin":-10,"ymax":10}
+# cubic roots: crossings
+solve (x-2)(x-1)(x+1)=0
+# point plot [2,3]
+plot {"exprs":["[2,3]"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+# point list
+plot {"exprs":["[[2,3],[-1,1]]"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+# Fit
+simplify fit([[x,a x+b],[2,3],[-1,1]])
+simplify fit([[x,a x+b],[2,3],[-1,1]])
+# parametric
+plot {"exprs":["[cos(3x),sin(x)]"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[x,(x-1)^2]"],"xmin":-2,"xmax":4,"ymin":-2,"ymax":4}
+# family
+approximate vector(x^2-b x+1,b,-3,3,.5)
+plot {"exprs":["vector(x^2-b x+1,b,-3,3,.5)"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":10}
+# chi
+simplify chi(1,x,3)
+plot {"exprs":["chi(1,x,3)"],"xmin":-1,"xmax":5,"ymin":-1,"ymax":2}
+plot {"exprs":["(x-1)/(x^2-1)"],"xmin":-3,"xmax":3,"ymin":-3,"ymax":3}
+plot {"exprs":["1/sin(x)"],"xmin":-7,"xmax":7,"ymin":-5,"ymax":5}
+# Ch3 ends: factoring intro
+expand 2(x+3)
+factor 2x+6
+expand 7(3x+2)
+# ===== CH4 factoring
+reset
+factor {"expr":"7x+21z-35y=7(x+3z-5y)","amount":"trivial"}
+factor {"expr":"7x^4+5x^3-3x^2","amount":"trivial"}
+factor {"expr":"11x^7+33x^3-22x^2","amount":"rational"}
+factor {"expr":"x^2-9","amount":"rational"}
+factor {"expr":"x^2+5x+6","amount":"rational"}
+factor {"expr":"x^2-7x+5","amount":"rational"}
+factor {"expr":"x^2-7x+5","amount":"radical"}
+factor {"expr":"x^2-5x+7","amount":"complex"}
+factor {"expr":"x^2-5x+7","amount":"radical"}
+factor {"expr":"vector([x^4+2n],n,1,10)","amount":"rational"}
+plot {"exprs":["x^2-12x+36","x^2-12x+35"],"xmin":-2,"xmax":12,"ymin":-3,"ymax":10}
+# ===== CH5 sums
+reset
+sum {"expr":"n","var":"n","lower":"1","upper":"4"}
+sum {"expr":"n","var":"n","lower":"1","upper":"100"}
+sum {"expr":"n^2","var":"n","lower":"1","upper":"10"}
+approximate sum(1/n,n,2,100)
+sum {"expr":"n","var":"n","lower":"1","upper":"k"}
+sum {"expr":"n^7","var":"n","lower":"1","upper":"k"}
+factor sum(n^7,n,1,k)
+expand sum(n^2,n,1,k)
+factor sum(n^2,n,1,k)
+simplify sum(1/n^2,n,1,inf)
+simplify sum(1/2^n,n,1,inf)
+simplify 127x-315+211-36x+2x=600+5x
+# ===== CH6 linear eqs
+reset
+simplify 127*x-315+211-36*x+2*x=600+5*x
+solve 127*x-315+211-36*x+2*x=600+5*x
+solve [x+y=27,x-y=5]
+solve [2x+3y+5z=11,x-13y+17z=-1,x+y+z=23]
+solve {"expr":"[a x+b y=c,d x+e y=f]","vars":["x","y"]}
+solve {"expr":"x^2-5x+6=0"}
+simplify (x^2-5x+6=0)+(5x-6)
+simplify (x^2=5x-6)/x
+# ===== CH7 quadratic many ways
+reset
+approximate iterates(5-6/x,x,1.8,6)
+simplify iterates(5-6/x,x,1.8,6)
+solve {"expr":"a x^2+b x+c=0","vars":["x"]}
+solve x^2=25
+solve x^2=-1
+solve 5-6/x=x
+approximate 5-6/11
+# ===== CH8 complex
+reset
+simplify i^2
+simplify (1+i)^2
+simplify (1+i)^3
+expand (1+a)^3
+simplify re(i^n)
+simplify [re(i^n),im(i^n)]
+approximate [re(i^3),im(i^3)]
+simplify vector([re(i^n),im(i^n)],n,0,8)
+plot {"exprs":["re(a sin(x))","im(a sin(x))"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+plot {"exprs":["[cos(x deg),sin(x deg)]"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+simplify sin(30deg)
+simplify sin(60deg)
+approximate sin(60deg)
+simplify abs(3+4i)
+simplify conj(3+4i)
+simplify phase(1+i)
+simplify sqrt(-4)
+simplify (3+4i)/(1-2i)
+solve x^2+2x+5=0
+simplify e^(i pi)
