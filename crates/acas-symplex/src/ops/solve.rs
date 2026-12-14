@@ -1,17 +1,19 @@
-//! Solve: one entry per solution.
+//! Solve: one entry per solution. A linear system is answered with its generic solution —
+//! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
+//! inconsistent — and a single equation that is an identity answers `unknown = @1`.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::build::{add, eq, int, mul, neg, sym, vector};
+use acas_expr::build::{add, div, eq, int, mul, neg, sym, vector};
 use acas_expr::{Expr, Head, Name};
 use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
-use symplex::polysys::solve_system_ex;
+use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use crate::context::{declare_except, from_ex, math, new_context, single_var, target_vars, to_ex};
 use crate::present;
 
-use super::poly_roots;
+use super::{poly_roots, rational};
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -66,10 +68,11 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
 /// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. The
 /// unknown is declared complex in either domain, so its complex roots are found in the real
-/// domain too. Inequalities and `≠` are refused. Every root gives one `unknown = root`
-/// result, in symplex's order; no solution gives an empty result with a note. When symplex
-/// refuses the equation (`ComputationFailed` — a cubic or quartic with symbolic
-/// coefficients), the polynomial is factored and each factor solved (see
+/// domain too. Inequalities and `≠` are refused. An identity — an equation that simplifies to
+/// `0 = 0` — is every value of the unknown and answers one result `unknown = @1`, as in Derive.
+/// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
+/// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
+/// quartic with symbolic coefficients), the polynomial is factored and each factor solved (see
 /// [`poly_roots::symbolic_poly_roots`]); when that gives not all the roots, the original
 /// error stands. When symplex succeeds with an incomplete answer — fewer distinct roots
 /// than the polynomial's distinct irreducible factors add up to in degree — it is distrusted
@@ -87,6 +90,13 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     declare_except(&ctx, expr, settings, &[unknown])?;
     let equation_ex = equation_ast.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
+    // An identity `0 = 0` holds for every value of the unknown: one result `unknown = @1`.
+    if equation_ex.simplify().is_zero_structural() {
+        return Ok(EngineOutput {
+            results: vec![solution_entry(unknown, &ctx.symbol("@1"))?],
+            note: None,
+        });
+    }
     // Set when symplex refuses the equation and our own polynomial roots find none either:
     // the echo is returned instead of the error (see [`echo_entry`]).
     let mut echo_on_failure = false;
@@ -130,9 +140,20 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// Each element is one equation: an `Eq` relation `l = r` becomes `l - r`, a non-relation
 /// expression `e` becomes `e = 0`, any other relation is refused. The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
-/// they are declared complex in either domain, like a single equation's unknown. Every solution
-/// gives one result `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution
-/// gives an empty result with a note.
+/// they are declared complex in either domain, like a single equation's unknown. When
+/// `vars` is empty and the vector has more free names than equations, the unknowns must be
+/// named, so the system is refused with an `Unsupported` error instead of an answer about
+/// the wrong variables.
+///
+/// A linear system is answered first with its generic solution (see [`linear_solution`]):
+/// `linsolve` is tried before the general path, with the unknowns reversed — symplex frees the
+/// last unknown of the list it is given, Derive the first of the user's list — and one result
+/// `vector([v1 = value1, v2 = value2, …])` comes back in the user's unknown order, free
+/// unknowns as arbitrary constants `@1`, `@2`, …; an inconsistent system gives an empty
+/// result with a note. Any `linsolve` error — a nonlinear system or an undecided pivot — falls
+/// through to the general path. Every solution of the general path gives one result
+/// `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution gives an empty
+/// result with a note.
 fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(Head::Vector, items) = system else {
         return Err(EngineError::Internal(
@@ -140,9 +161,16 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         ));
     };
     // The unknowns: the given `vars` in their order when there are any, else the free
-    // variables of the vector, alphabetical (see [`target_vars`]).
+    // variables of the vector, alphabetical (see [`target_vars`]); more free names than
+    // equations without a choice leaves the unknowns unnamed.
     let unknowns: Vec<&str> = if vars.is_empty() {
-        target_vars(system, vars).into_iter().collect()
+        let free = target_vars(system, vars);
+        if free.len() > items.len() {
+            return Err(EngineError::Unsupported(
+                "name the unknowns: the system has more variables than equations (use vars)".into(),
+            ));
+        }
+        free.into_iter().collect()
     } else {
         vars.iter().map(Name::as_str).collect()
     };
@@ -152,7 +180,13 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     for item in items {
         equations.push(equation(item)?.to_ex(&ctx, settings)?);
     }
-    let var_exs: Vec<_> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
+    let var_exs: Vec<Ex> = unknowns.iter().map(|&name| ctx.symbol(name)).collect();
+    // The linear attempt first, with the unknowns reversed (see the function docs); the
+    // pairs come back mapped to the user's order by symbol (see [`linear_solution`]).
+    let reversed: Vec<Ex> = var_exs.iter().rev().cloned().collect();
+    if let Ok(solution) = linsolve(&equations, &reversed) {
+        return linear_solution(&ctx, &unknowns, &var_exs, solution);
+    }
     let solutions = or_no_solution(|| solve_system_ex(&equations, &var_exs))?;
     if solutions.is_empty() {
         return no_solutions();
@@ -171,6 +205,94 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         results,
         note: None,
     })
+}
+
+/// One result of a linear system's [`linsolve`] answer, in the user's unknown order. `Unique`
+/// and `Parametric` give one result `vector([v1 = value1, v2 = value2, …])`: the pairs are
+/// mapped back to the user's order by symbol, each value cleaned (see [`clean_value`]). In a
+/// parametric answer each free unknown becomes an arbitrary constant — `@1`, `@2`, … numbered
+/// in the order of the user's unknowns (see [`arbitrary_constants`]) — substituted into every
+/// value, so the free unknown's own entry reads `x = @1`. `Inconsistent` gives the "No
+/// solutions found" note.
+fn linear_solution(
+    ctx: &Context,
+    unknowns: &[&str],
+    var_exs: &[Ex],
+    solution: LinearSolution,
+) -> EngineResponse {
+    let (pairs, free) = match solution {
+        LinearSolution::Unique(pairs) => (pairs, Vec::new()),
+        LinearSolution::Parametric { solution, free } => (solution, free),
+        LinearSolution::Inconsistent => return no_solutions(),
+    };
+    let constants = arbitrary_constants(ctx, var_exs, &free);
+    let mut entries = Vec::with_capacity(unknowns.len());
+    for (&name, var) in unknowns.iter().zip(var_exs) {
+        let Some((_, value)) = pairs.iter().find(|(p, _)| p == var) else {
+            return Err(EngineError::Internal(format!(
+                "solve: no value for the unknown {name}"
+            )));
+        };
+        let value = substitute_constants(value, &constants);
+        entries.push(presented_entry(name, clean_value(ctx, &value)?));
+    }
+    Ok(EngineOutput {
+        results: vec![vector(entries)],
+        note: None,
+    })
+}
+
+/// The arbitrary constant of each free unknown of a parametric linear solution: the symbol
+/// `@1`, `@2`, … numbered in the order of the user's unknowns, as `(free, constant)` pairs
+/// for [`substitute_constants`].
+fn arbitrary_constants(ctx: &Context, var_exs: &[Ex], free: &[Ex]) -> Vec<(Ex, Ex)> {
+    let mut constants = Vec::new();
+    for (i, var) in var_exs.iter().enumerate() {
+        if free.contains(var) {
+            constants.push((var.clone(), ctx.symbol(&format!("@{}", i + 1))));
+        }
+    }
+    constants
+}
+
+/// Replaces every free unknown in a parametric solution value by its arbitrary constant (see
+/// [`arbitrary_constants`]).
+fn substitute_constants(value: &Ex, constants: &[(Ex, Ex)]) -> Ex {
+    value.replace(|e| {
+        constants
+            .iter()
+            .find(|(from, _)| e == from)
+            .map(|(_, to)| to.clone())
+    })
+}
+
+/// Cleans one linear solution value into its presented AST, the way Derive prints it:
+/// simplified, sign-normalised and cancelled (`ratsimp`, then the rational pass), then
+/// summed over its one denominator when every term of the sum is a fraction with that
+/// denominator — `k/3 + 1/3` prints `(k + 1)/3`. The arena distributes a rebuilt quotient
+/// over the sum again, so the single fraction is built in our AST, where it stays.
+fn clean_value(ctx: &Context, value: &Ex) -> Result<Expr, EngineError> {
+    let simplified = value.simplify().ratsimp();
+    let passed = rational::pass(ctx, &simplified);
+    let (numer, denom) = passed.as_numer_denom();
+    if denom == ctx.int(1) || !shares_one_denominator(&passed, &denom) {
+        return Ok(present(from_ex(&passed)?));
+    }
+    Ok(present(div(from_ex(&numer)?, from_ex(&denom)?)))
+}
+
+/// Whether every top-level term of `ex` is a fraction with the denominator `denom`, so the
+/// sum is one fraction (see [`clean_value`]). The arena interns equal structures, so equal
+/// ids mean structurally equal denominators.
+fn shares_one_denominator(ex: &Ex, denom: &Ex) -> bool {
+    let terms = if ex.term_count() > 1 {
+        ex.args()
+    } else {
+        vec![ex.clone()]
+    };
+    terms
+        .iter()
+        .all(|term| term.as_numer_denom().1.id() == denom.id())
 }
 
 /// Pairs each unknown with its value in one solution, in order. symplex returns one
@@ -242,7 +364,12 @@ impl Equation<'_> {
 
 /// One solution entry `name = value`, presented.
 fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
-    Ok(eq(sym(name), present(from_ex(value)?)))
+    Ok(presented_entry(name, present(from_ex(value)?)))
+}
+
+/// One solution entry `name = value` from an already presented value.
+fn presented_entry(name: &str, value: Expr) -> Expr {
+    eq(sym(name), value)
 }
 
 /// The echo of an unsolvable equation: the equation rearranged as one result entry, not an
