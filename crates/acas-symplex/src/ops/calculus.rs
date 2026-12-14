@@ -9,6 +9,7 @@ use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::expr::Ex;
 
+use super::matrix::is_matrix;
 use crate::context::{declared_context, from_ex, to_ex};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -19,7 +20,9 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// was.
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     match &expr {
-        Expr::Node(head, children) if head.is_binder() && children.first().is_some_and(is_list) => {
+        Expr::Node(head, children)
+            if head.is_binder() && children.first().is_some_and(is_matrix) =>
+        {
             eval_elementwise(&expr, head, children, settings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
@@ -39,11 +42,6 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
 }
 
-/// Whether `expr` is a list: a `Vector` or a `Matrix`.
-fn is_list(expr: &Expr) -> bool {
-    matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
-}
-
 /// A calculus node whose body (child 0) is a vector or a matrix, mapped element by element:
 /// every element of the body becomes the body of the same node (same head, same other
 /// children), evaluated recursively — so a matrix maps entry by entry through its row vectors
@@ -61,13 +59,15 @@ fn eval_elementwise(
     let name = command_name(head);
     let mut results = Vec::with_capacity(elements.len());
     for (index, element) in elements.iter().enumerate() {
-        let mut element_children = children.to_vec();
-        element_children[0] = element.clone();
+        // Only the trailing children are copied: the body is replaced by the element.
+        let element_children = std::iter::once(element.clone())
+            .chain(children[1..].iter().cloned())
+            .collect();
         let element_node = Expr::Node(head.clone(), element_children);
         // A list element maps again inside, where the failing element is named at that inner
         // level, so only a plain element's error gets this level's index.
         let result = eval(element_node, settings).map_err(|error| {
-            if is_list(element) {
+            if is_matrix(element) {
                 error
             } else {
                 element_error(name, index + 1, error)

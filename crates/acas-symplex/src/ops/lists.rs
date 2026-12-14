@@ -14,38 +14,49 @@ use acas_expr::{Expr, Head, build, substitute};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
+use super::simplify::{numeric_value, rational_literal};
+
 /// The most elements a generator may build: `vector` counts its range, `iterates` its steps.
 const MAX_ELEMENTS: u64 = 1000;
 
 /// Replaces every evaluable `vector`/`iterates` node of `expr` by the list it builds, walking
-/// bottom-up (children first); every other node keeps its shape with its children evaluated.
+/// bottom-up (children first); every other node keeps its shape with its children evaluated. An
+/// expression with no generator is returned as it is, without rebuilding it.
 pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    if contains_generator(expr) {
+        walk(expr, settings)
+    } else {
+        Ok(expr.clone())
+    }
+}
+
+/// Whether `expr` has a `vector` or `iterates` node anywhere.
+fn contains_generator(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Fn(name), _) if is_list_generator(name.as_str()) => true,
+        Expr::Node(_, children) => children.iter().any(contains_generator),
+        _ => false,
+    }
+}
+
+fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
     let children = children
         .iter()
-        .map(|child| evaluate(child, settings))
+        .map(|child| walk(child, settings))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let node = Expr::Node(head.clone(), children);
-    if let Expr::Node(Head::Fn(name), _) = &node
-        && is_list_generator(name.as_str())
-    {
-        return eval_generator(&node, settings);
-    }
-    Ok(node)
-}
-
-/// Evaluates one list-generator node (its children are already evaluated). A node whose
-/// arguments do not fit its generator's form is returned unchanged.
-fn eval_generator(node: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let Expr::Node(Head::Fn(name), children) = node else {
-        return Ok(node.clone());
-    };
-    match name.as_str() {
-        "vector" => eval_vector(node, children, settings),
-        "iterates" => eval_iterates(node, children, settings),
-        _ => Ok(node.clone()),
+    // A node whose arguments do not fit its generator's form is returned unchanged.
+    match &node {
+        Expr::Node(Head::Fn(name), children) if name.as_str() == "vector" => {
+            eval_vector(&node, children, settings)
+        }
+        Expr::Node(Head::Fn(name), children) if name.as_str() == "iterates" => {
+            eval_iterates(&node, children, settings)
+        }
+        _ => Ok(node),
     }
 }
 
@@ -91,7 +102,7 @@ fn eval_vector(
     let mut elements = Vec::with_capacity(count);
     let mut value = a.clone();
     for _ in 0..count {
-        let substituted = substitute(body, &[(Expr::Sym(var.clone()), literal(&value))]);
+        let substituted = substitute(body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
         // The element is simplified like Derive's VECTOR, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
         elements.push(simplify_one(&substituted, settings)?);
@@ -188,30 +199,16 @@ fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 /// a non-numeric expression, a failed simplification — in which case the generator is left
 /// unchanged.
 fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
+    if let Some(value) = numeric_value(expr) {
+        return Some(value);
+    }
     let result = simplify_one(expr, settings).ok()?;
-    super::simplify::numeric_value(&result)
+    numeric_value(&result)
 }
 
 /// The exact rational 1: the default step and the start of a one-bound range.
 fn one() -> BigRational {
     BigRational::from_integer(BigInt::from(1))
-}
-
-/// The exact value `q` as a literal expression: an `Int` when integral, else a `Rational`,
-/// wrapped in `Neg` when negative (literals are ≥ 0 in normal form).
-fn literal(q: &BigRational) -> Expr {
-    let negative = q.numer().sign() == Sign::Minus;
-    let magnitude = if negative { -q } else { q.clone() };
-    let positive = if magnitude.is_integer() {
-        Expr::Int(magnitude.to_integer())
-    } else {
-        Expr::Rational(magnitude)
-    };
-    if negative {
-        build::neg(positive)
-    } else {
-        positive
-    }
 }
 
 /// The list of `elements` as a node: a `Matrix` when every element is itself a `Vector` of the

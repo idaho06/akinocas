@@ -41,7 +41,9 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
             eval_pow(&children[0], &children[1], settings)
         }
         Expr::Node(Head::Div, children)
-            if children.len() == 2 && is_matrix(&children[1]) && !is_matrix(&children[0]) =>
+            if children.len() == 2
+                && matches!(children[1], Expr::Node(Head::Matrix, _))
+                && !is_matrix(&children[0]) =>
         {
             eval_div(&expr, &children[0], &children[1], settings)
         }
@@ -236,19 +238,14 @@ fn eval_pow(base: &Expr, exp: &Expr, settings: &EvalSettings) -> Result<Expr, En
 
 /// `Div(n, M)` with a scalar numerator `n` and a matrix denominator `M`: `n * M^(-1)`, with the
 /// same inverse as the power `-1` (see [`eval_pow`]) — for `n = 1` exactly the inverse matrix. A
-/// vector denominator has no matrix inverse, and neither has a singular or non-square matrix, so
-/// the quotient stays as typed.
+/// singular or non-square matrix has no inverse, so the quotient stays as typed. A vector
+/// denominator never reaches this function.
 fn eval_div(
     node: &Expr,
     numerator: &Expr,
     denominator: &Expr,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    let echo = || Ok(node.clone());
-    if !matches!(denominator, Expr::Node(Head::Matrix, _)) {
-        // A vector denominator is not inverted: the quotient stays as typed.
-        return echo();
-    }
     // The numerator can carry free variables of its own, so the node's names are declared, not
     // the denominator's alone.
     let ctx = declared_context(node, settings)?;
@@ -256,9 +253,13 @@ fn eval_div(
     let (m, _) = to_matrix(&ctx, denominator, settings)?;
     let Ok(inverse) = m.inv() else {
         // A singular (or non-square) matrix has no inverse: the input comes back.
-        return echo();
+        return Ok(node.clone());
     };
-    from_matrix(&inverse.scale(&n), false)
+    if matches!(numerator, Expr::Int(one) if one == &BigInt::from(1)) {
+        from_matrix(&inverse, false)
+    } else {
+        from_matrix(&inverse.scale(&n), false)
+    }
 }
 
 // ---------------------------------------------------------------- matrix functions
@@ -342,7 +343,7 @@ fn matrix_arg(arg: &Expr, settings: &EvalSettings) -> Result<(Context, Matrix, b
 }
 
 /// Whether `expr` is a `Vector` or `Matrix` node.
-fn is_matrix(expr: &Expr) -> bool {
+pub(crate) fn is_matrix(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _))
 }
 

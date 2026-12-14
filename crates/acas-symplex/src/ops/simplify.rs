@@ -108,7 +108,11 @@ fn simplify_one(
         Branch::Any => force_denest(&rewritten, settings)?,
         _ => rewritten,
     };
-    let rewritten = eval_complex_powers(&rewritten);
+    let rewritten = if contains_pow(&rewritten) {
+        eval_complex_powers(&rewritten)
+    } else {
+        rewritten
+    };
     let ctx = declared_context(&rewritten, settings)?;
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     ex = match options.trig {
@@ -312,6 +316,16 @@ pub(crate) fn numeric_value(expr: &Expr) -> Option<BigRational> {
 /// the value is computed here instead.
 const MAX_COMPLEX_POWER: u64 = 1000;
 
+/// Whether `expr` has a `Pow` node anywhere, so the rewrite that evaluates numeric complex
+/// powers is skipped, without rebuilding the tree, when there is none.
+fn contains_pow(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Pow, _) => true,
+        Expr::Node(_, children) => children.iter().any(contains_pow),
+        _ => false,
+    }
+}
+
 /// Evaluates every `Pow` node whose base is a numeric complex number and whose exponent is a
 /// positive integer of at most [`MAX_COMPLEX_POWER`], bottom-up, with exact rational complex
 /// arithmetic: `(1 + i)^5` → `-4 - 4*i`. Anything else keeps its node.
@@ -450,21 +464,22 @@ fn complex_expr(re: BigRational, im: BigRational) -> Expr {
     }
 }
 
-/// A non-zero rational as a literal expression: `Int` when integral, else `Rational`, wrapped
-/// in `Neg` when negative (the normal form of a negative literal). `None` for zero.
+/// A non-zero rational as a literal expression (see [`rational_literal`]); `None` for zero.
 fn rational_expr(q: BigRational) -> Option<Expr> {
-    let sign = q.numer().sign();
-    if sign == Sign::NoSign {
-        return None;
-    }
-    let negative = sign == Sign::Minus;
-    let magnitude = if negative { -q } else { q };
+    (q.numer().sign() != Sign::NoSign).then(|| rational_literal(&q))
+}
+
+/// The exact value `q` as a literal expression: an `Int` when integral, else a `Rational`,
+/// wrapped in `Neg` when negative (literals are ≥ 0 in normal form).
+pub(crate) fn rational_literal(q: &BigRational) -> Expr {
+    let negative = q.numer().sign() == Sign::Minus;
+    let magnitude = if negative { -q } else { q.clone() };
     let literal = if magnitude.is_integer() {
         Expr::Int(magnitude.to_integer())
     } else {
         Expr::Rational(magnitude)
     };
-    Some(if negative { neg(literal) } else { literal })
+    if negative { neg(literal) } else { literal }
 }
 
 // ---------------------------------------------------------------- sum with a quotient term
@@ -476,9 +491,9 @@ fn rational_expr(q: BigRational) -> Option<Expr> {
 /// its form, so `1/x + 1 = (x + 1)/x` comes back as `1/x + 1` unchanged, as does the expansion's
 /// own result. Returns `None` when the simplified result is no such sum, so it stands as it is.
 fn expand_quotient_sum(ctx: &Context, ex: &Ex, expr: &Expr) -> Option<Ex> {
-    let ExprTree::Add { .. } = ex.to_tree() else {
+    if !matches!(expr, Expr::Node(Head::Add, _)) {
         return None;
-    };
+    }
     let var = ctx.symbol(single_var(&free_names(expr))?);
     let rational = ex.ratsimp();
     let (numer, denom) = rational.as_numer_denom();
