@@ -149,7 +149,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
   - hyperbolic: `sinh`, `cosh`, `tanh`, `coth`, `asinh`, `acosh`, `atanh`;
   - special: `erf`, `gamma`, `comb` (binomial coefficient), `max`, `min`, `mod`, `gcd`, `lcm`;
-  - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`.
+  - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`;
+  - complex parts ([ADR 0048](adr/0048-complex-part-functions-and-rectangular-form.md)): `re`, `im`, `conj`, `phase`,
+    also typed `conjugate` and `arg`; replies and files spell only `conj` and `phase`.
 
   `log(x)` is the natural logarithm (same as `ln(x)`), and `log(x, b)` is the logarithm to base
   `b`, as in Derive. Inverse functions are spelled only `asin`, `acos`, … (no `arcsin` synonyms).

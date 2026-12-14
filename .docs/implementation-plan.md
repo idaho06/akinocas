@@ -3714,6 +3714,19 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   `°` in the Author field). Known and out of scope (ADR 0047): in degree mode symbolic trig arguments keep the π/180
   factor in the result and inverse functions answer in radians.
 
+### P11.13 Complex-part functions and rectangular complex quotients (ADR 0048)
+- **Executor:** Claude (docs, tests) → vibe, one job per crate, then vibe `simplify`.
+- **Scope:** `acas-expr` (`names.rs`, `parser.rs`, `print/latex.rs`, `print/mathml.rs`), `acas-symplex` (`to_tree.rs`,
+  `from_tree.rs`, new `ops/complex.rs`, `ops/simplify.rs`, `ops/expand.rs`), `acas-plot` (`eval.rs`), `acas-commands`
+  (`help.rs`), `acas-mcp` (`content.rs`).
+- **Spec:** `re`, `im`, `conj`, `phase` built-ins (aliases `conjugate`, `arg` normalized in the parser, all six reserved);
+  mapped to the symplex `Re`/`Im`/`Conjugate`/`Arg` nodes both ways; a rectangular-form pass for quotients with a
+  non-real denominator and for `abs` of a complex expression, in Simplify and Expand; the plot evaluator refuses the
+  functions.
+- **Acceptance:** `just test acas-expr acas-symplex acas-plot`, `just lint`; `simplify (3+4i)/(1-2i)` = `-1 + 2*i`,
+  `simplify [re(i^n), im(i^n)]` = `[cos(n*pi/2), sin(n*pi/2)]`, book chapter 8 in the replay test; `just mcp-smoke`; the
+  owner's GUI check of `conj(z)` (overline) and `Re`/`Im` in the entries pane and the input preview.
+
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
 - **Scope:** `acas-expr` (`lambertw(x, k)` round-trips), `acas-symplex`.
