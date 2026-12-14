@@ -149,7 +149,7 @@ fn parse_bounds(state: &AppState, form: &mut FormState, count: usize) -> Option<
 /// both axes are the range: both bounds and the span finite, `min < max`, and the
 /// span at least `1e-12` times the larger bound's size, so a pixel step is still a change in
 /// `f64`.
-fn drawable_range(range: (f64, f64)) -> bool {
+pub(crate) fn drawable_range(range: (f64, f64)) -> bool {
     PlotView {
         x: range,
         y: range,
@@ -164,7 +164,11 @@ fn drawable_range(range: (f64, f64)) -> bool {
 /// free variable and evaluates to a finite number; `Err(message)` — the parse error's text or the
 /// plot error's text (`cannot plot: a is not a plot variable`, `not a finite constant`, …) — for
 /// the field's error.
-fn parse_bound(text: &str, ctx: &ParseContext, angle: Angle) -> Result<(Expr, f64), String> {
+pub(crate) fn parse_bound(
+    text: &str,
+    ctx: &ParseContext,
+    angle: Angle,
+) -> Result<(Expr, f64), String> {
     let expr = parse(text.trim(), ctx).map_err(|error| error.to_string())?;
     let value = acas_plot::eval_const(&expr, angle).map_err(|error| error.to_string())?;
     Ok((expr, value))

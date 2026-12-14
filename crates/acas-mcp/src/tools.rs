@@ -423,6 +423,18 @@ struct PlotArgs {
     #[serde(default)]
     #[schemars(with = "bool")]
     set_view: Option<bool>,
+    /// The lower bound of a parametric curve's parameter range, in input syntax (-pi by default);
+    /// ignored for the other curve kinds.
+    #[serde(default)]
+    t_min: Option<String>,
+    /// The upper bound of a parametric curve's parameter range, in input syntax (pi by default);
+    /// ignored for the other curve kinds.
+    #[serde(default)]
+    t_max: Option<String>,
+    /// Draw a parametric curve as this many dots (Derive's Discrete mode), a whole number from
+    /// 2 to 10000; ignored for the other curve kinds.
+    #[serde(default)]
+    points: Option<u32>,
     /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
     #[serde(default)]
     format: ReplyFormat,
@@ -900,7 +912,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves; `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves. One expression may give several curves — a `vector(..)` family or any list of three or more expressions is one curve per element; a 2-element list in one variable is a parametric curve over `t_min..t_max` (default -pi..pi); a numeric pair or a list of pairs is drawn as dots; `points` draws a parametric curve as that many dots (Derive's Discrete mode). `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
     )]
     async fn plot(
         &self,
@@ -917,6 +929,9 @@ impl AkinoServer {
             height,
             transient,
             set_view,
+            t_min,
+            t_max,
+            points,
             format,
         } = args;
         // An empty or missing list is refused here, before anything is dispatched.
@@ -939,6 +954,9 @@ impl AkinoServer {
                     height,
                     transient,
                     set_view,
+                    t_min,
+                    t_max,
+                    points,
                 },
             )
             .await?;

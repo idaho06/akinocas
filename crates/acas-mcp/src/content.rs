@@ -44,7 +44,11 @@ over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`
 into one picture and replies with its `curve #n` line — `curves #1, #2: …` for several, or
 `transient plot: …` when `transient` is true — and the SVG; each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
-the same region. `screenshot` takes `target` (`window`, `entries` or `plot`) and replies a
+the same region. One expression may give several curves: a `vector(..)` family or any list of
+three or more expressions is one curve per element. A 2-element list in one variable is a
+parametric curve, drawn over `t_min..t_max` (default -pi..pi), and `points` draws it as that
+many dots (Derive's Discrete mode). A numeric pair, or a list of pairs, is drawn as dots.
+`screenshot` takes `target` (`window`, `entries` or `plot`) and replies a
 PNG image of it — headless only `plot` works (the session's curves at 1200x800); windowed the
 app captures its own pixels.
 

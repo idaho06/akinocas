@@ -10,18 +10,22 @@ use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
-use acas_expr::parser::{Input, parse, parse_input};
+use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
     Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
 };
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
-use acas_plot::{CurveKind, CurveStyle, PALETTE, View, classify, compile_curve, param_range};
+use acas_plot::{
+    Angle, CompiledCurve, CurveKind, CurveStyle, PALETTE, View, classify, compile_curve,
+    param_range, plot_targets,
+};
 use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session, SessionSettings};
 
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
+use crate::plot::{drawable_range, parse_bound};
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, name_of};
 use crate::update::BUSY_MESSAGE;
 use crate::{AppState, Effect, Registry, plot_angle, run};
@@ -239,10 +243,12 @@ pub enum McpRequestKind {
         /// The file path.
         path: String,
     },
-    /// Append each of `exprs` as an entry and add it as a plot curve, when each is plottable,
-    /// and render them together; the reply is the 1-based curve indices and the SVG document.
-    /// With `transient`, no entry is appended and the curves' source is `None`; with
-    /// `set_view`, the requested view is also written into the session's plot view.
+    /// Append each of `exprs` as an entry and add its plot target(s) as curve(s), when each is
+    /// plottable, and render them together; the reply is the 1-based curve indices and the
+    /// SVG document. With `transient`, no entry is appended and the curves' source is `None`;
+    /// with `set_view`, the requested view is also written into the session's plot view. One
+    /// expression may yield several curves (a family or a list); `t_min`/`t_max` set the
+    /// parameter range of parametric curves and `points` draws them as that many dots.
     PlotAdd {
         /// The expressions, in input syntax.
         exprs: Vec<String>,
@@ -262,6 +268,15 @@ pub enum McpRequestKind {
         transient: bool,
         /// Write the requested view into the session's plot view.
         set_view: bool,
+        /// The parameter range's lower bound of a parametric curve, in input syntax; -pi by
+        /// default. Ignored for the other curve kinds.
+        t_min: Option<String>,
+        /// The parameter range's upper bound of a parametric curve, in input syntax; pi by
+        /// default. Ignored for the other curve kinds.
+        t_max: Option<String>,
+        /// Draw a parametric curve as this many dots (Derive's Discrete mode), a whole number
+        /// from 2 to 10000. Ignored for the other curve kinds.
+        points: Option<u32>,
     },
     /// Capture a picture of `target` — `window`, `entries` or `plot` — and reply its PNG
     /// bytes. Headless, only `plot` is answered (the session's curves rasterized); windowed,
@@ -959,16 +974,17 @@ const MAX_PICTURE_SIDE: u32 = 4096;
 
 /// The MCP `plot add`: a picture side outside 1 to [`MAX_PICTURE_SIDE`] pixels or a view
 /// range that is not usable (not finite with `min < max`) is refused before any expression
-/// is parsed, adding nothing and leaving the session untouched; otherwise every expression
-/// is parsed, the session's definitions expanded, and each curve classified and compiled
-/// first — a failure anywhere is the reply and adds nothing — then each curve is sampled
-/// over the requested view and size and all the curves are rendered in one SVG; the reply is
-/// the curves' 1-based indices and the SVG picture. Each typed expression also lands as an
-/// authored entry the curve points at, unless `transient` is set — then the curve's source is
-/// `None` and no entry is appended. With `set_view` the requested view is written into the
-/// session's plot view, keeping its pane options, so a mirrored window shows the same region
-/// as the SVG. A parametric curve needs a parameter range the request does not carry, so it
-/// is refused.
+/// is parsed, adding nothing and leaving the session untouched. A `t_min`/`t_max` parameter
+/// range or a `points` count that is invalid is likewise refused up front. Otherwise every
+/// typed text is parsed, the session's definitions expanded, and each of its plot targets
+/// classified and compiled first — a failure anywhere is the reply and adds nothing —
+/// then each typed text lands as one authored entry (unless `transient`) and all the new
+/// curves are added with one [`Session::add_curves`] call, so a text that yields several
+/// targets is one undo step. Each curve is sampled over its parameter range (the default
+/// −π..π when none was given) and the requested view and size, and all the curves are
+/// rendered in one SVG; the reply is the curves' 1-based indices and the SVG picture. With
+/// `set_view` the requested view is written into the session's plot view, keeping its pane
+/// options, so a mirrored window shows the same region as the SVG.
 fn plot_add_svg(
     state: &mut AppState,
     kind: &McpRequestKind,
@@ -983,6 +999,9 @@ fn plot_add_svg(
         height,
         transient,
         set_view,
+        t_min,
+        t_max,
+        points,
     } = kind
     else {
         return Err("not a plot request".to_owned());
@@ -1006,55 +1025,68 @@ fn plot_add_svg(
     if !plot_view.is_usable() {
         return Err("the plot range must be finite with min < max".to_owned());
     }
-    // The parse context borrows the session, so every text is parsed, expanded, classified
-    // and compiled before anything is appended: a failure leaves the session untouched.
     let angle = plot_angle(state.session.settings().angle_unit);
-    let mut compiled = Vec::with_capacity(exprs.len());
-    for text in exprs {
-        let expr = parse_expr(state, text)?;
-        let expanded = env_from(state.session.definitions())
-            .expand(&expr)
-            .map_err(|error| error.to_string())?;
-        let curve_kind = classify(&expanded).map_err(|error| error.to_string())?;
-        if !matches!(curve_kind, CurveKind::Explicit { .. }) {
-            return Err("parametric curves need a parameter range".to_owned());
-        }
-        let curve = compile_curve(&curve_kind, angle).map_err(|error| error.to_string())?;
-        compiled.push((text, expr, expanded, curve));
+    let range = typed_range(state, t_min, t_max, angle)?;
+    if let Some(n) = points
+        && !(2..=10_000).contains(n)
+    {
+        return Err("points must be a whole number from 2 to 10000".to_owned());
     }
-    let mut indices = Vec::with_capacity(compiled.len());
-    let mut svg_curves = Vec::with_capacity(compiled.len());
-    for (text, expr, expanded, curve) in compiled {
-        let polylines = curve.sample(view.x, &view, size);
-        // Like plotting a typed entry in the window: the typed expression lands as an authored
-        // entry first and the curve's source points at it, so the legend shows `#n: …` —
-        // unless the plot is transient, when no entry is appended and the source stays `None`.
+    // The parse context borrows the session, so every text is parsed, expanded, split,
+    // classified and compiled before anything is appended: a failure leaves the session
+    // untouched.
+    let compiled = compile_targets(state, exprs, *points, angle)?;
+    // Like plotting a typed entry in the window: each typed text lands as one authored
+    // entry and all its targets' curves point at it, so the legend shows `#n: …` — unless
+    // the plot is transient, when no entry is appended and the source stays `None`.
+    let base = state.session.curves().len();
+    let mut new_curves = Vec::new();
+    let mut drawn = Vec::new();
+    for (text, expr, targets) in &compiled {
         let source = if *transient {
             None
         } else {
             Some(
                 state
                     .session
-                    .append(expr, Some(text.clone()), Provenance::Authored),
+                    .append(expr.clone(), Some((*text).clone()), Provenance::Authored),
             )
         };
-        state.session.add_curve(Curve {
-            expr: expanded,
-            source,
-            range: None,
-            discrete: None,
-        });
-        // The curve lands in the session before its SvgCurve is built, so its index is the
-        // 1-based count of curves and its colour follows that position.
-        let index = state.session.curves().len();
-        indices.push(index);
-        svg_curves.push(SvgCurve {
-            polylines,
-            rgb: PALETTE[(index - 1) % PALETTE.len()],
-            label: text.clone(),
-            dots: curve.style() == CurveStyle::Dots,
-        });
+        for target in targets {
+            // The range and the dot count belong to parametric curves only; the other kinds
+            // ignore them.
+            let curve_range = target.parametric.then(|| range.clone()).flatten();
+            let discrete = target.parametric.then_some(*points).flatten();
+            new_curves.push(Curve {
+                expr: target.expr.clone(),
+                source,
+                range: curve_range.clone(),
+                discrete,
+            });
+            let label = if targets.len() == 1 {
+                (*text).clone()
+            } else {
+                print_canonical(&target.expr)
+            };
+            drawn.push((label, target.curve.clone(), curve_range));
+        }
     }
+    // One undo step for the whole request: the curves' 1-based indices follow their order.
+    let indices = (base + 1..=base + new_curves.len()).collect::<Vec<_>>();
+    state.session.add_curves(new_curves);
+    let svg_curves = drawn
+        .iter()
+        .enumerate()
+        .map(|(i, (label, curve, curve_range))| {
+            let index = base + 1 + i;
+            SvgCurve {
+                polylines: curve.sample(param_range(curve_range.as_ref(), angle), &view, size),
+                rgb: PALETTE[(index - 1) % PALETTE.len()],
+                label: label.clone(),
+                dots: curve.style() == CurveStyle::Dots,
+            }
+        })
+        .collect::<Vec<_>>();
     // `set_view` writes the validated view into the session's plot, so a mirrored window pane
     // matches the returned SVG; the pane options (aspect lock, grid) are kept.
     if *set_view {
@@ -1067,9 +1099,96 @@ fn plot_add_svg(
     Ok((indices, svg))
 }
 
+/// The parameter range `(min, max)` as typed in a `plot` request's `t_min`/`t_max`: each side
+/// parsed with the session's parse context and evaluated as a constant in `angle`, a missing
+/// side defaulting to `-pi`/`pi`; `None` when neither side is given. A side that fails is
+/// `t_min: <message>`/`t_max: <message>`, a min not below its max is `t_min must be less than
+/// t_max`, and a range too narrow to draw is `the t range is too narrow`.
+fn typed_range(
+    state: &AppState,
+    t_min: &Option<String>,
+    t_max: &Option<String>,
+    angle: Angle,
+) -> Result<Option<(Expr, Expr)>, String> {
+    if t_min.is_none() && t_max.is_none() {
+        return Ok(None);
+    }
+    let ctx = state.session.parse_context();
+    let min = range_bound(t_min.as_deref().unwrap_or("-pi"), "t_min", &ctx, angle)?;
+    let max = range_bound(t_max.as_deref().unwrap_or("pi"), "t_max", &ctx, angle)?;
+    if min.1 >= max.1 {
+        return Err("t_min must be less than t_max".to_owned());
+    }
+    if !drawable_range((min.1, max.1)) {
+        return Err("the t range is too narrow".to_owned());
+    }
+    Ok(Some((min.0, max.0)))
+}
+
+/// One side of a plot's parameter range: `text` parsed with `ctx` and evaluated as a constant
+/// in `angle`, as [`parse_bound`] does for a form field; a failure is `name: <message>`.
+fn range_bound(
+    text: &str,
+    name: &str,
+    ctx: &ParseContext,
+    angle: Angle,
+) -> Result<(Expr, f64), String> {
+    parse_bound(text, ctx, angle).map_err(|message| format!("{name}: {message}"))
+}
+
+/// One plot target of a typed text, compiled for sampling: the target expression, its compiled
+/// curve, and whether it is parametric — the only kind a parameter range or a dot count applies
+/// to.
+struct CompiledTarget {
+    /// The expression to plot.
+    expr: Expr,
+    /// The compiled curve.
+    curve: CompiledCurve,
+    /// Whether the target is a parametric curve.
+    parametric: bool,
+}
+
+/// Every typed text of a `plot` request parsed, expanded and split into its plot targets, each
+/// classified and compiled in `angle` — a parametric target with `points` turned into that many
+/// dots. The parse context borrows the session, so nothing may be appended before this
+/// returns; the first failure is the error. Each entry is the text, its parsed expression and
+/// its compiled targets.
+fn compile_targets(
+    state: &AppState,
+    exprs: &[String],
+    points: Option<u32>,
+    angle: Angle,
+) -> Result<Vec<(String, Expr, Vec<CompiledTarget>)>, String> {
+    let mut compiled = Vec::with_capacity(exprs.len());
+    for text in exprs {
+        let expr = parse_expr(state, text)?;
+        let expanded = env_from(state.session.definitions())
+            .expand(&expr)
+            .map_err(|error| error.to_string())?;
+        let targets = plot_targets(&expanded).map_err(|error| error.to_string())?;
+        let mut curves = Vec::with_capacity(targets.len());
+        for target in targets {
+            let curve_kind = classify(&target).map_err(|error| error.to_string())?;
+            let mut curve = compile_curve(&curve_kind, angle).map_err(|error| error.to_string())?;
+            let parametric = matches!(curve_kind, CurveKind::Parametric { .. });
+            if parametric && let Some(n) = points {
+                curve = curve.discrete(n);
+            }
+            curves.push(CompiledTarget {
+                expr: target,
+                curve,
+                parametric,
+            });
+        }
+        compiled.push((text.clone(), expr, curves));
+    }
+    Ok(compiled)
+}
+
 /// The MCP `screenshot`: captures `target` and replies its PNG bytes. Headless there is no
 /// window to capture, so only `plot` is answered — the session's curves, each classified,
-/// compiled in the session's angle unit and sampled over the session's plot view at
+/// compiled in the session's angle unit (a discrete one as its dot count), and sampled over
+/// its parameter range and the session's plot view at
 /// [`DEFAULT_SIZE`], rasterized by [`render_png`] with the view's grid flag. A curve that
 /// fails to classify or compile is skipped, as the plot pane does; its colour follows its
 /// position in the session, and the label stays empty because the PNG draws no legend.
@@ -1093,6 +1212,11 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                 .filter_map(|(index, curve)| {
                     let kind = classify(&curve.expr).ok()?;
                     let compiled = compile_curve(&kind, angle).ok()?;
+                    // A discrete curve (Derive's Discrete mode) is drawn as its dots.
+                    let compiled = match curve.discrete {
+                        Some(n) => compiled.discrete(n),
+                        None => compiled,
+                    };
                     Some(SvgCurve {
                         polylines: compiled.sample(
                             param_range(curve.range.as_ref(), angle),
