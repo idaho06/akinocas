@@ -3603,7 +3603,7 @@ choices are in [ADR 0042](adr/0042-code-review-follow-ups.md).
 - **Status:** A–F done 2026-12-13. Open: the owner's live check, `just ci` on the Windows VM (the
   render snapshot rounds to 0.1 px; confirm it is stable there).
 
-## Phase 11 — Exploring Derive follow-ups (ADRs 0043–0044, Proposed; tiers 2 and 1)
+## Phase 11 — Exploring Derive follow-ups (ADRs 0043–0044, Decided; tiers 2 and 1)
 
 From [research/exploring-derive-ch1-2-gaps.md](research/exploring-derive-ch1-2-gaps.md): replaying
 chapters 1–2 of *Exploring Derive* through `akinocas --mcp` left the gaps below. Scope decided by the
@@ -3621,26 +3621,33 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   the headless MCP binary with the real engine (`acas-mcp` has no symplex dependency, so its tests cannot).
   A gap test asserts only "is an error" or "is not the book answer"; the step flips it to the book answer.
   No `#[ignore]`: `just test-slow` runs every ignored test.
+- **Status (2026-12-14):** done: S0b, S0 (the owner confirmed ADRs 0043 and 0044), S1, P11.1, P11.2, P11.3
+  and P11.7 a–d, each with its simplify pass. Open: P11.6, P11.8, P11.9, P11.10 (with P11.4), P11.5 and the
+  phase check (`just ci`, `just doc`, `just mcp-smoke`, `just test-slow`, the Windows VM, the owner's live
+  GUI checks). `every_gap_of_the_replay_still_fails` now holds only the open gaps (`deg`, word-mode solve,
+  parametric plot, `lambertw`); flip each assertion with its step. The large-approximation printing gap
+  (P11.6) has no assertion yet; add it with that step.
+- **Open question for the owner:** an `inv(M)` function (today `M^-1` and `1/M` invert a matrix).
 - **Order:** S0 docs → owner confirms ADRs 0043–0044 → S1 baseline → P11.1, P11.2, P11.3 (parallel vibe jobs,
   disjoint scopes) and P11.6 → P11.7 a–d → P11.8 → P11.9 → P11.10 (with P11.4) → P11.5 → phase check.
 
 ### Tier 2 — wrong or missing results (small, independent; do first)
 
-### P11.1 Trailing `=` entries work in `append` (bug in the MCP path)
+### P11.1 Trailing `=` entries work in `append` (bug in the MCP path) — done
 - **Scope:** `acas-commands` (`mcp.rs` `apply`, `run.rs`). The parser already has `parse_input` →
   `Input::Guess` and the GUI uses it; the MCP `append` calls plain `parse`.
 - **Spec:** `38*42 =` (rule R1 in `input-syntax.md`) starts the Guess job and replies the new entry's `#n`
   line (`38*42 = 1596`) through both MCP backends; a failed job replies the error and appends nothing.
 - **Acceptance:** `just test acas-commands`; `append("38*42 =")` over the real engine.
 
-### P11.2 Simplify reduces complex powers and nested fractions
+### P11.2 Simplify reduces complex powers and nested fractions — done
 - **Executor:** Claude spike (which symplex call), then vibe. **Scope:** `acas-symplex` (`ops/simplify.rs`,
   `present.rs`).
 - **Spec (Derive checks 67):** `simplify((1+i)^13)` → `-64 - 64i`; with `phi(x) := 1+1/x`,
   `simplify(phi(phi(x)))` → `2 - 1/(x+1)` (not a single fraction; `factor` gives `(2x+1)/(x+1)`).
 - **Acceptance:** `just test acas-symplex` (goldens); book P11 and P25.
 
-### P11.3 Matrix `1/p` inverts, `.` is the matrix product
+### P11.3 Matrix `1/p` inverts, `.` is the matrix product — done
 - **Scope:** `acas-expr` (`lexer.rs`, `parser.rs`: `.` must not clash with decimals, `m.m` vs `1.5`),
   `acas-symplex` (`ops/matrix.rs`).
 - **Acceptance (check 66):** `1/p` = `p^-1`; `m.m` = `m*m`.
@@ -3655,7 +3662,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 
 ### Tier 1 — whole exercises (ADR 0043 first; the chain is sequential)
 
-### P11.7 ADR 0043 steps: `vector`/`iterates` names → evaluation → element-wise commands → replies
+### P11.7 ADR 0043 steps: `vector`/`iterates` names → evaluation → element-wise commands → replies — done
 - **P11.7a (`acas-expr`):** Claude spike on the representation (a name-aware binder test on `Head::Fn`, or
   two new heads: about 12 files in 4 crates), then tests and vibe; split into compile-fix and behaviour
   steps if new heads win. Parse, canonical round trip, free variables, substitution, printers.
@@ -3664,6 +3671,10 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   element-wise (check 63); `solve` does not; a message that names the command and the element.
 - **P11.7d (`acas-commands`, `acas-mcp`):** replies, tool descriptions, the `acas://syntax` manual.
 - **Acceptance:** book P7, P25 (`iterates`), P26, P27 as typed; `derivative([x,x^2],x)` = `[1, 2x]`.
+- **As built:** `Head::Fn("vector"|"iterates")` with a name-aware binder test; each `vector` element is
+  simplified; an empty range, a zero step and a count above 1 000 are errors (the tree has no empty list);
+  `iterates` gives n+1 terms; Simplify, Expand, Factor and Approximate evaluate the generators, Solve and
+  Check do not; a failing element reports `diff: element N: …`.
 
 ### P11.8 Plot points and parametric curves
 - **Scope:** `acas-plot` (`classify.rs`, a point kind), `acas-mcp` (`plot` gets `t_min`/`t_max`, default
