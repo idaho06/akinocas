@@ -316,10 +316,7 @@ impl Op {
             Op::Add(ops) => ops.iter().map(|op| op.eval(args)).fold(0.0, |a, b| a + b),
             Op::Neg(op) => -op.eval(args),
             Op::Mul(ops) => ops.iter().map(|op| op.eval(args)).fold(1.0, |a, b| a * b),
-            Op::Div(a, b) => {
-                let (a, b) = (a.eval(args), b.eval(args));
-                if b == 0.0 { f64::NAN } else { a / b }
-            }
+            Op::Div(a, b) => a.eval(args) / b.eval(args),
             Op::Pow(base, exp) => match exp {
                 PowExp::Exp(exp) => base.eval(args).powf(exp.eval(args)),
                 PowExp::Root(root) => root.pow(base.eval(args)),
