@@ -1378,10 +1378,6 @@ fn plotted(state: &mut AppState, kind: McpRequestKind) -> Result<(Vec<usize>, St
     }
 }
 
-fn typed(text: &str) -> acas_expr::Expr {
-    acas_expr::parser::parse(text, &acas_expr::parser::ParseContext::default()).expect("parses")
-}
-
 #[test]
 fn plot_add_draws_a_parametric_curve_over_the_default_range() {
     let mut state = AppState::new();
