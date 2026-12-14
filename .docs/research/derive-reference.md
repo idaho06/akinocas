@@ -815,6 +815,36 @@ that printed nothing is not a result.
     `1.570796327 - 1.316957897*i`). Plot rules (a numeric pair as a point, a 3-element list as a family, Discrete mode)
     are not checked: a headless plot does not draw (check 70).
 
+### Checks for quotients and symbolic linear systems (Claude, 2026-12-14, with `just derive`, one entry per run; Unverified until a test pins each)
+
+89. **Simplify cancels the common factor of numerator and denominator over all variables.** `(x^2-y^2)/(x-y)` → `x+y`;
+    `(x^2-y^2)/(x-y)^2` → `(x+y)/(x-y)`; `(a*x+a*y)/(x+y)` → `a`; `(a*b+a*c)/(a*d)` → `(b+c)/d`;
+    `(x^2-1)/((x-1)*y)` → `(x+1)/y`; `4*(3*x+2)/(4*(2*x+1))` → `(3*x+2)/(2*x+1)`;
+    `(a*c*g-b*c*d)/(a*g-b*d)` → `c`, and `+1` on it → `c+1`. AkinoCAS leaves all of these as typed or splits the numerator.
+90. **Fractions with the same denominator are summed, then cancelled.** `a/(x+1)+b/(x+1)` → `(a+b)/(x+1)`;
+    `x/(x+1)+y/(x+1)` → `(x+y)/(x+1)`; `a*c*g/(a*g-b*d)-b*c*d/(a*g-b*d)` → `c`;
+    `a*x/(x+y)+a*y/(x+y)+1` → `a+1`.
+91. **A common factor of the numerator is pulled out when nothing cancels.** `(a*c*g-b*c*d)/(a*g-b*e)` and
+    `a*c*g/(a*g-b*e)-b*c*d/(a*g-b*e)` both → `c*(a*g-b*d)/(a*g-b*e)`.
+92. **Fractions with different denominators are not combined.** `1/x+1/y` → `1/x+1/y`. A common factor of the denominators is
+    pulled out in front: `1/(a*b)+1/(a*c)` → `(1/b+1/c)/a` (AkinoCAS leaves the sum; recorded difference).
+93. **`SOLVE` of a system with symbolic coefficients** (Simplify of the function form, the unknowns given) is a vector of
+    solutions (the first run of the replay printed one solution as a flat `[x=…,y=…]`, the later runs as `[[x=…,y=…]]`; AkinoCAS
+    gives one entry per solution, so the shape is not pinned): `SOLVE([a*x+b*y=c,d*x+e*y=f],[x,y])` →
+    `[x=(c*e-b*f)/(a*e-b*d),y=(a*f-c*d)/(a*e-b*d)]`;
+    `SOLVE([2*x+y=k,x-y=1],[x,y])` → `[[x=(k+1)/3,y=(k-2)/3]]`; `SOLVE([x+y+z=a,x-y=b,y+z=c],[x,y,z])` →
+    `[[x=a-c,y=a-b-c,z=-a+b+2*c]]`. The one-argument `SOLVE([p+q=a,p-q=b])` stays unevaluated; the interactive `l 1 enter`
+    asks `SOLVE variable:` with the alphabetically first name as its default (the answer was not read headless).
+94. **Dependent systems use arbitrary constants `@1`, `@2`, … and the first unknowns are the free ones.**
+    `SOLVE([x+y=27,2*x+2*y=54],[x,y])` → `[x=@1,y=27-@1]` (flat, as above); `SOLVE([x+y+z=1,x-y=0],[x,y,z])` → `[[x=@1,y=@1,z=1-2*@1]]`;
+    `SOLVE([x+y+z=1,x+y+z=1],[x,y,z])` → `[[x=@1,y=@2,z=-@1-@2+1]]` (numbered in the order of the unknowns);
+    `SOLVE(3*x+1=3*x+1,x)` → `x=@1`; `SOLVE([x+y=1,2*x+2*y=2,3*x+3*y=3],[x,y])` → `[[x=@1,y=1-@1]]`. A vector with one
+    equation, `SOLVE([x+y+z=1],[x,y,z])`, answers `[x=-y-z+1]`: the one equation is solved for the first unknown.
+95. **Inconsistent systems answer `[]`**, also when only the parameters make them so: `SOLVE([x+y=a,x+y=b],[x,y])` → `[]`;
+    `SOLVE([a*x=b,c*x=d],x)` → `[]` (the generic solution: no case split on `a*d=b*c`).
+96. **Not run:** Factor Rational of the quotients of check 89 (`f 1 enter r enter enter` printed no result for several-variable
+    quotients; the single-variable `4*(3*x+2)/(4*(2*x+1))` gave `(3*x+2)/(2*x+1)`).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
