@@ -3,6 +3,7 @@
 - **Status:** Decided (owner approved the plan and chose the spelling on 2026-12-14, and confirmed the alias
   `undef` the same day; drafted by Claude after the second *Exploring Derive* replay).
 - **Date:** 2026-12-14
+
 ## Context
 
 symplex computes the undirected infinity (`zoo`) and undefined (`nan`) with SymPy's arithmetic, and Derive
