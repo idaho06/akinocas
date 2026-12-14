@@ -168,6 +168,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "open",
             "parse",
             "plot",
+            "prod",
             "redo",
             "reset",
             "save",
@@ -178,6 +179,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "solve",
             "steps",
             "substitute",
+            "sum",
             "taylor",
             "undo"
         ],
@@ -202,6 +204,8 @@ fn the_engine_and_plot_tools_advertise_the_format_argument() {
         "integrate",
         "limit",
         "taylor",
+        "sum",
+        "prod",
         "plot",
     ] {
         let tool = tools
@@ -213,6 +217,52 @@ fn the_engine_and_plot_tools_advertise_the_format_argument() {
             "{name} lacks the format argument: {tool}"
         );
     }
+}
+
+#[test]
+fn sum_and_prod_advertise_required_expr_var_lower_upper() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    for name in ["sum", "prod"] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == json!(name))
+            .unwrap_or_else(|| panic!("{name} in {list}"));
+        let schema = &tool["inputSchema"];
+        // Both bounds are required, unlike integrate's optional lower/upper.
+        assert_eq!(
+            schema["required"],
+            json!(["expr", "var", "lower", "upper"]),
+            "{tool}"
+        );
+        for field in ["expr", "var", "lower", "upper"] {
+            assert_eq!(
+                schema["properties"][field]["type"],
+                json!("string"),
+                "{name}.{field}: {tool}"
+            );
+        }
+        // Like integrate's and the other engine tools', the time limit and format stay optional.
+        assert!(
+            schema["properties"].get("time_limit_ms").is_some(),
+            "{name} lacks time_limit_ms: {tool}"
+        );
+        assert!(
+            schema["properties"].get("format").is_some(),
+            "{name} lacks format: {tool}"
+        );
+    }
+    let integrate = tools
+        .iter()
+        .find(|t| t["name"] == json!("integrate"))
+        .expect("the integrate tool in {list}");
+    assert_eq!(
+        integrate["inputSchema"]["required"],
+        json!(["expr", "var"]),
+        "{integrate}"
+    );
 }
 
 #[test]

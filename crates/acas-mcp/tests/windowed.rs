@@ -258,6 +258,7 @@ fn tools_list_has_all_the_tools_over_the_channel() {
             "open",
             "parse",
             "plot",
+            "prod",
             "redo",
             "reset",
             "save",
@@ -268,6 +269,7 @@ fn tools_list_has_all_the_tools_over_the_channel() {
             "solve",
             "steps",
             "substitute",
+            "sum",
             "taylor",
             "undo"
         ],

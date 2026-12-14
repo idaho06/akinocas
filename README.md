@@ -79,8 +79,9 @@ syntax, the interaction model and every decision (ADRs).
 `akinocas --mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) on stdio:
 one stateful CAS session per server process, with tools for the engine operations (`simplify`,
 `expand`, `factor`, `approximate`, `solve`, `check`), the calculus wrappers (`derivative`,
-`integrate`, `limit`, `taylor`), `substitute`, `parse` (validates an expression and returns its
-canonical, LaTeX and MathML forms without changing the session), `plot` (plots the `exprs` list
+`integrate`, `limit`, `taylor`, `sum`, `prod`), `substitute`, `parse` (validates an expression
+and returns its canonical, LaTeX and MathML forms without changing the session), `plot` (plots
+the `exprs` list
 into one SVG, with optional `transient` — curves but no entries — and `set_view` — point the
 window's plot pane at the same region), `screenshot` (a PNG picture of the `window`, the
 `entries` pane or the `plot` pane — headless only `plot`, the session's curves rasterized), and

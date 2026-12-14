@@ -125,7 +125,8 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **F4 (D)** Calculus functions may be typed and are what commands generate:
   `diff(expr, var[, n])`, `int(expr, var[, a, b])`, `lim(expr, var, point[, dir])`,
   `sum(expr, var, a, b)`, `prod(expr, var, a, b)`, `taylor(expr, var, point, order)`.
-  They are stored unevaluated until a command (e.g. Simplify) evaluates them.
+  They are stored unevaluated until a command (e.g. Simplify) evaluates them. Over MCP, the
+  `sum` and `prod` tools wrap the same forms with both bounds required.
 - **F4a (D)** A one-sided limit is `lim(expr, var, point, left)` or `lim(expr, var, point, right)`;
   any other fourth argument is the error `BadLimitDirection`. In character mode a word that is
   exactly `left` or `right` is not split (as `r·i·g·h·t` would be); inside a longer word the

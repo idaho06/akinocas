@@ -78,6 +78,24 @@ pub enum McpOp {
         /// The upper bound, in input syntax.
         upper: Option<String>,
     },
+    /// The sum of `expr` in `var` from `lower` to `upper`, simplified.
+    Sum {
+        /// The variable.
+        var: String,
+        /// The lower bound, in input syntax.
+        lower: Option<String>,
+        /// The upper bound, in input syntax.
+        upper: Option<String>,
+    },
+    /// The product of `expr` in `var` from `lower` to `upper`, simplified.
+    Product {
+        /// The variable.
+        var: String,
+        /// The lower bound, in input syntax.
+        lower: Option<String>,
+        /// The upper bound, in input syntax.
+        upper: Option<String>,
+    },
     /// The limit in `var` at `at`, one-sided when `side` is `left`/`right`, simplified.
     Limit {
         /// The variable.
@@ -396,6 +414,12 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             };
             node_op(Head::Integral, children)
         }
+        McpOp::Sum { var, lower, upper } => {
+            bounded_node_op(state, Head::Sum, expr, var, lower, upper)?
+        }
+        McpOp::Product { var, lower, upper } => {
+            bounded_node_op(state, Head::Product, expr, var, lower, upper)?
+        }
         McpOp::Limit { var, at, side } => {
             let mut children = vec![expr, sym(var), parse_expr(state, at)?];
             if let Some(side) = side {
@@ -425,6 +449,32 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
 /// Simplify with the default options, which the engine evaluates.
 fn node_op(head: Head, children: Vec<Expr>) -> EngineOp {
     run::simplify_op(node(head, children))
+}
+
+/// A bounded operation (`sum`/`prod`) as an engine operation: both bounds are required — the
+/// typed forms always take them — and are parsed with the session's context (`#n` works), so
+/// the built `node(head, [expr, var, lower, upper])` runs as a Simplify, which the engine
+/// evaluates. One bound alone is the error.
+fn bounded_node_op(
+    state: &AppState,
+    head: Head,
+    expr: Expr,
+    var: &str,
+    lower: &Option<String>,
+    upper: &Option<String>,
+) -> Result<EngineOp, String> {
+    let (Some(lower), Some(upper)) = (lower, upper) else {
+        return Err("give both lower and upper".to_owned());
+    };
+    Ok(node_op(
+        head,
+        vec![
+            expr,
+            sym(var),
+            parse_expr(state, lower)?,
+            parse_expr(state, upper)?,
+        ],
+    ))
 }
 
 /// Applies a request that answers at once — every kind but `RunOp`, `CancelRun` and `Append`,

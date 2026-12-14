@@ -622,6 +622,76 @@ fn integrate_builds_the_integral_node_indefinite_and_definite() {
 }
 
 #[test]
+fn sum_builds_the_sum_node_with_both_bounds() {
+    let mut s = Server::spawn(ok_script(&["55"]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1", "upper": "5"}),
+    );
+    assert!(Server::text(&res).contains("55"), "{res}");
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "sum(k^2, k, 1, 5)");
+}
+
+#[test]
+fn prod_builds_the_product_node_with_both_bounds() {
+    let mut s = Server::spawn(ok_script(&["120"]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "prod",
+        json!({"expr": "k", "var": "k", "lower": "1", "upper": "5"}),
+    );
+    assert!(Server::text(&res).contains("120"), "{res}");
+    let (_, record) = s.finish();
+    assert_simplify_of(&record, "prod(k, k, 1, 5)");
+}
+
+#[test]
+fn sum_and_prod_resolve_a_hash_n_bound_against_the_entries() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["55"], "note": null}},
+        {"Ok": {"results": ["120"], "note": null}}
+    ]));
+    s.handshake();
+    s.call(2, "append", json!({"expr": "5"}));
+    let res = s.call(
+        3,
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1", "upper": "#1"}),
+    );
+    assert!(Server::text(&res).contains("55"), "{res}");
+    s.call(
+        4,
+        "prod",
+        json!({"expr": "k", "var": "k", "lower": "1", "upper": "#1"}),
+    );
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("sum(k^2, k, 1, 5)"),
+        "{record}"
+    );
+    assert_eq!(
+        record[1]["op"]["Simplify"]["expr"],
+        json!("prod(k, k, 1, 5)"),
+        "{record}"
+    );
+}
+
+#[test]
+fn sum_without_a_bound_is_a_params_error_and_runs_no_job() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "sum", json!({"expr": "k^2", "var": "k", "lower": "1"}));
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
 fn limit_builds_the_limit_node_with_optional_side() {
     let mut s = Server::spawn(json!([
         {"Ok": {"results": ["1"], "note": null}},

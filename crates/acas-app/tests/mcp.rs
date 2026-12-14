@@ -47,6 +47,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "open",
             "parse",
             "plot",
+            "prod",
             "redo",
             "reset",
             "save",
@@ -57,6 +58,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "solve",
             "steps",
             "substitute",
+            "sum",
             "taylor",
             "undo"
         ],
@@ -155,6 +157,93 @@ fn innermost_first_returns_the_partial_result_of_a_runaway_power() {
         .expect("a text block");
     assert!(text.contains("9^387420489"), "{text}");
     assert!(text.contains("partial result"), "{text}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn sum_and_prod_tools_evaluate_through_the_real_worker() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(
+        &mut s,
+        2,
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1", "upper": "5"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(res["result"]["content"][0]["text"], json!("55"), "{res}");
+    let res = call(
+        &mut s,
+        3,
+        "prod",
+        json!({"expr": "k", "var": "k", "lower": "1", "upper": "5"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(res["result"]["content"][0]["text"], json!("120"), "{res}");
+    // A symbolic upper bound stays in the closed form.
+    let res = call(
+        &mut s,
+        4,
+        "sum",
+        json!({"expr": "k", "var": "k", "lower": "1", "upper": "n"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        json!("n*(n + 1)/2"),
+        "{res}"
+    );
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn sum_resolves_a_hash_n_bound_and_maps_over_a_vector_body() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(&mut s, 2, "append", json!({"expr": "5"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    // The upper bound `#1` resolves to the appended 5.
+    let res = call(
+        &mut s,
+        3,
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1", "upper": "#1"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(res["result"]["content"][0]["text"], json!("55"), "{res}");
+    // A vector body maps the sum element by element.
+    let res = call(
+        &mut s,
+        4,
+        "sum",
+        json!({"expr": "vector(k^2, k, 1, 3)", "var": "j", "lower": "1", "upper": "2"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        json!("[2, 8, 18]"),
+        "{res}"
+    );
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn sum_without_upper_is_rejected_by_schema_validation() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(
+        &mut s,
+        2,
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1"}),
+    );
+    // A missing required argument is an invalid-params JSON-RPC error before the tool runs.
+    assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let message = res["error"]["message"].as_str().expect("a message");
+    assert!(message.contains("missing field `upper`"), "{message}");
     let (code, _err) = s.finish();
     assert_eq!(code, Some(0));
 }

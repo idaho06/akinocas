@@ -29,7 +29,8 @@ Engine tools run a job and land each result as a new session entry; their reply 
 canonical text and the LaTeX form: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
 default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `order`), `integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
-left/right) and `taylor` (`var`, `at`, `degree`). Each takes `expr` in the input syntax and an
+left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
+both required). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the preference's default) or
 `innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an

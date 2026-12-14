@@ -1,9 +1,9 @@
-//! The MCP tools: the thirty `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the thirty-two `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations
-//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the four calculus wrappers
-//! (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests whose engine reply becomes
+//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the six calculus wrappers
+//! (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as `RunOp` requests whose engine reply becomes
 //! the two-block canonical+LaTeX result, `substitute` and `parse` (the three printed forms, no
 //! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
@@ -13,7 +13,7 @@
 //! added the curves without entries, and with `set_view` the requested view written into the
 //! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
 //! `Screenshot` whose reply is the one PNG image block of the window, the entries pane or the
-//! plot pane. The ten engine tools and `plot` also take an optional `format` argument — `text`
+//! plot pane. The twelve engine tools and `plot` also take an optional `format` argument — `text`
 //! (the default) or `json` — and with `json` the reply carries a machine-readable
 //! `structuredContent` object next to the unchanged text blocks: for an engine tool the result
 //! entry's `#n`, the canonical, LaTeX and MathML forms and the note, for `plot` the curves, the
@@ -268,6 +268,48 @@ struct IntegrateArgs {
     /// The upper bound of a definite integral; give both bounds or neither.
     #[serde(default)]
     upper: Option<String>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `sum` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SumArgs {
+    /// The expression to sum, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to sum over.
+    var: String,
+    /// The lower bound of the sum, in input syntax (`#n` is entry n).
+    lower: String,
+    /// The upper bound of the sum, in input syntax (`#n` is entry n).
+    upper: String,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `prod` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct ProdArgs {
+    /// The expression to multiply, in the session's input syntax (`#n` is entry n).
+    expr: String,
+    /// The variable to multiply over.
+    var: String,
+    /// The lower bound of the product, in input syntax (`#n` is entry n).
+    lower: String,
+    /// The upper bound of the product, in input syntax (`#n` is entry n).
+    upper: String,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -720,6 +762,54 @@ impl AkinoServer {
             args.expr,
             op,
             "integrate",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn sum(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SumArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Sum {
+            var: args.var,
+            lower: Some(args.lower),
+            upper: Some(args.upper),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "sum",
+            args.time_limit_ms,
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Multiply an expression over a variable from lower to upper (both bounds required, in input syntax with #n); returns the canonical text and the LaTeX form of the result."
+    )]
+    async fn prod(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<ProdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let op = McpOp::Product {
+            var: args.var,
+            lower: Some(args.lower),
+            upper: Some(args.upper),
+        };
+        self.run_op(
+            &context,
+            args.expr,
+            op,
+            "prod",
             args.time_limit_ms,
             args.format,
         )
