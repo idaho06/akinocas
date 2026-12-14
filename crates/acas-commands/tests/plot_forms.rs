@@ -29,6 +29,18 @@ fn with_entries(texts: &[&str]) -> AppState {
     state
 }
 
+/// A session whose one highlighted entry is the list of `items`, built here because the parser
+/// does not read a bracket list that mixes lists and expressions.
+fn with_list(items: &[&str]) -> AppState {
+    let mut state = AppState::new();
+    let list = acas_expr::build::vector(items.iter().map(|text| typed(text)).collect());
+    let id = state
+        .session
+        .append(list, Some("a list".to_string()), Provenance::Authored);
+    state.highlight = Some(id);
+    state
+}
+
 fn quiet(state: &mut AppState, id: &str) {
     let effects = update(state, &registry(), Action::Run(CommandId::new(id)));
     assert!(effects.is_empty(), "{id}: {effects:?}");
@@ -399,7 +411,7 @@ fn p_again_on_a_family_adds_nothing() {
 
 #[test]
 fn a_list_with_a_parametric_element_asks_for_one_range_and_adds_everything_on_submit() {
-    let mut state = with_entries(&["[x, x^2, [cos(t), sin(t)]]"]);
+    let mut state = with_list(&["x", "x^2", "[cos(t), sin(t)]"]);
     quiet(&mut state, "plot.add");
     assert_eq!(state.mode, Mode::Form);
     assert!(
@@ -433,7 +445,7 @@ fn several_parametric_elements_share_the_range_and_the_count() {
 
 #[test]
 fn esc_on_the_range_form_of_a_list_plots_nothing() {
-    let mut state = with_entries(&["[x, [cos(t), sin(t)], x^3]"]);
+    let mut state = with_list(&["x", "[cos(t), sin(t)]", "x^3"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "form.cancel");
     assert_eq!(state.mode, Mode::Home);

@@ -143,12 +143,13 @@ fn the_plot_survives_a_save() {
     assert_eq!(loaded.last_pane(), PanePlace::Beside);
 }
 
-/// The number of dots (filled circles) drawn inside the plot's frame.
+/// The number of dots drawn inside the plot's frame: filled circles of radius 3, which tells
+/// them from the larger circles of the legend's swatch.
 fn dots(h: &App) -> usize {
     let frame = rect(h).expand(1.0);
     shapes(h)
         .into_iter()
-        .filter(|s| matches!(s, Shape::Circle(c) if frame.contains(c.center)))
+        .filter(|s| matches!(s, Shape::Circle(c) if (c.radius - 3.0).abs() < 1e-3 && frame.contains(c.center)))
         .count()
 }
 
