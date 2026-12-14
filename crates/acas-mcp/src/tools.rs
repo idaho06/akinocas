@@ -32,7 +32,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::{CancelToken, EngineOutput, EvalOrder};
+use acas_engine::{CancelToken, EngineOutput, EvalOrder, TrigMode};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -84,6 +84,30 @@ impl From<EvaluationOrderArg> for EvalOrder {
     }
 }
 
+/// The `trig` argument of `simplify`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+enum TrigArg {
+    /// Leave the choice to the engine (the default).
+    #[default]
+    Auto,
+    /// Combine products and powers of sines and cosines into sums of angles.
+    Collect,
+    /// Expand functions of sums and multiples of angles into sines and cosines.
+    Expand,
+}
+
+impl From<TrigArg> for TrigMode {
+    fn from(arg: TrigArg) -> Self {
+        match arg {
+            TrigArg::Auto => TrigMode::Auto,
+            TrigArg::Collect => TrigMode::Collect,
+            TrigArg::Expand => TrigMode::Expand,
+        }
+    }
+}
+
 /// The per-call options of an engine tool.
 #[derive(Clone, Copy, Debug)]
 struct CallOptions {
@@ -131,6 +155,9 @@ struct SimplifyArgs {
     /// The evaluation order for this call: `whole` or `innermost_first` (the preference by default).
     #[serde(default)]
     evaluation_order: Option<EvaluationOrderArg>,
+    /// The Trigonometry option: `auto` (the default), `expand` (expands `sin(x+y)`, `sin(2x)`, `tan(x+y)` into sines and cosines) or `collect` (combines products and powers of sines and cosines into sums of angles).
+    #[serde(default)]
+    trig: TrigArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -612,7 +639,9 @@ impl AkinoServer {
         self.run_op_with(
             &context,
             args.expr,
-            McpOp::Simplify,
+            McpOp::Simplify {
+                trig: args.trig.into(),
+            },
             "simplify",
             CallOptions {
                 time_limit_ms: args.time_limit_ms,
@@ -624,7 +653,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Expand an expression, optionally with respect to the given variables; returns the canonical text and the LaTeX form."
+        description = "Expand an expression, optionally with respect to the given variables; returns the canonical text and the LaTeX form. Trigonometric expansion is `simplify` with `trig: expand`."
     )]
     async fn expand(
         &self,

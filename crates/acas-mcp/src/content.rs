@@ -35,7 +35,9 @@ both required). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the preference's default) or
 `innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an
-error stops it, replies with the tree so far and a `partial result` note. Each also takes `format`: `text` (the default) or `json`, which adds a
+error stops it, replies with the tree so far and a `partial result` note. `simplify` also takes
+`trig` (`auto`, `expand` or `collect`): `expand` turns `sin(x+y)` and `sin(2x)` into sines and
+cosines of the single variables. Each also takes `format`: `text` (the default) or `json`, which adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
 note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine

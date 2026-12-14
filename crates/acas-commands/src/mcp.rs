@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::Sender};
 
-use acas_engine::{EngineOp, EngineResponse, FactorAmount};
+use acas_engine::{EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
@@ -43,8 +43,11 @@ pub struct ReplyTx(pub Arc<Sender<McpReply>>);
 /// parses them with the session's context and builds the [`acas_engine::EngineOp`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum McpOp {
-    /// Simplify with the default options.
-    Simplify,
+    /// Simplify with Trigonometry `trig` and the default Logarithm and Branch options.
+    Simplify {
+        /// The Trigonometry option.
+        trig: acas_engine::TrigMode,
+    },
     /// Expand in `vars` (empty means all).
     Expand {
         /// The variables, as names.
@@ -397,7 +400,13 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, String> {
     let expr = parse_expr(state, expr)?;
     Ok(match op {
-        McpOp::Simplify => run::simplify_op(expr),
+        McpOp::Simplify { trig } => EngineOp::Simplify {
+            expr,
+            options: SimplifyOptions {
+                trig: *trig,
+                ..SimplifyOptions::default()
+            },
+        },
         McpOp::Expand { vars } => EngineOp::Expand {
             expr,
             vars: names(vars),
