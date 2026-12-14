@@ -3691,12 +3691,23 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Acceptance (check 69, Derive's own forms):** `sin(x+y)` → `cos x sin y + sin x cos y`; `sin(2x)` →
   `2 sin x cos x`; `cos(3x)` → `cos x (1 − 4 sin²x)`; `sin(6x)` → `6 sin x cos x − 32 sin³x cos³x`.
 
-### P11.10 ADR 0044: `set_option`/`get_options`, session `digits`, then `deg` (P11.4)
+### P11.10 ADR 0044: `set_option`/`get_options`, session `digits` (the `deg` item moved to P11.12)
 - **Executor:** Claude (confirm ADR) → vibe, two commits.
 - **Scope:** `acas-session` (`digits`, file), `acas-commands` and `acas-mcp` (the tools), `acas-expr` and
   `acas-symplex` (`deg`).
 - **Acceptance:** book P15 end to end; options survive `save`/`open`; `undo` reverts an option; `sin(30°)` =
   `1/2` in radian and in degree mode (check 64); `30deg` parses as the unit, not 30·d·e·g.
+
+### P11.12 Angle units `deg`, `°` and `rad` (ADR 0047; replaces the `deg` item of P11.10)
+- **Executor:** Claude (docs, tests) → vibe, one job per crate, then vibe `simplify`.
+- **Scope:** `acas-expr` (`names.rs`, `lexer.rs`, `print/latex.rs`, `print/mathml.rs`), `acas-symplex` (`context.rs`,
+  `engine.rs`), `acas-plot` (`eval.rs`), `acas-commands` (`help.rs`), `acas-mcp` (`content.rs`).
+- **Spec:** `deg` and `rad` are reserved constants, `°` lexes to `deg`; radian mode: `deg` = π/180, `rad` = 1; degree
+  mode: `deg` = 1, `rad` = 180/π; resolved once at the engine boundary; displayed as `°` and `rad`.
+- **Acceptance:** `just test acas-expr acas-symplex acas-plot`; book P7's trig table as typed (`30deg`) in the replay
+  test; `sin(30deg)` = `1/2` in both modes; `just mcp-smoke`; the owner's GUI check of `30°` in the entries pane
+  and the input preview.
+- **Status (2026-12-14):** S0 (ADR 0047, Derive checks 78–80) done.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.

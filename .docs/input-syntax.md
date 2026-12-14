@@ -67,6 +67,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   [ADR 0046](adr/0046-undefined-and-infinite-values.md) — `zoo` (the undirected infinity `±∞`, the result of `1/0`)
   and `nan` (undefined `?`, the result of `0/0`), also typed `uinf` and `undef`; replies and files spell only
   `zoo` and `nan`, the screen shows `±∞` and `?`.
+  Also the angle units `deg` (also typed `°`) and `rad`
+  ([ADR 0047](adr/0047-angle-unit-constants.md)): in radian mode `deg` is π/180 and `rad` is 1, in degree mode
+  `deg` is 1 and `rad` is 180/π, so `sin(30deg)` is `1/2` in both; they are used like `pi` (`30deg`, `xdeg`, `(a+b)°`).
   Decided by the owner on 2026-12-02 (Q3). Derive did otherwise: `e` and `i` were free and the
   constants were typed `#e`/`#i` ([research/derive-reference.md](research/derive-reference.md) §4).
 - **N6 (D)** In character mode, exactly **Derive's 12 Greek names** are known names: `alpha`,

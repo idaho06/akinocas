@@ -787,6 +787,12 @@ that printed nothing is not a result.
     not stop the list. These are the values symplex calls `zoo` and `nan` (ADR 0046).
 76. **approX keeps them.** `x 1 enter` on `1/0` → `"+-"inf`; on `TAN(x)` → `TAN(x)`.
 77. **Not obtained.** `1/0=1/0` and `LIM(1/x,x,0)` printed nothing in 60 s.
+78. **`deg` is a plain constant, simplified to a number.** `deg` alone → `pi/180`; `COS(x deg)` → `COS(pi*x/180)`;
+    `1/30deg` → `pi/5400` (implicit multiplication: (1/30)·deg, not 1/(30·deg)).
+79. **`deg` in degree mode.** With `Angle:=Degree` entered first, `SIN(30 deg)` → `1/2` and `SIN(x deg)` → `SIN(x)`
+    (deg is 1; confirms check 64).
+80. **`rad` does not exist.** `SIN(1 rad)` → `SIN(rad)`: a free variable. AkinoCAS adds it as the symmetric unit
+    (ADR 0047).
 
 ## 3. Provenance: annotations (M 3.12)
 

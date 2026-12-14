@@ -29,7 +29,8 @@ repeatedly (chapters 1–2). Derive also has the constant `deg` (π/180): `sin(3
    `.acas` file only when set. An explicit `digits` argument of `approximate` overrides it for one call.
    This amends ADR 0019, whose list names "Approximate: digits" a command option: the argument stays,
    and the session value is the default the argument falls back to.
-3. **`deg`** is a constant that stands for π/180 in radian mode and for 1 in degree mode, so
+3. **`deg`** (**amended by [ADR 0047](0047-angle-unit-constants.md)**: also `°` and `rad`, resolved at the engine
+   boundary) is a constant that stands for π/180 in radian mode and for 1 in degree mode, so
    `sin(30 deg)` is `1/2` in both. It is recognised in character mode as one name (it is not split into
    `d·e·g`), printed as `°`, and in the engine converted by the angle setting. The exact tree form is
    chosen by the step's spike.
