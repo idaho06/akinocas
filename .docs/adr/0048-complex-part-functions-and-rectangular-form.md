@@ -48,7 +48,7 @@ symplex.
    Factor, Solve and Approximate do not run the pass. Expressions without `i` are untouched.
 4. **Display.** LaTeX `\operatorname{Re}`, `\operatorname{Im}`, `\overline{z}` for `conj`, `\arg` for `phase`; MathML
    likewise. Canonical text stays `re(z)`, `im(z)`, `conj(z)`, `phase(z)`.
-5. **Plot.** The four functions are refused by the plot evaluator with a clear "complex-valued" message; a curve such as
+5. **Plot.** The f64 plot evaluator refuses the four functions by name (`cannot plot re`): a curve is real-valued. A curve such as
    `[re(i^n), im(i^n)]` plots once simplified to `cos` and `sin`.
 6. **Costs, as in Derive.** A word-mode variable named `phase`, `arg`, `conj`, `conjugate`, `re` or `im` stops working;
    in character mode the products `r·e` and `i·m` typed as `re` and `im` are now function names that need an argument
