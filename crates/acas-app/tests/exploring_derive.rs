@@ -501,3 +501,94 @@ fn quotients_cancel_over_all_their_variables() {
     assert!(text.contains("(3*x + 2)/(2*x + 1)"), "{text}");
     assert!(!text.contains("4*(3*x + 2)"), "{text}");
 }
+
+/// The arguments of every `sin`, `cos`, `tan` and `cot` call in `text` are single symbols.
+fn only_symbols_in_trig_calls(text: &str) -> bool {
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        let before = &rest[..open];
+        let close = rest[open..].find(')').map_or(rest.len(), |i| open + i);
+        let is_trig = ["sin", "cos", "tan", "cot"]
+            .iter()
+            .any(|name| before.ends_with(name));
+        let argument = &rest[open + 1..close];
+        if is_trig && !argument.chars().all(|c| c.is_ascii_lowercase()) {
+            return false;
+        }
+        rest = &rest[open + 1..];
+    }
+    true
+}
+
+#[test]
+fn trigonometry_expand_gives_the_identities_of_chapters_one_and_nine() {
+    let mut chat = Chat::new();
+    let expand =
+        |chat: &mut Chat, expr: &str| chat.ok("simplify", json!({"expr": expr, "trig": "expand"}));
+
+    // The addition formulas, as Derive's Trigonometry Expand.
+    let text = expand(&mut chat, "sin(x+y)");
+    assert!(
+        text.contains("sin(x)*cos(y)") && text.contains("sin(y)*cos(x)"),
+        "{text}"
+    );
+    let text = expand(&mut chat, "cos(x+y)");
+    assert!(
+        text.contains("cos(x)*cos(y)") && text.contains("sin(x)*sin(y)"),
+        "{text}"
+    );
+    let text = expand(&mut chat, "sin(x-y)");
+    assert!(!text.contains("(-"), "{text}");
+
+    // Multiples of an angle (problem 24 of chapter 1) reach sines and cosines of x alone.
+    for expr in [
+        "sin(2x)", "cos(2x)", "sin(3x)", "cos(3x)", "sin(4x)", "sin(6x)",
+    ] {
+        let text = expand(&mut chat, expr);
+        assert!(only_symbols_in_trig_calls(&text), "{expr} => {text}");
+        assert!(
+            !text.contains(expr.replace('x', "*x").as_str()),
+            "{expr} => {text}"
+        );
+    }
+    assert_eq!(
+        expand(&mut chat, "sin(2x)")
+            .lines()
+            .next()
+            .unwrap()
+            .trim_start_matches("#1: "),
+        "2*sin(x)*cos(x)"
+    );
+
+    // A list of multiples: every element expands.
+    let text = expand(&mut chat, "vector(sin(n*x), n, 4)");
+    assert!(only_symbols_in_trig_calls(&text), "{text}");
+    assert!(
+        !text.contains("sin(2*x)") && !text.contains("sin(4*x)"),
+        "{text}"
+    );
+
+    // tan and cot become quotients of sines and cosines.
+    let text = expand(&mut chat, "tan(x+y)");
+    assert!(
+        !text.contains("tan(") && only_symbols_in_trig_calls(&text),
+        "{text}"
+    );
+
+    // Without the option nothing expands.
+    let text = chat.ok("simplify", json!({"expr": "sin(x+y)"}));
+    assert!(text.contains("sin(x + y)"), "{text}");
+}
+
+#[test]
+fn a_half_turn_in_a_trig_argument_reduces_without_any_option() {
+    let mut chat = Chat::new();
+    for (expr, expected) in [
+        ("sin(x+180deg)", "-sin(x)"),
+        ("cos(x+pi)", "-cos(x)"),
+        ("sin(x-pi)", "-sin(x)"),
+    ] {
+        let text = chat.ok("simplify", json!({"expr": expr}));
+        assert!(text.contains(expected), "{expr} => {text}");
+    }
+}
