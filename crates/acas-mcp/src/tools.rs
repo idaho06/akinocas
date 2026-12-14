@@ -208,7 +208,8 @@ struct SolveArgs {
     /// The equation or system to solve (`expr` alone means `expr = 0`); an equality of
     /// equal-length vectors `v = w` solves element by element as a system.
     expr: String,
-    /// The unknowns; empty means the only free variable.
+    /// The unknowns; empty means the only free variable. A system with more variables than equations
+    /// needs the unknowns named here, or the reply is an error that says so.
     #[serde(default)]
     vars: Option<Vec<String>>,
     /// The job's time limit in milliseconds (60 000 by default).
@@ -693,7 +694,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Solve an equation or system for the given variables — an equality of equal-length vectors `v = w` solves element by element as a system; returns one result per solution, canonical text and LaTeX form."
+        description = "Solve an equation or system for the given variables — an equality of equal-length vectors `v = w` solves element by element as a system, and a linear system with symbolic coefficients or parameters answers the generic solution: `[a*x + b*y = c, d*x + h*y = f]` with vars `[\"x\",\"y\"]` gives `[x = (c*h - b*f)/(a*h - b*d), y = (a*f - c*d)/(a*h - b*d)]` (`e` is Euler's number, so use another letter for a coefficient). A dependent system or an identity names its free unknowns with arbitrary constants `@1`, `@2`, … in the order of `vars` — `[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`; an inconsistent system answers `No solutions found`. Returns one result per solution, canonical text and LaTeX form."
     )]
     async fn solve(
         &self,
