@@ -50,6 +50,8 @@ symplex.
    likewise. Canonical text stays `re(z)`, `im(z)`, `conj(z)`, `phase(z)`.
 5. **Plot.** The f64 plot evaluator refuses the four functions by name (`cannot plot re`): a curve is real-valued. A curve such as
    `[re(i^n), im(i^n)]` plots once simplified to `cos` and `sin`.
+   Superseded by [ADR 0049](0049-plot-points-lists-and-complex-values.md) §6: the evaluator now evaluates `re`, `im`, `conj`,
+   `phase` and `abs` of a complex expression in complex f64; a curve stays real.
 6. **Costs, as in Derive.** A word-mode variable named `phase`, `arg`, `conj`, `conjugate`, `re` or `im` stops working;
    in character mode the products `r·e` and `i·m` typed as `re` and `im` are now function names that need an argument
    (`r*e`, `i*m` and `r e` still work).
@@ -58,7 +60,7 @@ symplex.
 
 - `sqrt(i)` and other principal roots of complex numbers: Derive gives `sqrt(2)/2 + sqrt(2)*i/2` (check 87), AkinoCAS
   leaves `sqrt(i)`.
-- Plotting complex-valued functions (`re(asin(x))` beyond ±1).
+- Plotting complex-valued functions (`re(asin(x))` beyond ±1): done by ADR 0049.
 - `phase` in the session's angle unit: it answers in radians in degree mode, like the inverse trigonometric functions
   (see [ADR 0047](0047-angle-unit-constants.md), out of scope).
 - The remaining Appendix A names of the book (see the feasibility note).

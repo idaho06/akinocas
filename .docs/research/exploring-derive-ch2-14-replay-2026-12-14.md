@@ -29,6 +29,13 @@ Result key: ✓ same answer as the book; ~ same value, different form; ✗ block
 | 11 Trig equations | ✓ ✗ | `solve` and `sin(x deg)` ✓ (two roots, Derive three: check 82); `solve(sin x=1/2,x)` typed as an expression ✗; the `[x,sin x]` plots ✗ |
 | 14 Calculus | ✓ ✗ | tangent function, slope tables at 12 digits, left limit −4/3, derivative, all areas ✓; `line(g,h,i,j)` (decided: `i` is the imaginary unit); **improper integrals that diverge ✗**; `x^b` with `b` declared only as "positive" ✓, `1/x^b` with `b>1` ✗ |
 
+## Update (2026-12-14, after ADR 0049)
+
+Gap 1 below is closed over MCP (and in the GUI, pending the owner's live check): the plots of chapters 8, 9 and 11 draw as
+typed — `[re(i^n),im(i^n)]` over `t_min 0`, `t_max 4`; the unit circle as 13 dots (`points` 13); `[x,sin(x)]` and `[x,1/2]`;
+`re(asin(x))`/`im(asin(x))` with the book's flat parts and opposite signs; `vector(…)` families; `[[2,3],[-1,1]]`. The
+pictures were read as PNG from `screenshot plot`. Gaps 2–11 are unchanged.
+
 ## Gaps (by how much of the book each blocks)
 
 1. **Plot: parametric curves, points, and `re`/`im`/`abs` of complex expressions (P11.8, known).** `plot ["[cos(t),sin(t)]"]`,

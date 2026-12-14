@@ -3691,7 +3691,15 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **P11.8e complex values:** `acas-plot/complex.rs` over `num-complex` (ADR 0049 §6). **Acceptance:** `re(asin(x))`,
   `im(asin(x))`, `im(sin(x+k*i))`, `abs(x+i)`; chapter 8's plots as typed.
 - **P11.8f phase check:** `just ci`, `just doc`, `just mcp-smoke`, `just test-slow`; replay of `r2-ch8b/8c/9*/11`.
-- **Status (2026-12-14):** S0 (ADR 0049, check 88, this text) written; nothing implemented yet.
+- **Status (2026-12-14):** done: S0 (ADR 0049, check 88, this text), P11.8a (`acas-plot` targets, point sets, dots), P11.8b
+  (discrete sampler, `Curve.discrete`, `Session::add_curves`), P11.8c (MCP `plot`: `t_min`, `t_max`, `points`, lists, families),
+  P11.8d (`P` on lists with one range form that has a `points` field, dots in the pane), P11.8e (complex values in `re`, `im`,
+  `phase`, `conj`, `abs`; `num-complex`), each test commit before its feat commit; the replay's chapter 8, 9 and 11 plots
+  draw over MCP (`exploring_derive.rs`). Open: the vibe `simplify` pass review, P11.8f (`just ci`, `just doc`, `just mcp-smoke`,
+  `just test-slow`, the Windows VM) and the owner's live GUI check (`P` on `[cos(t),sin(t)]` with the `points` field, on a
+  `vector(…)` family and on `[[2,3],[-1,1]]`; dots in the pane and in the SVG export). Known: a bracket list that mixes lists
+  and expressions (`[x, [cos t, sin t], x^3]`) does not parse (`BadMatrix`), so a mixed family cannot be typed; the
+  Plot rules marked Unverified in ADR 0049 are not checked against Derive's own plot.
 
 ### P11.9 Trig expand
 - **Executor:** Claude spike first, then vibe. **Scope:** `acas-mcp` (`simplify` gets `trig`), `acas-commands`

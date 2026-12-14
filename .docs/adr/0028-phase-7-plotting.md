@@ -54,9 +54,10 @@ the key machine, and an App command cannot open a form.
      in alphabetical order is.
 6. **The evaluator refuses what it cannot compute in real f64** (P7.3). This covers:
    - `erf`, `gamma`, `comb`, `gcd`, `lcm`;
-   - `i` and `inf`;
+   - `inf` (`i` is evaluated inside `re`, `im`, `conj`, `phase` and `abs`, ADR 0049 §6);
    - the calculus heads;
-   - unexpanded user calls, vectors, matrices and engine-only nodes.
+   - unexpanded user calls and engine-only nodes (a vector or matrix is split into curves or points
+     before compiling, ADR 0049 §1).
    - Domain errors give `NaN`, which leaves a gap in the curve.
    - Degrees convert trigonometric arguments as the symplex adapter does.
 7. **Curves are undoable; the view is not.**

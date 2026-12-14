@@ -7,6 +7,7 @@
   [ADR 0043](0043-list-generators-and-elementwise-commands.md) §5 ("plotting the result of `vector` stays append, simplify,
   plot") and [ADR 0048](0048-complex-part-functions-and-rectangular-form.md) §5 ("a curve is real-valued").
 - **Date:** 2026-12-14
+- **Implementation:** done 2026-12-14 (steps P11.8a–e of the plan); the owner's live GUI check is open.
 
 ## Context
 
