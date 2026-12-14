@@ -3695,8 +3695,8 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   (discrete sampler, `Curve.discrete`, `Session::add_curves`), P11.8c (MCP `plot`: `t_min`, `t_max`, `points`, lists, families),
   P11.8d (`P` on lists with one range form that has a `points` field, dots in the pane), P11.8e (complex values in `re`, `im`,
   `phase`, `conj`, `abs`; `num-complex`), each test commit before its feat commit; the replay's chapter 8, 9 and 11 plots
-  draw over MCP (`exploring_derive.rs`). Open: the vibe `simplify` pass review, P11.8f (`just ci`, `just doc`, `just mcp-smoke`,
-  `just test-slow`, the Windows VM) and the owner's live GUI check (`P` on `[cos(t),sin(t)]` with the `points` field, on a
+  draw over MCP (`exploring_derive.rs`). The vibe `simplify` pass is applied, and P11.8f ran: `just ci`, `just doc` (no new warning), `just mcp-smoke` and
+  `just test-slow` pass. Open: the Windows VM run of `just ci` and the owner's live GUI check (`P` on `[cos(t),sin(t)]` with the `points` field, on a
   `vector(…)` family and on `[[2,3],[-1,1]]`; dots in the pane and in the SVG export). Known: a bracket list that mixes lists
   and expressions (`[x, [cos t, sin t], x^3]`) does not parse (`BadMatrix`), so a mixed family cannot be typed; the
   Plot rules marked Unverified in ADR 0049 are not checked against Derive's own plot.
