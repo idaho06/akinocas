@@ -3713,7 +3713,10 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   values; a list with such an element evaluates; the worker's parse-back refusal has its own message.
 - **Acceptance:** `just test acas-expr acas-symplex acas-engine`, `just lint`; book P7's trig table with
   `angle_unit=degree` (the table as typed needs `deg`, P11.10); `just mcp-smoke`; the owner's GUI check of `±∞` and `?`.
-- **Status (2026-12-14):** S0 (ADR, checks 75–77) done.
+- **Status (2026-12-14):** done: S0 (ADR, checks 75–77), S1 (`acas-expr`), S2 (`acas-symplex`), S3 (`acas-engine`
+  message), S4 (help rows, MCP manual, `exploring_derive.rs`: `1/0`, `0/0`, `uinf+1` and P7's table in degree mode),
+  each test commit before its feat commit. Open: the owner's live GUI check (`±∞` and `?` in the entries pane and the
+  input preview), the vibe `simplify` pass, and ADR 0046's status (Proposed until the owner confirms).
 
 ### Backlog (not in this phase)
 - The other nullary engine constants (`EulerGamma`, `Catalan`, `GoldenRatio`, booleans), after P11.11.

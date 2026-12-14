@@ -92,7 +92,7 @@ equations either.
 1. **`deg` / `°`** (P7 table; P11.10, ADR 0044): `30deg` parses as `30*d*e*g` and then silently *simplifies* to
    `sin(pi*e*d*g/6)`; `°` is a lexer error. A multi-letter name that splits into constants is a trap: it should
    be a name or an error. `angle_unit=degree` already makes `sin(30)` right.
-2. **Undefined and infinite values (NEW, not in the plan).** `1/0`, `tan(pi/2)`, `tan(90)` in degree mode and
+2. **Undefined and infinite values (NEW; closed the same day by P11.11, ADR 0046: the constants `zoo` and `nan`, shown `±∞` and `?`).** `1/0`, `tan(pi/2)`, `tan(90)` in degree mode and
    `cot(0)` fail with `result too large: result nests too deeply`, or inside a list with
    `unsupported: opaque node "ComplexInfinity" has no symplex tree`; `approximate` says `cannot evaluate infinity
    to finite precision`. Derive answers `"+-"inf` for all three (check 71) and the book's trig table contains
