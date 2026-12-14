@@ -188,6 +188,16 @@ fn min_and_max() {
 }
 
 #[test]
+fn the_complex_part_nodes_are_the_built_in_functions() {
+    let x = || bx(s("x"));
+    let one = |name: &str| func(name, vec![sym("x")]);
+    assert_eq!(back(&T::Re { arg: x() }), one("re"));
+    assert_eq!(back(&T::Im { arg: x() }), one("im"));
+    assert_eq!(back(&T::Conjugate { arg: x() }), one("conj"));
+    assert_eq!(back(&T::Arg { arg: x() }), one("phase"));
+}
+
+#[test]
 fn engine_functions_keep_the_symplex_name_and_every_argument() {
     let x = || bx(s("x"));
     let one = |name: &str| func(name, vec![sym("x")]);
@@ -196,7 +206,6 @@ fn engine_functions_keep_the_symplex_name_and_every_argument() {
     assert_eq!(back(&T::Si { arg: x() }), one("Si"));
     assert_eq!(back(&T::Ci { arg: x() }), one("Ci"));
     assert_eq!(back(&T::Zeta { arg: x() }), one("Zeta"));
-    assert_eq!(back(&T::Re { arg: x() }), one("Re"));
     assert_eq!(
         back(&T::Beta {
             a: bx(s("a")),

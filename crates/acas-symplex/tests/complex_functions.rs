@@ -107,8 +107,8 @@ fn the_conjugate_negates_the_imaginary_part() {
 
 #[test]
 fn the_parts_of_a_power_of_i_are_a_cosine_and_a_sine() {
-    assert_eq!(simplify_in("re(i^n)", real()), "cos(n*pi/2)");
-    assert_eq!(simplify_in("im(i^n)", real()), "sin(n*pi/2)");
+    assert_eq!(simplify_in("re(i^n)", real()), "cos(pi*n/2)");
+    assert_eq!(simplify_in("im(i^n)", real()), "sin(pi*n/2)");
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn the_parts_of_a_list_are_taken_element_by_element() {
 #[test]
 fn the_parts_approximate_to_decimals() {
     assert_eq!(approximate_in("re(3+4*i)", 10, real()), "3");
-    assert_eq!(approximate_in("phase(3+4*i)", 10, real()), "0.9272952180");
+    assert_eq!(approximate_in("phase(3+4*i)", 10, real()), "0.927295218");
 }
 
 #[test]
