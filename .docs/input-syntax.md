@@ -252,7 +252,8 @@ From lowest to highest:
 - **R4 (D)** A relation anywhere else (inside a sum without `#n` or parentheses, or as an argument
   of a function with several arguments) is an error, as today.
 - **R5 (D)** A vector may hold relations, typed and in results: `[x + y = 3, x - y = 1]` (a
-  system for Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Matrix rows
+  system for Solve), `[a, b] = [c, d]` (an equality of equal-length vectors is also a system for
+  Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Matrix rows
   and every other place in R4 are unchanged. Decided by the owner on 2026-12-05
   ([ADR 0025](adr/0025-relations-inside-vectors.md)).
 

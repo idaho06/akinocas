@@ -277,6 +277,73 @@ fn set_setting_angle_unit_degree_makes_simplify_use_degrees() {
 }
 
 #[test]
+fn solve_treats_a_vector_equality_as_a_system() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    // An equality of equal-length vectors solves element by element, one result per solution.
+    let res = call(
+        &mut s,
+        2,
+        "solve",
+        json!({"expr": "[x^2-1, y-2] = [0, 0]", "vars": ["x", "y"]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        json!("[x = 1, y = 2]\n[x = -1, y = 2]"),
+        "{res}"
+    );
+    // A named vector is substituted to a vector, so `v = [0, 0]` is the same system; the two
+    // components x^2-1 = 0 and x^2-4 = 0 share no root, so there is no solution.
+    let res = call(
+        &mut s,
+        3,
+        "declare_vector",
+        json!({"name": "v", "values": ["x^2-1", "x^2-4"]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = call(&mut s, 4, "solve", json!({"expr": "v = [0, 0]"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        json!("No solutions found"),
+        "{res}"
+    );
+    // Sides of different lengths cannot be zipped.
+    let res = call(&mut s, 5, "solve", json!({"expr": "[x, y] = [1]"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(
+        text.contains("vector equation sides have different lengths (2 vs 1)"),
+        "{text}"
+    );
+    // A vector against a scalar cannot be zipped either.
+    let res = call(&mut s, 6, "solve", json!({"expr": "[x, y] = 0"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(
+        text.contains("cannot solve a vector equation against a scalar"),
+        "{text}"
+    );
+    // Only `=` zips: `≠` keeps the existing refusal.
+    let res = call(&mut s, 7, "solve", json!({"expr": "v /= [0, 0]"}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(
+        text.contains("solving inequalities is not available yet"),
+        "{text}"
+    );
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
 fn a_cancelled_notification_suppresses_the_reply_and_the_server_stays_alive() {
     let mut s = Server::spawn(&[]);
     s.handshake();

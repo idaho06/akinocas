@@ -205,7 +205,8 @@ struct ApproximateArgs {
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct SolveArgs {
-    /// The equation or system to solve (`expr` alone means `expr = 0`).
+    /// The equation or system to solve (`expr` alone means `expr = 0`); an equality of
+    /// equal-length vectors `v = w` solves element by element as a system.
     expr: String,
     /// The unknowns; empty means the only free variable.
     #[serde(default)]
@@ -680,7 +681,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Solve an equation or system for the given variables; returns one result per solution, canonical text and LaTeX form."
+        description = "Solve an equation or system for the given variables — an equality of equal-length vectors `v = w` solves element by element as a system; returns one result per solution, canonical text and LaTeX form."
     )]
     async fn solve(
         &self,

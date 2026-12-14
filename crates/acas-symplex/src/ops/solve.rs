@@ -18,13 +18,49 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Solve)]
 }
 
-/// Solves `expr`: a vector is a system of equations, anything else a single equation.
+/// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
+/// one system element by element (see [`vector_equation`]), anything else a single equation.
 /// See [`solve_equation`] and [`solve_system`].
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     match expr {
         Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
+        Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
+            [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
+                solve_system(&vector_equation(lhs, rhs)?, vars, settings)
+            }
+            _ => solve_equation(expr, vars, settings),
+        },
         _ => solve_equation(expr, vars, settings),
     }
+}
+
+/// True when `expr` is a vector.
+fn is_vector(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Vector, _))
+}
+
+/// The system of a vector equality `lhs = rhs`: the sides zipped element by element into
+/// `[l1 = r1, l2 = r2, …]`, solved as one system. Both sides must be vectors of equal length —
+/// a vector against a scalar has no element-wise pairing.
+fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
+    let (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) = (lhs, rhs) else {
+        return Err(EngineError::Unsupported(
+            "cannot solve a vector equation against a scalar".into(),
+        ));
+    };
+    if l.len() != r.len() {
+        return Err(EngineError::Unsupported(format!(
+            "vector equation sides have different lengths ({} vs {})",
+            l.len(),
+            r.len()
+        )));
+    }
+    let items = l
+        .iter()
+        .zip(r)
+        .map(|(li, ri)| eq(li.clone(), ri.clone()))
+        .collect();
+    Ok(vector(items))
 }
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
@@ -310,6 +346,68 @@ fn no_solutions() -> EngineResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acas_expr::{parse_canonical, print_canonical};
+
+    #[test]
+    fn vector_equation_zips_equal_length_sides_in_order() {
+        let lhs = vector(vec![sym("x"), sym("y")]);
+        let rhs = vector(vec![int(1), int(2)]);
+        let system = vector_equation(&lhs, &rhs).unwrap();
+        assert_eq!(
+            system,
+            vector(vec![eq(sym("x"), int(1)), eq(sym("y"), int(2))])
+        );
+    }
+
+    #[test]
+    fn vector_equation_refuses_different_lengths() {
+        let lhs = vector(vec![sym("x"), sym("y")]);
+        let rhs = vector(vec![int(1)]);
+        let err = vector_equation(&lhs, &rhs).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Unsupported(
+                "vector equation sides have different lengths (2 vs 1)".into()
+            )
+        );
+    }
+
+    #[test]
+    fn vector_equation_refuses_a_scalar_side() {
+        let lhs = vector(vec![sym("x"), sym("y")]);
+        for rhs in [&int(0), &sym("z")] {
+            let err = vector_equation(&lhs, rhs).unwrap_err();
+            assert_eq!(
+                err,
+                EngineError::Unsupported("cannot solve a vector equation against a scalar".into())
+            );
+        }
+        let err = vector_equation(&int(0), &lhs).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Unsupported("cannot solve a vector equation against a scalar".into())
+        );
+    }
+
+    #[test]
+    fn run_solves_a_vector_equality_element_wise() {
+        let expr = parse_canonical("[x^2 - 1, y - 2] = [0, 0]").unwrap();
+        let vars = [Name::new("x"), Name::new("y")];
+        let output = run(&expr, &vars, &EvalSettings::default()).unwrap();
+        let texts: Vec<String> = output.results.iter().map(print_canonical).collect();
+        assert_eq!(texts, ["[x = 1, y = 2]", "[x = -1, y = 2]"]);
+    }
+
+    #[test]
+    fn run_refuses_a_vector_inequality() {
+        let expr = parse_canonical("[x, y] /= [0, 0]").unwrap();
+        let vars = [Name::new("x")];
+        let err = run(&expr, &vars, &EvalSettings::default()).unwrap_err();
+        assert_eq!(
+            err,
+            EngineError::Unsupported("solving inequalities is not available yet".into())
+        );
+    }
 
     #[test]
     fn pairs_equal_lengths_in_order() {
