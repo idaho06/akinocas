@@ -88,6 +88,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   where character mode applied only to *undeclared* names: names with a value or a declared domain,
   and all functions, could be multi-letter in either mode (Derive manual §4.1). Proposed extension:
   a name introduced by a declaration (`declare x > 0`, later) is treated like a defined name.
+- **N8 (P)** **Arbitrary constants.** `@` followed by one or more ASCII digits (`@1`, `@23`) is one name, in both input modes, and is
+  never split: `2@1` = `2·@1`, `@1+@2` is a sum. `@` anywhere else is an error. `solve` of a dependent system returns its free
+  unknowns as `@1`, `@2`, … ([ADR 0050](adr/0050-rational-cancellation-and-symbolic-linear-systems.md), derive-reference check 94).
 
 | # | Input | Character mode | Word mode |
 |---|---|---|---|

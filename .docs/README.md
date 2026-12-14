@@ -71,6 +71,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0044](adr/0044-word-input-mode-and-session-options.md) | `set_option`/`get_options` for MCP, a session `digits`, the `deg` unit | Decided |
 | [0045](adr/0045-radix-options.md) | `Options Radix` for integer input and output, no literal base syntax (deferred) | Proposed |
 | [0049](adr/0049-plot-points-lists-and-complex-values.md) | Plot: points, lists and `vector` families, Discrete mode, `t` range over MCP, complex values inside `re`/`im`/`conj`/`phase` (supersedes ADR 0048 §5 and ADR 0028 §6 for `i`) | Proposed |
+| [0050](adr/0050-rational-cancellation-and-symbolic-linear-systems.md) | Rational pass in Simplify (cancel over all variables, sum fractions with one denominator, keep different ones apart), `solve` of symbolic and dependent linear systems with `linsolve` and `@n` arbitrary constants | Proposed |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
