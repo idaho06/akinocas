@@ -118,6 +118,7 @@ version = "0.1.0"
 dependencies = [
  "acas-expr",
  "num-bigint",
+ "num-complex",
  "num-rational",
  "num-traits",
  "thiserror 2.0.21",

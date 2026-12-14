@@ -1,9 +1,11 @@
-//! `acas-plot`: plotting without egui. An f64 evaluator over the AST,
+//! `acas-plot`: plotting without egui. An f64 evaluator over the AST (complex values are
+//! evaluated inside `re`/`im`/`phase`/`conj`/`abs`; a curve stays real),
 //! the kinds of curve that can be plotted, and samplers that turn a curve into polylines in data
 //! coordinates.
 
 mod adaptive;
 mod classify;
+mod complex;
 mod curve;
 mod error;
 mod eval;

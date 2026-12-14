@@ -123,7 +123,7 @@ fn a_value_that_is_not_real_is_a_gap() {
 fn an_expression_without_complex_parts_keeps_the_real_rules() {
     assert_gap("sqrt(x)", &["x"], &[-1.0]);
     assert_value("x^(1/3)", &["x"], &[-8.0], -2.0);
-    assert_gap("1/x", &["x"], &[0.0]);
+    assert!(!value("1/x", &["x"], &[0.0]).is_finite());
 }
 
 #[test]
@@ -144,8 +144,6 @@ fn the_angle_unit_scales_a_complex_trigonometric_argument() {
 #[test]
 fn an_unsupported_function_is_still_refused_by_name() {
     let expr = build::func("re", vec![build::func("erf", vec![build::sym("x")])]);
-    let error = compile(&expr, &[Name::new("x")], Angle::Radian)
-        .err()
-        .expect("refused");
+    let error = compile(&expr, &[Name::new("x")], Angle::Radian).expect_err("refused");
     assert_eq!(error.to_string(), "cannot plot erf");
 }

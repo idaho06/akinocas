@@ -1,4 +1,7 @@
-//! The f64 evaluator.
+//! The f64 evaluator. A curve is real-valued: an expression with a complex node anywhere — the
+//! symbol `i`, or a call of `re`/`im`/`conj`/`phase` — is compiled as one complex tree (see
+//! [`crate::complex`]), whose parts `re`/`im`/`phase`/`abs` read as f64; a value that is not
+//! real is `NaN`, a gap in the curve.
 
 use std::collections::HashMap;
 use std::f64::consts::{E, PI};
@@ -9,9 +12,20 @@ use num_rational::BigRational;
 use num_traits::ToPrimitive;
 
 use crate::PlotError;
+use crate::complex::{COp, ComplexCompiler};
 
 /// π/180, the factor a trigonometric argument is scaled by in [`Angle::Degree`].
-const DEG_TO_RAD: f64 = PI / 180.0;
+pub(crate) const DEG_TO_RAD: f64 = PI / 180.0;
+
+/// The f64 value of the angle unit constant `deg` or `rad` in `angle`: the mode's own unit is
+/// 1, the other converts.
+pub(crate) fn angle_unit_value(text: &str, angle: Angle) -> f64 {
+    match (text, angle) {
+        ("deg", Angle::Radian) => DEG_TO_RAD,
+        ("rad", Angle::Degree) => 1.0 / DEG_TO_RAD,
+        _ => 1.0,
+    }
+}
 
 /// The angle unit of the trigonometric functions' arguments, as the session's setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -78,16 +92,53 @@ pub fn param_range(range: Option<&(Expr, Expr)>, angle: Angle) -> (f64, f64) {
 
 /// Lowers the AST to an [`Op`] tree: numbers become constants, names become argument indices,
 /// and the first error of a left-to-right, depth-first walk is returned.
-struct Compiler<'a> {
-    vars: &'a HashMap<&'a str, usize>,
-    angle: Angle,
+pub(crate) struct Compiler<'a> {
+    /// The plot variable name → argument index map.
+    pub(crate) vars: &'a HashMap<&'a str, usize>,
+    /// The angle unit of the trigonometric functions' arguments.
+    pub(crate) angle: Angle,
 }
 
-impl Compiler<'_> {
+impl<'a> Compiler<'a> {
+    /// The complex compiler sharing this one's variable map and angle unit.
+    fn complex(&self) -> ComplexCompiler<'a> {
+        ComplexCompiler {
+            vars: self.vars,
+            angle: self.angle,
+        }
+    }
+
     /// Compiles one expression, folding a node whose children all compiled to constants into a
-    /// single constant.
+    /// single constant. A complex-part function reads its argument through the complex
+    /// compiler, and an expression with a complex node anywhere compiles as one complex tree;
+    /// an expression without one takes the real path below, unchanged.
     fn expr(&self, expr: &Expr) -> Result<Op, PlotError> {
         let op = match expr {
+            Expr::Node(Head::Fn(name), children)
+                if children.len() == 1 && matches!(name.as_str(), "re" | "im" | "phase") =>
+            {
+                let part = match name.as_str() {
+                    "re" => Part::Re,
+                    "im" => Part::Im,
+                    _ => Part::Arg,
+                };
+                Op::Part(part, Box::new(self.complex().expr(&children[0])?))
+            }
+            // `conj(z)` at real level is the complex tree of `conj(z)` itself.
+            Expr::Node(Head::Fn(name), children)
+                if children.len() == 1 && name.as_str() == "conj" =>
+            {
+                Op::Real(Box::new(self.complex().expr(expr)?))
+            }
+            // `abs` of an expression with a complex node is the complex modulus.
+            Expr::Node(Head::Fn(name), children)
+                if children.len() == 1
+                    && name.as_str() == "abs"
+                    && contains_complex(&children[0]) =>
+            {
+                Op::Part(Part::Abs, Box::new(self.complex().expr(&children[0])?))
+            }
+            _ if contains_complex(expr) => Op::Real(Box::new(self.complex().expr(expr)?)),
             Expr::Int(n) => Op::Const(bigint_to_f64(n)),
             Expr::Rational(r) => Op::Const(rational_to_f64(r)),
             Expr::Decimal(d) => Op::Const(d.to_f64()),
@@ -99,18 +150,15 @@ impl Compiler<'_> {
 
     /// Compiles a name: `pi` and `e` are constants, `deg` and `rad` are the angle unit for the
     /// compiler's [`Angle`] — the mode's own unit is 1, the other converts — a plot variable
-    /// reads its argument, the other reserved constants (`i`, `inf`, `zoo`, `nan`) have no
-    /// real f64 value, anything else is free.
+    /// reads its argument, the reserved constants `inf`, `zoo` and `nan` have no f64 value
+    /// (`i` never reaches here: the complex hook of [`Compiler::expr`] compiles it), anything else
+    /// is free.
     fn sym(&self, name: &Name) -> Result<Op, PlotError> {
         let text = name.as_str();
         match text {
             "pi" => Ok(Op::Const(PI)),
             "e" => Ok(Op::Const(E)),
-            "deg" | "rad" => Ok(Op::Const(match (text, self.angle) {
-                ("deg", Angle::Radian) => DEG_TO_RAD,
-                ("rad", Angle::Degree) => 1.0 / DEG_TO_RAD,
-                _ => 1.0,
-            })),
+            "deg" | "rad" => Ok(Op::Const(angle_unit_value(text, self.angle))),
             _ => match self.vars.get(text) {
                 Some(&i) => Ok(Op::Var(i)),
                 None if names::CONSTANTS.contains(&text) => Err(PlotError::unsupported(text)),
@@ -121,7 +169,7 @@ impl Compiler<'_> {
 
     /// Compiles a node: the head is refused before its children when it has no f64 value, and
     /// the children are compiled left to right.
-    fn node(&self, head: &Head, children: &[Expr]) -> Result<Op, PlotError> {
+    pub(crate) fn node(&self, head: &Head, children: &[Expr]) -> Result<Op, PlotError> {
         match head {
             Head::Add => Ok(Op::Add(self.all(children)?)),
             Head::Mul => Ok(Op::Mul(self.all(children)?)),
@@ -170,7 +218,7 @@ impl Compiler<'_> {
     }
 
     /// Compiles `Fn(name)[children…]`: an evaluable built-in function, or `cannot plot {name}`.
-    fn fn_call(&self, name: &Name, children: &[Expr]) -> Result<Op, PlotError> {
+    pub(crate) fn fn_call(&self, name: &Name, children: &[Expr]) -> Result<Op, PlotError> {
         let text = name.as_str();
         let kind = fn_kind(text, children.len()).ok_or_else(|| PlotError::unsupported(text))?;
         let mut ops = self.all(children)?;
@@ -203,10 +251,21 @@ impl Compiler<'_> {
     }
 }
 
+/// Whether `expr` has a complex node anywhere in its subtree: the symbol `i`, or a call of
+/// `re`/`im`/`conj`/`phase`.
+fn contains_complex(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(name) => name.as_str() == "i",
+        Expr::Node(Head::Fn(name), _) => names::COMPLEX_PART_FUNCTIONS.contains(&name.as_str()),
+        Expr::Node(_, children) => children.iter().any(contains_complex),
+        _ => false,
+    }
+}
+
 /// The compiled tree: numbers are already f64, names are already argument indices, so `eval`
 /// neither walks the AST nor allocates.
 #[derive(Debug, Clone)]
-enum Op {
+pub(crate) enum Op {
     /// A constant.
     Const(f64),
     /// The argument of the plot variable with this index.
@@ -217,7 +276,7 @@ enum Op {
     Neg(Box<Op>),
     /// Product of the children.
     Mul(Vec<Op>),
-    /// Quotient.
+    /// Quotient; a zero divisor is `NaN`, a pole is a gap in the curve.
     Div(Box<Op>, Box<Op>),
     /// Power with its exponent.
     Pow(Box<Op>, PowExp),
@@ -227,18 +286,40 @@ enum Op {
     Factorial(Box<Op>),
     /// A built-in function over its arguments.
     Fn(FnKind, Vec<Op>),
+    /// A real-valued part of a complex tree: `re`/`im`/`phase` of its argument, or `abs` of an
+    /// argument with a complex node.
+    Part(Part, Box<COp>),
+    /// A complex tree whose value the curve reads as real: the real part when the imaginary
+    /// part is negligible, `NaN` (a gap) when it is not.
+    Real(Box<COp>),
+}
+
+/// The real-valued part of a complex value a [`Op::Part`] node reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// The real part.
+    Re,
+    /// The imaginary part.
+    Im,
+    /// The argument.
+    Arg,
+    /// The modulus.
+    Abs,
 }
 
 impl Op {
     /// The value at `args`; domain errors give `NaN`.
-    fn eval(&self, args: &[f64]) -> f64 {
+    pub(crate) fn eval(&self, args: &[f64]) -> f64 {
         match self {
             Op::Const(v) => *v,
             Op::Var(i) => args.get(*i).copied().unwrap_or(f64::NAN),
             Op::Add(ops) => ops.iter().map(|op| op.eval(args)).fold(0.0, |a, b| a + b),
             Op::Neg(op) => -op.eval(args),
             Op::Mul(ops) => ops.iter().map(|op| op.eval(args)).fold(1.0, |a, b| a * b),
-            Op::Div(a, b) => a.eval(args) / b.eval(args),
+            Op::Div(a, b) => {
+                let (a, b) = (a.eval(args), b.eval(args));
+                if b == 0.0 { f64::NAN } else { a / b }
+            }
             Op::Pow(base, exp) => match exp {
                 PowExp::Exp(exp) => base.eval(args).powf(exp.eval(args)),
                 PowExp::Root(root) => root.pow(base.eval(args)),
@@ -246,13 +327,44 @@ impl Op {
             Op::PowI(base, n) => base.eval(args).powi(*n),
             Op::Factorial(op) => factorial(op.eval(args)),
             Op::Fn(kind, ops) => kind.eval(ops, args),
+            Op::Part(part, cop) => {
+                let z = cop.eval(args);
+                match part {
+                    Part::Re => z.re,
+                    Part::Im => z.im,
+                    Part::Arg => crate::complex::upper(z).arg(),
+                    Part::Abs => z.norm(),
+                }
+            }
+            Op::Real(cop) => {
+                let z = cop.eval(args);
+                if z.im.abs() <= 1e-12 * z.re.abs().max(1.0) {
+                    z.re
+                } else {
+                    f64::NAN
+                }
+            }
         }
+    }
+}
+
+/// Whether the tree reads a plot variable.
+pub(crate) fn op_has_vars(op: &Op) -> bool {
+    match op {
+        Op::Const(_) => false,
+        Op::Var(_) => true,
+        Op::Add(ops) | Op::Mul(ops) | Op::Fn(_, ops) => ops.iter().any(op_has_vars),
+        Op::Neg(a) | Op::Factorial(a) => op_has_vars(a),
+        Op::Div(a, b) => op_has_vars(a) || op_has_vars(b),
+        Op::Pow(a, PowExp::Exp(b)) => op_has_vars(a) || op_has_vars(b),
+        Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => op_has_vars(a),
+        Op::Part(_, cop) | Op::Real(cop) => cop.has_vars(),
     }
 }
 
 /// The exponent of a [`Op::Pow`].
 #[derive(Debug, Clone)]
-enum PowExp {
+pub(crate) enum PowExp {
     /// A general exponent.
     Exp(Box<Op>),
     /// The real odd root of a constant rational exponent, replacing the exponent.
@@ -261,7 +373,7 @@ enum PowExp {
 
 /// The real odd root `x^(p/q)` of a constant rational exponent with an odd denominator q.
 #[derive(Debug, Clone, Copy)]
-struct OddRoot {
+pub(crate) struct OddRoot {
     /// `p/q` as f64.
     exp: f64,
     /// Whether p is odd, the sign a negative base takes.
@@ -296,6 +408,7 @@ fn fold(op: Op) -> Op {
         Op::Div(a, b) => is_const(a) && is_const(b),
         Op::Pow(a, PowExp::Exp(b)) => is_const(a) && is_const(b),
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => is_const(a),
+        Op::Part(_, cop) | Op::Real(cop) => !cop.has_vars(),
     };
     if children_const {
         Op::Const(op.eval(&[]))
@@ -305,7 +418,7 @@ fn fold(op: Op) -> Op {
 }
 
 /// The exponent of a `Pow` as an `i32`, when it is a constant integer that fits in one.
-fn integer_exponent(exponent: &Expr) -> Option<i32> {
+pub(crate) fn integer_exponent(exponent: &Expr) -> Option<i32> {
     let r = rational_value(exponent)?;
     if !r.is_integer() {
         return None;
@@ -346,7 +459,7 @@ fn odd_root(exponent: &Expr) -> Option<OddRoot> {
 
 /// A `BigInt` as f64: the decimal string parses with correct rounding and saturates to ±inf,
 /// so 10^400 is `inf`, not an error.
-fn bigint_to_f64(n: &BigInt) -> f64 {
+pub(crate) fn bigint_to_f64(n: &BigInt) -> f64 {
     n.to_string().parse::<f64>().unwrap_or(f64::NAN)
 }
 
@@ -354,7 +467,7 @@ fn bigint_to_f64(n: &BigInt) -> f64 {
 /// scales numerator and denominator to a common magnitude before dividing, so a ratio whose
 /// parts each overflow an f64 — `(10^400 + 1) / 10^399` — keeps its value instead of becoming
 /// `inf / inf = NaN`. `NaN` only when the conversion truly fails.
-fn rational_to_f64(r: &BigRational) -> f64 {
+pub(crate) fn rational_to_f64(r: &BigRational) -> f64 {
     r.to_f64().unwrap_or(f64::NAN)
 }
 
@@ -397,7 +510,7 @@ fn min_nan(a: f64, b: f64) -> f64 {
 }
 
 /// The six trigonometric functions whose argument the angle unit scales.
-fn is_angle_fn(name: &str) -> bool {
+pub(crate) fn is_angle_fn(name: &str) -> bool {
     names::ANGLE_FUNCTIONS.contains(&name)
 }
 
@@ -442,7 +555,7 @@ fn fn_kind(name: &str, arity: usize) -> Option<FnKind> {
 
 /// An evaluable built-in function.
 #[derive(Debug, Clone, Copy)]
-enum FnKind {
+pub(crate) enum FnKind {
     /// A unary function applied to its single argument.
     Unary(fn(f64) -> f64),
     /// `log(x)` or `log(x, b)`.
