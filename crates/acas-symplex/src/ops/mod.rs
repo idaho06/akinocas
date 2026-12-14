@@ -11,6 +11,7 @@ pub(crate) mod factor;
 pub(crate) mod lists;
 pub(crate) mod matrix;
 pub(crate) mod poly_roots;
+pub(crate) mod rational;
 pub(crate) mod simplify;
 pub(crate) mod solve;
 

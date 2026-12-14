@@ -154,8 +154,9 @@ fn squarefree(
 
 /// Rational: the content and the irreducible factors over the rationals — `factor(var)` with
 /// one variable, `factor_all()` with several. A quotient (a non-constant denominator) is
-/// simplified first, to cancel common factors, and then numerator and denominator are factored
-/// separately and rebuilt as a quotient.
+/// simplified first — by the rational pass of Simplify (see [`super::rational::pass`]), which
+/// cancels common factors over all variables — and then numerator and denominator are
+/// factored separately and rebuilt as a quotient.
 fn rational(
     ctx: &Context,
     ex: &Ex,
@@ -165,8 +166,12 @@ fn rational(
 ) -> Result<Expr, EngineError> {
     let var = single_var(vars);
     let (_, denom) = ex.as_numer_denom();
-    let quotient = !is_constant_ex(&denom)?;
-    let target = if quotient { ex.simplify() } else { ex.clone() };
+    let quotient = !is_constant_ex(&denom)? || typed_quotient(input);
+    let target = if quotient {
+        super::rational::pass(ctx, &ex.simplify())
+    } else {
+        ex.clone()
+    };
     let (numer, denom) = target.as_numer_denom();
     if quotient && !is_constant_ex(&denom)? {
         let (nc, nf, _) = rational_parts(ctx, &numer, var)?;
@@ -182,6 +187,16 @@ fn rational(
         return Ok(input.clone());
     }
     Ok(join(content, factors, var, ctx, settings))
+}
+
+/// Whether the typed input `expr` is a top-level quotient with a non-constant denominator.
+/// The conversion to symplex cancels an identical numerator/denominator factor at once —
+/// `c*(a*g - b*d)/(a*g - b*d)` is already `c` there — so the input's own shape decides too.
+fn typed_quotient(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Node(Head::Div, args) if matches!(args.as_slice(), [_, denom] if !is_constant(denom))
+    )
 }
 
 /// The content (unless one or −1) and the irreducible factors of `ex` over the rationals, and

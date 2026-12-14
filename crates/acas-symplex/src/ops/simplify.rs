@@ -77,9 +77,9 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), the
 /// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
 /// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
-/// `simplify()`, the Trigonometry step, the Logarithm step, the quotient-plus-remainder
-/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), convert back,
-/// present. The roots are rewritten first so that their values are simplified with the rest
+/// `simplify()`, the Trigonometry step, the Logarithm step, the rational pass
+/// (see [`super::rational::pass`]), convert back, the quotient-plus-remainder
+/// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots are rewritten first so that their values are simplified with the rest
 /// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
 ///
 /// Trigonometry: Auto adds nothing; Expand is `expand_trig()` with no `simplify()` after it (a
@@ -127,6 +127,7 @@ fn simplify_one(
         LogMode::Expand => ex.expand_log(),
         LogMode::Collect => ex.log_combine().simplify(),
     };
+    let ex = super::rational::pass(&ctx, &ex);
     let expr = from_ex(&ex)?;
     let expr = match expand_quotient_sum(&ctx, &ex, &expr) {
         Some(expanded) => from_ex(&expanded)?,
