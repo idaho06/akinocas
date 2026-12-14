@@ -3707,7 +3707,12 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Acceptance:** `just test acas-expr acas-symplex acas-plot`; book P7's trig table as typed (`30deg`) in the replay
   test; `sin(30deg)` = `1/2` in both modes; `just mcp-smoke`; the owner's GUI check of `30°` in the entries pane
   and the input preview.
-- **Status (2026-12-14):** S0 (ADR 0047, Derive checks 78–80) done.
+- **Status (2026-12-14):** done: S0 (ADR 0047, Derive checks 78–80), S1 (`acas-expr`), S2 (`acas-symplex`, units
+  resolved at the engine boundary), S3 (`acas-plot`), S4 (help rows, MCP manual, `exploring_derive.rs`: P7's table as
+  typed with `30deg`, `sin(30deg)` and `30°` in both angle modes), each test commit before its feat commit, then a
+  simplify pass. Open: the owner's live GUI check (`30°` and `1 rad` in the entries pane and the input preview; typing
+  `°` in the Author field). Known and out of scope (ADR 0047): in degree mode symbolic trig arguments keep the π/180
+  factor in the result and inverse functions answer in radians.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
