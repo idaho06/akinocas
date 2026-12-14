@@ -181,13 +181,19 @@ fn a_symbolic_denominator_with_i_is_split_into_its_parts() {
 fn a_variable_that_is_not_real_leaves_no_complex_denominator_over_a_number() {
     let result = simplify_in("(z+i)/(1-2*i)", complex());
     assert_rectangular(&result, "(z+i)/(1-2*i)");
-    assert!(!result.contains("re(") && !result.contains("im("), "{result}");
+    assert!(
+        !result.contains("re(") && !result.contains("im("),
+        "{result}"
+    );
 }
 
 #[test]
 fn a_symbolic_complex_denominator_with_a_variable_that_is_not_real_is_left_alone() {
     let result = simplify_in("1/(z+i)", complex());
-    assert!(!result.contains("re(") && !result.contains("im("), "{result}");
+    assert!(
+        !result.contains("re(") && !result.contains("im("),
+        "{result}"
+    );
 }
 
 // ---- abs ----

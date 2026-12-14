@@ -82,10 +82,7 @@ fn the_aliases_parse_to_the_canonical_functions_in_both_modes() {
     for mode in MODES {
         assert_eq!(typed("conjugate(z)", mode), func("conj", vec![z()]));
         assert_eq!(typed("arg(z)", mode), func("phase", vec![z()]));
-        assert_eq!(
-            typed("conjugate(x+i*y)", mode),
-            typed("conj(x+i*y)", mode)
-        );
+        assert_eq!(typed("conjugate(x+i*y)", mode), typed("conj(x+i*y)", mode));
     }
 }
 
