@@ -65,7 +65,9 @@ fn character_mode_knows_all_four_names() {
     let user = UserNames::new();
     for name in ["zoo", "uinf", "nan", "undef"] {
         assert!(is_character_mode_name(name, &user), "{name}");
-        assert_eq!(split_character_mode(name, &user), [0..name.len()], "{name}");
+        let parts = split_character_mode(name, &user);
+        assert_eq!(parts.len(), 1, "{name}");
+        assert_eq!(parts[0], 0..name.len(), "{name}");
     }
     // Longest known name first, as for `inf`: `nano` is `nan` then `o`.
     let parts: Vec<&str> = split_character_mode("nano", &user)
