@@ -122,6 +122,13 @@ pub fn syntax_page() -> HelpPage {
             ("[1, 2, 3]", "A vector.", "S1"),
             ("[[1, 2], [3, 4]]", "A matrix, by rows.", "S1"),
         ]),
+        ("Complex numbers", &[
+            ("re(z)", "The real part of z; conj(z) is the complex conjugate, also typed conjugate(z).", "F5"),
+            ("im(z)", "The imaginary part of z.", "F5"),
+            ("conj(z)", "The complex conjugate of z; conjugate(z) is accepted too.", "F5"),
+            ("phase(z)", "The argument of z, in radians; arg(z) is accepted too.", "F5"),
+            ("(3+4i)/(1-2i)", "Simplify gives a complex quotient as re + im·i: -1 + 2i.", "F5"),
+        ]),
         ("Lists", &[
             ("vector(k^2, k, 1, 5)", "The list of k^2 for k from 1 to 5.", "F6"),
             ("vector(k, k, 2, 10, 4)", "The same with a step: 2, 6, 10.", "F6"),

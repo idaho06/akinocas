@@ -56,7 +56,9 @@ A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` g
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,
 and `approximate` keeps them. The angle units `deg` (also typed `°`) and `rad` are input constants
 used like `pi` (`30deg`, `pi/6 rad`): `sin(30deg)` is `1/2` in radian mode and in degree mode, and
-results never contain them.
+results never contain them. `re`, `im`, `conj` and `phase` take the real part, the imaginary part, the
+conjugate and the argument of a complex expression (also typed `conjugate` and `arg`); `simplify` and
+`expand` give a quotient with a complex denominator as `re + im*i`.
 
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
