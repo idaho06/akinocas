@@ -34,6 +34,7 @@ fn plotted() -> AppState {
         expr,
         source: None,
         range: None,
+        discrete: None,
     });
     state.session.set_pane(PanePlace::Beside);
     state

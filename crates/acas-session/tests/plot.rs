@@ -18,6 +18,7 @@ fn curve(text: &str, source: Option<EntryId>) -> Curve {
         expr: typed(text),
         source,
         range: None,
+        discrete: None,
     }
 }
 
@@ -40,6 +41,7 @@ fn plotted() -> Session {
         expr: typed("[cos(t), sin(t)]"),
         source: None,
         range: Some((typed("-pi"), typed("pi"))),
+        discrete: None,
     });
     s.set_plot_view(zoomed());
     s.set_pane(PanePlace::Beside);
@@ -399,12 +401,13 @@ fn a_malformed_plot_is_refused() {
 }
 
 #[test]
-fn a_curve_without_source_or_range_omits_them() {
+fn a_curve_without_source_range_or_count_omits_them() {
     let mut s = Session::new();
     s.add_curve(Curve {
         expr: add(vec![sym("x"), int(1)]),
         source: None,
         range: None,
+        discrete: None,
     });
     assert_eq!(
         saved(&s)["plots"][0]["curves"],
@@ -435,4 +438,84 @@ fn unknown_fields_in_the_plot_are_ignored() {
     v["plots"][0]["view"]["ticks"] = json!(4);
     let s = load(&v).expect("loads");
     assert_eq!(s.curves(), plotted().curves());
+}
+
+// ---- Discrete curves and adding several curves at once ----
+
+fn discrete_curve(count: Option<u32>) -> Curve {
+    Curve {
+        expr: typed("[cos(x deg), sin(x deg)]"),
+        source: None,
+        range: Some((typed("0"), typed("360"))),
+        discrete: count,
+    }
+}
+
+#[test]
+fn a_discrete_count_is_written_only_when_set_and_reloads() {
+    let mut s = Session::new();
+    s.add_curve(discrete_curve(Some(13)));
+    s.add_curve(discrete_curve(None));
+    let curves = saved(&s)["plots"][0]["curves"].clone();
+    assert_eq!(curves[0]["discrete"], json!(13));
+    assert!(curves[1].get("discrete").is_none(), "{curves}");
+    let loaded = load(&saved(&s)).expect("loads");
+    assert_eq!(loaded.curves()[0].discrete, Some(13));
+    assert_eq!(loaded.curves()[1].discrete, None);
+    assert_eq!(loaded.curves(), s.curves());
+}
+
+#[test]
+fn a_discrete_count_takes_part_in_curve_equality() {
+    assert_ne!(discrete_curve(Some(13)), discrete_curve(Some(14)));
+    assert_ne!(discrete_curve(Some(13)), discrete_curve(None));
+}
+
+#[test]
+fn a_discrete_count_outside_2_to_10000_is_refused() {
+    for bad in [
+        json!(0),
+        json!(1),
+        json!(10001),
+        json!(-3),
+        json!("13"),
+        json!(2.5),
+    ] {
+        let mut v = saved(&plotted());
+        v["plots"][0]["curves"][1]["discrete"] = bad.clone();
+        assert!(matches!(load(&v), Err(FileError::Plot(_))), "{bad}");
+    }
+    for good in [json!(2), json!(10000)] {
+        let mut v = saved(&plotted());
+        v["plots"][0]["curves"][1]["discrete"] = good.clone();
+        assert!(load(&v).is_ok(), "{good}");
+    }
+}
+
+#[test]
+fn add_curves_adds_in_order_as_one_undo_step() {
+    let mut s = Session::new();
+    s.add_curve(curve("x", None));
+    s.add_curves(vec![
+        curve("x^2", None),
+        curve("x^3", None),
+        discrete_curve(Some(5)),
+    ]);
+    assert_eq!(s.curves().len(), 4);
+    assert_eq!(s.curves()[1], curve("x^2", None));
+    assert_eq!(s.curves()[3].discrete, Some(5));
+    assert!(s.undo());
+    assert_eq!(s.curves().len(), 1, "one undo removes all three");
+    assert!(s.undo());
+    assert!(s.curves().is_empty());
+    assert!(s.redo());
+    assert!(s.redo());
+    assert_eq!(s.curves().len(), 4);
+}
+
+#[test]
+fn adding_no_curves_records_nothing() {
+    let mut s = Session::new();
+    s.add_curves(Vec::new());
+    assert!(!s.can_undo());
 }
