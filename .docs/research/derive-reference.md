@@ -766,6 +766,23 @@ that printed nothing is not a result.
 70. **Not checked here.** Plotting a numeric pair, `[x(t),y(t)]` and a list of vectors (a GUI check); the
     stray glyph above `x :∈ Real` in the replay (a screenshot check of AkinoCAS, not Derive).
 
+### Checks from the second replay (Claude, 2026-12-14, with `just derive`, one entry per run, Unverified until a test pins each)
+
+71. **Undefined values are `"+-"inf`, not errors.** `s 1 enter` on `TAN(90 DEG)`, `COT(0)` and `1/0` each gives
+    `"+-"inf` (the undirected infinity, printed `"+-"inf`). The book's P7 trig table
+    (`VECTOR([SIN(n*30deg),COS(n*30deg),TAN(n*30deg),COT(n*30deg)],n,0,6)`, n = 0, 3 and 6 hit `COT` or `TAN`
+    at a pole) has such cells; the book's page 5 prints the 7×4 matrix, too small in the scan to read the
+    poles. A chain of seven Simplify commands over
+    seven entries, one of them `1/0`, printed nothing, so the entries were run one per call.
+72. **`SIN(x)=COS(x)`, `l 1 enter`** gives three solutions: `x=pi/4`, `x=-3*pi/4`, `x=5*pi/4`. AkinoCAS's `solve` returns the first two only. `X` on `SIN(30 DEG)` gives
+    `0.5`. `x^6-1=0` gives six solutions in this order: `1`, `-1`, `1/2±SQRT(3)*#i/2`, `-1/2±SQRT(3)*#i/2`
+    (confirms check 65).
+73. **Number sentences are not judged by Simplify.** `s 1 enter` on `38*42=1596` gives `1596=1596` and on
+    `4^2+5^2=6^2` gives `41=36`: both sides are evaluated and the sentence stays an equation.
+74. **Trigonometry Expand by keystroke.** `m t e s enter s enter` on `SIN(2 x)` and `SIN(6 x)` did not
+    reproduce check 69 (one printed `Sines`, the other nothing): the menu sequence is not `e s`; use the
+    recipe of check 69.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

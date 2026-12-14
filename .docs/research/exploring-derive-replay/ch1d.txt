@@ -1,0 +1,37 @@
+set_setting {"name":"angle_unit","value":"degree"}
+simplify vector([sin(n*30),cos(n*30),tan(n*30)],n,0,2)
+simplify sin(30)
+simplify sin(30 deg)
+simplify sin(30*deg)
+set_setting {"name":"angle_unit","value":"radian"}
+simplify deg
+simplify sin(30 deg)
+# P15 force = mass acceleration (word mode)
+set_setting {"name":"input_mode","value":"word"}
+append force=mass*acceleration
+solve {"expr":"force=mass*acceleration","vars":["mass"]}
+solve {"expr":"force=mass*acceleration","vars":["acceleration"]}
+substitute {"expr":"force=mass*acceleration","pairs":[["mass","12"],["acceleration","9.8"]]}
+simplify force
+solve {"expr":"force=mass*acceleration","vars":["force"]}
+simplify 12*9.8
+approximate 12*9.8
+set_setting {"name":"input_mode","value":"character"}
+# P16
+factor {"expr":"64x^6-125y^3","amount":"rational"}
+# P17 distance
+declare_function {"name":"distance","params":["a","b","c","d"],"body":"sqrt((c-a)^2+(d-b)^2)"}
+simplify distance(17,11,-5,-13)
+approximate distance(17,11,-5,-13)
+# P18
+solve {"expr":"2x-3y=13","vars":["y"]}
+expand {"expr":"(2x-13)/3"}
+# P19 circle
+solve {"expr":"x^2+y^2=1","vars":["y"]}
+plot {"exprs":["sqrt(1-x^2)","-sqrt(1-x^2)"],"xmin":-1.5,"xmax":1.5,"ymin":-1.5,"ymax":1.5}
+plot {"exprs":["x^2+y^2=1"]}
+# P20 sums
+sum {"expr":"k","var":"k","lower":"1","upper":"10"}
+sum {"expr":"k","var":"k","lower":"1","upper":"20"}
+sum {"expr":"k","var":"k","lower":"1","upper":"30"}
+sum {"expr":"k","var":"k","lower":"1","upper":"n"}
