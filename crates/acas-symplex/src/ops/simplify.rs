@@ -265,7 +265,7 @@ fn numeric_root(expr: &Expr) -> Option<BigRational> {
     Some(exp)
 }
 
-/// Whether `expr` has a `Sym` leaf (the constants `pi`, `e`, `i`, `inf` included).
+/// Whether `expr` has a `Sym` leaf (the constants `pi`, `e`, `i`, `inf`, `zoo`, `nan` included).
 fn has_symbol(expr: &Expr) -> bool {
     match expr {
         Expr::Sym(_) => true,
@@ -363,7 +363,8 @@ fn complex_exponent(exp: &Expr) -> Option<u64> {
 /// The exact value of a numeric complex expression as `(re, im)`: a number literal (its real
 /// value, see [`numeric_value`]), the imaginary unit `i`, and `Neg`, `Add`, `Mul`, `Div` and
 /// positive integer powers of those. `None` for anything else — a free variable, `pi`, `e`,
-/// `inf`, a function call, a non-integer power — so those expressions keep their nodes.
+/// `inf`, `zoo`, `nan`, a function call, a non-integer power — so those expressions keep their
+/// nodes.
 fn complex_value(expr: &Expr) -> Option<(BigRational, BigRational)> {
     let zero = || BigRational::from_integer(BigInt::from(0));
     let one = || BigRational::from_integer(BigInt::from(1));

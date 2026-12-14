@@ -384,7 +384,7 @@ fn series_with_a_non_integer_order_is_opaque() {
 #[test]
 fn unknown_leaves_are_opaque() {
     assert_eq!(back(&T::EulerGamma), opaque("EulerGamma", vec![]));
-    assert_eq!(back(&T::NaN), opaque("NaN", vec![]));
+    assert_eq!(back(&T::BoolTrue), opaque("BoolTrue", vec![]));
     assert_eq!(back(&T::EmptySet), opaque("EmptySet", vec![]));
 }
 

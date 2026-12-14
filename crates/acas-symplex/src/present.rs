@@ -698,7 +698,8 @@ fn fold_diff(children: Vec<Expr>) -> Expr {
 
 // ---------------------------------------------------------------- small predicates
 
-/// Whether `name` is one of the reserved constants (`pi`, `e`, `i`, `inf`) — not a variable.
+/// Whether `name` is one of the reserved constants (`pi`, `e`, `i`, `inf`, `zoo`, `nan`) — not a
+/// variable.
 fn is_constant(name: &str) -> bool {
     CONSTANTS.contains(&name)
 }

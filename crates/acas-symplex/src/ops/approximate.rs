@@ -1,6 +1,8 @@
 //! Approximate.
 
-use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
+use acas_engine::{
+    Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, SimplifyOptions,
+};
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::{Decimal, Expr, Head, ParseErrorKind, parse_canonical};
 
@@ -100,8 +102,8 @@ fn is_integer(expr: &Expr) -> bool {
 }
 
 /// Whether `expr` holds no free variable, so symplex can evaluate it: no `Sym` leaf other
-/// than the constants `pi`, `e`, `i`, `inf` (a symbol or a function of a free variable is
-/// not numeric and stays) — see [`has_free_variable`].
+/// than the constants (`pi`, `e`, `i`, `inf`, `zoo`, `nan`) (a symbol or a function of a free
+/// variable is not numeric and stays) — see [`has_free_variable`].
 fn is_numeric(expr: &Expr) -> bool {
     !has_free_variable(expr)
 }
@@ -109,16 +111,21 @@ fn is_numeric(expr: &Expr) -> bool {
 /// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
 /// free variables declared (see [`declared_context`]): the subterm alone is converted with
 /// trig arguments in radians (see [`to_ex`]), then evaluated to `digits` significant
-/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). A symplex error is
-/// a math error. A result whose power of ten is past the decimal cap
+/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). An infinite or
+/// undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form, so `eval_decimal` fails
+/// on it: the subterm is then simplified exactly (see [`exact_value`]) and kept as that value
+/// (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a math error. A result whose
+/// power of ten is past the decimal cap
 /// ([`Decimal::MAX_EXP10`] — symplex prints it as e.g. `1e-200000`, which the lexer refuses
 /// with [`LexErrorKind::NumberTooLarge`]) is too large, not an internal error; any other
 /// parse failure is.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
-    let text = to_ex(&ctx, expr, settings)?
-        .eval_decimal(digits)
-        .map_err(math)?;
+    let ex = to_ex(&ctx, expr, settings)?;
+    let text = match ex.eval_decimal(digits) {
+        Ok(text) => text,
+        Err(e) => return exact_value(expr, settings).ok_or_else(|| math(e)),
+    };
     parse_canonical(&text).map_err(|e| match e.kind {
         ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => EngineError::TooLarge(format!(
             "the result needs a power of ten beyond ±{}",
@@ -126,4 +133,26 @@ fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Ex
         )),
         _ => EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}")),
     })
+}
+
+/// The exact value of a numeric subterm that has no finite decimal form, when that value is
+/// infinite or undefined: the subterm simplified exactly with the default options (the same
+/// pipeline Simplify runs, see [`super::simplify`]), kept as it is when it is `zoo`, `nan`,
+/// `inf` or `-inf`. `None` for any other result or any failure, so the caller reports the
+/// original evaluation error.
+fn exact_value(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
+    let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
+    let mut results = output.results.into_iter();
+    let only = match (results.next(), results.next()) {
+        (Some(only), None) => only,
+        _ => return None,
+    };
+    match &only {
+        Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan" | "inf") => Some(only),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [Expr::Sym(name)] if name.as_str() == "inf" => Some(only),
+            _ => None,
+        },
+        _ => None,
+    }
 }

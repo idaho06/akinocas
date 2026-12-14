@@ -67,6 +67,8 @@ fn symbol(name: &str) -> ExprTree {
         "e" => ExprTree::E,
         "i" => ExprTree::ImaginaryUnit,
         "inf" => ExprTree::Infinity,
+        "zoo" => ExprTree::ComplexInfinity,
+        "nan" => ExprTree::NaN,
         _ => ExprTree::Symbol {
             name: name.to_owned(),
         },

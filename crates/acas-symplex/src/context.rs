@@ -55,9 +55,10 @@ pub(crate) fn math(e: SymplexError) -> EngineError {
 }
 
 /// Declares every free variable of `expr` in `ctx`: each
-/// distinct `Sym` name except the constants `pi`, `e`, `i`, `inf` is declared with the request's
-/// assumptions for it in order, or with the domain's default when it has none. Assumptions on
-/// names absent from `expr` are ignored; contradictory assumptions are a math error.
+/// distinct `Sym` name except the constants (`pi`, `e`, `i`, `inf`, `zoo`, `nan`) is declared
+/// with the request's assumptions for it in order, or with the domain's default when it has
+/// none. Assumptions on names absent from `expr` are ignored; contradictory assumptions are a
+/// math error.
 pub(crate) fn declare(
     ctx: &Context,
     expr: &Expr,

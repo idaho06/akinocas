@@ -30,6 +30,8 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::ImaginaryUnit => Ok(sym("i")),
         ExprTree::Infinity => Ok(sym("inf")),
         ExprTree::NegInfinity => Ok(node(Head::Neg, vec![sym("inf")])),
+        ExprTree::ComplexInfinity => Ok(sym("zoo")),
+        ExprTree::NaN => Ok(sym("nan")),
         // Arithmetic and relations, exactly as they are.
         ExprTree::Add { terms } => Ok(node(Head::Add, kids(terms)?)),
         ExprTree::Mul { factors } => Ok(node(Head::Mul, kids(factors)?)),
@@ -123,8 +125,6 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::Catalan => Ok(opaque("Catalan", Vec::new())),
         ExprTree::GoldenRatio => Ok(opaque("GoldenRatio", Vec::new())),
         ExprTree::PhysicalConstant { value, .. } => Ok(opaque("PhysicalConstant", all(&[value])?)),
-        ExprTree::ComplexInfinity => Ok(opaque("ComplexInfinity", Vec::new())),
-        ExprTree::NaN => Ok(opaque("NaN", Vec::new())),
         ExprTree::BoolTrue => Ok(opaque("BoolTrue", Vec::new())),
         ExprTree::BoolFalse => Ok(opaque("BoolFalse", Vec::new())),
         ExprTree::And { args } => Ok(opaque("And", kids(args)?)),
