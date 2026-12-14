@@ -2,8 +2,9 @@
 //! export.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
-    level_of as base_level_of, neg_operand, product_needs_dot, write_decimal_point,
+    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one, is_sym,
+    is_trailing_deg, level_of as base_level_of, neg_operand, product_needs_dot,
+    write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first};
@@ -229,9 +230,8 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
     let mut prev_numeric = false;
     for (i, factor) in factors.iter().enumerate() {
         let mut text = String::new();
-        // `deg` as the last factor of a product with at least one other factor is the degree
-        // sign, glued to the preceding factor. The empty base keeps a preceding power from
-        // becoming a double superscript: `x^{2}{}^{\circ}`.
+        // The empty base of `{}^{\circ}` keeps a preceding power from becoming a double
+        // superscript: `x^{2}{}^{\circ}`.
         let degree_sign = is_trailing_deg(factors, i);
         if degree_sign {
             text.push_str("{}^{\\circ}");
@@ -245,26 +245,18 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
         if i > 0 && !degree_sign {
             // A `rad` after another factor gets a thin space instead of the separator:
             // `3\,\mathrm{rad}`.
-            if matches!(factor, Expr::Sym(name) if name.as_str() == "rad") {
-                out.push_str("\\,");
+            let sep = if is_sym(factor, "rad") {
+                "\\,"
+            } else if product_needs_dot(&factors[i - 1], factor, numeric, prev_numeric, in_exp) {
+                " \\cdot "
             } else {
-                let cdot =
-                    product_needs_dot(&factors[i - 1], factor, numeric, prev_numeric, in_exp);
-                out.push_str(if cdot { " \\cdot " } else { " " });
-            }
+                " "
+            };
+            out.push_str(sep);
         }
         prev_numeric = numeric;
         out.push_str(&text);
     }
-}
-
-/// Whether `factors[i]` is `deg` as the last factor of a product with at least one other
-/// factor — the only position where `deg` prints as the degree sign rather than the word
-/// `\mathrm{deg}`.
-fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
-    i > 0
-        && i == factors.len() - 1
-        && matches!(&factors[i], Expr::Sym(name) if name.as_str() == "deg")
 }
 
 /// Appends a power base or factorial operand: parenthesised unless it is a name, a

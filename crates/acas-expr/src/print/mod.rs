@@ -1,7 +1,7 @@
 //! Printers: expression tree → text, plus the small helpers both printers share.
 
 use crate::ast::{Expr, Head};
-use crate::names::{CONSTANTS, GREEK_NAMES};
+use crate::names::{CONSTANTS, GREEK_NAMES, is_angle_unit};
 use num_bigint::BigInt;
 
 pub mod canonical;
@@ -86,9 +86,9 @@ pub(crate) fn is_int_one(e: &Expr) -> bool {
 
 /// The name of a `Mul` factor that is a name factor: an `Expr::Sym` that is not a constant,
 /// or a `Pow` whose base is such a `Sym`
-/// (`t^2`). `None` for numbers, calls, sums and everything else. The angle units `deg` and
-/// `rad` count too: unlike the other constants, which print as glyphs (`π`, `∞`, `?`), they
-/// print as words, so a neighbouring name factor still needs the visible sign between them.
+/// (`t^2`). `None` for numbers, calls, sums and everything else. The angle units count too:
+/// unlike the other constants, which print as glyphs (`π`, `∞`, `?`), they print as words,
+/// so a neighbouring name factor still needs the visible sign between them.
 fn name_factor_name(expr: &Expr) -> Option<&str> {
     let base = match expr {
         Expr::Sym(name) => name,
@@ -99,7 +99,19 @@ fn name_factor_name(expr: &Expr) -> Option<&str> {
         _ => return None,
     };
     let name = base.as_str();
-    (!CONSTANTS.contains(&name) || matches!(name, "deg" | "rad")).then_some(name)
+    (!CONSTANTS.contains(&name) || is_angle_unit(name)).then_some(name)
+}
+
+/// Whether `expr` is the `Sym` named `name`.
+pub(crate) fn is_sym(expr: &Expr, name: &str) -> bool {
+    matches!(expr, Expr::Sym(n) if n.as_str() == name)
+}
+
+/// Whether `factors[i]` is `deg` as the last factor of a product with at least one other
+/// factor — the only position where `deg` prints as the degree sign rather than the word
+/// `deg`.
+pub(crate) fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
+    i > 0 && i == factors.len() - 1 && is_sym(&factors[i], "deg")
 }
 
 /// Whether a name shows as more than one letter: its base — the part

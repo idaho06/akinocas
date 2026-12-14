@@ -97,23 +97,19 @@ impl Compiler<'_> {
         Ok(fold(op))
     }
 
-    /// Compiles a name: `pi` and `e` are constants, `deg` and `rad` are the angle unit in the
-    /// compiler's [`Angle`] (`deg` is π/180 in [`Angle::Radian`] and 1 in [`Angle::Degree`],
-    /// `rad` is 1 in [`Angle::Radian`] and 180/π in [`Angle::Degree`]), a plot variable reads
-    /// its argument, the other reserved constants (`i`, `inf`, `zoo`, `nan`) have no real f64
-    /// value, anything else is free.
+    /// Compiles a name: `pi` and `e` are constants, `deg` and `rad` are the angle unit for the
+    /// compiler's [`Angle`] — the mode's own unit is 1, the other converts — a plot variable
+    /// reads its argument, the other reserved constants (`i`, `inf`, `zoo`, `nan`) have no
+    /// real f64 value, anything else is free.
     fn sym(&self, name: &Name) -> Result<Op, PlotError> {
         let text = name.as_str();
         match text {
             "pi" => Ok(Op::Const(PI)),
             "e" => Ok(Op::Const(E)),
-            "deg" => Ok(Op::Const(match self.angle {
-                Angle::Radian => DEG_TO_RAD,
-                Angle::Degree => 1.0,
-            })),
-            "rad" => Ok(Op::Const(match self.angle {
-                Angle::Radian => 1.0,
-                Angle::Degree => 1.0 / DEG_TO_RAD,
+            "deg" | "rad" => Ok(Op::Const(match (text, self.angle) {
+                ("deg", Angle::Radian) => DEG_TO_RAD,
+                ("rad", Angle::Degree) => 1.0 / DEG_TO_RAD,
+                _ => 1.0,
             })),
             _ => match self.vars.get(text) {
                 Some(&i) => Ok(Op::Var(i)),

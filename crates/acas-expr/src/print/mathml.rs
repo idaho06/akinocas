@@ -2,7 +2,7 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
+    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one, is_trailing_deg,
     level_of as base_level_of, neg_operand, product_needs_dot, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
@@ -408,8 +408,6 @@ impl Printer<'_> {
         self.out.push_str("<mrow>");
         let mut prev_numeric = false;
         for (i, factor) in factors.iter().enumerate() {
-            // `deg` as the last factor of a product with at least one other factor is the
-            // degree sign, glued to the preceding factor.
             let degree_sign = is_trailing_deg(factors, i);
             let min = factor_level(i, factor);
             let start = self.out.len();
@@ -788,15 +786,6 @@ impl Printer<'_> {
             _ => self.write_list(children, in_exp),
         }
     }
-}
-
-/// Whether `factors[i]` is `deg` as the last factor of a product with at least one other
-/// factor — the only position where `deg` prints as the degree sign rather than the word
-/// `deg` in an `<mi>`.
-fn is_trailing_deg(factors: &[Expr], i: usize) -> bool {
-    i > 0
-        && i == factors.len() - 1
-        && matches!(&factors[i], Expr::Sym(name) if name.as_str() == "deg")
 }
 
 /// The end of the tag name of the start tag whose `<` is at `lt`: the index of the first

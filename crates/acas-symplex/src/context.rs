@@ -9,7 +9,7 @@ use acas_expr::Head;
 use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
 use acas_expr::free_variable_names;
-use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS};
+use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS, is_angle_unit};
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
@@ -106,44 +106,50 @@ pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a,
     }
 }
 
-/// Replaces every `deg`/`rad` leaf of `expr` by its value for the session angle unit: in
-/// radian mode `deg` is `pi/180` and `rad` is 1, in degree mode `deg` is 1 and `rad` is
-/// `180/pi` — the unit of the current mode is 1, so nothing converts twice. An expression
-/// with neither leaf is borrowed unchanged.
+/// Replaces every `deg`/`rad` leaf of `expr` by its value for the session angle unit (see
+/// [`unit_value`]). An expression with no unit leaf is borrowed unchanged.
 pub(crate) fn resolve_units<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     if !contains_unit(expr) {
         return Cow::Borrowed(expr);
     }
-    let (deg_value, rad_value) = match settings.angle_unit {
-        AngleUnit::Radian => (div(sym("pi"), int(180)), int(1)),
-        AngleUnit::Degree => (int(1), div(int(180), sym("pi"))),
-    };
-    Cow::Owned(with_unit_values(expr, &deg_value, &rad_value))
+    Cow::Owned(with_unit_values(expr, settings))
 }
 
 /// Whether `expr` has a `deg` or `rad` leaf anywhere.
 fn contains_unit(expr: &Expr) -> bool {
     match expr {
-        Expr::Sym(name) => matches!(name.as_str(), "deg" | "rad"),
+        Expr::Sym(name) => is_angle_unit(name.as_str()),
         Expr::Node(_, children) => children.iter().any(contains_unit),
         _ => false,
     }
 }
 
-/// Rebuilds `expr` bottom-up with every `deg` leaf replaced by `deg_value` and every `rad` leaf
-/// by `rad_value`.
-fn with_unit_values(expr: &Expr, deg_value: &Expr, rad_value: &Expr) -> Expr {
+/// Rebuilds `expr` bottom-up with every angle unit leaf replaced by its value for the
+/// session angle unit.
+fn with_unit_values(expr: &Expr, settings: &EvalSettings) -> Expr {
     match expr {
-        Expr::Sym(name) if name.as_str() == "deg" => deg_value.clone(),
-        Expr::Sym(name) if name.as_str() == "rad" => rad_value.clone(),
+        Expr::Sym(name) if is_angle_unit(name.as_str()) => {
+            unit_value(name.as_str(), settings.angle_unit)
+        }
         Expr::Node(head, children) => Expr::Node(
             head.clone(),
             children
                 .iter()
-                .map(|child| with_unit_values(child, deg_value, rad_value))
+                .map(|child| with_unit_values(child, settings))
                 .collect(),
         ),
         leaf => leaf.clone(),
+    }
+}
+
+/// The value of the angle unit `name` for the angle mode: the mode's own unit is 1, the
+/// other converts — `deg` is `pi/180` in radian mode, `rad` is `180/pi` in degree mode, so
+/// nothing converts twice.
+fn unit_value(name: &str, angle_unit: AngleUnit) -> Expr {
+    match (name, angle_unit) {
+        ("deg", AngleUnit::Radian) => div(sym("pi"), int(180)),
+        ("rad", AngleUnit::Degree) => div(int(180), sym("pi")),
+        _ => int(1),
     }
 }
 

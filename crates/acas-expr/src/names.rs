@@ -48,9 +48,17 @@ pub const LIST_GENERATORS: &[&str] = &[
     "vector", "iterates",
 ];
 
-/// Reserved constant names. The angle units `deg` (also typed as the glyph `°`) and `rad`
-/// are constants like `pi`; the AST holds their names, never the glyph.
+/// Reserved constant names, the angle units ([`ANGLE_UNITS`]) included.
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan", "deg", "rad"];
+
+/// The angle unit constants: `deg`, also typed as the glyph `°`, and `rad`. They are
+/// constants like `pi` (see [`CONSTANTS`]), but the AST holds their names, never the glyph.
+pub const ANGLE_UNITS: &[&str] = &["deg", "rad"];
+
+/// Whether `name` is an angle unit constant ([`ANGLE_UNITS`]): `deg` or `rad`.
+pub fn is_angle_unit(name: &str) -> bool {
+    ANGLE_UNITS.contains(&name)
+}
 
 /// The input aliases of the constants and the canonical constant each stands for:
 /// `uinf` is the undirected infinity `zoo`, `undef` the undefined `nan`. The AST never
