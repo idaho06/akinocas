@@ -1,0 +1,45 @@
+reset
+substitute {"expr":"#1","pairs":[["x","0"]]}
+define {"lhs":"slope","rhs":"(sqrt(1-x^2)-0.6)/(x-0.8)"}
+substitute {"expr":"#1","pairs":[["x","0"]]}
+# area under sine
+integrate {"expr":"sin(x)","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"2sin(x)","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"3sin(x)","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"b sin(x)","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"sin(x)","var":"x","lower":"0","upper":"2pi"}
+integrate {"expr":"sin(x)","var":"x","lower":"pi","upper":"2pi"}
+integrate {"expr":"cos(x)","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"cos(x)","var":"x","lower":"0","upper":"pi/2"}
+integrate {"expr":"sin(x)","var":"x","lower":"pi","upper":"0"}
+integrate {"expr":"abs(sin(x))","var":"x","lower":"0","upper":"2pi"}
+integrate {"expr":"sin(x)","var":"x"}
+# powers
+integrate {"expr":"x","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^2","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^3","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^4","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^5","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^b","var":"x","lower":"0","upper":"1"}
+declare b positive
+integrate {"expr":"x^b","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"n x^b","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^b","var":"x"}
+# 1/x
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"10"}
+approximate #20
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"100"}
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"1000"}
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^2","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^3","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^4","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"inf"}
+declare b>1
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^(1/2)","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^1.5","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"x^n","var":"x"}
+limit {"expr":"x^3","var":"x","at":"3","side":"right"}
+limit {"expr":"x^2","var":"x","at":"3","side":"left"}
+limit {"expr":"x^2","var":"x","at":"3"}

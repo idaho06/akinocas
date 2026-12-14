@@ -1,0 +1,47 @@
+reset
+# trig expand (Manage Trigonometry Expand Sines)
+simplify sin(x+30deg)
+expand sin(x+30deg)
+expand sin(x+y)
+expand cos(x+y)
+expand sin(2x)
+expand cos(2x)
+expand sin(3x)
+expand vector([sin(n*x)],n,4)
+expand vector(sin(n*x),n,4)
+simplify vector([sin(n*x)],n,4)
+simplify vector(sin(n*x),n,4)
+settings
+check sin(x+30deg)=cos(x)/2+sqrt(3)*sin(x)/2
+check sin(x+y)=sin(x)cos(y)+cos(x)sin(y)
+check sin(2x)=2sin(x)cos(x)
+# opportunities
+check sin(30deg+60deg)=sin(30deg)+sin(60deg)
+simplify sin(30deg+60deg)
+approximate sin(30deg)+sin(60deg)
+check sin(2deg)=cos(2deg)
+check sin(2deg)=cos(88deg)
+solve sin(2deg)=cos(x deg)
+solve cos(x deg)=1/2
+solve sin(x)=1/2
+solve cos(x)=1/2
+check sin(91deg)=sin(89deg)
+check cos(179deg)=cos(1deg)
+check sin(7pi/6)=sin(13pi/6)
+simplify sin(7pi/6)
+simplify sin(13pi/6)
+simplify sin(25pi/6)
+simplify sin(37pi/6)
+check tan(2pi/6)=tan(60deg)
+check tan(45deg)=sin(45deg)/cos(45deg)
+check 30deg=pi/6
+check 30deg=13pi/6
+check sin(30deg)=sin(13pi/6)
+approximate vector(sin(10 k deg),k,1,9)
+simplify vector(sin(10 k deg),k,1,9)
+simplify vector(cos(30 k deg),k,0,12)
+simplify vector(tan(30 k deg),k,0,6)
+simplify vector(cot(30 k deg),k,0,6)
+simplify vector(sec(30 k deg),k,0,6)
+simplify vector(csc(30 k deg),k,0,6)
+simplify vector([k*30,sin(k*30deg),cos(k*30deg),tan(k*30deg)],k,0,6)

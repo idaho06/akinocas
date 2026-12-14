@@ -1,0 +1,41 @@
+# CH11 solving trig equations
+reset
+solve sin(x)=1/2
+approximate #1
+solve {"expr":"sin(x)=1/2","vars":["x"]}
+approximate pi/2
+approximate pi/6
+approximate {"expr":"solve(sin(x)=1/2,x)","digits":6}
+simplify solve(sin(x)=1/2,x)
+approximate solve(sin(x)=1/2,x)
+solve sin(x deg)=1/2
+solve sin(xdeg)=1/2
+approximate sin(xdeg)
+# graphical method: y=sin x with y=1/2
+plot {"exprs":["sin(x)","1/2"],"xmin":-5,"xmax":5,"ymin":-2,"ymax":2}
+plot {"exprs":["sin(x)","1/2"],"xmin":-31.4,"xmax":31.4,"ymin":-2,"ymax":2}
+plot {"exprs":["[x,sin(x)]","[x,1/2]"],"xmin":-4,"xmax":4,"ymin":-2,"ymax":2}
+# primo opportunities
+plot {"exprs":["sin(x^2)","1/2"],"xmin":-6,"xmax":6,"ymin":-2,"ymax":2}
+solve sin(x^2)=1/2
+plot {"exprs":["sin(x)^2","1/4"],"xmin":-6,"xmax":6,"ymin":-2,"ymax":2}
+plot {"exprs":["sin(x)^3","1/8"],"xmin":-6,"xmax":6,"ymin":-2,"ymax":2}
+solve sin(x)^2=1/4
+solve (sin(x))^3=1/8
+solve sin(2x deg)=1/2
+solve sin(2x deg)=1
+solve sin(x)=1
+solve sin(9x)=1
+solve sin(2x)=1/2
+solve sin(x)=1/2 
+solve cos(x)=0
+solve tan(x)=1
+solve sin(x)=2
+solve 2sin(x)^2-sin(x)-1=0
+solve sin(x)=cos(x)
+solve sin(2x)=cos(3x)
+solve sin(2x)=sin(x)
+solve cos(2x)=cos(x)
+solve sin(x)+cos(x)=1
+solve sin(x)=-1/2
+solve {"expr":"sin(x)=1/2","vars":["x"],"interval":[0,"2pi"]}

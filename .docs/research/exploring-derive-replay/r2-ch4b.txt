@@ -1,0 +1,38 @@
+# nice trinomials
+factor y^2-7y+12
+factor z^2-12z+35
+factor x^2+18x+77
+factor x^2+14x+45
+factor 16x^2+40x+25
+factor 4z^2+20z+25
+factor 9x^2+10x+1
+factor 5x^2+11x+2
+factor x^2+21x+20
+factor 7x^2+22x+3
+factor 7x^2+10x+3
+factor 3x^2+16x+5
+# Usama
+factor vector(x^n-1,n,2,16)
+# perfect squares
+factor x^2+10x+25
+factor y^2-14y+49
+factor 4x^2+36x+81
+factor 121x^2-22x+1
+factor z^2-42z+441
+factor 9x^2-60x+100
+# completing the square, checked the book way
+factor x^2-6x+9
+factor x^2-6x+7
+check x^2-6x+7=(x-3)^2-2
+expand (x-3)^2-2
+simplify x^2-6x+7=(x-3)^2-2
+# the x^2-12x+k family
+factor x^2-12x+36
+factor x^2-12x+35
+factor x^2-12x+32
+factor x^2-12x+27
+factor x^2-12x+20
+factor x^2-12x+11
+solve x^2-12x+35=0
+solve x^2-12x+32=0
+plot {"exprs":["x^2-12x+36","x^2-12x+35","x^2-12x+32","x^2-12x+27","x^2-12x+20","x^2-12x+11"],"xmin":0,"xmax":12,"ymin":-10,"ymax":40}

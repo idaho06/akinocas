@@ -1,0 +1,35 @@
+# CH14 calculus
+reset
+append x^2+y^2=1
+solve {"expr":"x^2+y^2=1","vars":["y"]}
+plot {"exprs":["sqrt(1-x^2)"],"xmin":-1.5,"xmax":1.5,"ymin":-1.5,"ymax":1.5}
+# the book's tangent function
+declare_function {"name":"f","params":["c","d"],"body":"-c(1-c^2)^(-0.5)x+d+c^2(1-c^2)^(-0.5)"}
+simplify f(0.8,0.6)
+simplify f(4/5,3/5)
+plot {"exprs":["f(0.8,0.6)","sqrt(1-x^2)"],"xmin":-1.5,"xmax":1.5,"ymin":-1.5,"ymax":1.5}
+# the book's line(g,h,i,j): i is the imaginary unit here
+declare_function {"name":"line","params":["g","h","i","j"],"body":"(h-j)/(g-i)x+h-(h-j)/(g-i)g"}
+declare_function {"name":"line","params":["g","h","p","q"],"body":"(h-q)/(g-p)x+h-(h-q)/(g-p)g"}
+simplify line(0.8,0.6,0,1)
+simplify line(0.8,0.6,0.7,0.714)
+plot {"exprs":["line(0.8,0.6,0,1)","line(0.8,0.6,0.7,0.714)","f(0.8,0.6)","sqrt(1-x^2)"],"xmin":-1.5,"xmax":1.5,"ymin":-1.5,"ymax":1.5}
+approximate sqrt(1-0.7^2)
+# slope as a defined constant expression
+define {"lhs":"slope","rhs":"(sqrt(1-x^2)-0.6)/(x-0.8)"}
+substitute {"expr":"slope","pairs":[["x","0"]]}
+approximate #17
+# tables approaching the slope
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0,0.6,0.1)
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7,0.76,0.01)
+approximate {"expr":"vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7999,0.79996,0.00001)","digits":12}
+# limit from below, derivative
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8","side":"left"}
+approximate #20
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8","side":"right"}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8"}
+derivative sqrt(1-x^2)
+substitute {"expr":"#25","pairs":[["x","0.8"]]}
+simplify #26
+approximate #27
+derivative {"expr":"sqrt(1-x^2)","var":"x"}

@@ -1,0 +1,9 @@
+plot {"exprs":["[re(i^n),im(i^n)]"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[re((1+i)^n),im((1+i)^n)]"],"xmin":-8,"xmax":8,"ymin":-8,"ymax":8}
+plot {"exprs":["[cos(t),sin(t)]"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["re(x+i)"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["abs(x+i)"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["sqrt(x)"],"xmin":-4,"xmax":4,"ymin":-4,"ymax":4}
+plot {"exprs":["[2,3]"],"xmin":-4,"xmax":4,"ymin":-4,"ymax":4}
+plot {"exprs":["[cos(x deg), sin(x deg)]"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["vector([cos(n deg),sin(n deg)],n,0,360,30)"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}

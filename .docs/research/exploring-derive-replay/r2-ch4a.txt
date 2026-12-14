@@ -1,0 +1,45 @@
+# CH4 factoring: expand/factor pair
+reset
+expand 2(x+3)
+factor 2x+6
+expand 7(3x+2)
+factor 21x+14
+# opportunities (rational)
+factor 25x+50
+factor 36+9x
+factor 21x-35
+factor 2x^2+12x+14
+factor 100z^2+75z+25
+factor 121x^3+11x
+factor x^2y+y^2x+xy
+factor x^2y^2z-xy^2z
+factor x^3-x
+factor 28x^2y^2u-7xyu+21x^3y^3
+# recording a guess: factor only the left side
+factor {"expr":"7x+21z-35y=7(x+3z-5y)","amount":"trivial"}
+factor {"expr":"7x+21z-35y","amount":"trivial"}
+# trivial vs rational
+factor {"expr":"7x^4+5x^3-3x^2","amount":"trivial"}
+factor {"expr":"11x^7+33x^3-22x^2","amount":"rational"}
+factor {"expr":"11x^7+33x^3-22x^2","amount":"trivial"}
+factor {"expr":"x^2-9","amount":"trivial"}
+factor 45x^3z^2-18x^2yz
+factor 12a^3b^2c^2+24abc
+# differences of two squares
+factor x^2-25
+factor x^2-64
+factor y^2-16
+factor a^2-225
+factor x^2-144
+factor z^2-400
+factor 4x^2-y^2
+factor 25y^2-16x^2
+factor 100z^2-9x^2
+factor 441a^2-225x^2
+# trinomials
+factor x^2+5x+6
+factor x^2+12x+35
+factor x^2+10x+21
+factor x^2-7x+5
+factor {"expr":"x^2-7x+5","amount":"radical"}
+factor {"expr":"x^2-7x+5","amount":"complex"}

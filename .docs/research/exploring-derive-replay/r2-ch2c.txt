@@ -1,0 +1,9 @@
+# decimals typed with a leading point, as in the book
+simplify .125+.250
+simplify 3/12
+simplify .250/3
+approximate .250/3
+simplify 8.333/100
+# graphs at the end of ch2 (the book's 2x-1 family and x^2-1)
+plot {"exprs":["2x-1","3x-1","4x-1","0.5x-1","x^2-1"],"xmin":-5,"xmax":5,"ymin":-5,"ymax":5}
+screenshot {"target":"plot"}

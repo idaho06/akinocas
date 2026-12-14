@@ -1,0 +1,30 @@
+reset
+simplify 16+11=27
+simplify [16+11=27,16-11=5]
+check [16+11=27,16-11=5]
+solve {"expr":"[x+y=27,2x+2y=54]","vars":["x","y"]}
+solve {"expr":"[x+y=27,2x+2y=54]","vars":["x"]}
+solve {"expr":"x+y=27","vars":["x"]}
+solve {"expr":"x+y=27","vars":["y"]}
+# symbolic 2x2 (the book uses e as a coefficient; e is Euler's number here, so g)
+solve {"expr":"[a x+b y=c, d x+g y=f]","vars":["x","y"]}
+solve [a x+b y=c, d x+g y=f]
+solve {"expr":"[a*x+b*y=c, d*x+g*y=f]","vars":["x","y"]}
+# check the book's general solution by substitution
+substitute {"expr":"[a x+b y=c, d x+g y=f]","pairs":[["x","(c g-b f)/(a g-b d)"],["y","(a f-c d)/(a g-b d)"]]}
+simplify #7
+# with e as a literal (book) 
+solve {"expr":"[a x+b y=c, d x+e y=f]","vars":["x","y"]}
+# 3x3 generic
+solve {"expr":"[a1 x+b1 y+c1 z=d1, a2 x+b2 y+c2 z=d2, a3 x+b3 y+c3 z=d3]","vars":["x","y","z"]}
+# 7x+22-6x+3-5236 = -13x+889+64x: three ways
+solve 7x+22-6x+3-5236=-13x+889+64x
+simplify 7x+22-6x+3-5236=-13x+889+64x
+simplify #15-51x
+simplify #16+5211
+simplify #17/(-50)
+# wrong simple linear
+solve 2x+3=11
+solve 3x+1=3x+2
+solve 3x+1=3x+1
+solve 2x+3=11 
