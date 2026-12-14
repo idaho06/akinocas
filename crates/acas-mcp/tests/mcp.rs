@@ -367,6 +367,9 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "`nan`",
         "`deg`",
         "`rad`",
+        "`re`",
+        "`conj`",
+        "`phase`",
     ] {
         assert!(
             instructions.contains(needle),

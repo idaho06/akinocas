@@ -224,6 +224,32 @@ fn the_syntax_page_names_the_angle_units() {
     );
 }
 
+#[test]
+fn the_syntax_page_names_the_complex_functions() {
+    let page = syntax_page();
+    let rows: Vec<&HelpRow> = page.sections.iter().flat_map(|s| s.rows.iter()).collect();
+    for (keys, word) in [
+        ("re(z)", "real"),
+        ("im(z)", "imaginary"),
+        ("conj(z)", "conjugate"),
+        ("phase(z)", "argument"),
+    ] {
+        let row = rows
+            .iter()
+            .find(|r| r.keys == keys)
+            .unwrap_or_else(|| panic!("no syntax row for {keys}"));
+        assert!(
+            row.label.contains(word),
+            "the {keys} row does not say {word}: {row:?}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|r| r.keys.contains("conjugate") || r.label.contains("conjugate")),
+        "no row mentions the alias conjugate"
+    );
+}
+
 // ---------------------------------------------------------------- the AUTHOR mode's extra sections
 
 /// All rows of the AUTHOR mode's extra sections, flattened.
