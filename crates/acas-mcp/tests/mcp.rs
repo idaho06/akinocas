@@ -172,6 +172,8 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "reset",
             "save",
             "screenshot",
+            "set_setting",
+            "settings",
             "simplify",
             "solve",
             "steps",
@@ -658,4 +660,173 @@ fn screenshot_advertises_the_target_argument() {
     for word in ["window", "entries", "plot"] {
         assert!(description.contains(word), "{description}");
     }
+}
+
+/// Calls the tool `name` with `arguments` on the server.
+fn call(s: &mut Server, id: i64, name: &str, arguments: Value) -> Value {
+    s.request(
+        id,
+        "tools/call",
+        json!({"name": name, "arguments": arguments}),
+    )
+}
+
+/// The first text block of a tool result.
+fn tool_text(res: &Value) -> &str {
+    res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block")
+}
+
+/// The settings block a fresh session lists.
+const DEFAULT_SETTINGS: &str = "input_mode = character\n\
+     implicit_mul = normal\n\
+     domain = real\n\
+     angle_unit = radian\n\
+     assumptions = (none)";
+
+#[test]
+fn set_setting_advertises_required_name_and_value_and_settings_takes_no_arguments() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let set_setting = tools
+        .iter()
+        .find(|t| t["name"] == json!("set_setting"))
+        .unwrap_or_else(|| panic!("set_setting in {list}"));
+    let schema = &set_setting["inputSchema"];
+    assert_eq!(
+        schema["required"],
+        json!(["name", "value"]),
+        "{set_setting}"
+    );
+    assert_eq!(
+        schema["properties"]["name"]["type"],
+        json!("string"),
+        "{set_setting}"
+    );
+    assert_eq!(
+        schema["properties"]["value"]["type"],
+        json!("string"),
+        "{set_setting}"
+    );
+    let settings = tools
+        .iter()
+        .find(|t| t["name"] == json!("settings"))
+        .unwrap_or_else(|| panic!("settings in {list}"));
+    let schema = &settings["inputSchema"];
+    assert!(
+        schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_none_or(|properties| properties.is_empty()),
+        "{settings}"
+    );
+    assert!(
+        schema
+            .get("required")
+            .and_then(Value::as_array)
+            .is_none_or(|required| required.is_empty()),
+        "{settings}"
+    );
+}
+
+#[test]
+fn settings_lists_the_default_settings_of_a_fresh_session() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let res = call(&mut s, 2, "settings", json!({}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(tool_text(&res), DEFAULT_SETTINGS, "{res}");
+}
+
+#[test]
+fn set_setting_input_mode_word_replies_the_changed_line_and_changes_later_parsing() {
+    let mut s = Server::spawn();
+    s.handshake();
+    // Character mode reads `force` as the product f·o·r·c·e.
+    let before = call(&mut s, 2, "parse", json!({"expr": "force"}));
+    assert_eq!(tool_text(&before), "f*o*r*c*e", "{before}");
+    let set = call(
+        &mut s,
+        3,
+        "set_setting",
+        json!({"name": "input_mode", "value": "word"}),
+    );
+    assert_ne!(set["result"]["isError"], json!(true), "{set}");
+    assert_eq!(tool_text(&set), "input_mode = word", "{set}");
+    // Word mode reads `force` as one name.
+    let after = call(&mut s, 4, "parse", json!({"expr": "force"}));
+    assert_eq!(tool_text(&after), "force", "{after}");
+}
+
+#[test]
+fn set_setting_with_an_unknown_name_or_value_is_a_tool_error_and_changes_nothing() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let bad_name = call(
+        &mut s,
+        2,
+        "set_setting",
+        json!({"name": "foo", "value": "word"}),
+    );
+    assert_eq!(bad_name["result"]["isError"], json!(true), "{bad_name}");
+    let err = tool_text(&bad_name);
+    assert!(err.contains("unknown setting \"foo\""), "{err}");
+    assert!(
+        err.contains("input_mode, implicit_mul, domain or angle_unit"),
+        "{err}"
+    );
+    let bad_value = call(
+        &mut s,
+        3,
+        "set_setting",
+        json!({"name": "input_mode", "value": "wrd"}),
+    );
+    assert_eq!(bad_value["result"]["isError"], json!(true), "{bad_value}");
+    let err = tool_text(&bad_value);
+    assert!(
+        err.contains("unknown value \"wrd\" for input_mode"),
+        "{err}"
+    );
+    assert!(err.contains("character, word"), "{err}");
+    // Neither request changed a setting.
+    let res = call(&mut s, 4, "settings", json!({}));
+    assert_eq!(tool_text(&res), DEFAULT_SETTINGS, "{res}");
+}
+
+#[test]
+fn set_setting_is_one_undo_step_and_a_repeat_changes_nothing() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let set = call(
+        &mut s,
+        2,
+        "set_setting",
+        json!({"name": "input_mode", "value": "word"}),
+    );
+    assert_eq!(tool_text(&set), "input_mode = word", "{set}");
+    let undo = call(&mut s, 3, "undo", json!({}));
+    assert_ne!(undo["result"]["isError"], json!(true), "{undo}");
+    let res = call(&mut s, 4, "settings", json!({}));
+    assert!(tool_text(&res).contains("input_mode = character"), "{res}");
+    let redo = call(&mut s, 5, "redo", json!({}));
+    assert_ne!(redo["result"]["isError"], json!(true), "{redo}");
+    let res = call(&mut s, 6, "settings", json!({}));
+    assert!(tool_text(&res).contains("input_mode = word"), "{res}");
+    // Setting the value the session already has still replies, but records no undo step.
+    let again = call(
+        &mut s,
+        7,
+        "set_setting",
+        json!({"name": "input_mode", "value": "word"}),
+    );
+    assert_eq!(tool_text(&again), "input_mode = word", "{again}");
+    let undo = call(&mut s, 8, "undo", json!({}));
+    assert_ne!(undo["result"]["isError"], json!(true), "{undo}");
+    let res = call(&mut s, 9, "settings", json!({}));
+    assert!(tool_text(&res).contains("input_mode = character"), "{res}");
+    let undo_again = call(&mut s, 10, "undo", json!({}));
+    assert_eq!(tool_text(&undo_again), "nothing to undo", "{undo_again}");
 }

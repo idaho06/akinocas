@@ -1,13 +1,14 @@
-//! The MCP tools: the twenty-eight `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the thirty `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations
 //! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the four calculus wrappers
 //! (`derivative`, `integrate`, `limit`, `taylor`) as `RunOp` requests whose engine reply becomes
 //! the two-block canonical+LaTeX result, `substitute` and `parse` (the three printed forms, no
-//! entry, no engine job) and the fourteen session tools (`append`, `entry`, `steps`, `entries`,
+//! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
-//! `redo`, `save`, `open`) as text replies, `plot` as a `PlotAdd` whose reply is the curves' line
+//! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
+//! whose reply is the curves' line
 //! and their SVG picture (a `transient plot: …` line naming the expressions when `transient`
 //! added the curves without entries, and with `set_view` the requested view written into the
 //! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
@@ -416,6 +417,24 @@ struct StepsArgs {
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct EntriesArgs {}
+
+/// The arguments of the `settings` tool: none.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SettingsArgs {}
+
+/// The arguments of the `set_setting` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SetSettingArgs {
+    /// The setting's name: `input_mode`, `implicit_mul`, `domain` or `angle_unit`.
+    name: String,
+    /// The new value: `character`/`word`, `normal`/`tight`, `real`/`complex` or
+    /// `radian`/`degree`.
+    value: String,
+}
 
 /// The arguments of the `define` tool.
 #[derive(Deserialize, JsonSchema)]
@@ -893,6 +912,37 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(&context, "entries", McpRequestKind::Entries)
             .await
+    }
+
+    #[tool(
+        description = "List the session's settings — input_mode, implicit_mul, domain, angle_unit and assumptions — one name = value line each."
+    )]
+    async fn settings(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(_args): Parameters<SettingsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(&context, "settings", McpRequestKind::Settings)
+            .await
+    }
+
+    #[tool(
+        description = "Set one session setting: name is one of input_mode, implicit_mul, domain, angle_unit and value its new value (character|word, normal|tight, real|complex, radian|degree); replies with the changed name = value line only. The change affects all later parsing, is one undo step, and is saved with the session; an unknown name or value is a tool error."
+    )]
+    async fn set_setting(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SetSettingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.call_text(
+            &context,
+            "set_setting",
+            McpRequestKind::SetSetting {
+                name: args.name,
+                value: args.value,
+            },
+        )
+        .await
     }
 
     #[tool(

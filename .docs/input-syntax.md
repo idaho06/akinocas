@@ -13,6 +13,9 @@
 | `input_mode` | `character`, `word` | `character` | per session (stored in file); default in preferences | D |
 | `implicit_mul` | `normal`, `tight` | `normal` | per session (stored in file); default in preferences | D |
 
+MCP clients read the session's settings (these two plus `domain` and `angle_unit`) with the
+`settings` tool and change one with `set_setting`.
+
 The parser receives a `ParseContext { input_mode, implicit_mul, known_names }`, where `known_names`
 gives the built-in function names, constants, Greek names and the session's **user-defined names**
 (with arity: variable vs function). (D)

@@ -22,7 +22,8 @@ and `#n` in any expression refers to entry n. `append` adds a typed expression, 
 definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption,
 `declare_function`/`declare_vector`/`declare_matrix` add a function, vector or matrix
 definition, `reset` clears the session, and `save`/`open` persist it as `*.acas` files under the
-server's working directory only.
+server's working directory only. `settings` lists the session's settings and `set_setting`
+changes one of them (one undo step, saved with the session).
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
 canonical text and the LaTeX form: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by

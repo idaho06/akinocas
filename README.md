@@ -86,8 +86,9 @@ window's plot pane at the same region), `screenshot` (a PNG picture of the `wind
 `entries` pane or the `plot` pane — headless only `plot`, the session's curves rasterized), and
 the session itself
 (`append`, `entry`, `entries`, `define`, `declare`, `reset`, `undo`, `redo`, `steps`, `save`,
-`open`). `steps(n)` shows how entry `#n` was obtained — its `#n` line and a `from: …` line naming
-the tool and the `#k` entries it referenced, or `from: typed` for a typed entry. The
+`open`, `settings`, `set_setting`). `steps(n)` shows how entry `#n` was obtained — its `#n`
+line and a `from: …` line naming the tool and the `#k` entries it referenced, or `from:
+typed` for a typed entry. The
 engine tools
 and `plot` take an optional `format` argument: `"json"` adds a machine-readable
 `structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an

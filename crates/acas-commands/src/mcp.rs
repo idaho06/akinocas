@@ -17,10 +17,12 @@ use acas_expr::{
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
 use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
-use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session};
+use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session, SessionSettings};
 
 use crate::env::env_from;
 use crate::files;
+use crate::menu::Setting;
+use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, name_of};
 use crate::update::BUSY_MESSAGE;
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
@@ -195,6 +197,16 @@ pub enum McpRequestKind {
     Undo,
     /// Redo the last undone change and reply the new entries list.
     Redo,
+    /// List the session's settings, one `name = value` line each.
+    Settings,
+    /// Set one session setting to `value` (`name` is `input_mode`, `implicit_mul`, `domain` or
+    /// `angle_unit`), one undo step, and reply the changed `name = value` line.
+    SetSetting {
+        /// The setting's name.
+        name: String,
+        /// The new value, as the session file spells it.
+        value: String,
+    },
     /// Save the session to `path` (the caller checked the path policy); a successful save
     /// adopts `path` as the session's file and marks the session clean, a failed one changes
     /// nothing.
@@ -460,6 +472,11 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Reset => reset_reply(state, reply),
         McpRequestKind::Undo => undo_redo_reply(state, true, reply),
         McpRequestKind::Redo => undo_redo_reply(state, false, reply),
+        McpRequestKind::Settings => send(
+            reply,
+            McpReply::Text(Ok(settings_text(state.session.settings()))),
+        ),
+        McpRequestKind::SetSetting { name, value } => set_setting_reply(state, name, value, reply),
         McpRequestKind::Save { path } => send(reply, McpReply::Text(save(state, path))),
         McpRequestKind::Open { path } => send(reply, McpReply::Text(open(state, path))),
         McpRequestKind::PlotAdd { .. } => send(reply, McpReply::Plot(plot_add_svg(state, kind))),
@@ -494,6 +511,86 @@ fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
         "nothing to redo".to_owned()
     };
     send(reply, McpReply::Text(Ok(text)));
+}
+
+/// The MCP `settings`: the session's settings as one `name = value` line each — the four
+/// switchable settings in a fixed order, spelled as the session file spells them, then the
+/// assumptions as typed joined with `", "`, or `(none)` when there are none.
+fn settings_text(settings: &SessionSettings) -> String {
+    let assumptions = if settings.assumptions.is_empty() {
+        "(none)".to_owned()
+    } else {
+        settings.assumptions.join(", ")
+    };
+    format!(
+        "input_mode = {}\n\
+         implicit_mul = {}\n\
+         domain = {}\n\
+         angle_unit = {}\n\
+         assumptions = {assumptions}",
+        name_of(&INPUT_MODES, settings.input_mode),
+        name_of(&IMPLICIT_MULS, settings.implicit_mul),
+        name_of(&DOMAINS, settings.domain),
+        name_of(&ANGLE_UNITS, settings.angle_unit),
+    )
+}
+
+/// The MCP `set_setting`: parses `name`/`value` into the [`Setting`] they pick — an unknown
+/// name or value is the error reply listing the choices — and applies it like the window's
+/// Session submenu pick: one undo step through [`Session::set_settings`], skipped when the
+/// value is already the current one ([`Setting::current`]). The reply is the changed
+/// `name = value` line only.
+fn set_setting_reply(state: &mut AppState, name: &str, value: &str, reply: &Sender<McpReply>) {
+    match parse_setting(name, value) {
+        Ok((setting, spelling)) => {
+            if setting.current(state.session.settings()) != setting {
+                let mut settings = state.session.settings().clone();
+                setting.apply(&mut settings);
+                state.session.set_settings(settings);
+            }
+            send(reply, McpReply::Text(Ok(format!("{name} = {spelling}"))));
+        }
+        Err(error) => send(reply, McpReply::Text(Err(error))),
+    }
+}
+
+/// One `set_setting` request's `name`/`value` as the [`Setting`] they pick, with the value's
+/// spelling; an unknown name or value is the error message listing the expected choices.
+fn parse_setting(name: &str, value: &str) -> Result<(Setting, &'static str), String> {
+    match name {
+        "input_mode" => setting_value(&INPUT_MODES, name, value)
+            .map(|(spelling, mode)| (Setting::InputMode(mode), spelling)),
+        "implicit_mul" => setting_value(&IMPLICIT_MULS, name, value)
+            .map(|(spelling, mul)| (Setting::Multiplication(mul), spelling)),
+        "domain" => setting_value(&DOMAINS, name, value)
+            .map(|(spelling, domain)| (Setting::Domain(domain), spelling)),
+        "angle_unit" => setting_value(&ANGLE_UNITS, name, value)
+            .map(|(spelling, unit)| (Setting::Angles(unit), spelling)),
+        _ => Err(format!(
+            "unknown setting \"{name}\": expected input_mode, implicit_mul, domain or angle_unit"
+        )),
+    }
+}
+
+/// The `value` of a `set_setting` request as one of `options`' (name, value) pairs, with its
+/// spelling; an unknown value is the error naming the valid spellings.
+fn setting_value<T: Copy>(
+    options: &[(&'static str, T)],
+    name: &str,
+    value: &str,
+) -> Result<(&'static str, T), String> {
+    options
+        .iter()
+        .find(|(spelling, _)| *spelling == value)
+        .copied()
+        .ok_or_else(|| {
+            let expected = options
+                .iter()
+                .map(|(spelling, _)| *spelling)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("unknown value \"{value}\" for {name}: expected {expected}")
+        })
 }
 
 /// The MCP `substitute`: parses `expr` and every pair first — the parse context borrows the

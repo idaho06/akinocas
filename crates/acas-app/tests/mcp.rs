@@ -51,6 +51,8 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "reset",
             "save",
             "screenshot",
+            "set_setting",
+            "settings",
             "simplify",
             "solve",
             "steps",
@@ -153,6 +155,34 @@ fn innermost_first_returns_the_partial_result_of_a_runaway_power() {
         .expect("a text block");
     assert!(text.contains("9^387420489"), "{text}");
     assert!(text.contains("partial result"), "{text}");
+    let (code, _err) = s.finish();
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn set_setting_angle_unit_degree_makes_simplify_use_degrees() {
+    let mut s = Server::spawn(&[]);
+    s.handshake();
+    let res = call(
+        &mut s,
+        2,
+        "set_setting",
+        json!({"name": "angle_unit", "value": "degree"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"][0]["text"]
+            .as_str()
+            .expect("a text block"),
+        "angle_unit = degree",
+        "{res}"
+    );
+    let res = call(&mut s, 3, "simplify", json!({"expr": "sin(30)"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let text = res["result"]["content"][0]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("1/2"), "{res}");
     let (code, _err) = s.finish();
     assert_eq!(code, Some(0));
 }
