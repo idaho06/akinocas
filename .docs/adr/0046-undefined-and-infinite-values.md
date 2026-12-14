@@ -1,9 +1,8 @@
 # ADR 0046 — Undefined and infinite values: the constants `zoo` and `nan`
 
-- **Status:** Proposed (Claude, 2026-12-14, after the second *Exploring Derive* replay; the owner chose the
-  spelling the same day, so confirm before relying on the rest).
+- **Status:** Decided (owner approved the plan and chose the spelling on 2026-12-14, and confirmed the alias
+  `undef` the same day; drafted by Claude after the second *Exploring Derive* replay).
 - **Date:** 2026-12-14
-
 ## Context
 
 symplex computes the undirected infinity (`zoo`) and undefined (`nan`) with SymPy's arithmetic, and Derive
@@ -16,7 +15,7 @@ Our adapter loses both values: `from_tree` turns them into childless `Opaque` no
 nests too deeply"), and inside a list the element cannot go back through `to_tree`. A single `tan(90)` aborts
 the book's whole P7 trig table, and `approximate` of an infinity is a math error.
 
-## Decision (Proposed)
+## Decision
 
 1. **Two reserved constants**, like `inf`: the undirected infinity (Derive's `±∞`) and undefined (Derive's `?`).
    They are `Expr::Sym` values, so no new head: every consumer of `CONSTANTS` (free variables, reserved

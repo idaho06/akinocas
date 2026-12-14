@@ -3716,7 +3716,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Status (2026-12-14):** done: S0 (ADR, checks 75–77), S1 (`acas-expr`), S2 (`acas-symplex`), S3 (`acas-engine`
   message), S4 (help rows, MCP manual, `exploring_derive.rs`: `1/0`, `0/0`, `uinf+1` and P7's table in degree mode),
   each test commit before its feat commit. Open: the owner's live GUI check (`±∞` and `?` in the entries pane and the
-  input preview), the vibe `simplify` pass, and ADR 0046's status (Proposed until the owner confirms).
+  input preview), the vibe `simplify` pass, (ADR 0046 Decided 2026-12-14, `undef` confirmed).
 
 ### Backlog (not in this phase)
 - The other nullary engine constants (`EulerGamma`, `Catalan`, `GoldenRatio`, booleans), after P11.11.

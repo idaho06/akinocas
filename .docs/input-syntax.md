@@ -63,7 +63,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name. Decided by the owner on
   2026-12-02 (Q2).
 - **N5 (D)** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
-  unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞), and — **Proposed**,
+  unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞), and —
   [ADR 0046](adr/0046-undefined-and-infinite-values.md) — `zoo` (the undirected infinity `±∞`, the result of `1/0`)
   and `nan` (undefined `?`, the result of `0/0`), also typed `uinf` and `undef`; replies and files spell only
   `zoo` and `nan`, the screen shows `±∞` and `?`.
