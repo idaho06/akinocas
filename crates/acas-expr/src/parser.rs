@@ -518,10 +518,10 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     })
 }
 
-/// Normalizes the left-side names (a Greek letter is stored by its name, a constant alias by
-/// its canonical constant) and checks them
-/// left to right: a reserved name gives `ReservedName`, a parameter equal to an earlier
-/// parameter `DuplicateParameter`. The parameters come back with their token spans.
+/// Normalizes the left-side names (a Greek letter is stored by its name, a constant alias
+/// by its canonical constant) and checks them left to right: a reserved name gives
+/// `ReservedName`, a parameter equal to an earlier parameter `DuplicateParameter`. The
+/// parameters come back with their token spans.
 fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
     let name = normalize_name(&target.name);
     check_reserved(&name, &target.name_span)?;
@@ -545,11 +545,8 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
 /// alias replaced by its canonical constant (`uinf` → `zoo`): the AST never holds an alias.
 fn normalize_name(name: impl Into<String>) -> String {
     let name = name.into();
-    if let Some(letter) = greek_letter_name(&name) {
-        return letter.to_string();
-    }
-    match canonical_constant(&name) {
-        Some(canonical) => canonical.to_string(),
+    match greek_letter_name(&name).or_else(|| canonical_constant(&name)) {
+        Some(normalized) => normalized.to_string(),
         None => name,
     }
 }
@@ -558,7 +555,7 @@ fn normalize_name(name: impl Into<String>) -> String {
 /// `nan`) may not be defined, used as a parameter or declared: `ReservedName` spanning that
 /// name's token. `i` is reserved too, though it is an ordinary variable in the real
 /// domain — Derive refuses to redefine its constants `pi` and `î`. The check runs on the
-/// normalized name, so an alias (`uinf`, `undef`) is refused on its own token's span.
+/// normalized name, so an alias is refused on its own token's span.
 fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_builtin_function(name) || CONSTANTS.contains(&name) {
         return Err(ParseError {
@@ -1078,10 +1075,10 @@ impl<'a> Parser<'a> {
             && matches!(next, Some(TokenKind::LParen))
     }
 
-    /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its
-    /// name, a constant alias by its canonical constant; a function name becomes an
-    /// application — with `(` a parenthesized call, without
-    /// one a simple argument — and anything else a plain `Sym`.
+    /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its name, a
+    /// constant alias by its canonical constant; a function name becomes an application —
+    /// with `(` a parenthesized call, without one a simple argument — and anything else a
+    /// plain `Sym`.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let name = normalize_name(name);
         let paren = self.peek_kind() == Some(&TokenKind::LParen);

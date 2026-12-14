@@ -53,13 +53,10 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 ///   [`crate::WorkerReply`] line per request line, and flushes after each line;
 /// - runs one job at a time, each on a thread with `config.stack_size`;
 /// - a panic in a job becomes `EngineError::Internal("panic: <message>")`, and serving goes on;
-/// - a result that nests deeper than [`MAX_RESULT_DEPTH`] levels is refused before it is
-///   printed, one whose canonical text has more than `config.max_chars` characters, and one
-///   that `parse_canonical` does not accept, all give an error: `EngineError::TooLarge`
-///   `"result nests too deeply"` when the depth is over [`MAX_RESULT_DEPTH`] or the parser
-///   refuses the text as too deep, `EngineError::TooLarge` `"result has N characters"` over
-///   the character cap, and `EngineError::Internal` `"result does not parse back: …"` for
-///   any other parse failure;
+/// - a result is capped before it is replied (see [`check_caps`]): nesting deeper than
+///   [`MAX_RESULT_DEPTH`] levels, a canonical text over `config.max_chars` characters, or a
+///   text `parse_canonical` refuses as too deep give `EngineError::TooLarge`, and any other
+///   parse failure `EngineError::Internal` "result does not parse back: …";
 /// - a line that does not parse gives a reply with `EngineError::Internal`, with the job id
 ///   read from the line if it can be, and 0 otherwise;
 /// - EOF on `input` returns `Ok(())`. An I/O error is returned.
@@ -157,9 +154,9 @@ const NESTS_TOO_DEEPLY: &str = "result nests too deeply";
 /// first, before printing, because printing recurses once per level and a deeper tree could
 /// overflow the job thread's stack — its canonical text may have at most `max_chars`
 /// characters, and it must parse back. Over the depth cap or a parser depth failure gives
-/// `TooLarge` [`NESTS_TOO_DEEPLY`], over the character cap gives `TooLarge` "result has N
-/// characters", and any other parse failure gives `Internal` "result does not parse back:
-/// …". An `Err` passes through unchanged.
+/// `TooLarge` [`NESTS_TOO_DEEPLY`], over the character cap `TooLarge` "result has N
+/// characters", any other parse failure `Internal` "result does not parse back: …". An
+/// `Err` passes through unchanged.
 fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
     let Ok(output) = response else {
         return response;
@@ -176,10 +173,9 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
             )));
         }
         if let Err(err) = parse_canonical(&text) {
-            return Err(if matches!(err.kind, ParseErrorKind::TooDeep) {
-                EngineError::TooLarge(NESTS_TOO_DEEPLY.into())
-            } else {
-                EngineError::Internal(format!("result does not parse back: {err}"))
+            return Err(match err.kind {
+                ParseErrorKind::TooDeep => EngineError::TooLarge(NESTS_TOO_DEEPLY.into()),
+                _ => EngineError::Internal(format!("result does not parse back: {err}")),
             });
         }
     }

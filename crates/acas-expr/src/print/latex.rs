@@ -286,9 +286,9 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
 
 /// Appends a name: one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
 /// as `\infty`, `zoo` as `\pm\infty`, `nan` as `?`, other multi-letter names as
-/// `\mathrm{…}`; each `_` opens a `_{…}` that the next
-/// part is printed into, closed after the last part — in a loop, so a name with very many
-/// subscripts does not recurse once per `_`.
+/// `\mathrm{…}`; each `_` opens a `_{…}` that the next part is printed into, closed after
+/// the last part — in a loop, so a name with very many subscripts does not recurse once
+/// per `_`.
 fn write_name(name: &str, out: &mut String) {
     let mut parts = name.split('_').peekable();
     while let Some(part) = parts.next() {

@@ -114,11 +114,10 @@ fn is_numeric(expr: &Expr) -> bool {
 /// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). An infinite or
 /// undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form, so `eval_decimal` fails
 /// on it: the subterm is then simplified exactly (see [`exact_value`]) and kept as that value
-/// (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a math error. A result whose
-/// power of ten is past the decimal cap
-/// ([`Decimal::MAX_EXP10`] — symplex prints it as e.g. `1e-200000`, which the lexer refuses
-/// with [`LexErrorKind::NumberTooLarge`]) is too large, not an internal error; any other
-/// parse failure is.
+/// (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a math error. A result
+/// whose power of ten is past the decimal cap ([`Decimal::MAX_EXP10`] — symplex prints it as
+/// e.g. `1e-200000`, which the lexer refuses with [`LexErrorKind::NumberTooLarge`]) is too
+/// large, not an internal error; any other parse failure is.
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let ex = to_ex(&ctx, expr, settings)?;
@@ -142,17 +141,13 @@ fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Ex
 /// original evaluation error.
 fn exact_value(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
-    let mut results = output.results.into_iter();
-    let only = match (results.next(), results.next()) {
-        (Some(only), None) => only,
-        _ => return None,
+    let [only]: [Expr; 1] = output.results.try_into().ok()?;
+    let infinite_or_undefined = match &only {
+        Expr::Sym(name) => matches!(name.as_str(), "zoo" | "nan" | "inf"),
+        Expr::Node(Head::Neg, children) => {
+            matches!(children.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf")
+        }
+        _ => false,
     };
-    match &only {
-        Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan" | "inf") => Some(only),
-        Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [Expr::Sym(name)] if name.as_str() == "inf" => Some(only),
-            _ => None,
-        },
-        _ => None,
-    }
+    infinite_or_undefined.then_some(only)
 }
