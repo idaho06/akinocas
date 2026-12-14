@@ -17,6 +17,8 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "erf", "gamma", "comb", "max", "min", "mod", "gcd", "lcm",
     // calculus
     "diff", "int", "lim", "sum", "prod", "taylor",
+    // complex
+    "re", "im", "conj", "phase",
 ];
 
 /// The name of the transpose function: Derive's postfix backquote ``A` ``, also accepted
@@ -69,6 +71,20 @@ pub const CONSTANT_ALIASES: &[(&str, &str)] = &[("uinf", "zoo"), ("undef", "nan"
 /// is not an alias.
 pub fn canonical_constant(name: &str) -> Option<&'static str> {
     CONSTANT_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map(|(_, canonical)| *canonical)
+}
+
+/// The input aliases of the built-in functions and the canonical function each stands for:
+/// `conjugate` is `conj`, `arg` is `phase`. The AST never holds an alias: the parser
+/// normalizes it to the canonical name.
+pub const FUNCTION_ALIASES: &[(&str, &str)] = &[("conjugate", "conj"), ("arg", "phase")];
+
+/// The canonical function for the alias `name` (`conjugate` → `conj`), or `None` when
+/// `name` is not an alias.
+pub fn canonical_function(name: &str) -> Option<&'static str> {
+    FUNCTION_ALIASES
         .iter()
         .find(|(alias, _)| *alias == name)
         .map(|(_, canonical)| *canonical)
@@ -206,12 +222,13 @@ impl UserNames {
 }
 
 /// Whether `name` is a known name in character mode: a built-in function, a constant or
-/// constant alias ([`CONSTANT_ALIASES`]), one of the 12 character-mode Greek names, or a
-/// user-defined name.
+/// constant alias ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of
+/// the 12 character-mode Greek names, or a user-defined name.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
     is_builtin_function(name)
         || CONSTANTS.contains(&name)
         || canonical_constant(name).is_some()
+        || canonical_function(name).is_some()
         || CHARACTER_MODE_GREEK.contains(&name)
         || user.get(name).is_some()
 }
@@ -268,8 +285,8 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode: the longest built-in
-/// function (the matrix functions and list generators included), constant or constant
-/// alias, character-mode Greek name, or user-defined name.
+/// function (the matrix functions and list generators included), constant, constant
+/// alias, function alias, character-mode Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
@@ -277,6 +294,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
         .chain(LIST_GENERATORS.iter())
         .chain(CONSTANTS.iter())
         .chain(CONSTANT_ALIASES.iter().map(|(alias, _)| alias))
+        .chain(FUNCTION_ALIASES.iter().map(|(alias, _)| alias))
         .chain(CHARACTER_MODE_GREEK.iter())
         .map(|name| name.len())
         .chain(user.0.keys().map(String::len))

@@ -596,11 +596,19 @@ impl Printer<'_> {
                 self.write_child(1, b, Level::Power, in_exp);
                 self.out.push_str("</mrow>");
             }
+            ("conj", [a]) => {
+                self.out.push_str("<mrow><mover>");
+                self.write_child(0, a, Level::Relation, in_exp);
+                self.out.push_str("<mo>‾</mo></mover></mrow>");
+            }
             _ => {
                 let display = match name {
                     "asin" => "arcsin",
                     "acos" => "arccos",
                     "atan" => "arctan",
+                    "re" => "Re",
+                    "im" => "Im",
+                    "phase" => "arg",
                     other => other,
                 };
                 self.out.push_str("<mrow>");

@@ -389,6 +389,16 @@ fn write_fn(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
             out.push_str(" \\bmod ");
             write_loose(b, Level::Power, in_exp, out);
         }
+        // The real and imaginary parts print as the capitalised operators Re and Im.
+        ("re" | "im", args) => {
+            write_operatorname(if name == "re" { "Re" } else { "Im" }, out);
+            write_paren_args(args, in_exp, out);
+        }
+        ("conj", [a]) => {
+            out.push_str("\\overline{");
+            write_loose(a, Level::Relation, in_exp, out);
+            out.push('}');
+        }
         _ => {
             if let Some(op) = latex_operator(name) {
                 out.push_str(op);
@@ -619,6 +629,7 @@ fn latex_operator(name: &str) -> Option<&'static str> {
         "asin" => Some("\\arcsin"),
         "acos" => Some("\\arccos"),
         "atan" => Some("\\arctan"),
+        "phase" => Some("\\arg"),
         _ => None,
     }
 }

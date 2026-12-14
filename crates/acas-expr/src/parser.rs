@@ -11,8 +11,8 @@ use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
-    builtin_accepts, canonical_constant, greek_letter_name, is_builtin_function, needs_parentheses,
-    split_character_mode,
+    builtin_accepts, canonical_constant, canonical_function, greek_letter_name,
+    is_builtin_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -541,11 +541,15 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
     Ok((name, params))
 }
 
-/// `name` with a single Greek letter replaced by its name (`α` → `alpha`) and a constant
-/// alias replaced by its canonical constant (`uinf` → `zoo`): the AST never holds an alias.
+/// `name` with a single Greek letter replaced by its name (`α` → `alpha`), a constant
+/// alias replaced by its canonical constant (`uinf` → `zoo`) and a function alias by its
+/// canonical function (`conjugate` → `conj`): the AST never holds an alias.
 fn normalize_name(name: impl Into<String>) -> String {
     let name = name.into();
-    match greek_letter_name(&name).or_else(|| canonical_constant(&name)) {
+    match greek_letter_name(&name)
+        .or_else(|| canonical_constant(&name))
+        .or_else(|| canonical_function(&name))
+    {
         Some(normalized) => normalized.to_string(),
         None => name,
     }
