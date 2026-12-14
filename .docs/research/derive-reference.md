@@ -809,6 +809,11 @@ that printed nothing is not a result.
 86. **Complex quotients come out in rectangular form.** `(x+#i)/(1-2#i)` → `x/5-2/5+#i*(2*x/5+1/5)`;
     `1/(1+#i)` → `1/2-#i/2`: the real and the imaginary part, each simplified.
 87. **`SQRT(#i)`** → `SQRT(2)/2+SQRT(2)*#i/2` (AkinoCAS leaves `sqrt(i)`).
+88. **Inverse sine beyond 1** (`x 1 enter`, precision Approximate, a rational prints for each part): `ASIN(2)` →
+    `355/226-6407/4865*#i` (π/2 − 1.3170i), `ASIN(-2)` → `-355/226+6407/4865*#i`, `ACOS(2)` → `6407/4865*#i`. The
+    imaginary part of `ASIN(x)` is negative for x > 1 and positive for x < -1, as in symplex (`asin(2)` →
+    `1.570796327 - 1.316957897*i`). Plot rules (a numeric pair as a point, a 3-element list as a family, Discrete mode)
+    are not checked: a headless plot does not draw (check 70).
 
 ## 3. Provenance: annotations (M 3.12)
 

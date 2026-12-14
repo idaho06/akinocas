@@ -4,6 +4,9 @@
 
 ## 1. v1 features
 
+- Points and lists (ADR 0049, Proposed): a numeric pair is a point, a list of pairs a point set (dots), a 2-list in one
+  variable a parametric curve (min/max prompt, default −π..π, optional Discrete count), `vector(…)` and any other list a
+  family, one curve per element; `re`, `im`, `conj`, `phase` evaluate in complex f64 inside a real curve.
 - Curve types:
   - **Explicit** `y = f(x)` (from an expression with one free variable, or an equation `y = …`).
   - **Parametric** `(x(t), y(t))`, `t ∈ [a, b]` (from a 2-vector `[x(t), y(t)]`, P).
@@ -58,7 +61,7 @@ Test cases (TDD): `x^2` (smooth), `1/x` (pole at 0, no vertical line), `tan(x)` 
 
 - 3D surfaces `z = f(x, y)`: separate `acas-plot3d` (mesh generation) + wgpu paint callback; camera
   controls by keyboard. `egui_plot3d` exists but is immature (0.1.0, 25 downloads on 2026-12-02).
-- Polar plots, slope fields, plotting points/data.
+- Polar plots, slope fields, connected data lines.
 - **Ideas from Derive and *Exploring Derive*** (research/derive-reference.md §8, D22–D27; not v1 by
   the owner's choice of 2026-12-02 unless listed in §1):
   - a **plot list** per plot window, with "delete all but the last" (Derive's Delete Butlast) to

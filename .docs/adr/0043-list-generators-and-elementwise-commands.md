@@ -42,8 +42,9 @@ list is a system of equations, not a mapped command.
    definition maps too. A command that cannot map replies with a message naming the command and the
    element, not a symplex-tree error. `solve` is **not** mapped: a list of equations stays a system.
    `substitute` (a tree operation in `acas-expr`) is checked to map as well.
-5. **Plot** maps over lists too (one curve per element) once the plot items of the plan land; a 2-vector
-   of expressions is one parametric curve and a numeric pair is a point (see the plan's plot step).
+5. **Plot** maps over lists too (one curve per element); a 2-vector of expressions is one parametric curve and a numeric
+   pair is a point. `plot` expands `vector(…)` itself and does not expand `iterates`; see
+   [ADR 0049](0049-plot-points-lists-and-complex-values.md), which replaces the earlier "append, simplify, plot" rule.
 
 ## Consequences
 

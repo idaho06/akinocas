@@ -3676,13 +3676,22 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   `iterates` gives n+1 terms; Simplify, Expand, Factor and Approximate evaluate the generators, Solve and
   Check do not; a failing element reports `diff: element N: …`.
 
-### P11.8 Plot points and parametric curves
-- **Scope:** `acas-plot` (`classify.rs`, a point kind), `acas-mcp` (`plot` gets `t_min`/`t_max`, default
-  −π..π as the GUI), `acas-commands` (`mcp.rs::plot_add_svg`), `acas-session` (plot view).
-- **Spec:** a 2-vector in one free variable is a parametric curve in that variable (`[1,y]` is a vertical
-  line); a numeric pair is a point; one curve per element of a list of such vectors (ADR 0043 §5). Plotting
-  the result of `vector(…)` stays append, simplify, plot `#n`.
-- **Acceptance:** `plot(["[cos t, sin t]","[1,y]"])` succeeds; P22 picture and the circle.
+### P11.8 Plot points, lists, parametric curves, Discrete mode and complex values (ADR 0049, Proposed)
+- **Executor:** Claude (docs, tests, Derive checks) → vibe (one job per crate), then vibe `simplify`; commits as the rest of
+  the phase. Plan of 2026-12-14, owner choices: `plot` expands `vector`; complex values last; Discrete mode.
+- **P11.8a `acas-plot`:** `targets.rs` (`plot_targets`: `vector` expansion with exact bounds, point sets, parametric 2-lists,
+  families), `CurveKind::Points`, a dots style in `svg.rs`/`png.rs`. **Acceptance:** `just test acas-plot`.
+- **P11.8b `acas-plot` + `acas-session`:** discrete sampler; `Curve.discrete`, `Session::add_curves` (one undo step), file
+  field written only when set. **Acceptance:** `just test acas-plot acas-session`, golden file unchanged.
+- **P11.8c MCP:** `plot` gets `t_min`, `t_max`, `points`; `plot_add_svg` and `screenshot_reply` use the targets; manual text.
+  **Acceptance:** `plot(["[cos(t),sin(t)]","[1,y]"])`; `plot(["vector(x^2-b*x+1,b,-3,3,.5)"])`; `plot(["[[2,3],[-1,1]]"])`;
+  `[cos(x deg),sin(x deg)]` over 0..360 with `points` 13; the book's P22 picture.
+- **P11.8d GUI:** `P` splits lists, one range form with a `points` field, dots in the pane. **Acceptance:** kittest scenarios;
+  the owner's live check.
+- **P11.8e complex values:** `acas-plot/complex.rs` over `num-complex` (ADR 0049 §6). **Acceptance:** `re(asin(x))`,
+  `im(asin(x))`, `im(sin(x+k*i))`, `abs(x+i)`; chapter 8's plots as typed.
+- **P11.8f phase check:** `just ci`, `just doc`, `just mcp-smoke`, `just test-slow`; replay of `r2-ch8b/8c/9*/11`.
+- **Status (2026-12-14):** S0 (ADR 0049, check 88, this text) written; nothing implemented yet.
 
 ### P11.9 Trig expand
 - **Executor:** Claude spike first, then vibe. **Scope:** `acas-mcp` (`simplify` gets `trig`), `acas-commands`
