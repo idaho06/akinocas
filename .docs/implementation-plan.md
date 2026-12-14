@@ -3703,7 +3703,20 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Scope:** `acas-expr` (`lambertw(x, k)` round-trips), `acas-symplex`.
 - **Acceptance:** `approximate(solve(x^10=2^x))` gives numbers; `approximate(LambertW(…))` works.
 
+### P11.11 Undefined and infinite values: `zoo` and `nan` (ADR 0046)
+- **Executor:** Claude (docs, tests, the `check` spike) → vibe, one job per crate, then vibe `simplify`.
+- **Scope:** `acas-expr` (`names.rs`, `parser.rs`, `print/latex.rs`, `print/mathml.rs`), `acas-symplex`
+  (`to_tree.rs`, `from_tree.rs`, `ops/approximate.rs`), `acas-engine` (`worker.rs`), `acas-commands` (`help.rs`),
+  `acas-mcp` (`content.rs`).
+- **Spec:** `1/0`, `tan(pi/2)`, `cot(0)` → `zoo`; `0/0`, `inf-inf` → `nan`; `ln(0)` → `-inf`; the aliases `uinf` and
+  `undef` parse to the canonical names; replies show `zoo` and `nan`, the screen `±∞` and `?`; `approximate` keeps the
+  values; a list with such an element evaluates; the worker's parse-back refusal has its own message.
+- **Acceptance:** `just test acas-expr acas-symplex acas-engine`, `just lint`; book P7's trig table with
+  `angle_unit=degree` (the table as typed needs `deg`, P11.10); `just mcp-smoke`; the owner's GUI check of `±∞` and `?`.
+- **Status (2026-12-14):** S0 (ADR, checks 75–77) done.
+
 ### Backlog (not in this phase)
+- The other nullary engine constants (`EulerGamma`, `Catalan`, `GoldenRatio`, booleans), after P11.11.
 - ADR 0045 radix (book P23); the step-by-step Build tool `apply_step(entry, op, operand)` (ADR 0013 defers
   step-by-step explanations); plot-window controls over MCP (cursor, per-axis scale and ticks).
 - To reproduce before filing: the stray glyph above `x :∈ Real` (entry #62 of the replay), with a screenshot

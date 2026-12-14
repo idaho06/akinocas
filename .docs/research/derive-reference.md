@@ -782,6 +782,11 @@ that printed nothing is not a result.
 74. **Trigonometry Expand by keystroke.** `m t e s enter s enter` on `SIN(2 x)` and `SIN(6 x)` did not
     reproduce check 69 (one printed `Sines`, the other nothing): the menu sequence is not `e s`; use the
     recipe of check 69.
+75. **Undirected infinity and undefined, Simplify.** `1/0`, `1/0+1`, `2*(1/0)` → `"+-"inf`; `0/0`, `1/0-1/0`,
+    `inf-inf` and `0*(1/0)` → `?`; `LN(0)` → `-inf`; `0^0` → `1`; `[1/0,2]` → `["+-"inf,2]`: one bad element does
+    not stop the list. These are the values symplex calls `zoo` and `nan` (ADR 0046).
+76. **approX keeps them.** `x 1 enter` on `1/0` → `"+-"inf`; on `TAN(x)` → `TAN(x)`.
+77. **Not obtained.** `1/0=1/0` and `LIM(1/x,x,0)` printed nothing in 60 s.
 
 ## 3. Provenance: annotations (M 3.12)
 

@@ -218,6 +218,9 @@ fn every_gap_of_the_replay_still_fails() {
             .error
     );
 
+    // `1/0` is the engine's undirected infinity, which has no canonical text yet.
+    assert!(chat.tool("simplify", json!({"expr": "1/0"})).error);
+
     // `lambertw(x, k)` does not parse, so a root cannot be approximated.
     assert!(
         chat.tool("approximate", json!({"expr": "lambertw(1, 0)"}))
