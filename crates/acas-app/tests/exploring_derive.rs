@@ -423,3 +423,81 @@ fn chapter_eight_nine_and_eleven_plots_draw() {
         reply.svg
     );
 }
+
+#[test]
+fn chapter_six_linear_systems_give_the_books_answers() {
+    let mut chat = Chat::new();
+    // Numbers, then the general solution with symbols (`h` for the book's `e`: `e` is Euler's number).
+    let text = chat.ok("solve", json!({"expr": "[x+y=27,x-y=5]"}));
+    assert!(text.contains("[x = 16, y = 11]"), "{text}");
+    let text = chat.ok(
+        "solve",
+        json!({"expr": "[a x+b y=c, d x+h y=f]", "vars": ["x", "y"]}),
+    );
+    assert!(
+        text.contains("x = (c*h - b*f)/(a*h - b*d)")
+            && text.contains("y = (a*f - c*d)/(a*h - b*d)"),
+        "{text}"
+    );
+    // One symbol among the numbers.
+    let text = chat.ok(
+        "solve",
+        json!({"expr": "[2x+y=k, x-y=1]", "vars": ["x", "y"]}),
+    );
+    assert!(
+        text.contains("x = (k + 1)/3") && text.contains("y = (k - 2)/3"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_general_solution_is_checked_by_substitution() {
+    let mut chat = Chat::new();
+    chat.ok("append", json!({"expr": "[a x+b y=c, d x+h y=f]"}));
+    let text = chat.ok(
+        "substitute",
+        json!({"expr": "#1", "pairs": [["x", "(c h-b f)/(a h-b d)"], ["y", "(a f-c d)/(a h-b d)"]]}),
+    );
+    assert!(text.contains("#2"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "#2"}));
+    assert!(text.contains("[c = c, f = f]"), "{text}");
+}
+
+#[test]
+fn dependent_and_inconsistent_systems_use_arbitrary_constants_or_have_no_solution() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "solve",
+        json!({"expr": "[x+y=27, 2x+2y=54]", "vars": ["x", "y"]}),
+    );
+    assert!(text.contains("[x = @1, y = 27 - @1]"), "{text}");
+    let text = chat.ok("solve", json!({"expr": "3x+1=3x+1"}));
+    assert!(text.contains("x = @1"), "{text}");
+    let text = chat.ok("solve", json!({"expr": "[x+y=27, x+y=28]"}));
+    assert!(text.contains("No solutions found"), "{text}");
+    // A system with more names than equations needs its unknowns named.
+    let reply = chat.tool("solve", json!({"expr": "[a x+b y=c, d x+h y=f]"}));
+    assert!(reply.error, "{}", reply.text);
+    assert!(reply.text.contains("vars"), "{}", reply.text);
+    // The constant can be typed back and used.
+    let text = chat.ok("simplify", json!({"expr": "27 - @1 + @1"}));
+    assert!(text.contains("27"), "{text}");
+}
+
+#[test]
+fn quotients_cancel_over_all_their_variables() {
+    let mut chat = Chat::new();
+    let text = chat.ok("simplify", json!({"expr": "(a c g-b c d)/(a g-b d)"}));
+    assert_eq!(text.lines().next(), Some("c"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "(x^2-y^2)/(x-y)"}));
+    assert_eq!(text.lines().next(), Some("x + y"), "{text}");
+    let text = chat.ok("factor", json!({"expr": "c*(a g-b d)/(a g-b d)"}));
+    assert_eq!(text.lines().next(), Some("c"), "{text}");
+    // Fractions with different denominators are not combined.
+    let text = chat.ok("simplify", json!({"expr": "1/x+1/y"}));
+    assert_eq!(text.lines().next(), Some("1/x + 1/y"), "{text}");
+    // The iterates of `1 + 1/x`, factored, are in lowest terms.
+    let text = chat.ok("factor", json!({"expr": "iterates(1+1/x,x,1+1/x,5)"}));
+    assert!(text.contains("(3*x + 2)/(2*x + 1)"), "{text}");
+    assert!(!text.contains("4*(3*x + 2)"), "{text}");
+}
