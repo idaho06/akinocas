@@ -29,6 +29,14 @@ fn curve(polylines: Vec<Vec<[f64; 2]>>, label: &str) -> SvgCurve {
         polylines,
         rgb: [0x12, 0xab, 0xef],
         label: label.into(),
+        dots: false,
+    }
+}
+
+fn dots(polylines: Vec<Vec<[f64; 2]>>, label: &str) -> SvgCurve {
+    SvgCurve {
+        dots: true,
+        ..curve(polylines, label)
     }
 }
 
@@ -359,4 +367,55 @@ fn ticks_of_a_range_below_float_spacing_end() {
             assert!(ts.windows(2).all(|w| w[0] <= w[1]), "{lo}..{hi}: {ts:?}");
         }
     }
+}
+
+// ---- dots ----
+
+#[test]
+fn a_dots_curve_is_one_circle_per_point_and_no_path() {
+    let svg = render(
+        &[dots(
+            vec![vec![[0.0, 0.0], [1.0, 1.0]], vec![[-2.0, 3.0]]],
+            "",
+        )],
+        &VIEW,
+        (100, 100),
+        false,
+    );
+    assert_eq!(count(&svg, "class=\"dot\""), 3, "{svg}");
+    assert_eq!(count(&svg, "class=\"curve\""), 0, "{svg}");
+    assert!(count(&svg, "fill=\"#12abef\"") >= 3, "{svg}");
+}
+
+#[test]
+fn a_dot_sits_at_its_pixel() {
+    let svg = render(
+        &[dots(vec![vec![[0.0, 0.0]]], "")],
+        &VIEW,
+        (100, 100),
+        false,
+    );
+    assert!(svg.contains("cx=\"50\" cy=\"50\""), "{svg}");
+}
+
+#[test]
+fn a_dot_outside_the_picture_is_not_drawn() {
+    let svg = render(
+        &[dots(vec![vec![[50.0, 0.0], [0.0, -50.0]]], "")],
+        &VIEW,
+        (100, 100),
+        false,
+    );
+    assert_eq!(count(&svg, "class=\"dot\""), 0, "{svg}");
+}
+
+#[test]
+fn a_labelled_dots_curve_is_in_the_legend() {
+    let svg = render(
+        &[dots(vec![vec![[0.0, 0.0]]], "points")],
+        &VIEW,
+        (100, 100),
+        false,
+    );
+    assert!(svg.contains("points"), "{svg}");
 }

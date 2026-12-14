@@ -155,9 +155,21 @@ fn inequalities_and_definitions_are_refused() {
 }
 
 #[test]
-fn other_vectors_matrices_and_points_are_refused() {
-    assert_refused("[1, 2]", "a point");
+fn other_vectors_and_matrices_are_refused() {
     assert_refused("[x, y]", "a vector");
     assert_refused("[x, x^2, x^3]", "a vector");
     assert_refused("[[1, x], [x, 1]]", "a matrix");
+}
+
+#[test]
+fn a_numeric_pair_is_a_point() {
+    assert!(matches!(kind("[1, 2]"), CurveKind::Points { pairs } if pairs.len() == 1));
+    assert!(matches!(kind("[pi, 1/2]"), CurveKind::Points { pairs } if pairs.len() == 1));
+}
+
+#[test]
+fn a_matrix_of_numeric_pairs_is_a_point_set() {
+    assert!(
+        matches!(kind("[[1, 2], [3, 4], [5, 6]]"), CurveKind::Points { pairs } if pairs.len() == 3)
+    );
 }

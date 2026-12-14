@@ -16,6 +16,7 @@ fn curve(polylines: Vec<Vec<[f64; 2]>>) -> SvgCurve {
         polylines,
         rgb: [0x42, 0x79, 0xe0],
         label: String::new(),
+        dots: false,
     }
 }
 
@@ -111,4 +112,29 @@ fn a_near_pole_spike_still_renders_inside_the_picture() {
 fn a_zero_sized_picture_is_an_error() {
     assert!(render_png(&[], &VIEW, (0, 800), true).is_err());
     assert!(render_png(&[], &VIEW, (1200, 0), true).is_err());
+}
+
+#[test]
+fn a_dots_curve_paints_each_point_and_nothing_between() {
+    let dots = SvgCurve {
+        dots: true,
+        ..curve(vec![vec![[5.0, 5.0], [-5.0, -5.0]]])
+    };
+    let png = render_png(&[dots], &VIEW, (1200, 800), false).expect("renders");
+    let pixmap = pixels(&png);
+    // (5, 5) is pixel (900, 200) and (-5, -5) is pixel (300, 600), away from both axes.
+    for (x, y) in [(900, 200), (300, 600)] {
+        let p = pixmap.pixel(x, y).expect("inside the pixmap");
+        assert!(
+            p.blue() > p.red() && p.red() < 200,
+            "a dot at ({x}, {y}), got {p:?}"
+        );
+    }
+    // The segment's midpoint (0, 0) lies on the axes' crossing, so look at a point of the segment
+    // away from them: (2.5, 2.5) is pixel (750, 300) and stays white.
+    let p = pixmap.pixel(750, 300).expect("inside the pixmap");
+    assert!(
+        p.red() == 255 && p.green() == 255 && p.blue() == 255,
+        "no line between dots, got {p:?}"
+    );
 }
