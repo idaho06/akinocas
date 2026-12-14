@@ -36,6 +36,11 @@ typed — `[re(i^n),im(i^n)]` over `t_min 0`, `t_max 4`; the unit circle as 13 d
 `re(asin(x))`/`im(asin(x))` with the book's flat parts and opposite signs; `vector(…)` families; `[[2,3],[-1,1]]`. The
 pictures were read as PNG from `screenshot plot`. Gaps 2–11 are unchanged.
 
+## Update (2026-12-14, after ADR 0050)
+
+Gaps 2 and 3 below are closed too: quotients cancel over all variables and symbolic, parametric and dependent linear systems solve
+(`@1`, `@2`, … for the free unknowns). See the windowed replay note for the answers. Gaps 4–11 are unchanged.
+
 ## Gaps (by how much of the book each blocks)
 
 1. **Plot: parametric curves, points, and `re`/`im`/`abs` of complex expressions (P11.8, known).** `plot ["[cos(t),sin(t)]"]`,

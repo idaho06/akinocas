@@ -26,6 +26,16 @@ Result key: ✓ same answer as the book; ~ same value, different form; ✗ block
 
 Everything else is as in the earlier notes: gaps 2–11 of the 2026-12-14 replay are **unchanged** (rerun, same outputs).
 
+## Update (2026-12-14, after ADR 0050)
+
+Gaps 2 and 3 below are closed (plan P11.14, P11.15): a windowed replay of the same 36 scenarios changed only where the gaps were.
+`solve [a x+b y=c, d x+h y=f]` (vars x, y) answers `[x = (c*h - b*f)/(a*h - b*d), y = (a*f - c*d)/(a*h - b*d)]`;
+`[2x+y=k, x-y=1]` answers `[x = (k+1)/3, y = (k-2)/3]`; the dependent system answers `[x = @1, y = 27 - @1]`, two free unknowns
+`[x = @1, y = @2, z = -@1 - @2 + 1]`, `3x+1=3x+1` answers `x = @1`; the substituted general solution simplifies to `[c = c, f = f]`;
+`simplify (a*c*g-b*c*d)/(a*g-b*d)` is `c`, `(x^2-y^2)/(x-y)` is `x + y`, `factor 4*(3x+2)/(4*(2x+1))` is `(3*x+2)/(2*x+1)` and the
+iterates of `1 + 1/x` come out in lowest terms; `1/x+1/y` stays. A system with more names than equations and no `vars` answers an error
+that names the cause. Gaps 4–13 are unchanged.
+
 ## Verdict per chapter (this run)
 
 | Ch | Verdict | Notes |

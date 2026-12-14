@@ -6,7 +6,8 @@
   It refines [ADR 0025](0025-relations-inside-vectors.md) (systems) and the Simplify presentation rules of
   [ADR 0024](0024-phase-4-engine-decisions.md).
 - **Date:** 2026-12-14
-- **Implementation:** plan P11.14 (rational pass) and P11.15 (linear systems).
+- **Implementation:** done 2026-12-14 (plan P11.14 rational pass, P11.15 linear systems and `@n` names); the phase check
+  (`just ci`, `just doc`, `just mcp-smoke`, `just test-slow`) is green and the windowed replay shows no other change.
 
 ## Context
 
@@ -52,5 +53,7 @@ coefficients), a dependent system is an error, and Simplify does not cancel a co
 
 ## Open
 
-- Sign convention of `ratsimp` against Derive's `(c*e-b*f)/(a*e-b*d)` (the adapter normalises if they differ).
-- Factor Rational of a several-variable quotient was not read in Derive (check 96).
+- Factor Rational of a several-variable quotient was not read in Derive (check 96); AkinoCAS answers the cancelled quotient.
+- `ratsimp`'s sign convention already gives Derive's `(c*h - b*f)/(a*h - b*d)`; no normalisation was needed.
+- Factor Rational puts a combined quotient in lowest terms with `ratsimp` (a finding of the replay test: `factor iterates(1+1/x,x,1+1/x,5)`
+  carried `4*(3*x + 2)/(4*(2*x + 1))`).

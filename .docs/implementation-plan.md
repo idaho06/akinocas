@@ -3755,7 +3755,8 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - **Acceptance:** `just test acas-symplex`, `just lint`; golden rows for derive-reference checks 89–92 (`(x^2-y^2)/(x-y)` → `x+y`,
   `(a*c*g-b*c*d)/(a*g-b*d)` → `c`, `4*(3*x+2)/(4*(2*x+1))` → `(3*x+2)/(2*x+1)`, `(a*c*g-b*c*d)/(a*g-b*e)` →
   `c*(a*g-b*d)/(a*g-b*e)`, `1/x+1/y` unchanged); every existing golden still passes or its change is checked against Derive.
-- **Status:** open.
+- **Status (2026-12-14):** done: tests (`tests/fixtures/simplify.txt`, `factor.txt`, `tests/rational.rs`) before the feat, the vibe `simplify` pass
+  applied; Factor Rational also puts a combined quotient in lowest terms. Open: none.
 
 ### P11.15 Symbolic and dependent linear systems, `@n` names (ADR 0050 §2–§4, Proposed)
 - **Executor:** Claude (tests) → vibe (`acas-expr/src/lexer.rs`; `acas-symplex/src/ops/solve.rs`; `acas-mcp` texts), then vibe `simplify`.
@@ -3767,7 +3768,9 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   checks 93–95 as golden rows; chapter 6 in `exploring_derive.rs` (general 2×2 solution, its substituted check → `c = c`, `f = f`, the
   dependent system); numeric systems unchanged.
 - **Order:** P11.14 and the `@n` lexer step first (independent), then the solve step, then the MCP texts and the replay test.
-- **Status:** open.
+- **Status (2026-12-14):** done: `@n` names (input-syntax N8, `acas-expr`), `solve` with `linsolve` (`ops/solve.rs`), the MCP texts, the chapter 6
+  replay tests in `exploring_derive.rs`; every step test-first with its vibe `simplify` pass; phase check green (`just ci`, `just doc`,
+  `just mcp-smoke`, `just test-slow`) and a windowed replay of the 36 scenarios (only the expected lines changed). Open: the Windows VM run of `just ci`.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
