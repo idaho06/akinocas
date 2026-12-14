@@ -1,9 +1,10 @@
 //! Lexer: input text → tokens with byte spans.
 //!
 //! Names are lexed as maximal runs (`xy2` is one name token); splitting them into single-letter
-//! variables in character mode is the parser's job. A `.` followed by a digit starts a decimal
-//! literal; a `.` that directly follows a name, `)` or `]` is the product operator, exactly as
-//! `*`; any other `.` is a malformed number.
+//! variables in character mode is the parser's job. An arbitrary constant — `@` followed by ASCII
+//! digits (`@1`, `@007`) — is also one name token, and never split. A `.` followed by a digit
+//! starts a decimal literal; a `.` that directly follows a name, `)` or `]` is the product
+//! operator, exactly as `*`; any other `.` is a malformed number.
 
 use crate::ast::Decimal;
 use num_bigint::BigInt;
@@ -30,7 +31,8 @@ pub enum TokenKind {
     Int(BigInt),
     /// A decimal or scientific literal, kept as typed: `1.5`, `.5`, `2e3`, `1.5e-3`.
     Decimal(Decimal),
-    /// A name: a letter followed by letters, digits or `_` (Greek letters are letters).
+    /// A name: a letter followed by letters, digits or `_` (Greek letters are letters), or an
+    /// arbitrary constant: `@` followed by ASCII digits (`@1`).
     Name(String),
     /// An entry reference `#n`.
     EntryRef(usize),
@@ -154,6 +156,11 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
                 // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
                 '.' if dot_is_product(tokens.last()) => lexer.dot_product(),
                 _ if is_name_start(c) => lexer.name()?,
+                // `@` followed by a digit starts an arbitrary constant name; a lone `@` falls
+                // through to `operator`, which reports it as an unexpected char.
+                '@' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
+                    lexer.arbitrary_constant(start)?
+                }
                 '#' => lexer.entry_ref(start)?,
                 _ => lexer.operator(start, c)?,
             };
@@ -210,10 +217,25 @@ fn is_superscript_or_modifier(c: char) -> bool {
     )
 }
 
+/// Whether `text` is an arbitrary constant name: `@` followed by one or more ASCII digits
+/// (`@1`, `@23`, `@007`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both
+/// input modes and is never split in character mode.
+pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
+    let Some(digits) = text.strip_prefix('@') else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && text.chars().count() <= MAX_NAME_LEN
+}
+
 /// Whether `text` is a name the lexer accepts: non-empty, at most [`MAX_NAME_LEN`] characters,
-/// starting with a name-start char and continuing with name chars only. Anything else cannot
-/// come out of [`lex`] as a single name token.
+/// either an arbitrary constant (`@1`) or starting with a name-start char and continuing
+/// with name chars only. Anything else cannot come out of [`lex`] as a single name token.
 pub fn is_valid_name(text: &str) -> bool {
+    if is_arbitrary_constant(text) {
+        return true;
+    }
     let mut chars = text.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -447,6 +469,23 @@ impl<'a> Lexer<'a> {
             Ok(n) => Ok(TokenKind::EntryRef(n)),
             Err(_) => Err(self.error(start, LexErrorKind::BadNumber)),
         }
+    }
+
+    /// Lexes the arbitrary constant starting at byte `start`: `@` followed by a maximal run
+    /// of ASCII digits is one name token (`@1`, `@007`). The name ends after the digits, so
+    /// `@1x` lexes as `@1` then `x`, and `@1_2` errors on the `_`. More than [`MAX_NAME_LEN`]
+    /// characters is [`LexErrorKind::NameTooLong`]; the whole run is consumed first, so the
+    /// error spans all of it.
+    fn arbitrary_constant(&mut self, start: usize) -> Result<TokenKind, LexError> {
+        self.bump(); // `@`
+        while self.peek_char().is_some_and(|c| c.is_ascii_digit()) {
+            self.bump();
+        }
+        let text = self.text(start, self.pos());
+        if text.chars().count() > MAX_NAME_LEN {
+            return Err(self.error(start, LexErrorKind::NameTooLong));
+        }
+        Ok(TokenKind::Name(text.to_string()))
     }
 
     /// Consumes the `.` at the cursor and returns it as the product operator

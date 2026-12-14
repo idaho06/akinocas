@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::lexer::is_arbitrary_constant;
+
 /// Built-in function names in v1.
 #[rustfmt::skip]
 pub const BUILTIN_FUNCTIONS: &[&str] = &[
@@ -244,17 +246,18 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
 /// whole words are not split.
 pub const LIMIT_DIRECTIONS: [&str; 2] = ["left", "right"];
 
-/// Splits one name token (a letter followed by letters, ASCII digits or `_`) into the byte ranges
-/// of its parts in character mode:
+/// Splits one name token (a letter followed by letters, ASCII digits or `_`, or an arbitrary
+/// constant `@n`) into the byte ranges of its parts in character mode:
 ///
-/// - a name containing `_`, or exactly `left` or `right`, is never split: one part;
+/// - an arbitrary constant (`@1`), a name containing `_`, or exactly `left` or `right`, is
+///   never split: one part;
 /// - otherwise, scanning left to right, the longest known name (see [`is_character_mode_name`])
 ///   starting at the current position is one part;
 /// - else a run of ASCII digits is one part, a number factor (`x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    // A name containing `_` is never split; nor are the limit directions.
-    if word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
+    // An arbitrary constant, a name containing `_` and the limit directions are never split.
+    if is_arbitrary_constant(word) || word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
         return std::iter::once(0..word.len()).collect();
     }
     // No known name is longer than this, so longer prefixes can never match.
