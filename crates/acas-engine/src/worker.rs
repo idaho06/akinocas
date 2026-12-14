@@ -5,7 +5,7 @@ use crate::{
     CancelToken, Engine, EngineError, EngineRequest, EngineResponse, PROTOCOL_VERSION, Ready,
     WorkerReply, WorkerRequest,
 };
-use acas_expr::{parse_canonical, print_canonical};
+use acas_expr::{ParseErrorKind, parse_canonical, print_canonical};
 use std::any::Any;
 use std::io::{self, BufRead, Write};
 use std::thread;
@@ -55,9 +55,11 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 /// - a panic in a job becomes `EngineError::Internal("panic: <message>")`, and serving goes on;
 /// - a result that nests deeper than [`MAX_RESULT_DEPTH`] levels is refused before it is
 ///   printed, one whose canonical text has more than `config.max_chars` characters, and one
-///   that `parse_canonical` does not accept, all give `EngineError::TooLarge`
-///   (`"result nests too deeply"` for the first and last, `"result has N characters"` for the
-///   middle);
+///   that `parse_canonical` does not accept, all give an error: `EngineError::TooLarge`
+///   `"result nests too deeply"` when the depth is over [`MAX_RESULT_DEPTH`] or the parser
+///   refuses the text as too deep, `EngineError::TooLarge` `"result has N characters"` over
+///   the character cap, and `EngineError::Internal` `"result does not parse back: …"` for
+///   any other parse failure;
 /// - a line that does not parse gives a reply with `EngineError::Internal`, with the job id
 ///   read from the line if it can be, and 0 otherwise;
 /// - EOF on `input` returns `Ok(())`. An I/O error is returned.
@@ -148,13 +150,16 @@ fn run_job<E: Engine>(
 pub const MAX_RESULT_DEPTH: usize = 1_000;
 
 /// The `TooLarge` message of a result that nests too deeply: deeper than [`MAX_RESULT_DEPTH`],
-/// or with a canonical text `parse_canonical` refuses.
+/// or with a canonical text `parse_canonical` refuses as too deep.
 const NESTS_TOO_DEEPLY: &str = "result nests too deeply";
 
 /// Caps an `Ok` result: each result may nest at most [`MAX_RESULT_DEPTH`] levels — checked
 /// first, before printing, because printing recurses once per level and a deeper tree could
 /// overflow the job thread's stack — its canonical text may have at most `max_chars`
-/// characters, and it must parse back. An `Err` passes through unchanged.
+/// characters, and it must parse back. Over the depth cap or a parser depth failure gives
+/// `TooLarge` [`NESTS_TOO_DEEPLY`], over the character cap gives `TooLarge` "result has N
+/// characters", and any other parse failure gives `Internal` "result does not parse back:
+/// …". An `Err` passes through unchanged.
 fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
     let Ok(output) = response else {
         return response;
@@ -170,8 +175,12 @@ fn check_caps(response: EngineResponse, max_chars: usize) -> EngineResponse {
                 "result has {chars} characters"
             )));
         }
-        if parse_canonical(&text).is_err() {
-            return Err(EngineError::TooLarge(NESTS_TOO_DEEPLY.into()));
+        if let Err(err) = parse_canonical(&text) {
+            return Err(if matches!(err.kind, ParseErrorKind::TooDeep) {
+                EngineError::TooLarge(NESTS_TOO_DEEPLY.into())
+            } else {
+                EngineError::Internal(format!("result does not parse back: {err}"))
+            });
         }
     }
     Ok(output)
