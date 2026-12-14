@@ -7,7 +7,7 @@ use crate::names::CONSTANTS;
 use crate::{Expr, Name};
 
 /// The distinct free variables of `expr`, in name order: every `Sym` except the constants
-/// (`pi`, `e`, `i`, `inf`), the bound variable inside its binder's body, a limit's direction,
+/// (`pi`, `e`, `i`, `inf`, `zoo`, `nan`), the bound variable inside its binder's body, a limit's direction,
 /// and a declaration's domain and interval (only its declared name is a variable).
 pub fn free_variables(expr: &Expr) -> BTreeSet<Name> {
     free_variable_names(expr).into_iter().cloned().collect()

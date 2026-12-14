@@ -285,7 +285,8 @@ fn write_power_base(expr: &Expr, in_exp: bool, out: &mut String) {
 }
 
 /// Appends a name: one letter as is, a Greek name as `\alpha` (`omicron` as `o`), `inf`
-/// as `\infty`, other multi-letter names as `\mathrm{…}`; each `_` opens a `_{…}` that the next
+/// as `\infty`, `zoo` as `\pm\infty`, `nan` as `?`, other multi-letter names as
+/// `\mathrm{…}`; each `_` opens a `_{…}` that the next
 /// part is printed into, closed after the last part — in a loop, so a name with very many
 /// subscripts does not recurse once per `_`.
 fn write_name(name: &str, out: &mut String) {
@@ -312,6 +313,10 @@ fn write_name_part(part: &str, out: &mut String) {
         out.push('o');
     } else if part == "inf" {
         out.push_str("\\infty");
+    } else if part == "zoo" {
+        out.push_str("\\pm\\infty");
+    } else if part == "nan" {
+        out.push('?');
     } else if GREEK_NAMES.contains(&part) {
         out.push('\\');
         out.push_str(part);

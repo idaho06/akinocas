@@ -11,7 +11,7 @@ use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
-    builtin_accepts, greek_letter_name, is_builtin_function, needs_parentheses,
+    builtin_accepts, canonical_constant, greek_letter_name, is_builtin_function, needs_parentheses,
     split_character_mode,
 };
 use crate::normal::vector_len;
@@ -518,7 +518,8 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
     })
 }
 
-/// Normalizes the left-side names (a Greek letter is stored by its name) and checks them
+/// Normalizes the left-side names (a Greek letter is stored by its name, a constant alias by
+/// its canonical constant) and checks them
 /// left to right: a reserved name gives `ReservedName`, a parameter equal to an earlier
 /// parameter `DuplicateParameter`. The parameters come back with their token spans.
 fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>), ParseError> {
@@ -540,19 +541,24 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
     Ok((name, params))
 }
 
-/// `name` with a single Greek letter replaced by its name: `α` → `alpha`.
+/// `name` with a single Greek letter replaced by its name (`α` → `alpha`) and a constant
+/// alias replaced by its canonical constant (`uinf` → `zoo`): the AST never holds an alias.
 fn normalize_name(name: impl Into<String>) -> String {
     let name = name.into();
-    match greek_letter_name(&name) {
-        Some(letter) => letter.to_string(),
+    if let Some(letter) = greek_letter_name(&name) {
+        return letter.to_string();
+    }
+    match canonical_constant(&name) {
+        Some(canonical) => canonical.to_string(),
         None => name,
     }
 }
 
-/// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`) may not
-/// be defined, used as a parameter or declared: `ReservedName` spanning that
+/// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`,
+/// `nan`) may not be defined, used as a parameter or declared: `ReservedName` spanning that
 /// name's token. `i` is reserved too, though it is an ordinary variable in the real
-/// domain — Derive refuses to redefine its constants `pi` and `î`.
+/// domain — Derive refuses to redefine its constants `pi` and `î`. The check runs on the
+/// normalized name, so an alias (`uinf`, `undef`) is refused on its own token's span.
 fn check_reserved(name: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_builtin_function(name) || CONSTANTS.contains(&name) {
         return Err(ParseError {
@@ -1073,7 +1079,8 @@ impl<'a> Parser<'a> {
     }
 
     /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its
-    /// name; a function name becomes an application — with `(` a parenthesized call, without
+    /// name, a constant alias by its canonical constant; a function name becomes an
+    /// application — with `(` a parenthesized call, without
     /// one a simple argument — and anything else a plain `Sym`.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         let name = normalize_name(name);

@@ -49,7 +49,21 @@ pub const LIST_GENERATORS: &[&str] = &[
 ];
 
 /// Reserved constant names.
-pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf"];
+pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan"];
+
+/// The input aliases of the constants and the canonical constant each stands for:
+/// `uinf` is the undirected infinity `zoo`, `undef` the undefined `nan`. The AST never
+/// holds an alias: the parser normalizes it to the canonical name.
+pub const CONSTANT_ALIASES: &[(&str, &str)] = &[("uinf", "zoo"), ("undef", "nan")];
+
+/// The canonical constant for the alias `name` (`uinf` → `zoo`), or `None` when `name`
+/// is not an alias.
+pub fn canonical_constant(name: &str) -> Option<&'static str> {
+    CONSTANT_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map(|(_, canonical)| *canonical)
+}
 
 /// The declaration domains as stored in child 1 of a `Declare` node, lowercase
 /// `real`, `integer`, `complex`.
@@ -182,11 +196,13 @@ impl UserNames {
     }
 }
 
-/// Whether `name` is a known name in character mode: a built-in function, a constant, one
-/// of the 12 character-mode Greek names, or a user-defined name.
+/// Whether `name` is a known name in character mode: a built-in function, a constant or
+/// constant alias ([`CONSTANT_ALIASES`]), one of the 12 character-mode Greek names, or a
+/// user-defined name.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
     is_builtin_function(name)
         || CONSTANTS.contains(&name)
+        || canonical_constant(name).is_some()
         || CHARACTER_MODE_GREEK.contains(&name)
         || user.get(name).is_some()
 }
@@ -243,14 +259,15 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode: the longest built-in
-/// function (the matrix functions and list generators included), constant, character-mode
-/// Greek name, or user-defined name.
+/// function (the matrix functions and list generators included), constant or constant
+/// alias, character-mode Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
         .chain(MATRIX_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
         .chain(CONSTANTS.iter())
+        .chain(CONSTANT_ALIASES.iter().map(|(alias, _)| alias))
         .chain(CHARACTER_MODE_GREEK.iter())
         .map(|name| name.len())
         .chain(user.0.keys().map(String::len))

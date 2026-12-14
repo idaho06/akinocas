@@ -493,7 +493,8 @@ impl Printer<'_> {
     }
 
     /// Appends one `_`-free part of a name: digits as `<mn>`, one letter or a Greek name
-    /// as `<mi>`, `inf` as ∞, anything else escaped in `<mi>`.
+    /// as `<mi>`, `inf` as ∞, `zoo` as ±∞ in a row, `nan` as `?`, anything else escaped
+    /// in `<mi>`.
     fn write_name_part(&mut self, part: &str) {
         if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) {
             self.token("mn", part);
@@ -501,6 +502,10 @@ impl Printer<'_> {
             self.token("mi", part);
         } else if part == "inf" {
             self.out.push_str("<mi>∞</mi>");
+        } else if part == "zoo" {
+            self.out.push_str("<mrow><mo>±</mo><mi>∞</mi></mrow>");
+        } else if part == "nan" {
+            self.out.push_str("<mi>?</mi>");
         } else if let Some(letter) = greek_letter(part) {
             self.out.push_str("<mi>");
             self.out.push(letter);
