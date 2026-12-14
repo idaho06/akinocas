@@ -546,13 +546,10 @@ fn check_target_names(target: &DefinitionTarget) -> Result<(String, Vec<DefName>
 /// canonical function (`conjugate` → `conj`): the AST never holds an alias.
 fn normalize_name(name: impl Into<String>) -> String {
     let name = name.into();
-    match greek_letter_name(&name)
+    greek_letter_name(&name)
         .or_else(|| canonical_constant(&name))
         .or_else(|| canonical_function(&name))
-    {
-        Some(normalized) => normalized.to_string(),
-        None => name,
-    }
+        .map_or(name, str::to_string)
 }
 
 /// A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`,

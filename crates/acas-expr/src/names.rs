@@ -70,10 +70,7 @@ pub const CONSTANT_ALIASES: &[(&str, &str)] = &[("uinf", "zoo"), ("undef", "nan"
 /// The canonical constant for the alias `name` (`uinf` → `zoo`), or `None` when `name`
 /// is not an alias.
 pub fn canonical_constant(name: &str) -> Option<&'static str> {
-    CONSTANT_ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == name)
-        .map(|(_, canonical)| *canonical)
+    canonical_alias(CONSTANT_ALIASES, name)
 }
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
@@ -84,7 +81,13 @@ pub const FUNCTION_ALIASES: &[(&str, &str)] = &[("conjugate", "conj"), ("arg", "
 /// The canonical function for the alias `name` (`conjugate` → `conj`), or `None` when
 /// `name` is not an alias.
 pub fn canonical_function(name: &str) -> Option<&'static str> {
-    FUNCTION_ALIASES
+    canonical_alias(FUNCTION_ALIASES, name)
+}
+
+/// The canonical name for the alias `name` in `aliases`, or `None` when `name` is not an
+/// alias in the table.
+fn canonical_alias<'a>(aliases: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
+    aliases
         .iter()
         .find(|(alias, _)| *alias == name)
         .map(|(_, canonical)| *canonical)
@@ -114,6 +117,10 @@ pub fn capitalize_first(word: &str) -> String {
 /// The six trigonometric functions whose single argument is an angle, so the angle unit
 /// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
 pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];
+
+/// The four complex-part functions, each taking one complex expression: `re`, `im`, `conj`,
+/// `phase` — also listed in [`BUILTIN_FUNCTIONS`].
+pub const COMPLEX_PART_FUNCTIONS: &[&str] = &["re", "im", "conj", "phase"];
 
 /// All lowercase Greek letter names; every one is recognised in word mode.
 pub const GREEK_NAMES: &[&str] = &[
@@ -293,8 +300,12 @@ fn longest_known_name_len(user: &UserNames) -> usize {
         .chain(MATRIX_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
         .chain(CONSTANTS.iter())
-        .chain(CONSTANT_ALIASES.iter().map(|(alias, _)| alias))
-        .chain(FUNCTION_ALIASES.iter().map(|(alias, _)| alias))
+        .chain(
+            CONSTANT_ALIASES
+                .iter()
+                .chain(FUNCTION_ALIASES.iter())
+                .map(|(alias, _)| alias),
+        )
         .chain(CHARACTER_MODE_GREEK.iter())
         .map(|name| name.len())
         .chain(user.0.keys().map(String::len))
