@@ -66,7 +66,7 @@ Gap numbers keep the numbering of the 2026-12-14 replay.
    systems answer "infinitely many solutions (ideal is positive-dimensional…)", which is misleading. Dependent
    `[x+y=27,2x+2y=54]` and `3x+1=3x+1` are errors (Derive: `[x=@1,y=27-@1]`, `x=@1`). Blocks the whole second half of
    chapter 6 and the general-solution check.
-4. **Trig Expand (P11.9) (open)**, plus `sin(x+pi)` → `-sin(x)` and `cot`.
+4. **Trig Expand (P11.9) (in progress, ADR 0051)**, plus `sin(x+pi)` → `-sin(x)` and `cot`.
 5. **Session precision `digits` (P11.10) (open)**; `approximate` does not fold numbers next to a variable
    (`x + 2.692582404 - 3.5`).
 6. **Divergent improper integrals (open):** `∫1/x` from 1 to `inf` stays `int(…)` (Derive `inf`).

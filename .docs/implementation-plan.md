@@ -3701,12 +3701,16 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   and expressions (`[x, [cos t, sin t], x^3]`) does not parse (`BadMatrix`), so a mixed family cannot be typed; the
   Plot rules marked Unverified in ADR 0049 are not checked against Derive's own plot.
 
-### P11.9 Trig expand
-- **Executor:** Claude spike first, then vibe. **Scope:** `acas-mcp` (`simplify` gets `trig`), `acas-commands`
-  (`mcp.rs::engine_op`), `acas-symplex` only if the printed form differs. Trigonometry is a command option
-  (ADR 0019) and the GUI form already has it: no menu entry and no `set_option`.
-- **Acceptance (check 69, Derive's own forms):** `sin(x+y)` → `cos x sin y + sin x cos y`; `sin(2x)` →
-  `2 sin x cos x`; `cos(3x)` → `cos x (1 − 4 sin²x)`; `sin(6x)` → `6 sin x cos x − 32 sin³x cos³x`.
+### P11.9 Trig expand and pi shifts (ADR 0051)
+- **Executor:** Claude (docs, tests) → vibe, one job per step, then vibe `simplify` after S2 and S3.
+- **Steps:** S1 MCP `simplify` gets `trig` (`acas-mcp` `tools.rs`/`content.rs`, `acas-commands` `mcp.rs`); S2 fixed-point expander
+  (`acas-symplex` `ops/trig.rs`, hooked into `simplify_one`: `tan`/`cot` to `sin/cos`, `expand_trig()` repeated, parity and constants
+  folded, round and size caps); S3 `pi` shifts reduce in Auto (`sin(x+pi)` → `-sin(x)`); S4 replay tests in
+  `acas-app/tests/exploring_derive.rs`. Trigonometry is a command option (ADR 0019) and the GUI form already has it: no menu entry and
+  no `set_option`; `log` and `branch` on MCP `simplify` come with P11.10.
+- **Acceptance:** Derive's forms are not reproduced (checks 97–99; owner 2026-12-15): `sin(x+y)`, `sin(x-y)`, `sin(x+pi/6)`,
+  `sin(2*x+y)`, `tan(x+y)`, `sin(2x)`, `cos(3x)`, `sin(6x)` expand to an expression equal to the input at fixed numeric points, with golden
+  forms pinned; `sin(n*x)` and `tan(x)` stay; `sin(x+180deg)` → `-sin(x)`, `cos(x+pi)` → `-cos(x)`, `cot(x+pi)` → `cot(x)`.
 
 ### P11.10 ADR 0044: `set_option`/`get_options`, session `digits` (the `deg` item moved to P11.12)
 - **Executor:** Claude (confirm ADR) → vibe, two commits.

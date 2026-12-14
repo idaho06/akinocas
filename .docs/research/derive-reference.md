@@ -845,6 +845,21 @@ that printed nothing is not a result.
 96. **Not run:** Factor Rational of the quotients of check 89 (`f 1 enter r enter enter` printed no result for several-variable
     quotients; the single-variable `4*(3*x+2)/(4*(2*x+1))` gave `(3*x+2)/(2*x+1)`).
 
+### Checks for Trigonometry Expand and the pi shifts (Claude, 2026-12-15, with `just derive`, one entry per run; Unverified until a test pins each)
+
+97. **Expand of sums and differences** (`m t e enter`, then `s 1 enter`): `SIN(x-y)` → `SIN(x)*COS(y)-COS(x)*SIN(y)`;
+    `SIN(x+pi/6)` → `COS(x)/2+SQRT(3)*SIN(x)/2` (the constants `COS(pi/6)`, `SIN(pi/6)` are evaluated);
+    `SIN(2*x+y)` → `2*COS(x)^2*SIN(y)+2*SIN(x)*COS(x)*COS(y)-SIN(y)` (the expansion is recursive: `2*x` is expanded, too).
+98. **Expand of multiples and of `TAN`, `COT`:** `COS(2*x)` → `2*COS(x)^2-1`; `COS(3*x)` → `COS(x)*(1-4*SIN(x)^2)`;
+    `COS(4*x)` → `1-8*SIN(x)^2*COS(x)^2`; `TAN(x+y)` → `(COS(x)*SIN(y)+SIN(x)*COS(y))/(COS(x)*COS(y)-SIN(x)*SIN(y))`;
+    `TAN(2*x)` → `2*SIN(x)*COS(x)/(2*COS(x)^2-1)`; `COT(x+y)` → `(COS(x)*COS(y)-SIN(x)*SIN(y))/(COS(x)*SIN(y)+SIN(x)*COS(y))`.
+    Derive's written form mixes sines and cosines per multiple (`cos 2x` toward cosines, `cos 3x` toward sines), so no one rule
+    reproduces the text: AkinoCAS gives an equal function in its own form (owner, 2026-12-15: equivalence is accepted).
+    `SIN(3*x)` printed nothing in 60 s.
+99. **Pi shifts reduce in Simplify without any option:** `SIN(x+pi)`, `SIN(x+180 deg)` and `SIN(x-pi)` → `-SIN(x)`;
+    `COS(x+pi)` → `-COS(x)`; `SIN(x+3*pi/2)` → `-COS(x)`; `COT(x+pi)` → `COT(x)`. `TAN(x+pi)` printed nothing in 60 s (not a
+    reference). symplex reduces `sin(x+pi/2)`, `sin(x+2*pi)` and `tan(x+pi)` but not `sin(x+pi)` or `cos(x+pi)`.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
