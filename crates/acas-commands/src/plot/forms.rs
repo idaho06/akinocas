@@ -4,12 +4,12 @@
 
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
-use acas_plot::Angle;
+use acas_plot::{Angle, CurveKind};
 use acas_session::PlotView;
 
 use crate::effect::Effect;
-use crate::form::{self, FormState};
-use crate::spec::{CommandId, CommandSpec};
+use crate::form::{self, FieldKind, FormState};
+use crate::spec::{ArgKind, CommandId, CommandSpec};
 use crate::state::AppState;
 
 use super::{angle, finish_add, store_view};
@@ -67,9 +67,9 @@ pub(crate) fn submit_options(
 }
 
 /// Opens `plot.add`'s parameter-range form for the parameter `param`: two expression fields
-/// `min`/`max`, labelled after the parameter (`t min`, `t max`) and defaulting to −π..π.
-/// Nothing is plotted yet — the pending add in [`super::PlotState::pending`] is finished by
-/// the submit.
+/// `min`/`max`, labelled after the parameter (`t min`, `t max`) and defaulting to −π..π, then a
+/// plain `points` field, empty by default (empty = a continuous curve). Nothing is plotted yet —
+/// the pending add in [`super::PlotState::pending`] is finished by the submit.
 pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
     let bound = |name: &str, text: &str| {
         form::expr_field(name, &format!("{} {name}", param.as_str()), text)
@@ -77,36 +77,85 @@ pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
     form::open_fields(
         state,
         CommandId::new("plot.add"),
-        vec![bound("min", "-pi"), bound("max", "pi")],
+        vec![
+            bound("min", "-pi"),
+            bound("max", "pi"),
+            // A plain text field: empty means a continuous curve, else a dot count.
+            form::field(
+                "points",
+                "points",
+                FieldKind::Arg(ArgKind::Int {
+                    default: 0,
+                    min: 2,
+                    max: 10000,
+                }),
+                "",
+            ),
+        ],
     );
 }
 
 /// `form.submit` of `plot.add`'s parameter-range form: each bound is parsed and
 /// evaluated as a constant — a failure sets that field's error — and a min not below its max
 /// sets the max field's error (`must be more than t min`), as does a range too narrow to draw;
-/// the form stays open and nothing is plotted. On success the pending curve is added with the
-/// range as typed, kept as the two parsed expressions, and the rest of `plot.add` follows
-/// ([`finish_add`]): the curve becomes the current one, the pane opens Beside when it is
-/// Hidden, the selection is cleared and the mode becomes Plot.
+/// the `points` field is empty for a continuous curve, else a whole number from 2 to 10000 — any
+/// other text sets its error (`a whole number from 2 to 10000`). A refused field keeps the form
+/// open and nothing is plotted. On success every pending curve that classifies as parametric
+/// gets the range as typed, kept as the two parsed expressions, and the point count, and the
+/// rest of `plot.add` follows ([`finish_add`]): the curves are added in one undo step, the first
+/// of them becomes the current one, the pane opens Beside when it is Hidden, the selection is
+/// cleared and the mode becomes Plot.
 pub(crate) fn submit_range(
     state: &mut AppState,
     spec: &CommandSpec,
     mut form: FormState,
 ) -> Vec<Effect> {
     // The pending add is only taken on success, so a refused submit can be tried again.
-    let Some(mut curve) = state.plot.pending.clone() else {
+    if state.plot.pending.is_empty() {
         form::close(state);
         return Vec::new();
-    };
-    let count = form.fields.len();
-    let Some(bounds) = parse_bounds(state, &mut form, count) else {
+    }
+    let pending = state.plot.pending.clone();
+    let Some(bounds) = parse_bounds(state, &mut form, 2) else {
         return form::refuse_submit(state, spec, form);
     };
-    curve.range = Some((bounds[0].0.clone(), bounds[1].0.clone()));
-    state.plot.pending = None;
+    let Some(points) = parse_points(&mut form) else {
+        return form::refuse_submit(state, spec, form);
+    };
+    let range = Some((bounds[0].0.clone(), bounds[1].0.clone()));
+    let mut curves = pending;
+    for curve in &mut curves {
+        if matches!(
+            acas_plot::classify(&curve.expr),
+            Ok(CurveKind::Parametric { .. })
+        ) {
+            curve.range = range.clone();
+            curve.discrete = points;
+        }
+    }
+    state.plot.pending.clear();
     form::close(state);
-    finish_add(state, curve);
+    finish_add(state, curves);
     Vec::new()
+}
+
+/// The `points` field (the third one) of the range form: empty after trimming for a continuous
+/// curve — `Some(None)` — else a whole number from 2 to 10000 as `Some(Some(count))`; any other
+/// text sets the field's error to `a whole number from 2 to 10000` and gives `None`.
+fn parse_points(form: &mut FormState) -> Option<Option<u32>> {
+    let field = form.fields.get_mut(2)?;
+    let text = field.text.trim();
+    if text.is_empty() {
+        return Some(None);
+    }
+    match form::parse_int(text, 2, 10000) {
+        // `parse_int` bounds the value to 2..=10000, so it always fits a `u32`.
+        Ok(value) => Some(Some(u32::try_from(value).ok()?)),
+        Err(message) => {
+            field.error = Some(message);
+            None
+        }
+    }
 }
 
 /// Parses the first `count` of `form`'s fields as constant bounds (see [`parse_bound`]), setting

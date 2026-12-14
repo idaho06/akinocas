@@ -261,7 +261,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "form.prev" => form::move_focus(state, false),
         "form.submit" => return submit(state, registry, false),
         "form.submit_simplify" => return submit(state, registry, true),
-        "form.cancel" => form::cancel(state),
+        "form.cancel" => plot::cancel_form(state),
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical),

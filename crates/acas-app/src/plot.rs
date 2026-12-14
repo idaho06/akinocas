@@ -16,7 +16,7 @@ use acas_plot::{Angle, CompiledCurve, CurveStyle, View, classify, compile_curve,
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
-    HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, VLine,
+    HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, Points, VLine,
 };
 
 /// The fraction of the window the pane takes by default: half of it — the help
@@ -139,11 +139,11 @@ pub(crate) fn show(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> 
 }
 
 /// Draws the plot into the pane's `ui`: the bounds from the session's plot view, set
-/// every frame; the grid and the aspect lock from the view; one `Line` per cached polyline,
-/// coloured by the curve's session position in the palette, all of a curve under its one legend
-/// name; the cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the
-/// data rect for [`PlotPane::frame`] and reports its pixel size when it changed. Returns the
-/// mouse actions.
+/// every frame; the grid and the aspect lock from the view; each curve as its cached polylines
+/// — a `Line` per polyline, or `Points` (dots) for a point set or a discrete curve —, coloured by
+/// the curve's session position in the palette, all of a curve under its one legend name; the
+/// cross as an unnamed `VLine` + `HLine`, so it stays out of the legend. Records the data rect
+/// for [`PlotPane::frame`] and reports its pixel size when it changed. Returns the mouse actions.
 fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action> {
     let session_view = *state.session.plot_view();
     let view = stored_view(state);
@@ -180,14 +180,25 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
         ));
         for (entry, points) in entries.iter().zip(polylines) {
             let color = colour(entry.index);
-            for polyline in points {
-                plot_ui.line(
-                    // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
-                    // adaptive sampler's refined points are closer than a pixel near a vertex.
-                    Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
-                        .allow_band(false)
-                        .color(color),
-                );
+            if entry.curve.style() == CurveStyle::Dots {
+                // A point set or a discrete curve: one dot per sampled point.
+                for polyline in points {
+                    plot_ui.points(
+                        Points::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
+                            .radius(3.0)
+                            .color(color),
+                    );
+                }
+            } else {
+                for polyline in points {
+                    plot_ui.line(
+                        // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
+                        // adaptive sampler's refined points are closer than a pixel near a vertex.
+                        Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
+                            .allow_band(false)
+                            .color(color),
+                    );
+                }
             }
         }
         // The cross: unnamed, so the legend lists the curves only.
@@ -371,14 +382,19 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
     acas_plot::svg::render(&curves, &view, size, state.session.plot_view().grid)
 }
 
-/// Compiles the session's `curves` in `angle` into a cache keyed by them. A curve that fails to
-/// classify or compile is skipped silently.
+/// Compiles the session's `curves` in `angle` into a cache keyed by them, each with a point count
+/// (`Curve::discrete`) compiled as that many dots. A curve that fails to classify or compile is
+/// skipped silently.
 fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCache {
     let entries = curves
         .iter()
         .enumerate()
         .filter_map(|(index, curve)| {
-            let compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
+            let mut compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
+            // A discrete curve (Derive's Discrete mode) is drawn as its dots.
+            if let Some(n) = curve.discrete {
+                compiled = compiled.discrete(n);
+            }
             Some(CompiledEntry {
                 index,
                 curve: compiled,

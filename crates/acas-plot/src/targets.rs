@@ -34,19 +34,19 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
         Expr::Node(Head::Fn(name), _) if name.as_str() == "iterates" => {
             Err(PlotError::unsupported("iterates"))
         }
-        Expr::Node(Head::Matrix, rows) => split_list(rows.clone()),
-        Expr::Node(Head::Vector, items) => split_list(items.clone()),
+        Expr::Node(Head::Matrix, rows) => split_list(expr, rows.clone()),
+        Expr::Node(Head::Vector, items) => split_list(expr, items.clone()),
         _ => Ok(vec![expr.clone()]),
     }
 }
 
-/// Splits a list (or a matrix's rows): all constant pairs are one point-set target, a 2-element
-/// list of non-lists in at most one variable is one target, anything else is split element by
-/// element.
-fn split_list(items: Vec<Expr>) -> Result<Vec<Expr>, PlotError> {
+/// Splits a list (or a matrix's rows) `items` of the original expression `original`: all constant
+/// pairs are one point-set target, kept as typed (a matrix stays a matrix), a 2-element list of
+/// non-lists in at most one variable is one target, anything else is split element by element.
+fn split_list(original: &Expr, items: Vec<Expr>) -> Result<Vec<Expr>, PlotError> {
     if !items.is_empty() && items.iter().all(is_constant_pair) {
         // A point set: one target, drawn as dots.
-        return Ok(vec![Expr::Node(Head::Vector, items)]);
+        return Ok(vec![original.clone()]);
     }
     if items.len() == 2 && !items.iter().any(is_list) {
         let vars: BTreeSet<Name> = items.iter().flat_map(free_variables).collect();

@@ -16,6 +16,7 @@ use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
 use crate::env::env_from;
+use crate::form;
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
@@ -36,9 +37,9 @@ pub struct PlotState {
     pub current: usize,
     /// The parameter of the traced point on a parametric curve.
     pub trace_t: f64,
-    /// A parametric `plot.add` waiting for its range form's submit: the curve to
-    /// add, with no range yet.
-    pub(crate) pending: Option<Curve>,
+    /// The curves a parametric `plot.add` is waiting to add on its range form's submit — every
+    /// target of the `P`, parametric or not; empty when no range form is open.
+    pub(crate) pending: Vec<Curve>,
 }
 
 impl Default for PlotState {
@@ -51,7 +52,7 @@ impl Default for PlotState {
             trace: false,
             current: 0,
             trace_t: 0.0,
-            pending: None,
+            pending: Vec::new(),
         }
     }
 }
@@ -91,16 +92,18 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 }
 
 /// `plot.add` (P; the Plot menu's Plot selection): the highlighted entry's expression — the
-/// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as a
-/// new curve of the plot, then Plot mode with the selection cleared. The curve is the target
-/// with the definitions expanded, classified and compiled as acas-plot says; anything that
-/// cannot be plotted is refused with `Plot: <reason>` and nothing changes — no curve, no pane,
-/// no mode. The pane opens where it was last visible when it is Hidden, Beside at first. A
-/// parametric curve first opens its parameter-range form and is added on the form's submit.
+/// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as
+/// one or more curves of the plot: the target with the definitions expanded, split into every
+/// expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a point set, a
+/// list), each classified and compiled as acas-plot says. Anything that cannot be plotted is
+/// refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode. The pane
+/// opens where it was last visible when it is Hidden, Beside at first. When any target is
+/// parametric, ALL the curves first go to [`PlotState::pending`] — nothing is added yet — and the
+/// range form opens for the first parametric target's parameter; the form's submit adds them.
 /// Plotting needs no engine, so it is not refused while a job runs — unless
 /// `Preferences::simplify_first` is on: then `P` is refused with the busy message while a job
 /// runs, and otherwise sends ONE Simplify job on the expanded expression; the job's reply
-/// becomes the curve (see [`add_simplified`]). Returns the job's one [`Effect::RunEngine`],
+/// becomes the curve(s) (see [`add_simplified`]). Returns the job's one [`Effect::RunEngine`],
 /// or no effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if state.prefs.simplify_first && refuse_if_busy(state) {
@@ -111,38 +114,45 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
-    match classify_target(state, &target) {
-        Ok((expanded, kind)) => {
+    match plot_targets_of(state, &target) {
+        Ok((expanded, targets)) => {
             if state.prefs.simplify_first {
                 return crate::run::start_plot_simplify(state, expanded, source);
             }
-            add_classified(state, expanded, kind, source);
+            add_targets(state, targets, source);
         }
         Err(error) => state.error(format!("Plot: {error}")),
     }
     Vec::new()
 }
 
-/// The reply of a `plot.add` simplify-first job: the engine's first result `expr`
-/// is expanded, classified and compiled again, exactly as [`add`] does with its target, and added
-/// as the curve of the source entry `source` — a parametric result through its range form. A
-/// result that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The
-/// engine's `note`, when there is one, is shown once the curve is decided.
+/// The reply of a `plot.add` simplify-first job: the engine's first result `expr` is expanded,
+/// split, classified and compiled again, exactly as [`add`] does with its target, and added as
+/// the source entry `source`'s curves — a parametric result through its range form. A result
+/// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
+/// `note`, when there is one, is shown once the curves are decided.
 pub(crate) fn add_simplified(
     state: &mut AppState,
     expr: Expr,
     source: Option<EntryId>,
     note: Option<String>,
 ) {
-    match classify_target(state, &expr) {
-        Ok((expanded, kind)) => {
-            add_classified(state, expanded, kind, source);
+    match plot_targets_of(state, &expr) {
+        Ok((_, targets)) => {
+            add_targets(state, targets, source);
             if let Some(note) = note {
                 state.info(note);
             }
         }
         Err(error) => state.error(format!("Plot: {error}")),
     }
+}
+
+/// `form.cancel` (Esc): closes the open form back to the mode it was opened from and drops a
+/// pending `plot.add`'s curves — Esc plots nothing.
+pub(crate) fn cancel_form(state: &mut AppState) {
+    state.plot.pending.clear();
+    form::cancel(state);
 }
 
 /// `plot.exit` (Esc in Plot mode): back to the algebra window; the pane and the curves stay, the
@@ -185,68 +195,86 @@ pub(crate) fn switch_pane_location(state: &mut AppState) {
     state.session.set_pane(next);
 }
 
-/// Adds the expanded target `expanded` of kind `kind` as a new curve of the plot from the source
-/// entry `source`: a parametric curve first opens its parameter-range form —
-/// nothing is added yet, the form's submit finishes the job through [`PlotState::pending`] and
-/// [`open_range_form`] — and anything else goes through [`finish_add`], which adds the curve or
-/// makes an already plotted one current.
-fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source: Option<EntryId>) {
-    if let CurveKind::Parametric { param, .. } = &kind {
-        state.plot.pending = Some(Curve {
-            expr: expanded,
+/// Adds the validated plot `targets` — each an expression and its kind — of one `plot.add` as
+/// curves from the source entry `source`: when any target is parametric, ALL of them go to
+/// [`PlotState::pending`] — nothing is added yet — and the range form opens for the first
+/// parametric target's parameter, its submit finishing them through [`submit_range`]; otherwise
+/// they are added at once through [`finish_add`].
+fn add_targets(state: &mut AppState, targets: Vec<(Expr, CurveKind)>, source: Option<EntryId>) {
+    let first_param = targets.iter().find_map(|(_, kind)| match kind {
+        CurveKind::Parametric { param, .. } => Some(param.clone()),
+        _ => None,
+    });
+    let curves = targets
+        .into_iter()
+        .map(|(expr, _)| Curve {
+            expr,
             source,
             range: None,
             discrete: None,
-        });
-        open_range_form(state, param);
+        })
+        .collect::<Vec<_>>();
+    if let Some(param) = first_param {
+        state.plot.pending = curves;
+        open_range_form(state, &param);
     } else {
-        finish_add(
-            state,
-            Curve {
-                expr: expanded,
-                source,
-                range: None,
-                discrete: None,
-            },
-        );
+        finish_add(state, curves);
     }
 }
 
-/// The index of the curve that plots `expr` with the parameter range `range` — `None` for no
-/// range — if one does.
-fn plotted_index(state: &AppState, expr: &Expr, range: Option<&(Expr, Expr)>) -> Option<usize> {
-    state
-        .session
-        .curves()
-        .iter()
-        .position(|curve| curve.expr == *expr && curve.range.as_ref() == range)
+/// The index of the plotted curve that is exactly `curve` — same expression, parameter range and
+/// point count — if there is one.
+fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
+    state.session.curves().iter().position(|c| {
+        c.expr == curve.expr && c.range == curve.range && c.discrete == curve.discrete
+    })
 }
 
-/// The target `target` with the session's definitions expanded and classified with
-/// [`acas_plot::classify`], validated by compiling every expression of the kind with
-/// [`compile_curve`] in the session's angle unit — or the first failure's
-/// message, for `Plot: <reason>` on the status line.
-fn classify_target(state: &AppState, target: &Expr) -> Result<(Expr, CurveKind), String> {
+/// The target `target` with the session's definitions expanded, split into every expression to
+/// plot by [`acas_plot::plot_targets`] — a `vector(…)` family element, a point set, a list
+/// element, the expression itself — each classified with [`acas_plot::classify`] and validated
+/// by compiling it with [`compile_curve`] in the session's angle unit: the expanded target and
+/// its `(expression, kind)` targets, or the first failure's message, for `Plot: <reason>` on the
+/// status line.
+fn plot_targets_of(
+    state: &AppState,
+    target: &Expr,
+) -> Result<(Expr, Vec<(Expr, CurveKind)>), String> {
     let expanded = env_from(state.session.definitions())
         .expand(target)
         .map_err(|error| error.to_string())?;
-    let kind = acas_plot::classify(&expanded).map_err(|error| error.to_string())?;
-    compile_curve(&kind, angle(state)).map_err(|error| error.to_string())?;
-    Ok((expanded, kind))
+    let targets = acas_plot::plot_targets(&expanded).map_err(|error| error.to_string())?;
+    let mut classified = Vec::with_capacity(targets.len());
+    for target in targets {
+        let kind = acas_plot::classify(&target).map_err(|error| error.to_string())?;
+        compile_curve(&kind, angle(state)).map_err(|error| error.to_string())?;
+        classified.push((target, kind));
+    }
+    Ok((expanded, classified))
 }
 
-/// The rest of `plot.add` once its curve is decided: a curve already plotted with the same
-/// expression and range is made current instead of added again — a copy would get another
-/// colour and merge with the first in the legend — and otherwise the curve is added and
-/// becomes the current one, the pane opens Beside when it is Hidden, the selection is cleared
-/// and the mode becomes Plot.
-fn finish_add(state: &mut AppState, curve: Curve) {
-    if let Some(index) = plotted_index(state, &curve.expr, curve.range.as_ref()) {
-        show_curve(state, index);
-        return;
+/// The rest of `plot.add` once its curves are decided: a curve already plotted — same expression,
+/// range and point count — is skipped, so `P` again on the same family adds nothing, the rest
+/// are added with ONE [`acas_session::Session::add_curves`] call (one undo step), and the first
+/// curve of the list, existing or new, becomes the current one through [`show_curve`].
+fn finish_add(state: &mut AppState, curves: Vec<Curve>) {
+    let mut first: Option<usize> = None;
+    let mut fresh = Vec::new();
+    for curve in curves {
+        match plotted_index(state, &curve) {
+            Some(index) => first = first.or(Some(index)),
+            None => {
+                first = first.or(Some(state.session.curves().len() + fresh.len()));
+                fresh.push(curve);
+            }
+        }
     }
-    state.session.add_curve(curve);
-    show_curve(state, state.session.curves().len() - 1);
+    if !fresh.is_empty() {
+        state.session.add_curves(fresh);
+    }
+    if let Some(index) = first {
+        show_curve(state, index);
+    }
 }
 
 /// Makes the curve at `index` the current one and shows the plot: the pane opens where it was
