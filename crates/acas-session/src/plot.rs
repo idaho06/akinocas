@@ -17,10 +17,15 @@ pub struct Curve {
     pub source: Option<EntryId>,
     /// A parametric curve's parameter range `(min, max)`, as typed (`-pi`, `pi`).
     pub range: Option<(Expr, Expr)>,
-    /// The number of points of a discrete parametric curve, drawn as dots; `None` is a
-    /// continuous curve.
+    /// The number of points of a discrete parametric curve, drawn as dots, within
+    /// [`MIN_DISCRETE`]..=[`MAX_DISCRETE`]; `None` is a continuous curve.
     pub discrete: Option<u32>,
 }
+
+/// The smallest discrete point count a curve may hold ([`Curve::discrete`]).
+pub const MIN_DISCRETE: u32 = 2;
+/// The largest discrete point count a curve may hold ([`Curve::discrete`]).
+pub const MAX_DISCRETE: u32 = 10_000;
 
 /// The visible region and the pane options, in data coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]

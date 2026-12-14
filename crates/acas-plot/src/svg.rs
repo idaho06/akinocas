@@ -41,6 +41,10 @@ pub const PALETTE: &[[u8; 3]] = &[
     [0xD5, 0x5E, 0x00], // vermillion
 ];
 
+/// The radius of a dot, in pixels — the one the SVG's circles, the PNG's discs and the pane's
+/// points all draw with.
+pub const DOT_RADIUS: f64 = 3.0;
+
 /// One curve to draw: its sampled polylines (data coordinates), colour and legend label.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgCurve {
@@ -144,18 +148,62 @@ pub fn to_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> [f64; 2] {
     [px, py]
 }
 
+/// The x and y ticks of a `size` picture showing `view`: the grid both renderers draw.
+pub(crate) fn grid_ticks(view: &View, size: (u32, u32)) -> (Vec<f64>, Vec<f64>) {
+    let (w, h) = size;
+    (
+        ticks(view.x.0, view.x.1, (w / 80).max(2) as usize),
+        ticks(view.y.0, view.y.1, (h / 40).max(2) as usize),
+    )
+}
+
+/// The pixel positions of the x and y axes of a `size` picture showing `view`, each `Some`
+/// when zero is in the other axis' range (ends included): the x axis' y pixel, then the
+/// y axis' x pixel.
+pub(crate) fn axis_pixels(view: &View, size: (u32, u32)) -> (Option<f64>, Option<f64>) {
+    let x_axis = (view.y.0 <= 0.0 && 0.0 <= view.y.1).then(|| to_pixel(view, size, [0.0, 0.0])[1]);
+    let y_axis = (view.x.0 <= 0.0 && 0.0 <= view.x.1).then(|| to_pixel(view, size, [0.0, 0.0])[0]);
+    (x_axis, y_axis)
+}
+
+/// The pixel of the data point `p` in a `size` picture showing `view`, when both coordinates
+/// are finite and inside the picture; `None` when the point draws nothing.
+pub(crate) fn visible_pixel(view: &View, size: (u32, u32), p: [f64; 2]) -> Option<[f64; 2]> {
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let [px, py] = to_pixel(view, size, p);
+    (px.is_finite() && py.is_finite() && (0.0..=w).contains(&px) && (0.0..=h).contains(&py))
+        .then_some([px, py])
+}
+
 /// The SVG document of the plot (see the module docs).
 pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) -> String {
     let (w, h) = size;
-    let (wf, hf) = (f64::from(w), f64::from(h));
     let mut out = String::new();
     let _ = writeln!(
         out,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">"
     );
     let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>");
-    let xs = ticks(view.x.0, view.x.1, (w / 80).max(2) as usize);
-    let ys = ticks(view.y.0, view.y.1, (h / 40).max(2) as usize);
+    furniture(&mut out, view, size, grid);
+    // The curves are clipped to the picture: a sampler keeps points off the picture.
+    let _ = writeln!(
+        out,
+        "<defs><clipPath id=\"plot\"><rect width=\"{w}\" height=\"{h}\"/></clipPath></defs>"
+    );
+    let _ = writeln!(out, "<g clip-path=\"url(#plot)\">");
+    curve_elements(&mut out, curves, view, size);
+    let _ = writeln!(out, "</g>");
+    legend(&mut out, curves);
+    let _ = writeln!(out, "</svg>");
+    out
+}
+
+/// Appends the picture's furniture — the grid lines when `grid`, the axes, the tick labels —
+/// of a `size` picture showing `view`, in drawing order.
+fn furniture(out: &mut String, view: &View, size: (u32, u32), grid: bool) {
+    let (w, h) = size;
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let (xs, ys) = grid_ticks(view, size);
     // The ticks' pixel positions, shared by the grid lines and the tick labels.
     let x_px: Vec<f64> = xs
         .iter()
@@ -165,22 +213,20 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
         .iter()
         .map(|&t| to_pixel(view, size, [view.x.0, t])[1])
         .collect();
+    let (x_axis, y_axis) = axis_pixels(view, size);
     if grid {
         for &x in &x_px {
-            line(&mut out, "grid", [x, 0.0], [x, hf], "#dddddd");
+            line(out, "grid", [x, 0.0], [x, hf], "#dddddd");
         }
         for &y in &y_px {
-            line(&mut out, "grid", [0.0, y], [wf, y], "#dddddd");
+            line(out, "grid", [0.0, y], [wf, y], "#dddddd");
         }
     }
-    // The axes' pixel positions, when zero is in view.
-    let x_axis = (view.y.0 <= 0.0 && 0.0 <= view.y.1).then(|| to_pixel(view, size, [0.0, 0.0])[1]);
-    let y_axis = (view.x.0 <= 0.0 && 0.0 <= view.x.1).then(|| to_pixel(view, size, [0.0, 0.0])[0]);
     if let Some(y) = x_axis {
-        line(&mut out, "axis", [0.0, y], [wf, y], "#000000");
+        line(out, "axis", [0.0, y], [wf, y], "#000000");
     }
     if let Some(x) = y_axis {
-        line(&mut out, "axis", [x, 0.0], [x, hf], "#000000");
+        line(out, "axis", [x, 0.0], [x, hf], "#000000");
     }
     // The labels sit beside the axes, as in the pane: x labels just below the x axis,
     // y labels just right of the y axis — or at the picture's bottom and left edges while an
@@ -193,58 +239,54 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
     for (&t, &x) in xs.iter().zip(&x_px) {
         let label = escape(&tick_label(t, x_step));
         let at = [(x + 2.0).clamp(0.0, right), x_label_y];
-        text(&mut out, "tick", at, 10, "#555555", &label);
+        text(out, "tick", at, 10, "#555555", &label);
     }
     let y_step = step_of(&ys);
     let y_label_x = (axis_x + 3.0).clamp(2.0, right.max(2.0));
     for (&t, &y) in ys.iter().zip(&y_px) {
         let label = escape(&tick_label(t, y_step));
         let at = [y_label_x, (y - 2.0).clamp(10.0, (hf - 2.0).max(10.0))];
-        text(&mut out, "tick", at, 10, "#555555", &label);
+        text(out, "tick", at, 10, "#555555", &label);
     }
-    // The curves are clipped to the picture: a sampler keeps points off the picture.
-    let _ = writeln!(
-        out,
-        "<defs><clipPath id=\"plot\"><rect width=\"{w}\" height=\"{h}\"/></clipPath></defs>"
-    );
-    let _ = writeln!(out, "<g clip-path=\"url(#plot)\">");
+}
+
+/// Appends the curves' elements inside the clip group: one dot per visible point of a dots
+/// curve, one path per finite run of a line curve.
+fn curve_elements(out: &mut String, curves: &[SvgCurve], view: &View, size: (u32, u32)) {
     for curve in curves {
         let colour = hex(curve.rgb);
         if curve.dots {
             for polyline in &curve.polylines {
                 for &p in polyline {
-                    dot(&mut out, p, view, size, &colour);
+                    dot(out, p, view, size, &colour);
                 }
             }
         } else {
             for polyline in &curve.polylines {
                 for run in finite_runs(polyline) {
                     if let Some(d) = path_d(run, view, size) {
-                        path(&mut out, &d, &colour);
+                        path(out, &d, &colour);
                     }
                 }
             }
         }
     }
-    let _ = writeln!(out, "</g>");
-    let mut row = 0;
-    for curve in curves {
-        if curve.label.is_empty() {
-            continue;
-        }
+}
+
+/// Appends one legend `<text class="legend" …>` per curve with a non-empty label, in the
+/// curves' order.
+fn legend(out: &mut String, curves: &[SvgCurve]) {
+    for (row, curve) in curves.iter().filter(|c| !c.label.is_empty()).enumerate() {
         let y = (16 + 14 * row) as f64;
         text(
-            &mut out,
+            out,
             "legend",
             [8.0, y],
             12,
             &hex(curve.rgb),
             &escape(&curve.label),
         );
-        row += 1;
     }
-    let _ = writeln!(out, "</svg>");
-    out
 }
 
 /// Appends one `<line class="…"/>` element from `a` to `b` to `out`.
@@ -274,17 +316,13 @@ fn path(out: &mut String, d: &str, stroke: &str) {
     );
 }
 
-/// The radius of a dot, in pixels.
-const DOT_RADIUS: f64 = 3.0;
-
-/// Appends one `<circle class="dot" …/>` element for the data point `p` when its pixel is finite
-/// and inside the picture; a point outside the picture draws nothing.
+/// Appends one `<circle class="dot" …/>` element for the data point `p` when its pixel is
+/// finite and inside the picture ([`visible_pixel`]); a point outside the picture draws
+/// nothing.
 fn dot(out: &mut String, p: [f64; 2], view: &View, size: (u32, u32), fill: &str) {
-    let (w, h) = (f64::from(size.0), f64::from(size.1));
-    let [px, py] = to_pixel(view, size, p);
-    if !px.is_finite() || !py.is_finite() || !(0.0..=w).contains(&px) || !(0.0..=h).contains(&py) {
+    let Some([px, py]) = visible_pixel(view, size, p) else {
         return;
-    }
+    };
     let _ = writeln!(
         out,
         "<circle class=\"dot\" cx=\"{px}\" cy=\"{py}\" r=\"{DOT_RADIUS}\" fill=\"{fill}\"/>"

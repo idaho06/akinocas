@@ -12,11 +12,14 @@
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
 use acas_plot::svg::SvgCurve;
-use acas_plot::{Angle, CompiledCurve, CurveStyle, View, classify, compile_curve, param_range};
+use acas_plot::{
+    Angle, CompiledCurve, CurveStyle, DOT_RADIUS, View, classify, compile_curve, param_range,
+};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
-    HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, Points, VLine,
+    HLine, Legend, Line, Plot, PlotBounds, PlotPoint, PlotPoints, PlotResponse, PlotUi, Points,
+    VLine,
 };
 
 /// The fraction of the window the pane takes by default: half of it — the help
@@ -179,27 +182,7 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
             [view.x.1, view.y.1],
         ));
         for (entry, points) in entries.iter().zip(polylines) {
-            let color = colour(entry.index);
-            if entry.curve.style() == CurveStyle::Dots {
-                // A point set or a discrete curve: one dot per sampled point.
-                for polyline in points {
-                    plot_ui.points(
-                        Points::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
-                            .radius(3.0)
-                            .color(color),
-                    );
-                }
-            } else {
-                for polyline in points {
-                    plot_ui.line(
-                        // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
-                        // adaptive sampler's refined points are closer than a pixel near a vertex.
-                        Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
-                            .allow_band(false)
-                            .color(color),
-                    );
-                }
-            }
+            add_curve(plot_ui, entry, points, colour(entry.index));
         }
         // The cross: unnamed, so the legend lists the curves only.
         let [cx, cy] = state.plot.cross;
@@ -230,6 +213,35 @@ fn draw(state: &AppState, pane: &mut PlotPane, ui: &mut egui::Ui) -> Vec<Action>
     }
     actions.extend(mouse(&response, ui));
     actions
+}
+
+/// Adds one curve's items to the plot, all under its one legend name and colour: a `Points`
+/// (dots, of radius [`DOT_RADIUS`]) per polyline of a dots curve — a point set or a discrete
+/// curve —, a `Line` per polyline otherwise.
+fn add_curve<'a>(
+    plot_ui: &mut PlotUi<'a>,
+    entry: &CompiledEntry,
+    polylines: &'a Polylines,
+    color: egui::Color32,
+) {
+    let dots = entry.curve.style() == CurveStyle::Dots;
+    for polyline in polylines {
+        if dots {
+            plot_ui.points(
+                Points::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
+                    .radius(DOT_RADIUS as f32)
+                    .color(color),
+            );
+        } else {
+            plot_ui.line(
+                // `allow_band(false)`: a band shape would not be a `Shape::Path`, and the
+                // adaptive sampler's refined points are closer than a pixel near a vertex.
+                Line::new(entry.name.clone(), PlotPoints::from(polyline.as_slice()))
+                    .allow_band(false)
+                    .color(color),
+            );
+        }
+    }
 }
 
 /// The plot's mouse actions of this frame, each only while the pointer is over the plot: a drag

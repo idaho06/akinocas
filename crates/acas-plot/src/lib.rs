@@ -24,6 +24,6 @@ pub use eval::{Angle, Compiled, compile, eval_const, param_range};
 pub use explicit::sample_explicit;
 pub use implicit::sample_implicit;
 pub use parametric::{sample_discrete, sample_parametric};
-pub use svg::PALETTE;
+pub use svg::{DOT_RADIUS, PALETTE};
 pub use targets::plot_targets;
 pub use view::{Polyline, View};

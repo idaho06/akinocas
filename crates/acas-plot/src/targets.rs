@@ -9,6 +9,7 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 
 use crate::PlotError;
+use crate::classify::all_constant_pairs;
 use crate::eval::rational_value;
 
 /// The expressions to plot for `expr`, in order. A `vector(…)` generator is expanded element by
@@ -34,8 +35,8 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
         Expr::Node(Head::Fn(name), _) if name.as_str() == "iterates" => {
             Err(PlotError::unsupported("iterates"))
         }
-        Expr::Node(Head::Matrix, rows) => split_list(expr, rows.clone()),
-        Expr::Node(Head::Vector, items) => split_list(expr, items.clone()),
+        Expr::Node(Head::Matrix, rows) => split_list(expr, rows),
+        Expr::Node(Head::Vector, items) => split_list(expr, items),
         _ => Ok(vec![expr.clone()]),
     }
 }
@@ -43,8 +44,8 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
 /// Splits a list (or a matrix's rows) `items` of the original expression `original`: all constant
 /// pairs are one point-set target, kept as typed (a matrix stays a matrix), a 2-element list of
 /// non-lists in at most one variable is one target, anything else is split element by element.
-fn split_list(original: &Expr, items: Vec<Expr>) -> Result<Vec<Expr>, PlotError> {
-    if !items.is_empty() && items.iter().all(is_constant_pair) {
+fn split_list(original: &Expr, items: &[Expr]) -> Result<Vec<Expr>, PlotError> {
+    if all_constant_pairs(items) {
         // A point set: one target, drawn as dots.
         return Ok(vec![original.clone()]);
     }
@@ -52,25 +53,15 @@ fn split_list(original: &Expr, items: Vec<Expr>) -> Result<Vec<Expr>, PlotError>
         let vars: BTreeSet<Name> = items.iter().flat_map(free_variables).collect();
         if vars.len() <= 1 {
             // A parametric curve in the one variable, or a single point.
-            return Ok(vec![Expr::Node(Head::Vector, items)]);
+            return Ok(vec![Expr::Node(Head::Vector, items.to_vec())]);
         }
         return Err(PlotError::unsupported("a vector"));
     }
     let mut targets = Vec::new();
-    for item in &items {
+    for item in items {
         targets.extend(split(item)?);
     }
     Ok(targets)
-}
-
-/// Whether `expr` is a 2-element vector of constants: one point of a point set.
-fn is_constant_pair(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Vector, children) => {
-            children.len() == 2 && children.iter().all(|c| free_variables(c).is_empty())
-        }
-        _ => false,
-    }
 }
 
 /// Whether `expr` is a list or a matrix.

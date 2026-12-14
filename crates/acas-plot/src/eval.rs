@@ -124,12 +124,6 @@ impl<'a> Compiler<'a> {
                 };
                 Op::Part(part, Box::new(self.complex().expr(&children[0])?))
             }
-            // `conj(z)` at real level is the complex tree of `conj(z)` itself.
-            Expr::Node(Head::Fn(name), children)
-                if children.len() == 1 && name.as_str() == "conj" =>
-            {
-                Op::Real(Box::new(self.complex().expr(expr)?))
-            }
             // `abs` of an expression with a complex node is the complex modulus.
             Expr::Node(Head::Fn(name), children)
                 if children.len() == 1
@@ -138,6 +132,8 @@ impl<'a> Compiler<'a> {
             {
                 Op::Part(Part::Abs, Box::new(self.complex().expr(&children[0])?))
             }
+            // Any other expression with a complex node anywhere — `conj(z)` included, as a
+            // complex-part function — is one complex tree whose value reads as real.
             _ if contains_complex(expr) => Op::Real(Box::new(self.complex().expr(expr)?)),
             Expr::Int(n) => Op::Const(bigint_to_f64(n)),
             Expr::Rational(r) => Op::Const(rational_to_f64(r)),

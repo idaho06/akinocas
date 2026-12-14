@@ -85,10 +85,8 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
 /// A vector: a list of constant pairs is a point set, a 2-vector in one variable is parametric,
 /// a constant 2-vector a single point, anything else a vector.
 fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
-    if !children.is_empty() && children.iter().all(is_constant_pair) {
-        return Ok(CurveKind::Points {
-            pairs: constant_pairs(children),
-        });
+    if let Some(points) = point_set(children) {
+        return Ok(points);
     }
     if children.len() != 2 {
         return Err(PlotError::unsupported("a vector"));
@@ -109,12 +107,7 @@ fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
 
 /// A matrix: a matrix of constant pairs is a point set, anything else a matrix.
 fn classify_matrix(rows: &[Expr]) -> Result<CurveKind, PlotError> {
-    if !rows.is_empty() && rows.iter().all(is_constant_pair) {
-        return Ok(CurveKind::Points {
-            pairs: constant_pairs(rows),
-        });
-    }
-    Err(PlotError::unsupported("a matrix"))
+    point_set(rows).ok_or_else(|| PlotError::unsupported("a matrix"))
 }
 
 /// Whether `expr` is a 2-element vector of constants: one point of a point set.
@@ -125,6 +118,18 @@ fn is_constant_pair(expr: &Expr) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `list` is non-empty and every element is a constant pair: one point set.
+pub(crate) fn all_constant_pairs(list: &[Expr]) -> bool {
+    !list.is_empty() && list.iter().all(is_constant_pair)
+}
+
+/// The point set of a list whose elements are all constant pairs, when there is one.
+fn point_set(list: &[Expr]) -> Option<CurveKind> {
+    all_constant_pairs(list).then(|| CurveKind::Points {
+        pairs: constant_pairs(list),
+    })
 }
 
 /// The pairs of a list whose elements are all constant pairs.

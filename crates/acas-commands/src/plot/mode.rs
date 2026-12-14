@@ -374,11 +374,10 @@ fn switch_curve(state: &mut AppState, delta: i64) {
     let current = clamp_current(state);
     state.plot.current = step_index(current, delta, len);
     match traced(state) {
-        Ok(CompiledCurve::Implicit(_))
-        | Ok(CompiledCurve::Points(_))
-        | Ok(CompiledCurve::ParametricDots(..))
-        | Err(_) => state.plot.trace = false,
+        // Only a continuous curve can be traced; anything else — an implicit curve, a point
+        // set, a discrete one, a failure — ends the trace.
         Ok(CompiledCurve::Explicit(f)) => follow_explicit(state, &f),
         Ok(CompiledCurve::Parametric(x, y)) => trace_parametric(state, &x, &y),
+        _ => state.plot.trace = false,
     }
 }

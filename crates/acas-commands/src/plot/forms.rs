@@ -5,7 +5,7 @@
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 use acas_plot::{Angle, CurveKind};
-use acas_session::PlotView;
+use acas_session::{MAX_DISCRETE, MIN_DISCRETE, PlotView};
 
 use crate::effect::Effect;
 use crate::form::{self, FieldKind, FormState};
@@ -86,8 +86,8 @@ pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
                 "points",
                 FieldKind::Arg(ArgKind::Int {
                     default: 0,
-                    min: 2,
-                    max: 10000,
+                    min: i64::from(MIN_DISCRETE),
+                    max: i64::from(MAX_DISCRETE),
                 }),
                 "",
             ),
@@ -115,7 +115,6 @@ pub(crate) fn submit_range(
         form::close(state);
         return Vec::new();
     }
-    let pending = state.plot.pending.clone();
     let Some(bounds) = parse_bounds(state, &mut form, 2) else {
         return form::refuse_submit(state, spec, form);
     };
@@ -123,7 +122,7 @@ pub(crate) fn submit_range(
         return form::refuse_submit(state, spec, form);
     };
     let range = Some((bounds[0].0.clone(), bounds[1].0.clone()));
-    let mut curves = pending;
+    let mut curves = std::mem::take(&mut state.plot.pending);
     for curve in &mut curves {
         if matches!(
             acas_plot::classify(&curve.expr),
@@ -133,23 +132,22 @@ pub(crate) fn submit_range(
             curve.discrete = points;
         }
     }
-    state.plot.pending.clear();
     form::close(state);
     finish_add(state, curves);
     Vec::new()
 }
 
 /// The `points` field (the third one) of the range form: empty after trimming for a continuous
-/// curve — `Some(None)` — else a whole number from 2 to 10000 as `Some(Some(count))`; any other
-/// text sets the field's error to `a whole number from 2 to 10000` and gives `None`.
+/// curve — `Some(None)` — else a whole number from [`MIN_DISCRETE`] to [`MAX_DISCRETE`] as
+/// `Some(Some(count))`; any other text sets the field's error and gives `None`.
 fn parse_points(form: &mut FormState) -> Option<Option<u32>> {
     let field = form.fields.get_mut(2)?;
     let text = field.text.trim();
     if text.is_empty() {
         return Some(None);
     }
-    match form::parse_int(text, 2, 10000) {
-        // `parse_int` bounds the value to 2..=10000, so it always fits a `u32`.
+    match form::parse_int(text, i64::from(MIN_DISCRETE), i64::from(MAX_DISCRETE)) {
+        // The bounds keep the value inside a `u32`.
         Ok(value) => Some(Some(u32::try_from(value).ok()?)),
         Err(message) => {
             field.error = Some(message);

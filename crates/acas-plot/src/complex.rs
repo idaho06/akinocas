@@ -140,26 +140,25 @@ impl<'a> ComplexCompiler<'a> {
             "asinh" => Some(CFnKind::Unary(|z| z.asinh())),
             "acosh" => Some(CFnKind::Unary(|z| z.acosh())),
             "atanh" => Some(CFnKind::Unary(|z| z.atanh())),
-            // A function with no complex meaning (`sign`, `floor`, `ceil`, `max`, `min`, `mod`):
-            // the real compiler's tree, which also refuses an unsupported name as it does.
             _ => None,
         };
-        match kind {
-            Some(kind) => {
-                let mut ops = self.all(children)?;
-                if self.angle == Angle::Degree && is_angle_fn(text) && ops.len() == 1 {
-                    let arg = ops.remove(0);
-                    ops.push(cfold(COp::Mul(vec![
-                        arg,
-                        COp::Const(Complex::new(DEG_TO_RAD, 0.0)),
-                    ])));
-                }
-                Ok(COp::Fn(kind, ops))
-            }
-            None => Ok(COp::FromReal(Box::new(
+        let Some(kind) = kind else {
+            // A function with no complex meaning (`sign`, `floor`, `ceil`, `max`, `min`,
+            // `mod`): the real compiler's tree, which also refuses an unsupported name as it
+            // does.
+            return Ok(COp::FromReal(Box::new(
                 self.real().fn_call(name, children)?,
-            ))),
+            )));
+        };
+        let mut ops = self.all(children)?;
+        if self.angle == Angle::Degree && is_angle_fn(text) && ops.len() == 1 {
+            let arg = ops.remove(0);
+            ops.push(cfold(COp::Mul(vec![
+                arg,
+                COp::Const(Complex::new(DEG_TO_RAD, 0.0)),
+            ])));
         }
+        Ok(COp::Fn(kind, ops))
     }
 
     /// Compiles children left to right; the first error wins.

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::entry::{Body, Entry, EntryId, EntryKind};
-use crate::plot::{Curve, PanePlace, PlotView};
+use crate::plot::{Curve, MAX_DISCRETE, MIN_DISCRETE, PanePlace, PlotView};
 use crate::provenance::{ArgValue, Provenance};
 use crate::session::{Document, Session};
 use crate::settings::{AngleUnit, Domain, SessionSettings};
@@ -375,11 +375,6 @@ struct CurveV1 {
     #[serde(skip_serializing_if = "Option::is_none")]
     discrete: Option<u32>,
 }
-
-/// The smallest discrete point count a file may hold.
-const MIN_DISCRETE: u32 = 2;
-/// The largest discrete point count a file may hold.
-const MAX_DISCRETE: u32 = 10000;
 
 impl CurveV1 {
     fn from_curve(curve: &Curve) -> Self {

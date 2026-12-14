@@ -20,7 +20,10 @@ use acas_plot::{
     Angle, CompiledCurve, CurveKind, CurveStyle, PALETTE, View, classify, compile_curve,
     param_range, plot_targets,
 };
-use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session, SessionSettings};
+use acas_session::{
+    Body, Curve, Entry, EntryId, MAX_DISCRETE, MIN_DISCRETE, PlotView, Provenance, Session,
+    SessionSettings,
+};
 
 use crate::env::env_from;
 use crate::files;
@@ -1028,7 +1031,7 @@ fn plot_add_svg(
     let angle = plot_angle(state.session.settings().angle_unit);
     let range = typed_range(state, t_min, t_max, angle)?;
     if let Some(n) = points
-        && !(2..=10_000).contains(n)
+        && !(MIN_DISCRETE..=MAX_DISCRETE).contains(n)
     {
         return Err("points must be a whole number from 2 to 10000".to_owned());
     }
@@ -1041,7 +1044,7 @@ fn plot_add_svg(
     // the plot is transient, when no entry is appended and the source stays `None`.
     let base = state.session.curves().len();
     let mut new_curves = Vec::new();
-    let mut drawn = Vec::new();
+    let mut svg_curves = Vec::new();
     for (text, expr, targets) in &compiled {
         let source = if *transient {
             None
@@ -1049,14 +1052,20 @@ fn plot_add_svg(
             Some(
                 state
                     .session
-                    .append(expr.clone(), Some((*text).clone()), Provenance::Authored),
+                    .append(expr.clone(), Some(text.clone()), Provenance::Authored),
             )
         };
         for target in targets {
             // The range and the dot count belong to parametric curves only; the other kinds
             // ignore them.
-            let curve_range = target.parametric.then(|| range.clone()).flatten();
-            let discrete = target.parametric.then_some(*points).flatten();
+            let curve_range = if target.parametric {
+                range.clone()
+            } else {
+                None
+            };
+            let discrete = if target.parametric { *points } else { None };
+            // The curve's 0-based position, which picks its palette colour.
+            let index = base + new_curves.len();
             new_curves.push(Curve {
                 expr: target.expr.clone(),
                 source,
@@ -1064,29 +1073,25 @@ fn plot_add_svg(
                 discrete,
             });
             let label = if targets.len() == 1 {
-                (*text).clone()
+                text.clone()
             } else {
                 print_canonical(&target.expr)
             };
-            drawn.push((label, target.curve.clone(), curve_range));
+            svg_curves.push(SvgCurve {
+                polylines: target.curve.sample(
+                    param_range(curve_range.as_ref(), angle),
+                    &view,
+                    size,
+                ),
+                rgb: PALETTE[index % PALETTE.len()],
+                label,
+                dots: target.curve.style() == CurveStyle::Dots,
+            });
         }
     }
     // One undo step for the whole request: the curves' 1-based indices follow their order.
     let indices = (base + 1..=base + new_curves.len()).collect::<Vec<_>>();
     state.session.add_curves(new_curves);
-    let svg_curves = drawn
-        .iter()
-        .enumerate()
-        .map(|(i, (label, curve, curve_range))| {
-            let index = base + 1 + i;
-            SvgCurve {
-                polylines: curve.sample(param_range(curve_range.as_ref(), angle), &view, size),
-                rgb: PALETTE[(index - 1) % PALETTE.len()],
-                label: label.clone(),
-                dots: curve.style() == CurveStyle::Dots,
-            }
-        })
-        .collect::<Vec<_>>();
     // `set_view` writes the validated view into the session's plot, so a mirrored window pane
     // matches the returned SVG; the pane options (aspect lock, grid) are kept.
     if *set_view {
@@ -1166,7 +1171,7 @@ fn compile_targets(
             .expand(&expr)
             .map_err(|error| error.to_string())?;
         let targets = plot_targets(&expanded).map_err(|error| error.to_string())?;
-        let mut curves = Vec::with_capacity(targets.len());
+        let mut compiled_targets = Vec::with_capacity(targets.len());
         for target in targets {
             let curve_kind = classify(&target).map_err(|error| error.to_string())?;
             let mut curve = compile_curve(&curve_kind, angle).map_err(|error| error.to_string())?;
@@ -1174,13 +1179,13 @@ fn compile_targets(
             if parametric && let Some(n) = points {
                 curve = curve.discrete(n);
             }
-            curves.push(CompiledTarget {
+            compiled_targets.push(CompiledTarget {
                 expr: target,
                 curve,
                 parametric,
             });
         }
-        compiled.push((text.clone(), expr, curves));
+        compiled.push((text.clone(), expr, compiled_targets));
     }
     Ok(compiled)
 }
