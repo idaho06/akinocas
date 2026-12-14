@@ -14,9 +14,12 @@
 //! - a `<clipPath id="plot">` of the whole picture, and the curves inside
 //!   `<g clip-path="url(#plot)">`;
 //! - one `<path class="curve" d="M x y L x y …" stroke="#rrggbb" fill="none"/>` per run of at
-//!   least two consecutive finite points of each polyline (a non-finite point splits the run;
-//!   a lone point draws nothing), in pixel coordinates from [`to_pixel`], each clamped to
-//!   ±4 × the larger picture side so near-pole samples cannot emit huge coordinates;
+//!   least two consecutive finite points of each polyline of a line curve (a non-finite point
+//!   splits the run; a lone point draws nothing), in pixel coordinates from [`to_pixel`], each
+//!   clamped to ±4 × the larger picture side so near-pole samples cannot emit huge coordinates;
+//! - for a dots curve, one `<circle class="dot" cx="X" cy="Y" r="3" fill="#rrggbb"/>` per point
+//!   of every polyline whose pixel is finite and inside the picture (a point outside draws
+//!   nothing), in pixel coordinates from [`to_pixel`]; no path is emitted;
 //! - one `<text class="legend" fill="#rrggbb">label</text>` per curve with a non-empty label,
 //!   in the curves' order.
 //!
@@ -47,6 +50,8 @@ pub struct SvgCurve {
     pub rgb: [u8; 3],
     /// The legend text; empty for none.
     pub label: String,
+    /// Draw each point as a dot, not a line.
+    pub dots: bool,
 }
 
 /// The tick positions in `lo..=hi`: the multiples of the smallest step of the form 1, 2 or 5
@@ -205,10 +210,18 @@ pub fn render(curves: &[SvgCurve], view: &View, size: (u32, u32), grid: bool) ->
     let _ = writeln!(out, "<g clip-path=\"url(#plot)\">");
     for curve in curves {
         let colour = hex(curve.rgb);
-        for polyline in &curve.polylines {
-            for run in finite_runs(polyline) {
-                if let Some(d) = path_d(run, view, size) {
-                    path(&mut out, &d, &colour);
+        if curve.dots {
+            for polyline in &curve.polylines {
+                for &p in polyline {
+                    dot(&mut out, p, view, size, &colour);
+                }
+            }
+        } else {
+            for polyline in &curve.polylines {
+                for run in finite_runs(polyline) {
+                    if let Some(d) = path_d(run, view, size) {
+                        path(&mut out, &d, &colour);
+                    }
                 }
             }
         }
@@ -258,6 +271,23 @@ fn path(out: &mut String, d: &str, stroke: &str) {
     let _ = writeln!(
         out,
         "<path class=\"curve\" d=\"{d}\" stroke=\"{stroke}\" stroke-width=\"1.5\" fill=\"none\"/>"
+    );
+}
+
+/// The radius of a dot, in pixels.
+const DOT_RADIUS: f64 = 3.0;
+
+/// Appends one `<circle class="dot" …/>` element for the data point `p` when its pixel is finite
+/// and inside the picture; a point outside the picture draws nothing.
+fn dot(out: &mut String, p: [f64; 2], view: &View, size: (u32, u32), fill: &str) {
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let [px, py] = to_pixel(view, size, p);
+    if !px.is_finite() || !py.is_finite() || !(0.0..=w).contains(&px) || !(0.0..=h).contains(&py) {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "<circle class=\"dot\" cx=\"{px}\" cy=\"{py}\" r=\"{DOT_RADIUS}\" fill=\"{fill}\"/>"
     );
 }
 

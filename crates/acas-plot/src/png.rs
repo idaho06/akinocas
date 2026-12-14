@@ -4,7 +4,7 @@
 //! emitted coordinates are clamped to a few picture sizes, so a near-pole sample cannot push
 //! the stroke far outside the pixmap.
 
-use tiny_skia::{Color, Paint, Path, PathBuilder, Pixmap, PixmapMut, Stroke, Transform};
+use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, PixmapMut, Stroke, Transform};
 
 use crate::svg::{SvgCurve, clamped_pixel, finite_runs, ticks, to_pixel};
 use crate::view::View;
@@ -26,9 +26,10 @@ const AXIS_RGB: [u8; 3] = [0x00, 0x00, 0x00];
 
 /// The PNG document of the plot: a white `size` pixmap, then — with `grid` — one grid line
 /// per tick (as in [`crate::svg::render`]), the axes when zero is in view, and one stroked
-/// polyline run per curve, in pixel coordinates from [`crate::svg::to_pixel`], each clamped
-/// to ±4 × the larger picture side. Tick labels and the legend are not drawn. The bytes are
-/// a PNG (`image/png`); a zero or oversized picture is an error.
+/// polyline run per line curve, in pixel coordinates from [`crate::svg::to_pixel`], each clamped
+/// to ±4 × the larger picture side; a dots curve instead fills a disc of radius 3 px at each
+/// point whose pixel is finite and inside the pixmap. Tick labels and the legend are not drawn.
+/// The bytes are a PNG (`image/png`); a zero or oversized picture is an error.
 pub fn render_png(
     curves: &[SvgCurve],
     view: &View,
@@ -67,9 +68,17 @@ pub fn render_png(
             stroke_segment(&mut target, [x, 0.0], [x, hf], AXIS_RGB);
         }
         for curve in curves {
-            for polyline in &curve.polylines {
-                for run in finite_runs(polyline) {
-                    stroke_run(&mut target, run, view, size, curve.rgb);
+            if curve.dots {
+                for polyline in &curve.polylines {
+                    for &p in polyline {
+                        fill_dot(&mut target, p, view, size, curve.rgb);
+                    }
+                }
+            } else {
+                for polyline in &curve.polylines {
+                    for run in finite_runs(polyline) {
+                        stroke_run(&mut target, run, view, size, curve.rgb);
+                    }
                 }
             }
         }
@@ -124,4 +133,26 @@ fn stroke_path(target: &mut PixmapMut, path: &Path, rgb: [u8; 3], width: f32) {
         ..Stroke::default()
     };
     target.stroke_path(path, &paint, &stroke, Transform::default(), None);
+}
+
+/// The radius of a dot, in pixels.
+const DOT_RADIUS: f32 = 3.0;
+
+/// Fills the disc of radius [`DOT_RADIUS`] px in `rgb` at the pixel of the data point `p`,
+/// anti-aliased; a non-finite pixel or one outside the pixmap paints nothing. No line is drawn
+/// between the points of a dots curve.
+fn fill_dot(target: &mut PixmapMut, p: [f64; 2], view: &View, size: (u32, u32), rgb: [u8; 3]) {
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let [px, py] = to_pixel(view, size, p);
+    if !px.is_finite() || !py.is_finite() || !(0.0..=w).contains(&px) || !(0.0..=h).contains(&py) {
+        return;
+    }
+    let mut builder = PathBuilder::new();
+    builder.push_circle(px as f32, py as f32, DOT_RADIUS);
+    if let Some(path) = builder.finish() {
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(rgb[0], rgb[1], rgb[2], 255);
+        paint.anti_alias = true;
+        target.fill_path(&path, &paint, FillRule::Winding, Transform::default(), None);
+    }
 }

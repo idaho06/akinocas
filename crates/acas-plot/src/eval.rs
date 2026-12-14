@@ -315,7 +315,7 @@ fn integer_exponent(exponent: &Expr) -> Option<i32> {
 
 /// The exponent of a `Pow` as an exact rational, when it is constant: an `Int`, a `Rational`,
 /// a quotient of those, or the negation of one.
-fn rational_value(expr: &Expr) -> Option<BigRational> {
+pub(crate) fn rational_value(expr: &Expr) -> Option<BigRational> {
     match expr {
         Expr::Int(n) => Some(BigRational::from_integer(n.clone())),
         Expr::Rational(r) => Some(r.clone()),

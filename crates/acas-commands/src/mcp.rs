@@ -16,7 +16,7 @@ use acas_expr::{
 };
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
-use acas_plot::{CurveKind, PALETTE, View, classify, compile_curve, param_range};
+use acas_plot::{CurveKind, CurveStyle, PALETTE, View, classify, compile_curve, param_range};
 use acas_session::{Body, Curve, Entry, EntryId, PlotView, Provenance, Session, SessionSettings};
 
 use crate::env::env_from;
@@ -1051,6 +1051,7 @@ fn plot_add_svg(
             polylines,
             rgb: PALETTE[(index - 1) % PALETTE.len()],
             label: text.clone(),
+            dots: curve.style() == CurveStyle::Dots,
         });
     }
     // `set_view` writes the validated view into the session's plot, so a mirrored window pane
@@ -1099,6 +1100,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                         ),
                         rgb: PALETTE[index % PALETTE.len()],
                         label: String::new(),
+                        dots: compiled.style() == CurveStyle::Dots,
                     })
                 })
                 .collect::<Vec<_>>();

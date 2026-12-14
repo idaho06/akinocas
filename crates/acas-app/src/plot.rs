@@ -12,7 +12,7 @@
 use acas_commands::{Action, AppState, plot_angle};
 use acas_expr::print_canonical;
 use acas_plot::svg::SvgCurve;
-use acas_plot::{Angle, CompiledCurve, View, classify, compile_curve, param_range};
+use acas_plot::{Angle, CompiledCurve, CurveStyle, View, classify, compile_curve, param_range};
 use acas_session::{Curve, PanePlace, Session};
 use eframe::egui;
 use egui_plot::{
@@ -364,6 +364,7 @@ pub(crate) fn svg_of(state: &AppState, pane: &mut PlotPane) -> String {
                 polylines: entry.curve.sample(entry.range, &view, size),
                 rgb: [colour.r(), colour.g(), colour.b()],
                 label: entry.name.clone(),
+                dots: entry.curve.style() == CurveStyle::Dots,
             }
         })
         .collect::<Vec<_>>();

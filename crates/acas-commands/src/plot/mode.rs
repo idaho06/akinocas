@@ -162,6 +162,7 @@ pub(crate) fn trace(state: &mut AppState) {
     match traced(state) {
         Err(error) => state.error(format!("Trace: {error}")),
         Ok(CompiledCurve::Implicit(_)) => state.error("Trace: not for implicit curves"),
+        Ok(CompiledCurve::Points(_)) => state.error("Trace: not for point sets"),
         Ok(CompiledCurve::Explicit(f)) => {
             state.plot.trace = true;
             follow_explicit(state, &f);
@@ -370,7 +371,9 @@ fn switch_curve(state: &mut AppState, delta: i64) {
     let current = clamp_current(state);
     state.plot.current = step_index(current, delta, len);
     match traced(state) {
-        Ok(CompiledCurve::Implicit(_)) | Err(_) => state.plot.trace = false,
+        Ok(CompiledCurve::Implicit(_)) | Ok(CompiledCurve::Points(_)) | Err(_) => {
+            state.plot.trace = false
+        }
         Ok(CompiledCurve::Explicit(f)) => follow_explicit(state, &f),
         Ok(CompiledCurve::Parametric(x, y)) => trace_parametric(state, &x, &y),
     }

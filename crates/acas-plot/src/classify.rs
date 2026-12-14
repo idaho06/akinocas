@@ -36,6 +36,11 @@ pub enum CurveKind {
         /// The vertical variable.
         y: Name,
     },
+    /// Constant pairs drawn as dots.
+    Points {
+        /// The `(x, y)` pairs, each with no free variables.
+        pairs: Vec<[Expr; 2]>,
+    },
 }
 
 /// How `expr` plots, or why it cannot be plotted.
@@ -46,7 +51,7 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
             Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 return Err(PlotError::unsupported("an inequality"));
             }
-            Head::Matrix => return Err(PlotError::unsupported("a matrix")),
+            Head::Matrix => return classify_matrix(children),
             Head::Vector => return classify_vector(children),
             _ => {}
         }
@@ -77,15 +82,22 @@ fn first_variable(vars: &BTreeSet<Name>) -> Name {
         .unwrap_or_else(|| Name::new("x"))
 }
 
-/// A vector: a 2-vector in one variable is parametric, in no variable a point, anything else a
-/// vector.
+/// A vector: a list of constant pairs is a point set, a 2-vector in one variable is parametric,
+/// a constant 2-vector a single point, anything else a vector.
 fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
+    if !children.is_empty() && children.iter().all(is_constant_pair) {
+        return Ok(CurveKind::Points {
+            pairs: constant_pairs(children),
+        });
+    }
     if children.len() != 2 {
         return Err(PlotError::unsupported("a vector"));
     }
     let vars: BTreeSet<Name> = children.iter().flat_map(free_variables).collect();
     match vars.len() {
-        0 => Err(PlotError::unsupported("a point")),
+        0 => Ok(CurveKind::Points {
+            pairs: vec![[children[0].clone(), children[1].clone()]],
+        }),
         1 => Ok(CurveKind::Parametric {
             x: children[0].clone(),
             y: children[1].clone(),
@@ -93,6 +105,36 @@ fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
         }),
         _ => Err(PlotError::unsupported("a vector")),
     }
+}
+
+/// A matrix: a matrix of constant pairs is a point set, anything else a matrix.
+fn classify_matrix(rows: &[Expr]) -> Result<CurveKind, PlotError> {
+    if !rows.is_empty() && rows.iter().all(is_constant_pair) {
+        return Ok(CurveKind::Points {
+            pairs: constant_pairs(rows),
+        });
+    }
+    Err(PlotError::unsupported("a matrix"))
+}
+
+/// Whether `expr` is a 2-element vector of constants: one point of a point set.
+fn is_constant_pair(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Vector, children) => {
+            children.len() == 2 && children.iter().all(|c| free_variables(c).is_empty())
+        }
+        _ => false,
+    }
+}
+
+/// The pairs of a list whose elements are all constant pairs.
+fn constant_pairs(list: &[Expr]) -> Vec<[Expr; 2]> {
+    list.iter()
+        .map(|expr| match expr {
+            Expr::Node(Head::Vector, children) => [children[0].clone(), children[1].clone()],
+            _ => unreachable!("checked by is_constant_pair"),
+        })
+        .collect()
 }
 
 /// An equation `u = v`: `y = f` on either side is explicit in the remaining variable, anything
