@@ -503,6 +503,15 @@ impl Session {
         self.change(|doc| doc.curves.push(curve));
     }
 
+    /// Adds `curves` at the end of the plot, in order, as one undoable change. An empty `curves`
+    /// changes nothing and records no undo step.
+    pub fn add_curves(&mut self, curves: Vec<Curve>) {
+        if curves.is_empty() {
+            return;
+        }
+        self.change(|doc| doc.curves.extend(curves));
+    }
+
     /// Removes the curve at `index` (0-based) and returns it; undoable.
     pub fn remove_curve(&mut self, index: usize) -> Result<Curve, EditError> {
         if index >= self.doc.curves.len() {

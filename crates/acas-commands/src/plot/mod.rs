@@ -196,6 +196,7 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
             expr: expanded,
             source,
             range: None,
+            discrete: None,
         });
         open_range_form(state, param);
     } else {
@@ -205,6 +206,7 @@ fn add_classified(state: &mut AppState, expanded: Expr, kind: CurveKind, source:
                 expr: expanded,
                 source,
                 range: None,
+                discrete: None,
             },
         );
     }

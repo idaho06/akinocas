@@ -17,6 +17,9 @@ pub struct Curve {
     pub source: Option<EntryId>,
     /// A parametric curve's parameter range `(min, max)`, as typed (`-pi`, `pi`).
     pub range: Option<(Expr, Expr)>,
+    /// The number of points of a discrete parametric curve, drawn as dots; `None` is a
+    /// continuous curve.
+    pub discrete: Option<u32>,
 }
 
 /// The visible region and the pane options, in data coordinates.

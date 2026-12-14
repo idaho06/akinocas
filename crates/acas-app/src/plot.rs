@@ -445,6 +445,7 @@ mod tests {
             expr: parse(text, &ParseContext::default()).expect("parses"),
             source: None,
             range: None,
+            discrete: None,
         }
     }
 

@@ -146,9 +146,10 @@ pub(crate) fn reset(state: &mut AppState) {
 
 /// `plot.trace` (F3/T): toggles tracing the current curve. Off, it ends the trace;
 /// on with no curves, the error `Trace: no curves`; on an implicit curve, the error `Trace: not
-/// for implicit curves` and no trace; on an explicit one, the cross's y becomes f(cross x); on a
-/// parametric one, the parameter starts at the middle of the curve's range and the cross becomes
-/// (x(t), y(t)).
+/// for implicit curves`, on a point set `Trace: not for point sets` and on a discrete curve
+/// `Trace: not for discrete curves`, and no trace; on an explicit one, the cross's y becomes
+/// f(cross x); on a parametric one, the parameter starts at the middle of the curve's range and
+/// the cross becomes (x(t), y(t)).
 pub(crate) fn trace(state: &mut AppState) {
     if state.plot.trace {
         state.plot.trace = false;
@@ -163,6 +164,7 @@ pub(crate) fn trace(state: &mut AppState) {
         Err(error) => state.error(format!("Trace: {error}")),
         Ok(CompiledCurve::Implicit(_)) => state.error("Trace: not for implicit curves"),
         Ok(CompiledCurve::Points(_)) => state.error("Trace: not for point sets"),
+        Ok(CompiledCurve::ParametricDots(..)) => state.error("Trace: not for discrete curves"),
         Ok(CompiledCurve::Explicit(f)) => {
             state.plot.trace = true;
             follow_explicit(state, &f);
@@ -361,7 +363,8 @@ fn step_along(state: &mut AppState, pixels: f64) {
 }
 
 /// `↑`/`↓` while tracing: the curve `delta` away (with wrap) becomes the traced one. The cross
-/// keeps its x on an explicit curve and follows the new curve; an implicit one ends the trace.
+/// keeps its x on an explicit curve and follows the new curve; an implicit one, a point set or
+/// a discrete curve ends the trace.
 fn switch_curve(state: &mut AppState, delta: i64) {
     if state.session.curves().is_empty() {
         state.plot.trace = false;
@@ -371,9 +374,10 @@ fn switch_curve(state: &mut AppState, delta: i64) {
     let current = clamp_current(state);
     state.plot.current = step_index(current, delta, len);
     match traced(state) {
-        Ok(CompiledCurve::Implicit(_)) | Ok(CompiledCurve::Points(_)) | Err(_) => {
-            state.plot.trace = false
-        }
+        Ok(CompiledCurve::Implicit(_))
+        | Ok(CompiledCurve::Points(_))
+        | Ok(CompiledCurve::ParametricDots(..))
+        | Err(_) => state.plot.trace = false,
         Ok(CompiledCurve::Explicit(f)) => follow_explicit(state, &f),
         Ok(CompiledCurve::Parametric(x, y)) => trace_parametric(state, &x, &y),
     }

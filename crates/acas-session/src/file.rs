@@ -363,7 +363,8 @@ fn plot_file(session: &Session) -> Option<Vec<PlotV1>> {
 }
 
 /// One curve as written and read: the expression in canonical text (parsed on read), the
-/// source entry id and the parametric range, each left out when absent.
+/// source entry id, the parametric range and the discrete point count, each left out when
+/// absent.
 #[derive(Serialize, Deserialize)]
 struct CurveV1 {
     expr: String,
@@ -371,7 +372,14 @@ struct CurveV1 {
     source: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     range: Option<(String, String)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discrete: Option<u32>,
 }
+
+/// The smallest discrete point count a file may hold.
+const MIN_DISCRETE: u32 = 2;
+/// The largest discrete point count a file may hold.
+const MAX_DISCRETE: u32 = 10000;
 
 impl CurveV1 {
     fn from_curve(curve: &Curve) -> Self {
@@ -382,11 +390,13 @@ impl CurveV1 {
                 .range
                 .as_ref()
                 .map(|(min, max)| (print_canonical(min), print_canonical(max))),
+            discrete: curve.discrete,
         }
     }
 
     /// The curve as the session holds it: the expression texts parsed as canonical
-    /// expressions, refused as [`FileError::Plot`] when they do not parse.
+    /// expressions and the discrete count range-checked, refused as [`FileError::Plot`] when
+    /// they do not parse or the count is outside [`MIN_DISCRETE`]..=[`MAX_DISCRETE`].
     fn into_curve(self) -> Result<Curve, FileError> {
         let range = self
             .range
@@ -397,10 +407,20 @@ impl CurveV1 {
                 ))
             })
             .transpose()?;
+        let discrete = match self.discrete {
+            Some(count) if (MIN_DISCRETE..=MAX_DISCRETE).contains(&count) => Some(count),
+            Some(count) => {
+                return Err(FileError::Plot(format!(
+                    "a curve's discrete count {count} is outside {MIN_DISCRETE}..={MAX_DISCRETE}"
+                )));
+            }
+            None => None,
+        };
         Ok(Curve {
             expr: parse_plot_expr(&self.expr, "a curve's expr")?,
             source: self.source.map(EntryId),
             range,
+            discrete,
         })
     }
 }

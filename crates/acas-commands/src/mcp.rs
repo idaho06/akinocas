@@ -1042,6 +1042,7 @@ fn plot_add_svg(
             expr: expanded,
             source,
             range: None,
+            discrete: None,
         });
         // The curve lands in the session before its SvgCurve is built, so its index is the
         // 1-based count of curves and its colour follows that position.
