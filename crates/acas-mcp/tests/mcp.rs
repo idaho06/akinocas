@@ -582,6 +582,37 @@ fn reading_the_syntax_resource_returns_the_reference() {
 }
 
 #[test]
+fn reading_the_syntax_resource_describes_arbitrary_constants() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let read = s.request(2, "resources/read", json!({"uri": "acas://syntax"}));
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("a text content");
+    assert!(text.contains("@1"), "{text}");
+    assert!(text.contains("arbitrary constant"), "{text}");
+}
+
+#[test]
+fn solve_advertises_systems_the_unknowns_and_arbitrary_constants() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("solve"))
+        .expect("the solve tool");
+    let description = tool["description"].as_str().expect("a description");
+    assert!(description.contains("@1"), "{description}");
+    assert!(description.contains("dependent"), "{description}");
+    let vars = tool["inputSchema"]["properties"]["vars"]["description"]
+        .as_str()
+        .expect("the vars description");
+    assert!(vars.contains("more variables than equations"), "{vars}");
+}
+
+#[test]
 fn reading_an_unknown_resource_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();
