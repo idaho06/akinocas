@@ -94,3 +94,17 @@ x/(x + y)  ==>  x/(x + y)
 2*(x + 1)/(4*(x + 2))  ==>  (x + 1)/(2*x + 4)
 (x + y)/(x*y)  ==>  1/x + 1/y
 1/(x + y) + 1/(x - y)  ==>  1/(x + y) + 1/(x - y)
+
+# A term k*pi of a trig argument reduces with the sign (-1)^k; the half-integer shifts are symplex's
+sin(x+pi) ==> -sin(x)
+cos(x+pi) ==> -cos(x)
+sin(x+180*deg) ==> -sin(x)
+sin(x+y+pi) ==> -sin(x + y)
+sin(pi*x+pi) ==> -sin(pi*x)
+sin(x-pi) ==> -sin(x)
+sin(x+3*pi) ==> -sin(x)
+cot(x+pi) ==> 1/tan(x)
+tan(x+pi) ==> tan(x)
+sin(x+pi/2) ==> cos(x)
+sin(x+3*pi/2) ==> -cos(x)
+cos(x+pi/7) ==> cos(x + pi/7)

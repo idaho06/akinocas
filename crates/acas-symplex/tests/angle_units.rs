@@ -212,3 +212,10 @@ fn the_unit_free_cases_are_unchanged() {
     assert_eq!(simplify_in("sin(30)", degree()), "1/2");
     assert_eq!(print_canonical(&canon("30*deg")), "30*deg");
 }
+
+#[test]
+fn a_half_turn_shift_reduces_in_degree_mode_too() {
+    let reduced = simplify_in("sin(x+180)", degree());
+    assert!(reduced.starts_with("-sin("), "{reduced}");
+    assert!(!reduced.contains("+ pi"), "{reduced}");
+}
