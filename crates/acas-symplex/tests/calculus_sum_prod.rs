@@ -4,7 +4,8 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, FactorAmount, SimplifyOptions};
+use acas_expr::parse_canonical;
 
 fn simplify(text: &str) -> String {
     canonical_one(run_default(EngineOp::Simplify {
@@ -39,4 +40,95 @@ fn the_golden_file_is_not_empty() {
 fn an_unevaluated_sum_simplifies_to_itself() {
     let once = simplify("sum(k^k, k, 1, n)");
     assert_eq!(simplify(&once), once);
+}
+
+// ---- A reserved name as the bound variable ----
+// The parser refuses such an input, but a saved file or a GUI form can still hold one; the
+// engine gives an error then, never a number.
+
+/// The response of `op` run with the default settings on the canonical text `text`.
+fn simplify_canonical(text: &str) -> acas_engine::EngineResponse {
+    run_default(EngineOp::Simplify {
+        expr: parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}")),
+        options: SimplifyOptions::default(),
+    })
+}
+
+#[test]
+fn a_reserved_bound_variable_is_unsupported_for_every_binder() {
+    for text in [
+        "sum(i^2, i, 1, 4)",
+        "prod(i, i, 1, 4)",
+        "lim(i, i, 0)",
+        "taylor(i, i, 0, 3)",
+        "diff(i^2, i)",
+        "int(i, i)",
+        "vector(i, i, 3)",
+        "iterates(i, i, 1, 2)",
+        "diff(x*e, e)",
+        "vector(pi, pi, 3)",
+    ] {
+        assert!(
+            matches!(simplify_canonical(text), Err(EngineError::Unsupported(_))),
+            "{text}: {:?}",
+            simplify_canonical(text)
+        );
+    }
+}
+
+#[test]
+fn a_reserved_bound_variable_nested_in_an_expression_is_unsupported() {
+    for text in ["1 + sum(i, i, 1, 3)", "x*sum(sum(i, i, 1, 2), k, 1, 3)"] {
+        assert!(
+            matches!(simplify_canonical(text), Err(EngineError::Unsupported(_))),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_error_names_the_constant() {
+    let Err(EngineError::Unsupported(message)) = simplify_canonical("sum(i^2, i, 1, 4)") else {
+        panic!("expected Unsupported");
+    };
+    assert!(
+        message.contains("`i`") && message.contains("imaginary unit"),
+        "{message}"
+    );
+}
+
+#[test]
+fn every_operation_refuses_a_reserved_bound_variable() {
+    let expr = || parse_canonical("sum(i, i, 1, 3)").expect("canonical");
+    for op in [
+        EngineOp::Expand {
+            expr: expr(),
+            vars: vec![],
+        },
+        EngineOp::Factor {
+            expr: expr(),
+            amount: FactorAmount::Rational,
+            vars: vec![],
+        },
+        EngineOp::Approximate {
+            expr: expr(),
+            digits: 10,
+        },
+        EngineOp::Solve {
+            expr: expr(),
+            vars: vec![],
+        },
+    ] {
+        let label = format!("{op:?}");
+        assert!(
+            matches!(run_default(op), Err(EngineError::Unsupported(_))),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn an_ordinary_variable_still_sums() {
+    assert_eq!(simplify("sum(k^2, k, 1, 4)"), "30");
+    assert_eq!(simplify("prod(k, k, 1, 4)"), "24");
 }

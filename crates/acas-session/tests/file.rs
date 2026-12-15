@@ -458,3 +458,20 @@ fn every_expression_reloads() {
     }
     assert_eq!(Session::from_json(&s.to_json().expect("serializes")), Ok(s));
 }
+
+#[test]
+fn an_entry_with_a_reserved_bound_variable_still_loads() {
+    // `sum(i^2, i, 1, 4)` was accepted when it was saved; the file must open as it was.
+    let mut s = Session::new();
+    s.append(
+        node(
+            acas_expr::Head::Sum,
+            vec![pow(sym("i"), int(2)), sym("i"), int(1), int(4)],
+        ),
+        None,
+        Provenance::Authored,
+    );
+    let text = s.to_json().expect("serializes");
+    assert!(text.contains("sum(i^2, i, 1, 4)"), "{text}");
+    assert_eq!(Session::from_json(&text), Ok(s));
+}

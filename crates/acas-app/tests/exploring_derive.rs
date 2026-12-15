@@ -228,6 +228,40 @@ fn every_gap_of_the_replay_still_fails() {
 }
 
 #[test]
+fn a_reserved_name_as_an_index_is_an_error_and_another_name_gives_the_books_answer() {
+    let mut chat = Chat::new();
+    // `i` is the imaginary unit: the sum of the book's `k` form must not come out as -4.
+    for (tool, arguments) in [
+        ("simplify", json!({"expr": "sum(i^2, i, 1, 4)"})),
+        (
+            "sum",
+            json!({"expr": "i^2", "var": "i", "lower": "1", "upper": "4"}),
+        ),
+        (
+            "prod",
+            json!({"expr": "i", "var": "i", "lower": "1", "upper": "4"}),
+        ),
+        (
+            "limit",
+            json!({"expr": "sum(i, i, 1, n)/n^2", "var": "n", "at": "inf"}),
+        ),
+    ] {
+        let reply = chat.tool(tool, arguments.clone());
+        assert!(reply.error, "{tool} {arguments}: {}", reply.text);
+    }
+    let text = chat.ok(
+        "sum",
+        json!({"expr": "k^2", "var": "k", "lower": "1", "upper": "4"}),
+    );
+    assert!(text.contains("30"), "{text}");
+    let text = chat.ok(
+        "prod",
+        json!({"expr": "k", "var": "k", "lower": "1", "upper": "4"}),
+    );
+    assert!(text.contains("24"), "{text}");
+}
+
+#[test]
 fn chapter_eight_complex_numbers_give_the_books_answers() {
     let mut chat = Chat::new();
     // Powers of i and of 1 + i.

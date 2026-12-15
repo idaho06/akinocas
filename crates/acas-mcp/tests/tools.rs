@@ -742,6 +742,47 @@ fn sum_without_a_bound_is_a_params_error_and_runs_no_job() {
 }
 
 #[test]
+fn a_reserved_variable_is_a_tool_error_before_any_job_and_adds_nothing() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let i = "the imaginary unit";
+    let e = "Euler's number";
+    let calls = [
+        (
+            "sum",
+            json!({"expr": "i^2", "var": "i", "lower": "1", "upper": "4"}),
+            i,
+        ),
+        (
+            "prod",
+            json!({"expr": "i", "var": "i", "lower": "1", "upper": "4"}),
+            i,
+        ),
+        ("derivative", json!({"expr": "x*e", "var": "e"}), e),
+        (
+            "integrate",
+            json!({"expr": "x", "var": "pi"}),
+            "the number pi",
+        ),
+        ("limit", json!({"expr": "i", "var": "i", "at": "0"}), i),
+        (
+            "taylor",
+            json!({"expr": "x", "var": "e", "at": "0", "degree": 3}),
+            e,
+        ),
+    ];
+    for (id, (tool, arguments, meaning)) in (2..).zip(calls) {
+        let res = s.call(id, tool, arguments);
+        assert_eq!(res["result"]["isError"], json!(true), "{tool}: {res}");
+        assert!(Server::text(&res).contains(meaning), "{tool}: {res}");
+    }
+    let res = s.call(20, "entries", json!({}));
+    assert_eq!(Server::text(&res), "", "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
 fn limit_builds_the_limit_node_with_optional_side() {
     let mut s = Server::spawn(json!([
         {"Ok": {"results": ["1"], "note": null}},

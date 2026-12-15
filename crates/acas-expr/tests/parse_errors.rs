@@ -3,7 +3,7 @@
 //! file tests the `hint` field and `TooDeep`.
 
 use acas_expr::parser::{Entries, MAX_DEPTH, ParseContext, parse, parse_input};
-use acas_expr::{Hint, ParseError, ParseErrorKind, build::int, is_normal_form};
+use acas_expr::{Hint, ParseError, ParseErrorKind, build::int, is_normal_form, parse_canonical};
 
 mod common;
 use common::parse_err;
@@ -216,4 +216,74 @@ fn e3_long_flat_input_is_fine() {
     assert!(parse(&sum, &ParseContext::default()).is_ok());
     let product = vec!["x"; 5000].join("*");
     assert!(parse(&product, &ParseContext::default()).is_ok());
+}
+
+// ---- A reserved name as the variable of a binder ----
+// `i` is the imaginary unit, so a body's `i` never meets a bound variable named `i`; every
+// binder refuses a constant as its variable, at the variable's span, with the reason as hint.
+
+fn reserved(name: &str, meaning: &'static str) -> Option<Hint> {
+    Some(Hint::ReservedConstant {
+        name: name.to_string(),
+        meaning,
+    })
+}
+
+#[test]
+fn a_reserved_variable_of_a_binder_is_refused_at_its_span() {
+    for (input, span, name, meaning) in [
+        ("sum(i,i,1,3)", 6..7, "i", "the imaginary unit"),
+        ("diff(x,e)", 7..8, "e", "Euler's number"),
+        ("vector(pi,pi,3)", 10..12, "pi", "the number pi"),
+        ("iterates(i,i,1,2)", 11..12, "i", "the imaginary unit"),
+        ("prod(i,i,1,4)", 7..8, "i", "the imaginary unit"),
+        ("int(x,e)", 6..7, "e", "Euler's number"),
+        ("lim(x,i,0)", 6..7, "i", "the imaginary unit"),
+        ("taylor(x,e,0,3)", 9..10, "e", "Euler's number"),
+    ] {
+        let error = err(input);
+        assert_eq!(error.kind, ParseErrorKind::ReservedName, "{input}");
+        assert_eq!(error.span, span, "{input}");
+        assert_eq!(error.hint, reserved(name, meaning), "{input}");
+    }
+}
+
+#[test]
+fn a_reserved_variable_is_refused_inside_larger_input() {
+    let error = err("1 + sum(i^2, i, 1, 4)");
+    assert_eq!(error.kind, ParseErrorKind::ReservedName);
+    assert_eq!(error.span, 14..15);
+}
+
+#[test]
+fn the_reserved_variable_hint_reads_as_the_reason() {
+    assert_eq!(
+        hint("sum(i,i,1,3)").map(|h| h.to_string()),
+        Some("`i` is the imaginary unit".to_string())
+    );
+}
+
+#[test]
+fn an_ordinary_variable_of_a_binder_parses() {
+    for input in [
+        "sum(k,k,1,3)",
+        "diff(x,x)",
+        "vector(k,k,3)",
+        "iterates(x,x,1,2)",
+    ] {
+        assert!(parse(input, &ParseContext::default()).is_ok(), "{input}");
+    }
+}
+
+#[test]
+fn canonical_text_may_hold_a_reserved_variable() {
+    // A saved file written before the rule must still open.
+    for input in [
+        "sum(i, i, 1, 3)",
+        "diff(x, e)",
+        "vector(pi, pi, 3)",
+        "iterates(i, i, 1, 2)",
+    ] {
+        assert!(parse_canonical(input).is_ok(), "{input}");
+    }
 }
