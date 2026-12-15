@@ -20,67 +20,81 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::lists::{
-    EvalMode, MAX_ELEMENTS, evaluate_inner_binders, list_node, reduce_number, simplify_one,
+    EvalMode, MAX_ELEMENTS, capped_count, evaluate_inner_binders, list_node, reduce_number,
+    simplify_one,
 };
 use super::simplify::numeric_value;
 
 /// `iterate(f, x, x0, n)`: the `n`-th term of `x0, f(x0), f(f(x0)), …` — one expression, not a
-/// list; `n = 0` is `x0`. `n` must reduce to a non-negative integer, else the call is left
-/// unchanged; past the cap it is refused like `iterates` (see [`step_count`]).
+/// list; `n = 0` is `x0`. `None` — the call stays unchanged — when the arguments do not have
+/// its shape or `n` does not reduce to a non-negative integer; past the cap it is refused like
+/// `iterates` (see [`step_count`]).
 pub(crate) fn eval_iterate(
-    node: &Expr,
     children: &[Expr],
     settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    let [body, var, start, count] = children else {
-        return Ok(node.clone());
-    };
-    let Expr::Sym(var) = var else {
-        return Ok(node.clone());
+) -> Result<Option<Expr>, EngineError> {
+    let Some((body, var, start, Some(count))) = iter_args(children) else {
+        return Ok(None);
     };
     let Some(steps) = step_count(count, "iterate", settings)? else {
-        return Ok(node.clone());
+        return Ok(None);
     };
-    let mut terms = iterate_terms(body, var, start, steps, settings)?;
-    terms
-        .pop()
-        .ok_or_else(|| EngineError::Internal("an iteration has at least its start term".to_owned()))
+    let body = evaluate_inner_binders(body, var, settings);
+    let mut term = simplify_one(start, settings)?;
+    for _ in 0..steps {
+        term = next_term(&body, var, &term, settings)?;
+    }
+    Ok(Some(term))
 }
 
 /// `iterates(f, x, x0, n)`: the list of the `n + 1` terms starting at `x0` (see
 /// [`iterate_terms`]); `iterates(f, x, x0)` without a count runs until a term repeats an
 /// earlier one, the repeating term included as the last element (see [`eval_iterates_open`]).
-/// A count that does not reduce to a non-negative integer leaves the call unchanged.
+/// `None` — the call stays unchanged — when the arguments do not have its shape or the count
+/// does not reduce to a non-negative integer.
 pub(crate) fn eval_iterates(
-    node: &Expr,
     children: &[Expr],
     settings: &EvalSettings,
     mode: EvalMode,
-) -> Result<Expr, EngineError> {
-    match children {
-        [body, var, start, count] => {
-            let Expr::Sym(var) = var else {
-                return Ok(node.clone());
-            };
+) -> Result<Option<Expr>, EngineError> {
+    let Some((body, var, start, count)) = iter_args(children) else {
+        return Ok(None);
+    };
+    match count {
+        Some(count) => {
             let Some(steps) = step_count(count, "iterates", settings)? else {
-                return Ok(node.clone());
+                return Ok(None);
             };
-            Ok(list_node(iterate_terms(body, var, start, steps, settings)?))
+            Ok(Some(list_node(iterate_terms(
+                body, var, start, steps, settings,
+            )?)))
         }
-        [body, var, start] => {
-            let Expr::Sym(var) = var else {
-                return Ok(node.clone());
-            };
-            eval_iterates_open(body, var, start, settings, mode)
-        }
-        _ => Ok(node.clone()),
+        None => eval_iterates_open(body, var, start, settings, mode),
     }
+}
+
+/// The `(body, var, start, count)` arguments of an `iterate`/`iterates` call: `count` is `None`
+/// for the count-less `iterates(f, x, x0)`. `None` when the arity is another one or `var` is
+/// not a symbol, in which case the call is left unchanged.
+fn iter_args(children: &[Expr]) -> Option<(&Expr, &Name, &Expr, Option<&Expr>)> {
+    let [body, var, rest @ ..] = children else {
+        return None;
+    };
+    let Expr::Sym(var) = var else {
+        return None;
+    };
+    let (start, count) = match rest {
+        [start] => (start, None),
+        [start, count] => (start, Some(count)),
+        _ => return None,
+    };
+    Some((body, var, start, count))
 }
 
 /// `iterates(f, x, x0)` without a count: the terms from `x0` until one equals an earlier term,
 /// the repeating term included as the last element, so `iterates(5-6/x, x, 2)` is `[2, 2]`.
-/// Terms compare as simplified (see [`iterate_terms`]) — structurally, or under Approximate as
-/// values rounded one digit beyond the request's digits (see [`term_key`]). No repeat within
+/// Terms compare as simplified (see [`iterate_terms`]) — structurally, or under Approximate
+/// as values rounded one digit beyond the request's digits (see [`term_key`]). No repeat within
 /// [`MAX_ELEMENTS`] terms is an error that asks for a count.
 fn eval_iterates_open(
     body: &Expr,
@@ -88,23 +102,24 @@ fn eval_iterates_open(
     start: &Expr,
     settings: &EvalSettings,
     mode: EvalMode,
-) -> Result<Expr, EngineError> {
+) -> Result<Option<Expr>, EngineError> {
     let body = evaluate_inner_binders(body, var, settings);
     let cap = MAX_ELEMENTS as usize;
-    let mut term = simplify_one(start, settings)?;
-    let mut terms = vec![term.clone()];
-    let mut keys = vec![term_key(&term, mode)];
+    let mut terms = Vec::with_capacity(cap);
+    terms.push(simplify_one(start, settings)?);
+    let mut keys = vec![term_key(&terms[0], mode)];
     while terms.len() < cap {
-        term = next_term(&body, var, &term, settings)?;
-        let key = term_key(&term, mode);
+        // The current term is the last one built; the next one joins `terms` by move.
+        let next = next_term(&body, var, &terms[terms.len() - 1], settings)?;
+        let key = term_key(&next, mode);
         let repeated = terms
             .iter()
             .zip(keys.iter())
-            .any(|(earlier, earlier_key)| same_term(earlier, earlier_key, &term, &key));
-        terms.push(term.clone());
+            .any(|(earlier, earlier_key)| same_term(earlier, earlier_key, &next, &key));
+        terms.push(next);
         keys.push(key);
         if repeated {
-            return Ok(list_node(terms));
+            return Ok(Some(list_node(terms)));
         }
     }
     Err(EngineError::Unsupported(format!(
@@ -114,7 +129,7 @@ fn eval_iterates_open(
 
 /// The step count of an `iterate`/`iterates` call's count argument: `Ok(None)` — the call
 /// stays unchanged — when it does not reduce to a non-negative integer; an error past the
-/// cap, the same one `iterates` gives for an over-long range.
+/// cap, the same one `vector` gives for an over-long range (see [`super::lists::capped_count`]).
 fn step_count(
     count: &Expr,
     name: &str,
@@ -126,17 +141,7 @@ fn step_count(
     if !n.is_integer() || n.numer().sign() == Sign::Minus {
         return Ok(None);
     }
-    if n.numer() > &BigInt::from(MAX_ELEMENTS) {
-        return Err(EngineError::Unsupported(format!(
-            "{name}: more than {MAX_ELEMENTS} steps"
-        )));
-    }
-    let steps = usize::try_from(n.to_integer()).map_err(|_| {
-        EngineError::Internal(format!(
-            "a step count of at most {MAX_ELEMENTS} does not fit a usize"
-        ))
-    })?;
-    Ok(Some(steps))
+    Ok(Some(capped_count(n.numer(), name, "step")?))
 }
 
 /// The `steps + 1` terms of the iteration that starts at `start`: the simplified `start`, then
@@ -151,12 +156,11 @@ fn iterate_terms(
     settings: &EvalSettings,
 ) -> Result<Vec<Expr>, EngineError> {
     let body = evaluate_inner_binders(body, var, settings);
-    let mut term = simplify_one(start, settings)?;
     let mut terms = Vec::with_capacity(steps + 1);
-    terms.push(term.clone());
+    terms.push(simplify_one(start, settings)?);
     for _ in 0..steps {
-        term = next_term(&body, var, &term, settings)?;
-        terms.push(term.clone());
+        let next = next_term(&body, var, &terms[terms.len() - 1], settings)?;
+        terms.push(next);
     }
     Ok(terms)
 }
@@ -181,15 +185,17 @@ fn same_term(
     key: &Option<BigRational>,
 ) -> bool {
     match (earlier_key, key) {
-        (Some(a), Some(b)) => a == b,
+        // Both keys are reduced fractions, so equality is componentwise; `Ratio`'s own
+        // comparison cross-multiplies the numerator and denominator before deciding.
+        (Some(a), Some(b)) => a.numer() == b.numer() && a.denom() == b.denom(),
         _ => earlier == term,
     }
 }
 
 /// The comparison key of one term under `mode`: under Approximate the term's value rounded to
-/// one more significant decimal digit than the request's `digits` (see [`rounded_sig`]), so
-/// the repeat test is decided past the displayed precision; `None` under Exact and for a
-/// non-numeric term, so those compare structurally.
+/// one more significant decimal digit than the request's `digits` (see [`rounded_sig`]), a
+/// reduced fraction, so the repeat test is decided past the displayed precision; `None` under
+/// Exact and for a non-numeric term, so those compare structurally.
 fn term_key(term: &Expr, mode: EvalMode) -> Option<BigRational> {
     match mode {
         EvalMode::Approx(digits) => {

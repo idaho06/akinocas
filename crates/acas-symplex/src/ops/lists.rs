@@ -80,7 +80,9 @@ fn is_command(name: &str) -> bool {
 
 /// The recursive worker of [`evaluate`]: `inside_command` says whether `expr` sits inside an
 /// argument of a command form, which is where a `factor` call is still evaluated in Simplify's
-/// first phase — only a `factor` outside every command argument is kept as a call there.
+/// first phase — only a `factor` outside every command argument is kept as a call there. A
+/// command call goes to its evaluator with its evaluated arguments; `None` — the shape does
+/// not fit — leaves the rebuilt call as it is.
 fn walk(
     expr: &Expr,
     settings: &EvalSettings,
@@ -90,53 +92,51 @@ fn walk(
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
-    let child_inside =
+    let child_inside_command =
         inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
     let children = children
         .iter()
-        .map(|child| walk(child, settings, mode, child_inside))
+        .map(|child| walk(child, settings, mode, child_inside_command))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let node = Expr::Node(head.clone(), children);
-    // A node whose arguments do not fit its command's form is returned unchanged.
-    let Expr::Node(Head::Fn(name), children) = &node else {
-        return Ok(node);
-    };
-    // Simplify's first phase keeps a `factor` call outside every command argument, so the
-    // Simplify that follows sees an unknown function of its evaluated argument.
-    if !inside_command && matches!(mode, EvalMode::DeferFactor) && name.as_str() == "factor" {
-        return Ok(node);
-    }
-    match name.as_str() {
-        "vector" => eval_vector(&node, children, settings),
-        "iterate" => super::iterates::eval_iterate(&node, children, settings),
-        "iterates" => super::iterates::eval_iterates(&node, children, settings, mode),
-        "solve" | "factor" | "expand" => {
-            super::commands::eval(name.as_str(), &node, children, settings)
+    let value = if let Expr::Node(Head::Fn(name), children) = &node {
+        // Simplify's first phase keeps a `factor` call outside every command argument, so
+        // the Simplify that follows sees an unknown function of its evaluated argument.
+        if !inside_command && matches!(mode, EvalMode::DeferFactor) && name.as_str() == "factor" {
+            None
+        } else {
+            match name.as_str() {
+                "vector" => eval_vector(children, settings)?,
+                "iterate" => super::iterates::eval_iterate(children, settings)?,
+                "iterates" => super::iterates::eval_iterates(children, settings, mode)?,
+                "solve" => super::commands::eval_solve(children, settings)?,
+                "factor" => super::commands::eval_factor(children, settings)?,
+                "expand" => super::commands::eval_expand(children, settings)?,
+                _ => None,
+            }
         }
-        _ => Ok(node),
-    }
+    } else {
+        None
+    };
+    Ok(value.unwrap_or(node))
 }
 
 // ---------------------------------------------------------------- vector
 
 /// `vector(e, k, a, b, step)`, `vector(e, k, a, b)` (step 1) and `vector(e, k, n)` (`a = 1`,
 /// `b = n`, and `n` an integer): the list of `e` with `k` at `a, a + step, …` while not past
-/// `b`. A bound or step that does not reduce to an exact number leaves the call unchanged.
-/// A binder inside `e` that binds `k` is evaluated once before the loop (see
-/// [`evaluate_inner_binders`]).
-fn eval_vector(
-    node: &Expr,
-    children: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
+/// `b`. `None` — the call stays unchanged — when the arguments have another shape or a bound
+/// or step does not reduce to an exact number. A binder inside `e` that binds `k` is
+/// evaluated once before the loop (see [`evaluate_inner_binders`]).
+fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr>, EngineError> {
     let [body, var, rest @ ..] = children else {
-        return Ok(node.clone());
+        return Ok(None);
     };
     let Expr::Sym(var) = var else {
-        return Ok(node.clone());
+        return Ok(None);
     };
     let Some((a, b, step)) = reduce_bounds(rest, settings) else {
-        return Ok(node.clone());
+        return Ok(None);
     };
     if step.numer().sign() == Sign::NoSign {
         return Err(EngineError::Unsupported(
@@ -150,16 +150,7 @@ fn eval_vector(
             "vector: the range is empty".to_owned(),
         ));
     }
-    if count > BigInt::from(MAX_ELEMENTS) {
-        return Err(EngineError::Unsupported(format!(
-            "vector: more than {MAX_ELEMENTS} elements"
-        )));
-    }
-    let count = usize::try_from(&count).map_err(|_| {
-        EngineError::Internal(format!(
-            "an element count of at most {MAX_ELEMENTS} does not fit a usize"
-        ))
-    })?;
+    let count = capped_count(&count, "vector", "element")?;
     let body = evaluate_inner_binders(body, var, settings);
     let mut elements = Vec::with_capacity(count);
     let mut value = a.clone();
@@ -170,7 +161,7 @@ fn eval_vector(
         elements.push(simplify_one(&substituted, settings)?);
         value += &step;
     }
-    Ok(list_node(elements))
+    Ok(Some(list_node(elements)))
 }
 
 /// The `(a, b, step)` of a `vector` call's trailing arguments: `n` — the range counts from 1
@@ -201,6 +192,22 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// A generator's `count` of `unit`s (elements or steps) as a `usize`: an error naming `what`
+/// when it is past [`MAX_ELEMENTS`]. The `Internal` branch cannot happen for a count of at
+/// most the cap.
+pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usize, EngineError> {
+    if count > &BigInt::from(MAX_ELEMENTS) {
+        return Err(EngineError::Unsupported(format!(
+            "{what}: more than {MAX_ELEMENTS} {unit}s"
+        )));
+    }
+    usize::try_from(count).map_err(|_| {
+        EngineError::Internal(format!(
+            "{unit} count of at most {MAX_ELEMENTS} does not fit a usize"
+        ))
+    })
+}
 
 /// `expr` simplified with the default options; Simplify gives exactly one result.
 pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {

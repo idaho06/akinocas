@@ -1,48 +1,32 @@
 //! Evaluation of the command-valued expression forms `solve(eq, vars)`, `factor(u)` and
 //! `expand(u)` inside an expression: the walk in [`super::lists`] hands them here with their
-//! arguments already evaluated, and their value replaces the call.
+//! arguments already evaluated, and their value replaces the call. Each evaluator returns
+//! `None` — the call stays unchanged — when its arguments do not have its form.
 
-use acas_engine::{EngineError, EngineOutput, EvalSettings, FactorAmount};
+use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
 
 use super::lists::{list_node, single_result};
 use super::solve::is_vector;
 
-/// Evaluates a `solve`, `factor` or `expand` call with the given name, node and already
-/// evaluated children. A call whose arguments do not fit its form is returned unchanged.
-pub(crate) fn eval(
-    name: &str,
-    node: &Expr,
-    children: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    match name {
-        "solve" => eval_solve(node, children, settings),
-        "factor" => eval_command(node, children, settings, Command::Factor),
-        "expand" => eval_command(node, children, settings, Command::Expand),
-        _ => Ok(node.clone()),
-    }
-}
-
 // ---------------------------------------------------------------- solve
 
 /// `solve(eq, vars)`: the solutions of `eq` for its unknowns as one expression (see
-/// [`solutions_node`]). `vars` is a single symbol or a vector of symbols; any other shape leaves
-/// the call unchanged. The solve itself is the operation's own (see [`super::solve`]); a call
-/// it refuses comes back as its error.
-fn eval_solve(
-    node: &Expr,
+/// [`solutions_node`]). `vars` is a single symbol or a vector of symbols; any other shape
+/// leaves the call unchanged. The solve itself is the operation's own (see [`super::solve`]);
+/// a call it refuses comes back as its error.
+pub(crate) fn eval_solve(
     children: &[Expr],
     settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
+) -> Result<Option<Expr>, EngineError> {
     let [eq, vars] = children else {
-        return Ok(node.clone());
+        return Ok(None);
     };
     let Some(unknowns) = unknowns_of(vars) else {
-        return Ok(node.clone());
+        return Ok(None);
     };
     let output = super::solve::run(eq, &unknowns, settings)?;
-    Ok(solutions_node(output.results))
+    Ok(Some(solutions_node(output.results)))
 }
 
 /// The unknowns of a `solve` call's second argument: a single symbol, or a vector of
@@ -74,27 +58,30 @@ fn solutions_node(results: Vec<Expr>) -> Expr {
 
 // ---------------------------------------------------------------- factor and expand
 
-/// Which command a `factor`/`expand` call runs.
-enum Command {
-    Factor,
-    Expand,
-}
-
-/// `factor(u)` / `expand(u)`: `u` run through the operation itself — Rational factoring with
-/// all variables, expanding with respect to all variables — and its one result expression as
-/// the value.
-fn eval_command(
-    node: &Expr,
+/// `factor(u)`: `u` run through the factor operation itself — Rational factoring with all
+/// variables — and its one result expression as the value. `None` when the call does not have
+/// exactly one argument.
+pub(crate) fn eval_factor(
     children: &[Expr],
     settings: &EvalSettings,
-    command: Command,
-) -> Result<Expr, EngineError> {
+) -> Result<Option<Expr>, EngineError> {
     let [arg] = children else {
-        return Ok(node.clone());
+        return Ok(None);
     };
-    let EngineOutput { results, .. } = match command {
-        Command::Factor => super::factor::run(arg, FactorAmount::Rational, &[], settings)?,
-        Command::Expand => super::expand::run(arg, &[], settings)?,
+    let output = super::factor::run(arg, FactorAmount::Rational, &[], settings)?;
+    Ok(Some(single_result(output.results)?))
+}
+
+/// `expand(u)`: `u` run through the expand operation itself — expanding with respect to all
+/// variables — and its one result expression as the value. `None` when the call does not have
+/// exactly one argument.
+pub(crate) fn eval_expand(
+    children: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let [arg] = children else {
+        return Ok(None);
     };
-    single_result(results)
+    let output = super::expand::run(arg, &[], settings)?;
+    Ok(Some(single_result(output.results)?))
 }

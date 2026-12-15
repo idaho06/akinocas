@@ -103,27 +103,22 @@ impl From<ConvertError> for EngineError {
 /// The operation with every evaluable command form in its expression replaced by its value, for
 /// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve and
 /// Check keep their expression as expanded. An Approximate request passes its digits down (see
-/// [`EvalMode::Approx`]), so a count-less `iterates` compares its terms past that precision. A
+/// [`EvalMode::Approx`]), so a count-less `iterates` compares its terms at that precision. A
 /// Simplify request passes [`EvalMode::DeferFactor`], so its first phase keeps a `factor` call
 /// outside every command argument as a call and the Simplify that follows keeps its value (see
 /// [`evaluate_deferred`]).
 fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
     let mode = match &op {
-        EngineOp::Approximate { digits, .. } => EvalMode::Approx(*digits),
-        EngineOp::Simplify { .. } => EvalMode::DeferFactor,
-        _ => EvalMode::Exact,
+        EngineOp::Approximate { digits, .. } => Some(EvalMode::Approx(*digits)),
+        EngineOp::Simplify { .. } => Some(EvalMode::DeferFactor),
+        EngineOp::Expand { .. } | EngineOp::Factor { .. } => Some(EvalMode::Exact),
+        _ => None,
     };
-    match op {
-        EngineOp::Simplify { .. }
-        | EngineOp::Expand { .. }
-        | EngineOp::Factor { .. }
-        | EngineOp::Approximate { .. } => {
-            let expr = ops::lists::evaluate(op.expr(), settings, mode)?;
-            *op.expr_mut() = expr;
-            Ok(op)
-        }
-        EngineOp::Solve { .. } | EngineOp::Check(_) => Ok(op),
+    if let Some(mode) = mode {
+        let expr = ops::lists::evaluate(op.expr(), settings, mode)?;
+        *op.expr_mut() = expr;
     }
+    Ok(op)
 }
 
 /// Simplify's second phase: the command calls the first phase kept (a `factor` call outside
@@ -135,14 +130,11 @@ fn evaluate_deferred(
     settings: &EvalSettings,
 ) -> Result<EngineOutput, EngineError> {
     let EngineOutput { results, note } = output;
-    let mut evaluated = Vec::with_capacity(results.len());
-    for result in &results {
-        evaluated.push(ops::lists::evaluate(result, settings, EvalMode::Exact)?);
-    }
-    Ok(EngineOutput {
-        results: evaluated,
-        note,
-    })
+    let results = results
+        .iter()
+        .map(|result| ops::lists::evaluate(result, settings, EvalMode::Exact))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(EngineOutput { results, note })
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
