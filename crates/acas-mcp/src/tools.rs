@@ -4,18 +4,20 @@
 //! channel — and maps the [`McpReply`] back to the tool result: the six engine operations
 //! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the six calculus wrappers
 //! (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as `RunOp` requests whose engine reply becomes
-//! the two-block canonical+LaTeX result, `substitute` and `parse` (the three printed forms, no
+//! the one-block canonical-text result (`format: "text"` gives the two-block canonical+LaTeX
+//! result), `substitute` and `parse` (the three printed forms, no
 //! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
 //! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
-//! whose reply is the curves' line
-//! and their SVG picture (a `transient plot: …` line naming the expressions when `transient`
+//! whose reply is the curves' line (`format: "text"` adds their SVG picture; a `transient plot: …`
+//! line names the expressions when `transient`
 //! added the curves without entries, and with `set_view` the requested view written into the
 //! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
 //! `Screenshot` whose reply is the one PNG image block of the window, the entries pane or the
-//! plot pane. The twelve engine tools and `plot` also take an optional `format` argument — `text`
-//! (the default) or `json` — and with `json` the reply carries a machine-readable
-//! `structuredContent` object next to the unchanged text blocks: for an engine tool the result
+//! plot pane. The twelve engine tools and `plot` also take an optional `format` argument —
+//! `compact` (the default: the one text block), `text` (the canonical block plus the LaTeX
+//! block, for `plot` the curves line plus the SVG) or `json` (the compact text block plus a
+//! machine-readable `structuredContent` object): for an engine tool the result
 //! entry's `#n`, the canonical, LaTeX and MathML forms and the note, for `plot` the curves, the
 //! expressions and the SVG.
 //!
@@ -57,10 +59,14 @@ use crate::server::{AkinoServer, Backend};
 #[serde(crate = "rmcp::serde", rename_all = "lowercase")]
 #[schemars(crate = "rmcp::schemars")]
 enum ReplyFormat {
-    /// The text blocks only (the default).
+    /// The one text block only: the canonical text of an engine result, or the `curves #n: …`
+    /// line of a plot (the picture is still drawn in a mirrored window). The default.
     #[default]
+    Compact,
+    /// The canonical text block then the LaTeX block (for `plot`: the curves line then the SVG).
     Text,
-    /// The text blocks plus a machine-readable `structuredContent` object.
+    /// The compact text block plus a machine-readable `structuredContent` object, which still
+    /// holds the LaTeX, MathML and SVG.
     Json,
 }
 
@@ -162,7 +168,7 @@ struct SimplifyArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -183,7 +189,7 @@ struct ExpandArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -205,7 +211,7 @@ struct FactorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -223,7 +229,7 @@ struct ApproximateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -243,7 +249,7 @@ struct SolveArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -258,7 +264,7 @@ struct CheckArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -278,7 +284,7 @@ struct DerivativeArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -301,7 +307,7 @@ struct IntegrateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -322,7 +328,7 @@ struct SumArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -343,7 +349,7 @@ struct ProdArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -365,7 +371,7 @@ struct LimitArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -386,7 +392,7 @@ struct TaylorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -463,7 +469,7 @@ struct PlotArgs {
     /// 2 to 10000; ignored for the other curve kinds.
     #[serde(default)]
     points: Option<u32>,
-    /// The reply format: `text` (the default) or `json`, which adds a machine-readable `structuredContent` object to the reply.
+    /// The reply format: `compact` (the default: the `curves` line only), `text` (adds the SVG picture) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
 }
@@ -629,7 +635,7 @@ struct ScreenshotArgs {
 #[tool_router(allow_empty, vis = "pub(crate)")]
 impl AkinoServer {
     #[tool(
-        description = "Simplify an expression with the engine; returns the canonical text and the LaTeX form of the result."
+        description = "Simplify an expression with the engine; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn simplify(
         &self,
@@ -653,7 +659,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Expand an expression, optionally with respect to the given variables; returns the canonical text and the LaTeX form. Trigonometric expansion is `simplify` with `trig: expand`."
+        description = "Expand an expression, optionally with respect to the given variables; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). Trigonometric expansion is `simplify` with `trig: expand`."
     )]
     async fn expand(
         &self,
@@ -678,7 +684,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Factor an expression; `amount` is trivial, squarefree, rational (the default), radical or complex. Returns the canonical text and the LaTeX form."
+        description = "Factor an expression; `amount` is trivial, squarefree, rational (the default), radical or complex. Replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn factor(
         &self,
@@ -701,7 +707,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Approximate an expression to a number of significant digits (10 by default); returns the canonical text and the LaTeX form."
+        description = "Approximate an expression to a number of significant digits (10 by default); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn approximate(
         &self,
@@ -723,7 +729,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Solve an equation or system for the given variables — an equality of equal-length vectors `v = w` solves element by element, and a linear system with symbolic coefficients or parameters answers the generic solution: `[a*x + b*y = c, d*x + h*y = f]` with vars `[\"x\",\"y\"]` gives `[x = (c*h - b*f)/(a*h - b*d), y = (a*f - c*d)/(a*h - b*d)]` (`e` is Euler's number; use another letter for a coefficient). A dependent system or an identity names its free unknowns with arbitrary constants `@1`, `@2`, … in `vars` order — `[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`; an inconsistent system answers `No solutions found`. Returns one result per solution, canonical text and LaTeX form."
+        description = "Solve an equation or system for the given variables — an equality of equal-length vectors `v = w` solves element by element, and a linear system with symbolic coefficients or parameters answers the generic solution: `[a*x + b*y = c, d*x + h*y = f]` with vars `[\"x\",\"y\"]` gives `[x = (c*h - b*f)/(a*h - b*d), y = (a*f - c*d)/(a*h - b*d)]` (`e` is Euler's number; use another letter for a coefficient). A dependent system or an identity names its free unknowns with arbitrary constants `@1`, `@2`, … in `vars` order — `[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`; an inconsistent system answers `No solutions found`. Replies one result per solution as canonical text — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn solve(
         &self,
@@ -745,7 +751,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Decide whether a relation holds; returns the verdict with its reason, canonical text and LaTeX form."
+        description = "Decide whether a relation holds; replies the verdict with its reason as canonical text — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn check(
         &self,
@@ -764,7 +770,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); returns the canonical text and the LaTeX form of the result."
+        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn derivative(
         &self,
@@ -787,7 +793,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; returns the canonical text and the LaTeX form of the result."
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn integrate(
         &self,
@@ -812,7 +818,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); returns the canonical text and the LaTeX form of the result."
+        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn sum(
         &self,
@@ -836,7 +842,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Multiply an expression over a variable from lower to upper (both bounds required, in input syntax with #n); returns the canonical text and the LaTeX form of the result."
+        description = "Multiply an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn prod(
         &self,
@@ -860,7 +866,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; returns the canonical text and the LaTeX form of the result."
+        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn limit(
         &self,
@@ -885,7 +891,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; returns the canonical text and the LaTeX form of the result."
+        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn taylor(
         &self,
@@ -952,7 +958,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and return the curves' line and the one SVG picture with all the curves. One expression may give several curves — a `vector(..)` family or any list of three or more expressions is one curve per element; a 2-element list in one variable is a parametric curve over `t_min..t_max` (default -pi..pi); a numeric pair or a list of pairs is drawn as dots; `points` draws a parametric curve as that many dots (Derive's Discrete mode). `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and reply the curves' line — `format` `compact` (the default), `text` (adds the one SVG picture with all the curves) or `json` (adds a `structuredContent` object with the curves, the expressions and the SVG). One expression may give several curves — a `vector(..)` family or any list of three or more expressions is one curve per element; a 2-element list in one variable is a parametric curve over `t_min..t_max` (default -pi..pi); a numeric pair or a list of pairs is drawn as dots; `points` draws a parametric curve as that many dots (Derive's Discrete mode). `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
     )]
     async fn plot(
         &self,
@@ -1387,8 +1393,8 @@ impl AkinoServer {
     /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
     /// `command` name and the per-call `call` options (time limit default
     /// [`DEFAULT_TIME_LIMIT_MS`], evaluation order default the preference), and maps the reply
-    /// as an engine tool's — with `format` `json` the reply also carries a `structuredContent`
-    /// object: see [`engine_reply`].
+    /// as an engine tool's — the text blocks follow `format` and with `json` the reply also
+    /// carries a `structuredContent` object: see [`engine_reply`].
     async fn run_op_with(
         &self,
         context: &RequestContext<RoleServer>,
@@ -1479,9 +1485,10 @@ impl AkinoServer {
     }
 }
 
-/// An engine tool's reply: `Engine(Ok)` is the two-block success (canonical text, then LaTeX) —
-/// with `format` `json`, the reply also carries the `structuredContent` object of
-/// [`engine_structured`]; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
+/// An engine tool's reply: `Engine(Ok)` is the one-block success (the canonical text) with
+/// `format` `compact` (the default) or `json` — `json` also carries the `structuredContent`
+/// object of [`engine_structured`] — and the two-block success (canonical text, then LaTeX)
+/// with `format` `text`; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
 /// parse and settings errors of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success,
 /// and any other reply is a tool error naming its kind.
 fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
@@ -1490,15 +1497,25 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
             response: Ok(output),
             entry,
         } => {
-            // The text blocks and the `structuredContent` share the printed strings, so they
-            // are computed once.
-            let (canonical, latex) = result_texts(&output.results, output.note.as_deref());
-            let structured = (format == ReplyFormat::Json)
-                .then(|| engine_structured(&output, entry, &canonical, &latex));
-            let mut result = CallToolResult::success(vec![
-                ContentBlock::text(canonical),
-                ContentBlock::text(latex),
-            ]);
+            let canonical = canonical_text(&output.results, output.note.as_deref());
+            // The LaTeX form is a reply block in the `text` format and part of the `json`
+            // format's `structuredContent`; `compact` never prints it.
+            let (blocks, structured) = match format {
+                ReplyFormat::Compact => (vec![ContentBlock::text(canonical)], None),
+                ReplyFormat::Text => {
+                    let latex = latex_text(&output.results);
+                    (
+                        vec![ContentBlock::text(canonical), ContentBlock::text(latex)],
+                        None,
+                    )
+                }
+                ReplyFormat::Json => {
+                    let latex = latex_text(&output.results);
+                    let structured = engine_structured(&output, entry, &canonical, &latex);
+                    (vec![ContentBlock::text(canonical)], Some(structured))
+                }
+            };
+            let mut result = CallToolResult::success(blocks);
             result.structured_content = structured;
             result
         }
@@ -1527,11 +1544,12 @@ fn text_reply(reply: McpReply) -> CallToolResult {
     }
 }
 
-/// The `plot` tool's reply: the curves' line and their one SVG picture — with `format` `json`,
-/// the reply also carries the `structuredContent` object (the curves, the expressions and the
-/// SVG, always as arrays) — or the tool error; any other reply variant does not fit. A
-/// `transient` plot added its curves without entries, so its line is a `transient plot: …`
-/// naming the expressions and its `curves` array is empty.
+/// The `plot` tool's reply: with `format` `compact` (the default) or `json`, the one text block
+/// is the curves' line — `json` also carries the `structuredContent` object (the curves, the
+/// expressions and the SVG, always as arrays) — and with `format` `text` the reply is the two
+/// blocks, the curves' line and their one SVG picture; the tool error is any failure reply.
+/// Any other reply variant does not fit. A `transient` plot added its curves without entries,
+/// so its line is a `transient plot: …` naming the expressions and its `curves` array is empty.
 fn plot_reply(
     reply: McpReply,
     labels: &[String],
@@ -1560,8 +1578,15 @@ fn plot_reply(
                     "svg": &svg,
                 })
             });
-            let mut result =
-                CallToolResult::success(vec![ContentBlock::text(line), ContentBlock::text(svg)]);
+            // The SVG is a reply block only in the `text` format; `json` carries it in the
+            // `structuredContent` and `compact` does not send it at all.
+            let blocks = match format {
+                ReplyFormat::Text => {
+                    vec![ContentBlock::text(line), ContentBlock::text(svg)]
+                }
+                ReplyFormat::Compact | ReplyFormat::Json => vec![ContentBlock::text(line)],
+            };
+            let mut result = CallToolResult::success(blocks);
             result.structured_content = structured;
             result
         }
@@ -1609,10 +1634,10 @@ fn screenshot_reply(reply: McpReply) -> CallToolResult {
     }
 }
 
-/// The two text strings of an engine result, as the text blocks carry them: the canonical texts
-/// of the results joined by newlines (with the note on its own line when there is one), then
-/// their LaTeX forms joined by newlines.
-fn result_texts(results: &[Expr], note: Option<&str>) -> (String, String) {
+/// The canonical text of an engine result, as the compact reply's one text block carries it:
+/// the results' canonical texts joined by newlines, with the note on its own line when there
+/// is one.
+fn canonical_text(results: &[Expr], note: Option<&str>) -> String {
     let mut canonical = results
         .iter()
         .map(print_canonical)
@@ -1624,18 +1649,22 @@ fn result_texts(results: &[Expr], note: Option<&str>) -> (String, String) {
         }
         canonical.push_str(note);
     }
-    let latex = results
+    canonical
+}
+
+/// The LaTeX forms of the results joined by newlines.
+fn latex_text(results: &[Expr]) -> String {
+    results
         .iter()
         .map(print_latex)
         .collect::<Vec<_>>()
-        .join("\n");
-    (canonical, latex)
+        .join("\n")
 }
 
 /// The `structuredContent` object of a `json`-format engine reply: the first result entry's
-/// `#n` line (`null` when the results did not land as entries), the canonical and LaTeX texts
-/// of the text blocks (`canonical` and `latex`), every result's MathML form joined by newlines,
-/// and the note (`null` when there is none).
+/// `#n` line (`null` when the results did not land as entries), the canonical text of the
+/// reply's text block (`canonical`) and the LaTeX text (`latex`), every result's MathML form
+/// joined by newlines, and the note (`null` when there is none).
 fn engine_structured(
     output: &EngineOutput,
     entry: Option<usize>,

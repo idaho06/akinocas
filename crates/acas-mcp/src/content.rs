@@ -27,7 +27,7 @@ server's working directory only. `settings` lists the session's settings and `se
 changes one of them (one undo step, saved with the session).
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
-canonical text and the LaTeX form: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
+canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
 default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `order`), `integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
@@ -37,15 +37,19 @@ running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the 
 `innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an
 error stops it, replies with the tree so far and a `partial result` note. `simplify` also takes
 `trig` (`auto`, `expand` or `collect`): `expand` turns `sin(x+y)` and `sin(2x)` into sines and
-cosines of the single variables. Each also takes `format`: `text` (the default) or `json`, which adds a
+cosines of the single variables. Each also takes `format`: `compact` (the default: the
+canonical text block only), `text` (adds the LaTeX block) or `json` (adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
-note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`.
+note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`).
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
 job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
-forms — no entry is added and no engine job runs. `plot` samples the expressions in `exprs`
+forms — no entry is added and no engine job runs. A trailing `=` (an Author guess such as
+`38*42=`) is accepted by `append` only, not by the engine tools or `parse`. `plot` samples the
+expressions in `exprs`
 over the view (`xmin`/`xmax`/`ymin`/`ymax`, default −10..10, picture `width`/`height` 600×400 px)
 into one picture and replies with its `curve #n` line — `curves #1, #2: …` for several, or
-`transient plot: …` when `transient` is true — and the SVG; each expression also lands as an
+`transient plot: …` when `transient` is true — (`format` `text` adds the SVG picture, `json`
+puts it in the `structuredContent`); each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
 the same region. One expression may give several curves: a `vector(..)` family or any list of
 three or more expressions is one curve per element. A 2-element list in one variable is a

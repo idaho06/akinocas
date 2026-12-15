@@ -480,10 +480,10 @@ fn json_format_adds_structured_content_over_the_channel() {
         sc["mathml"].as_str().expect("mathml").starts_with("<math"),
         "{res}"
     );
-    // The text blocks are unchanged and the result landed as an entry.
+    // The text is the compact block and the result landed as an entry.
     assert_eq!(
         res["result"]["content"].as_array().expect("blocks").len(),
-        2,
+        1,
         "{res}"
     );
     assert_eq!(rig.state.session.entries().len(), 1, "the result landed");
@@ -498,7 +498,7 @@ fn the_default_format_has_no_structured_content_over_the_channel() {
     assert!(res["result"].get("structuredContent").is_none(), "{res}");
     assert_eq!(
         res["result"]["content"].as_array().expect("blocks").len(),
-        2,
+        1,
         "{res}"
     );
 }
