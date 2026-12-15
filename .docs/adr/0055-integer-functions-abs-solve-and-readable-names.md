@@ -6,6 +6,7 @@
   [research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md](../research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md),
   and the Derive checks 107–110 of [research/derive-reference.md](../research/derive-reference.md) §2j.
 - **Plan:** [plans/phase-12b-cheap-evaluations.md](../plans/phase-12b-cheap-evaluations.md).
+- **Implementation:** done 2026-12-15 (plan Phase 12b); the replay of the 45 scenario files changed only the intended lines (research note, follow-up of Phase 12b).
 
 ## Context
 

@@ -3871,5 +3871,14 @@ index is not a name stays). Derive checks 105–106; the owner chose to match De
   (no new warning), `just mcp-smoke` green; the replay of the 41 scenario files is unchanged by this step. Open: the owner's
   Windows VM `just ci`.
 
+### P12b Cheap evaluation gaps (ADR 0055)
+Plan B: `mod`/`gcd`/`lcm`/`comb` on exact numbers (`acas-symplex` `ops/integers.rs`), `factor` of a constant expression, `solve` of one absolute
+value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-symplex` `to_tree.rs`), a dot after a number and a space
+(`lexer.rs`). Derive checks 107–110.
+
+- **Status (2026-12-15):** P12b.0–P12b.6 done, each test commit before its fix commit and one vibe `simplify` pass over the feat commits;
+  `just ci`, `just doc` (no new warning), `just mcp-smoke`, `just test-slow` green; the replay of the 45 scenario files changed only the
+  intended lines. ADR 0055 stays **Proposed** until the owner confirms it. Open: the owner's Windows VM `just ci`.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

@@ -77,6 +77,13 @@ integers; `solve` of one absolute value; the printed names read back; the dot af
 `just ci`, `just doc`, `just mcp-smoke`, `just test-slow`; replay `r4-ch1-2-4.txt`, `r4-ch5-6.txt`, `r4-ch6-7.txt`,
 `r4-special-names.txt` and the old scenario files; only the intended lines change. Update the replay note and the plan status.
 
+## Status (2026-12-15)
+All steps done: P12b.1 `ops/integers.rs`; P12b.2 `constant_integer` in `ops/factor.rs`; P12b.3 the spike found that declaring the unknown real
+makes symplex solve one `abs` (the complex declaration made it a circle), so `solve_equation` keeps the unknown real for exactly one `abs` in the
+real domain and checks each root against the equation (a numeric root that fails is dropped, any other failure is an echo); P12b.4 `SPECIAL_FUNCTIONS`
+and all 14 names map to their `ExprTree` variants in `to_tree.rs` (the plan's "the rest to `Apply`" was not needed: the variants evaluate);
+P12b.5 `dot_is_product` takes the dot's leading whitespace. Replay and docs: see the research note's Phase 12b follow-up.
+
 ## Order
 P12b.0 → P12b.1 (first: shares `engine.rs`) → P12b.4; P12b.2, P12b.3, P12b.5 in parallel with them (disjoint files) → P12b.6.
 

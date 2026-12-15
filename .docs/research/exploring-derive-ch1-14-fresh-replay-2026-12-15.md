@@ -146,3 +146,19 @@ lines changed:
 
 `g(x):=diff(x^3,x)` with `g(2)` gives `diff(8, 2)` and `g(y)` gives `3*y^2` since step P12a.4, as Derive does (checks 105–106); `h(k):=sum(k^2,k,1,3)` with `h(5)` stays `sum(25, 5, 1, 3)`
 (it was 14, then 75 for a typed `sum(5^2,5,1,3)`). The replay of the 41 files is identical before and after that step.
+
+## Follow-up: the cheap evaluations (Phase 12b, 2026-12-15)
+
+Replayed the 45 scenario files on the build after plan B against the build before it (the commit of the 12a docs); only these lines changed:
+
+- `mod(17,5)` → `2`, `mod(-7,3)` → `2`, `gcd(84,36)` → `12`, `gcd(12,18)` → `6`, `lcm(4,6)` → `12`, `comb(10,3)` → `120`, `comb(5,2)` → `10`
+  (`r4-ch1-2-4`, `r4-ch5-6`, the appendix and extra probes; `approximate gcd(12,18)` and `approximate comb(5,2)` no longer an error).
+- `factor 2^11-1` → `23*89` and `factor 2^64-1` → `3*5*17*257*641*65537*6700417` (`r4-ch1-2-4`, `r4-ch5-6`).
+- `solve abs(x-1)=3` → `x = 4`, `x = -2`; `solve abs(2x+1)=5` → `x = 2`, `x = -3` (`r4-ch5-6`, `r4-ch6-7`); before, the equation was echoed.
+- `[[1,2],[3,4]]^-1 . [5,6]` → `[-4, 9/2]`; before, a malformed number (`r4-ch6-7`).
+- `Zeta(3)` and `Si(1)` read back as the function calls; `approximate Zeta(3)` → `1.202056903` (`r4-special-names`); `approximate` of a `LambertW(…)` typed as printed
+  gives `1.07755015` and `-0.9371092012` (`probes`).
+- Entry numbers after a declaration shift by two in `ch3-16-extra-probes`: the calls that used to fail now give a result and append an entry.
+
+Derive differences decided: `solve abs(x)=x-2` gives no solutions (Derive echoes `[ABS(x)-x=-2]`), ADR 0055 §3. Over the complex domain an equation with an absolute value stays an echo.
+
