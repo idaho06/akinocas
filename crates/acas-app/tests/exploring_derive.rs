@@ -224,6 +224,31 @@ fn newtons_method_with_iterates_gives_the_books_numbers() {
 }
 
 #[test]
+fn a_function_argument_replaces_the_parameter_inside_a_binder_as_derive_does() {
+    let mut chat = Chat::new();
+    chat.ok(
+        "declare_function",
+        json!({"name": "g", "params": ["x"], "body": "diff(x^3, x)"}),
+    );
+    chat.ok(
+        "declare_function",
+        json!({"name": "h", "params": ["k"], "body": "sum(k^2, k, 1, 3)"}),
+    );
+    // A name as the argument gives the derivative or the sum; a number has no variable to
+    // differentiate or index to sum over, so the call stays (Derive: `DIF(2^3,2)`).
+    let text = chat.ok("simplify", json!({"expr": "g(y)"}));
+    assert!(text.contains("3*y^2"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "g(2)"}));
+    assert!(text.contains("diff(8, 2)"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "h(y)"}));
+    assert!(text.contains("14"), "{text}");
+    let text = chat.ok("simplify", json!({"expr": "h(5)"}));
+    assert!(text.contains("sum(25, 5, 1, 3)"), "{text}");
+    // The imaginary unit cannot be a binder's variable.
+    assert!(chat.tool("simplify", json!({"expr": "g(i)"})).error);
+}
+
+#[test]
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
 

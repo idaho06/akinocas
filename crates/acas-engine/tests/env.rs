@@ -306,3 +306,59 @@ fn outside_a_binder_a_function_body_still_expands_every_name() {
         Ok(add(vec![pow(int(2), int(2)), int(3)]))
     );
 }
+
+// ---------------------------------------------------------------- binders in a function body
+// A call's argument replaces the parameter everywhere in the body, the variable of a binder
+// included (Derive pastes the argument as text); the result is not evaluated.
+
+fn derivative_of_cube(var: &str) -> Expr {
+    node(Head::Diff, vec![pow(sym(var), int(3)), sym(var), int(1)])
+}
+
+#[test]
+fn an_argument_replaces_the_parameter_that_is_also_a_binders_variable() {
+    // g(x) := diff(x^3, x): g(2) → diff(2^3, 2); g(y) → diff(y^3, y).
+    let defs = [(call("g", vec![sym("x")]), derivative_of_cube("x"))];
+    assert_eq!(
+        expand(&defs, &call("g", vec![int(2)])),
+        Ok(node(Head::Diff, vec![pow(int(2), int(3)), int(2), int(1)]))
+    );
+    assert_eq!(
+        expand(&defs, &call("g", vec![sym("y")])),
+        Ok(derivative_of_cube("y"))
+    );
+    assert_eq!(
+        expand(&defs, &call("g", vec![sym("x")])),
+        Ok(derivative_of_cube("x"))
+    );
+}
+
+#[test]
+fn an_argument_replaces_a_parameter_used_as_the_index_of_a_sum() {
+    // h(k) := sum(k^2, k, 1, 3): h(5) → sum(5^2, 5, 1, 3).
+    let sum = |k: Expr| node(Head::Sum, vec![pow(k.clone(), int(2)), k, int(1), int(3)]);
+    let defs = [(call("h", vec![sym("k")]), sum(sym("k")))];
+    assert_eq!(expand(&defs, &call("h", vec![int(5)])), Ok(sum(int(5))));
+    assert_eq!(expand(&defs, &call("h", vec![sym("y")])), Ok(sum(sym("y"))));
+}
+
+#[test]
+fn a_parameter_in_the_bounds_of_a_binder_is_replaced_as_before() {
+    // m(n) := sum(k, k, 1, n): m(3) → sum(k, k, 1, 3).
+    let sum = |upper: Expr| node(Head::Sum, vec![sym("k"), sym("k"), int(1), upper]);
+    let defs = [(call("m", vec![sym("n")]), sum(sym("n")))];
+    assert_eq!(expand(&defs, &call("m", vec![int(3)])), Ok(sum(int(3))));
+}
+
+#[test]
+fn a_defined_argument_is_expanded_before_it_replaces_the_parameter() {
+    // y := 3: g(y) → diff(3^3, 3).
+    let defs = [
+        (call("g", vec![sym("x")]), derivative_of_cube("x")),
+        (sym("y"), int(3)),
+    ];
+    assert_eq!(
+        expand(&defs, &call("g", vec![sym("y")])),
+        Ok(node(Head::Diff, vec![pow(int(3), int(3)), int(3), int(1)]))
+    );
+}

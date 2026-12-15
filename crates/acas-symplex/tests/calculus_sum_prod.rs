@@ -132,3 +132,27 @@ fn an_ordinary_variable_still_sums() {
     assert_eq!(simplify("sum(k^2, k, 1, 4)"), "30");
     assert_eq!(simplify("prod(k, k, 1, 4)"), "24");
 }
+
+// ---- An index that is not a name ----
+// `sum(5^2, 5, 1, 3)` has no index to sum over (it comes from a function call whose argument
+// replaces the index): like a derivative or an integral with a number as variable, it stays.
+
+#[test]
+fn a_sum_or_product_whose_index_is_not_a_name_stays() {
+    for (input, expected) in [
+        ("sum(5^2, 5, 1, 3)", "sum(25, 5, 1, 3)"),
+        ("prod(5^2, 5, 1, 3)", "prod(25, 5, 1, 3)"),
+        ("sum(k, x + 1, 1, 3)", "sum(k, x + 1, 1, 3)"),
+    ] {
+        let got = simplify_canonical(input);
+        assert_eq!(canonical_one(got), expected, "{input}");
+        assert_eq!(simplify(expected), expected, "{input} is stable");
+    }
+}
+
+#[test]
+fn a_sum_whose_index_is_not_a_name_keeps_its_place_in_a_larger_expression() {
+    let got = simplify("2*sum(5^2, 5, 1, 3) + 1");
+    assert!(got.contains("sum(25, 5, 1, 3)"), "{got}");
+    assert!(!got.contains("75") && !got.contains("151"), "{got}");
+}
