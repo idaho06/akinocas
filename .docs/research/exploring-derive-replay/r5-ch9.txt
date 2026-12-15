@@ -1,0 +1,131 @@
+# CH9 Trigonometry (book text)
+reset
+simplify sin(90deg)
+simplify sin(270deg)
+simplify cos(180deg)
+simplify sin(30deg)-cos(60deg)
+simplify sin(60deg)-sin(120deg)
+simplify sin(30deg)+sin(-30deg)
+simplify cos(30deg)-cos(-30deg)
+simplify sin(-x)
+simplify cos(-x)
+simplify tan(-x)
+plot {"exprs":["[cos(30deg),sin(30deg)]"]}
+plot {"exprs":["[x cos(30deg),sin(30deg)]"],"xmin":0,"xmax":1,"ymin":-1,"ymax":1}
+plot {"exprs":["[cos(30deg),x sin(30deg)]"],"xmin":0,"xmax":1,"ymin":-1,"ymax":1}
+simplify cos(150deg)
+simplify cos(300deg)
+simplify cos(780deg)
+simplify cos(-30deg)
+simplify sin(150deg)
+simplify sin(-60deg)
+# identities
+check cos(x+360deg)=cos(x)
+check sin(x)=-sin(-x)
+check cos(-x)=cos(x)
+check sin(x)+sin(x)=sin(2x)
+check sin(x)=sin(180deg-x)
+check sin(x)/cos(x)=tan(x)
+check sin(x+180deg)=-sin(x)
+check sec(x)=1/cos(x)
+simplify sec(x)
+simplify csc(x)
+simplify cot(x)
+simplify sec(60deg)
+simplify csc(30deg)
+simplify cot(45deg)
+# radians
+plot {"exprs":["[cos x,sin x]"],"t_min":0,"t_max":"2pi","xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[cos x,sin x]"],"t_min":0,"t_max":"pi","xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[cos x,sin x]"],"t_min":0,"t_max":"pi/6","xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[cos(x deg),sin(x deg)]"],"t_min":0,"t_max":360,"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[cos(x deg),sin(x deg)]"],"t_min":0,"t_max":30,"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+check sin(180deg)=sin(pi)
+simplify sin(pi)
+check cos(90deg)=cos(pi/2)
+check sin(1.57)=sin(270deg)
+approximate sin(1.57)
+approximate sin(270deg)
+check cos(2pi+pi)=cos((360+180)deg)
+approximate sin(3)
+approximate sin(2)
+check sin(3)<sin(2)
+check sin(2)<sin(3)
+simplify sin(3)<sin(2)
+# opportunities
+check sin(30deg+60deg)=sin(30deg)+sin(60deg)
+simplify sin(30deg+60deg)
+simplify sin(30deg)+sin(60deg)
+approximate sin(30deg)+sin(60deg)
+check sin(2deg)=cos(2deg)
+check sin(2deg)=cos(88deg)
+check sin(3deg)=cos(87deg)
+check sin(k deg)=cos((90-k)deg)
+simplify sin(2deg)-cos(88deg)
+check sin(91deg)=sin(89deg)
+check cos(179deg)=cos(1deg)
+check cos(179deg)=-cos(1deg)
+check sin(pi/6)=sin(13pi/6)
+check sin(pi/6)=sin(25pi/6)
+check sin(pi/6)=sin(37pi/6)
+check tan(2pi/6)=tan(60deg)
+check tan(45deg)=sin(45deg)/cos(45deg)
+check 30deg=pi/6
+check 30deg=13pi/6
+simplify sin(30deg)
+simplify sin(10deg)
+simplify sin(20deg)
+simplify sin(40deg)
+simplify sin(45deg)
+simplify sin(75deg)
+simplify sin(15deg)
+simplify sin(18deg)
+simplify sin(36deg)
+simplify sin(72deg)
+simplify vector(sin(n 10deg),n,1,9)
+simplify vector(cos(n 15deg),n,0,12)
+simplify vector(tan(n 15deg),n,0,6)
+simplify vector([cos(n 45deg),sin(n 45deg),tan(n 45deg)],n,0,8)
+simplify vector(sec(n 30deg),n,0,12)
+simplify vector(csc(n 30deg),n,1,12)
+simplify vector(cot(n 30deg),n,1,12)
+approximate vector(sin(n 10deg),n,1,9)
+# ruler plot
+plot {"exprs":["[cos(90deg),x sin(90deg)]","[cos(x deg),sin(x deg)]","[cos(30deg),x sin(30deg)]"],"t_min":0,"t_max":1,"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+# identities / expand
+simplify {"expr":"sin(x+30deg)","trig":"expand"}
+expand sin(x+30deg)
+simplify {"expr":"sin(x+30deg)","trig":"collect"}
+simplify {"expr":"vector(sin(n x),n,4)","trig":"expand"}
+simplify {"expr":"vector([sin(n x)],n,4)","trig":"expand"}
+simplify {"expr":"cos(x+y)","trig":"expand"}
+simplify {"expr":"cos(2x)","trig":"expand"}
+simplify {"expr":"tan(x+y)","trig":"expand"}
+simplify {"expr":"sin(x)^2+cos(x)^2"}
+simplify {"expr":"sin(x)cos(x)+cos(x)sin(x)","trig":"collect"}
+simplify {"expr":"2sin(x)cos(x)","trig":"collect"}
+simplify {"expr":"cos(x)^2-sin(x)^2","trig":"collect"}
+simplify {"expr":"1-2sin(x)^2","trig":"collect"}
+simplify {"expr":"sin(x)^4-cos(x)^4"}
+simplify {"expr":"(sin(x)+cos(x))^2"}
+expand (sin(x)+cos(x))^2
+simplify {"expr":"tan(x)^2+1"}
+simplify {"expr":"1+cot(x)^2"}
+check sin(x)^2+cos(x)^2=1
+check tan(x)^2+1=sec(x)^2
+check 1+cot(x)^2=csc(x)^2
+check sin(2x)=2sin(x)cos(x)
+check cos(2x)=cos(x)^2-sin(x)^2
+check cos(2x)=1-2sin(x)^2
+check cos(2x)=2cos(x)^2-1
+check sin(x+y)=sin(x)cos(y)+cos(x)sin(y)
+check sin(x/2)^2=(1-cos(x))/2
+check tan(x)=sin(x)/cos(x)
+check cos(pi/2-x)=sin(x)
+check sin(pi-x)=sin(x)
+check cos(pi-x)=-cos(x)
+check sin(x+pi)=-sin(x)
+check sin(3x)=3sin(x)-4sin(x)^3
+# sin x graph, period
+plot {"exprs":["sin x"],"xmin":"-2pi","xmax":"2pi","ymin":-2,"ymax":2}
+plot {"exprs":["sin x","sin(x+30deg)","cos(x/2)"],"xmin":-7,"xmax":7,"ymin":-2,"ymax":2}

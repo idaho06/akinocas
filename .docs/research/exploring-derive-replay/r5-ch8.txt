@@ -1,0 +1,96 @@
+# CH8 Complex numbers (book text)
+reset
+solve x^2=-1
+substitute {"expr":"x^2=-1","pairs":[["x","i"]]}
+simplify i^2=-1
+substitute {"expr":"x^2=-1","pairs":[["x","-i"]]}
+simplify (-i)^2=-1
+# powers of i
+simplify i
+simplify i^2
+simplify i^3
+simplify i^4
+simplify i^5
+simplify i^10
+simplify i^100
+simplify i^101
+simplify i^-1
+simplify i^-2
+simplify i^-3
+simplify i^-4
+simplify vector(i^n,n,-6,12)
+simplify vector(i^n,n,0,8)
+# (1+i)^n
+simplify (1+i)^1
+simplify (1+i)^2
+simplify (1+i)^3
+simplify (1+i)^4
+simplify vector((1+i)^n,n,8)
+expand (1+a)^2
+substitute {"expr":"a^2+2a+1","pairs":[["a","i"]]}
+simplify i^2+2i+1
+expand (1+a)^3
+substitute {"expr":"a^3+3a^2+3a+1","pairs":[["a","i"]]}
+simplify i^3+3i^2+3i+1
+simplify (1+i)^20
+simplify (1+i)^-1
+simplify 1/(1+i)
+simplify (3+4i)/(1-2i)
+simplify (2+3i)(4-5i)
+simplify abs(3+4i)
+simplify conj(3+4i)
+simplify re((2+3i)^2)
+simplify im((2+3i)^2)
+simplify sqrt(-4)
+simplify sqrt(-1)
+simplify e^(i pi)
+simplify e^(i pi/2)
+simplify e^(i pi/3)
+simplify e^(i pi/4)
+simplify abs(1+i)
+simplify phase(1+i)
+# plots of i^n and (1+i)^n as parametric
+plot {"exprs":["[re(i^n),im(i^n)]"],"t_min":0,"t_max":4}
+plot {"exprs":["[re(i^t),im(i^t)]"],"t_min":0,"t_max":4,"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["[re(i^t),im(i^t)]"],"t_min":0,"t_max":4,"points":5}
+plot {"exprs":["[re((1+i)^t),im((1+i)^t)]"],"t_min":0,"t_max":8,"xmin":-20,"xmax":20,"ymin":-20,"ymax":20}
+simplify [re((1+i)^t),im((1+i)^t)]
+simplify [re(i^t),im(i^t)]
+# asin
+plot {"exprs":["asin x"],"xmin":-2,"xmax":2,"ymin":-2,"ymax":2}
+plot {"exprs":["re(asin x)"],"xmin":-3,"xmax":3,"ymin":-2,"ymax":2}
+plot {"exprs":["im(asin x)"],"xmin":-3,"xmax":3,"ymin":-2,"ymax":2}
+simplify re(asin x)
+simplify im(asin x)
+simplify re(asin 2)
+simplify im(asin 2)
+approximate asin 2
+simplify asin(1/2)
+# sin(x+xi)
+plot {"exprs":["re(sin(x+x i))","im(sin(x+x i))"],"xmin":-4,"xmax":4,"ymin":-10,"ymax":10}
+simplify re(sin(x+x i))
+simplify im(sin(x+x i))
+simplify vector(im(sin(x+k i)),k,4)
+plot {"exprs":["vector(im(sin(x+k i)),k,4)"],"xmin":-4,"xmax":4,"ymin":-10,"ymax":10}
+simplify sin(3+4i)
+approximate sin(3+4i)
+simplify sin(-2-2i)
+approximate sin(-2-2i)
+simplify sin(i)
+simplify cos(i)
+# unit circle
+plot {"exprs":["[cos(t deg),sin(t deg)]"],"t_min":0,"t_max":360,"points":13}
+simplify sin(30deg)
+simplify cos(30deg)
+approximate cos(30deg)
+simplify sin(60deg)
+approximate sin(60deg)
+simplify cos(60deg)
+# domain: real
+reset
+declare {"name":"x","domain":"real"}
+solve x^2+1=0
+solve x^2=-1
+solve x^2-2x+5=0
+reset
+solve {"expr":"x^2+1=0","vars":["x"]}

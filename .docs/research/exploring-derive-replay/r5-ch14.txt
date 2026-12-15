@@ -1,0 +1,118 @@
+# CH14 Calculus (book text) + ch15 teaching examples
+reset
+# the book's line(g,h,i,j): i is the imaginary unit here
+declare_function {"name":"line","params":["g","h","i","j"],"body":"(h-j)/(g-i)x+h-(h-j)/(g-i)g"}
+# with other parameter names
+declare_function {"name":"line","params":["g","h","p","q"],"body":"(h-q)/(g-p)x+h-(h-q)/(g-p)g"}
+simplify line(0.8,0.6,0,1)
+simplify line(0.8,0.6,0.7,0.714)
+plot {"exprs":["sqrt(1-x^2)","-sqrt(1-x^2)","line(0.8,0.6,0,1)"],"xmin":-1.5,"xmax":1.5,"ymin":-1.5,"ymax":1.5}
+plot {"exprs":["sqrt(1-x^2)","line(0.8,0.6,0.7,0.714)"],"xmin":0.4,"xmax":1.1,"ymin":0.3,"ymax":0.9}
+approximate sqrt(1-0.7^2)
+substitute {"expr":"y=sqrt(1-x^2)","pairs":[["x","0.7"]]}
+approximate y=sqrt(1-0.7^2)
+# slope
+reset
+define {"lhs":"slope","rhs":"(sqrt(1-x^2)-0.6)/(x-0.8)"}
+substitute {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","pairs":[["x","0"]]}
+approximate (sqrt(1-0^2)-0.6)/(0-0.8)
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0,0.6,0.1)
+approximate vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7,0.76,0.01)
+approximate {"expr":"vector((sqrt(1-x^2)-0.6)/(x-0.8),x,0.7999,0.79996,0.00001)","digits":12}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8","side":"left"}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8","side":"right"}
+limit {"expr":"(sqrt(1-x^2)-0.6)/(x-0.8)","var":"x","at":"0.8"}
+approximate {"expr":"-4/3","digits":12}
+derivative {"expr":"sqrt(1-x^2)","var":"x"}
+substitute {"expr":"-(x/sqrt(1-x^2))","pairs":[["x","0.8"]]}
+simplify -(0.8/sqrt(1-0.8^2))
+approximate -(0.8/sqrt(1-0.8^2))
+derivative {"expr":"sqrt(1-x^2)","var":"x","order":2}
+# area under sin
+reset
+integrate {"expr":"sin x","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"2 sin x","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"3 sin x","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"b sin x","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"sin x","var":"x","lower":"0","upper":"2pi"}
+integrate {"expr":"sin x","var":"x","lower":"pi","upper":"2pi"}
+integrate {"expr":"sin x","var":"x","lower":"pi","upper":"0"}
+integrate {"expr":"cos x","var":"x","lower":"0","upper":"pi/2"}
+integrate {"expr":"cos x","var":"x","lower":"0","upper":"pi"}
+integrate {"expr":"cos x","var":"x","lower":"0","upper":"2pi"}
+integrate {"expr":"abs(sin x)","var":"x","lower":"0","upper":"2pi"}
+plot {"exprs":["sin x"],"xmin":-1,"xmax":7,"ymin":-2,"ymax":2}
+# power areas
+integrate {"expr":"x","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^2","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^3","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^4","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^5","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^b","var":"x","lower":"0","upper":"1"}
+declare {"name":"b","domain":"positive"}
+integrate {"expr":"x^b","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"n x^b","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^n","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^n","var":"x"}
+integrate {"expr":"x^b","var":"x"}
+reset
+# improper
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"10"}
+approximate #1
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"100"}
+approximate #3
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"1000"}
+approximate #5
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^2","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^3","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^4","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^2","var":"x","lower":"1","upper":"10"}
+integrate {"expr":"1/x^2","var":"x","lower":"1","upper":"1000"}
+integrate {"expr":"1/sqrt(x)","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"inf"}
+declare {"name":"b","domain":"real"}
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"inf"}
+declare {"name":"b","domain":"positive"}
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x^b","var":"x","lower":"1","upper":"10"}
+integrate {"expr":"1/x^2","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"1/sqrt(x)","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"e^(-x)","var":"x","lower":"0","upper":"inf"}
+integrate {"expr":"1/(1+x^2)","var":"x","lower":"-inf","upper":"inf"}
+integrate {"expr":"ln x","var":"x","lower":"0","upper":"1"}
+plot {"exprs":["y=1/x"],"xmin":0,"xmax":10,"ymin":0,"ymax":5}
+plot {"exprs":["1/x","1/x^2","1/x^3"],"xmin":0,"xmax":5,"ymin":0,"ymax":5}
+# teaching examples
+reset
+simplify 2x+3x
+simplify 4x+2x
+simplify 3y+5y
+simplify 12g-9g
+simplify 2p+3p+4p
+simplify 100k+200k-100k+200k
+simplify 1+2+3+4+5+6
+limit {"expr":"x^2","var":"x","at":"3","side":"right"}
+limit {"expr":"x^2","var":"x","at":"3","side":"left"}
+limit {"expr":"x^2","var":"x","at":"3"}
+limit {"expr":"1/x","var":"x","at":"0","side":"right"}
+limit {"expr":"1/x","var":"x","at":"0","side":"left"}
+limit {"expr":"1/x","var":"x","at":"0"}
+limit {"expr":"(1+1/n)^n","var":"n","at":"inf"}
+limit {"expr":"sin(x)/x","var":"x","at":"0"}
+limit {"expr":"(1-cos x)/x^2","var":"x","at":"0"}
+limit {"expr":"(x^2-9)/(x-3)","var":"x","at":"3"}
+limit {"expr":"abs(x)/x","var":"x","at":"0","side":"right"}
+taylor {"expr":"sin x","var":"x","at":"0","degree":7}
+taylor {"expr":"e^x","var":"x","at":"0","degree":5}
+taylor {"expr":"ln(1+x)","var":"x","at":"0","degree":4}
+derivative {"expr":"x^x","var":"x"}
+derivative {"expr":"sin(x)/x","var":"x"}
+derivative {"expr":"ln(sin x)","var":"x"}
+integrate {"expr":"x e^x","var":"x"}
+integrate {"expr":"x^2 sin x","var":"x"}
+integrate {"expr":"1/(x^2+1)","var":"x"}
+integrate {"expr":"sqrt(1-x^2)","var":"x","lower":"-1","upper":"1"}
+integrate {"expr":"1/x","var":"x"}
+integrate {"expr":"sec(x)^2","var":"x"}
+integrate {"expr":"1/(x^2-1)","var":"x"}
