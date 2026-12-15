@@ -715,18 +715,19 @@ fn substitute_entry(
     match parsed {
         Ok((expr, pairs)) => {
             let substituted = substitute(&expr, &pairs);
+            // A transient call replies the result's canonical text alone; no entry is appended.
             if transient {
                 send(reply, McpReply::Text(Ok(print_canonical(&substituted))));
-            } else {
-                let provenance = Provenance::Command {
-                    command: "substitute".to_owned(),
-                    inputs: Vec::new(),
-                    selection: None,
-                    args: BTreeMap::new(),
-                    settings: state.session.settings().clone(),
-                };
-                append_and_reply(state, substituted, None, provenance, reply);
+                return;
             }
+            let provenance = Provenance::Command {
+                command: "substitute".to_owned(),
+                inputs: Vec::new(),
+                selection: None,
+                args: BTreeMap::new(),
+                settings: state.session.settings().clone(),
+            };
+            append_and_reply(state, substituted, None, provenance, reply);
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
     }

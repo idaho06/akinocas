@@ -126,6 +126,18 @@ struct CallOptions {
     transient: bool,
 }
 
+impl CallOptions {
+    /// The per-call options of an engine tool without an `evaluation_order` argument: the
+    /// time limit and the `transient` flag.
+    fn of(time_limit_ms: Option<u64>, transient: Option<bool>) -> Self {
+        Self {
+            time_limit_ms,
+            order: None,
+            transient: transient.unwrap_or(false),
+        }
+    }
+}
+
 /// The tool arguments of a `tools/call`: the request's `arguments` object deserialized into
 /// `P`, carrying `P`'s JSON schema (the newtype is transparent). A malformed argument — an
 /// unknown `format` value, a missing field — is answered as a JSON-RPC invalid-params error,
@@ -696,7 +708,7 @@ impl AkinoServer {
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SimplifyArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_op_with(
+        self.run_op(
             &context,
             args.expr.into_string(),
             McpOp::Simplify {
@@ -704,9 +716,8 @@ impl AkinoServer {
             },
             "simplify",
             CallOptions {
-                time_limit_ms: args.time_limit_ms,
                 order: args.evaluation_order,
-                transient: args.transient.unwrap_or(false),
+                ..CallOptions::of(args.time_limit_ms, args.transient)
             },
             args.format,
         )
@@ -724,15 +735,14 @@ impl AkinoServer {
         let op = McpOp::Expand {
             vars: args.vars.unwrap_or_default(),
         };
-        self.run_op_with(
+        self.run_op(
             &context,
             args.expr.into_string(),
             op,
             "expand",
             CallOptions {
-                time_limit_ms: args.time_limit_ms,
                 order: args.evaluation_order,
-                transient: args.transient.unwrap_or(false),
+                ..CallOptions::of(args.time_limit_ms, args.transient)
             },
             args.format,
         )
@@ -756,11 +766,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "factor",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -782,11 +788,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "approximate",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -808,11 +810,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "solve",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -831,11 +829,7 @@ impl AkinoServer {
             args.expr.into_string(),
             McpOp::Check,
             "check",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -858,11 +852,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "derivative",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -887,11 +877,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "integrate",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -915,11 +901,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "sum",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -943,11 +925,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "prod",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -972,11 +950,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "limit",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -1000,11 +974,7 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "taylor",
-            CallOptions {
-                time_limit_ms: args.time_limit_ms,
-                order: None,
-                transient: args.transient.unwrap_or(false),
-            },
+            CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )
         .await
@@ -1468,31 +1438,12 @@ impl AkinoServer {
         }
     }
 
-    /// Dispatches an engine tool's `RunOp` request with the default evaluation order: see
-    /// [`AkinoServer::run_op_with`].
-    async fn run_op(
-        &self,
-        context: &RequestContext<RoleServer>,
-        expr: String,
-        op: McpOp,
-        command: &'static str,
-        call: CallOptions,
-        format: ReplyFormat,
-    ) -> Result<CallToolResult, ErrorData> {
-        let call = CallOptions {
-            order: None,
-            ..call
-        };
-        self.run_op_with(context, expr, op, command, call, format)
-            .await
-    }
-
     /// Dispatches an engine tool's `RunOp` request: `expr` with `op` under the tool's
     /// `command` name and the per-call `call` options (time limit default
     /// [`DEFAULT_TIME_LIMIT_MS`], evaluation order default the preference), and maps the reply
     /// as an engine tool's — the text blocks follow `format` and with `json` the reply also
     /// carries a `structuredContent` object: see [`engine_reply`].
-    async fn run_op_with(
+    async fn run_op(
         &self,
         context: &RequestContext<RoleServer>,
         expr: String,
@@ -1583,6 +1534,25 @@ impl AkinoServer {
     }
 }
 
+/// A successful tool result: `blocks` as the content, `structured` as the optional
+/// `structuredContent`.
+fn success_result(blocks: Vec<ContentBlock>, structured: Option<Value>) -> CallToolResult {
+    let mut result = CallToolResult::success(blocks);
+    result.structured_content = structured;
+    result
+}
+
+/// The text blocks of a `format` reply: the `text` format also carries `second` as a second
+/// block, the other formats only `first`.
+fn text_blocks(format: ReplyFormat, first: String, second: Option<String>) -> Vec<ContentBlock> {
+    match (format, second) {
+        (ReplyFormat::Text, Some(second)) => {
+            vec![ContentBlock::text(first), ContentBlock::text(second)]
+        }
+        _ => vec![ContentBlock::text(first)],
+    }
+}
+
 /// An engine tool's reply: `Engine(Ok)` is the one-block success (the canonical text) with
 /// `format` `compact` (the default) or `json` — `json` also carries the `structuredContent`
 /// object of [`engine_structured`] — and the two-block success (canonical text, then LaTeX)
@@ -1598,24 +1568,14 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
             let canonical = canonical_text(&output.results, output.note.as_deref());
             // The LaTeX form is a reply block in the `text` format and part of the `json`
             // format's `structuredContent`; `compact` never prints it.
-            let (blocks, structured) = match format {
-                ReplyFormat::Compact => (vec![ContentBlock::text(canonical)], None),
-                ReplyFormat::Text => {
-                    let latex = latex_text(&output.results);
-                    (
-                        vec![ContentBlock::text(canonical), ContentBlock::text(latex)],
-                        None,
-                    )
+            let latex = (format != ReplyFormat::Compact).then(|| latex_text(&output.results));
+            let structured = match (&latex, format) {
+                (Some(latex), ReplyFormat::Json) => {
+                    Some(engine_structured(&output, entry, &canonical, latex))
                 }
-                ReplyFormat::Json => {
-                    let latex = latex_text(&output.results);
-                    let structured = engine_structured(&output, entry, &canonical, &latex);
-                    (vec![ContentBlock::text(canonical)], Some(structured))
-                }
+                _ => None,
             };
-            let mut result = CallToolResult::success(blocks);
-            result.structured_content = structured;
-            result
+            success_result(text_blocks(format, canonical, latex), structured)
         }
         McpReply::Engine {
             response: Err(err), ..
@@ -1678,15 +1638,10 @@ fn plot_reply(
             });
             // The SVG is a reply block only in the `text` format; `json` carries it in the
             // `structuredContent` and `compact` does not send it at all.
-            let blocks = match format {
-                ReplyFormat::Text => {
-                    vec![ContentBlock::text(line), ContentBlock::text(svg)]
-                }
-                ReplyFormat::Compact | ReplyFormat::Json => vec![ContentBlock::text(line)],
-            };
-            let mut result = CallToolResult::success(blocks);
-            result.structured_content = structured;
-            result
+            success_result(
+                text_blocks(format, line, (format == ReplyFormat::Text).then_some(svg)),
+                structured,
+            )
         }
         McpReply::Plot(Err(err)) | McpReply::Text(Err(err)) => tool_error(err),
         McpReply::Text(Ok(_))
@@ -1732,15 +1687,23 @@ fn screenshot_reply(reply: McpReply) -> CallToolResult {
     }
 }
 
+/// The results' forms printed with `print`, joined by newlines.
+fn joined(results: &[Expr], print: fn(&Expr) -> String) -> String {
+    let mut text = String::new();
+    for (i, result) in results.iter().enumerate() {
+        if i > 0 {
+            text.push('\n');
+        }
+        text.push_str(&print(result));
+    }
+    text
+}
+
 /// The canonical text of an engine result, as the compact reply's one text block carries it:
 /// the results' canonical texts joined by newlines, with the note on its own line when there
 /// is one.
 fn canonical_text(results: &[Expr], note: Option<&str>) -> String {
-    let mut canonical = results
-        .iter()
-        .map(print_canonical)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut canonical = joined(results, print_canonical);
     if let Some(note) = note {
         if !canonical.is_empty() {
             canonical.push('\n');
@@ -1752,11 +1715,7 @@ fn canonical_text(results: &[Expr], note: Option<&str>) -> String {
 
 /// The LaTeX forms of the results joined by newlines.
 fn latex_text(results: &[Expr]) -> String {
-    results
-        .iter()
-        .map(print_latex)
-        .collect::<Vec<_>>()
-        .join("\n")
+    joined(results, print_latex)
 }
 
 /// The `structuredContent` object of a `json`-format engine reply: the first result entry's
@@ -1773,12 +1732,9 @@ fn engine_structured(
         "entry": entry.map(|n| format!("#{n}")),
         "canonical": canonical,
         "latex": latex,
-        "mathml": output
-            .results
-            .iter()
-            .map(|expr| print_mathml(expr, None, &MathTheme::default()))
-            .collect::<Vec<_>>()
-            .join("\n"),
+        "mathml": joined(&output.results, |expr| {
+            print_mathml(expr, None, &MathTheme::default())
+        }),
         "note": output.note,
     })
 }
