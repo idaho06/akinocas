@@ -95,6 +95,39 @@ fn round(ctx: &Context, tree: &Expr) -> Option<Expr> {
     Some(fold(ctx, &tree))
 }
 
+/// Rebuilds `expr` bottom-up, handing each rebuilt node to `rewrite` and keeping the node when
+/// `rewrite` returns `None`, so a nested call is rewritten too.
+fn rewrite_bottom_up(expr: &Expr, rewrite: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
+    match expr {
+        Expr::Node(head, children) => {
+            let node = Expr::Node(
+                head.clone(),
+                children
+                    .iter()
+                    .map(|child| rewrite_bottom_up(child, rewrite))
+                    .collect(),
+            );
+            rewrite(&node).unwrap_or(node)
+        }
+        leaf => leaf.clone(),
+    }
+}
+
+/// Rewrites `ex` with `rewrite` on our AST and returns the rewritten value: `from_ex`, the
+/// rewrite, then back through `to_tree` and `ctx.from_tree` (`to_ex` would apply the
+/// angle-unit conversion a second time). `None` when the rewrite changed nothing or a
+/// conversion fails.
+fn rewrite_ex(ex: &Ex, ctx: &Context, rewrite: impl Fn(&Expr) -> Expr) -> Option<Ex> {
+    let tree = from_ex(ex).ok()?;
+    let rewritten = rewrite(&tree);
+    if rewritten == tree {
+        return None;
+    }
+    to_tree(&rewritten)
+        .ok()
+        .map(|converted| ctx.from_tree(&converted))
+}
+
 /// Rewrites `tan(a)` as `sin(a)/cos(a)` and `cot(a)` as `cos(a)/sin(a)` when `a` is a sum or an
 /// integer multiple of absolute value at least 2 — the shapes `expand_trig` opens once the
 /// quotient is there; `tan(x)`, `tan(x/2)` and `tan(n*x)` keep their form. Bottom-up, so a
@@ -150,35 +183,34 @@ fn integer_at_least_two(factor: &Expr) -> bool {
 /// `tan`, `cot`, `csc`; `cos` and `sec` are even); and a trig call whose argument has no free
 /// symbol, a number like `cos(pi/6)`, is replaced by its value.
 fn fold(ctx: &Context, expr: &Expr) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(
-                head.clone(),
-                children.iter().map(|child| fold(ctx, child)).collect(),
-            );
-            if let Expr::Node(Head::Fn(name), args) = &node
-                && let [arg] = args.as_slice()
-                && ANGLE_FUNCTIONS.contains(&name.as_str())
-            {
-                if free_names(arg).is_empty()
-                    && let Some(value) =
-                        evaluated_call(ctx, &node).or_else(|| call_value(ctx, &node))
-                {
-                    return value;
-                }
-                if let Some(positive) = negative_argument(arg) {
-                    let call = func(name.as_str(), vec![positive]);
-                    return if odd_function(name.as_str()) {
-                        neg(call)
-                    } else {
-                        call
-                    };
-                }
-            }
-            node
+    rewrite_bottom_up(expr, &|node| fold_call(ctx, node))
+}
+
+/// One node of [`fold`]: a trig call whose argument has no free symbol, a number like
+/// `cos(pi/6)`, becomes its value — at a special angle the radical value (see
+/// [`evaluated_call`]), otherwise the simplified value (see [`call_value`]); and a trig call of
+/// a negative argument becomes the call of the positive argument, negated for the odd
+/// functions.
+fn fold_call(ctx: &Context, node: &Expr) -> Option<Expr> {
+    if let Expr::Node(Head::Fn(name), args) = node
+        && let [arg] = args.as_slice()
+        && ANGLE_FUNCTIONS.contains(&name.as_str())
+    {
+        if free_names(arg).is_empty()
+            && let Some(value) = evaluated_call(ctx, node).or_else(|| call_value(ctx, node))
+        {
+            return Some(value);
         }
-        leaf => leaf.clone(),
+        if let Some(positive) = negative_argument(arg) {
+            let call = func(name.as_str(), vec![positive]);
+            return Some(if odd_function(name.as_str()) {
+                neg(call)
+            } else {
+                call
+            });
+        }
     }
+    None
 }
 
 /// The argument without its sign when it is negative: `Neg[a]` gives `a`, and a product with a
@@ -226,41 +258,35 @@ fn count_nodes(expr: &Expr) -> usize {
 
 /// Reduces an integer multiple of pi inside a trig argument — `sin(x + pi)` is `-sin(x)`,
 /// `cos(x + 2*pi)` is `cos(x)`, `tan(x + k*pi)` is `tan(x)` — and returns the reduced value, or
-/// `None` when no call carries such a term or a conversion fails. The rewrite works on our AST
-/// (`from_ex`, the reduction, then back through `to_tree` and `ctx.from_tree`; `to_ex` would
-/// apply the angle-unit conversion a second time).
+/// `None` when no call carries such a term or a conversion fails. The rewrite works on our
+/// AST (see [`rewrite_ex`]).
 pub(crate) fn reduce_half_turns(ex: &Ex, ctx: &Context) -> Option<Ex> {
-    let tree = from_ex(ex).ok()?;
-    let reduced = reduce_shifts(&tree);
-    if reduced == tree {
-        return None;
-    }
-    to_tree(&reduced)
-        .ok()
-        .map(|converted| ctx.from_tree(&converted))
+    rewrite_ex(ex, ctx, reduce_shifts)
 }
 
 /// Rebuilds `expr` bottom-up with every reducible trig call reduced, so a nested call reduces
 /// too (`cot(x + pi)` arrives as `tan(x + pi)^-1` and loses its shift through the `tan`).
 fn reduce_shifts(expr: &Expr) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(head.clone(), children.iter().map(reduce_shifts).collect());
-            if let Expr::Node(Head::Fn(name), args) = &node
-                && let [arg] = args.as_slice()
-                && reducible_call(name.as_str())
-                && let Some((rest, k)) = half_turn_shift(arg)
-            {
-                let call = func(name.as_str(), vec![rest]);
-                return if flips_on_odd_turn(name.as_str()) && k.bit(0) {
-                    neg(call)
-                } else {
-                    call
-                };
-            }
-            node
-        }
-        leaf => leaf.clone(),
+    rewrite_bottom_up(expr, &reduce_shift)
+}
+
+/// One node of [`reduce_shifts`]: a reducible trig call whose argument carries an integer
+/// multiple of pi becomes the call of the argument without it, negated when the multiple is
+/// odd and the function flips on an odd turn.
+fn reduce_shift(node: &Expr) -> Option<Expr> {
+    if let Expr::Node(Head::Fn(name), args) = node
+        && let [arg] = args.as_slice()
+        && reducible_call(name.as_str())
+        && let Some((rest, k)) = half_turn_shift(arg)
+    {
+        let call = func(name.as_str(), vec![rest]);
+        Some(if flips_on_odd_turn(name.as_str()) && k.bit(0) {
+            neg(call)
+        } else {
+            call
+        })
+    } else {
+        None
     }
 }
 
@@ -411,67 +437,59 @@ const SPECIAL_DENOMINATORS: [i64; 4] = [5, 8, 10, 12];
 
 /// Rewrites every angle-function call at a special angle to its radical value (see
 /// [`evaluated_call`]), bottom-up, and returns the rewritten value, or `None` when no call was
-/// evaluated or a conversion fails. The rewrite works on our AST, like [`reduce_half_turns`]:
-/// `from_ex`, the rewrite, then back through `to_tree` and `ctx.from_tree` (`to_ex` would apply
-/// the angle-unit conversion a second time).
+/// evaluated or a conversion fails. The rewrite works on our AST (see [`rewrite_ex`]).
 pub(crate) fn evaluate_special_angles(ex: &Ex, ctx: &Context) -> Option<Ex> {
-    let tree = from_ex(ex).ok()?;
-    let evaluated = evaluate_calls(ctx, &tree);
-    if evaluated == tree {
-        return None;
-    }
-    to_tree(&evaluated)
-        .ok()
-        .map(|converted| ctx.from_tree(&converted))
+    rewrite_ex(ex, ctx, |tree| evaluate_calls(ctx, tree))
 }
 
 /// Rebuilds `expr` bottom-up with every special-angle call replaced by its value, so a nested
 /// call evaluates too (`x*sin(pi/12) + cos(pi/12)` loses both calls).
 fn evaluate_calls(ctx: &Context, expr: &Expr) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(
-                head.clone(),
-                children
-                    .iter()
-                    .map(|child| evaluate_calls(ctx, child))
-                    .collect(),
-            );
-            evaluated_call(ctx, &node).unwrap_or(node)
-        }
-        leaf => leaf.clone(),
-    }
+    rewrite_bottom_up(expr, &|node| evaluated_call(ctx, node))
 }
 
-/// The radical value of one angle-function call at a special angle: a call `f(k*pi)` whose
-/// reduced denominator is one of [`SPECIAL_DENOMINATORS`], converted alone to symplex, evaluated
-/// and simplified there (`eval` writes these angles in radicals and reduces the multiple,
-/// `sin(13*pi/12)` included), back on the AST. `None` when `call` is not such a call, when a
-/// conversion fails, or when the evaluated result is still a call of an angle function of the
-/// same argument — then the angle stays as typed. `eval` is never called on a larger
-/// expression, only on the one call.
+/// The radical value of one angle-function call at a special angle (see [`special_angle`]),
+/// converted alone to symplex, evaluated and simplified there (`eval` writes these angles in
+/// radicals and reduces the multiple, `sin(13*pi/12)` included), back on the AST. `None` when
+/// `call` is not such a call, when a conversion fails, or when the evaluated result is still an
+/// angle-function call of the same argument (see [`angle_call_of`]) — then the angle stays as
+/// typed. `eval` is never called on a larger expression, only on the one call.
 fn evaluated_call(ctx: &Context, call: &Expr) -> Option<Expr> {
+    let arg = special_angle(call)?;
+    let tree = to_tree(call).ok()?;
+    let value = ctx.from_tree(&tree).eval().simplify();
+    let value = from_tree(&value.to_tree()).ok()?;
+    if angle_call_of(&value, arg) {
+        return None;
+    }
+    Some(value)
+}
+
+/// The argument of `call` when `call` is an angle-function call at a special angle:
+/// `f(k*pi)` with the reduced denominator of `k` one of [`SPECIAL_DENOMINATORS`]. `None` when
+/// `call` is any other node.
+fn special_angle(call: &Expr) -> Option<&Expr> {
     if let Expr::Node(Head::Fn(name), args) = call
         && let [arg] = args.as_slice()
         && ANGLE_FUNCTIONS.contains(&name.as_str())
         && let Some(k) = pi_multiple(arg)
         && SPECIAL_DENOMINATORS.contains(&i64::try_from(k.denom()).ok()?)
     {
-        let tree = to_tree(call).ok()?;
-        let value = ctx.from_tree(&tree).eval().simplify();
-        let value = from_tree(&value.to_tree()).ok()?;
-        let still_a_call = match &value {
-            Expr::Node(Head::Fn(value_name), value_args) => {
-                ANGLE_FUNCTIONS.contains(&value_name.as_str())
-                    && value_args.len() == 1
-                    && value_args[0] == *arg
-            }
-            _ => false,
-        };
-        if still_a_call {
-            return None;
-        }
-        return Some(value);
+        Some(arg)
+    } else {
+        None
     }
-    None
+}
+
+/// Whether `expr` is one angle-function call of `arg` — the shape `eval` leaves when it does
+/// not evaluate the angle.
+fn angle_call_of(expr: &Expr, arg: &Expr) -> bool {
+    if let Expr::Node(Head::Fn(name), args) = expr
+        && let [value_arg] = args.as_slice()
+        && ANGLE_FUNCTIONS.contains(&name.as_str())
+    {
+        value_arg == arg
+    } else {
+        false
+    }
 }
