@@ -3776,7 +3776,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   replay tests in `exploring_derive.rs`; every step test-first with its vibe `simplify` pass; phase check green (`just ci`, `just doc`,
   `just mcp-smoke`, `just test-slow`) and a windowed replay of the 36 scenarios (only the expected lines changed). Open: the Windows VM run of `just ci`.
 
-### P11.16 Exact trig values at rational multiples of pi (ADR 0052, Proposed)
+### P11.16 Exact trig values at rational multiples of pi (ADR 0052, Proposed) — done 2026-12-15
 - **Executor:** Claude (Derive checks 100–102, ADR, tests, docs) → vibe (`acas-symplex` `ops/trig.rs`, the hook in `ops/simplify.rs`), then vibe `simplify`.
 - **Spec:** `evaluate_special_angles` in `ops/trig.rs`: a trig call of a rational multiple of pi with reduced denominator in {5, 8, 10, 12}
   is replaced by `eval().simplify()` of the call alone (our AST, never `to_ex`); called from `simplify_one` after `reduce_half_turns`,
@@ -3785,6 +3785,9 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   the whole set; `sin(pi/7)`, `sin(pi/16)`, `sin(1)` unchanged; degree and radian mode; `check`; Trigonometry Expand of `sin(x + pi/12)`),
   `just test acas-symplex`, `just lint`, `just ci`, `just doc`, `just mcp-smoke`, and a windowed replay of the chapter 9 unit-circle items.
 - **Source of the gap:** [research/book-walkthrough-gaps.md](research/book-walkthrough-gaps.md) item 1.
+- **Status (2026-12-15):** done: Derive checks 100–102 and the ADR, `tests/trig_special_angles.rs` (9 tests) before the feat, the vibe `simplify` pass applied
+  (one shared bottom-up rewrite for `fold`, `reduce_shifts` and `evaluate_calls`); `just ci`, `just doc` and `just mcp-smoke` green and a windowed replay
+  (`sin(15deg)`, `cos(pi/5)`, `vector(sin(15 k deg), k, 0, 6)`; `sin(pi/7)`, `sin(pi/16)`, `sin(pi/18)` unchanged). Open: the owner confirms ADR 0052.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.

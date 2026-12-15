@@ -5,6 +5,7 @@
   mathematical equivalence for the written forms on 2026-12-15; confirm before relying on it). Refines
   [ADR 0047](0047-angle-unit-constants.md) and [ADR 0051](0051-trigonometry-expand-to-a-fixed-point.md) §3–§4.
 - **Date:** 2026-12-15
+- **Implementation:** done 2026-12-15 (plan P11.16); `just ci`, `just doc` (no new warning) and `just mcp-smoke` are green, and a windowed-server replay of the chapter 1 and 9 angle items gave the exact values (checks 100–101).
 
 ## Context
 
