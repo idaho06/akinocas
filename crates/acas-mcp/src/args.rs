@@ -21,10 +21,9 @@ impl InputText {
     }
 }
 
-impl From<InputText> for String {
-    fn from(value: InputText) -> Self {
-        value.0
-    }
+/// A list of input-syntax arguments as the `Vec<String>` the commands take.
+pub(crate) fn texts(items: Vec<InputText>) -> Vec<String> {
+    items.into_iter().map(InputText::into_string).collect()
 }
 
 impl<'de> Deserialize<'de> for InputText {
@@ -40,6 +39,17 @@ impl<'de> Deserialize<'de> for InputText {
 /// (boolean, null, array, object) is refused with the `expecting` message below.
 struct InputTextVisitor;
 
+/// Expands to the numeric `visit_*` methods, each stringifying its number with `Display`.
+macro_rules! visit_numbers {
+    ($($visit:ident($ty:ty)),* $(,)?) => {
+        $(
+            fn $visit<E>(self, value: $ty) -> Result<Self::Value, E> {
+                Ok(InputText(value.to_string()))
+            }
+        )*
+    };
+}
+
 impl<'de> Visitor<'de> for InputTextVisitor {
     type Value = InputText;
 
@@ -51,24 +61,12 @@ impl<'de> Visitor<'de> for InputTextVisitor {
         Ok(InputText(value.to_owned()))
     }
 
-    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-        Ok(InputText(value.to_string()))
-    }
-
-    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-        Ok(InputText(value.to_string()))
-    }
-
-    fn visit_i128<E>(self, value: i128) -> Result<Self::Value, E> {
-        Ok(InputText(value.to_string()))
-    }
-
-    fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E> {
-        Ok(InputText(value.to_string()))
-    }
-
-    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> {
-        Ok(InputText(value.to_string()))
+    visit_numbers! {
+        visit_i64(i64),
+        visit_u64(u64),
+        visit_i128(i128),
+        visit_u128(u128),
+        visit_f64(f64),
     }
 }
 

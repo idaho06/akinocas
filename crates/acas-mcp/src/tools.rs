@@ -49,7 +49,7 @@ use serde_json::{Value, json};
 use tracing::debug;
 
 use crate::DEFAULT_TIME_LIMIT_MS;
-use crate::args::InputText;
+use crate::args::{InputText, texts};
 use crate::server::{AkinoServer, Backend};
 
 /// The reply format of an engine or plot tool.
@@ -292,10 +292,10 @@ struct IntegrateArgs {
     expr: InputText,
     /// The variable to integrate with respect to.
     var: String,
-    /// The lower bound of a definite integral (a number is accepted); give both bounds or neither.
+    /// The lower bound of a definite integral; give both bounds or neither.
     #[serde(default)]
     lower: Option<InputText>,
-    /// The upper bound of a definite integral (a number is accepted); give both bounds or neither.
+    /// The upper bound of a definite integral; give both bounds or neither.
     #[serde(default)]
     upper: Option<InputText>,
     /// The job's time limit in milliseconds (60 000 by default).
@@ -451,12 +451,12 @@ struct PlotArgs {
     #[serde(default)]
     #[schemars(with = "bool")]
     set_view: Option<bool>,
-    /// The lower bound of a parametric curve's parameter range, in input syntax (-pi by default;
-    /// a number is accepted); ignored for the other curve kinds.
+    /// The lower bound of a parametric curve's parameter range, in input syntax (-pi by default);
+    /// ignored for the other curve kinds.
     #[serde(default)]
     t_min: Option<InputText>,
-    /// The upper bound of a parametric curve's parameter range, in input syntax (pi by default;
-    /// a number is accepted); ignored for the other curve kinds.
+    /// The upper bound of a parametric curve's parameter range, in input syntax (pi by default);
+    /// ignored for the other curve kinds.
     #[serde(default)]
     t_max: Option<InputText>,
     /// Draw a parametric curve as this many dots (Derive's Discrete mode), a whole number from
@@ -978,7 +978,7 @@ impl AkinoServer {
         let Some(exprs) = exprs.filter(|exprs| !exprs.is_empty()) else {
             return Ok(tool_error("give at least one expression in exprs"));
         };
-        let exprs: Vec<String> = exprs.into_iter().map(InputText::into_string).collect();
+        let exprs = texts(exprs);
         let transient = transient.unwrap_or(false);
         let set_view = set_view.unwrap_or(false);
         let reply = self
@@ -1168,11 +1168,7 @@ impl AkinoServer {
             "declare_vector",
             McpRequestKind::DeclareVector {
                 name: args.name,
-                values: args
-                    .values
-                    .into_iter()
-                    .map(InputText::into_string)
-                    .collect(),
+                values: texts(args.values),
             },
         )
         .await
@@ -1191,11 +1187,7 @@ impl AkinoServer {
             "declare_matrix",
             McpRequestKind::DeclareMatrix {
                 name: args.name,
-                rows: args
-                    .rows
-                    .into_iter()
-                    .map(|row| row.into_iter().map(InputText::into_string).collect())
-                    .collect(),
+                rows: args.rows.into_iter().map(texts).collect(),
             },
         )
         .await
