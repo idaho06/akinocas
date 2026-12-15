@@ -12,7 +12,7 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
-use crate::names::capitalize_first;
+use crate::names::{SOLVE_FUNCTION, capitalize_first};
 
 /// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
@@ -98,6 +98,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                 out.push_str(" := ");
                 write_expr(rhs, Level::Relation, out);
             }),
+            Head::Fn(name) if name.as_str() == SOLVE_FUNCTION => write_solve(children, out),
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {
@@ -219,6 +220,21 @@ fn write_call(name: &str, args: &[Expr], out: &mut String) {
     out.push_str(name);
     out.push('(');
     write_items(args, Level::Sum, out);
+    out.push(')');
+}
+
+/// Appends `solve(eq, unknowns)`: the equation (child 0) at relation level, so it needs no
+/// parentheses, the unknowns at sum level like any other arguments.
+fn write_solve(children: &[Expr], out: &mut String) {
+    out.push_str(SOLVE_FUNCTION);
+    out.push('(');
+    for (i, arg) in children.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let min = if i == 0 { Level::Relation } else { Level::Sum };
+        write_expr(arg, min, out);
+    }
     out.push(')');
 }
 

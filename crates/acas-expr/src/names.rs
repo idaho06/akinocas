@@ -51,17 +51,35 @@ pub const MATRIX_FUNCTIONS: &[&str] = &[
     "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
 ];
 
-/// The list-generating built-in functions: `vector(expr, k, n)`, `vector(expr, k, a, b)` and
-/// `vector(expr, k, a, b, step)` build the list of `expr` over `k`, and `iterates(f, x, x0, n)`
-/// the first `n` iterates of `f` starting at `x0`. Like the calculus binders, the first
-/// argument is a body and the second the variable bound in it (see
-/// [`Expr::binder_role`](crate::ast::Expr::binder_role)). They are built-in functions like the
-/// ones in [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `vector` is
-/// the function, not `v·e·c·t·o·r`.
+/// The name of the solve function: `solve(eq, x)` and `solve(eq, [x, y])` solve an equation
+/// or a system for its unknown(s). Its first argument is a relation (or a vector of
+/// relations), which stays an argument instead of being distributed (see
+/// `crate::relation::distribute_node`).
+pub const SOLVE_FUNCTION: &str = "solve";
+
+/// The list-generating and solving built-in functions: `vector(expr, k, …)` builds the list
+/// of `expr` over `k`, `iterate(f, x, x0, n)` the `n`-th iterate of `f` starting at `x0`,
+/// `iterates(f, x, x0)` and `iterates(f, x, x0, n)` the iterates of `f` starting at `x0`, and
+/// [`SOLVE_FUNCTION`]`(eq, x)` the solutions of an equation or a system. Like the calculus
+/// binders, the first argument is a body and the second the variable bound in it (see
+/// [`Expr::binder_role`](crate::ast::Expr::binder_role)); for `solve` the second argument may
+/// also be a vector of unknowns, all bound in the first (see
+/// [`Expr::bound_variables`](crate::ast::Expr::bound_variables)). They are built-in functions
+/// like the ones in [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode
+/// `vector` is the function, not `v·e·c·t·o·r`.
 #[rustfmt::skip]
 pub const LIST_GENERATORS: &[&str] = &[
-    // list generators
-    "vector", "iterates",
+    // list generators and solvers
+    "vector", "iterates", "iterate", SOLVE_FUNCTION,
+];
+
+/// The command functions: `factor(u)` and `expand(u)`. They are built-in functions like the
+/// ones in [`BUILTIN_FUNCTIONS`] — known names in every mode — but they bind no variable, so
+/// they are not list generators ([`LIST_GENERATORS`]).
+#[rustfmt::skip]
+pub const COMMAND_FUNCTIONS: &[&str] = &[
+    // commands
+    "factor", "expand",
 ];
 
 /// Reserved constant names, the angle units ([`ANGLE_UNITS`]) included.
@@ -210,19 +228,26 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
 ];
 
 /// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
-/// [`MATRIX_FUNCTIONS`], the special functions [`SPECIAL_FUNCTIONS`], or a list generator
-/// [`LIST_GENERATORS`].
+/// [`MATRIX_FUNCTIONS`], the special functions [`SPECIAL_FUNCTIONS`], a list generator
+/// [`LIST_GENERATORS`], or a command function [`COMMAND_FUNCTIONS`].
 pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name)
         || MATRIX_FUNCTIONS.contains(&name)
         || SPECIAL_FUNCTIONS.contains(&name)
         || is_list_generator(name)
+        || is_command_function(name)
 }
 
 /// Whether `name` is a list generator ([`LIST_GENERATORS`]): a built-in function whose first
 /// argument is a body and whose second is the variable bound in it.
 pub fn is_list_generator(name: &str) -> bool {
     LIST_GENERATORS.contains(&name)
+}
+
+/// Whether `name` is a command function ([`COMMAND_FUNCTIONS`]): `factor` or `expand`, a
+/// built-in function that binds no variable.
+pub fn is_command_function(name: &str) -> bool {
+    COMMAND_FUNCTIONS.contains(&name)
 }
 
 /// Whether the built-in function `name` binds a variable: its second argument is the variable
@@ -241,8 +266,10 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// Whether the built-in function `name` accepts `n` arguments. `false` for names that
 /// are not built-in functions. `lim` takes 3, or 4 for a one-sided limit with a direction:
 /// `lim(f, x, p, left|right)`; `vector` takes 3, 4 or 5 (`vector(expr, k, n)`,
-/// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`) and `iterates` exactly 4
-/// (`iterates(f, x, x0, n)`).
+/// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`); `iterates` takes 3 or 4
+/// (`iterates(f, x, x0)`, `iterates(f, x, x0, n)`); `iterate` exactly 4
+/// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
+/// `factor` and `expand` exactly 1.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -253,7 +280,10 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "lim" => n == 3 || n == 4,
         "sum" | "prod" | "taylor" => n == 4,
         "vector" => (3..=5).contains(&n),
-        "iterates" => n == 4,
+        "iterates" => n == 3 || n == 4,
+        "iterate" => n == 4,
+        SOLVE_FUNCTION => n == 2,
+        "factor" | "expand" => n == 1,
         _ => is_builtin_function(name) && n == 1,
     }
 }
@@ -378,14 +408,16 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode: the longest built-in
-/// function (the matrix functions and list generators included), constant, constant
-/// alias, function alias, character-mode Greek name, or user-defined name.
+/// function (the matrix functions, list generators and command functions included),
+/// constant, constant alias, function alias, character-mode Greek name, or user-defined
+/// name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
         .chain(MATRIX_FUNCTIONS.iter())
         .chain(SPECIAL_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
+        .chain(COMMAND_FUNCTIONS.iter())
         .chain(CONSTANTS.iter())
         .chain(
             CONSTANT_ALIASES

@@ -10,9 +10,10 @@ use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
-    builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
-    is_binder_function, is_builtin_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, SOLVE_FUNCTION, TRANSPOSE_FUNCTION, UserName,
+    UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
+    greek_letter_name, is_binder_function, is_builtin_function, needs_parentheses,
+    split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -1009,7 +1010,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' relation {',' relation} ']'.
+    /// primary := Int | Decimal | Name | '#n' | '(' relation ')' | '[' [relation {',' relation}] ']'.
     /// A `Name` goes through [`Parser::name_operand`]: a function application or a plain `Sym`.
     fn primary(&mut self) -> Result<Expr, ParseError> {
         let Some(tok) = self.peek().cloned() else {
@@ -1109,10 +1110,16 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses the `args…)` of a parenthesized call whose `(` is already consumed:
-    /// comma-separated arguments at the `sum` level, the argument count checked, then the node
-    /// built.
+    /// comma-separated arguments, the argument count checked, then the node built. The
+    /// arguments parse at the `sum` level, except `solve`'s, which parse at the `relation`
+    /// level because its first argument is an equation (`solve(sin(x) = 1/2, x)`).
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let mut args = self.comma_list(Self::sum)?;
+        let parse_arg = if name == SOLVE_FUNCTION {
+            Self::relation
+        } else {
+            Self::sum
+        };
+        let mut args = self.comma_list(parse_arg)?;
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
             builtin_accepts(&name, args.len())
@@ -1324,10 +1331,16 @@ impl<'a> Parser<'a> {
 
     /// Parses `[item, …]` after the `[` at byte `start`: a vector — whose items may be
     /// relations — or a matrix when every item is a vector of the same length
-    /// (the rows). Rows of different lengths, or rows mixed with plain items, are `BadMatrix`
-    /// spanning the whole bracket.
+    /// (the rows). `[]` and `[ ]` are the empty list, a vector with no items. Rows of
+    /// different lengths, or rows mixed with plain items, are `BadMatrix` spanning the whole
+    /// bracket.
     fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
         self.bump();
+        // `[]` and `[ ]`: the empty list — a vector with no items, never a matrix.
+        if self.peek_kind() == Some(&TokenKind::RBracket) {
+            self.bump();
+            return self.build(Head::Vector, Vec::new());
+        }
         let items = self.comma_list(Self::relation)?;
         let end = self.expect(TokenKind::RBracket)?.span.end;
         if items.iter().all(|(e, _)| vector_len(e).is_none()) {

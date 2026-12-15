@@ -13,10 +13,12 @@ use crate::ast::{BinderRole, Expr, Head, Name};
 ///   `Sym` leaves, never a function's name.
 /// - **Bound variables** (P): in `Diff [f, x, n]`, `Integral [f, x, (a, b)]`, `Limit [f, x, p,
 ///   (dir)]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]` and the list generators
-///   `vector(f, k, …)` / `iterates(f, x, …)`, child 1 is the bound
-///   variable. It is never replaced, and inside the body (child 0) no pattern containing that
-///   variable matches. The other children (bounds, point, order) are outside the binding and
-///   are substituted. A limit's direction (`left`/`right`) is never replaced.
+///   `vector(f, k, …)`, `iterates(f, x, …)`, `iterate(f, x, …)` and `solve(eq, x)` — whose
+///   unknowns may also be a vector, `solve(eqs, [x, y])`, binding them all — child 1 is the
+///   bound variable. It is never replaced, and inside the body (child 0) no pattern
+///   containing any bound variable matches. The other children (bounds, point, order) are
+///   outside the binding and are substituted. A limit's direction (`left`/`right`) is never
+///   replaced.
 /// - **Declarations**: in `Declare [name, domain, interval]` only the name (child 0)
 ///   is substituted; the domain and interval are words, never replaced.
 /// - **Nesting kept:** an inserted value keeps its own node, so a sum inserted into a sum stays
@@ -64,11 +66,11 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
     let Expr::Node(head, children) = expr else {
         return expr.clone();
     };
-    // A binding head with a `Sym` in child 1 binds that variable in its body (child 0); only
-    // in scoped mode is that variable protected.
-    let bound_var = match mode {
-        Mode::Scoped => expr.bound_variable(),
-        Mode::Textual => None,
+    // A binding head with a `Sym` in child 1 binds that variable in its body (child 0), and a
+    // `solve` unknowns vector binds them all; only in scoped mode are they protected.
+    let bound_vars = match mode {
+        Mode::Scoped => expr.bound_variables(),
+        Mode::Textual => Vec::new(),
     };
     let children: Vec<Expr> = children
         .iter()
@@ -79,16 +81,16 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
             if *head == Head::Declare && i > 0 {
                 return child.clone();
             }
-            match (bound_var, expr.binder_role(i)) {
-                // The body: in scoped mode only patterns without the bound variable may match.
-                (Some(var), Some(BinderRole::Body)) => {
-                    subst(child, &without_symbol(pairs, var), mode)
+            match expr.binder_role(i) {
+                // The body: in scoped mode only patterns mentioning none of the bound
+                // variables may match.
+                Some(BinderRole::Body) if !bound_vars.is_empty() => {
+                    subst(child, &without_symbols(pairs, &bound_vars), mode)
                 }
-                // The bound variable is kept as is in scoped mode; a limit's direction, a word,
-                // is kept in both modes.
-                (Some(_), Some(BinderRole::BoundVariable)) | (_, Some(BinderRole::Direction)) => {
-                    child.clone()
-                }
+                // The bound variable(s) are kept as is in scoped mode; a limit's direction, a
+                // word, is kept in both modes.
+                Some(BinderRole::BoundVariable) if !bound_vars.is_empty() => child.clone(),
+                Some(BinderRole::Direction) => child.clone(),
                 // Bounds, point and order are outside the binding; in textual mode the body
                 // and the bound variable are substituted like any other child.
                 _ => subst(child, pairs, mode),
@@ -98,13 +100,13 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
     Expr::Node(head.clone(), children)
 }
 
-/// The pairs whose pattern does not mention `var`: only those may match inside a body that
-/// binds `var`.
-fn without_symbol<'a>(pairs: &[&'a (Expr, Expr)], var: &Name) -> Vec<&'a (Expr, Expr)> {
+/// The pairs whose pattern mentions none of `names`: only those may match inside a body that
+/// binds `names`.
+fn without_symbols<'a>(pairs: &[&'a (Expr, Expr)], names: &[&Name]) -> Vec<&'a (Expr, Expr)> {
     pairs
         .iter()
         .copied()
-        .filter(|(pattern, _)| !contains_symbol(pattern, var))
+        .filter(|(pattern, _)| !names.iter().any(|name| contains_symbol(pattern, name)))
         .collect()
 }
 

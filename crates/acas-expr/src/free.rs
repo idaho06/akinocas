@@ -53,15 +53,16 @@ where
             for (i, child) in children.iter().enumerate() {
                 let stop = match expr.binder_role(i) {
                     Some(BinderRole::BoundVariable | BinderRole::Direction) => false,
-                    Some(BinderRole::Body) => match expr.bound_variable() {
-                        Some(var) => {
-                            bound.push(var);
-                            let stop = walk(child, bound, visit);
-                            bound.pop();
-                            stop
-                        }
-                        None => walk(child, bound, visit),
-                    },
+                    Some(BinderRole::Body) => {
+                        // Every variable this binder binds — one, or the unknowns of a
+                        // `solve` vector — is bound in the body.
+                        let vars = expr.bound_variables();
+                        let depth = bound.len();
+                        bound.extend(vars.iter().copied());
+                        let stop = walk(child, bound, visit);
+                        bound.truncate(depth);
+                        stop
+                    }
                     Some(BinderRole::Outside) | None => walk(child, bound, visit),
                 };
                 if stop {

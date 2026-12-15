@@ -4,6 +4,7 @@
 
 use crate::ast::{Expr, Head, build};
 use crate::error::ParseErrorKind;
+use crate::names::SOLVE_FUNCTION;
 use num_bigint::Sign;
 use std::cmp::Ordering;
 
@@ -31,6 +32,8 @@ pub(crate) struct RelationError {
 ///   its negation, or products and quotients of those); a negative number flips an inequality.
 /// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`.
 /// - A one-argument function of a relation, and the transpose of one: only for `=`.
+/// - `solve(eq, unknowns)`: the equation (or system) stays an argument; a relation among
+///   the unknowns is `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
@@ -151,6 +154,21 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                 }
             },
         },
+        // `solve(eq, unknowns)`: the equation (child 0) is an argument, so it stays as it is
+        // — a relation or a vector of relations; a relation among the unknowns (child 1) is
+        // refused.
+        Head::Fn(name) if name.as_str() == SOLVE_FUNCTION => {
+            match <[Expr; 2]>::try_from(children) {
+                Ok([eq, unknowns]) => match relation_parts(&unknowns) {
+                    Some(_) => Err(RelationError {
+                        kind: ParseErrorKind::RelationOperand,
+                        child: 1,
+                    }),
+                    None => Ok(Expr::Node(Head::Fn(name), vec![eq, unknowns])),
+                },
+                Err(children) => no_relation_child(Head::Fn(name), children),
+            }
+        }
         // A one-argument function or the transpose of a relation: only for `=`. The argument
         // is at fault.
         Head::Fn(_) | Head::Call(_) | Head::Transpose => match <[Expr; 1]>::try_from(children) {

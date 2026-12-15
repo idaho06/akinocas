@@ -45,7 +45,8 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,
         // Rule 4: functions take any number of arguments.
         Head::Fn(_) | Head::Call(_) => true,
-        Head::Vector => !children.is_empty(),
+        // Rule 4: a vector has any number of children — `[]` is the empty list.
+        Head::Vector => true,
         Head::Matrix => matrix_ok(children),
         // Rule 5: calculus nodes.
         Head::Diff => children.len() == 3,
@@ -65,10 +66,11 @@ fn matrix_ok(children: &[Expr]) -> bool {
     vector_len(first).is_some_and(|len| rest.iter().all(|c| vector_len(c) == Some(len)))
 }
 
-/// The number of items of `expr` if it is a `Vector`, else `None` (a matrix row candidate).
+/// The number of items of `expr` if it is a non-empty `Vector`, else `None` (a matrix row
+/// candidate): the empty list `[]` is a value, never a matrix row.
 pub(crate) fn vector_len(expr: &Expr) -> Option<usize> {
     match expr {
-        Expr::Node(Head::Vector, items) => Some(items.len()),
+        Expr::Node(Head::Vector, items) if !items.is_empty() => Some(items.len()),
         _ => None,
     }
 }

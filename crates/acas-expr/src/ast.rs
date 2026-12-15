@@ -6,7 +6,8 @@
 //! 2. `Add` and `Mul` have ≥ 2 children, and no child has the same head as its parent (flat).
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
 //! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial` and `Transpose`
-//!    are unary; `Vector` has ≥ 1 child; `Matrix` has ≥ 1 child, all `Vector`s of equal length.
+//!    are unary; `Vector` has any number of children (`[]` is the empty list); `Matrix` has
+//!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty).
 //! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
 //! 6. No `Rational` and no `Opaque` (these come only from the engine).
@@ -141,12 +142,14 @@ pub enum Head {
     /// `nonnegative` or `nonpositive`. Only at the top level.
     Declare,
     /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity. The list
-    /// generators `vector`/`iterates` ([`is_list_generator`]) are `Fn` nodes too, and they bind
-    /// child 1 in child 0 like the calculus heads (see [`Expr::binder_role`]).
+    /// generators ([`is_list_generator`]: `vector`, `iterates`, `iterate`, `solve`) are `Fn`
+    /// nodes too, and they bind child 1 in child 0 like the calculus heads (see
+    /// [`Expr::binder_role`]); `solve`'s child 1 may also be a vector of unknowns, all bound
+    /// (see [`Expr::bound_variables`]).
     Fn(Name),
     /// A user-defined function application `f(x)`.
     Call(Name),
-    /// A vector `[a, b, c]`, ≥ 1 child.
+    /// A vector `[a, b, c]`; `[]` is the empty vector (no children).
     Vector,
     /// A matrix: ≥ 1 child, all `Vector` rows of equal length.
     Matrix,
@@ -234,7 +237,9 @@ impl Expr {
     /// The variable this node binds, if it is a binder — a calculus head ([`Head::is_binder`])
     /// or a list generator application ([`is_list_generator`]) — with a `Sym` in child 1: in
     /// `Diff [f, x, n]` that is `x`, in `Sum [f, k, a, b]` and in `vector(f, k, a, b)` that is
-    /// `k`, and the body (child 0) treats it as bound.
+    /// `k`, and the body (child 0) treats it as bound. When child 1 is a vector of unknowns
+    /// (`solve(eq, [x, y])`) there is no single bound variable; see
+    /// [`Expr::bound_variables`].
     pub fn bound_variable(&self) -> Option<&Name> {
         match self {
             Expr::Node(head, children) if binds_variable(head) => match children.get(1) {
@@ -242,6 +247,54 @@ impl Expr {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    /// Every variable this node binds, when it is a binder — a calculus head
+    /// ([`Head::is_binder`]) or a list generator application ([`is_list_generator`]): the one
+    /// `Sym` in child 1 or, when child 1 is a `Vector` whose items are all `Sym`s (the unknowns
+    /// of `solve(eq, [x, y])`), every one of them. Empty when it is not a binder or child 1
+    /// is neither a `Sym` nor such a vector.
+    ///
+    /// ```
+    /// use acas_expr::{Expr, Name, build};
+    ///
+    /// let solve = build::func(
+    ///     "solve",
+    ///     vec![
+    ///         build::eq(build::add(vec![build::sym("x"), build::sym("y")]), build::sym("a")),
+    ///         build::vector(vec![build::sym("x"), build::sym("y")]),
+    ///     ],
+    /// );
+    /// let bound: Vec<&str> = solve.bound_variables().iter().map(|n| n.as_str()).collect();
+    /// assert_eq!(bound, ["x", "y"]);
+    /// // A vector in child 1 is not one single bound variable.
+    /// assert_eq!(solve.bound_variable(), None);
+    /// let iterates = build::func(
+    ///     "iterates",
+    ///     vec![build::sym("x"), build::sym("x"), build::int(1)],
+    /// );
+    /// assert_eq!(iterates.bound_variables(), vec![&Name::new("x")]);
+    /// assert!(Expr::Sym(Name::new("x")).bound_variables().is_empty());
+    /// ```
+    pub fn bound_variables(&self) -> Vec<&Name> {
+        let Expr::Node(head, children) = self else {
+            return Vec::new();
+        };
+        if !binds_variable(head) {
+            return Vec::new();
+        }
+        match children.get(1) {
+            Some(Expr::Sym(name)) => vec![name],
+            Some(Expr::Node(Head::Vector, items)) => items
+                .iter()
+                .map(|item| match item {
+                    Expr::Sym(name) => Some(name),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .unwrap_or_default(),
+            _ => Vec::new(),
         }
     }
 
