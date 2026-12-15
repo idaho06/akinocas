@@ -2,7 +2,7 @@
 //! substitution does not simplify and keeps inserted values as their own nodes.
 
 use acas_expr::build::*;
-use acas_expr::{Expr, Head, substitute};
+use acas_expr::{Expr, Head, substitute, substitute_text};
 
 fn pairs(list: &[(Expr, Expr)]) -> Vec<(Expr, Expr)> {
     list.to_vec()
@@ -240,5 +240,115 @@ fn a_binder_with_another_variable_does_not_shield_x() {
     assert_eq!(
         sub(&e, &[(sym("x"), int(2))]),
         integral(mul(vec![int(2), sym("t")]), "t")
+    );
+}
+
+// ---------------------------------------------------------------- textual substitution
+// `substitute_text` replaces everywhere, a binder's variable included: the way Derive pastes a
+// function call's argument into the function's body.
+
+fn text(expr: &Expr, list: &[(Expr, Expr)]) -> Expr {
+    substitute_text(expr, &pairs(list))
+}
+
+#[test]
+fn textual_substitution_replaces_the_variable_of_a_derivative_and_its_body() {
+    let e = node(Head::Diff, vec![pow(sym("x"), int(3)), sym("x"), int(1)]);
+    assert_eq!(
+        text(&e, &[(sym("x"), int(2))]),
+        node(Head::Diff, vec![pow(int(2), int(3)), int(2), int(1)])
+    );
+    assert_eq!(
+        text(&e, &[(sym("x"), sym("y"))]),
+        node(Head::Diff, vec![pow(sym("y"), int(3)), sym("y"), int(1)])
+    );
+}
+
+#[test]
+fn textual_substitution_replaces_the_variable_of_every_binder() {
+    let two = || int(2);
+    let cases = [
+        (
+            node(Head::Integral, vec![sym("x"), sym("x"), sym("x"), int(5)]),
+            node(Head::Integral, vec![two(), two(), two(), int(5)]),
+        ),
+        (
+            node(Head::Sum, vec![sym("x"), sym("x"), int(1), sym("x")]),
+            node(Head::Sum, vec![two(), two(), int(1), two()]),
+        ),
+        (
+            node(Head::Product, vec![sym("x"), sym("x"), int(1), int(3)]),
+            node(Head::Product, vec![two(), two(), int(1), int(3)]),
+        ),
+        (
+            node(Head::Taylor, vec![sym("x"), sym("x"), int(0), int(3)]),
+            node(Head::Taylor, vec![two(), two(), int(0), int(3)]),
+        ),
+        (
+            func("vector", vec![sym("x"), sym("x"), int(3)]),
+            func("vector", vec![two(), two(), int(3)]),
+        ),
+        (
+            func("iterates", vec![sym("x"), sym("x"), int(1), int(3)]),
+            func("iterates", vec![two(), two(), int(1), int(3)]),
+        ),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(text(&input, &[(sym("x"), int(2))]), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn textual_substitution_keeps_a_limits_direction() {
+    let e = node(Head::Limit, vec![sym("x"), sym("x"), int(0), sym("left")]);
+    assert_eq!(
+        text(&e, &[(sym("x"), int(2))]),
+        node(Head::Limit, vec![int(2), int(2), int(0), sym("left")])
+    );
+    // The direction is a word: a pattern equal to it does not match.
+    assert_eq!(text(&e, &[(sym("left"), int(9))]), e);
+}
+
+#[test]
+fn textual_substitution_keeps_a_declarations_domain_and_interval() {
+    let e = declare("x", "real", "positive");
+    assert_eq!(
+        text(&e, &[(sym("x"), sym("y"))]),
+        declare("y", "real", "positive")
+    );
+}
+
+#[test]
+fn textual_substitution_is_substitution_outside_binders() {
+    let e = add(vec![
+        pow(sym("x"), int(2)),
+        mul(vec![sym("y"), sym("x")]),
+        func("sin", vec![sym("x")]),
+    ]);
+    let list = [(sym("x"), add(vec![sym("y"), int(1)])), (sym("y"), int(4))];
+    assert_eq!(text(&e, &list), sub(&e, &list));
+}
+
+#[test]
+fn textual_substitution_is_simultaneous_and_the_first_pair_wins() {
+    let e = node(
+        Head::Diff,
+        vec![add(vec![sym("x"), sym("y")]), sym("x"), int(1)],
+    );
+    assert_eq!(
+        text(&e, &[(sym("x"), sym("y")), (sym("y"), sym("x"))]),
+        node(
+            Head::Diff,
+            vec![add(vec![sym("y"), sym("x")]), sym("y"), int(1)]
+        )
+    );
+    assert_eq!(
+        text(&sym("x"), &[(sym("x"), int(1)), (sym("x"), int(2))]),
+        int(1)
+    );
+    // An inserted value is not searched again.
+    assert_eq!(
+        text(&sym("x"), &[(sym("x"), add(vec![sym("x"), int(1)]))]),
+        add(vec![sym("x"), int(1)])
     );
 }
