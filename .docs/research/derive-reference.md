@@ -893,6 +893,23 @@ that printed nothing is not a result.
     (`m(n):=SUM(k,k,1,n)`, `m(3)`) is replaced as usual: `6`. The unevaluated forms keep the body as typed (`2^3`); AkinoCAS
     simplifies the body (`diff(8, 2)`, `sum(25, 5, 1, 3)`), a difference of form only (ADR 0054 §5, Proposed).
 
+### Checks for Phase 12b: cheap evaluations (Claude, 2026-12-15, with `just derive`, one entry per run; Unverified until a test pins each)
+
+107. **`MOD`, `GCD`, `LCM`, `COMB` evaluate on integers** (Simplify): `MOD(17,5)` → `2`; `MOD(-7,3)` → `2` and `MOD(7,-3)` → `-2` (floor
+    division, the result has the sign of the divisor); `MOD(5,0)` → `5` (a zero divisor returns the dividend, no error);
+    `GCD(84,36)` → `12`; `GCD(12,18,30)` → `6` (n-ary); `GCD(0,5)` → `5`; `GCD(-4,6)` → `2` (never negative); `LCM(4,6)` → `12`;
+    `LCM(4,6,10)` → `60`; `LCM(0,3)` → `0`; `COMB(10,3)` → `120`; `COMB(5,7)` → `0` and `COMB(5,-1)` → `0` (no error outside `0 ≤ k ≤ n`). `COMB` is the generalised binomial coefficient
+    `n(n-1)…(n-k+1)/k!` for an integer `k ≥ 0` and any number `n`: `COMB(-3,2)` → `6`, `COMB(-3,0)` → `1`, `COMB(1/2,2)` → `-1/8`;
+    a negative `k` gives `0` (`COMB(-3,-1)` → `0`).
+108. **`SOLVE` of one absolute value** (Simplify of the `SOLVE` call): `SOLVE(ABS(2*x+1)=5,x)` → `[x=2,x=-3]` and
+    `SOLVE(ABS(x-a)=3,x)` → `[x=a+3,x=a-3]` (the `u = c` branch first; the replay's `SOLVE(ABS(x-1)=3,x)` gave `[x=-2,x=4]`, so the order
+    is not fixed by one rule and a test compares the set); `SOLVE(ABS(x)=-1,x)` → `[]`; **`SOLVE(ABS(x)=x-2,x)` → `[ABS(x)-x=-2]`**:
+    the equation has no solution (`x ≥ 0` gives `0 = -2`, `x < 0` gives `x = 1`, which contradicts `x < 0`; the same over the complex numbers),
+    yet Derive does not answer `[]`: it echoes a rearranged equation, a failure to decide, not a different answer. The first `ABS(x-a)=3` run printed no `OUT.MTH` and the rerun worked.
+109. **`FACTOR(2^64-1)`** (Factor Rational, `f 1 enter r enter enter`) → `3*5*17*257*641*65537*6700417`.
+110. **The dot after a number.** `[[1,2],[3,4]]^-1 . [5,6]` → `[-4,9/2]`; `2 . [1,2]` → `[2,4]`; `2.5 . [1,2]` → `[5/2,5]` (`2.5` is the exact
+    `5/2`). `2.[1,2]` printed no `OUT.MTH` and `2.5.[1,2]` made no entry (a stray `;Simp(User)`): both are refused, as the plan expects.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

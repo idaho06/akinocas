@@ -22,7 +22,8 @@ Five small gaps where Derive evaluates and AkinoCAS leaves the input as it was:
 
 ## Steps
 
-### P12b.0 Docs (Claude only)
+### P12b.0 Docs (Claude only) — done 2026-12-15, awaiting the owner's confirmation of ADR 0055
+The Derive checks are 107–110 of `derive-reference.md` §2j; ADR 0055 is written (**Proposed**). Original brief:
 `just derive` checks, recorded as the next checks of §2j: `MOD(-7,3)`=2 and `MOD(7,-3)`=-2 (done), `GCD(12,18,30)`=6,
 `LCM(4,6)`=12, `COMB(10,3)`=120 (done); still to run: `COMB(5,7)`, `COMB(5,-1)`, `MOD(5,0)`, `GCD(0,5)`, `GCD(-4,6)`,
 `LCM(0,3)`, `LCM(4,6,10)`, `SOLVE(ABS(x)=x-2,x)` (extraneous root), `SOLVE(ABS(x)=-1,x)`, `SOLVE(ABS(x-a)=3,x)`,
@@ -35,7 +36,7 @@ integers; `solve` of one absolute value; the printed names read back; the dot af
 - **Wiring:** the pass runs inside Simplify's bottom-up walk (so `vector(mod(k,3),k,6)`, simplified per element in `lists.rs`,
   and `Check` see it) and as a pre-pass next to `evaluate_lists` for Expand, Factor, Approximate, Solve and Check. Only exact
   integer arguments change, so that is safe. Test both placements.
-- **Tests first** (`acas-symplex/tests/integers.rs`): floor `mod` with the sign of the divisor, n-ary `gcd`/`lcm`, `comb(10,3)`=120,
+- **Tests first** (`acas-symplex/tests/integers.rs`): floor `mod` with the sign of the divisor, n-ary `gcd`/`lcm`, `comb(10,3)`=120, `comb(-3,2)`=6, `comb(1/2,2)`=-1/8, `comb(5,7)`=0, `comb(-3,-1)`=0,
   the Derive edge cases, symbolic arguments unchanged (`mod(x,3)`), reducing arguments (`mod(2^10,7)`), a cap on `comb`
   (like `vector`'s 1 000), `vector(mod(k,3),k,6)`, `check gcd(84,36)=12` → true.
 - **Implementation:** bottom-up walk like `lists::walk`, reusing `reduce_number`/`numeric_value`; non-integers stay.
@@ -51,7 +52,7 @@ integers; `solve` of one absolute value; the printed names read back; the dot af
 - **Executor:** Claude spike (about an hour) → tests → vibe. **Scope:** `acas-symplex/src/ops/solve.rs` (maybe `ops/solve_abs.rs`).
 - **Spike:** `solve_equation` declares the unknown complex, and over the complex numbers `abs(x-1)=3` is a circle, which may be
   why symplex fails. Try the unknown declared real; decide and record what `domain = complex` should answer.
-- **Tests first:** `abs(x-1)=3`; `abs(2x+1)=5`; `abs(x)=x-2` (extraneous root dropped); `abs(x)=-1` → no solutions;
+- **Tests first:** `abs(x-1)=3`; `abs(2x+1)=5`; `abs(x)=x-2` (every candidate fails → `[]`; Derive echoes `[ABS(x)-x=-2]`, a deliberate difference, ADR 0055 §3); `abs(x)=-1` → no solutions; compare the roots as a set (Derive's order is `[x=2,x=-3]` for `abs(2x+1)=5` but `[x=-2,x=4]` for `abs(x-1)=3`);
   `abs(x-a)=3` → two symbolic roots; two abs terms and `abs(x)=x` stay an echo (never a wrong answer).
 - **Implementation if the spike finds no one-liner:** exactly one `abs(u)` mentioning the unknown: solve with it replaced by `u`
   and `-u`, union, verify fully numeric roots against the original equation, drop failures; an identity branch or a
@@ -68,7 +69,7 @@ integers; `solve` of one absolute value; the printed names read back; the dot af
 
 ### P12b.5 Dot product after a number and a space
 - **Scope:** `acas-expr/src/lexer.rs` `dot_is_product` (`lexer.rs:152-157`). **Parallel** with P12b.2 and P12b.3.
-- **Tests first** (`parse_dot.rs`): `[[1,2],[3,4]]^-1 . [5,6]` → `[-4, 9/2]`; `2.[1,2]` and `2.5.[1,2]` stay errors; `1.5`, `.5`
+- **Tests first** (`parse_dot.rs`): `[[1,2],[3,4]]^-1 . [5,6]` → `[-4, 9/2]`; `2 . [1,2]` → `[2,4]`; `2.5 . [1,2]` → `[5/2, 5]`; `2.[1,2]` and `2.5.[1,2]` stay errors (Derive refuses both); `1.5`, `.5`
   unchanged. **Implementation:** a `.` after a number token with whitespace before it and no digit after it is the product (the
   rule stays a guess until the P12b.0 Derive check on how Derive reads it).
 
