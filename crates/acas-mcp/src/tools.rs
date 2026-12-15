@@ -49,6 +49,7 @@ use serde_json::{Value, json};
 use tracing::debug;
 
 use crate::DEFAULT_TIME_LIMIT_MS;
+use crate::args::InputText;
 use crate::server::{AkinoServer, Backend};
 
 /// The reply format of an engine or plot tool.
@@ -151,7 +152,7 @@ where
 #[schemars(crate = "rmcp::schemars")]
 struct SimplifyArgs {
     /// The expression to simplify, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The evaluation order for this call: `whole` or `innermost_first` (the preference by default).
     #[serde(default)]
     evaluation_order: Option<EvaluationOrderArg>,
@@ -172,7 +173,7 @@ struct SimplifyArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct ExpandArgs {
     /// The expression to expand.
-    expr: String,
+    expr: InputText,
     /// The variables to expand with respect to; empty means all.
     #[serde(default)]
     vars: Option<Vec<String>>,
@@ -193,7 +194,7 @@ struct ExpandArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct FactorArgs {
     /// The expression to factor.
-    expr: String,
+    expr: InputText,
     /// How far to factor: `trivial`, `squarefree`, `rational` (the default), `radical` or
     /// `complex`.
     #[serde(default)]
@@ -215,7 +216,7 @@ struct FactorArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct ApproximateArgs {
     /// The expression to approximate.
-    expr: String,
+    expr: InputText,
     /// The number of significant digits (10 by default).
     #[serde(default)]
     digits: Option<u32>,
@@ -234,7 +235,7 @@ struct ApproximateArgs {
 struct SolveArgs {
     /// The equation or system to solve (`expr` alone means `expr = 0`); an equality of
     /// equal-length vectors `v = w` solves element by element as a system.
-    expr: String,
+    expr: InputText,
     /// The unknowns; empty means the only free variable. A system with
     /// more variables than equations needs them named here, or the reply is an error that says so.
     #[serde(default)]
@@ -253,7 +254,7 @@ struct SolveArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct CheckArgs {
     /// The relation to decide.
-    expr: String,
+    expr: InputText,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -268,7 +269,7 @@ struct CheckArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct DerivativeArgs {
     /// The expression to differentiate, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to differentiate with respect to.
     var: String,
     /// How many times to differentiate (1 by default).
@@ -288,15 +289,15 @@ struct DerivativeArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct IntegrateArgs {
     /// The expression to integrate, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to integrate with respect to.
     var: String,
-    /// The lower bound of a definite integral; give both bounds or neither.
+    /// The lower bound of a definite integral (a number is accepted); give both bounds or neither.
     #[serde(default)]
-    lower: Option<String>,
-    /// The upper bound of a definite integral; give both bounds or neither.
+    lower: Option<InputText>,
+    /// The upper bound of a definite integral (a number is accepted); give both bounds or neither.
     #[serde(default)]
-    upper: Option<String>,
+    upper: Option<InputText>,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -311,13 +312,13 @@ struct IntegrateArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct SumArgs {
     /// The expression to sum, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to sum over.
     var: String,
     /// The lower bound of the sum, in input syntax (`#n` is entry n).
-    lower: String,
+    lower: InputText,
     /// The upper bound of the sum, in input syntax (`#n` is entry n).
-    upper: String,
+    upper: InputText,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -332,13 +333,13 @@ struct SumArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct ProdArgs {
     /// The expression to multiply, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to multiply over.
     var: String,
     /// The lower bound of the product, in input syntax (`#n` is entry n).
-    lower: String,
+    lower: InputText,
     /// The upper bound of the product, in input syntax (`#n` is entry n).
-    upper: String,
+    upper: InputText,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -353,11 +354,11 @@ struct ProdArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct LimitArgs {
     /// The expression whose limit to take, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to take the limit in.
     var: String,
     /// The point to approach, in the session's input syntax.
-    at: String,
+    at: InputText,
     /// The side to approach from: `left` or `right` (two-sided by default).
     #[serde(default)]
     side: Option<String>,
@@ -375,11 +376,11 @@ struct LimitArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct TaylorArgs {
     /// The expression to expand, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
     /// The variable to expand in.
     var: String,
     /// The point to expand at, in the session's input syntax.
-    at: String,
+    at: InputText,
     /// The degree of the Taylor polynomial.
     degree: u32,
     /// The job's time limit in milliseconds (60 000 by default).
@@ -396,9 +397,9 @@ struct TaylorArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct SubstituteArgs {
     /// The expression to substitute in.
-    expr: String,
+    expr: InputText,
     /// The `[from, to]` pairs, substituted left to right.
-    pairs: Vec<(String, String)>,
+    pairs: Vec<(InputText, InputText)>,
 }
 
 /// The arguments of the `parse` tool.
@@ -407,7 +408,7 @@ struct SubstituteArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct ParseArgs {
     /// The expression to parse, in the session's input syntax (`#n` is entry n).
-    expr: String,
+    expr: InputText,
 }
 
 /// The arguments of the `plot` tool.
@@ -417,8 +418,7 @@ struct ParseArgs {
 struct PlotArgs {
     /// The expressions to plot, in the session's input syntax (`#n` is entry n); at least one is required.
     #[serde(default)]
-    #[schemars(with = "Vec<String>")]
-    exprs: Option<Vec<String>>,
+    exprs: Option<Vec<InputText>>,
     /// The left edge of the view, in data coordinates (-10 by default); the range must be
     /// finite with min < max.
     #[serde(default)]
@@ -451,14 +451,14 @@ struct PlotArgs {
     #[serde(default)]
     #[schemars(with = "bool")]
     set_view: Option<bool>,
-    /// The lower bound of a parametric curve's parameter range, in input syntax (-pi by default);
-    /// ignored for the other curve kinds.
+    /// The lower bound of a parametric curve's parameter range, in input syntax (-pi by default;
+    /// a number is accepted); ignored for the other curve kinds.
     #[serde(default)]
-    t_min: Option<String>,
-    /// The upper bound of a parametric curve's parameter range, in input syntax (pi by default);
-    /// ignored for the other curve kinds.
+    t_min: Option<InputText>,
+    /// The upper bound of a parametric curve's parameter range, in input syntax (pi by default;
+    /// a number is accepted); ignored for the other curve kinds.
     #[serde(default)]
-    t_max: Option<String>,
+    t_max: Option<InputText>,
     /// Draw a parametric curve as this many dots (Derive's Discrete mode), a whole number from
     /// 2 to 10000; ignored for the other curve kinds.
     #[serde(default)]
@@ -474,7 +474,7 @@ struct PlotArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct AppendArgs {
     /// The expression to append as a new session entry, in the session's input syntax.
-    expr: String,
+    expr: InputText,
 }
 
 /// The arguments of the `entry` tool.
@@ -525,9 +525,9 @@ struct SetSettingArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct DefineArgs {
     /// The left side of the definition: a name (`a`) or a function head (`f(x, y)`).
-    lhs: String,
+    lhs: InputText,
     /// The right side: the value the name is defined as.
-    rhs: String,
+    rhs: InputText,
 }
 
 /// The arguments of the `declare` tool.
@@ -552,7 +552,7 @@ struct DeclareFunctionArgs {
     /// The parameter names.
     params: Vec<String>,
     /// The body of the definition, in input syntax.
-    body: String,
+    body: InputText,
 }
 
 /// The arguments of the `declare_vector` tool.
@@ -563,7 +563,7 @@ struct DeclareVectorArgs {
     /// The vector name.
     name: String,
     /// The components, in input syntax.
-    values: Vec<String>,
+    values: Vec<InputText>,
 }
 
 /// The arguments of the `declare_matrix` tool.
@@ -574,7 +574,7 @@ struct DeclareMatrixArgs {
     /// The matrix name.
     name: String,
     /// The rows, each a list of cells in input syntax; all rows must have equal length.
-    rows: Vec<Vec<String>>,
+    rows: Vec<Vec<InputText>>,
 }
 
 /// The arguments of the `reset` tool: none.
@@ -638,7 +638,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_op_with(
             &context,
-            args.expr,
+            args.expr.into_string(),
             McpOp::Simplify {
                 trig: args.trig.into(),
             },
@@ -665,7 +665,7 @@ impl AkinoServer {
         };
         self.run_op_with(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "expand",
             CallOptions {
@@ -691,7 +691,7 @@ impl AkinoServer {
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "factor",
             args.time_limit_ms,
@@ -713,7 +713,7 @@ impl AkinoServer {
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "approximate",
             args.time_limit_ms,
@@ -735,7 +735,7 @@ impl AkinoServer {
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "solve",
             args.time_limit_ms,
@@ -754,7 +754,7 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             McpOp::Check,
             "check",
             args.time_limit_ms,
@@ -777,7 +777,7 @@ impl AkinoServer {
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "derivative",
             args.time_limit_ms,
@@ -797,12 +797,12 @@ impl AkinoServer {
         // Both bounds or neither: the backend rejects one bound alone.
         let op = McpOp::Integrate {
             var: args.var,
-            lower: args.lower,
-            upper: args.upper,
+            lower: args.lower.map(InputText::into_string),
+            upper: args.upper.map(InputText::into_string),
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "integrate",
             args.time_limit_ms,
@@ -821,12 +821,12 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         let op = McpOp::Sum {
             var: args.var,
-            lower: Some(args.lower),
-            upper: Some(args.upper),
+            lower: Some(args.lower.into_string()),
+            upper: Some(args.upper.into_string()),
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "sum",
             args.time_limit_ms,
@@ -845,12 +845,12 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         let op = McpOp::Product {
             var: args.var,
-            lower: Some(args.lower),
-            upper: Some(args.upper),
+            lower: Some(args.lower.into_string()),
+            upper: Some(args.upper.into_string()),
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "prod",
             args.time_limit_ms,
@@ -870,12 +870,12 @@ impl AkinoServer {
         // The side goes through as given; the backend validates `left`/`right`.
         let op = McpOp::Limit {
             var: args.var,
-            at: args.at,
+            at: args.at.into_string(),
             side: args.side,
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "limit",
             args.time_limit_ms,
@@ -894,12 +894,12 @@ impl AkinoServer {
     ) -> Result<CallToolResult, ErrorData> {
         let op = McpOp::Taylor {
             var: args.var,
-            at: args.at,
+            at: args.at.into_string(),
             degree: args.degree,
         };
         self.run_op(
             &context,
-            args.expr,
+            args.expr.into_string(),
             op,
             "taylor",
             args.time_limit_ms,
@@ -920,8 +920,12 @@ impl AkinoServer {
             &context,
             "substitute",
             McpRequestKind::Substitute {
-                expr: args.expr,
-                pairs: args.pairs,
+                expr: args.expr.into_string(),
+                pairs: args
+                    .pairs
+                    .into_iter()
+                    .map(|(from, to)| (from.into_string(), to.into_string()))
+                    .collect(),
             },
         )
         .await
@@ -936,8 +940,14 @@ impl AkinoServer {
         Parameters(args): Parameters<ParseArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         Ok(parse_reply(
-            self.dispatch_tool(&context, "parse", McpRequestKind::Parse { expr: args.expr })
-                .await?,
+            self.dispatch_tool(
+                &context,
+                "parse",
+                McpRequestKind::Parse {
+                    expr: args.expr.into_string(),
+                },
+            )
+            .await?,
         ))
     }
 
@@ -968,6 +978,7 @@ impl AkinoServer {
         let Some(exprs) = exprs.filter(|exprs| !exprs.is_empty()) else {
             return Ok(tool_error("give at least one expression in exprs"));
         };
+        let exprs: Vec<String> = exprs.into_iter().map(InputText::into_string).collect();
         let transient = transient.unwrap_or(false);
         let set_view = set_view.unwrap_or(false);
         let reply = self
@@ -984,8 +995,8 @@ impl AkinoServer {
                     height,
                     transient,
                     set_view,
-                    t_min,
-                    t_max,
+                    t_min: t_min.map(InputText::into_string),
+                    t_max: t_max.map(InputText::into_string),
                     points,
                 },
             )
@@ -1004,7 +1015,9 @@ impl AkinoServer {
         self.call_text(
             &context,
             "append",
-            McpRequestKind::Append { text: args.expr },
+            McpRequestKind::Append {
+                text: args.expr.into_string(),
+            },
         )
         .await
     }
@@ -1096,8 +1109,8 @@ impl AkinoServer {
             &context,
             "define",
             McpRequestKind::Define {
-                lhs: args.lhs,
-                rhs: args.rhs,
+                lhs: args.lhs.into_string(),
+                rhs: args.rhs.into_string(),
             },
         )
         .await
@@ -1136,7 +1149,7 @@ impl AkinoServer {
             McpRequestKind::DeclareFunction {
                 name: args.name,
                 params: args.params,
-                body: args.body,
+                body: args.body.into_string(),
             },
         )
         .await
@@ -1155,7 +1168,11 @@ impl AkinoServer {
             "declare_vector",
             McpRequestKind::DeclareVector {
                 name: args.name,
-                values: args.values,
+                values: args
+                    .values
+                    .into_iter()
+                    .map(InputText::into_string)
+                    .collect(),
             },
         )
         .await
@@ -1174,7 +1191,11 @@ impl AkinoServer {
             "declare_matrix",
             McpRequestKind::DeclareMatrix {
                 name: args.name,
-                rows: args.rows,
+                rows: args
+                    .rows
+                    .into_iter()
+                    .map(|row| row.into_iter().map(InputText::into_string).collect())
+                    .collect(),
             },
         )
         .await

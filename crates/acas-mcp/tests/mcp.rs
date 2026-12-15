@@ -237,13 +237,18 @@ fn sum_and_prod_advertise_required_expr_var_lower_upper() {
             json!(["expr", "var", "lower", "upper"]),
             "{tool}"
         );
-        for field in ["expr", "var", "lower", "upper"] {
+        for field in ["expr", "lower", "upper"] {
             assert_eq!(
                 schema["properties"][field]["type"],
-                json!("string"),
+                json!(["string", "number"]),
                 "{name}.{field}: {tool}"
             );
         }
+        assert_eq!(
+            schema["properties"]["var"]["type"],
+            json!("string"),
+            "{name}.var: {tool}"
+        );
         // Like integrate's and the other engine tools', the time limit and format stay optional.
         assert!(
             schema["properties"].get("time_limit_ms").is_some(),
@@ -310,8 +315,15 @@ fn plot_advertises_the_exprs_argument_and_not_a_single_expr() {
         .expect("the plot tool");
     let properties = &tool["inputSchema"]["properties"];
     let exprs = &properties["exprs"];
-    assert_eq!(exprs["type"], json!("array"), "{tool}");
-    assert_eq!(exprs["items"]["type"], json!("string"), "{tool}");
+    assert!(
+        exprs["type"] == json!("array") || exprs["type"] == json!(["array", "null"]),
+        "{tool}"
+    );
+    assert_eq!(
+        exprs["items"]["type"],
+        json!(["string", "number"]),
+        "{tool}"
+    );
     assert!(
         properties.get("expr").is_none(),
         "the single-expr argument is gone: {tool}"
