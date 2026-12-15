@@ -12,7 +12,7 @@ use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
     builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
-    is_builtin_function, needs_parentheses, split_character_mode,
+    is_binder_function, is_builtin_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -1139,10 +1139,7 @@ impl<'a> Parser<'a> {
         // would bind the imaginary unit, not a variable. Canonical text keeps accepting it, so a
         // saved file still opens.
         if !self.canonical
-            && matches!(
-                name.as_str(),
-                "diff" | "int" | "lim" | "sum" | "prod" | "taylor" | "vector" | "iterates"
-            )
+            && is_binder_function(&name)
             && let Some((Expr::Sym(var), var_span)) = args.get(1)
             && CONSTANTS.contains(&var.as_str())
         {

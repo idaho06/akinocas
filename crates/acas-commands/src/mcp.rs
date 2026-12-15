@@ -12,6 +12,7 @@ use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
     DECLARATION_DOMAINS, DECLARATION_INTERVALS, constant_meaning, reserved_bound_variable,
+    reserved_variable_message,
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
@@ -495,11 +496,7 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
     // A reserved constant as a binder's variable is a tool error here, before any job runs and
     // before an entry is appended.
     if let Some(name) = reserved_bound_variable(op.expr()) {
-        return Err(format!(
-            "`{}` is {} and cannot be the variable of a calculus operation or a list generator",
-            name.as_str(),
-            constant_meaning(name.as_str())
-        ));
+        return Err(reserved_variable_message(name));
     }
     Ok(op)
 }

@@ -106,6 +106,16 @@ pub fn reserved_bound_variable(expr: &Expr) -> Option<&Name> {
     None
 }
 
+/// The message refusing the reserved constant `name` as the variable of a calculus operation or
+/// a list generator.
+pub fn reserved_variable_message(name: &Name) -> String {
+    format!(
+        "`{}` is {} and cannot be the variable of a calculus operation or a list generator",
+        name.as_str(),
+        constant_meaning(name.as_str())
+    )
+}
+
 /// The angle unit constants: `deg`, also typed as the glyph `°`, and `rad`. They are
 /// constants like `pi` (see [`CONSTANTS`]), but the AST holds their names, never the glyph.
 pub const ANGLE_UNITS: &[&str] = &["deg", "rad"];
@@ -198,6 +208,13 @@ pub fn is_builtin_function(name: &str) -> bool {
 /// argument is a body and whose second is the variable bound in it.
 pub fn is_list_generator(name: &str) -> bool {
     LIST_GENERATORS.contains(&name)
+}
+
+/// Whether the built-in function `name` binds a variable: its second argument is the variable
+/// bound in its first argument, as in a calculus operation (`diff`, `int`, `lim`, `sum`, `prod`,
+/// `taylor`) or a list generator ([`is_list_generator`]).
+pub fn is_binder_function(name: &str) -> bool {
+    is_list_generator(name) || matches!(name, "diff" | "int" | "lim" | "sum" | "prod" | "taylor")
 }
 
 /// Whether the built-in function `name` is a function only when `(` follows it, because it is
