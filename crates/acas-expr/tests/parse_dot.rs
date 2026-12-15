@@ -1,5 +1,6 @@
 //! The `.` between two operands is the product, as `*` is: it is no decimal point when no digit
-//! follows it, and a number's own point is unchanged.
+//! follows it, and a number's own point is unchanged. After a number the dot is the product
+//! only with a space before it.
 
 use acas_expr::build::*;
 use acas_expr::lexer::LexErrorKind;
@@ -56,6 +57,34 @@ fn a_decimal_point_is_unchanged() {
     assert_eq!(p("1.5"), dec(15, -1));
     assert_eq!(p(".5"), dec(5, -1));
     assert_eq!(p("2*.5"), p("2*0.5"));
+}
+
+#[test]
+fn a_dot_after_a_number_and_a_space_is_a_product() {
+    assert_eq!(p("2 . [1, 2]"), p("2*[1, 2]"));
+    assert_eq!(p("2.5 . [1, 2]"), p("2.5*[1, 2]"));
+    assert_eq!(p("2 . x"), p("2*x"));
+    assert_eq!(p("2 .  x"), p("2*x"));
+    assert_eq!(
+        p("[[1, 2], [3, 4]]^-1 . [5, 6]"),
+        p("[[1, 2], [3, 4]]^-1*[5, 6]")
+    );
+}
+
+#[test]
+fn a_dot_touching_a_number_is_no_product() {
+    for input in ["2.[1, 2]", "2.5.[1, 2]", "2. [1, 2]", "2.x"] {
+        assert_eq!(
+            err(input).kind,
+            ParseErrorKind::Lex(LexErrorKind::BadNumber),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn a_space_dot_digit_is_still_a_decimal_point() {
+    assert_eq!(p("2 .5"), p("2*0.5"));
 }
 
 #[test]
