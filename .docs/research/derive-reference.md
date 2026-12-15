@@ -886,6 +886,12 @@ that printed nothing is not a result.
     `g(x):=DIF(x^3,x)`, then Simplify `g(2)` → `DIF(2^3,2)` (not `12`, not `3*x^2`); Simplify `g(y)` → `3*y^2`. AkinoCAS gives `3*x^2`
     for `g(2)` (the parameter stays bound inside the `diff` node), a wrong result; whether to match Derive or to refuse is open
     (ADR 0054, Proposed).
+106. **A function call pastes its argument into every place of the body, a binder's variable included** (Claude, 2026-12-15): with
+    `h(k):=SUM(k^2,k,1,3)`, Simplify `h(5)` → `SUM(5^2,5,1,3)` (not 14, not 75) and `h(y)` → `14`; with `F(x):=INT(x^2,x)`, `F(2)` →
+    `INT(2^2,2)` and `F(y)` → `y^3/3`; with `L(x):=LIM(SIN(x)/x,x,0)`, `L(2)` → `LIM(SIN(2)/2,2,0)` and `L(y)` → `1`; with
+    `v(k):=VECTOR(k^2,k,3)`, `v(2)` → `VECTOR(2^2,2,3)` and `v(y)` → `[1,4,9]`. A parameter used only in a bound
+    (`m(n):=SUM(k,k,1,n)`, `m(3)`) is replaced as usual: `6`. The unevaluated forms keep the body as typed (`2^3`); AkinoCAS
+    simplifies the body (`diff(8, 2)`, `sum(25, 5, 1, 3)`), a difference of form only (ADR 0054 §5, Proposed).
 
 ## 3. Provenance: annotations (M 3.12)
 
