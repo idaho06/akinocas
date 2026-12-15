@@ -23,4 +23,4 @@ pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical};
 pub use print::latex::print_latex;
 pub use print::mathml::{MathTheme, print_mathml};
-pub use substitute::substitute;
+pub use substitute::{substitute, substitute_text};

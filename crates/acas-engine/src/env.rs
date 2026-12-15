@@ -32,9 +32,12 @@ impl Env {
     /// - A defined variable is replaced by its value, again and again until no defined name is
     ///   left: with `a := b + 1` and `b := 2`, `a·b` becomes `(2 + 1)·2`.
     /// - A call `f(args)` whose arity matches a definition `f(params) := body` becomes `body`
-    ///   with the parameters replaced by the arguments simultaneously
-    ///   ([`acas_expr::substitute`]), and is then expanded further. A call with another arity,
-    ///   or of an undefined function, stays as it is (its arguments are expanded).
+    ///   with the parameters replaced by the arguments simultaneously in the whole body, also
+    ///   as the variable of a binder ([`acas_expr::substitute_text`]): with
+    ///   `g(x) := diff(x^3, x)`, `g(2)` expands to `diff(2^3, 2)` and `g(y)` to `diff(y^3, y)`.
+    ///   Free names of the body are still captured by an enclosing binder of the call. The result
+    ///   is then expanded further. A call with another arity, or of an undefined function,
+    ///   stays as it is (its arguments are expanded).
     /// - Bound variables stay symbolic through definitions: inside the body of `Diff`,
     ///   `Integral`, `Limit`, `Sum`, `Product` or `Taylor`, the bound variable is not expanded
     ///   even when it is defined — also when
@@ -102,7 +105,8 @@ impl Env {
                 } else {
                     // Every child expands the same way. A call whose arity matches a
                     // definition then replaces the parameters by the walked arguments
-                    // simultaneously.
+                    // simultaneously, everywhere in the body, the variable of a binder
+                    // included.
                     let mut walked = Vec::with_capacity(children.len());
                     for child in children {
                         walked.push(self.walk(child, lookup, stack, shadowed)?);
@@ -113,7 +117,7 @@ impl Env {
                                 enter(stack, name)?;
                                 let pairs: Vec<(Expr, Expr)> =
                                     params.iter().cloned().zip(walked).collect();
-                                let body = acas_expr::substitute(value, &pairs);
+                                let body = acas_expr::substitute_text(value, &pairs);
                                 let expanded = self.walk(&body, lookup, stack, shadowed)?;
                                 stack.pop();
                                 Ok(expanded)

@@ -23,22 +23,53 @@ use crate::ast::{BinderRole, Expr, Head, Name};
 ///   nested. The result need not be in normal form.
 pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
     let refs: Vec<&(Expr, Expr)> = pairs.iter().collect();
-    subst(expr, &refs)
+    subst(expr, &refs, Mode::Scoped)
 }
 
-/// Substitutes `expr` against `pairs` (as references, so a binder can pass on a filtered list).
+/// Replaces every subtree of `expr` equal to a pattern with that pattern's value, all pairs at
+/// once, with the same rules as [`substitute`]: simultaneous (an inserted value is never
+/// searched again), top-down with the first pair winning, structural (a symbol pattern matches only
+/// `Sym` leaves), and a declaration's domain and interval (children 1 and 2) as well as a
+/// limit's direction are words, never replaced — except that a binder protects nothing: the
+/// bound variable (child 1) and the body (child 0) are substituted like any other child.
+///
+/// This is the replacement a function call performs: the argument is pasted into the body as
+/// text, as Derive does. With `g(x) := diff(x^3, x, 1)`, the call `g(2)` becomes
+/// `diff(2^3, 2, 1)` and `g(y)` becomes `diff(y^3, y, 1)`.
+pub fn substitute_text(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
+    let refs: Vec<&(Expr, Expr)> = pairs.iter().collect();
+    subst(expr, &refs, Mode::Textual)
+}
+
+/// How `subst` treats the children of a binder.
+#[derive(Clone, Copy)]
+enum Mode {
+    /// A binder protects its bound variable: the variable is kept and only patterns without it
+    /// match in the body (the [`substitute`] behaviour).
+    Scoped,
+    /// A binder protects nothing: the bound variable and the body are substituted like any other
+    /// child (the [`substitute_text`] behaviour).
+    Textual,
+}
+
+/// Substitutes `expr` against `pairs` (as references, so a binder can pass on a filtered list),
+/// in `mode`.
 ///
 /// Top-down: a subtree equal to a pattern is replaced whole by the first matching pair's value
 /// and is not descended into; otherwise leaves are cloned and a node is rebuilt child by child.
-fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
+fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
     if let Some(pair) = pairs.iter().find(|p| p.0 == *expr) {
         return pair.1.clone();
     }
     let Expr::Node(head, children) = expr else {
         return expr.clone();
     };
-    // A binding head with a `Sym` in child 1 binds that variable in its body (child 0).
-    let bound_var = expr.bound_variable();
+    // A binding head with a `Sym` in child 1 binds that variable in its body (child 0); only
+    // in scoped mode is that variable protected.
+    let bound_var = match mode {
+        Mode::Scoped => expr.bound_variable(),
+        Mode::Textual => None,
+    };
     let children: Vec<Expr> = children
         .iter()
         .enumerate()
@@ -49,12 +80,18 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)]) -> Expr {
                 return child.clone();
             }
             match (bound_var, expr.binder_role(i)) {
-                // The body: only patterns without the bound variable may match.
-                (Some(var), Some(BinderRole::Body)) => subst(child, &without_symbol(pairs, var)),
-                // The bound variable itself, and a limit's direction, are kept as is.
-                (Some(_), Some(BinderRole::BoundVariable | BinderRole::Direction)) => child.clone(),
-                // Bounds, point and order are outside the binding.
-                _ => subst(child, pairs),
+                // The body: in scoped mode only patterns without the bound variable may match.
+                (Some(var), Some(BinderRole::Body)) => {
+                    subst(child, &without_symbol(pairs, var), mode)
+                }
+                // The bound variable is kept as is in scoped mode; a limit's direction, a word,
+                // is kept in both modes.
+                (Some(_), Some(BinderRole::BoundVariable)) | (_, Some(BinderRole::Direction)) => {
+                    child.clone()
+                }
+                // Bounds, point and order are outside the binding; in textual mode the body
+                // and the bound variable are substituted like any other child.
+                _ => subst(child, pairs, mode),
             }
         })
         .collect();
