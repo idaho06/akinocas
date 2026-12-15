@@ -14,13 +14,12 @@
 //! stops at a fixed point, after at most [`MAX_ROUNDS`] rounds, keeping the previous round's
 //! value when a round would blow the tree up (see [`MAX_GROWTH`] and [`MIN_GROWTH_NODES`]).
 //!
-//! The module also holds the half-turn reduction Simplify runs before the Trigonometry step:
-//! an integer multiple of pi inside the argument of `sin`, `cos`, `tan` or `cot` is removed
-//! there (see [`reduce_half_turns`]) — odd multiples negate `sin` and `cos`, even multiples
-//! leave them, `tan` and `cot` drop the shift. symplex applies that rule only to some shapes
-//! (`sin(x - pi)` and `sin(x + 3*pi)` reduce, `sin(x + pi)` and `sin(x + y + pi)` stay), and in
-//! degree mode the argument arrives factored as `pi*(x + 180)/180`, with the half turn sitting
-//! in the sum as a plain number, so the reduction reads both shapes.
+//! The module also holds the half-turn reduction Simplify runs before the Trigonometry step
+//! (see [`reduce_half_turns`]): an integer multiple of pi inside the argument of `sin`, `cos`,
+//! `tan` or `cot` is removed there — odd multiples negate `sin` and `cos`, `tan` and `cot` are
+//! pi-periodic. symplex reduces only some of those shapes (`sin(x + pi)` stays), and in degree
+//! mode the argument arrives factored as `pi*(x + 180)/180` with the half turn as a plain number
+//! in the sum, so the reduction reads both shapes.
 
 use acas_expr::build::{add, div, func, mul, neg};
 use acas_expr::names::ANGLE_FUNCTIONS;
@@ -180,25 +179,19 @@ fn fold(ctx: &Context, expr: &Expr) -> Expr {
 /// negative numeric factor (`-1*y`, `-2*x`) gives the product with that factor made positive.
 /// `None` when the argument is not negative.
 fn negative_argument(arg: &Expr) -> Option<Expr> {
-    match arg {
-        Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [inner] => Some(inner.clone()),
-            _ => None,
-        },
-        Expr::Node(Head::Mul, factors) => {
-            let mut factors = factors.clone();
-            for (i, factor) in factors.iter().enumerate() {
-                if let Some(value) = numeric_value(factor)
-                    && value.numer().sign() == Sign::Minus
-                {
-                    factors[i] = rational_literal(&-value);
-                    return Some(mul(factors));
-                }
-            }
-            None
-        }
-        _ => None,
+    if let Some(inner) = neg_child(arg) {
+        return Some(inner.clone());
     }
+    if let Expr::Node(Head::Mul, factors) = arg {
+        for (i, factor) in factors.iter().enumerate() {
+            if let Some(value) = numeric_value(factor)
+                && value.numer().sign() == Sign::Minus
+            {
+                return Some(mul_with_factor(factors, i, rational_literal(&-value)));
+            }
+        }
+    }
+    None
 }
 
 /// Whether the angle function `name` is odd: `sin(-a) = -sin(a)`, and likewise `tan`, `cot` and
@@ -225,44 +218,20 @@ fn count_nodes(expr: &Expr) -> usize {
 
 // ---------------------------------------------------------------- half-turn reduction
 
-/// Reduces an integer multiple of pi inside a trig argument: `sin(x + pi)` is `-sin(x)`,
-/// `cos(x + 2*pi)` is `cos(x)`, and `tan(x + k*pi)` is `tan(x)`. The rewrite works on our AST —
-/// `from_ex`, the reduction below, then back through `to_tree` and `ctx.from_tree` (`to_ex`
-/// would apply the angle-unit conversion a second time). It is infallible: on a conversion
-/// error, or when no call carries such a term, the input is returned unchanged.
-pub(crate) fn reduce_half_turns(ex: &Ex, ctx: &Context) -> Ex {
-    let Some(tree) = from_ex(ex).ok() else {
-        return ex.clone();
-    };
-    if !has_half_turn_shift(&tree) {
-        return ex.clone();
-    }
+/// Reduces an integer multiple of pi inside a trig argument — `sin(x + pi)` is `-sin(x)`,
+/// `cos(x + 2*pi)` is `cos(x)`, `tan(x + k*pi)` is `tan(x)` — and returns the reduced value, or
+/// `None` when no call carries such a term or a conversion fails. The rewrite works on our AST
+/// (`from_ex`, the reduction, then back through `to_tree` and `ctx.from_tree`; `to_ex` would
+/// apply the angle-unit conversion a second time).
+pub(crate) fn reduce_half_turns(ex: &Ex, ctx: &Context) -> Option<Ex> {
+    let tree = from_ex(ex).ok()?;
     let reduced = reduce_shifts(&tree);
     if reduced == tree {
-        return ex.clone();
+        return None;
     }
-    match to_tree(&reduced) {
-        Ok(converted) => ctx.from_tree(&converted),
-        Err(_) => ex.clone(),
-    }
-}
-
-/// Whether `expr` has a `sin`, `cos`, `tan` or `cot` call whose argument carries an integer
-/// multiple of pi, so the reduction has work to do.
-fn has_half_turn_shift(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(_, children) => {
-            if let Expr::Node(Head::Fn(name), args) = expr
-                && let [arg] = args.as_slice()
-                && reducible_call(name.as_str())
-                && half_turn_shift(arg).is_some()
-            {
-                return true;
-            }
-            children.iter().any(has_half_turn_shift)
-        }
-        _ => false,
-    }
+    to_tree(&reduced)
+        .ok()
+        .map(|converted| ctx.from_tree(&converted))
 }
 
 /// Rebuilds `expr` bottom-up with every reducible trig call reduced, so a nested call reduces
@@ -277,7 +246,7 @@ fn reduce_shifts(expr: &Expr) -> Expr {
                 && let Some((rest, k)) = half_turn_shift(arg)
             {
                 let call = func(name.as_str(), vec![rest]);
-                return if matches!(name.as_str(), "sin" | "cos") && k.bit(0) {
+                return if flips_on_odd_turn(name.as_str()) && k.bit(0) {
                     neg(call)
                 } else {
                     call
@@ -294,94 +263,98 @@ fn reducible_call(name: &str) -> bool {
     matches!(name, "sin" | "cos" | "tan" | "cot")
 }
 
+/// Whether an odd half turn negates the angle function: `sin` and `cos` flip their sign, `tan`
+/// and `cot` are pi-periodic.
+fn flips_on_odd_turn(name: &str) -> bool {
+    matches!(name, "sin" | "cos")
+}
+
 /// The argument without its integer multiple of pi, and that multiple `k`, when the argument of
-/// a trig call carries one: either a sum with such a term (`x + pi`, `x + y - 3*pi`), or a
-/// product of numbers, one `pi` and a sum with a plain-number term — the degree-mode form
+/// a trig call carries one: a sum with such a term (`x + pi`, `x + y - 3*pi`), or a product of
+/// numbers, one `pi` and a sum with a plain-number term — the degree-mode form
 /// `pi*(x + 180)/180`, where the half turn sits in the sum as `180`. `None` when there is no
 /// such term (`cos(x + pi/7)` keeps its `pi/7`).
 fn half_turn_shift(arg: &Expr) -> Option<(Expr, BigInt)> {
     match arg {
-        Expr::Node(Head::Add, terms) => {
-            if terms.len() < 2 {
-                return None;
-            }
-            let (index, k) = terms
-                .iter()
-                .enumerate()
-                .find_map(|(i, term)| nonzero_integer(&pi_multiple(term)?).map(|k| (i, k)))?;
-            Some((sum_without(terms, index), k))
-        }
+        Expr::Node(Head::Add, terms) => sum_without_shift(terms, &one(), pi_multiple),
         Expr::Node(Head::Mul, factors) => {
-            let mut scale = BigRational::from_integer(BigInt::from(1));
+            let mut scale = one();
             let mut pi = None;
             let mut sum = None;
             for (i, factor) in factors.iter().enumerate() {
                 if let Some(value) = numeric_value(factor) {
                     scale *= value;
                 } else if let Some(p) = pi_multiple(factor) {
-                    if pi.is_some() {
+                    if pi.replace(p).is_some() {
                         return None;
                     }
-                    pi = Some(p);
                 } else if sum.is_none() && matches!(factor, Expr::Node(Head::Add, _)) {
                     sum = Some(i);
                 } else {
                     return None;
                 }
             }
-            let pi = pi?;
             let sum = sum?;
             let Expr::Node(Head::Add, terms) = &factors[sum] else {
                 return None;
             };
-            if terms.len() < 2 {
-                return None;
-            }
-            let (index, k) = terms.iter().enumerate().find_map(|(i, term)| {
-                let n = numeric_value(term)?;
-                nonzero_integer(&(&scale * &pi * n)).map(|k| (i, k))
-            })?;
-            let mut factors = factors.clone();
-            factors[sum] = sum_without(terms, index);
-            Some((mul(factors), k))
+            let coeff = scale * pi?;
+            let (rest, k) = sum_without_shift(terms, &coeff, numeric_value)?;
+            Some((mul_with_factor(factors, sum, rest), k))
         }
         _ => None,
     }
 }
 
-/// The sum of `terms` without the term at `index`; a sum left with one term becomes that term.
-fn sum_without(terms: &[Expr], index: usize) -> Expr {
-    let rest: Vec<Expr> = terms
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != index)
-        .map(|(_, term)| term.clone())
-        .collect();
+/// The sum `terms` without its half-turn term, and that term's multiple `k` of pi: the first term
+/// for which `coeff * read(term)` is a nonzero integer. `None` when the sum has fewer than two
+/// terms or no term qualifies.
+fn sum_without_shift(
+    terms: &[Expr],
+    coeff: &BigRational,
+    read: impl Fn(&Expr) -> Option<BigRational>,
+) -> Option<(Expr, BigInt)> {
+    if terms.len() < 2 {
+        return None;
+    }
+    let (index, k) = terms.iter().enumerate().find_map(|(i, term)| {
+        let value = read(term)?;
+        nonzero_integer(&(coeff * value)).map(|k| (i, k))
+    })?;
+    Some((add_without(terms, index), k))
+}
+
+/// The sum of `terms` without the term at `index`; one remaining term stands alone.
+fn add_without(terms: &[Expr], index: usize) -> Expr {
+    let mut rest = terms.to_vec();
+    rest.remove(index);
     match rest.as_slice() {
         [single] => single.clone(),
         _ => add(rest),
     }
 }
 
-/// The coefficient `k` when `term` is exactly `k*pi`: after `from_ex`, `pi` is a `pi` leaf and
-/// `k*pi` a product of number leaves and one `pi` leaf (`3*pi`, `-pi`, `pi/2`). `None` when the
-/// term has any other factor — `pi*x` is not a multiple of pi.
+/// The product of `factors` with the factor at `index` replaced.
+fn mul_with_factor(factors: &[Expr], index: usize, replacement: Expr) -> Expr {
+    let mut factors = factors.to_vec();
+    factors[index] = replacement;
+    mul(factors)
+}
+
+/// The coefficient `k` when `term` is exactly `k*pi`: a `pi` leaf, possibly negated and
+/// multiplied by number leaves (`pi`, `-pi`, `3*pi`, `pi/2`). `None` when the term has any other
+/// factor — `pi*x` is not a multiple of pi.
 fn pi_multiple(term: &Expr) -> Option<BigRational> {
     match term {
-        Expr::Sym(name) if name.as_str() == "pi" => {
-            Some(BigRational::from_integer(BigInt::from(1)))
-        }
-        Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [inner] => pi_multiple(inner).map(|k| -k),
-            _ => None,
-        },
+        _ if is_pi(term) => Some(one()),
+        Expr::Node(Head::Neg, _) => neg_child(term).and_then(pi_multiple).map(|k| -k),
         Expr::Node(Head::Mul, factors) => {
-            let mut k = BigRational::from_integer(BigInt::from(1));
+            let mut k = one();
             let mut pi_seen = false;
             for factor in factors {
                 if let Some(value) = numeric_value(factor) {
                     k *= value;
-                } else if !pi_seen && matches!(factor, Expr::Sym(name) if name.as_str() == "pi") {
+                } else if !pi_seen && is_pi(factor) {
                     pi_seen = true;
                 } else {
                     return None;
@@ -391,6 +364,27 @@ fn pi_multiple(term: &Expr) -> Option<BigRational> {
         }
         _ => None,
     }
+}
+
+/// Whether `expr` is the `pi` constant, a `pi` leaf after `from_ex`.
+fn is_pi(expr: &Expr) -> bool {
+    matches!(expr, Expr::Sym(name) if name.as_str() == "pi")
+}
+
+/// The child of a unary `Neg` node, when `expr` is one.
+fn neg_child(expr: &Expr) -> Option<&Expr> {
+    if let Expr::Node(Head::Neg, children) = expr
+        && let [child] = children.as_slice()
+    {
+        Some(child)
+    } else {
+        None
+    }
+}
+
+/// The rational 1.
+fn one() -> BigRational {
+    BigRational::from_integer(BigInt::ONE)
 }
 
 /// The integer `k` when the rational `q` is a nonzero integer.

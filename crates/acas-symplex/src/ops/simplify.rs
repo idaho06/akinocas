@@ -78,7 +78,7 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
 /// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
 /// `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig argument
-/// (see [`super::trig::reduce_half_turns`], simplified once more when it changed something),
+/// (see [`super::trig::reduce_half_turns`], simplified once more when it reduces something),
 /// the Trigonometry step, the Logarithm step, the rational pass
 /// (see [`super::rational::pass`]), convert back, the quotient-plus-remainder
 /// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots
@@ -123,9 +123,9 @@ fn simplify_one(
     let rewritten = super::complex::rectangular(&rewritten, settings)?;
     let ctx = declared_context(&rewritten, settings)?;
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
-    let reduced = super::trig::reduce_half_turns(&ex, &ctx);
-    let changed = reduced.to_tree() != ex.to_tree();
-    ex = if changed { reduced.simplify() } else { reduced };
+    if let Some(reduced) = super::trig::reduce_half_turns(&ex, &ctx) {
+        ex = reduced.simplify();
+    }
     ex = match options.trig {
         TrigMode::Auto => ex,
         TrigMode::Expand => super::trig::expand(&ctx, &ex),
