@@ -873,6 +873,20 @@ that printed nothing is not a result.
     `sqrt(2)/(4*sqrt(sqrt(2)/4 + 1/2))`. Owner, 2026-12-15: mathematical equivalence is accepted (as for Trigonometry Expand,
     check 98).
 
+### Checks for Phase 12a: bound variables and user functions (Claude, 2026-12-15, with `just derive`, one entry per run; Unverified until a test pins each)
+
+103. **`i` is an ordinary index in `SUM`, `PRODUCT` and the other binders** (Derive's imaginary unit is `#i`, typed `î`): `SUM(i^2,i,1,4)`
+    → `30`, `PRODUCT(i,i,1,4)` → `24`. AkinoCAS reads the body's `i` as the imaginary unit, so it gives `-4` and `1`; the owner decided
+    (2026-12-15) that every binder refuses a reserved name (`i`, `e`, `pi`, …) as its variable instead (ADR 0054).
+104. **`ITERATES` and `VECTOR` evaluate an inner `DIF` at each value:**
+    `ITERATES(x-(x^3-3*x)/DIF(x^3-3*x,x),x,2,3)` → `[2,16/9,8192/4725,1099511627776/634802412825]`;
+    `VECTOR(x+DIF(x^2,x),x,3)` → `[3,6,9]`. The inner binder is simplified first, with its own variable still `x`, and the result
+    takes the generator's value (owner, 2026-12-15).
+105. **A user function substitutes its argument into the body's binder variable, and the result is not evaluated:**
+    `g(x):=DIF(x^3,x)`, then Simplify `g(2)` → `DIF(2^3,2)` (not `12`, not `3*x^2`); Simplify `g(y)` → `3*y^2`. AkinoCAS gives `3*x^2`
+    for `g(2)` (the parameter stays bound inside the `diff` node), a wrong result; whether to match Derive or to refuse is open
+    (ADR 0054, Proposed).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

@@ -3834,5 +3834,30 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
 - To reproduce before filing: the stray glyph above `x :∈ Real` (entry #62 of the replay), with a screenshot
   test. Closed: Solve under a Real declaration (Derive ignores it too, check 65).
 
+## Phase 12 — Exploring Derive replay fixes (ADR 0054; plans A and B)
+
+From [research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md](research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md).
+Plan A ([plans/phase-12a-wrong-results.md](plans/phase-12a-wrong-results.md)) fixes the two silent wrong results; plan B
+([plans/phase-12b-cheap-evaluations.md](plans/phase-12b-cheap-evaluations.md)) the cheap evaluation gaps and starts after A is
+committed. The Derive checks are 103–105 of [research/derive-reference.md](research/derive-reference.md) §2j.
+
+- **Executor (every step unless noted):** Claude writes the tests, vibe implements, then vibe `simplify`.
+- **Acceptance (every step):** `just test <crate>`, `just lint`, and the step's own check; the phase ends with `just ci`,
+  `just doc`, `just mcp-smoke` and the Windows VM.
+
+### P12a.0 Docs
+Derive checks 103–105, ADR 0054. Result: Derive does **not** evaluate `g(2)` for `g(x):=DIF(x^3,x)` (it gives `DIF(2^3,2)`), so
+the user-function part of P12a.2 is not built; matching Derive or refusing is a follow-up decision.
+
+### P12a.1 Reserved bound variable is an error
+`acas-expr` (`names.rs`, `error.rs`, `parser.rs`), `acas-symplex` (`engine.rs`), `acas-commands` (`mcp.rs`): parser and MCP
+refuse, the engine guards, old files still open.
+
+### P12a.2 `vector`/`iterates` evaluate inner binders first
+`acas-symplex` (`ops/lists.rs`).
+
+### P12a.3 Phase check
+Replay of the `r4-*` files and the old scenario files; `just ci`, `just doc`, `just mcp-smoke`; the owner's Windows VM run.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
