@@ -1,9 +1,9 @@
 # ADR 0051 — Trigonometry Expand to a fixed point, `trig` on MCP `simplify`, pi shifts
 
-- **Status:** Proposed (drafted by Claude 2026-12-15 from the windowed replay in
+- **Status:** Decided (drafted by Claude 2026-12-15 from the windowed replay in
   [research/exploring-derive-ch1-14-windowed-replay-2026-12-14.md](../research/exploring-derive-ch1-14-windowed-replay-2026-12-14.md);
-  the owner approved the plan on 2026-12-15 and accepted that the written forms differ from Derive's; confirm this ADR before
-  relying on it). It refines [ADR 0019](0019-command-options-not-global-settings.md) and
+  the owner approved the plan on 2026-12-15, accepted that the written forms differ from Derive's, and confirmed this ADR). It refines
+  [ADR 0019](0019-command-options-not-global-settings.md) and
   [ADR 0024](0024-phase-4-engine-decisions.md) (Trigonometry is a Simplify option; Expand has no trig).
 - **Date:** 2026-12-15
 - **Implementation:** done 2026-12-15 (plan P11.9); the phase check (`just ci`, `just doc`, `just mcp-smoke`, `just test-slow`) is green.
@@ -20,7 +20,7 @@ Chapters 1 (P24), 9 and 11 of *Exploring Derive* use Trigonometry Expand: `sin(x
   `sin(2*x+y)` keeps `cos(2*x)`, and `tan`/`cot` are not expanded (derive-reference checks 97, 98);
 - `sin(x+pi)` and `cos(x+pi)` are not reduced (Derive: `-SIN(x)`, `-COS(x)`; check 99), although `sin(x+pi/2)` and `tan(x+pi)` are.
 
-## Decision (Proposed)
+## Decision
 
 1. **MCP `simplify` gets `trig`** (`auto` | `collect` | `expand`, default `auto`), read by the commands layer as the existing `trig`
    argument. `log` and `branch` follow with the options work (plan P11.10). `expand` stays trig-free; its description points to
