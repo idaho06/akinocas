@@ -224,9 +224,9 @@ fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> E
 /// The exact value of `expr` reduced to a literal number: `expr` simplified with the default
 /// options (see [`simplify_one`]), then read as a literal (see
 /// [`super::simplify::numeric_value`]). `None` when it does not reduce to a number — a symbol,
-/// a non-numeric expression, a failed simplification — in which case the generator is left
-/// unchanged.
-fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
+/// a non-numeric expression, a failed simplification — in which case the caller leaves the
+/// call unchanged. Shared with the integer pass (see [`super::integers`]).
+pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
     if let Some(value) = numeric_value(expr) {
         return Some(value);
     }

@@ -54,8 +54,8 @@ pub(crate) fn run(
     })
 }
 
-/// Walks `expr` bottom-up (children first), running the calculus and then the matrix pass on
-/// every node.
+/// Walks `expr` bottom-up (children first), running the calculus, then the matrix, then the
+/// integer pass on every node.
 fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let expr = match expr {
         Expr::Node(head, children) => Expr::Node(
@@ -68,7 +68,8 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
         leaf => leaf.clone(),
     };
     let expr = super::calculus::eval(expr, settings)?;
-    super::matrix::eval(expr, settings)
+    let expr = super::matrix::eval(expr, settings)?;
+    Ok(super::integers::eval(expr, settings))
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables
@@ -283,7 +284,9 @@ fn numeric_root(expr: &Expr) -> Option<BigRational> {
 }
 
 /// Whether `expr` has a `Sym` leaf (the constants `pi`, `e`, `i`, `inf`, `zoo`, `nan` included).
-fn has_symbol(expr: &Expr) -> bool {
+/// Shared with the integer pass, which never reduces an argument that has one (see
+/// [`super::integers`]).
+pub(crate) fn has_symbol(expr: &Expr) -> bool {
     match expr {
         Expr::Sym(_) => true,
         Expr::Node(_, children) => children.iter().any(has_symbol),

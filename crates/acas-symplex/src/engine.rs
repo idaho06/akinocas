@@ -30,8 +30,10 @@ impl Engine for SymplexEngine {
     /// value for the session angle unit (see [`resolve_units`], so an expanded `a := 30*deg`
     /// carries no unit), then — except Solve and Check, which keep their expression — replaces
     /// every evaluable `vector`/`iterates` generator in it by the list it builds (see
-    /// [`ops::lists`]), so a bound such as `3*deg` is a number by then. The operation is
-    /// dispatched to its module in [`ops`]. `Simplify` gives one result; a relation is
+    /// [`ops::lists`]), so a bound such as `3*deg` is a number by then, and then — except
+    /// Simplify, whose walk evaluates them (see [`ops::simplify`]) — replaces every evaluable
+    /// `mod`/`gcd`/`lcm`/`comb` call in it by its value (see [`ops::integers`]). The operation
+    /// is dispatched to its module in [`ops`]. `Simplify` gives one result; a relation is
     /// simplified side by side and keeps the head the user typed. Every operation gets the
     /// request's settings; the cancel token is not used yet (the worker enforces the time
     /// limit). After a successful operation the definitions are expanded again in each result,
@@ -48,6 +50,7 @@ impl Engine for SymplexEngine {
         let settings = &req.settings;
         let op = resolve_units_op(op, settings);
         let op = evaluate_lists(op, settings)?;
+        let op = evaluate_integers(op, settings);
         let output = match &op {
             EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
             EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
@@ -105,6 +108,17 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
         }
         EngineOp::Solve { .. } | EngineOp::Check(_) => Ok(op),
     }
+}
+
+/// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
+/// by its value (see [`ops::integers`]), for every operation except Simplify — whose walk
+/// already evaluates them (see [`ops::simplify`]) — so Expand, Factor, Approximate, Solve and
+/// Check see the calls as numbers.
+fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
+    if !matches!(op, EngineOp::Simplify { .. }) {
+        *op.expr_mut() = ops::integers::evaluate(op.expr(), settings);
+    }
+    op
 }
 
 /// The operation with its expression expanded with `env`'s definitions ([`Env::expand`]).

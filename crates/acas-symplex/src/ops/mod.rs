@@ -1,6 +1,6 @@
 //! One module per engine operation. [`crate::engine`] dispatches a request
-//! to its operation's `run`; `calculus` and `matrix` are passes of Simplify's walk, not
-//! operations of their own.
+//! to its operation's `run`; `calculus`, `matrix` and `integers` are passes of Simplify's walk,
+//! not operations of their own.
 
 pub(crate) mod approximate;
 pub(crate) mod calculus;
@@ -8,6 +8,7 @@ pub(crate) mod check;
 pub(crate) mod complex;
 pub(crate) mod expand;
 pub(crate) mod factor;
+pub(crate) mod integers;
 pub(crate) mod lists;
 pub(crate) mod matrix;
 pub(crate) mod poly_roots;
