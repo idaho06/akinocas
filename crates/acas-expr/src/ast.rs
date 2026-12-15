@@ -278,6 +278,10 @@ impl Expr {
     /// assert!(Expr::Sym(Name::new("x")).bound_variables().is_empty());
     /// ```
     pub fn bound_variables(&self) -> Vec<&Name> {
+        // The single bound variable case is `Expr::bound_variable`'s.
+        if let Some(var) = self.bound_variable() {
+            return vec![var];
+        }
         let Expr::Node(head, children) = self else {
             return Vec::new();
         };
@@ -285,7 +289,6 @@ impl Expr {
             return Vec::new();
         }
         match children.get(1) {
-            Some(Expr::Sym(name)) => vec![name],
             Some(Expr::Node(Head::Vector, items)) => items
                 .iter()
                 .map(|item| match item {

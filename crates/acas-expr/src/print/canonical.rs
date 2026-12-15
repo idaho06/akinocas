@@ -12,7 +12,7 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
-use crate::names::{SOLVE_FUNCTION, capitalize_first};
+use crate::names::{SOLVE_FUNCTION, capitalize_first, is_solve_function};
 
 /// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
@@ -98,7 +98,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                 out.push_str(" := ");
                 write_expr(rhs, Level::Relation, out);
             }),
-            Head::Fn(name) if name.as_str() == SOLVE_FUNCTION => write_solve(children, out),
+            Head::Fn(name) if is_solve_function(name.as_str()) => write_solve(children, out),
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {

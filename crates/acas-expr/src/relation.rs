@@ -4,7 +4,7 @@
 
 use crate::ast::{Expr, Head, build};
 use crate::error::ParseErrorKind;
-use crate::names::SOLVE_FUNCTION;
+use crate::names::is_solve_function;
 use num_bigint::Sign;
 use std::cmp::Ordering;
 
@@ -157,7 +157,7 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         // `solve(eq, unknowns)`: the equation (child 0) is an argument, so it stays as it is
         // — a relation or a vector of relations; a relation among the unknowns (child 1) is
         // refused.
-        Head::Fn(name) if name.as_str() == SOLVE_FUNCTION => {
+        Head::Fn(name) if is_solve_function(name.as_str()) => {
             match <[Expr; 2]>::try_from(children) {
                 Ok([eq, unknowns]) => match relation_parts(&unknowns) {
                     Some(_) => Err(RelationError {

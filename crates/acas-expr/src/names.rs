@@ -60,7 +60,7 @@ pub const SOLVE_FUNCTION: &str = "solve";
 /// The list-generating and solving built-in functions: `vector(expr, k, …)` builds the list
 /// of `expr` over `k`, `iterate(f, x, x0, n)` the `n`-th iterate of `f` starting at `x0`,
 /// `iterates(f, x, x0)` and `iterates(f, x, x0, n)` the iterates of `f` starting at `x0`, and
-/// [`SOLVE_FUNCTION`]`(eq, x)` the solutions of an equation or a system. Like the calculus
+/// [`SOLVE_FUNCTION`] (`solve(eq, x)`) the solutions of an equation or a system. Like the calculus
 /// binders, the first argument is a body and the second the variable bound in it (see
 /// [`Expr::binder_role`](crate::ast::Expr::binder_role)); for `solve` the second argument may
 /// also be a vector of unknowns, all bound in the first (see
@@ -250,6 +250,12 @@ pub fn is_command_function(name: &str) -> bool {
     COMMAND_FUNCTIONS.contains(&name)
 }
 
+/// Whether `name` is the solve function ([`SOLVE_FUNCTION`]): `solve(eq, x)` or
+/// `solve(eq, [x, y])`.
+pub fn is_solve_function(name: &str) -> bool {
+    name == SOLVE_FUNCTION
+}
+
 /// Whether the built-in function `name` binds a variable: its second argument is the variable
 /// bound in its first argument, as in a calculus operation (`diff`, `int`, `lim`, `sum`, `prod`,
 /// `taylor`) or a list generator ([`is_list_generator`]).
@@ -269,7 +275,7 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`); `iterates` takes 3 or 4
 /// (`iterates(f, x, x0)`, `iterates(f, x, x0, n)`); `iterate` exactly 4
 /// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
-/// `factor` and `expand` exactly 1.
+/// `factor` and `expand` exactly 1, like every built-in not listed above.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -283,7 +289,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "iterates" => n == 3 || n == 4,
         "iterate" => n == 4,
         SOLVE_FUNCTION => n == 2,
-        "factor" | "expand" => n == 1,
+        // Every other built-in, the command functions included, takes exactly 1.
         _ => is_builtin_function(name) && n == 1,
     }
 }

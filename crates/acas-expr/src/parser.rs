@@ -10,9 +10,9 @@ use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, SOLVE_FUNCTION, TRANSPOSE_FUNCTION, UserName,
-    UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
-    greek_letter_name, is_binder_function, is_builtin_function, needs_parentheses,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
+    builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
+    is_binder_function, is_builtin_function, is_solve_function, needs_parentheses,
     split_character_mode,
 };
 use crate::normal::vector_len;
@@ -1114,7 +1114,7 @@ impl<'a> Parser<'a> {
     /// arguments parse at the `sum` level, except `solve`'s, which parse at the `relation`
     /// level because its first argument is an equation (`solve(sin(x) = 1/2, x)`).
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let parse_arg = if name == SOLVE_FUNCTION {
+        let parse_arg = if is_solve_function(&name) {
             Self::relation
         } else {
             Self::sum

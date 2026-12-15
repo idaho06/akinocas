@@ -56,9 +56,8 @@ where
                     Some(BinderRole::Body) => {
                         // Every variable this binder binds — one, or the unknowns of a
                         // `solve` vector — is bound in the body.
-                        let vars = expr.bound_variables();
                         let depth = bound.len();
-                        bound.extend(vars.iter().copied());
+                        bound.extend(expr.bound_variables());
                         let stop = walk(child, bound, visit);
                         bound.truncate(depth);
                         stop
