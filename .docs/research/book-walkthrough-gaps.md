@@ -1,0 +1,69 @@
+# Exploring Derive (Glynn, 3rd ed.) walkthrough: gaps in AkinoCAS
+
+Date: 2026-12-15. Chapters 1, 2, 4, 5, 6, 7, 8, 9, 11, 14 (plus the abs/declare part of 12) driven
+through `akinocas --mcp` (release build of HEAD `bfea000`, windowed; plots checked in a window
+screenshot). Keystroke instructions were translated to MCP tool calls (Simplify → `simplify`,
+Factor → `factor amount=`, soLve → `solve`, Manage Substitute → `substitute`, Build → arithmetic on
+an equation `(eq) - 5x`, Calculus → `derivative/integrate/limit/sum`, Plot → `plot`, Declare →
+`declare`/`declare_function`/`declare_matrix`). Status of this file: findings, not decisions.
+
+## Result
+
+About 450 calls. Nearly everything in the ten chapters works and matches the book: factoring
+(including `x^105-1` and Factor Trivial/Rational/raDical/Complex), symbolic and numeric sums
+(`sum n^7`, harmonic partial sums, infinite series), linear systems (dependent → `@1`, inconsistent,
+symbolic 2x2/3x3), quadratics (8 methods, iterates), complex numbers (`i^n`, `(1+i)^n`, re/im plots),
+trig identities with `check`, unit-circle tables with `deg`, trig solving, calculus (limits from
+one side, areas, `x^b` with `b` positive), matrices (`m.p`, `1/p`, `m^-1`, transpose, `det`).
+
+## Gaps (each confirmed in AkinoCAS; Derive 3.14 confirmed where noted)
+
+Priority order, my suggestion:
+
+1. **Exact trig values at multiples of 15° / pi/8 / pi/10.** `sin(pi/12)`, `cos(pi/12)`, `sin(pi/8)`,
+   `sin(pi/10)` stay unevaluated. Derive: `SIN(pi/12)` → `SQRT(6)/4-SQRT(2)/4`; `COS(pi/8)` →
+   `SQRT(SQRT(2)/4+1/2)` (checked). `tan(pi/8)` already works. Affects ch9 unit-circle work.
+2. **Divergent improper integrals.** `int(1/x,x,1,inf)`, `int(1/sqrt(x),x,1,inf)`, `int(x,x,1,inf)`
+   stay as `int(...)`. Derive gives `inf` (checked). Ch14's whole "area to infinity" series
+   (1/x, 1/x^2 … 1/x^b) is half-answered: convergent powers work, divergent ones echo.
+3. **`Declare Variable` with an interval.** Only real/complex/integer/positive/nonnegative/negative/
+   nonpositive exist. The book asks for "b real and bigger than 1" for `int(1/x^b,x,1,inf)`;
+   with `b` positive the integral echoes.
+4. **`solve`, `factor`, `expand`, `approximate` as expression functions.** The book authors
+   `solve(sinx=1/2,x)` then Simplify, then approX. Here `simplify solve(sin(x)=1/2,x)` is a parse
+   error, and in word mode `factor(x^2-1)` becomes the product `factor*(x^2-1)`. Derive's
+   `SOLVE(SIN(x)=1/2,x)` simplifies (derive-reference check 82). `iterate(f,x,x0,n)` (nth term) and
+   `iterates(f,x,x0)` without a count (ch7) also fail.
+5. **Complex-argument evaluation.** `simplify sin(3+4i)` and `re(asin(2))` stay unevaluated
+   (`approximate` works). Derive splits `SIN(3+4#i)` into `cosh/sinh` form (checked) and the book plots
+   `re(asin x)`, `im(asin x)` (plots work; the symbolic forms do not).
+6. **`i`, `e`, `d` as parameter names.** `declare_function line(g,h,i,j)` (ch14) fails with the
+   misleading message "distinct variable names as parameters" because `i` is the imaginary unit
+   (Derive keeps `#i` for the unit and lets plain `i` be a variable). At least improve the message.
+7. **Output radix** (ch1 #23, Options Radix 2..36): no setting. Low priority.
+8. **Trig Expand variants.** `simplify sin(4x) trig=expand` gives `4cos^3 sin - 4 sin^3 cos`, no way to
+   ask for the sines-only form `(4 sin x - 8 sin^3 x) cos x` of Manage Trigonometry Expand Sines.
+9. **Solve niceties.** Roots come descending (`x^2-5x+6=0` → 3, then 2; the book shows 2, 3);
+   `solve sin(x)^3=1/8` in the real domain lists non-real `asin(...)` roots.
+10. **Cosmetics.** `approximate` of a factored quadratic prints `(x + (-2.5 - 0.866025*i))`;
+    `substitute` leaves `--5` and `+ -547/39` (parses, but ugly); `factor` of an equation also
+    normalises the right side, which the book wants left alone ("record a guess").
+
+## MCP ergonomics found on the way
+
+- `plot` always returns the whole SVG as text (≈48 KB for five curves). An option to return only the
+  `curves #n` line would save an agent's context.
+- Argument typing is uneven: `xmin/xmax/...` are numbers, `t_min/t_max` strings (an integer is
+  rejected with "expected a string").
+- `append "38*42="` stores `38*42 = 1596` (syntax rule R1), but `simplify "38*42="` is a parse error.
+- One run on the debug binary hung on the first `settings` call; not reproduced with the release
+  binary. Worth a look if a debug build is meant to serve MCP.
+- Interactive-only book material has no MCP equivalent and was not exercised: marker reading,
+  F9/F10 zoom, Center, Ticks, Options Precision Mixed, F3 copy. (Zoom and view exist through
+  `plot` `set_view`.)
+
+## Not gaps (checked)
+
+Two-sided `limit 1/x at 0` returns `lim(...)`; Derive printed nothing within 60 s (check 77).
+The book's 1..1000 harmonic value 6.48547086566 is a Derive 2 artefact: the true sum is
+6.48547086055, which we print.

@@ -860,6 +860,19 @@ that printed nothing is not a result.
     `COS(x+pi)` → `-COS(x)`; `SIN(x+3*pi/2)` → `-COS(x)`; `COT(x+pi)` → `COT(x)`. `TAN(x+pi)` printed nothing in 60 s (not a
     reference). symplex reduces `sin(x+pi/2)`, `sin(x+2*pi)` and `tan(x+pi)` but not `sin(x+pi)` or `cos(x+pi)`.
 
+### Checks for trigonometric values at rational multiples of pi (Claude, 2026-12-15, with `just derive`, one entry per run; Unverified until a test pins each)
+
+100. **Simplify evaluates `SIN`, `COS`, `TAN` at `k*pi/n` for `n` = 5, 8, 10, 12** (and the classical 1, 2, 3, 4, 6), in radicals:
+    `SIN(pi/12)` and `COS(5*pi/12)` → `SQRT(6)/4-SQRT(2)/4`; `TAN(pi/12)` → `2-SQRT(3)`; `COS(pi/5)` → `SQRT(5)/4+1/4`;
+    `SIN(pi/10)` → `SQRT(5)/4-1/4`; `COS(pi/8)` → `SQRT(SQRT(2)/4+1/2)`; `SIN(pi/8)` → `SQRT(1/2-SQRT(2)/4)`;
+    `SIN(pi/12)^2` → `1/2-SQRT(3)/4`. The degree form is the same value: `SIN(15deg)` → `SQRT(6)/4-SQRT(2)/4`.
+101. **Other denominators stay as typed:** `SIN(pi/7)`, `COS(pi/9)`, `SIN(pi/16)`, `COS(pi/15)`, `SIN(pi/18)`, `SIN(pi/20)`,
+    `COS(pi/24)` and `SIN(pi/30)` are echoed. symplex's `eval` would evaluate 15, 20, 24, 30 (and 40, 60, 120) as well; AkinoCAS
+    stops at Derive's set.
+102. **The written form of a square root of a difference differs:** Derive prints `SIN(pi/8)` as `SQRT(1/2-SQRT(2)/4)`, symplex as
+    `sqrt(2)/(4*sqrt(sqrt(2)/4 + 1/2))`. Owner, 2026-12-15: mathematical equivalence is accepted (as for Trigonometry Expand,
+    check 98).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
