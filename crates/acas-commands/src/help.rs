@@ -135,6 +135,13 @@ pub fn syntax_page() -> HelpPage {
             ("vector(k, k, 5)", "The list 1 to 5.", "F6"),
             ("iterates(1 + 1/x, x, 1, 4)", "The start value and four applications of the function.", "F6"),
             ("diff([x, x^2], x)", "Differentiate, integrate, limit, taylor, sum and prod map over a list.", "F6"),
+            ("iterate(5 - 6/x, x, 1.8, 6)", "The 6th term: the function applied six times to 1.8.", "F6a"),
+            ("iterates(5 - 6/x, x, 2)", "The terms up to the first repeat: [2, 2].", "F6a"),
+            ("solve(sin(x) = 1/2, x)", "The solutions as equations: [x = pi/6, x = 5*pi/6].", "F6a"),
+            ("solve([x + y = 27, x - y = 5], [x, y])", "The system's solution vector: [x = 16, y = 11].", "F6a"),
+            ("factor(x^2 - 1)", "The factored form: (x + 1)*(x - 1).", "F6a"),
+            ("expand((x + 1)^3)", "The expanded form: x^3 + 3*x^2 + 3*x + 1.", "F6a"),
+            ("[]", "The empty list.", "F6a"),
         ]),
         ("Definitions and relations", &[
             ("a := 2", "Define the name a.", "S3"),

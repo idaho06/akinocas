@@ -63,7 +63,15 @@ app captures its own pixels.
 
 Lists: `vector(k^2, k, 1, 5)` builds `[1, 4, 9, 16, 25]` (`vector(e, k, n)` counts 1 to n, `vector(e, k, a, b, step)` takes a
 step, at most 1000 elements) and `iterates(f, x, x0, n)` the start value and n applications of f; the engine tools
-evaluate them, and `derivative`, `integrate`, `limit` and `taylor` apply to each element of a list.
+evaluate them, and `derivative`, `integrate`, `limit` and `taylor` apply to each element of a list. `[]` is the empty
+list. The command-valued forms work inside any expression, so every engine tool evaluates them: `iterate(f, x, x0, n)`
+is the n-th term (n = 0 is x0), and `iterates(f, x, x0)` without a count lists the terms up to the first value that
+repeats an earlier one, the repeat included — `iterates(5-6/x, x, 2)` is `[2, 2]` — while no repeat within 1000
+terms is an error that asks for a count. `solve(eq, x)` — also `solve(eq, [x, y])` and `solve([e1, e2], [x, y])` — is
+the list of solutions as equations; a system gives its solution vector (a list of vectors when there are several), and
+no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the factored or expanded form of `u`. So
+`simplify solve(sin(x) = 1/2, x)` gives `[x = pi/6, x = 5*pi/6]`, and `approximate #n` of a stored `solve(…)` entry
+gives its decimals.
 
 A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` gives), or `nan`,
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,

@@ -1365,12 +1365,11 @@ fn describe_parse_error(text: &str, error: &ParseError) -> String {
     message
 }
 
-/// The command tools that are also expression-like names, as `(typed name, tool name)` — `approx`
-/// points at the `approximate` tool.
-const COMMAND_TOOLS: [(&str, &str); 6] = [
-    ("solve", "solve"),
-    ("factor", "factor"),
-    ("expand", "expand"),
+/// The command tools that are not expression functions, as `(typed name, tool name)` — a parse
+/// error on a leading `name(` can point at the tool. `solve`, `factor` and `expand` are
+/// expression functions, so they parse as calls and need no pointer. `approx` points at the
+/// `approximate` tool.
+const COMMAND_TOOLS: [(&str, &str); 3] = [
     ("simplify", "simplify"),
     ("approximate", "approximate"),
     ("approx", "approximate"),
@@ -1378,7 +1377,7 @@ const COMMAND_TOOLS: [(&str, &str); 6] = [
 
 /// The pointer at the right tool when `text` has one of the two common command-as-input
 /// mistakes: a trailing `=` after an unexpected end is an Author guess, and a leading `name(`
-/// of a command tool is not an expression function.
+/// of a command tool that is not an expression function means the tool was typed as input.
 fn tool_pointer(text: &str, error: &ParseError) -> Option<String> {
     if error.kind == ParseErrorKind::UnexpectedEnd && text.trim_end().ends_with('=') {
         return Some(" — a trailing `=` is an Author guess; use the `append` tool".to_owned());
@@ -1389,7 +1388,8 @@ fn tool_pointer(text: &str, error: &ParseError) -> Option<String> {
     ))
 }
 
-/// The command tool that `text` starts with as a call `name(…)`, as `(typed name, tool name)`.
+/// The [`COMMAND_TOOLS`] entry that `text` starts with as a call `name(…)`, as `(typed name,
+/// tool name)`.
 fn command_tool(text: &str) -> Option<(&'static str, &'static str)> {
     COMMAND_TOOLS.into_iter().find(|(name, _)| {
         text.strip_prefix(*name)
