@@ -20,6 +20,11 @@
 //! pi-periodic. symplex reduces only some of those shapes (`sin(x + pi)` stays), and in degree
 //! mode the argument arrives factored as `pi*(x + 180)/180` with the half turn as a plain number
 //! in the sum, so the reduction reads both shapes.
+//!
+//! The module also holds the evaluation Simplify runs right after that reduction (see
+//! [`evaluate_special_angles`]): an angle function of a rational multiple of pi whose reduced
+//! denominator is one of [`SPECIAL_DENOMINATORS`] is written in radicals, in every Trigonometry
+//! mode and inside the Expand step's own fold.
 
 use acas_expr::build::{add, div, func, mul, neg};
 use acas_expr::names::ANGLE_FUNCTIONS;
@@ -156,7 +161,8 @@ fn fold(ctx: &Context, expr: &Expr) -> Expr {
                 && ANGLE_FUNCTIONS.contains(&name.as_str())
             {
                 if free_names(arg).is_empty()
-                    && let Some(value) = call_value(ctx, &node)
+                    && let Some(value) =
+                        evaluated_call(ctx, &node).or_else(|| call_value(ctx, &node))
                 {
                     return value;
                 }
@@ -394,4 +400,78 @@ fn nonzero_integer(q: &BigRational) -> Option<BigInt> {
     } else {
         None
     }
+}
+
+// ---------------------------------------------------------------- special angles
+
+/// The denominators at which Simplify writes the angle functions of a rational multiple of pi
+/// in radicals: the set Derive evaluates, deliberately smaller than the set symplex's `eval`
+/// knows.
+const SPECIAL_DENOMINATORS: [i64; 4] = [5, 8, 10, 12];
+
+/// Rewrites every angle-function call at a special angle to its radical value (see
+/// [`evaluated_call`]), bottom-up, and returns the rewritten value, or `None` when no call was
+/// evaluated or a conversion fails. The rewrite works on our AST, like [`reduce_half_turns`]:
+/// `from_ex`, the rewrite, then back through `to_tree` and `ctx.from_tree` (`to_ex` would apply
+/// the angle-unit conversion a second time).
+pub(crate) fn evaluate_special_angles(ex: &Ex, ctx: &Context) -> Option<Ex> {
+    let tree = from_ex(ex).ok()?;
+    let evaluated = evaluate_calls(ctx, &tree);
+    if evaluated == tree {
+        return None;
+    }
+    to_tree(&evaluated)
+        .ok()
+        .map(|converted| ctx.from_tree(&converted))
+}
+
+/// Rebuilds `expr` bottom-up with every special-angle call replaced by its value, so a nested
+/// call evaluates too (`x*sin(pi/12) + cos(pi/12)` loses both calls).
+fn evaluate_calls(ctx: &Context, expr: &Expr) -> Expr {
+    match expr {
+        Expr::Node(head, children) => {
+            let node = Expr::Node(
+                head.clone(),
+                children
+                    .iter()
+                    .map(|child| evaluate_calls(ctx, child))
+                    .collect(),
+            );
+            evaluated_call(ctx, &node).unwrap_or(node)
+        }
+        leaf => leaf.clone(),
+    }
+}
+
+/// The radical value of one angle-function call at a special angle: a call `f(k*pi)` whose
+/// reduced denominator is one of [`SPECIAL_DENOMINATORS`], converted alone to symplex, evaluated
+/// and simplified there (`eval` writes these angles in radicals and reduces the multiple,
+/// `sin(13*pi/12)` included), back on the AST. `None` when `call` is not such a call, when a
+/// conversion fails, or when the evaluated result is still a call of an angle function of the
+/// same argument — then the angle stays as typed. `eval` is never called on a larger
+/// expression, only on the one call.
+fn evaluated_call(ctx: &Context, call: &Expr) -> Option<Expr> {
+    if let Expr::Node(Head::Fn(name), args) = call
+        && let [arg] = args.as_slice()
+        && ANGLE_FUNCTIONS.contains(&name.as_str())
+        && let Some(k) = pi_multiple(arg)
+        && SPECIAL_DENOMINATORS.contains(&i64::try_from(k.denom()).ok()?)
+    {
+        let tree = to_tree(call).ok()?;
+        let value = ctx.from_tree(&tree).eval().simplify();
+        let value = from_tree(&value.to_tree()).ok()?;
+        let still_a_call = match &value {
+            Expr::Node(Head::Fn(value_name), value_args) => {
+                ANGLE_FUNCTIONS.contains(&value_name.as_str())
+                    && value_args.len() == 1
+                    && value_args[0] == *arg
+            }
+            _ => false,
+        };
+        if still_a_call {
+            return None;
+        }
+        return Some(value);
+    }
+    None
 }

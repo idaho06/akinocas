@@ -79,7 +79,9 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
 /// `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig argument
 /// (see [`super::trig::reduce_half_turns`], simplified once more when it reduces something),
-/// the Trigonometry step, the Logarithm step, the rational pass
+/// the radical evaluation of the angle functions at special denominators
+/// (see [`super::trig::evaluate_special_angles`], simplified once more when it evaluates
+/// something), the Trigonometry step, the Logarithm step, the rational pass
 /// (see [`super::rational::pass`]), convert back, the quotient-plus-remainder
 /// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots
 /// are rewritten first so that their values are simplified with the rest
@@ -125,6 +127,9 @@ fn simplify_one(
     let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
     if let Some(reduced) = super::trig::reduce_half_turns(&ex, &ctx) {
         ex = reduced.simplify();
+    }
+    if let Some(evaluated) = super::trig::evaluate_special_angles(&ex, &ctx) {
+        ex = evaluated.simplify();
     }
     ex = match options.trig {
         TrigMode::Auto => ex,
