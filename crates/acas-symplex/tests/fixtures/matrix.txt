@@ -39,3 +39,8 @@ x*[[1, 2], [3, 4]]  ==>  [[x, 2*x], [3*x, 4*x]]
 # One over a matrix is its inverse, as the power -1 is
 1/[[1, 2], [3, 4]]  ==>  [[-2, 1], [3/2, -1/2]]
 1/[[w, x], [y, z]]  ==>  [[z/(w*z - x*y), -(x/(w*z - x*y))], [-(y/(w*z - x*y)), w/(w*z - x*y)]]
+
+# A dot after a number and a space is the product, as in Derive
+[[1, 2], [3, 4]]^-1 . [5, 6]  ==>  [-4, 9/2]
+2 . [1, 2]  ==>  [2, 4]
+2.5 . [1, 2]  ==>  [5/2, 5]
