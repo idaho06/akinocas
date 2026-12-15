@@ -4,7 +4,7 @@
   options below; the rest follows from the walkthrough findings). Amends the reply shape of
   [ADR 0038](0038-mcp-server-and-eval.md) and [ADR 0039](0039-mcp-llm-ergonomics.md).
 - **Date:** 2026-12-15
-- **Implementation:** plan P11.17.
+- **Implementation:** done 2026-12-15 (plan P11.17): `just ci`, `just doc` and `just mcp-smoke` are green and a headless replay of the failing walkthrough calls shows the new replies and errors. The reply of the windowed server is the same code (`engine_reply`, `plot_reply`).
 
 ## Context
 

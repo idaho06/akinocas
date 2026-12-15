@@ -64,8 +64,11 @@ Priority order, my suggestion:
    wanted by an agent. (An earlier note here said twelve blocks for `solve x^6-1=0`: it is two blocks with six lines each.)
 7. `substitute` does not simplify and prints negative values as `--5` and `+ -547/39`: a negative numeric literal has the printer level
    of an atom.
-8. Unconfirmed: the first `settings` call on the 836 MB debug binary did not return (killed after minutes); not reproduced with the
-   release binary. Either a slow debug build or a wait on the window's loop; not investigated yet.
+8. One `settings` call on the 836 MB debug binary did not return (windowed, killed after minutes). Investigated 2026-12-15 without a display:
+   headless the debug build answers `settings` in 2 ms and `simplify` in 25 ms, so it is not a slow build. In the windowed bridge the relay thread
+   called `ctx.request_repaint()` before it put the request into the app's channel; egui runs the repaint callback synchronously, so an idle window could
+   wake, drain an empty channel and sleep until the next input, which leaves a tool call unanswered. Fixed (`relay_requests` in `acas-app/src/mcp.rs`,
+   send first, then repaint; a test fails on the old order). Not reproduced on a window, so the fix is not proven to be the cause of the one hang.
 - Interactive-only book material has no MCP equivalent and was not exercised: marker reading, F9/F10 zoom, Center, Ticks, Options
   Precision Mixed, F3 copy. (Zoom and view exist through `plot` `set_view`.)
 

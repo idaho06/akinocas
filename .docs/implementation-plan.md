@@ -3789,7 +3789,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   (one shared bottom-up rewrite for `fold`, `reduce_shifts` and `evaluate_calls`); `just ci`, `just doc` and `just mcp-smoke` green and a windowed replay
   (`sin(15deg)`, `cos(pi/5)`, `vector(sin(15 k deg), k, 0, 6)`; `sin(pi/7)`, `sin(pi/16)`, `sin(pi/18)` unchanged). Open: the owner confirms ADR 0052.
 
-### P11.17 MCP ergonomics (ADR 0053)
+### P11.17 MCP ergonomics (ADR 0053) — done 2026-12-15
 - **Executor:** Claude (ADR, tests, docs, verification) → vibe, one job per step, then vibe `simplify` after each feat.
 - **Steps:** A printer: a negative numeric literal prints as a negation (`acas-expr/src/print/`); B descriptive parse and declare errors, the
   trailing `=` pointer (`acas-commands` `mcp.rs`, `declare_form.rs`); C `InputText`, numbers accepted for input-syntax arguments
@@ -3799,6 +3799,13 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   ADR 0053 and the plan) shows one-line `plot` replies, one block per engine reply, numbers accepted, descriptive errors, no entry with
   `transient`, and `-(-5)` / ` - 547/39` from `substitute`.
 - **Source:** [research/book-walkthrough-gaps.md](research/book-walkthrough-gaps.md), MCP ergonomics section.
+- **Status (2026-12-15):** done, every step test-first with its vibe `simplify` pass (E and D share one): A (`acas-expr` printers: a sign after a sign is
+  parenthesised; the parser's own `Neg[Neg[5]]` and `Div[Neg[547],39]` were the source, not negative literals as first assumed; no golden elsewhere
+  changed, two `acas-expr` pins did), B (`describe_parse_error`, `NameError`), C (`InputText`), E (`compact` default; `exploring_derive.rs` asks `plot` for
+  `format: "text"`), D (`transient`). F: the debug binary answers `settings` in 2 ms headless, so a slow debug build is not the cause; the windowed relay
+  woke the window before the request was in its channel (egui runs the repaint callback synchronously), fixed in `acas-app/src/mcp.rs` (`relay_requests`)
+  with a test that fails on the old order. That is a real lost wake-up, not proven to be the hang seen once on the debug build (no display in this
+  session; not reproduced). Open: a windowed run of the replay and the Windows VM `just ci`.
 
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
