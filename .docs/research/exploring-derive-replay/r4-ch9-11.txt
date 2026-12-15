@@ -1,0 +1,97 @@
+reset
+# ===== CH9 trig, new
+expand (cos(x)+i*sin(x))^3
+simplify {"expr":"sin(x)^2+cos(x)^2","trig":"auto"}
+check sin(x)^2+cos(x)^2=1
+simplify {"expr":"1-sin(x)^2","trig":"auto"}
+simplify {"expr":"cos(2x)","trig":"expand"}
+simplify {"expr":"cos(x/2)","trig":"expand"}
+simplify {"expr":"sin(x)^2","trig":"expand"}
+simplify {"expr":"sin(x)*cos(x)","trig":"collect"}
+simplify {"expr":"2sin(x)cos(x)","trig":"collect"}
+simplify {"expr":"sin(x)^2+cos(x)^2","trig":"collect"}
+simplify {"expr":"cos(x)^2-sin(x)^2","trig":"collect"}
+simplify {"expr":"tan(x)*cos(x)","trig":"auto"}
+simplify {"expr":"1+tan(x)^2","trig":"auto"}
+simplify {"expr":"sin(3x)","trig":"expand"}
+simplify {"expr":"cos(3x)","trig":"expand"}
+simplify {"expr":"tan(2x)","trig":"expand"}
+simplify {"expr":"sin(x+y)+sin(x-y)","trig":"expand"}
+check sin(x+y)+sin(x-y)=2sin(x)cos(y)
+check cos(3x)=4cos(x)^3-3cos(x)
+check sin(x)^2=(1-cos(2x))/2
+check tan(x)=sin(2x)/(1+cos(2x))
+check sin(3x)=3sin(x)-4sin(x)^3
+simplify sin(pi/12)
+simplify cos(pi/12)
+simplify tan(pi/12)
+simplify sin(pi/8)
+simplify cos(pi/5)
+simplify sin(pi/10)
+simplify sin(18deg)
+simplify cos(36deg)
+simplify sin(15deg)
+simplify sin(75deg)
+simplify cos(105deg)
+simplify sin(pi/7)
+simplify asin(sin(2))
+simplify acos(cos(1))
+simplify atan(1)
+simplify atan(sqrt(3))
+simplify asin(1/2)
+simplify acos(-1/2)
+simplify acos(0)
+simplify atan(tan(1))
+simplify sin(asin(x))
+simplify cos(asin(x))
+simplify tan(atan(x))
+simplify sin(acos(x))
+simplify sinh(x)
+simplify cosh(x)^2-sinh(x)^2
+approximate sinh(1)
+simplify sin(1000000)
+approximate sin(1000000)
+approximate sin(10^20)
+approximate {"expr":"sin(1)","digits":30}
+approximate cos(1)^2+sin(1)^2
+simplify sin(2pi*n)
+declare {"name":"n","domain":"integer"}
+simplify sin(2pi*n)
+simplify sin(pi*n)
+simplify cos(pi*n)
+simplify sin(x+2pi*n)
+simplify tan(x+pi*n)
+reset
+# ===== CH11 trig equations, new
+solve tan(x)=1
+solve 2cos(x)^2-1=0
+solve sin(x)^2=sin(x)
+solve 2sin(x)^2+sin(x)-1=0
+solve cos(2x)=cos(x)
+solve sin(x)=2
+solve tan(2x)=sqrt(3)
+solve sin(x)+cos(x)=1
+solve sin(x)=-1/2
+solve cos(x)=-1
+solve sin(3x)=1/2
+solve cos(x deg)=-1/2
+solve tan(x deg)=1
+solve sin(x)=cos(2x)
+solve 2sin(x)cos(x)=sin(x)
+solve sin(x)=x/2
+solve {"expr":"sin(x)=a","vars":["x"]}
+solve {"expr":"cos(x)=a","vars":["x"]}
+solve {"expr":"tan(x)=a","vars":["x"]}
+solve sec(x)=2
+solve cot(x)=1
+solve sin(x)cos(x)=1/4
+solve 3sin(x)-2=0
+approximate solve 3sin(x)-2=0
+solve {"expr":"sin(x)=0.3","vars":["x"]}
+solve sin(x)=1/2 and x>0
+solve asin(x)=pi/6
+solve atan(x)=1
+solve sin(x)^2+cos(x)=1
+solve 4sin(x)^2-3=0
+solve sin(x)-cos(x)=0
+solve cos(x)^2=1/2

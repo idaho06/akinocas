@@ -1,0 +1,22 @@
+reset
+parse Zeta(3)
+parse zeta(3)
+parse Si(1)
+parse si(1)
+simplify zeta(2)
+simplify zeta(4)
+simplify zeta(3)
+sum {"expr":"1/n^3","var":"n","lower":"1","upper":"inf"}
+approximate zeta(3)
+approximate Zeta(3)
+parse erf(x)
+parse ei(x)
+parse ln(1/2)
+simplify sum(x^n,n,0,inf)
+declare {"name":"x","domain":"real"}
+simplify sum(x^n,n,0,inf)
+parse e
+simplify e^i
+simplify exp(i)
+simplify e
+simplify exp(1)
