@@ -44,7 +44,8 @@ Tags: **K** = already in the earlier notes and still open, **P** = in the plan, 
 
 1. **K — `iterate(f,x,x0,n)`, `iterates(f,x,x0)` without a count, and `solve(…)` as an expression.** Derive: `ITERATES(5-6/x,x,1.8)` runs until the value repeats
    (`…,3,3`); `ITERATE(5-6/x,x,1.8,6)` is the nth term `473/115`. Chapter 7 asks for both forms and chapter 11 is built on Author `solve(sinx=1/2,x)`, Simplify, approX.
-   The `solve(…)` error now names the `solve` tool; `iterate` still answers "unexpected token".
+   **Closed by Phase 13 (ADR 0056, 2026-12-16):** `iterate`, count-less `iterates`, `solve(…)`, `factor(…)`, `expand(…)` and `[]` evaluate inside an expression; the replay of
+   `r5-ch7.txt` and `r5-ch11.txt` runs the book's lines as typed. The exact Simplify of `iterates(5-6/x,x,1.8)` never repeats and answers the 1000-term error that asks for a count.
 2. **K — improper integrals.** `1/x`, `1/sqrt(x)` to `inf` echo (Derive: `inf`, earlier notes); `1/x^2` on (0,1) echoes; `1/x^b` to `inf` echoes for `b` real and for `b` positive, and
    `declare` takes a class, not an interval (`b>1`). Finishes chapter 14's area-to-infinity family.
 3. **K — `sum(r^n,n,1,m)` and `integrate x^n` die with "opaque node `Piecewise`"** (ADR 0046 loss). Derive: `SUM(r^n,n,1,m)` → `r^(m+1)/(r-1)-r/(r-1)`;
@@ -76,8 +77,7 @@ Tags: **K** = already in the earlier notes and still open, **P** = in the plan, 
 
 ## What to implement next (Proposed)
 
-1. **Expression forms `iterate`, count-less `iterates` (stop at a repeated value), and `solve(…)`** (gap 1): the only place where the book's own text cannot be followed, used by chapters 7 and 11.
-   `iterate`/`iterates` first; `solve` as an expression the engine tools evaluate like `vector`.
+1. **Done (Phase 13):** expression forms `iterate`, count-less `iterates` (stop at a repeated value), and `solve(…)` (gap 1), used by chapters 7 and 11.
 2. **Improper integrals and an interval form for `declare`** (gap 2): completes chapter 14.
 3. **Turn the `Piecewise` errors into an echo, then a closed form for `sum(r^n,…)`** (gap 3): cheap, and the only hard errors in these chapters besides unsupported syntax.
 4. **A `part` argument on the MCP tools** (gap 10), starting with `factor`/`approximate`/`substitute` on one side of an equation.

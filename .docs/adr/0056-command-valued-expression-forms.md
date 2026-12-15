@@ -1,7 +1,7 @@
 # ADR 0056 — Command-valued expression forms: `iterate`, `iterates` without a count, `solve(…)`, `factor(…)`, `expand(…)`, and the empty list
 
 - **Status:** **Decided** (owner, 2026-12-15: no solutions gives the empty list `[]`; `factor(…)` and `expand(…)` are in scope; `approx` is not added; the unknown of `solve` is required;
-  the empty `vector` range becoming `[]` is a follow-up).
+  the empty `vector` range becoming `[]` is a follow-up). Implemented in Phase 13 (2026-12-16).
 - **Date:** 2026-12-15
 - **Source:** [research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md](../research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md), gap 1.
   Extends [ADR 0043](0043-list-generators-and-elementwise-commands.md).
@@ -29,7 +29,7 @@ Derive 3.14 evaluates all of these inside an expression (`just derive`, 2026-12-
    parsed as built-in functions in every input mode, and `iterate`, `iterates` and `solve` are binders in the ADR 0043 sense (child 0 the body, child 1 the bound or unknown variable).
 2. **`iterate(f, x, x0, n)`** is the `n`th term (`n ≥ 0`, `n = 0` is `x0`), each term simplified; the 1 000-step cap of `iterates` applies.
 3. **`iterates(f, x, x0)`** (three arguments; the four-argument form is unchanged) lists the terms until one equals an earlier one and includes that repeat. Under Simplify, Expand and Factor the terms are
-   compared exactly; under Approximate they are approximated to `digits` first and compared as decimals. After 1 000 terms without a repeat it is an error that says to give a count (Derive would run on).
+   compared exactly; under Approximate each term is rounded to one significant digit beyond `digits` and the roundings are compared, so the repeat is decided past the displayed precision (`iterates(5-6/x,x,1.8)` ends `3, 3`). After 1 000 terms without a repeat it is an error that says to give a count (Derive would run on).
 4. **`solve(eq, x)`, `solve(eq, [x, y])`, `solve([eq1, eq2], [x, y])`** take the unknown(s) (required, as in Derive) and evaluate through the Solve operation. One equation gives the list of its solutions
    (`[x = a, x = b]`, a single root is still a list); a system gives its solution vector, or a list of vectors when there are several; **no solution gives `[]`** (owner, 2026-12-15).
    The roots are the ones the `solve` tool gives (ADR 0018 differences stay).
@@ -46,6 +46,7 @@ Derive 3.14 evaluates all of these inside an expression (`just derive`, 2026-12-
 - `acas-symplex` gains an evaluation mode (exact or approximate with `digits`) for the pass, and the empty-list shortcut; the symplex tree still never sees an empty vector.
 - ADR 0043 says a range that never reaches its bound is the empty list "as in Derive"; the code errors because a `Vector` needs a child. With `[]` as a value that error can become `[]`; a follow-up (owner, 2026-12-15), not part of this ADR.
 - A variable called `solve`, `factor` or `expand` can no longer be typed (as for every built-in function name).
+- `factor x^2 - 7x + 5` typed without parentheses is the ambiguous-argument error that `sin x^2` gives (it used to read as the product of the letters `f a c t o r`).
 - Chapters 7 and 11 of the book run as typed.
 
 ## Tests

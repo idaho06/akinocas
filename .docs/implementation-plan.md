@@ -3880,5 +3880,22 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
   `just ci`, `just doc` (no new warning), `just mcp-smoke`, `just test-slow` green; the replay of the 45 scenario files changed only the
   intended lines. ADR 0055 is **Decided**. Open: the owner's Windows VM `just ci`.
 
+## Phase 13 — Command-valued expression forms (ADR 0056)
+
+`iterate(f,x,x0,n)`, `iterates(f,x,x0)` without a count, `solve(…)`, `factor(…)`, `expand(…)` and the empty list `[]` evaluate inside an expression, so chapters 7 and 11 of
+*Exploring Derive* run as typed and `#n` references compose (Simplify, Expand, Factor and Approximate all see the evaluated value). Derive checks 111–115.
+
+- **P13.0** ADR 0056 and the syntax rule F6a — done.
+- **P13.1** `acas-expr`: the names and arities, the bound unknowns of `solve`, the empty vector in the parser, the printers and the normal form — done.
+- **P13.2** `acas-symplex`: `ops/lists.rs` evaluates the forms bottom-up (`ops/iterates.rs`, `ops/commands.rs`); `EvalMode` carries the Approximate `digits` for the repeat test of a
+  count-less `iterates`; Simplify runs the pass in two phases so a `factor` value survives the Simplify; the operations map over `[]` without building a symplex tree — done.
+- **P13.3** MCP surface: the pointer for `solve`/`factor`/`expand` is gone (it stays for `simplify(…)`, `approximate(…)`, `approx(…)`), the instructions, the `acas://syntax` rows and the
+  `solve` tool description list the forms, `plot` refuses `iterate`, `iterates` and `solve` — done.
+- **P13.4** Replay of the ten chapter scenarios, Derive checks and docs — done.
+
+- **Status (2026-12-16):** P13.0–P13.4 done, each test commit before its feat commit and one vibe `simplify` pass over the `acas-expr` and `acas-symplex` feats; `just ci` pieces
+  (fmt, clippy, the workspace tests) green. Follow-ups, not in this phase: an empty `vector` range becomes `[]` (ADR 0043 says "as in Derive"), `solve` with a second argument for
+  `factor`/`expand`, and the open gaps of the walkthrough note.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

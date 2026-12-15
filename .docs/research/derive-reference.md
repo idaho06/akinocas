@@ -910,6 +910,16 @@ that printed nothing is not a result.
 110. **The dot after a number.** `[[1,2],[3,4]]^-1 . [5,6]` → `[-4,9/2]`; `2 . [1,2]` → `[2,4]`; `2.5 . [1,2]` → `[5/2,5]` (`2.5` is the exact
     `5/2`). `2.[1,2]` printed no `OUT.MTH` and `2.5.[1,2]` made no entry (a stray `;Simp(User)`): both are refused, as the plan expects.
 
+### Checks for Phase 13: command-valued expression forms (Claude, 2026-12-15, with `just derive`, one entry per run; Unverified until a test pins each)
+
+111. **`SOLVE` as an expression** (Simplify): `SOLVE(SIN(x)=1/2,x)` → `[x=pi/6,x=5*pi/6,x=-7*pi/6]` (a list of equations; AkinoCAS answers the first two, a decided difference);
+    `SOLVE(x=x+1,x)` → `[]`; `SOLVE([x+y=27,x-y=5],[x,y])` → `[x=16,y=11]`; `SOLVE(x^2-1=0)` with no unknown stays unevaluated, so the unknown is required.
+112. **`ITERATE(5-6/x,x,1.8,6)`** (approX) → `473/115`: the nth term, so `n = 0` is `x0`.
+113. **`ITERATES(f,x,x0)` without a count** runs until a value repeats an earlier one and the repeat is the last element: `ITERATES(5-6/x,x,2)` → `[2,2]`;
+    `ITERATES(5-6/x,x,1.8)` (approX) ends `…,3,3`; `ITERATES(COS(x),x,0.3)` ends in a cycle (`…,34111/46153,7770/10513,34111/46153`).
+114. **`FACTOR(x^2-1)` and `EXPAND((x+1)^3)`** (Simplify) → `(x+1)*(x-1)` and `x^3+3*x^2+3*x+1`: one argument each, and Simplify keeps the factored form.
+115. **`APPROX(1/3)` and `APPROX(1/3,20)`** return `1/3` under both Simplify and approX: Derive 3.14's `APPROX` does not approximate, so AkinoCAS adds no `approx`.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
