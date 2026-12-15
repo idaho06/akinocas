@@ -1114,7 +1114,7 @@ fn a_float_and_a_negative_number_are_accepted_as_plot_parameter_bounds() {
     s.handshake();
     for (id, bounds) in [
         (2, json!({"t_min": 0, "t_max": 4})),
-        (3, json!({"t_min": -1.5, "t_max": 6.28})),
+        (3, json!({"t_min": -1.5, "t_max": 6.5})),
     ] {
         let mut arguments = json!({"exprs": ["[cos(t), sin(t)]"]});
         for (key, value) in bounds.as_object().expect("an object") {
