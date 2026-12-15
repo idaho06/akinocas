@@ -12,6 +12,8 @@
 //! for `k > n` when `n` is a non-negative integer whatever the size of `k`, and unevaluated
 //! beyond [`MAX_COMB_K`].
 
+use std::borrow::Cow;
+
 use acas_engine::EvalSettings;
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
@@ -23,56 +25,63 @@ use super::simplify::{has_symbol, rational_literal};
 /// The largest `k` a `comb` call evaluates: a larger one stays unevaluated.
 const MAX_COMB_K: u64 = 1000;
 
-/// The integer function names this pass evaluates.
-const FUNCTIONS: &[&str] = &["mod", "gcd", "lcm", "comb"];
-
 /// Replaces every evaluable integer call of `expr` by its value, walking bottom-up (children
-/// first); every other node keeps its shape with its children evaluated. An expression with
-/// no integer call is returned as it is, without rebuilding it.
-pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Expr {
-    if contains_call(expr) {
-        walk(expr, settings)
+/// first); every other node keeps its shape with its children evaluated. `None` when no call
+/// was evaluable, so the caller keeps `expr` as it is instead of rebuilding it.
+pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
+    match walk(expr, settings) {
+        Cow::Owned(expr) => Some(expr),
+        Cow::Borrowed(_) => None,
+    }
+}
+
+/// The recursive worker of [`evaluate`]: a node whose subtree no call rewrote is borrowed, so
+/// only the path down to a rewritten call is rebuilt.
+fn walk<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
+    let Expr::Node(head, children) = expr else {
+        return Cow::Borrowed(expr);
+    };
+    let walked: Vec<_> = children.iter().map(|child| walk(child, settings)).collect();
+    if walked.iter().any(|child| matches!(child, Cow::Owned(_))) {
+        let node = Expr::Node(
+            head.clone(),
+            walked.into_iter().map(Cow::into_owned).collect(),
+        );
+        let value = eval(&node, settings);
+        Cow::Owned(value.unwrap_or(node))
     } else {
-        expr.clone()
-    }
-}
-
-/// Whether `expr` has a `mod`, `gcd`, `lcm` or `comb` node anywhere.
-fn contains_call(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(name), _) if FUNCTIONS.contains(&name.as_str()) => true,
-        Expr::Node(_, children) => children.iter().any(contains_call),
-        _ => false,
-    }
-}
-
-/// The recursive worker of [`evaluate`].
-fn walk(expr: &Expr, settings: &EvalSettings) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let children = children.iter().map(|child| walk(child, settings)).collect();
-            eval(Expr::Node(head.clone(), children), settings)
+        match eval(expr, settings) {
+            Some(value) => Cow::Owned(value),
+            None => Cow::Borrowed(expr),
         }
-        leaf => leaf.clone(),
     }
 }
 
 /// Evaluates one `mod`, `gcd`, `lcm` or `comb` node of `expr` — its children are already
-/// evaluated — to its exact value; every other node, and every call whose arguments do not fit
-/// its function's form, is returned unchanged. Infallible: a call that cannot be evaluated is
-/// not an error.
-pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Expr {
-    let value = match &expr {
-        Expr::Node(Head::Fn(name), children) => match name.as_str() {
-            "mod" => eval_mod(children, settings),
-            "gcd" => eval_gcd(children, settings),
-            "lcm" => eval_lcm(children, settings),
-            "comb" => eval_comb(children, settings),
-            _ => None,
-        },
+/// evaluated — to its exact value; `None` for every other node and every call whose arguments
+/// do not fit its function's form. Infallible: a call that cannot be evaluated is not an error.
+pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
+    match expr {
+        Expr::Node(Head::Fn(name), children) => {
+            evaluator(name.as_str()).and_then(|eval_call| eval_call(children, settings))
+        }
         _ => None,
-    };
-    value.unwrap_or(expr)
+    }
+}
+
+/// An integer call evaluator: the value of a `mod`/`gcd`/`lcm`/`comb` call of already
+/// evaluated children, or `None` when the arguments do not fit.
+type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
+
+/// The evaluator of an integer function call, by name: `None` for any other name.
+fn evaluator(name: &str) -> Option<EvalCall> {
+    Some(match name {
+        "mod" => eval_mod,
+        "gcd" => eval_gcd,
+        "lcm" => eval_lcm,
+        "comb" => eval_comb,
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------- mod
@@ -84,8 +93,7 @@ fn eval_mod(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     let [a, b] = numbers.as_slice() else {
         return None;
     };
-    let value = BigRational::from_integer(floor_mod(a, b));
-    Some(rational_literal(&value))
+    Some(int_literal(floor_mod(a, b)))
 }
 
 // ---------------------------------------------------------------- gcd and lcm
@@ -93,29 +101,32 @@ fn eval_mod(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
 /// `gcd(a, b, …)` with two or more integer arguments: the greatest common divisor of all of
 /// them, never negative. `None` for any other shape, so the call stays as typed.
 fn eval_gcd(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
-    let numbers = integers(children, settings)?;
-    if numbers.len() < 2 {
-        return None;
-    }
-    let mut acc = numbers[0].clone();
-    for number in &numbers[1..] {
-        acc = gcd(&acc, number);
-    }
-    Some(rational_literal(&BigRational::from_integer(acc)))
+    eval_n_ary(children, settings, gcd)
 }
 
 /// `lcm(a, b, …)` with two or more integer arguments: the least common multiple of all of
 /// them, never negative. `None` for any other shape, so the call stays as typed.
 fn eval_lcm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
+    eval_n_ary(children, settings, lcm)
+}
+
+/// The n-ary integer call with two or more integer arguments: `combine` folded over them from
+/// the first. `None` for any other shape, so the call stays as typed.
+fn eval_n_ary(
+    children: &[Expr],
+    settings: &EvalSettings,
+    combine: fn(&BigInt, &BigInt) -> BigInt,
+) -> Option<Expr> {
     let numbers = integers(children, settings)?;
-    if numbers.len() < 2 {
+    let (first, rest) = numbers.split_first()?;
+    if rest.is_empty() {
         return None;
     }
-    let mut acc = numbers[0].clone();
-    for number in &numbers[1..] {
-        acc = lcm(&acc, number);
+    let mut acc = first.clone();
+    for number in rest {
+        acc = combine(&acc, number);
     }
-    Some(rational_literal(&BigRational::from_integer(acc)))
+    Some(int_literal(acc))
 }
 
 // ---------------------------------------------------------------- comb
@@ -135,13 +146,13 @@ fn eval_comb(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     }
     let k_int = k.numer();
     if k_int.sign() == Sign::Minus {
-        return Some(rational_literal(&zero()));
+        return Some(int_literal(BigInt::ZERO));
     }
     // A non-negative integer n: the coefficient is symmetric in k and n - k, so the loop runs
     // over the smaller of the two.
     let n_nonneg_integer = n.is_integer() && n.numer().sign() != Sign::Minus;
     if n_nonneg_integer && k_int > n.numer() {
-        return Some(rational_literal(&zero()));
+        return Some(int_literal(BigInt::ZERO));
     }
     let k = u64::try_from(k_int).ok()?;
     if k > MAX_COMB_K {
@@ -155,15 +166,18 @@ fn eval_comb(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     Some(rational_literal(&binomial(n, steps)))
 }
 
-/// The generalised binomial coefficient `comb(n, k)` for a non-negative `k`, as an exact
-/// rational, built term by term so every intermediate value is the exact `comb(n, i)`.
+/// The generalised binomial coefficient `comb(n, k)` for a non-negative `k` as an exact
+/// rational: `n(n-1)…(n-k+1)/k!`, accumulated as one numerator and one denominator and
+/// normalized once at the end, so no gcd runs per step.
 fn binomial(n: &BigRational, k: u64) -> BigRational {
-    let mut acc = BigRational::from_integer(BigInt::from(1));
+    let mut numer = BigInt::ONE;
+    let mut denom = BigInt::ONE;
     for i in 1..=k {
         let term = n - BigRational::from_integer(BigInt::from(i - 1));
-        acc = acc * term / BigRational::from_integer(BigInt::from(i));
+        numer *= term.numer();
+        denom *= term.denom() * BigInt::from(i);
     }
-    acc
+    BigRational::new(numer, denom)
 }
 
 // ---------------------------------------------------------------- helpers
@@ -187,13 +201,7 @@ fn reduce_numbers(children: &[Expr], settings: &EvalSettings) -> Option<Vec<BigR
 fn integers(children: &[Expr], settings: &EvalSettings) -> Option<Vec<BigInt>> {
     reduce_numbers(children, settings)?
         .iter()
-        .map(|value| {
-            if value.is_integer() {
-                Some(value.numer().clone())
-            } else {
-                None
-            }
-        })
+        .map(|value| value.is_integer().then(|| value.numer().clone()))
         .collect()
 }
 
@@ -204,7 +212,7 @@ fn floor_mod(a: &BigInt, b: &BigInt) -> BigInt {
         return a.clone();
     }
     let r = a % b;
-    if r.sign() != Sign::NoSign && (r.sign() == Sign::Minus) != (b.sign() == Sign::Minus) {
+    if r.sign() != Sign::NoSign && r.sign() != b.sign() {
         r + b
     } else {
         r
@@ -227,13 +235,13 @@ fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
 /// The least common multiple of `a` and `b`, never negative; `0` when either is `0`.
 fn lcm(a: &BigInt, b: &BigInt) -> BigInt {
     if a.sign() == Sign::NoSign || b.sign() == Sign::NoSign {
-        BigInt::from(0)
+        BigInt::ZERO
     } else {
-        abs(&(a * b)) / gcd(a, b)
+        // Dividing before multiplying keeps the intermediate at the size of the arguments.
+        abs(a) / gcd(a, b) * abs(b)
     }
 }
 
-/// The absolute value of `n`.
 fn abs(n: &BigInt) -> BigInt {
     if n.sign() == Sign::Minus {
         -n
@@ -242,7 +250,7 @@ fn abs(n: &BigInt) -> BigInt {
     }
 }
 
-/// The exact rational 0.
-fn zero() -> BigRational {
-    BigRational::from_integer(BigInt::from(0))
+/// An integer as the literal expression of its exact value (see [`rational_literal`]).
+fn int_literal(n: BigInt) -> Expr {
+    rational_literal(&BigRational::from_integer(n))
 }

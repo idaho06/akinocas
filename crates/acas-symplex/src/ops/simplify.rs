@@ -69,7 +69,7 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     };
     let expr = super::calculus::eval(expr, settings)?;
     let expr = super::matrix::eval(expr, settings)?;
-    Ok(super::integers::eval(expr, settings))
+    Ok(super::integers::eval(&expr, settings).unwrap_or(expr))
 }
 
 /// Simplifies one non-relation expression in a fresh symplex context with its free variables

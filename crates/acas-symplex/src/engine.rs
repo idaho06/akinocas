@@ -113,10 +113,12 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
 /// by its value (see [`ops::integers`]), for every operation except Simplify — whose walk
 /// already evaluates them (see [`ops::simplify`]) — so Expand, Factor, Approximate, Solve and
-/// Check see the calls as numbers.
+/// Check see the calls as numbers. An expression with no evaluable call is left as it is.
 fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
-    if !matches!(op, EngineOp::Simplify { .. }) {
-        *op.expr_mut() = ops::integers::evaluate(op.expr(), settings);
+    if !matches!(op, EngineOp::Simplify { .. })
+        && let Some(expr) = ops::integers::evaluate(op.expr(), settings)
+    {
+        *op.expr_mut() = expr;
     }
     op
 }

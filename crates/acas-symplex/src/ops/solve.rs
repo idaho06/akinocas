@@ -131,24 +131,14 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     }) {
         Ok(roots) => roots,
         Err(EngineError::Math(_)) if echo_on_failure => {
-            let entry = echo_entry(&equation_ast, &equation_ex, &var)?;
-            return Ok(EngineOutput {
-                results: vec![entry],
-                note: None,
-            });
+            return echo_response(&equation_ast, &equation_ex, &var);
         }
         Err(e) => return Err(e),
     };
     let roots = if real_abs {
         match checked_abs_roots(&equation_ast, unknown, roots, settings)? {
             Some(roots) => roots,
-            None => {
-                let entry = echo_entry(&equation_ast, &equation_ex, &var)?;
-                return Ok(EngineOutput {
-                    results: vec![entry],
-                    note: None,
-                });
-            }
+            None => return echo_response(&equation_ast, &equation_ex, &var),
         }
     } else {
         roots
@@ -465,6 +455,15 @@ fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Exp
         }
         Equation::Whole(e) => Ok(eq(present((*e).clone()), int(0))),
     }
+}
+
+/// The echo of an unsolvable equation as the only result, not an error (see [`echo_entry`]).
+fn echo_response(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> EngineResponse {
+    let entry = echo_entry(equation_ast, equation_ex, var)?;
+    Ok(EngineOutput {
+        results: vec![entry],
+        note: None,
+    })
 }
 
 /// The polynomial echo of `equation_ex = 0` in `var` (see [`echo_entry`]): `Some` of the entry

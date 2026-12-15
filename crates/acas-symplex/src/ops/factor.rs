@@ -111,17 +111,18 @@ fn factor_integer(n: &BigInt) -> Expr {
 /// names none: `2^11 - 1` is 2047 and factors like the literal. A constant that does not simplify
 /// to such an integer (a fraction, `sin(1)`, a failed simplification) is not one.
 fn constant_integer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Option<BigInt> {
-    let value = match expr {
-        Expr::Int(n) => return (*n >= BigInt::from(2)).then(|| n.clone()),
+    let candidate = match expr {
+        Expr::Int(n) => n.clone(),
         Expr::Node(..) if vars.is_empty() && !has_free_variable(expr) => {
-            super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?
+            let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
+            match output.results.as_slice() {
+                [Expr::Int(n)] => n.clone(),
+                _ => return None,
+            }
         }
         _ => return None,
     };
-    match value.results.as_slice() {
-        [Expr::Int(n)] if *n >= BigInt::from(2) => Some(n.clone()),
-        _ => None,
-    }
+    (candidate >= BigInt::from(2)).then_some(candidate)
 }
 
 /// Trivial: the common factor of the terms (`factor_terms`), pulled out in our AST; the input
