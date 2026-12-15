@@ -505,11 +505,8 @@ fn declare_refuses_a_name_that_is_not_one_variable() {
             domain: "positive".to_owned(),
         });
         apply(&mut state, req);
-        assert_eq!(
-            text_reply(&rx),
-            Err("a variable name".to_owned()),
-            "{name:?}"
-        );
+        let error = text_reply(&rx).expect_err("a refused name");
+        assert!(error.contains(name), "{name:?}: {error}");
     }
     assert!(state.session.entries().is_empty());
     assert!(state.session.assumptions().is_empty());

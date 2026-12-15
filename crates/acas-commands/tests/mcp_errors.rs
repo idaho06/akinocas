@@ -1,0 +1,191 @@
+//! The error texts of the MCP requests: a parse error names its kind, its place, the offending
+//! text and the error's own suggestion, and points at the right tool when the input is a command
+//! written as a function or an Author guess; a rejected name says why. Nothing is appended when a
+//! request fails.
+
+use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
+
+use acas_commands::{
+    Action, AppState, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
+};
+use acas_engine::TrigMode;
+
+/// Applies `kind` to `state` and returns the reply.
+fn reply_to(state: &mut AppState, kind: McpRequestKind) -> McpReply {
+    let (tx, rx): (_, Receiver<McpReply>) = channel();
+    let request = McpRequest {
+        kind,
+        reply: ReplyTx(Arc::new(tx)),
+    };
+    update(state, &Registry::builtin(), Action::Mcp(request));
+    rx.recv().expect("a reply")
+}
+
+/// The error text of a request that fails with a text or parse reply.
+fn error_of(state: &mut AppState, kind: McpRequestKind) -> String {
+    match reply_to(state, kind) {
+        McpReply::Text(Err(error)) | McpReply::Parse(Err(error)) => error,
+        other => panic!("expected an error reply, got {other:?}"),
+    }
+}
+
+/// The error of Simplify on `expr`.
+fn simplify_error(expr: &str) -> String {
+    let mut state = AppState::new();
+    let error = error_of(
+        &mut state,
+        McpRequestKind::RunOp {
+            expr: expr.to_owned(),
+            op: McpOp::Simplify {
+                trig: TrigMode::Auto,
+            },
+            command: "simplify".to_owned(),
+            time_limit_ms: 5000,
+            order: None,
+        },
+    );
+    assert!(state.session.entries().is_empty(), "{expr}");
+    error
+}
+
+/// The error of the `parse` tool on `expr`.
+fn parse_error(expr: &str) -> String {
+    let mut state = AppState::new();
+    error_of(
+        &mut state,
+        McpRequestKind::Parse {
+            expr: expr.to_owned(),
+        },
+    )
+}
+
+/// The error of `declare` of `name`.
+fn declare_error(name: &str) -> String {
+    let mut state = AppState::new();
+    let error = error_of(
+        &mut state,
+        McpRequestKind::Declare {
+            name: name.to_owned(),
+            domain: "positive".to_owned(),
+        },
+    );
+    assert!(state.session.entries().is_empty(), "{name:?}");
+    error
+}
+
+/// The error of `declare_function` of `name` with `params`.
+fn declare_function_error(name: &str, params: &[&str]) -> String {
+    let mut state = AppState::new();
+    let error = error_of(
+        &mut state,
+        McpRequestKind::DeclareFunction {
+            name: name.to_owned(),
+            params: params.iter().map(|p| (*p).to_owned()).collect(),
+            body: "x".to_owned(),
+        },
+    );
+    assert!(state.session.entries().is_empty(), "{name} {params:?}");
+    error
+}
+
+#[test]
+fn a_parse_error_names_its_kind_its_place_and_the_offending_text() {
+    let error = parse_error("2 + * 3");
+    assert!(error.contains("unexpected token"), "{error}");
+    assert!(error.contains("bytes 4..5"), "{error}");
+    assert!(error.contains("`*`"), "{error}");
+}
+
+#[test]
+fn an_unexpected_end_quotes_no_text() {
+    let error = parse_error("(1 - x");
+    assert!(error.contains("unexpected end of input"), "{error}");
+}
+
+#[test]
+fn the_suggestion_of_the_parse_error_is_part_of_the_message() {
+    let error = parse_error("sin 2x");
+    assert!(error.contains("ambiguous function argument"), "{error}");
+    assert!(error.contains("write"), "{error}");
+}
+
+#[test]
+fn a_command_written_as_a_function_points_at_the_tool_of_that_name() {
+    for expr in ["solve(sin(x)=1/2,x)", "solve(x^2=4,x)"] {
+        let error = simplify_error(expr);
+        assert!(error.contains("`solve` tool"), "{expr}: {error}");
+    }
+    let error = parse_error("solve(sin(x)=1/2,x)");
+    assert!(error.contains("`solve` tool"), "{error}");
+}
+
+#[test]
+fn a_trailing_equals_points_at_append() {
+    let error = simplify_error("38*42=");
+    assert!(error.contains("`append` tool"), "{error}");
+    assert!(error.contains("trailing `=`"), "{error}");
+}
+
+#[test]
+fn an_ordinary_parse_error_carries_no_pointer_to_a_tool() {
+    let error = simplify_error("2 + * 3");
+    assert!(!error.contains("tool"), "{error}");
+}
+
+#[test]
+fn declare_says_why_a_name_is_refused() {
+    let error = declare_error("pi");
+    assert!(
+        error.contains("`pi`") && error.contains("reserved"),
+        "{error}"
+    );
+    let error = declare_error("i");
+    assert!(
+        error.contains("`i`") && error.contains("imaginary unit"),
+        "{error}"
+    );
+    for name in ["2+x", "a b"] {
+        let error = declare_error(name);
+        assert!(
+            error.contains(&format!("`{name}`")) && error.contains("not a single name"),
+            "{error}"
+        );
+    }
+    let error = declare_error("");
+    assert!(error.contains("empty"), "{error}");
+}
+
+#[test]
+fn declare_function_names_the_function_and_says_why() {
+    let error = declare_function_error("sin", &["x"]);
+    assert!(
+        error.contains("`sin`") && error.contains("built-in function"),
+        "{error}"
+    );
+    let error = declare_function_error("pi", &["x"]);
+    assert!(
+        error.contains("`pi`") && error.contains("reserved"),
+        "{error}"
+    );
+}
+
+#[test]
+fn declare_function_names_the_parameter_and_says_why() {
+    let error = declare_function_error("line", &["g", "h", "i", "j"]);
+    assert!(
+        error.contains("parameter `i`") && error.contains("imaginary unit"),
+        "{error}"
+    );
+    let error = declare_function_error("f", &["x", "x"]);
+    assert!(
+        error.contains("parameter `x`") && error.contains("repeated"),
+        "{error}"
+    );
+    let error = declare_function_error("f", &["sin"]);
+    assert!(
+        error.contains("parameter `sin`") && error.contains("built-in function"),
+        "{error}"
+    );
+    let error = declare_function_error("f", &[]);
+    assert!(error.contains("at least one parameter"), "{error}");
+}
