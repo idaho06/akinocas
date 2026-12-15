@@ -31,8 +31,8 @@ impl Engine for SymplexEngine {
     /// carries no unit), then — except Solve and Check, which keep their expression — replaces
     /// every evaluable `vector`/`iterates` generator in it by the list it builds (see
     /// [`ops::lists`]), so a bound such as `3*deg` is a number by then, and then — except
-    /// Simplify, whose walk evaluates them (see [`ops::simplify`]) — replaces every evaluable
-    /// `mod`/`gcd`/`lcm`/`comb` call in it by its value (see [`ops::integers`]). The operation
+    /// Simplify, whose walk evaluates them (see `ops::simplify`) — replaces every evaluable
+    /// `mod`/`gcd`/`lcm`/`comb` call in it by its value (see `ops::integers`). The operation
     /// is dispatched to its module in [`ops`]. `Simplify` gives one result; a relation is
     /// simplified side by side and keeps the head the user typed. Every operation gets the
     /// request's settings; the cancel token is not used yet (the worker enforces the time
@@ -111,8 +111,8 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
-/// by its value (see [`ops::integers`]), for every operation except Simplify — whose walk
-/// already evaluates them (see [`ops::simplify`]) — so Expand, Factor, Approximate, Solve and
+/// by its value (see `ops::integers`), for every operation except Simplify — whose walk
+/// already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve and
 /// Check see the calls as numbers. An expression with no evaluable call is left as it is.
 fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
     if !matches!(op, EngineOp::Simplify { .. })
