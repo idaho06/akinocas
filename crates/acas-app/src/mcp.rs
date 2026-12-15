@@ -26,10 +26,28 @@ pub fn display_available() -> bool {
     )
 }
 
+/// Forwards every request of `requests` to `app_tx` and asks `ctx` to repaint afterwards.
+/// The request is waiting in the app's channel when the window is woken, because egui runs
+/// the repaint callback synchronously inside `request_repaint`: an idle window that wakes to
+/// an empty channel would sleep again until the next input, leaving the request unanswered.
+/// The relay ends when `requests` ends or when the window is gone (`app_tx.send` fails).
+pub fn relay_requests(
+    requests: Receiver<McpRequest>,
+    app_tx: Sender<McpRequest>,
+    ctx: &egui::Context,
+) {
+    for request in requests {
+        if app_tx.send(request).is_err() {
+            break;
+        }
+        ctx.request_repaint();
+    }
+}
+
 /// Starts the windowed `--mcp` mode's server against `ctx` and returns the app end of the
 /// request channel for [`crate::app::AkinoApp::with_mcp_requests`] plus the sender for
 /// [`crate::app::AkinoApp::with_mcp_notify`]: the server thread forwards every request on a
-/// channel, and a relay thread passes it to the returned receiver after asking `ctx` for a
+/// channel, and a relay thread passes it to the returned receiver before asking `ctx` for a
 /// repaint — the window repaints on engine replies and input only, so without the nudge an
 /// idle window would not drain the channel until the next input. The app pings the returned
 /// sender once per frame in which the session revision changed, so subscribed MCP clients
@@ -44,12 +62,7 @@ pub fn spawn_windowed_server(ctx: egui::Context) -> (Receiver<McpRequest>, Sende
     });
     let (app_tx, app_rx) = mpsc::channel::<McpRequest>();
     std::thread::spawn(move || {
-        for request in forward_rx {
-            ctx.request_repaint();
-            if app_tx.send(request).is_err() {
-                break;
-            }
-        }
+        relay_requests(forward_rx, app_tx, &ctx);
     });
     (app_rx, notify_tx)
 }
