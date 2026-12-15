@@ -74,6 +74,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0050](adr/0050-rational-cancellation-and-symbolic-linear-systems.md) | Rational pass in Simplify (cancel over all variables, sum fractions with one denominator, keep different ones apart), `solve` of symbolic and dependent linear systems with `linsolve` and `@n` arbitrary constants | Proposed |
 | [0051](adr/0051-trigonometry-expand-to-a-fixed-point.md) | Trigonometry Expand to a fixed point (`trig` on MCP `simplify`, `tan`/`cot`, parity and constants folded), reduction of `pi` shifts in Auto, forms differ from Derive's by decision | Decided |
 | [0052](adr/0052-trig-values-at-rational-multiples-of-pi.md) | Simplify evaluates `sin`/`cos`/`tan`/`cot`/`sec`/`csc` at rational multiples of pi with denominators 5, 8, 10, 12 (Derive's set), through symplex `eval`; forms accepted by equivalence | Proposed |
+| [0053](adr/0053-mcp-reply-and-argument-ergonomics.md) | MCP: compact replies by default (`compact`/`text`/`json`), numbers accepted as expressions, descriptive parse and declare errors, `transient` engine calls, negative literals printed as negations | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

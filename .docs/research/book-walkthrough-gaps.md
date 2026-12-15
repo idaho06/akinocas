@@ -49,18 +49,25 @@ Priority order, my suggestion:
     `substitute` leaves `--5` and `+ -547/39` (parses, but ugly); `factor` of an equation also
     normalises the right side, which the book wants left alone ("record a guess").
 
-## MCP ergonomics found on the way
+## MCP ergonomics found on the way (fixes: plan P11.17, ADR 0053)
 
-- `plot` always returns the whole SVG as text (≈48 KB for five curves). An option to return only the
-  `curves #n` line would save an agent's context.
-- Argument typing is uneven: `xmin/xmax/...` are numbers, `t_min/t_max` strings (an integer is
-  rejected with "expected a string").
-- `append "38*42="` stores `38*42 = 1596` (syntax rule R1), but `simplify "38*42="` is a parse error.
-- One run on the debug binary hung on the first `settings` call; not reproduced with the release
-  binary. Worth a look if a debug build is meant to serve MCP.
-- Interactive-only book material has no MCP equivalent and was not exercised: marker reading,
-  F9/F10 zoom, Center, Ticks, Options Precision Mixed, F3 copy. (Zoom and view exist through
-  `plot` `set_view`.)
+1. `plot` always returns the whole SVG as text (about 48 KB for five curves); no way to ask for the `curves #n` line alone.
+2. Argument typing is uneven: `xmin/xmax/...` are numbers, `t_min/t_max` and the other input-syntax arguments strings (an integer is
+   rejected with "expected a string").
+3. `append "38*42="` stores `38*42 = 1596` (syntax rule R1), but `simplify "38*42="` is a parse error; the resource does not say the
+   trailing `=` is an `append` feature.
+4. Parse errors say only `unexpected token at bytes 14..15` (no offending text, no hint, nothing pointing at the tool for
+   `solve(…)`); `declare_function` with the parameter `i` answers "distinct variable names as parameters" whatever the reason.
+5. Every engine call appends an entry (the walkthrough reached `#439`); only `plot` has `transient`. A `declare` leaks into later
+   results until `undo`/`reset` (`integrate 1/x` after `declare x negative` gave `ln(-x)`; that was test pollution, not an engine bug).
+6. A text reply is two blocks, the canonical text and the same results as LaTeX (each result on its own line); the second block is rarely
+   wanted by an agent. (An earlier note here said twelve blocks for `solve x^6-1=0`: it is two blocks with six lines each.)
+7. `substitute` does not simplify and prints negative values as `--5` and `+ -547/39`: a negative numeric literal has the printer level
+   of an atom.
+8. Unconfirmed: the first `settings` call on the 836 MB debug binary did not return (killed after minutes); not reproduced with the
+   release binary. Either a slow debug build or a wait on the window's loop; not investigated yet.
+- Interactive-only book material has no MCP equivalent and was not exercised: marker reading, F9/F10 zoom, Center, Ticks, Options
+  Precision Mixed, F3 copy. (Zoom and view exist through `plot` `set_view`.)
 
 ## Not gaps (checked)
 

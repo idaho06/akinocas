@@ -3789,6 +3789,17 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   (one shared bottom-up rewrite for `fold`, `reduce_shifts` and `evaluate_calls`); `just ci`, `just doc` and `just mcp-smoke` green and a windowed replay
   (`sin(15deg)`, `cos(pi/5)`, `vector(sin(15 k deg), k, 0, 6)`; `sin(pi/7)`, `sin(pi/16)`, `sin(pi/18)` unchanged). Open: the owner confirms ADR 0052.
 
+### P11.17 MCP ergonomics (ADR 0053)
+- **Executor:** Claude (ADR, tests, docs, verification) → vibe, one job per step, then vibe `simplify` after each feat.
+- **Steps:** A printer: a negative numeric literal prints as a negation (`acas-expr/src/print/`); B descriptive parse and declare errors, the
+  trailing `=` pointer (`acas-commands` `mcp.rs`, `declare_form.rs`); C `InputText`, numbers accepted for input-syntax arguments
+  (`acas-mcp`); E `compact` default reply format (`acas-mcp` `tools.rs`, `content.rs`, README, the tests that pin two blocks); D `transient`
+  on the engine tools and `substitute` (`acas-commands` `mcp.rs`, `run.rs`; `acas-mcp`); F display-free investigation of the debug-build hang.
+- **Acceptance:** each step test-first; `just ci`, `just doc`, `just mcp-smoke`; a windowed replay of the failing walkthrough calls (see
+  ADR 0053 and the plan) shows one-line `plot` replies, one block per engine reply, numbers accepted, descriptive errors, no entry with
+  `transient`, and `-(-5)` / ` - 547/39` from `substitute`.
+- **Source:** [research/book-walkthrough-gaps.md](research/book-walkthrough-gaps.md), MCP ergonomics section.
+
 ### P11.5 Numeric roots and `LambertW`
 - **Executor:** Claude spike (does `ops/approximate.rs` evaluate `RootOf`/`LambertW`?), then vibe.
 - **Scope:** `acas-expr` (`lambertw(x, k)` round-trips), `acas-symplex`.
