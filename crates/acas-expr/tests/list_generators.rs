@@ -92,7 +92,7 @@ fn a_wrong_argument_count_is_an_error_naming_the_function() {
     for (text, name, found) in [
         ("vector(k, k)", "vector", 2),
         ("vector(k, k, 1, 2, 3, 4)", "vector", 6),
-        ("iterates(x, x, 1)", "iterates", 3),
+        ("iterates(x, x)", "iterates", 2),
         ("iterates(x, x, 1, 2, 3)", "iterates", 5),
     ] {
         let err = parse(text, &ctx(InputMode::Word)).expect_err(text);
