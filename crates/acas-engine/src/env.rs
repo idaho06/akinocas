@@ -111,19 +111,15 @@ impl Env {
                     for child in children {
                         walked.push(self.walk(child, lookup, stack, shadowed)?);
                     }
-                    if let Head::Call(name) = head {
-                        match lookup.function(name, children.len()) {
-                            Some((params, value)) => {
-                                enter(stack, name)?;
-                                let pairs: Vec<(Expr, Expr)> =
-                                    params.iter().cloned().zip(walked).collect();
-                                let body = acas_expr::substitute_text(value, &pairs);
-                                let expanded = self.walk(&body, lookup, stack, shadowed)?;
-                                stack.pop();
-                                Ok(expanded)
-                            }
-                            None => Ok(Expr::Node(head.clone(), walked)),
-                        }
+                    if let Head::Call(name) = head
+                        && let Some((params, value)) = lookup.function(name, children.len())
+                    {
+                        enter(stack, name)?;
+                        let pairs: Vec<(Expr, Expr)> = params.iter().cloned().zip(walked).collect();
+                        let body = acas_expr::substitute_text(value, &pairs);
+                        let expanded = self.walk(&body, lookup, stack, shadowed)?;
+                        stack.pop();
+                        Ok(expanded)
                     } else {
                         Ok(Expr::Node(head.clone(), walked))
                     }

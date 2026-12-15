@@ -28,6 +28,13 @@ pub(crate) fn order_above_cap_message() -> String {
     format!("derivative order above {MAX_DIFF_ORDER}")
 }
 
+/// The call name a held `Sum` node becomes when its index is not a symbol (see
+/// [`sum_or_product`]); [`crate::from_tree`] reads the name back.
+pub(crate) const SUM_HELD: &str = "sum_held";
+
+/// The call name a held `Product` node becomes; see [`SUM_HELD`].
+pub(crate) const PRODUCT_HELD: &str = "product_held";
+
 /// Converts an expression to a symplex tree.
 pub fn to_tree(expr: &Expr) -> Result<ExprTree, ConvertError> {
     match expr {
@@ -351,16 +358,13 @@ fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
 /// `Sum [f, k, a, b]` or `Product [f, k, a, b]`: symplex's sum or product node when the index
 /// `k` is a symbol. An index that is not a symbol leaves no variable to sum over — symplex would
 /// otherwise sum the body over the number itself, so `sum(5^2, 5, 1, 3)` would evaluate to 75 —
-/// and the node instead becomes a call of `sum_held` / `product_held`, a name symplex reads as an
-/// undefined function (neither built in nor reserved), which keeps the node unevaluated through
-/// the engine round trip and lets it come back unchanged.
+/// and the node instead becomes a call of [`SUM_HELD`] / [`PRODUCT_HELD`], a name symplex reads
+/// as an undefined function (neither built in nor reserved), which keeps the node unevaluated
+/// through the engine round trip and lets it come back unchanged.
 fn sum_or_product(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
-    let [_, index, ..] = children else {
-        return Err(malformed(head, children.len(), "4"));
-    };
-    let [body, var, lower, upper] = args::<4>(head, children)?;
-    if matches!(index, Expr::Sym(_)) {
-        let (body, var, lower, upper) = (bx(body), bx(var), bx(lower), bx(upper));
+    // `args` reports any other arity with the same malformed error.
+    let [body, var, lower, upper] = args::<4>(head, children)?.map(bx);
+    if matches!(children[1], Expr::Sym(_)) {
         Ok(match head {
             Head::Sum => ExprTree::Sum {
                 body,
@@ -377,12 +381,12 @@ fn sum_or_product(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertErr
         })
     } else {
         let name = match head {
-            Head::Sum => "sum_held",
-            _ => "product_held",
+            Head::Sum => SUM_HELD,
+            _ => PRODUCT_HELD,
         };
         Ok(ExprTree::Apply {
             name: name.to_owned(),
-            args: vec![body, var, lower, upper],
+            args: vec![*body, *var, *lower, *upper],
         })
     }
 }

@@ -12,6 +12,7 @@ use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::ConvertError;
+use crate::to_tree::{PRODUCT_HELD, SUM_HELD};
 
 /// The function name of a `RootOf` node — the one place the string is spelled.
 pub(crate) const ROOT_OF: &str = "RootOf";
@@ -224,7 +225,7 @@ fn root_of(
 
 /// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
 /// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or
-/// product call (`sum_held` / `product_held` with four arguments, see [`crate::to_tree`]) a
+/// product call ([`SUM_HELD`] / [`PRODUCT_HELD`] with four arguments, see [`crate::to_tree`]) a
 /// `Sum` / `Product` node, a one-argument `transpose` application the transpose's own head, a
 /// built-in name a function, anything else a call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
@@ -259,12 +260,12 @@ fn one_sided_limit(name: &str) -> Option<&'static str> {
     }
 }
 
-/// The head of the held sum or product call `name` (`sum_held` / `product_held`, see
+/// The head of the held sum or product call `name` ([`SUM_HELD`] / [`PRODUCT_HELD`], see
 /// [`crate::to_tree`]), if it is one.
 fn held_sum_or_product(name: &str) -> Option<Head> {
     match name {
-        "sum_held" => Some(Head::Sum),
-        "product_held" => Some(Head::Product),
+        SUM_HELD => Some(Head::Sum),
+        PRODUCT_HELD => Some(Head::Product),
         _ => None,
     }
 }
