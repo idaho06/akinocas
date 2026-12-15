@@ -1074,3 +1074,141 @@ fn an_unknown_trig_value_is_invalid_params_naming_the_choices() {
     let (_, record) = s.finish();
     assert_eq!(record, json!([]), "no engine request was made");
 }
+
+#[test]
+fn an_integer_is_an_expression_wherever_input_syntax_is_expected() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["1"], "note": null}},
+        {"Ok": {"results": ["4"], "note": null}},
+        {"Ok": {"results": ["-3"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "integrate",
+        json!({"expr": "2x", "var": "x", "lower": 0, "upper": 1}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(3, "simplify", json!({"expr": 4}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(
+        4,
+        "limit",
+        json!({"expr": "x^2", "var": "x", "at": -2, "side": "left"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let (_, record) = s.finish();
+    assert_eq!(
+        record[0]["op"]["Simplify"]["expr"],
+        json!("int(2*x, x, 0, 1)"),
+        "{record}"
+    );
+    assert_eq!(record[1]["op"]["Simplify"]["expr"], json!("4"), "{record}");
+    let limit = record[2]["op"]["Simplify"]["expr"].as_str().expect("text");
+    assert!(limit.contains("-2"), "{record}");
+}
+
+#[test]
+fn a_float_and_a_negative_number_are_accepted_as_plot_parameter_bounds() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    for (id, bounds) in [
+        (2, json!({"t_min": 0, "t_max": 4})),
+        (3, json!({"t_min": -1.5, "t_max": 6.28})),
+    ] {
+        let mut arguments = json!({"exprs": ["[cos(t), sin(t)]"]});
+        for (key, value) in bounds.as_object().expect("an object") {
+            arguments[key] = value.clone();
+        }
+        let res = s.call(id, "plot", arguments);
+        assert_ne!(res["result"]["isError"], json!(true), "{res}");
+        assert!(Server::text(&res).contains("curve"), "{res}");
+    }
+    s.finish();
+}
+
+#[test]
+fn numbers_are_accepted_inside_lists_pairs_and_rows() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": [2, "x"]}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("curves"), "{res}");
+    let res = s.call(
+        3,
+        "substitute",
+        json!({"expr": "x + y", "pairs": [["x", 3], ["y", 4]]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Server::text(&res).contains("3 + 4"), "{res}");
+    let res = s.call(
+        4,
+        "declare_vector",
+        json!({"name": "v", "values": [1, 2, "x"]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let res = s.call(
+        5,
+        "declare_matrix",
+        json!({"name": "m", "rows": [[1, 2], [3, 4]]}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    s.finish();
+}
+
+#[test]
+fn a_boolean_or_null_where_an_expression_goes_is_refused_with_a_clear_message() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    for (id, arguments) in [
+        (2, json!({"expr": true})),
+        (3, json!({"expr": null})),
+        (4, json!({"expr": ["x"]})),
+    ] {
+        let res = s.call(id, "simplify", arguments.clone());
+        assert_eq!(res["error"]["code"], json!(-32602), "{arguments}: {res}");
+        let message = res["error"]["message"].as_str().expect("a message");
+        assert!(
+            message.contains("an expression as a string or a number"),
+            "{arguments}: {message}"
+        );
+    }
+    let (_, record) = s.finish();
+    assert_eq!(record, json!([]), "no engine request was made");
+}
+
+#[test]
+fn the_schema_of_an_expression_is_a_string_or_a_number_and_a_name_stays_a_string() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let schema_of = |tool: &str, property: &str| -> String {
+        tools
+            .iter()
+            .find(|t| t["name"] == json!(tool))
+            .unwrap_or_else(|| panic!("no tool {tool}"))["inputSchema"]["properties"][property]
+            .to_string()
+    };
+    for (tool, property) in [
+        ("simplify", "expr"),
+        ("integrate", "lower"),
+        ("limit", "at"),
+        ("plot", "t_min"),
+        ("define", "rhs"),
+    ] {
+        let schema = schema_of(tool, property);
+        assert!(
+            schema.contains("string") && schema.contains("number"),
+            "{tool}.{property}: {schema}"
+        );
+    }
+    for (tool, property) in [("integrate", "var"), ("declare", "name")] {
+        let schema = schema_of(tool, property);
+        assert!(
+            schema.contains("string") && !schema.contains("number"),
+            "{tool}.{property}: {schema}"
+        );
+    }
+    s.finish();
+}
