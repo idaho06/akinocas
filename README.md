@@ -91,9 +91,14 @@ the session itself
 line and a `from: …` line naming the tool and the `#k` entries it referenced, or `from:
 typed` for a typed entry. The
 engine tools
-and `plot` take an optional `format` argument: `"json"` adds a machine-readable
-`structuredContent` object to the reply — `{entry, canonical, latex, mathml, note}` for an
-engine result, `{curves, exprs, svg}` for `plot` — next to the usual text blocks. With a display the
+and `plot` take an optional `format` argument: `"compact"` (the default) replies the canonical
+text — for `plot` the `curves #n: …` line only; `"text"` adds the LaTeX block (for `plot` the SVG
+picture); `"json"` adds a machine-readable `structuredContent` object — `{entry, canonical, latex,
+mathml, note}` for an engine result, `{curves, exprs, svg}` for `plot` — next to the compact text.
+The engine tools and `substitute` also take `transient`: the reply is the same, but no entry is
+appended, so a scratch question leaves the session as it was. Arguments that hold an expression
+(`expr`, `lower`, `upper`, `at`, `t_min`, …) accept a JSON number as well as a string. A trailing
+`=` (`38*42=`, an Author guess) works in `append` only. With a display the
 window opens too and mirrors the session as the tools work; `--mcp --headless` (or no display)
 serves windowless. `akinocas --mcp FILE.acas` starts from a session file.
 
