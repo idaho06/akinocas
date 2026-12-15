@@ -111,6 +111,9 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **M2 (D)** `*`, `·` and implicit multiplication denote the same operation. Their precedence is equal
   in `normal` mode; see P-table for `tight`.
 - **M3 (P)** Two adjacent numbers multiply: `2 3` = `2·3` (the preview shows `2·3`).
+- **M3a (D)** A `.` with no digit after it is the product, as `*`, after a name, `)` or `]` (`m.m`, `(a+b).(c+d)`), and after a
+  number only with whitespace before it: `[[1, 2], [3, 4]]^-1 . [5, 6]` and `2 . [1, 2]` multiply; `2.[1, 2]` and `2.5.[1, 2]` stay
+  malformed numbers, as in Derive (ADR 0055, check 110).
 
 ## 5. Function application
 
@@ -159,7 +162,11 @@ gives the built-in function names, constants, Greek names and the session's **us
   `log(x)` is the natural logarithm (same as `ln(x)`), and `log(x, b)` is the logarithm to base
   `b`, as in Derive. Inverse functions are spelled only `asin`, `acos`, … (no `arcsin` synonyms).
   In character mode these names take part in the longest match (N2), so `max` is the function,
-  not `m·a·x`. Engine-only functions (`RootOf`, `Si`, `LambertW`, …) cannot be typed in v1.
+  not `m·a·x`. `mod`, `gcd`, `lcm` and `comb` evaluate on exact numbers ([ADR 0055](adr/0055-integer-functions-abs-solve-and-readable-names.md)).
+  The special functions the engine prints — `Beta`, `Ci`, `Digamma`, `DiracDelta`, `Ei`, `Erfc`, `Heaviside`,
+  `KroneckerDelta`, `LambertW`, `Li`, `LogGamma`, `Polygamma`, `Si`, `Zeta` — are typed exactly as printed: capitalised,
+  case-sensitive, in every mode, with no lower-case alias (`si`, `ei`, `li` stay products and `zeta` stays the Greek letter); `Beta`,
+  `KroneckerDelta` and `Polygamma` take two arguments, the rest one. Other engine-only functions (`RootOf`, …) cannot be typed in v1.
   `gamma` is also a Greek name: `gamma(` is the Gamma function, and `gamma` without `(` is the
   variable γ (no F2 shortcut for it). Decided by the owner on 2026-12-02; F2a, F2b, F3, F4 and
   §5 row 12 confirmed the same day.
