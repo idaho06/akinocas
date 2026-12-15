@@ -1,8 +1,8 @@
 //! Printers: expression tree → text, plus the small helpers both printers share.
 
-use crate::ast::{Expr, Head};
+use crate::ast::{Decimal, Expr, Head};
 use crate::names::{CONSTANTS, GREEK_NAMES, is_angle_unit};
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
 
 pub mod canonical;
 pub mod latex;
@@ -27,6 +27,9 @@ pub(crate) enum Level {
 /// overrides this.
 pub(crate) fn level_of(expr: &Expr) -> Level {
     match expr {
+        // A negative literal prints with a leading minus, so it binds like a `Neg`.
+        Expr::Int(n) if n.sign() == Sign::Minus => Level::Neg,
+        Expr::Decimal(d) if d.mantissa.sign() == Sign::Minus => Level::Neg,
         Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
         // A rational prints as a quotient, so it binds like a `Div`.
         Expr::Rational(_) => Level::Product,
@@ -76,6 +79,41 @@ pub(crate) fn neg_operand(term: &Expr) -> Option<&Expr> {
         Some(u)
     } else {
         None
+    }
+}
+
+/// The absolute value of a negative numeric literal — an `Int < 0`, a `Rational` with a
+/// negative numerator, a `Decimal` with a negative mantissa — as the literal that prints
+/// without the sign; `None` for anything else.
+pub(crate) fn abs_literal(expr: &Expr) -> Option<Expr> {
+    match expr {
+        Expr::Int(n) if n.sign() == Sign::Minus => Some(Expr::Int(-n.clone())),
+        Expr::Rational(r) if r.numer().sign() == Sign::Minus => Some(Expr::Rational(-r.clone())),
+        Expr::Decimal(d) if d.mantissa.sign() == Sign::Minus => Some(Expr::Decimal(Decimal {
+            mantissa: -d.mantissa.clone(),
+            exp10: d.exp10,
+        })),
+        _ => None,
+    }
+}
+
+/// Whether the printed text of `expr` starts with a minus sign: a `Neg` node, a negative
+/// numeric literal, a `Mul` or `Add` whose first child does, or a `Div` whose numerator
+/// does — unless `fractions_delimit`, for the printers whose fractions delimit themselves
+/// (LaTeX `\frac{…}{…}`, MathML `<mfrac>`), where a quotient never starts with a sign.
+pub(crate) fn leading_minus(expr: &Expr, fractions_delimit: bool) -> bool {
+    match expr {
+        Expr::Node(Head::Neg, _) => true,
+        Expr::Node(Head::Mul | Head::Add, children) => children
+            .first()
+            .is_some_and(|first| leading_minus(first, fractions_delimit)),
+        Expr::Node(Head::Div, children) => {
+            !fractions_delimit
+                && children
+                    .first()
+                    .is_some_and(|num| leading_minus(num, fractions_delimit))
+        }
+        _ => abs_literal(expr).is_some(),
     }
 }
 

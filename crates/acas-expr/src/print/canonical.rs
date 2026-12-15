@@ -7,8 +7,8 @@
 //! `parse_canonical(&print_canonical(e)) == Ok(e)`.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_int_one, level_of, neg_operand,
-    write_decimal_point,
+    Level, abs_literal, declaration_parts, factor_level, interval_shape, is_int_one, leading_minus,
+    level_of, neg_operand, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
@@ -65,7 +65,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
             }),
             Head::Neg => write_unary(children, out, |u, out| {
                 out.push('-');
-                write_expr(u, Level::Neg, out);
+                write_after_minus(u, Level::Neg, out);
             }),
             Head::Pow => write_binary(children, out, |a, b, out| {
                 write_expr(a, Level::Postfix, out);
@@ -163,19 +163,41 @@ fn write_decimal(d: &Decimal, out: &mut String) {
     }
 }
 
-/// Appends an `Add`: terms at product level; a `Neg` term after the first becomes ` - u`, where
-/// the parser reads a full product after the `-` (so `a - 2*x`, `a - -b`, `a - (b + c)`).
+/// Appends an `Add`: terms at product level; a `Neg` term after the first becomes ` - u`,
+/// a negative literal ` - ` its absolute value, and any other later term that prints with
+/// a leading minus is wrapped whole after ` + ` — so no sign ever follows a sign. The
+/// parser reads a full product after the `-` (so `a - 2*x`, `a - (b + c)`).
 fn write_sum(terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
-            if let Some(u) = neg_operand(term) {
+            let abs = abs_literal(term);
+            if let Some(u) = neg_operand(term).or(abs.as_ref()) {
                 out.push_str(" - ");
-                write_expr(u, Level::Product, out);
+                write_after_minus(u, Level::Product, out);
+                continue;
+            }
+            if leading_minus(term, false) {
+                out.push_str(" + ");
+                out.push('(');
+                write_bare(term, out);
+                out.push(')');
                 continue;
             }
             out.push_str(" + ");
         }
         write_expr(term, Level::Product, out);
+    }
+}
+
+/// Appends `u` where a minus sign has just been printed, at level `min`: parenthesised when
+/// its printed text starts with a minus, so the two signs never end up in a row.
+fn write_after_minus(u: &Expr, min: Level, out: &mut String) {
+    if leading_minus(u, false) {
+        out.push('(');
+        write_bare(u, out);
+        out.push(')');
+    } else {
+        write_expr(u, min, out);
     }
 }
 

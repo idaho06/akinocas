@@ -71,8 +71,8 @@ fn c5_doc_examples() {
 fn c5_signs() {
     check(add(vec![neg(a()), b()]), "-a + b");
     check(add(vec![a(), neg(mul(vec![int(2), x()]))]), "a - 2*x");
-    check(add(vec![a(), mul(vec![neg(int(2)), x()])]), "a + -2*x");
-    check(add(vec![a(), neg(neg(b()))]), "a - -b");
+    check(add(vec![a(), mul(vec![neg(int(2)), x()])]), "a + (-2*x)");
+    check(add(vec![a(), neg(neg(b()))]), "a - (-b)");
     check(add(vec![a(), neg(add(vec![b(), c()]))]), "a - (b + c)");
     check(mul(vec![neg(int(2)), pow(x(), int(2))]), "-2*x^2");
     check(neg(pow(x(), int(2))), "-x^2");

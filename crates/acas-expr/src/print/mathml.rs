@@ -2,11 +2,13 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one, is_trailing_deg,
-    level_of as base_level_of, neg_operand, product_needs_dot, write_decimal_point,
+    Level, abs_literal, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
+    is_trailing_deg, leading_minus, level_of as base_level_of, neg_operand, product_needs_dot,
+    write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first};
+use num_bigint::Sign;
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,10 +49,11 @@ fn highlight_attr(theme: &MathTheme) -> String {
 }
 
 /// The level at which `expr` binds on its own in MathML, beyond the shared [`base_level_of`]:
-/// `25 · 10²` is a product, and `a mod b` binds like a product factor.
+/// `25 · 10²` is a product, and `a mod b` binds like a product factor. A decimal with a
+/// negative mantissa keeps the `Neg` level the shared rule gives it.
 fn level_of(expr: &Expr) -> Level {
     match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
+        Expr::Decimal(d) if d.exp10 >= 0 && d.mantissa.sign() != Sign::Minus => Level::Product,
         _ if is_mod(expr) => Level::Product,
         _ => base_level_of(expr),
     }
@@ -61,13 +64,15 @@ fn is_mod(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Fn(name), children) if name.as_str() == "mod" && children.len() == 2)
 }
 
-/// Whether a power base or factorial operand prints without parentheses: a name, an
-/// integer, a point decimal, or a call that is not `mod` — the transpose included, like the
-/// one-argument functions.
+/// Whether a power base or factorial operand prints without parentheses: a name, a
+/// non-negative integer, a non-negative point decimal, or a call that is not `mod` — the
+/// transpose included, like the one-argument functions.
 fn base_is_bare(expr: &Expr) -> bool {
     match expr {
-        Expr::Sym(_) | Expr::Int(_) => true,
-        Expr::Decimal(d) => d.exp10 < 0,
+        Expr::Sym(_) => true,
+        // A negative number prints with a leading minus, so as a base it is parenthesised.
+        Expr::Int(n) => n.sign() != Sign::Minus,
+        Expr::Decimal(d) => d.exp10 < 0 && d.mantissa.sign() != Sign::Minus,
         Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _) => {
             !is_mod(expr)
         }
@@ -195,8 +200,15 @@ impl Printer<'_> {
     }
 
     /// Appends `expr` without the parentheses [`Printer::write_expr`] would add: the node's
-    /// own element, nothing else.
+    /// own element, nothing else. A negative numeric literal prints like the negation it
+    /// stands for: the minus as a sign of its own, never inside a number token.
     fn write_bare(&mut self, expr: &Expr, in_exp: bool) {
+        if let Some(abs) = abs_literal(expr) {
+            self.out.push_str("<mrow><mo>−</mo>");
+            self.write_bare(&abs, in_exp);
+            self.out.push_str("</mrow>");
+            return;
+        }
         match expr {
             Expr::Int(n) => self.token("mn", &n.to_string()),
             Expr::Decimal(d) => self.write_decimal(d),
@@ -242,7 +254,7 @@ impl Printer<'_> {
                     Head::Neg => match children {
                         [u] => {
                             self.out.push_str("<mrow><mo>−</mo>");
-                            self.write_child(0, u, Level::Product, in_exp);
+                            self.write_after_minus(0, u, in_exp);
                             self.out.push_str("</mrow>");
                         }
                         _ => self.write_list(children, in_exp),
@@ -374,25 +386,47 @@ impl Printer<'_> {
         }
     }
 
+    /// Appends the operand `u` of a `Neg` at path `index`, where the minus sign has just been
+    /// printed: parenthesised when its printed text starts with a minus, so the two signs
+    /// never end up in a row. MathML fractions delimit themselves, so a quotient never
+    /// counts as leading with a minus.
+    fn write_after_minus(&mut self, index: usize, u: &Expr, in_exp: bool) {
+        self.path.push(index);
+        if leading_minus(u, true) {
+            self.write_wrapped(u, in_exp);
+        } else {
+            self.write_loose(u, Level::Product, in_exp);
+        }
+        self.path.pop();
+    }
+
     /// Appends an `Add`: terms at product level joined by `<mo>+</mo>`; a `Neg` term
-    /// after the first is its own element, `<mrow><mo form="infix">−</mo>u</mrow>`.
+    /// after the first is its own element, `<mrow><mo form="infix">−</mo>u</mrow>`, and so
+    /// is a negative literal, with its absolute value in place of `u`; any other later term
+    /// that prints with a leading minus is wrapped whole after `<mo>+</mo>` — so no sign
+    /// ever follows a sign.
     fn write_sum(&mut self, terms: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         for (i, term) in terms.iter().enumerate() {
-            if i > 0
-                && let Some(u) = neg_operand(term)
-            {
-                self.path.push(i);
-                self.element(|p| {
-                    p.out.push_str("<mrow><mo form=\"infix\">−</mo>");
-                    p.write_child(0, u, Level::Product, in_exp);
-                    p.out.push_str("</mrow>");
-                });
-                self.path.pop();
-                continue;
-            }
             if i > 0 {
+                let abs = abs_literal(term);
+                if let Some(u) = neg_operand(term).or(abs.as_ref()) {
+                    self.path.push(i);
+                    self.element(|p| {
+                        p.out.push_str("<mrow><mo form=\"infix\">−</mo>");
+                        p.write_after_minus(0, u, in_exp);
+                        p.out.push_str("</mrow>");
+                    });
+                    self.path.pop();
+                    continue;
+                }
                 self.out.push_str("<mo>+</mo>");
+                if leading_minus(term, true) {
+                    self.path.push(i);
+                    self.write_wrapped(term, in_exp);
+                    self.path.pop();
+                    continue;
+                }
             }
             self.write_child(i, term, Level::Product, in_exp);
         }

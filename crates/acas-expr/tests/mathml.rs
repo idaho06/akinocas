@@ -356,11 +356,11 @@ fn ml5_sums_and_signs() {
 
 #[test]
 fn ml5_negative_term_of_a_negation() {
-    // `a - -b`: a negation binds tighter than a product, so it needs no parentheses
+    // `a - (-b)`: a sign never follows a sign, so the inner negation is parenthesised
     assert_snapshot!(built(vec![(
         "a - (-b)",
         add(vec![sym("a"), neg(neg(sym("b")))]),
-    )]), @r#"a - (-b)  =>  <mrow><mi>a</mi><mrow><mo form="infix">−</mo><mrow><mo>−</mo><mi>b</mi></mrow></mrow></mrow>"#);
+    )]), @r#"a - (-b)  =>  <mrow><mi>a</mi><mrow><mo form="infix">−</mo><mrow><mo>(</mo><mrow><mo>−</mo><mi>b</mi></mrow><mo>)</mo></mrow></mrow></mrow>"#);
 }
 
 // ---- Products ----

@@ -2,12 +2,13 @@
 //! export.
 
 use super::{
-    Level, declaration_parts, factor_level, interval_shape, is_frac, is_int_one, is_sym,
-    is_trailing_deg, level_of as base_level_of, neg_operand, product_needs_dot,
-    write_decimal_point,
+    Level, abs_literal, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
+    is_sym, is_trailing_deg, leading_minus, level_of as base_level_of, neg_operand,
+    product_needs_dot, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first};
+use num_bigint::Sign;
 
 /// Prints `expr` as math-mode LaTeX. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -17,10 +18,11 @@ pub fn print_latex(expr: &Expr) -> String {
 }
 
 /// The level at which `expr` binds on its own in LaTeX, beyond the shared [`base_level_of`]:
-/// `25 \cdot 10^{2}` is a product, and `a \bmod b` binds like a product factor.
+/// `25 \cdot 10^{2}` is a product, and `a \bmod b` binds like a product factor. A decimal with
+/// a negative mantissa keeps the `Neg` level the shared rule gives it.
 fn level_of(expr: &Expr) -> Level {
     match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 => Level::Product,
+        Expr::Decimal(d) if d.exp10 >= 0 && d.mantissa.sign() != Sign::Minus => Level::Product,
         _ if is_mod(expr) => Level::Product,
         _ => base_level_of(expr),
     }
@@ -121,7 +123,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             }),
             Head::Neg => write_unary(children, in_exp, out, |u, out| {
                 out.push('-');
-                write_loose(u, Level::Product, in_exp, out);
+                write_after_minus(u, Level::Product, in_exp, out);
             }),
             Head::Pow => write_binary(children, in_exp, out, |a, b, out| {
                 write_power_base(a, in_exp, out);
@@ -205,18 +207,37 @@ fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
 }
 
 /// Appends an `Add`: terms at product level joined with ` + `; a `Neg` term after the first
-/// becomes ` - u`.
+/// becomes ` - u`, a negative literal ` - ` its absolute value, and any other later term
+/// that prints with a leading minus is wrapped whole after ` + ` — so no sign ever follows
+/// a sign.
 fn write_sum(terms: &[Expr], in_exp: bool, out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
-            if let Some(u) = neg_operand(term) {
+            let abs = abs_literal(term);
+            if let Some(u) = neg_operand(term).or(abs.as_ref()) {
                 out.push_str(" - ");
-                write_loose(u, Level::Product, in_exp, out);
+                write_after_minus(u, Level::Product, in_exp, out);
+                continue;
+            }
+            if leading_minus(term, true) {
+                out.push_str(" + ");
+                write_wrapped(term, in_exp, out);
                 continue;
             }
             out.push_str(" + ");
         }
         write_loose(term, Level::Product, in_exp, out);
+    }
+}
+
+/// Appends `u` where a minus sign has just been printed, at level `min`: parenthesised when
+/// its printed text starts with a minus, so the two signs never end up in a row. LaTeX
+/// fractions delimit themselves, so a quotient never counts as leading with a minus.
+fn write_after_minus(u: &Expr, min: Level, in_exp: bool, out: &mut String) {
+    if leading_minus(u, true) {
+        write_wrapped(u, in_exp, out);
+    } else {
+        write_loose(u, min, in_exp, out);
     }
 }
 
@@ -260,11 +281,13 @@ fn write_product(factors: &[Expr], in_exp: bool, out: &mut String) {
 }
 
 /// Appends a power base or factorial operand: parenthesised unless it is a name, a
-/// number or a function call.
+/// non-negative number or a function call.
 fn write_base(expr: &Expr, in_exp: bool, out: &mut String) {
     let bare = match expr {
-        Expr::Sym(_) | Expr::Int(_) => true,
-        Expr::Decimal(d) => d.exp10 < 0,
+        Expr::Sym(_) => true,
+        // A negative number prints with a leading minus, so as a base it is parenthesised.
+        Expr::Int(n) => n.sign() != Sign::Minus,
+        Expr::Decimal(d) => d.exp10 < 0 && d.mantissa.sign() != Sign::Minus,
         // `a \bmod b` is not call-shaped, so it is parenthesised as a base; a transpose is
         // call-shaped enough to stay bare as a factorial operand (`A^{\mathsf{T}}!`).
         Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _)
