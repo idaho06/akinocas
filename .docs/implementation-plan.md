@@ -3859,5 +3859,9 @@ refuse, the engine guards, old files still open.
 ### P12a.3 Phase check
 Replay of the `r4-*` files and the old scenario files; `just ci`, `just doc`, `just mcp-smoke`; the owner's Windows VM run.
 
+- **Status (2026-12-15):** P12a.0–P12a.3 done, each test commit before its fix commit and a vibe `simplify` pass after each fix;
+  `just ci`, `just doc` (no new warning), `just mcp-smoke` green; the replay changed only the intended lines. Open: the owner's
+  Windows VM `just ci`; the `g(2)` follow-up of ADR 0054 §5.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

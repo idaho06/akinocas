@@ -4,7 +4,7 @@
   [research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md](../research/exploring-derive-ch1-14-fresh-replay-2026-12-15.md)).
   Decisions 3–5 are **Proposed** (Claude, 2026-12-15; confirm before relying on them).
 - **Date:** 2026-12-15
-- **Implementation:** plan Phase 12a ([plans/phase-12a-wrong-results.md](../plans/phase-12a-wrong-results.md)).
+- **Implementation:** done 2026-12-15 (plan Phase 12a, [plans/phase-12a-wrong-results.md](../plans/phase-12a-wrong-results.md)); `just ci`, `just doc` (no new warning) and `just mcp-smoke` are green and the replay of the 41 scenario files changed only the intended lines; the Windows VM run is the owner's.
 
 ## Context
 

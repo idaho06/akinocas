@@ -133,3 +133,15 @@ of 2026-12-14/15; the open items below are the ones that survived.
 **C. Cheap evaluation gaps for one commit:** `mod`, `gcd`, `lcm`, `comb` on integers; `factor` of a constant expression; `solve abs(…)=c`; make a printed `Zeta(3)`/`Si(1)` readable as input.
 
 Leave inequalities (ADR 0024), the interval `declare` UI and the GUI details for the next owner decision.
+
+## Follow-up: the two silent wrong results (Phase 12a, 2026-12-15)
+
+Replayed the 41 scenario files (`r4-*` and the 32 earlier ones) on the build after plan A against the build before it; only these
+lines changed:
+
+- `iterates` with a `diff` in the body gives numbers: `[2, 16/9, 8192/4725, 1099511627776/634802412825]` (`r4-undefined-f-newton`),
+  `[2, 1.777777778, …]` approximated (`r4-ch14`, `r4-undefined-f-newton`).
+- `i` as the variable of `sum`, `prod`, `lim`, `vector` is an error with the reason ("`i` is the imaginary unit"), in `r4-ch5-6`,
+  `r4-ch6-7` and `r4-large-and-index-i`; before, `sum(i^2,i,1,4)` gave `-4`, `prod(i,i,1,4)` gave `1` and the limit `0`.
+
+`g(x):=diff(x^3,x)` with `g(2)` is not changed: Derive gives `DIF(2^3,2)` (check 105), so there is no value to match; open in ADR 0054.
