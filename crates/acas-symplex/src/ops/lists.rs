@@ -5,10 +5,10 @@
 //! literal list by the time the operation maps over the expression. Invariants: the walk is
 //! bottom-up, so a generator inside another generator's body or bounds is evaluated first; a
 //! binder inside a generator's body that binds the generator's variable is evaluated before the
-//! generator's value is substituted for that variable (the substitution keeps the variable
-//! bound inside the binder); a generator whose bounds or count do not reduce to exact numbers
-//! is left unchanged; and a range's element count is computed exactly before anything is
-//! built, so a range of more than [`MAX_ELEMENTS`] elements is refused without looping.
+//! generator's value is substituted for that variable; a generator whose bounds or count do
+//! not reduce to exact numbers is left unchanged; and a range's element count is computed
+//! exactly before anything is built, so a range of more than [`MAX_ELEMENTS`] elements is
+//! refused without looping.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
 use acas_expr::names::is_list_generator;
@@ -67,9 +67,8 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// `vector(e, k, a, b, step)`, `vector(e, k, a, b)` (step 1) and `vector(e, k, n)` (`a = 1`,
 /// `b = n`, and `n` an integer): the list of `e` with `k` at `a, a + step, …` while not past
 /// `b`. A bound or step that does not reduce to an exact number leaves the call unchanged.
-/// A binder inside `e` that binds `k` is evaluated once, before the loop (see
-/// [`evaluate_inner_binders`]), so each element is `e` at the value rather than a function
-/// of `k`.
+/// A binder inside `e` that binds `k` is evaluated once before the loop (see
+/// [`evaluate_inner_binders`]).
 fn eval_vector(
     node: &Expr,
     children: &[Expr],
@@ -149,8 +148,7 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
 /// `iterates(f, x, x0, n)`: the list of the `n + 1` terms starting at `x0`, each next one the
 /// simplification of `f` with `x` at the previous term, so the terms stay small. `n` must reduce
 /// to a non-negative integer, else the call is left unchanged. A binder inside `f` that binds
-/// `x` is evaluated once, before the loop (see [`evaluate_inner_binders`]), so each term is a
-/// number rather than a function of `x`.
+/// `x` is evaluated once before the loop (see [`evaluate_inner_binders`]).
 fn eval_iterates(
     node: &Expr,
     children: &[Expr],
@@ -202,13 +200,11 @@ fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 
 // ---------------------------------------------------------------- helpers
 
-/// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node
-/// whose head [`Head::is_binder`] and whose bound variable is `var` is replaced by its
-/// simplification (see [`simplify_one`]). The generators call this on their body before
-/// substituting their value for `var`, because [`substitute`] keeps `var` bound inside such a
-/// node and never reaches its body. A binder whose simplification fails is kept unchanged, a
-/// simplification that is still a binder is kept as it is, and a binder on another variable is
-/// left alone.
+/// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node whose
+/// head [`Head::is_binder`] and whose bound variable is `var` is replaced by its simplification
+/// (see [`simplify_one`]), kept as rebuilt when that fails or is still a binder. The generators
+/// call this on their body before substituting their value for `var`, because [`substitute`]
+/// keeps `var` bound inside a binder and never reaches its body.
 fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
     let Expr::Node(head, children) = body else {
         return body.clone();
