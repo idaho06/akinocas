@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::ast::{Expr, Name};
 use crate::lexer::is_arbitrary_constant;
 
 /// Built-in function names in v1.
@@ -54,6 +55,56 @@ pub const LIST_GENERATORS: &[&str] = &[
 
 /// Reserved constant names, the angle units ([`ANGLE_UNITS`]) included.
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan", "deg", "rad"];
+
+/// What a reserved constant `name` ([`CONSTANTS`]) means, for the error message that refuses it:
+/// `i` → "the imaginary unit", `pi` → "the number pi". A name outside [`CONSTANTS`] gives "a
+/// reserved constant".
+pub fn constant_meaning(name: &str) -> &'static str {
+    match name {
+        "i" => "the imaginary unit",
+        "e" => "Euler's number",
+        "pi" => "the number pi",
+        "inf" => "infinity",
+        "zoo" => "the undirected infinity",
+        "nan" => "undefined",
+        "deg" => "the angle unit degrees",
+        "rad" => "the angle unit radians",
+        _ => "a reserved constant",
+    }
+}
+
+/// The first binder variable in `expr`'s whole tree whose name is a reserved constant
+/// ([`CONSTANTS`]): every node is visited, not just the root, so a reserved variable nested
+/// anywhere — `1 + sum(i, i, 1, 3)` — is found. A binder node is one whose
+/// [`Expr::bound_variable`] is `Some`, and the check runs on that variable's name.
+///
+/// ```
+/// use acas_expr::names::reserved_bound_variable;
+/// use acas_expr::{Expr, Head, Name, build};
+///
+/// let sum = build::node(
+///     Head::Sum,
+///     vec![build::sym("i"), build::sym("i"), build::int(1), build::int(4)],
+/// );
+/// assert_eq!(reserved_bound_variable(&sum).map(Name::as_str), Some("i"));
+/// let nested = build::add(vec![build::int(1), sum]);
+/// assert_eq!(reserved_bound_variable(&nested).map(Name::as_str), Some("i"));
+/// assert_eq!(reserved_bound_variable(&Expr::Sym(Name::new("i"))), None);
+/// ```
+pub fn reserved_bound_variable(expr: &Expr) -> Option<&Name> {
+    let mut stack = vec![expr];
+    while let Some(expr) = stack.pop() {
+        if let Some(name) = expr.bound_variable()
+            && CONSTANTS.contains(&name.as_str())
+        {
+            return Some(name);
+        }
+        if let Expr::Node(_, children) = expr {
+            stack.extend(children.iter());
+        }
+    }
+    None
+}
 
 /// The angle unit constants: `deg`, also typed as the glyph `°`, and `rad`. They are
 /// constants like `pi` (see [`CONSTANTS`]), but the AST holds their names, never the glyph.

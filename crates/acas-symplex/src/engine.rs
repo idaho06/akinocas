@@ -4,6 +4,7 @@ use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
     EngineResponse, Env, EvalSettings, SimplifyOptions,
 };
+use acas_expr::names::{constant_meaning, reserved_bound_variable};
 use acas_expr::{Expr, Head};
 
 use crate::context::resolve_units;
@@ -39,6 +40,15 @@ impl Engine for SymplexEngine {
     /// malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
+        // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
+        // form) is refused here, for every operation and anywhere in the tree.
+        if let Some(name) = reserved_bound_variable(op.expr()) {
+            return Err(EngineError::Unsupported(format!(
+                "`{}` is {} and cannot be the variable of a calculus operation or a list generator",
+                name.as_str(),
+                constant_meaning(name.as_str())
+            )));
+        }
         let settings = &req.settings;
         let op = resolve_units_op(op, settings);
         let op = evaluate_lists(op, settings)?;

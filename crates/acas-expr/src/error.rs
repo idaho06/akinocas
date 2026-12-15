@@ -35,6 +35,15 @@ pub enum Hint {
     },
     /// "there are no entries yet".
     NoEntries,
+    /// "`{name}` is {meaning}": a reserved constant, e.g. `i` as the variable of a binder
+    /// (`sum(i, i, 1, 3)`), where it is refused. `meaning` comes from
+    /// [`crate::names::constant_meaning`]: "`i` is the imaginary unit".
+    ReservedConstant {
+        /// The reserved constant's name.
+        name: String,
+        /// What the constant means.
+        meaning: &'static str,
+    },
 }
 
 impl std::fmt::Display for Hint {
@@ -47,6 +56,7 @@ impl std::fmt::Display for Hint {
             }
             Self::EntryRange { first, last } => write!(f, "the entries are #{first} to #{last}"),
             Self::NoEntries => write!(f, "there are no entries yet"),
+            Self::ReservedConstant { name, meaning } => write!(f, "`{name}` is {meaning}"),
         }
     }
 }
@@ -94,7 +104,9 @@ pub enum ParseErrorKind {
     #[error("parameter names must be different")]
     DuplicateParameter,
     /// A built-in function or reserved constant (`pi`, `e`, `i`, `inf`) defined, used as a
-    /// parameter or declared: `sin := 3`, `f(pi) := 1`, `pi :∈ Real`. Span: that name.
+    /// parameter or declared: `sin := 3`, `f(pi) := 1`, `pi :∈ Real`; or a reserved constant as
+    /// the variable of a binder: `sum(i, i, 1, 3)`, `diff(x, e)`. Span: that name — the
+    /// variable's argument for a binder.
     #[error("this name is reserved")]
     ReservedName,
     /// A matrix whose rows differ in length, or a bracket list mixing rows and plain items:

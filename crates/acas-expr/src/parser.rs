@@ -11,7 +11,7 @@ use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
-    builtin_accepts, canonical_constant, canonical_function, greek_letter_name,
+    builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
     is_builtin_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
@@ -1133,6 +1133,26 @@ impl<'a> Parser<'a> {
                 },
                 span: span.start..close.span.end,
                 hint: None,
+            });
+        }
+        // The variable a binder binds is refused when it is a reserved constant: `sum(i, i, 1, 3)`
+        // would bind the imaginary unit, not a variable. Canonical text keeps accepting it, so a
+        // saved file still opens.
+        if !self.canonical
+            && matches!(
+                name.as_str(),
+                "diff" | "int" | "lim" | "sum" | "prod" | "taylor" | "vector" | "iterates"
+            )
+            && let Some((Expr::Sym(var), var_span)) = args.get(1)
+            && CONSTANTS.contains(&var.as_str())
+        {
+            return Err(ParseError {
+                kind: ParseErrorKind::ReservedName,
+                span: var_span.clone(),
+                hint: Some(Hint::ReservedConstant {
+                    name: var.as_str().to_owned(),
+                    meaning: constant_meaning(var.as_str()),
+                }),
             });
         }
         // The direction of a one-sided limit is `left` or `right`.

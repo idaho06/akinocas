@@ -10,7 +10,9 @@ use std::sync::{Arc, mpsc::Sender};
 use acas_engine::{EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
-use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
+use acas_expr::names::{
+    DECLARATION_DOMAINS, DECLARATION_INTERVALS, constant_meaning, reserved_bound_variable,
+};
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
     Expr, Head, MathTheme, Name, ParseError, ParseErrorKind, build, print_canonical, print_latex,
@@ -415,10 +417,11 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 /// Builds the [`EngineOp`] of an MCP run request from the input-syntax `expr` and `op`, both
 /// parsed with the session's context (`#n` resolves through it); the calculus operations
 /// become a Simplify of the built node, which the engine evaluates. The error message is the
-/// reply when a text does not parse or the request's shape is wrong.
+/// reply when a text does not parse, the request's shape is wrong, or the built operation binds
+/// a reserved constant as a binder's variable.
 fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, String> {
     let expr = parse_expr(state, expr)?;
-    Ok(match op {
+    let op = match op {
         McpOp::Simplify { trig } => EngineOp::Simplify {
             expr,
             options: SimplifyOptions {
@@ -488,7 +491,17 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
                 int(u64::from(*degree)),
             ],
         ),
-    })
+    };
+    // A reserved constant as a binder's variable is a tool error here, before any job runs and
+    // before an entry is appended.
+    if let Some(name) = reserved_bound_variable(op.expr()) {
+        return Err(format!(
+            "`{}` is {} and cannot be the variable of a calculus operation or a list generator",
+            name.as_str(),
+            constant_meaning(name.as_str())
+        ));
+    }
+    Ok(op)
 }
 
 /// A calculus operation as an engine operation: the built `node(head, children)` run as a
@@ -865,21 +878,6 @@ fn describe_name_error(text: &str, error: &NameError) -> String {
             )
         }
         NameError::Builtin(name) => format!("`{name}` is a built-in function"),
-    }
-}
-
-/// What a reserved constant `name` means in the error message of a refused declaration.
-fn constant_meaning(name: &str) -> &'static str {
-    match name {
-        "i" => "the imaginary unit",
-        "e" => "Euler's number",
-        "pi" => "the number pi",
-        "inf" => "infinity",
-        "zoo" => "the undirected infinity",
-        "nan" => "undefined",
-        "deg" => "the angle unit degrees",
-        "rad" => "the angle unit radians",
-        _ => "a reserved constant",
     }
 }
 

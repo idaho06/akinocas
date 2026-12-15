@@ -252,7 +252,7 @@ fn a_reserved_variable_of_a_binder_is_refused_at_its_span() {
 fn a_reserved_variable_is_refused_inside_larger_input() {
     let error = err("1 + sum(i^2, i, 1, 4)");
     assert_eq!(error.kind, ParseErrorKind::ReservedName);
-    assert_eq!(error.span, 14..15);
+    assert_eq!(error.span, 13..14);
 }
 
 #[test]
