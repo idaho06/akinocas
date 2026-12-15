@@ -125,6 +125,36 @@ fn a_command_written_as_a_function_points_at_the_tool_of_that_name() {
 }
 
 #[test]
+fn the_command_forms_parse_as_expressions() {
+    for expr in [
+        "solve(sin(x)=1/2,x)",
+        "solve([x+y=27,x-y=5],[x,y])",
+        "iterate(5-6/x,x,1.8,6)",
+        "iterates(5-6/x,x,2)",
+        "factor(x^2-1)",
+        "expand((x+1)^3)",
+        "[]",
+    ] {
+        let mut state = AppState::new();
+        let reply = reply_to(
+            &mut state,
+            McpRequestKind::Parse {
+                expr: expr.to_owned(),
+            },
+        );
+        assert!(matches!(reply, McpReply::Parse(Ok(_))), "{expr}: {reply:?}");
+    }
+}
+
+#[test]
+fn a_command_form_with_the_wrong_number_of_arguments_names_the_count() {
+    for expr in ["solve(x^2=4)", "factor(x, y)", "iterate(2*x, x, 1)"] {
+        let error = parse_error(expr);
+        assert!(error.contains("argument"), "{expr}: {error}");
+    }
+}
+
+#[test]
 fn a_trailing_equals_points_at_append() {
     let error = simplify_error("38*42=");
     assert!(error.contains("`append` tool"), "{error}");

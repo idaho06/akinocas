@@ -124,6 +124,13 @@ fn a_generator_of_parametric_curves_gives_one_curve_per_element() {
 #[test]
 fn iterates_is_not_expanded() {
     assert!(refusal("iterates(cos(x), x, 0.3, 4)").contains("iterates"));
+    assert!(refusal("iterates(cos(x), x, 0.3)").contains("iterates"));
+}
+
+#[test]
+fn the_other_command_forms_are_not_plotted_either() {
+    assert!(refusal("iterate(cos(x), x, 0.3, 4)").contains("iterate"));
+    assert!(refusal("solve(sin(x) = 1/2, x)").contains("solve"));
 }
 
 // ---- points ----

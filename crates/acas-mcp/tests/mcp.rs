@@ -627,6 +627,33 @@ fn solve_advertises_systems_the_unknowns_and_arbitrary_constants() {
 }
 
 #[test]
+fn the_instructions_and_the_syntax_resource_describe_the_command_forms() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    s.notify("notifications/initialized", json!({}));
+    for form in [
+        "iterate(f, x, x0, n)",
+        "iterates(f, x, x0)",
+        "solve(eq, x)",
+        "factor(u)",
+        "expand(u)",
+    ] {
+        assert!(instructions.contains(form), "{form} in {instructions}");
+    }
+    assert!(!instructions.contains("not an expression function"));
+    let read = s.request(2, "resources/read", json!({"uri": "acas://syntax"}));
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("a text content");
+    for form in ["iterate(", "solve(", "factor(", "expand(", "[]"] {
+        assert!(text.contains(form), "{form} in {text}");
+    }
+}
+
+#[test]
 fn reading_an_unknown_resource_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();

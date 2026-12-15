@@ -224,6 +224,82 @@ fn newtons_method_with_iterates_gives_the_books_numbers() {
 }
 
 #[test]
+fn solve_iterate_factor_and_expand_are_expressions_as_the_books_type_them() {
+    let mut chat = Chat::new();
+    // Chapter 11: Author `solve(sin x = 1/2, x)`, Simplify, then approX.
+    let text = chat.ok("simplify", json!({"expr": "solve(sin x = 1/2, x)"}));
+    assert_eq!(text, "[x = pi/6, x = 5*pi/6]");
+    let text = chat.ok(
+        "approximate",
+        json!({"expr": "solve(sin x = 1/2, x)", "digits": 10}),
+    );
+    assert_eq!(text, "[x = 0.5235987756, x = 2.617993878]");
+    // The entry composes: `append` stores the call, a later command refers to it by `#n`.
+    let appended = chat.ok("append", json!({"expr": "solve(x^2 = 4, x)"}));
+    assert!(appended.contains("solve(x^2 = 4, x)"), "{appended}");
+    let n = appended
+        .split_whitespace()
+        .find(|word| word.starts_with('#'))
+        .expect("the entry number")
+        .trim_end_matches(':');
+    let text = chat.ok("simplify", json!({"expr": n}));
+    assert_eq!(text, "[x = 2, x = -2]");
+    // No solution is the empty list, and a system is its solution vector.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "solve(x = x + 1, x)"})),
+        "[]"
+    );
+    assert_eq!(
+        chat.ok(
+            "simplify",
+            json!({"expr": "solve([x+y=27, x-y=5], [x, y])"})
+        ),
+        "[x = 16, y = 11]"
+    );
+    // Chapter 7: the nth iterate and the iterates up to a repeated value.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "iterate(5-6/x, x, 1.8, 6)"})),
+        "473/115"
+    );
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "iterates(5-6/x, x, 2)"})),
+        "[2, 2]"
+    );
+    let text = chat.ok(
+        "approximate",
+        json!({"expr": "iterates(5-6/x, x, 1.8)", "digits": 10}),
+    );
+    assert!(text.starts_with("[1.8, 1.666666667, 1.4,"), "{text}");
+    assert!(text.ends_with(", 3, 3]"), "{text}");
+    // `factor` and `expand` inside an expression keep their value under Simplify.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "factor(x^2 - 1)"})),
+        "(x + 1)*(x - 1)"
+    );
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "expand((x + 1)^3)"})),
+        "x^3 + 3*x^2 + 3*x + 1"
+    );
+    // A command tool name that is not an expression function keeps its pointer, and a solve
+    // without its unknown is an arity error.
+    let reply = chat.tool("simplify", json!({"expr": "simplify(x^2)"}));
+    assert!(
+        reply.error && reply.text.contains("`simplify` tool"),
+        "{}",
+        reply.text
+    );
+    assert!(
+        chat.tool("simplify", json!({"expr": "solve(x^2 - 1 = 0)"}))
+            .error
+    );
+    // The command forms are not plotted.
+    assert!(
+        chat.tool("plot", json!({"exprs": ["solve(sin(x) = 1/2, x)"]}))
+            .error
+    );
+}
+
+#[test]
 fn a_function_argument_replaces_the_parameter_inside_a_binder_as_derive_does() {
     let mut chat = Chat::new();
     chat.ok(
