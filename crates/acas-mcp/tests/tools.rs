@@ -122,21 +122,62 @@ impl Server {
 }
 
 #[test]
-fn simplify_returns_canonical_text_and_latex() {
+fn simplify_returns_one_canonical_block_by_default() {
     let mut s = Server::spawn(ok_script(&["5*x"]));
     s.handshake();
     let res = s.call(2, "simplify", json!({"expr": "2x+3x"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
-    assert!(Server::text(&res).contains("5*x"), "{res}");
-    // A second content block carries the LaTeX form.
-    let latex = res["result"]["content"][1]["text"]
-        .as_str()
-        .expect("a latex block");
-    assert!(latex.contains('x'), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 1, "{res}");
+    assert_eq!(Server::text(&res), "5*x", "{res}");
     let (code, record) = s.finish();
     assert_eq!(code, Some(0));
     assert_eq!(record[0]["time_limit_ms"], json!(60_000), "{record}");
     assert!(record[0]["op"].get("Simplify").is_some(), "{record}");
+}
+
+#[test]
+fn format_text_returns_the_canonical_block_then_the_latex_block() {
+    let mut s = Server::spawn(ok_script(&["5*x"]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x", "format": "text"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 2, "{res}");
+    assert_eq!(Server::text(&res), "5*x", "{res}");
+    let latex = content[1]["text"].as_str().expect("a latex block");
+    assert!(latex.contains('x'), "{res}");
+    s.finish();
+}
+
+#[test]
+fn format_compact_is_the_default_spelled_out() {
+    let mut s = Server::spawn(ok_script(&["5*x"]));
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "2x+3x", "format": "compact"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        1,
+        "{res}"
+    );
+    assert!(res["result"].get("structuredContent").is_none(), "{res}");
+    s.finish();
+}
+
+#[test]
+fn a_compact_reply_with_several_results_is_one_block_with_a_line_each() {
+    let mut s = Server::spawn(ok_script(&["x = -2", "x = 2"]));
+    s.handshake();
+    let res = s.call(2, "solve", json!({"expr": "x^2 = 4"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        1,
+        "{res}"
+    );
+    assert_eq!(Server::text(&res), "x = -2\nx = 2", "{res}");
+    s.finish();
 }
 
 #[test]
@@ -337,9 +378,9 @@ fn json_format_adds_structured_content_to_an_engine_tool() {
         json!({"expr": "(1-x)/(2x)", "var": "x", "at": "inf", "format": "json"}),
     );
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
-    // The text blocks are unchanged: canonical, then LaTeX.
+    // The text block is the compact one: canonical only; the LaTeX is in the structured content.
     let content = res["result"]["content"].as_array().expect("blocks");
-    assert_eq!(content.len(), 2, "{res}");
+    assert_eq!(content.len(), 1, "{res}");
     assert!(
         content[0]["text"].as_str().unwrap().contains("-1/2"),
         "{res}"
@@ -388,7 +429,7 @@ fn the_default_format_has_no_structured_content() {
     assert!(res["result"].get("structuredContent").is_none(), "{res}");
     assert_eq!(
         res["result"]["content"].as_array().expect("blocks").len(),
-        2,
+        1,
         "{res}"
     );
     // An explicit `text` is the same as the default.
@@ -403,6 +444,10 @@ fn an_unknown_format_is_a_params_error_and_runs_no_job() {
     s.handshake();
     let res = s.call(2, "simplify", json!({"expr": "x", "format": "bogus"}));
     assert_eq!(res["error"]["code"], json!(-32602), "{res}");
+    let message = res["error"]["message"].as_str().expect("a message");
+    for choice in ["compact", "text", "json"] {
+        assert!(message.contains(choice), "{message}");
+    }
     let (_, record) = s.finish();
     assert_eq!(record, json!([]), "no engine request was made");
 }
@@ -413,8 +458,13 @@ fn json_format_on_plot_returns_curves_exprs_and_svg() {
     s.handshake();
     let res = s.call(2, "plot", json!({"exprs": ["x^2"], "format": "json"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
-    // The text pair is unchanged: the curve line, then the SVG.
+    // The text is the compact one, the curve line alone; the SVG is in the structured content.
     assert!(Server::text(&res).contains("curve #1"), "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        1,
+        "{res}"
+    );
     let sc = &res["result"]["structuredContent"];
     assert_eq!(sc["curves"], json!(["#1"]), "{res}");
     assert_eq!(sc["exprs"], json!(["x^2"]), "{res}");
@@ -741,7 +791,7 @@ fn taylor_builds_the_taylor_node() {
 fn plot_returns_svg_and_adds_the_curve_to_the_session() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
-    let res = s.call(2, "plot", json!({"exprs": ["x^2"]}));
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"], "format": "text"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     let blocks = &res["result"]["content"];
     assert!(
@@ -798,7 +848,7 @@ fn plot_draws_a_parametric_curve_over_t_min_and_t_max() {
     let res = s.call(
         2,
         "plot",
-        json!({"exprs": ["[cos(t), sin(t)]"], "t_min": "0", "t_max": "2pi"}),
+        json!({"exprs": ["[cos(t), sin(t)]"], "t_min": "0", "t_max": "2pi", "format": "text"}),
     );
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Server::text(&res).contains("curve #1"), "{res}");
@@ -816,7 +866,7 @@ fn plot_with_points_draws_dots() {
     let res = s.call(
         2,
         "plot",
-        json!({"exprs": ["[cos(x deg), sin(x deg)]"], "t_min": "0", "t_max": "360", "points": 13}),
+        json!({"exprs": ["[cos(x deg), sin(x deg)]"], "t_min": "0", "t_max": "360", "points": 13, "format": "text"}),
     );
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     let svg = res["result"]["content"][1]["text"]
@@ -1210,5 +1260,36 @@ fn the_schema_of_an_expression_is_a_string_or_a_number_and_a_name_stays_a_string
             "{tool}.{property}: {schema}"
         );
     }
+    s.finish();
+}
+
+#[test]
+fn plot_replies_the_curves_line_alone_by_default() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x^2", "x^3"]}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    let content = res["result"]["content"].as_array().expect("blocks");
+    assert_eq!(content.len(), 1, "{res}");
+    assert_eq!(Server::text(&res), "curves #1, #2: x^2, x^3", "{res}");
+    assert!(!res.to_string().contains("<svg"), "no picture by default");
+    // The curves are still in the session, as with the picture.
+    let res = s.call(3, "entries", json!({}));
+    assert!(Server::text(&res).contains("x^3"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn a_transient_compact_plot_replies_one_line() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(2, "plot", json!({"exprs": ["x^2"], "transient": true}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(Server::text(&res), "transient plot: x^2", "{res}");
+    assert_eq!(
+        res["result"]["content"].as_array().expect("blocks").len(),
+        1,
+        "{res}"
+    );
     s.finish();
 }

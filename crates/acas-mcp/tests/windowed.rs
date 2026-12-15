@@ -281,10 +281,10 @@ fn tools_list_has_all_the_tools_over_the_channel() {
 fn simplify_crosses_the_channel_and_runs_the_app_engine() {
     let mut rig = Rig::new(vec![ok(&["5*x"])]);
     rig.handshake();
-    let res = rig.call(2, "simplify", json!({"expr": "2x+3x"}));
+    let res = rig.call(2, "simplify", json!({"expr": "2x+3x", "format": "text"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Rig::text(&res).contains("5*x"), "{res}");
-    // A second content block carries the LaTeX form.
+    // With `format: "text"` a second content block carries the LaTeX form.
     assert!(
         res["result"]["content"][1]["text"]
             .as_str()
@@ -378,7 +378,7 @@ fn parse_returns_the_forms_over_the_channel_without_an_engine_job() {
 fn plot_returns_svg_over_the_channel() {
     let mut rig = Rig::new(vec![]);
     rig.handshake();
-    let res = rig.call(2, "plot", json!({"exprs": ["x^2"]}));
+    let res = rig.call(2, "plot", json!({"exprs": ["x^2"], "format": "text"}));
     assert_ne!(res["result"]["isError"], json!(true), "{res}");
     assert!(Rig::text(&res).contains("curve #1"), "{res}");
     let svg = res["result"]["content"][1]["text"]

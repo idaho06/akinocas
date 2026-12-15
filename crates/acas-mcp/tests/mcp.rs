@@ -407,6 +407,8 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "`re`",
         "`conj`",
         "`phase`",
+        "`compact`",
+        "trailing `=`",
     ] {
         assert!(
             instructions.contains(needle),
