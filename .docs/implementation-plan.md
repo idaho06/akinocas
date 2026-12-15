@@ -3861,7 +3861,15 @@ Replay of the `r4-*` files and the old scenario files; `just ci`, `just doc`, `j
 
 - **Status (2026-12-15):** P12a.0–P12a.3 done, each test commit before its fix commit and a vibe `simplify` pass after each fix;
   `just ci`, `just doc` (no new warning), `just mcp-smoke` green; the replay changed only the intended lines. Open: the owner's
-  Windows VM `just ci`; the `g(2)` follow-up of ADR 0054 §5.
+  Windows VM `just ci`.
+
+### P12a.4 A function call pastes its argument into binders (ADR 0054 §5)
+`acas-expr` (`substitute_text`), `acas-engine` (`Env::expand`), `acas-symplex` (`to_tree`/`from_tree`: a `sum`/`prod` whose
+index is not a name stays). Derive checks 105–106; the owner chose to match Derive (2026-12-15).
+
+- **Status (2026-12-15):** done, tests before fixes and a vibe `simplify` pass; no existing test changed; `just ci`, `just doc`
+  (no new warning), `just mcp-smoke` green; the replay of the 41 scenario files is unchanged by this step. Open: the owner's
+  Windows VM `just ci`.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

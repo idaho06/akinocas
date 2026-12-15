@@ -144,4 +144,5 @@ lines changed:
 - `i` as the variable of `sum`, `prod`, `lim`, `vector` is an error with the reason ("`i` is the imaginary unit"), in `r4-ch5-6`,
   `r4-ch6-7` and `r4-large-and-index-i`; before, `sum(i^2,i,1,4)` gave `-4`, `prod(i,i,1,4)` gave `1` and the limit `0`.
 
-`g(x):=diff(x^3,x)` with `g(2)` is not changed: Derive gives `DIF(2^3,2)` (check 105), so there is no value to match; open in ADR 0054.
+`g(x):=diff(x^3,x)` with `g(2)` gives `diff(8, 2)` and `g(y)` gives `3*y^2` since step P12a.4, as Derive does (checks 105–106); `h(k):=sum(k^2,k,1,3)` with `h(5)` stays `sum(25, 5, 1, 3)`
+(it was 14, then 75 for a typed `sum(5^2,5,1,3)`). The replay of the 41 files is identical before and after that step.
