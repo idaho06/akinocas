@@ -2,13 +2,12 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, abs_literal, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
-    is_trailing_deg, leading_minus, level_of as base_level_of, neg_operand, product_needs_dot,
-    write_decimal_point,
+    Level, SumTerm, abs_literal, declaration_parts, factor_level, interval_shape, is_frac,
+    is_int_one, is_negative_literal, is_trailing_deg, leading_minus, level_of as base_level_of,
+    product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first};
-use num_bigint::Sign;
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +52,7 @@ fn highlight_attr(theme: &MathTheme) -> String {
 /// negative mantissa keeps the `Neg` level the shared rule gives it.
 fn level_of(expr: &Expr) -> Level {
     match expr {
-        Expr::Decimal(d) if d.exp10 >= 0 && d.mantissa.sign() != Sign::Minus => Level::Product,
+        Expr::Decimal(d) if d.exp10 >= 0 && !is_negative_literal(expr) => Level::Product,
         _ if is_mod(expr) => Level::Product,
         _ => base_level_of(expr),
     }
@@ -71,8 +70,8 @@ fn base_is_bare(expr: &Expr) -> bool {
     match expr {
         Expr::Sym(_) => true,
         // A negative number prints with a leading minus, so as a base it is parenthesised.
-        Expr::Int(n) => n.sign() != Sign::Minus,
-        Expr::Decimal(d) => d.exp10 < 0 && d.mantissa.sign() != Sign::Minus,
+        Expr::Int(_) => !is_negative_literal(expr),
+        Expr::Decimal(d) => d.exp10 < 0 && !is_negative_literal(expr),
         Expr::Node(Head::Fn(_) | Head::Call(_) | Head::Opaque(_) | Head::Transpose, _) => {
             !is_mod(expr)
         }
@@ -400,32 +399,33 @@ impl Printer<'_> {
         self.path.pop();
     }
 
-    /// Appends an `Add`: terms at product level joined by `<mo>+</mo>`; a `Neg` term
-    /// after the first is its own element, `<mrow><mo form="infix">−</mo>u</mrow>`, and so
-    /// is a negative literal, with its absolute value in place of `u`; any other later term
-    /// that prints with a leading minus is wrapped whole after `<mo>+</mo>` — so no sign
-    /// ever follows a sign.
+    /// Appends an `Add`: terms at product level joined by `<mo>+</mo>`, each later term as
+    /// [`sum_term`] decides — a subtraction term is its own element,
+    /// `<mrow><mo form="infix">−</mo>u</mrow>`, and a term that prints with a leading
+    /// minus is wrapped whole after `<mo>+</mo>` — so no sign ever follows a sign.
     fn write_sum(&mut self, terms: &[Expr], in_exp: bool) {
         self.out.push_str("<mrow>");
         for (i, term) in terms.iter().enumerate() {
             if i > 0 {
-                let abs = abs_literal(term);
-                if let Some(u) = neg_operand(term).or(abs.as_ref()) {
-                    self.path.push(i);
-                    self.element(|p| {
-                        p.out.push_str("<mrow><mo form=\"infix\">−</mo>");
-                        p.write_after_minus(0, u, in_exp);
-                        p.out.push_str("</mrow>");
-                    });
-                    self.path.pop();
-                    continue;
-                }
-                self.out.push_str("<mo>+</mo>");
-                if leading_minus(term, true) {
-                    self.path.push(i);
-                    self.write_wrapped(term, in_exp);
-                    self.path.pop();
-                    continue;
+                match sum_term(term, true) {
+                    SumTerm::Sub(u) => {
+                        self.path.push(i);
+                        self.element(|p| {
+                            p.out.push_str("<mrow><mo form=\"infix\">−</mo>");
+                            p.write_after_minus(0, &u, in_exp);
+                            p.out.push_str("</mrow>");
+                        });
+                        self.path.pop();
+                        continue;
+                    }
+                    SumTerm::Wrapped(wrapped) => {
+                        self.out.push_str("<mo>+</mo>");
+                        self.path.push(i);
+                        self.write_wrapped(wrapped, in_exp);
+                        self.path.pop();
+                        continue;
+                    }
+                    SumTerm::Plain => self.out.push_str("<mo>+</mo>"),
                 }
             }
             self.write_child(i, term, Level::Product, in_exp);

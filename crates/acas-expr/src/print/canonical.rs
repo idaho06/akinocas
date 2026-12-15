@@ -7,8 +7,8 @@
 //! `parse_canonical(&print_canonical(e)) == Ok(e)`.
 
 use super::{
-    Level, abs_literal, declaration_parts, factor_level, interval_shape, is_int_one, leading_minus,
-    level_of, neg_operand, write_decimal_point,
+    Level, SumTerm, declaration_parts, factor_level, interval_shape, is_int_one, leading_minus,
+    level_of, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
@@ -163,27 +163,27 @@ fn write_decimal(d: &Decimal, out: &mut String) {
     }
 }
 
-/// Appends an `Add`: terms at product level; a `Neg` term after the first becomes ` - u`,
-/// a negative literal ` - ` its absolute value, and any other later term that prints with
-/// a leading minus is wrapped whole after ` + ` — so no sign ever follows a sign. The
-/// parser reads a full product after the `-` (so `a - 2*x`, `a - (b + c)`).
+/// Appends an `Add`: terms at product level, each later term as [`sum_term`] decides — so no
+/// sign ever follows a sign. The parser reads a full product after the `-` (so `a - 2*x`,
+/// `a - (b + c)`).
 fn write_sum(terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
-            let abs = abs_literal(term);
-            if let Some(u) = neg_operand(term).or(abs.as_ref()) {
-                out.push_str(" - ");
-                write_after_minus(u, Level::Product, out);
-                continue;
+            match sum_term(term, false) {
+                SumTerm::Sub(u) => {
+                    out.push_str(" - ");
+                    write_after_minus(&u, Level::Product, out);
+                    continue;
+                }
+                SumTerm::Wrapped(wrapped) => {
+                    out.push_str(" + ");
+                    out.push('(');
+                    write_bare(wrapped, out);
+                    out.push(')');
+                    continue;
+                }
+                SumTerm::Plain => out.push_str(" + "),
             }
-            if leading_minus(term, false) {
-                out.push_str(" + ");
-                out.push('(');
-                write_bare(term, out);
-                out.push(')');
-                continue;
-            }
-            out.push_str(" + ");
         }
         write_expr(term, Level::Product, out);
     }

@@ -1,5 +1,7 @@
 //! Printers: expression tree → text, plus the small helpers both printers share.
 
+use std::borrow::Cow;
+
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{CONSTANTS, GREEK_NAMES, is_angle_unit};
 use num_bigint::{BigInt, Sign};
@@ -28,8 +30,7 @@ pub(crate) enum Level {
 pub(crate) fn level_of(expr: &Expr) -> Level {
     match expr {
         // A negative literal prints with a leading minus, so it binds like a `Neg`.
-        Expr::Int(n) if n.sign() == Sign::Minus => Level::Neg,
-        Expr::Decimal(d) if d.mantissa.sign() == Sign::Minus => Level::Neg,
+        Expr::Int(_) | Expr::Decimal(_) if is_negative_literal(expr) => Level::Neg,
         Expr::Int(_) | Expr::Decimal(_) | Expr::Sym(_) => Level::Atom,
         // A rational prints as a quotient, so it binds like a `Div`.
         Expr::Rational(_) => Level::Product,
@@ -82,19 +83,34 @@ pub(crate) fn neg_operand(term: &Expr) -> Option<&Expr> {
     }
 }
 
-/// The absolute value of a negative numeric literal — an `Int < 0`, a `Rational` with a
-/// negative numerator, a `Decimal` with a negative mantissa — as the literal that prints
-/// without the sign; `None` for anything else.
-pub(crate) fn abs_literal(expr: &Expr) -> Option<Expr> {
+/// Whether `expr` is a negative numeric literal — an `Int < 0`, a `Rational` with a negative
+/// numerator, a `Decimal` with a negative mantissa. Such a literal prints with a leading
+/// minus.
+pub(crate) fn is_negative_literal(expr: &Expr) -> bool {
     match expr {
-        Expr::Int(n) if n.sign() == Sign::Minus => Some(Expr::Int(-n.clone())),
-        Expr::Rational(r) if r.numer().sign() == Sign::Minus => Some(Expr::Rational(-r.clone())),
-        Expr::Decimal(d) if d.mantissa.sign() == Sign::Minus => Some(Expr::Decimal(Decimal {
+        Expr::Int(n) => n.sign() == Sign::Minus,
+        Expr::Rational(r) => r.numer().sign() == Sign::Minus,
+        Expr::Decimal(d) => d.mantissa.sign() == Sign::Minus,
+        _ => false,
+    }
+}
+
+/// The absolute value of a negative numeric literal (see [`is_negative_literal`]) as the
+/// literal that prints without the sign; `None` for anything else.
+pub(crate) fn abs_literal(expr: &Expr) -> Option<Expr> {
+    if !is_negative_literal(expr) {
+        return None;
+    }
+    Some(match expr {
+        Expr::Int(n) => Expr::Int(-n.clone()),
+        Expr::Rational(r) => Expr::Rational(-r.clone()),
+        Expr::Decimal(d) => Expr::Decimal(Decimal {
             mantissa: -d.mantissa.clone(),
             exp10: d.exp10,
-        })),
-        _ => None,
-    }
+        }),
+        // `is_negative_literal` holds only for the three literal shapes above.
+        _ => return None,
+    })
 }
 
 /// Whether the printed text of `expr` starts with a minus sign: a `Neg` node, a negative
@@ -113,7 +129,34 @@ pub(crate) fn leading_minus(expr: &Expr, fractions_delimit: bool) -> bool {
                     .first()
                     .is_some_and(|num| leading_minus(num, fractions_delimit))
         }
-        _ => abs_literal(expr).is_some(),
+        _ => is_negative_literal(expr),
+    }
+}
+
+/// How a term after the first of an `Add` is written.
+pub(crate) enum SumTerm<'a> {
+    /// As a subtraction ` - u`: the term is a `Neg` and `u` its operand, or the term is a
+    /// negative literal and `u` its absolute value.
+    Sub(Cow<'a, Expr>),
+    /// Wrapped in parentheses after ` + `, because its printed text starts with a minus.
+    Wrapped(&'a Expr),
+    /// As a plain ` + ` term.
+    Plain,
+}
+
+/// How the term `term` is written when it follows the first term of an `Add`;
+/// `fractions_delimit` is as in [`leading_minus`].
+pub(crate) fn sum_term<'a>(term: &'a Expr, fractions_delimit: bool) -> SumTerm<'a> {
+    if let Some(u) = neg_operand(term) {
+        return SumTerm::Sub(Cow::Borrowed(u));
+    }
+    if let Some(abs) = abs_literal(term) {
+        return SumTerm::Sub(Cow::Owned(abs));
+    }
+    if leading_minus(term, fractions_delimit) {
+        SumTerm::Wrapped(term)
+    } else {
+        SumTerm::Plain
     }
 }
 
