@@ -8,6 +8,7 @@ use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head};
 
 use crate::context::resolve_units;
+use crate::ops::lists::EvalMode;
 use crate::{ConvertError, ops};
 
 /// The symplex computer algebra engine.
@@ -29,17 +30,21 @@ impl Engine for SymplexEngine {
     /// definition is not a command target), then resolves every `deg`/`rad` leaf of it to its
     /// value for the session angle unit (see [`resolve_units`], so an expanded `a := 30*deg`
     /// carries no unit), then — except Solve and Check, which keep their expression — replaces
-    /// every evaluable `vector`/`iterates` generator in it by the list it builds (see
-    /// [`ops::lists`]), so a bound such as `3*deg` is a number by then, and then — except
-    /// Simplify, whose walk evaluates them (see `ops::simplify`) — replaces every evaluable
-    /// `mod`/`gcd`/`lcm`/`comb` call in it by its value (see `ops::integers`). The operation
-    /// is dispatched to its module in [`ops`]. `Simplify` gives one result; a relation is
-    /// simplified side by side and keeps the head the user typed. Every operation gets the
-    /// request's settings; the cancel token is not used yet (the worker enforces the time
-    /// limit). After a successful operation the definitions are expanded again in each result,
-    /// the units resolve again, and a result that changed is simplified once more. Conversion
-    /// errors map to `Unsupported` (the engine cannot hold the input) and `Internal` (a
-    /// malformed tree).
+    /// every evaluable command form in it by its value (see [`ops::lists`]: the list
+    /// generators, `iterate`, `iterates`, `solve`, `factor` and `expand`), so a bound such as
+    /// `3*deg` is a number by then; for Simplify this first phase keeps a `factor` call outside
+    /// every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
+    /// follows treats it as an unknown function and keeps its value, and a second phase after
+    /// the Simplify evaluates what is left (see `evaluate_deferred`). Then — except Simplify,
+    /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`
+    /// call in the expression is replaced by its value (see `ops::integers`). The
+    /// operation is dispatched to its module in [`ops`]. `Simplify` gives one result; a
+    /// relation is simplified side by side and keeps the head the user typed. Every operation
+    /// gets the request's settings; the cancel token is not used yet (the worker enforces the
+    /// time limit). After a successful operation the definitions are expanded again in each
+    /// result, the units resolve again, and a result that changed is simplified once more.
+    /// Conversion errors map to `Unsupported` (the engine cannot hold the input) and `Internal`
+    /// (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
@@ -52,7 +57,9 @@ impl Engine for SymplexEngine {
         let op = evaluate_lists(op, settings)?;
         let op = evaluate_integers(op, settings);
         let output = match &op {
-            EngineOp::Simplify { expr, options } => ops::simplify::run(expr, options, settings),
+            EngineOp::Simplify { expr, options } => {
+                evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
+            }
             EngineOp::Expand { expr, vars } => ops::expand::run(expr, vars, settings),
             EngineOp::Factor { expr, amount, vars } => {
                 ops::factor::run(expr, *amount, vars, settings)
@@ -93,21 +100,49 @@ impl From<ConvertError> for EngineError {
     }
 }
 
-/// The operation with every evaluable list generator in its expression replaced by the list it
-/// builds, for the operations that work on an expression (Simplify, Expand, Factor, Approximate);
-/// Solve and Check keep their expression as expanded.
+/// The operation with every evaluable command form in its expression replaced by its value, for
+/// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve and
+/// Check keep their expression as expanded. An Approximate request passes its digits down (see
+/// [`EvalMode::Approx`]), so a count-less `iterates` compares its terms past that precision. A
+/// Simplify request passes [`EvalMode::DeferFactor`], so its first phase keeps a `factor` call
+/// outside every command argument as a call and the Simplify that follows keeps its value (see
+/// [`evaluate_deferred`]).
 fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
+    let mode = match &op {
+        EngineOp::Approximate { digits, .. } => EvalMode::Approx(*digits),
+        EngineOp::Simplify { .. } => EvalMode::DeferFactor,
+        _ => EvalMode::Exact,
+    };
     match op {
         EngineOp::Simplify { .. }
         | EngineOp::Expand { .. }
         | EngineOp::Factor { .. }
         | EngineOp::Approximate { .. } => {
-            let expr = ops::lists::evaluate(op.expr(), settings)?;
+            let expr = ops::lists::evaluate(op.expr(), settings, mode)?;
             *op.expr_mut() = expr;
             Ok(op)
         }
         EngineOp::Solve { .. } | EngineOp::Check(_) => Ok(op),
     }
+}
+
+/// Simplify's second phase: the command calls the first phase kept (a `factor` call outside
+/// every command argument, see [`EvalMode::DeferFactor`]) are evaluated in every result, a
+/// relation result included; a form that cannot evaluate stays as it is. The value is final
+/// and is not simplified again, so a factored form survives the Simplify.
+fn evaluate_deferred(
+    output: EngineOutput,
+    settings: &EvalSettings,
+) -> Result<EngineOutput, EngineError> {
+    let EngineOutput { results, note } = output;
+    let mut evaluated = Vec::with_capacity(results.len());
+    for result in &results {
+        evaluated.push(ops::lists::evaluate(result, settings, EvalMode::Exact)?);
+    }
+    Ok(EngineOutput {
+        results: evaluated,
+        note,
+    })
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced

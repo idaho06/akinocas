@@ -44,7 +44,7 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 }
 
 /// True when `expr` is a vector.
-fn is_vector(expr: &Expr) -> bool {
+pub(crate) fn is_vector(expr: &Expr) -> bool {
     matches!(expr, Expr::Node(Head::Vector, _))
 }
 

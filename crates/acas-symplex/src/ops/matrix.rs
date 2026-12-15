@@ -19,14 +19,19 @@ use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
 use crate::context::{declared_context, from_ex, math, to_ex};
+use crate::ops::contains_empty_list;
 
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
 /// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
 /// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
 /// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
-/// a shape mismatch is a math error.
+/// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
+/// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    if contains_empty_list(&expr) {
+        return Ok(expr);
+    }
     if let Some(child) = negated_matrix(&expr) {
         return eval_neg(child, settings);
     }

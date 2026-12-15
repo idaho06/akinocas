@@ -1,62 +1,117 @@
-//! Evaluation of the list generators `vector` and `iterates`.
+//! Evaluation of the command-valued expression forms: the list generator `vector` (the
+//! `iterate`/`iterates` generators are in [`super::iterates`]), the solver `solve`, and the
+//! command functions `factor` and `expand` (the last three in [`super::commands`]).
 //!
 //! The operations that work on an expression (Simplify, Expand, Factor, Approximate) run
-//! [`evaluate`] on the request's expression first (see [`crate::engine`]), so a generator is a
-//! literal list by the time the operation maps over the expression. Invariants: the walk is
-//! bottom-up, so a generator inside another generator's body or bounds is evaluated first; a
-//! binder inside a generator's body that binds the generator's variable is evaluated before the
-//! generator's value is substituted for that variable; a generator whose bounds or count do
-//! not reduce to exact numbers is left unchanged; and a range's element count is computed
-//! exactly before anything is built, so a range of more than [`MAX_ELEMENTS`] elements is
-//! refused without looping.
+//! [`evaluate`] on the request's expression first (see [`crate::engine`]), so a command is its
+//! value by the time the operation maps over the expression: `vector` and `iterates` build
+//! their literal list, `iterate` its one term, `solve` its list of solutions, and `factor` /
+//! `expand` their one result expression. Simplify runs the walk in two phases (see
+//! [`EvalMode::DeferFactor`]): its first phase keeps a `factor` call that sits outside every
+//! command argument as a call, so the Simplify that follows treats it as an unknown function
+//! of its simplified argument and keeps its value, and its second phase — after the Simplify,
+//! on every result — evaluates what is left; Expand, Factor and Approximate run the one phase
+//! that evaluates everything. Invariants: the walk is bottom-up, so a command inside another
+//! command's argument is evaluated first; a binder inside a generator's body that binds the
+//! generator's variable is evaluated before the generator's value is substituted for that
+//! variable; a generator whose bounds or count do not reduce to exact numbers is left
+//! unchanged; and a range's element count is computed exactly before anything is built, so a
+//! range of more than [`MAX_ELEMENTS`] elements is refused without looping.
+//! [`EvalMode::Approx`] changes only the repeat test of a count-less `iterates` (see
+//! [`super::iterates`]): under Approximate the terms are compared rounded past the request's
+//! digits, while every command's own value stays exact and the operation maps over it
+//! afterwards.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
-use acas_expr::names::is_list_generator;
+use acas_expr::names::{is_command_function, is_list_generator};
 use acas_expr::{Expr, Head, Name, build, substitute};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::simplify::{numeric_value, rational_literal};
 
-/// The most elements a generator may build: `vector` counts its range, `iterates` its steps.
-const MAX_ELEMENTS: u64 = 1000;
+/// The most elements a generator may build: `vector` counts its range, `iterates` its terms.
+pub(crate) const MAX_ELEMENTS: u64 = 1000;
 
-/// Replaces every evaluable `vector`/`iterates` node of `expr` by the list it builds, walking
-/// bottom-up (children first); every other node keeps its shape with its children evaluated. An
-/// expression with no generator is returned as it is, without rebuilding it.
-pub(crate) fn evaluate(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    if contains_generator(expr) {
-        walk(expr, settings)
+/// How the operation that runs the walk evaluates.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EvalMode {
+    /// Evaluate every command call; terms compare structurally. Expand, Factor, Approximate
+    /// and Simplify's second phase.
+    Exact,
+    /// Approximate: like [`EvalMode::Exact`], but a count-less `iterates` compares its terms
+    /// rounded one digit beyond these many significant digits (see [`super::iterates`]).
+    Approx(u32),
+    /// Simplify's first phase: like [`EvalMode::Exact`], but a `factor` call that is not
+    /// inside an argument of another command form stays a call (its arguments evaluated), so
+    /// the Simplify that follows keeps its value; the second phase ([`EvalMode::Exact`])
+    /// evaluates it, and that value is final.
+    DeferFactor,
+}
+
+/// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
+/// first); every other node keeps its shape with its children evaluated. An expression with
+/// no command is returned as it is, without rebuilding it.
+pub(crate) fn evaluate(
+    expr: &Expr,
+    settings: &EvalSettings,
+    mode: EvalMode,
+) -> Result<Expr, EngineError> {
+    if contains_command(expr) {
+        walk(expr, settings, mode, false)
     } else {
         Ok(expr.clone())
     }
 }
 
-/// Whether `expr` has a `vector` or `iterates` node anywhere.
-fn contains_generator(expr: &Expr) -> bool {
+/// Whether `expr` has a list generator or command function node anywhere.
+fn contains_command(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Fn(name), _) if is_list_generator(name.as_str()) => true,
-        Expr::Node(_, children) => children.iter().any(contains_generator),
+        Expr::Node(Head::Fn(name), _) if is_command(name.as_str()) => true,
+        Expr::Node(_, children) => children.iter().any(contains_command),
         _ => false,
     }
 }
 
-fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// Whether `name` is one of the command-valued built-ins this module evaluates.
+fn is_command(name: &str) -> bool {
+    is_list_generator(name) || is_command_function(name)
+}
+
+/// The recursive worker of [`evaluate`]: `inside_command` says whether `expr` sits inside an
+/// argument of a command form, which is where a `factor` call is still evaluated in Simplify's
+/// first phase — only a `factor` outside every command argument is kept as a call there.
+fn walk(
+    expr: &Expr,
+    settings: &EvalSettings,
+    mode: EvalMode,
+    inside_command: bool,
+) -> Result<Expr, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Ok(expr.clone());
     };
+    let child_inside =
+        inside_command || matches!(head, Head::Fn(name) if is_command(name.as_str()));
     let children = children
         .iter()
-        .map(|child| walk(child, settings))
+        .map(|child| walk(child, settings, mode, child_inside))
         .collect::<Result<Vec<_>, EngineError>>()?;
     let node = Expr::Node(head.clone(), children);
-    // A node whose arguments do not fit its generator's form is returned unchanged.
-    match &node {
-        Expr::Node(Head::Fn(name), children) if name.as_str() == "vector" => {
-            eval_vector(&node, children, settings)
-        }
-        Expr::Node(Head::Fn(name), children) if name.as_str() == "iterates" => {
-            eval_iterates(&node, children, settings)
+    // A node whose arguments do not fit its command's form is returned unchanged.
+    let Expr::Node(Head::Fn(name), children) = &node else {
+        return Ok(node);
+    };
+    // Simplify's first phase keeps a `factor` call outside every command argument, so the
+    // Simplify that follows sees an unknown function of its evaluated argument.
+    if !inside_command && matches!(mode, EvalMode::DeferFactor) && name.as_str() == "factor" {
+        return Ok(node);
+    }
+    match name.as_str() {
+        "vector" => eval_vector(&node, children, settings),
+        "iterate" => super::iterates::eval_iterate(&node, children, settings),
+        "iterates" => super::iterates::eval_iterates(&node, children, settings, mode),
+        "solve" | "factor" | "expand" => {
+            super::commands::eval(name.as_str(), &node, children, settings)
         }
         _ => Ok(node),
     }
@@ -101,7 +156,9 @@ fn eval_vector(
         )));
     }
     let count = usize::try_from(&count).map_err(|_| {
-        EngineError::Internal("an element count of at most 1000 does not fit a usize".to_owned())
+        EngineError::Internal(format!(
+            "an element count of at most {MAX_ELEMENTS} does not fit a usize"
+        ))
     })?;
     let body = evaluate_inner_binders(body, var, settings);
     let mut elements = Vec::with_capacity(count);
@@ -143,69 +200,31 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
     ((b - a) / step).floor().to_integer() + BigInt::from(1)
 }
 
-// ---------------------------------------------------------------- iterates
-
-/// `iterates(f, x, x0, n)`: the list of the `n + 1` terms starting at `x0`, each next one the
-/// simplification of `f` with `x` at the previous term, so the terms stay small. `n` must reduce
-/// to a non-negative integer, else the call is left unchanged. A binder inside `f` that binds
-/// `x` is evaluated once before the loop (see [`evaluate_inner_binders`]).
-fn eval_iterates(
-    node: &Expr,
-    children: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    let [body, var, start, count] = children else {
-        return Ok(node.clone());
-    };
-    let Expr::Sym(var) = var else {
-        return Ok(node.clone());
-    };
-    let Some(n) = reduce_number(count, settings) else {
-        return Ok(node.clone());
-    };
-    if !n.is_integer() || n.numer().sign() == Sign::Minus {
-        return Ok(node.clone());
-    }
-    if n.numer() > &BigInt::from(MAX_ELEMENTS) {
-        return Err(EngineError::Unsupported(format!(
-            "iterates: more than {MAX_ELEMENTS} steps"
-        )));
-    }
-    let steps = usize::try_from(n.to_integer()).map_err(|_| {
-        EngineError::Internal("a step count of at most 1000 does not fit a usize".to_owned())
-    })?;
-    let mut term = simplify_one(start, settings)?;
-    let body = evaluate_inner_binders(body, var, settings);
-    let mut elements = Vec::with_capacity(steps + 1);
-    elements.push(term.clone());
-    for _ in 0..steps {
-        let next = substitute(&body, &[(Expr::Sym(var.clone()), term)]);
-        term = simplify_one(&next, settings)?;
-        elements.push(term.clone());
-    }
-    Ok(list_node(elements))
-}
+// ---------------------------------------------------------------- helpers
 
 /// `expr` simplified with the default options; Simplify gives exactly one result.
-fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let output = super::simplify::run(expr, &SimplifyOptions::default(), settings)?;
-    let mut results = output.results.into_iter();
+    single_result(output.results)
+}
+
+/// The single result of an operation that gives exactly one.
+pub(crate) fn single_result(results: Vec<Expr>) -> Result<Expr, EngineError> {
+    let mut results = results.into_iter();
     match (results.next(), results.next()) {
         (Some(only), None) => Ok(only),
         _ => Err(EngineError::Internal(
-            "simplify did not give exactly one result".to_owned(),
+            "the operation did not give exactly one result".to_owned(),
         )),
     }
 }
-
-// ---------------------------------------------------------------- helpers
 
 /// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node whose
 /// head [`Head::is_binder`] and whose bound variable is `var` is replaced by its simplification
 /// (see [`simplify_one`]), kept as rebuilt when that fails or is still a binder. The generators
 /// call this on their body before substituting their value for `var`, because [`substitute`]
 /// keeps `var` bound inside a binder and never reaches its body.
-fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
+pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
     let Expr::Node(head, children) = body else {
         return body.clone();
     };
@@ -241,7 +260,7 @@ fn one() -> BigRational {
 
 /// The list of `elements` as a node: a `Matrix` when every element is itself a `Vector` of the
 /// same length (≥ 1), else a `Vector`.
-fn list_node(elements: Vec<Expr>) -> Expr {
+pub(crate) fn list_node(elements: Vec<Expr>) -> Expr {
     let mut row_len = None;
     for element in &elements {
         let Expr::Node(Head::Vector, items) = element else {
