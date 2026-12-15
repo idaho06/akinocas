@@ -206,6 +206,24 @@ fn list_generators_and_commands_over_lists_give_the_books_answers() {
 }
 
 #[test]
+fn newtons_method_with_iterates_gives_the_books_numbers() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "iterates(x - (x^3 - 3x)/diff(x^3 - 3x, x), x, 2, 3)"}),
+    );
+    assert!(
+        text.contains("[2, 16/9, 8192/4725, 1099511627776/634802412825]"),
+        "{text}"
+    );
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "vector(x + diff(x^2, x), x, 3)"}),
+    );
+    assert!(text.contains("[3, 6, 9]"), "{text}");
+}
+
+#[test]
 fn every_gap_of_the_replay_still_fails() {
     let mut chat = Chat::new();
 

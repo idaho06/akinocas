@@ -117,3 +117,56 @@ fn a_negative_step_counts_down() {
         "[5, 3, 1]"
     );
 }
+
+// ---- An inner binder on the generator's variable is evaluated first ----
+// The generator substitutes its value for the variable, but a `diff`, `sum`, … inside the
+// body binds that variable itself, so it has to be evaluated before the substitution.
+
+#[test]
+fn iterates_of_a_newton_step_gives_numbers() {
+    assert_eq!(
+        canonical_one(run_simplify(
+            "iterates(x - (x^3 - 3x)/diff(x^3 - 3x, x), x, 2, 3)"
+        )),
+        "[2, 16/9, 8192/4725, 1099511627776/634802412825]"
+    );
+}
+
+#[test]
+fn iterates_evaluates_an_inner_diff_at_each_term() {
+    assert_eq!(
+        canonical_one(run_simplify("iterates(x + diff(x^2, x), x, 3, 2)")),
+        "[3, 9, 27]"
+    );
+}
+
+#[test]
+fn vector_evaluates_an_inner_diff_at_each_value() {
+    assert_eq!(
+        canonical_one(run_simplify("vector(x + diff(x^2, x), x, 3)")),
+        "[3, 6, 9]"
+    );
+}
+
+#[test]
+fn vector_evaluates_an_inner_sum_over_the_generator_variable() {
+    assert_eq!(
+        canonical_one(run_simplify("vector(sum(x, x, 1, 3) + x, x, 3)")),
+        "[7, 8, 9]"
+    );
+}
+
+#[test]
+fn an_inner_binder_on_another_variable_is_still_evaluated() {
+    assert_eq!(
+        canonical_one(run_simplify("vector(k + diff(x^2, x), k, 3)")),
+        "[2*x + 1, 2*x + 2, 2*x + 3]"
+    );
+}
+
+#[test]
+fn an_inner_binder_that_cannot_be_evaluated_stays() {
+    let inner = canonical_one(run_simplify("sum(x^x, x, 1, n)"));
+    let got = canonical_one(run_simplify("vector(x + sum(x^x, x, 1, n), x, 2)"));
+    assert_eq!(got.matches(&inner).count(), 2, "{got}");
+}
