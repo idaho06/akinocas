@@ -3,6 +3,7 @@
 //! the whole path lives in egui-free `update()` and is unit-tested.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::Sender};
 
@@ -26,7 +27,7 @@ use acas_session::{
     SessionSettings,
 };
 
-use crate::declare_form::NameError;
+use crate::declare_form::{NameError, checked_name_text};
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
@@ -807,7 +808,7 @@ fn declared_name(
     reject_builtin: bool,
     reply: &Sender<McpReply>,
 ) -> Option<String> {
-    match crate::declare_form::checked_name_text(state, name, reject_builtin) {
+    match checked_name_text(state, name, reject_builtin) {
         Ok(name) => Some(name),
         Err(error) => {
             send(
@@ -886,7 +887,7 @@ fn declare_function(
     };
     let mut checked: Vec<String> = Vec::with_capacity(params.len());
     for param in params {
-        match crate::declare_form::checked_name_text(state, param, true) {
+        match checked_name_text(state, param, true) {
             Ok(param) if !checked.contains(&param) => checked.push(param),
             Ok(_) => {
                 return send(
@@ -1321,25 +1322,22 @@ fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
     parse(text, &state.session.parse_context()).map_err(|error| describe_parse_error(text, &error))
 }
 
-/// The MCP error message of `error` on the input `text`: the kind, the byte place and the
-/// offending text, then the error's own suggestion, then — for the two common mistakes of
-/// writing a command as input — a pointer at the right tool.
+/// The MCP error message of `error` on the input `text`: the error's own message with the
+/// offending text quoted, then its suggestion, then — for the two common mistakes of writing
+/// a command as input — a pointer at the right tool.
 fn describe_parse_error(text: &str, error: &ParseError) -> String {
-    let mut message = format!(
-        "{} at bytes {}..{}",
-        error.kind, error.span.start, error.span.end
-    );
+    let mut message = error.to_string();
     if !error.span.is_empty()
         && let Some(token) = text.get(error.span.clone())
         && !token.is_empty()
     {
-        message.push_str(&format!(" (`{token}`)"));
+        let _ = write!(message, " (`{token}`)");
     }
     if let Some(hint) = &error.hint {
-        message.push_str(&format!(": {hint}"));
+        let _ = write!(message, ": {hint}");
     }
     if let Some(pointer) = tool_pointer(text, error) {
-        message.push_str(&pointer);
+        let _ = write!(message, "{pointer}");
     }
     message
 }
@@ -1362,16 +1360,18 @@ fn tool_pointer(text: &str, error: &ParseError) -> Option<String> {
     if error.kind == ParseErrorKind::UnexpectedEnd && text.trim_end().ends_with('=') {
         return Some(" — a trailing `=` is an Author guess; use the `append` tool".to_owned());
     }
-    let trimmed = text.trim_start();
-    let (name, tool) = COMMAND_TOOLS.iter().find_map(|(name, tool)| {
-        trimmed
-            .strip_prefix(*name)
-            .filter(|rest| rest.starts_with('('))
-            .map(|_| (*name, *tool))
-    })?;
+    let (name, tool) = command_tool(text.trim_start())?;
     Some(format!(
         " — `{name}(…)` is not an expression function; use the `{tool}` tool"
     ))
+}
+
+/// The command tool that `text` starts with as a call `name(…)`, as `(typed name, tool name)`.
+fn command_tool(text: &str) -> Option<(&'static str, &'static str)> {
+    COMMAND_TOOLS.into_iter().find(|(name, _)| {
+        text.strip_prefix(*name)
+            .is_some_and(|rest| rest.starts_with('('))
+    })
 }
 
 /// The `#n` entry references of the input `text`: every `EntryRef` token resolved to its
