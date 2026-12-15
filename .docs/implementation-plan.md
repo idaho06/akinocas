@@ -3878,7 +3878,7 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
 
 - **Status (2026-12-15):** P12b.0–P12b.6 done, each test commit before its fix commit and one vibe `simplify` pass over the feat commits;
   `just ci`, `just doc` (no new warning), `just mcp-smoke`, `just test-slow` green; the replay of the 45 scenario files changed only the
-  intended lines. ADR 0055 stays **Proposed** until the owner confirms it. Open: the owner's Windows VM `just ci`.
+  intended lines. ADR 0055 is **Decided**. Open: the owner's Windows VM `just ci`.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
