@@ -6,7 +6,9 @@
   relying on it). It refines [ADR 0019](0019-command-options-not-global-settings.md) and
   [ADR 0024](0024-phase-4-engine-decisions.md) (Trigonometry is a Simplify option; Expand has no trig).
 - **Date:** 2026-12-15
-- **Implementation:** open (plan P11.9).
+- **Implementation:** done 2026-12-15 (plan P11.9); the phase check (`just ci`, `just doc`, `just mcp-smoke`, `just test-slow`) is green.
+  Two remarks from the build: symplex prints `cot(x)` as `1/tan(x)` in every mode, so `cot(x+pi)` reads `1/tan(x)`; and `expand_trig()` opens
+  integer multiples up to 20 only, so `sin(40*x)` stays as typed.
 
 ## Context
 

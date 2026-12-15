@@ -66,7 +66,7 @@ Gap numbers keep the numbering of the 2026-12-14 replay.
    systems answer "infinitely many solutions (ideal is positive-dimensional…)", which is misleading. Dependent
    `[x+y=27,2x+2y=54]` and `3x+1=3x+1` are errors (Derive: `[x=@1,y=27-@1]`, `x=@1`). Blocks the whole second half of
    chapter 6 and the general-solution check.
-4. **Trig Expand (P11.9) (in progress, ADR 0051)**, plus `sin(x+pi)` → `-sin(x)` and `cot`.
+4. **Trig Expand (P11.9) (closed 2026-12-15, ADR 0051)**, plus `sin(x+pi)` → `-sin(x)` and `cot`.
 5. **Session precision `digits` (P11.10) (open)**; `approximate` does not fold numbers next to a variable
    (`x + 2.692582404 - 3.5`).
 6. **Divergent improper integrals (open):** `∫1/x` from 1 to `inf` stays `int(…)` (Derive `inf`).
@@ -111,3 +111,10 @@ Gap numbers keep the numbering of the 2026-12-14 replay.
 - `SOLVE(SIN(x)^3=1/8)` (`l 1 enter`) → `x=pi/6`, `x=5*pi/6`, `x=-7*pi/6`, then three complex roots
   `x=ATAN(SQRT(2*SQRT(21)/3-3))±pi+#i*(…)`.
 - `SOLVE(a*x+b*y=c,x)` as a function form, Simplify → `[x=(c-b*y)/a]` (a vector, as the book's function form).
+
+## Update (after ADR 0051)
+
+Gap 4 is closed. The MCP `simplify` tool takes `trig` (`auto`, `expand`, `collect`); Expand runs to a fixed point (`sin(x-y)`, `sin(x+pi/6)`,
+`sin(2*x+y)`, `tan(x+y)`, `cot(x+y)`, multiples up to 20 and lists/relations part by part), and `sin(x+pi)`, `cos(x+pi)`, `sin(x+180deg)` reduce
+without any option. The written forms are equal functions, not Derive's text (check 98; owner's decision). Scenarios `ch1e.txt` and
+`ch8-14-probes.txt` now call `simplify … trig: expand`; `r3-trig.txt` replays the identities. Still open from the list above: gaps 5–13.

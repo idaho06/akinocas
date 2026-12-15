@@ -3701,7 +3701,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   and expressions (`[x, [cos t, sin t], x^3]`) does not parse (`BadMatrix`), so a mixed family cannot be typed; the
   Plot rules marked Unverified in ADR 0049 are not checked against Derive's own plot.
 
-### P11.9 Trig expand and pi shifts (ADR 0051)
+### P11.9 Trig expand and pi shifts (ADR 0051) — done 2026-12-15
 - **Executor:** Claude (docs, tests) → vibe, one job per step, then vibe `simplify` after S2 and S3.
 - **Steps:** S1 MCP `simplify` gets `trig` (`acas-mcp` `tools.rs`/`content.rs`, `acas-commands` `mcp.rs`); S2 fixed-point expander
   (`acas-symplex` `ops/trig.rs`, hooked into `simplify_one`: `tan`/`cot` to `sin/cos`, `expand_trig()` repeated, parity and constants

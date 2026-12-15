@@ -19,15 +19,15 @@ simplify cos(-x)
 simplify sin(180deg)=sin(pi)
 simplify sin(pi-x)
 simplify sin(x)^2+cos(x)^2
-expand sin(2x)
-expand sin(3x)
-expand cos(2x)
-expand sin(x+y)
-expand cos(x+y)
-expand tan(2x)
+simplify {"expr": "sin(2x)", "trig": "expand"}
+simplify {"expr": "sin(3x)", "trig": "expand"}
+simplify {"expr": "cos(2x)", "trig": "expand"}
+simplify {"expr": "sin(x+y)", "trig": "expand"}
+simplify {"expr": "cos(x+y)", "trig": "expand"}
+simplify {"expr": "tan(2x)", "trig": "expand"}
 simplify vector(sin(n x),n,4)
-expand vector(sin(n x),n,4)
-expand sin(2x)+cos(2x)
+simplify {"expr": "vector(sin(n x),n,4)", "trig": "expand"}
+simplify {"expr": "sin(2x)+cos(2x)", "trig": "expand"}
 simplify tan(x)
 simplify sec(x)
 simplify sin(pi/3)

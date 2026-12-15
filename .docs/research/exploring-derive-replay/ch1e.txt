@@ -23,9 +23,9 @@ simplify 32
 parse 2#100000
 parse #b100000
 # P24 trig expand
-expand sin(2x)
-expand sin(4x)
-expand sin(6x)
+simplify {"expr": "sin(2x)", "trig": "expand"}
+simplify {"expr": "sin(4x)", "trig": "expand"}
+simplify {"expr": "sin(6x)", "trig": "expand"}
 simplify sin(2x)
 simplify sin(4x)
 simplify sin(6x)
