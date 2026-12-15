@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use acas_engine::{
     Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, FactorAmount, OpKind,
+    SimplifyOptions,
 };
 use acas_expr::build::{add, div, int, mul, neg, pow};
 use acas_expr::names::CONSTANTS;
@@ -17,8 +18,8 @@ use symplex::expr::Ex;
 use symplex::prelude::Complex64;
 
 use crate::context::{
-    declare_except, declared_context, free_names, from_ex, new_context, single_var, target_vars,
-    to_ex,
+    declare_except, declared_context, free_names, from_ex, has_free_variable, new_context,
+    single_var, target_vars, to_ex,
 };
 use crate::present::{contains_sym, is_number_literal, present, product, symbol_factor};
 
@@ -52,7 +53,8 @@ pub(crate) fn run(
     })
 }
 
-/// Factors one non-relation expression. An integer ≥ 2 goes to [`factor_integer`]; anything
+/// Factors one non-relation expression. An integer ≥ 2, or a constant expression that evaluates to
+/// one (see [`constant_integer`]), goes to [`factor_integer`]; anything
 /// else runs in a fresh symplex context (see [`declared_context`]) as in Simplify: the free
 /// variables are declared and the expression is converted with trig arguments in radians
 /// (see [`to_ex`]). raDical and Complex declare the one variable complex instead (see
@@ -63,10 +65,8 @@ fn one(
     vars: &[Name],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    if let Expr::Int(n) = expr
-        && *n >= BigInt::from(2)
-    {
-        return Ok(factor_integer(n));
+    if let Some(n) = constant_integer(expr, vars, settings) {
+        return Ok(factor_integer(&n));
     }
     let var_set = target_vars(expr, vars);
     let var = single_var(&var_set);
@@ -105,6 +105,23 @@ fn factor_integer(n: &BigInt) -> Expr {
         .map(|(p, m)| power(Expr::Int(p.clone()), *m))
         .collect();
     present(product(factors))
+}
+
+/// The integer ≥ 2 that `expr` is or evaluates to, when it has no free variable and the caller
+/// names none: `2^11 - 1` is 2047 and factors like the literal. A constant that does not simplify
+/// to such an integer (a fraction, `sin(1)`, a failed simplification) is not one.
+fn constant_integer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Option<BigInt> {
+    let value = match expr {
+        Expr::Int(n) => return (*n >= BigInt::from(2)).then(|| n.clone()),
+        Expr::Node(..) if vars.is_empty() && !has_free_variable(expr) => {
+            super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?
+        }
+        _ => return None,
+    };
+    match value.results.as_slice() {
+        [Expr::Int(n)] if *n >= BigInt::from(2) => Some(n.clone()),
+        _ => None,
+    }
 }
 
 /// Trivial: the common factor of the terms (`factor_terms`), pulled out in our AST; the input
