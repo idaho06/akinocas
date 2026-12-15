@@ -150,6 +150,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   Simplify, Expand, Factor and approXimate evaluate a generator to a list whose elements are
   simplified; a range with no element, a zero step and a count above the cap are errors. `diff`,
   `int`, `lim`, `taylor`, `sum` and `prod` of a list apply to each element and give a list.
+- **F6a (D)** Command-valued forms, evaluated like the list generators (ADR 0056): `iterate(f, x, x0, n)` is the `n`th term (`n = 0` is `x0`); `iterates(f, x, x0)` with no count lists the
+  terms until one repeats an earlier one, the repeat included (compared exactly, or at the `digits` precision under approXimate; an error after 1 000 terms); `solve(eq, x)`,
+  `solve(eq, [x, y])` and `solve([eq1, eq2], [x, y])` give the list of solutions (`[]` when there is none) or, for a system, its solution vector; `factor(u)` and `expand(u)` give the Factor (Rational) and
+  Expand result. The unknown of `solve` is required. `[]` is the empty list.
 - **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;

@@ -77,6 +77,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0053](adr/0053-mcp-reply-and-argument-ergonomics.md) | MCP: compact replies by default (`compact`/`text`/`json`), numbers accepted as expressions, descriptive parse and declare errors, `transient` engine calls, negative literals printed as negations | Decided |
 | [0054](adr/0054-reserved-bound-variables-and-inner-binders.md) | Every binder refuses a reserved name (`i`, `e`, `pi`, …) as its variable; `vector`/`iterates` evaluate inner binders first | Proposed |
 | [0055](adr/0055-integer-functions-abs-solve-and-readable-names.md) | `mod`/`gcd`/`lcm`/`comb` evaluate on exact numbers, `factor` of a constant expression, `solve` of one absolute value, the 14 printed names read back, a dot after a number and a space is the product | Decided |
+| [0056](adr/0056-command-valued-expression-forms.md) | `iterate`, `iterates` without a count, `solve(…)`, `factor(…)`, `expand(…)` evaluate inside an expression; `[]` is a value; `approx` is not added (Derive 3.14 does not approximate) | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
