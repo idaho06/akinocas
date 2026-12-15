@@ -61,6 +61,7 @@ fn run_op_takes_the_given_order_over_the_preference() {
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
             order: given,
+            transient: false,
         });
         let effects = apply(&mut state, req);
         let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
@@ -94,6 +95,7 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, engine_req)] = effects.as_slice() else {
@@ -149,6 +151,7 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -367,6 +370,7 @@ fn steps_of_a_command_result_names_the_tool() {
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -408,6 +412,7 @@ fn run_op_records_the_referenced_entries_as_the_results_inputs() {
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -804,6 +809,7 @@ fn substitute_appends_the_unsimplified_result() {
     let (req, rx) = request(McpRequestKind::Substitute {
         expr: "x + 1".to_owned(),
         pairs: vec![("x".to_owned(), "2".to_owned())],
+        transient: false,
     });
     apply(&mut state, req);
     let line = text_reply(&rx).expect("ok");
@@ -828,6 +834,7 @@ fn run_op_builds_the_calculus_node_and_parses_with_the_session() {
         command: "derivative".to_owned(),
         time_limit_ms: 60_000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
@@ -856,6 +863,7 @@ fn cancel_run_cancels_the_pending_job() {
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
         order: None,
+        transient: false,
     });
     let effects = apply(&mut state, req);
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
@@ -902,6 +910,7 @@ fn simplify_request(expr: &str) -> (McpRequest, Receiver<McpReply>) {
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
         order: None,
+        transient: false,
     })
 }
 
@@ -1633,6 +1642,7 @@ fn run_op_simplify_carries_the_trigonometry_choice_into_the_engine_options() {
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
             order: None,
+            transient: false,
         });
         let effects = apply(&mut state, req);
         let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
@@ -1653,4 +1663,132 @@ fn run_op_simplify_carries_the_trigonometry_choice_into_the_engine_options() {
             "{trig:?}"
         );
     }
+}
+
+/// Starts a transient (or not) Simplify of `expr` and answers the job with the result `5`.
+fn answered_simplify(state: &mut AppState, expr: &str, transient: bool) -> (EngineOp, McpReply) {
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: expr.to_owned(),
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+        order: None,
+        transient,
+    });
+    let effects = apply(state, req);
+    let [Effect::RunEngine(job, engine_req)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    let op = engine_req.op.clone();
+    let response = Ok(EngineOutput {
+        results: vec![int(5)],
+        note: None,
+    });
+    let effects = update(
+        state,
+        &Registry::builtin(),
+        Action::EngineDone(*job, response),
+    );
+    assert!(effects.is_empty(), "{effects:?}");
+    (op, rx.recv().expect("a reply"))
+}
+
+#[test]
+fn a_transient_run_replies_like_any_run_but_appends_no_entry() {
+    let mut state = AppState::new();
+    let (_, reply) = answered_simplify(&mut state, "2x+3x", true);
+    let McpReply::Engine { response, entry } = &reply else {
+        panic!("{reply:?}");
+    };
+    assert_eq!(
+        *response,
+        Ok(EngineOutput {
+            results: vec![int(5)],
+            note: None
+        })
+    );
+    assert_eq!(*entry, None, "no entry landed: {reply:?}");
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn a_run_after_a_transient_one_still_lands_as_the_first_entry() {
+    let mut state = AppState::new();
+    answered_simplify(&mut state, "2x+3x", true);
+    let (_, reply) = answered_simplify(&mut state, "x+x", false);
+    let McpReply::Engine { entry, .. } = &reply else {
+        panic!("{reply:?}");
+    };
+    assert_eq!(*entry, Some(1), "{reply:?}");
+    assert_eq!(state.session.entries().len(), 1);
+}
+
+#[test]
+fn a_transient_run_still_resolves_entry_references() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (op, _) = answered_simplify(&mut state, "#1 + 1", true);
+    assert_eq!(
+        op,
+        EngineOp::Simplify {
+            expr: typed("x^2 + 1"),
+            options: SimplifyOptions::default()
+        }
+    );
+    assert_eq!(state.session.entries().len(), 1, "only the typed entry");
+}
+
+#[test]
+fn a_transient_run_that_fails_replies_the_error_and_appends_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: "x".to_owned(),
+        op: McpOp::Simplify {
+            trig: TrigMode::Auto,
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+        order: None,
+        transient: true,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(*job, Err(EngineError::Timeout)),
+    );
+    let reply = rx.recv().expect("a reply");
+    assert!(
+        matches!(
+            &reply,
+            McpReply::Engine {
+                response: Err(EngineError::Timeout),
+                entry: None
+            }
+        ),
+        "{reply:?}"
+    );
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn a_transient_substitute_replies_the_result_text_and_appends_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Substitute {
+        expr: "x + 1".to_owned(),
+        pairs: vec![("x".to_owned(), "2".to_owned())],
+        transient: true,
+    });
+    apply(&mut state, req);
+    assert_eq!(text_reply(&rx), Ok("2 + 1".to_owned()));
+    assert!(state.session.entries().is_empty());
 }

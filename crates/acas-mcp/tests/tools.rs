@@ -1293,3 +1293,87 @@ fn a_transient_compact_plot_replies_one_line() {
     );
     s.finish();
 }
+
+#[test]
+fn a_transient_engine_call_replies_and_appends_no_entry() {
+    let mut s = Server::spawn(json!([
+        {"Ok": {"results": ["5*x"], "note": null}},
+        {"Ok": {"results": ["2*x"], "note": null}}
+    ]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "simplify",
+        json!({"expr": "2x+3x", "transient": true, "format": "json"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(Server::text(&res), "5*x", "{res}");
+    assert_eq!(
+        res["result"]["structuredContent"]["entry"],
+        json!(null),
+        "{res}"
+    );
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    // The next call without `transient` lands as the first entry.
+    let res = s.call(4, "simplify", json!({"expr": "x+x", "format": "json"}));
+    assert_eq!(
+        res["result"]["structuredContent"]["entry"],
+        json!("#1"),
+        "{res}"
+    );
+    s.finish();
+}
+
+#[test]
+fn a_transient_substitute_replies_the_result_without_an_entry_line() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "substitute",
+        json!({"expr": "x + y", "pairs": [["x", "3"], ["y", "4"]], "transient": true}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(Server::text(&res), "3 + 4", "{res}");
+    let res = s.call(3, "entries", json!({}));
+    assert!(!Server::text(&res).contains("#1"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn every_engine_tool_and_substitute_advertise_transient() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    for name in [
+        "simplify",
+        "expand",
+        "factor",
+        "approximate",
+        "solve",
+        "check",
+        "derivative",
+        "integrate",
+        "limit",
+        "taylor",
+        "sum",
+        "prod",
+        "substitute",
+    ] {
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == json!(name))
+            .unwrap_or_else(|| panic!("no tool {name}"));
+        let property = tool["inputSchema"]["properties"]["transient"].to_string();
+        assert!(property.contains("boolean"), "{name}: {tool}");
+        assert!(
+            !tool["inputSchema"]["required"]
+                .to_string()
+                .contains("transient"),
+            "{name}: {tool}"
+        );
+    }
+    s.finish();
+}

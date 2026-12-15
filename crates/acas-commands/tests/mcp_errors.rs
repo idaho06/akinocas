@@ -42,6 +42,7 @@ fn simplify_error(expr: &str) -> String {
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
             order: None,
+            transient: false,
         },
     );
     assert!(state.session.entries().is_empty(), "{expr}");

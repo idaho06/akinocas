@@ -127,6 +127,7 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
             command: "simplify".to_owned(),
             time_limit_ms: 60_000,
             order: None,
+            transient: false,
         },
     );
     h.run_steps(2);
