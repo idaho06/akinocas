@@ -181,24 +181,7 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
         Head::Diff => derivative(children),
         Head::Integral => integral(children),
         Head::Limit => limit(children),
-        Head::Sum => {
-            let [body, var, lower, upper] = args::<4>(head, children)?;
-            Ok(ExprTree::Sum {
-                body: bx(body),
-                var: bx(var),
-                lower: bx(lower),
-                upper: bx(upper),
-            })
-        }
-        Head::Product => {
-            let [body, var, lower, upper] = args::<4>(head, children)?;
-            Ok(ExprTree::Product_ {
-                body: bx(body),
-                var: bx(var),
-                lower: bx(lower),
-                upper: bx(upper),
-            })
-        }
+        Head::Sum | Head::Product => sum_or_product(head, children),
         Head::Taylor => taylor(children),
         Head::Opaque(name) => Err(ConvertError::Unsupported(format!(
             "opaque node {name:?} has no symplex tree"
@@ -362,6 +345,45 @@ fn limit(children: &[Expr]) -> Result<ExprTree, ConvertError> {
             })
         }
         n => Err(malformed(&Head::Limit, n, "3 or 4")),
+    }
+}
+
+/// `Sum [f, k, a, b]` or `Product [f, k, a, b]`: symplex's sum or product node when the index
+/// `k` is a symbol. An index that is not a symbol leaves no variable to sum over — symplex would
+/// otherwise sum the body over the number itself, so `sum(5^2, 5, 1, 3)` would evaluate to 75 —
+/// and the node instead becomes a call of `sum_held` / `product_held`, a name symplex reads as an
+/// undefined function (neither built in nor reserved), which keeps the node unevaluated through
+/// the engine round trip and lets it come back unchanged.
+fn sum_or_product(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
+    let [_, index, ..] = children else {
+        return Err(malformed(head, children.len(), "4"));
+    };
+    let [body, var, lower, upper] = args::<4>(head, children)?;
+    if matches!(index, Expr::Sym(_)) {
+        let (body, var, lower, upper) = (bx(body), bx(var), bx(lower), bx(upper));
+        Ok(match head {
+            Head::Sum => ExprTree::Sum {
+                body,
+                var,
+                lower,
+                upper,
+            },
+            _ => ExprTree::Product_ {
+                body,
+                var,
+                lower,
+                upper,
+            },
+        })
+    } else {
+        let name = match head {
+            Head::Sum => "sum_held",
+            _ => "product_held",
+        };
+        Ok(ExprTree::Apply {
+            name: name.to_owned(),
+            args: vec![body, var, lower, upper],
+        })
     }
 }
 

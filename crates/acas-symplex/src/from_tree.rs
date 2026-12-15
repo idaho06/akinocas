@@ -223,9 +223,10 @@ fn root_of(
 }
 
 /// `Apply`: `factorial` is a factorial node, a one-sided limit call (`limit_left` / `limit_right`
-/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a one-argument
-/// `transpose` application the transpose's own head, a built-in name a function, anything else a
-/// call.
+/// with three arguments, see [`crate::to_tree`]) a `Limit` node with its direction, a held sum or
+/// product call (`sum_held` / `product_held` with four arguments, see [`crate::to_tree`]) a
+/// `Sum` / `Product` node, a one-argument `transpose` application the transpose's own head, a
+/// built-in name a function, anything else a call.
 fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
     if name == "factorial" {
         Ok(node(Head::Factorial, kids(args)?))
@@ -235,6 +236,10 @@ fn apply(name: &str, args: &[ExprTree]) -> Result<Expr, ConvertError> {
         let mut children = kids(args)?;
         children.push(sym(dir));
         Ok(node(Head::Limit, children))
+    } else if let Some(head) = held_sum_or_product(name)
+        && args.len() == 4
+    {
+        Ok(node(head, kids(args)?))
     } else if name == TRANSPOSE_FUNCTION && args.len() == 1 {
         Ok(node(Head::Transpose, kids(args)?))
     } else if is_builtin_function(name) {
@@ -250,6 +255,16 @@ fn one_sided_limit(name: &str) -> Option<&'static str> {
     match name {
         "limit_left" => Some("left"),
         "limit_right" => Some("right"),
+        _ => None,
+    }
+}
+
+/// The head of the held sum or product call `name` (`sum_held` / `product_held`, see
+/// [`crate::to_tree`]), if it is one.
+fn held_sum_or_product(name: &str) -> Option<Head> {
+    match name {
+        "sum_held" => Some(Head::Sum),
+        "product_held" => Some(Head::Product),
         _ => None,
     }
 }
