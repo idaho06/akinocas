@@ -132,8 +132,8 @@ pub enum McpOp {
 /// What the MCP server asks of the app state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum McpRequestKind {
-    /// Run an engine operation on the parsed `expr` and append the results as entries; the
-    /// response goes to the reply channel when the job answers.
+    /// Run an engine operation on the parsed `expr` and append the results as entries (not
+    /// when `transient`); the response goes to the reply channel when the job answers.
     RunOp {
         /// The expression, in input syntax (`#n` works).
         expr: String,
@@ -145,15 +145,19 @@ pub enum McpRequestKind {
         time_limit_ms: u64,
         /// The evaluation order for this call, or `None` for the preference.
         order: Option<acas_engine::EvalOrder>,
+        /// Reply without appending an entry to the session.
+        transient: bool,
     },
     /// Cancel the pending engine job, if any.
     CancelRun,
-    /// Tree substitution, appended as an entry like an engine result.
+    /// Tree substitution, appended as an entry like an engine result (not when `transient`).
     Substitute {
         /// The expression, in input syntax.
         expr: String,
         /// The `(from, to)` pairs, in input syntax.
         pairs: Vec<(String, String)>,
+        /// Reply without appending an entry to the session.
+        transient: bool,
     },
     /// Parse `expr` and reply with its canonical, LaTeX and MathML forms; no entry is
     /// added and no engine job runs.
@@ -371,11 +375,23 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
             command,
             time_limit_ms,
             order,
+            transient,
         } => match engine_op(state, &expr, &op) {
             // No reply yet: the started job's answer goes out on the channel (run::engine_done).
             Ok(op) => {
                 let refs = entry_refs(state, &expr);
-                run::start_mcp(state, op, &command, refs, time_limit_ms, order, reply)
+                run::start_mcp(
+                    state,
+                    op,
+                    &command,
+                    refs,
+                    run::McpRunOptions {
+                        time_limit_ms,
+                        order,
+                        transient,
+                    },
+                    reply,
+                )
             }
             Err(error) => {
                 send(&reply, McpReply::Text(Err(error)));
@@ -518,7 +534,11 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::RunOp { .. }
         | McpRequestKind::CancelRun
         | McpRequestKind::Append { .. } => {}
-        McpRequestKind::Substitute { expr, pairs } => substitute_entry(state, expr, pairs, reply),
+        McpRequestKind::Substitute {
+            expr,
+            pairs,
+            transient,
+        } => substitute_entry(state, expr, pairs, *transient, reply),
         McpRequestKind::Parse { expr } => parse_forms(state, expr, reply),
         McpRequestKind::Define { lhs, rhs } => {
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
@@ -676,11 +696,13 @@ fn setting_value<T: Copy>(
 /// The MCP `substitute`: parses `expr` and every pair first — the parse context borrows the
 /// session, so nothing is appended before all texts parse — then substitutes and appends the
 /// result as a `substitute` command entry, replying its `#n` line; the first parse error is
-/// the reply.
+/// the reply. With `transient`, nothing is appended and the reply is the result's canonical
+/// text, without a `#n:` prefix.
 fn substitute_entry(
     state: &mut AppState,
     expr: &str,
     pairs: &[(String, String)],
+    transient: bool,
     reply: &Sender<McpReply>,
 ) {
     let parsed = parse_expr(state, expr).and_then(|expr| {
@@ -692,14 +714,19 @@ fn substitute_entry(
     });
     match parsed {
         Ok((expr, pairs)) => {
-            let provenance = Provenance::Command {
-                command: "substitute".to_owned(),
-                inputs: Vec::new(),
-                selection: None,
-                args: BTreeMap::new(),
-                settings: state.session.settings().clone(),
-            };
-            append_and_reply(state, substitute(&expr, &pairs), None, provenance, reply);
+            let substituted = substitute(&expr, &pairs);
+            if transient {
+                send(reply, McpReply::Text(Ok(print_canonical(&substituted))));
+            } else {
+                let provenance = Provenance::Command {
+                    command: "substitute".to_owned(),
+                    inputs: Vec::new(),
+                    selection: None,
+                    args: BTreeMap::new(),
+                    settings: state.session.settings().clone(),
+                };
+                append_and_reply(state, substituted, None, provenance, reply);
+            }
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
     }

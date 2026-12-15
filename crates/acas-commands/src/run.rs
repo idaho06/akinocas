@@ -99,6 +99,10 @@ pub(crate) struct Pending {
     /// entry's `#n` line for a trailing-`=` append — with the first appended result entry's
     /// 1-based position when the results landed. `None` for jobs the UI started.
     pub(crate) mcp_reply: Option<Sender<McpReply>>,
+    /// Whether the MCP request that started the job was transient: the answer is replied as
+    /// usual, but no result lands as an entry (see [`engine_done`]). Always `false` for jobs
+    /// the UI started.
+    pub(crate) transient: bool,
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
@@ -359,12 +363,26 @@ pub(crate) fn start_plot_simplify(
     }
 }
 
-/// An MCP run request: starts the engine job for `op` with the request's own time limit
-/// `time_limit_ms` and, when given, the evaluation order `order` instead of the preferences,
+/// The per-call knobs of an MCP run request, carried from [`crate::mcp`] to [`start_mcp`]:
+/// the job's own time limit and evaluation order (the latter overriding the preference when
+/// given), and whether the run is transient.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct McpRunOptions {
+    /// The job's time limit in milliseconds.
+    pub(crate) time_limit_ms: u64,
+    /// The evaluation order for this call, or `None` for the preference.
+    pub(crate) order: Option<EvalOrder>,
+    /// Reply without appending an entry to the session.
+    pub(crate) transient: bool,
+}
+
+/// An MCP run request: starts the engine job for `op` with the request's own time limit and,
+/// when given, evaluation order `options` instead of the preferences,
 /// recorded under the tool's `command` name on no
 /// source entry, with the input text's `#n` references `refs` recorded in the results'
 /// provenance inputs; the answer goes to `reply` when the job finishes (see
-/// [`engine_done`]). Returns the one [`Effect::RunEngine`]; when the session's settings do
+/// [`engine_done`]). With `options.transient`, the answer is replied as usual but no result
+/// lands as an entry. Returns the one [`Effect::RunEngine`]; when the session's settings do
 /// not evaluate, sets `<command>: <error>`, replies the error on `reply` and returns no
 /// effects. While a job is pending the request is refused instead: the busy message is replied
 /// on `reply`, the status line is left alone and no effects are returned.
@@ -373,8 +391,7 @@ pub(crate) fn start_mcp(
     op: EngineOp,
     command: &str,
     refs: Vec<EntryId>,
-    time_limit_ms: u64,
-    order: Option<EvalOrder>,
+    options: McpRunOptions,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
     if state.busy() {
@@ -383,11 +400,11 @@ pub(crate) fn start_mcp(
     }
     match request(state, op) {
         Ok(mut engine_request) => {
-            engine_request.time_limit_ms = time_limit_ms;
-            if let Some(order) = order {
+            engine_request.time_limit_ms = options.time_limit_ms;
+            if let Some(order) = options.order {
                 engine_request.order = order;
             }
-            start_job(
+            let effects = start_job(
                 state,
                 &CommandId::new(command),
                 JobTarget {
@@ -402,7 +419,12 @@ pub(crate) fn start_mcp(
                 },
                 engine_request,
                 Some(reply),
-            )
+            );
+            // The job just started is the pending one, so it is the one marked transient.
+            if let Some(pending) = state.pending.as_mut() {
+                pending.transient = options.transient;
+            }
+            effects
         }
         Err(error) => {
             state.error(error_message(state, command, None, None, &error));
@@ -446,7 +468,13 @@ pub(crate) fn engine_done(
             // The reply needs the output after `finish_ok` consumed it, so clone it only when
             // an MCP request is actually waiting for it.
             let reply_output = mcp_reply.as_ref().map(|_| output.clone());
-            let (effects, first) = finish_ok(state, registry, pending, output);
+            // A transient run lands no entry: the reply carries the output alone, with no
+            // position, and the session (undo steps, selection) is left alone.
+            let (effects, first) = if pending.transient {
+                (Vec::new(), None)
+            } else {
+                finish_ok(state, registry, pending, output)
+            };
             if let Some(output) = reply_output {
                 send_done_reply(state, &mcp_reply, guess, &Ok(output), first);
             }
@@ -625,6 +653,7 @@ fn start_job(
         target,
         kind,
         mcp_reply,
+        transient: false,
     });
     vec![Effect::RunEngine(job, request)]
 }

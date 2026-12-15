@@ -18,7 +18,8 @@ struct Chat {
 struct Reply {
     error: bool,
     text: String,
-    /// The second text block, the SVG picture of a `plot` reply.
+    /// The second text block, the SVG picture of a `plot` reply (the helper asks `plot` for
+    /// `format: "text"`, which includes it).
     svg: String,
 }
 
@@ -30,7 +31,10 @@ impl Chat {
     }
 
     /// Calls the tool `name` with `arguments`.
-    fn tool(&mut self, name: &str, arguments: Value) -> Reply {
+    fn tool(&mut self, name: &str, mut arguments: Value) -> Reply {
+        if name == "plot" && arguments.get("format").is_none() {
+            arguments["format"] = json!("text");
+        }
         let id = self.next_id;
         self.next_id += 1;
         let res = self.server.request(

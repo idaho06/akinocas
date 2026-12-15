@@ -122,6 +122,8 @@ struct CallOptions {
     time_limit_ms: Option<u64>,
     /// The evaluation order, or the preference.
     order: Option<EvaluationOrderArg>,
+    /// Reply without appending an entry to the session.
+    transient: bool,
 }
 
 /// The tool arguments of a `tools/call`: the request's `arguments` object deserialized into
@@ -168,6 +170,10 @@ struct SimplifyArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -189,6 +195,10 @@ struct ExpandArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -211,6 +221,10 @@ struct FactorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -229,6 +243,10 @@ struct ApproximateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -249,6 +267,10 @@ struct SolveArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -264,6 +286,10 @@ struct CheckArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -284,6 +310,10 @@ struct DerivativeArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -307,6 +337,10 @@ struct IntegrateArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -328,6 +362,10 @@ struct SumArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -349,6 +387,10 @@ struct ProdArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -371,6 +413,10 @@ struct LimitArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -392,6 +438,10 @@ struct TaylorArgs {
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
     /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
     #[serde(default)]
     format: ReplyFormat,
@@ -406,6 +456,10 @@ struct SubstituteArgs {
     expr: InputText,
     /// The `[from, to]` pairs, substituted left to right.
     pairs: Vec<(InputText, InputText)>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
 }
 
 /// The arguments of the `parse` tool.
@@ -652,6 +706,7 @@ impl AkinoServer {
             CallOptions {
                 time_limit_ms: args.time_limit_ms,
                 order: args.evaluation_order,
+                transient: args.transient.unwrap_or(false),
             },
             args.format,
         )
@@ -677,6 +732,7 @@ impl AkinoServer {
             CallOptions {
                 time_limit_ms: args.time_limit_ms,
                 order: args.evaluation_order,
+                transient: args.transient.unwrap_or(false),
             },
             args.format,
         )
@@ -700,7 +756,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "factor",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -722,7 +782,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "approximate",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -744,7 +808,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "solve",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -763,7 +831,11 @@ impl AkinoServer {
             args.expr.into_string(),
             McpOp::Check,
             "check",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -786,7 +858,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "derivative",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -811,7 +887,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "integrate",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -835,7 +915,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "sum",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -859,7 +943,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "prod",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -884,7 +972,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "limit",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -908,7 +1000,11 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "taylor",
-            args.time_limit_ms,
+            CallOptions {
+                time_limit_ms: args.time_limit_ms,
+                order: None,
+                transient: args.transient.unwrap_or(false),
+            },
             args.format,
         )
         .await
@@ -932,6 +1028,7 @@ impl AkinoServer {
                     .into_iter()
                     .map(|(from, to)| (from.into_string(), to.into_string()))
                     .collect(),
+                transient: args.transient.unwrap_or(false),
             },
         )
         .await
@@ -1379,12 +1476,12 @@ impl AkinoServer {
         expr: String,
         op: McpOp,
         command: &'static str,
-        time_limit_ms: Option<u64>,
+        call: CallOptions,
         format: ReplyFormat,
     ) -> Result<CallToolResult, ErrorData> {
         let call = CallOptions {
-            time_limit_ms,
             order: None,
+            ..call
         };
         self.run_op_with(context, expr, op, command, call, format)
             .await
@@ -1410,6 +1507,7 @@ impl AkinoServer {
             command: command.to_owned(),
             time_limit_ms: call.time_limit_ms.unwrap_or(DEFAULT_TIME_LIMIT_MS),
             order: call.order.map(EvalOrder::from),
+            transient: call.transient,
         };
         Ok(engine_reply(
             self.dispatch_tool(context, command, kind).await?,

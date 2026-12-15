@@ -41,6 +41,8 @@ cosines of the single variables. Each also takes `format`: `compact` (the defaul
 canonical text block only), `text` (adds the LaTeX block) or `json` (adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
 note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`).
+Every engine tool and `substitute` also take `transient`: the reply is the same, but no entry
+is appended — use it for scratch questions, so the session reads as the solution.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
 job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
 forms — no entry is added and no engine job runs. A trailing `=` (an Author guess such as
