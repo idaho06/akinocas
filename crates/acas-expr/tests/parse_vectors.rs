@@ -102,10 +102,9 @@ fn vectors_with_operators() {
 // ---- syntax errors ----
 
 #[test]
-fn empty_vector_is_an_error() {
-    let e = err("[]");
-    assert_eq!(e.kind, ParseErrorKind::UnexpectedToken);
-    assert_eq!(e.span, 1..2);
+fn the_empty_list_is_a_vector_with_no_items() {
+    assert_eq!(c("[]"), vector(vec![]));
+    assert_eq!(c("[ ]"), vector(vec![]));
 }
 
 #[test]

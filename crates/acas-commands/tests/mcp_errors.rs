@@ -18,7 +18,8 @@ fn reply_to(state: &mut AppState, kind: McpRequestKind) -> McpReply {
         reply: ReplyTx(Arc::new(tx)),
     };
     update(state, &Registry::builtin(), Action::Mcp(request));
-    rx.recv().expect("a reply")
+    rx.try_recv()
+        .expect("an immediate reply: an error answers at once, a run that parses is queued")
 }
 
 /// The error text of a request that fails with a text or parse reply.
@@ -112,12 +113,15 @@ fn the_suggestion_of_the_parse_error_is_part_of_the_message() {
 
 #[test]
 fn a_command_written_as_a_function_points_at_the_tool_of_that_name() {
-    for expr in ["solve(sin(x)=1/2,x)", "solve(x^2=4,x)"] {
+    for (expr, tool) in [
+        ("simplify(x^2)", "simplify"),
+        ("approximate(1/3)", "approximate"),
+    ] {
         let error = simplify_error(expr);
-        assert!(error.contains("`solve` tool"), "{expr}: {error}");
+        assert!(error.contains(&format!("`{tool}` tool")), "{expr}: {error}");
     }
-    let error = parse_error("solve(sin(x)=1/2,x)");
-    assert!(error.contains("`solve` tool"), "{error}");
+    let error = parse_error("approximate(1/3)");
+    assert!(error.contains("`approximate` tool"), "{error}");
 }
 
 #[test]

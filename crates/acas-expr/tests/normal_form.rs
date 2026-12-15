@@ -145,10 +145,10 @@ fn r4_unary_heads_need_exactly_one_child() {
 }
 
 #[test]
-fn r4_vector_needs_at_least_one_item() {
+fn r4_vector_may_be_empty() {
     assert_normal(vector(vec![int(1)]));
     assert_normal(vector(vec![int(1), x(), int(3)]));
-    assert_not_normal(vector(vec![]));
+    assert_normal(vector(vec![]));
 }
 
 #[test]
@@ -244,7 +244,7 @@ fn r6_opaque_is_not_normal() {
 fn violations_are_found_at_any_depth() {
     assert_not_normal(func("sin", vec![add(vec![x()])]));
     assert_not_normal(eq(x(), neg(node(Head::Neg, vec![]))));
-    assert_not_normal(call("f", vec![int(1), vector(vec![])]));
+    assert_not_normal(call("f", vec![int(1), matrix(vec![])]));
     assert_not_normal(define(
         sym("a"),
         pow(x(), add(vec![int(1), add(vec![x(), x()])])),

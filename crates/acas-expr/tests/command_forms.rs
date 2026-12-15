@@ -236,7 +236,7 @@ fn the_empty_list_prints_and_round_trips() {
     assert!(!print_latex(&empty).is_empty());
     assert!(!print_mathml(&empty, None, &MathTheme::default()).is_empty());
     // Inside a longer expression and as a function argument.
-    let e = p("f([])");
+    let e = parse_canonical("f([])").expect("a call of one argument");
     assert_eq!(print_canonical(&e), "f([])");
     assert_eq!(free(&p("[]")), Vec::<String>::new());
 }
