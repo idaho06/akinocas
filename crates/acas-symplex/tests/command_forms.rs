@@ -114,7 +114,7 @@ fn approximate_iterates_compare_the_terms_at_the_precision() {
 
 #[test]
 fn iterates_with_no_repeat_is_an_error_that_asks_for_a_count() {
-    for text in ["iterates(x/2, x, 1)", "iterates(1+1/x, x, 1)"] {
+    for text in ["iterates(x/2, x, 1)", "iterates(x+1, x, 1)"] {
         let Err(error) = run_simplify(text) else {
             panic!("{text}: no repeated value in a thousand terms is an error");
         };
@@ -189,6 +189,8 @@ fn factor_and_expand_evaluate_inside_an_expression() {
     assert_eq!(simplify("factor(x^2 - 1)"), "(x + 1)*(x - 1)");
     assert_eq!(simplify("expand((x+1)^3)"), "x^3 + 3*x^2 + 3*x + 1");
     assert_eq!(simplify("expand((x+1)^2) - x^2"), "2*x + 1");
+    // The factored value is the result: Simplify does not multiply it out again.
+    assert_eq!(simplify("factor(x^2 - 1) + 1"), "(x + 1)*(x - 1) + 1");
 }
 
 #[test]
