@@ -154,7 +154,7 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
                 }
                 // A `.` that cannot start a number and directly follows a token that can end
                 // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
-                '.' if dot_is_product(tokens.last()) => lexer.dot_product(),
+                '.' if dot_is_product(tokens.last(), space_before) => lexer.dot_product(),
                 _ if is_name_start(c) => lexer.name()?,
                 // `@` followed by a digit starts an arbitrary constant name; a lone `@` falls
                 // through to `operator`, which reports it as an unexpected char.
@@ -195,15 +195,17 @@ fn is_name_char(c: char) -> bool {
     is_name_start(c) || c.is_ascii_digit() || c == '_'
 }
 
-/// Whether a `.` directly after `tok` is the product operator rather than a malformed number:
-/// `tok` must be a token that can end an operand — a name, `)` or `]`. Whitespace between them
-/// is fine, because whitespace never becomes a token. A number before the dot keeps the error
-/// (`2.[1, 2]`): there the dot reads as the number's own decimal point.
-fn dot_is_product(tok: Option<&Token>) -> bool {
-    matches!(
-        tok.map(|t| &t.kind),
-        Some(TokenKind::Name(_) | TokenKind::RParen | TokenKind::RBracket)
-    )
+/// Whether a `.` after `tok` is the product operator rather than a malformed number: `tok`
+/// must be a token that can end an operand — a name, `)` or `]`, with or without whitespace
+/// between them (whitespace never becomes a token) — or a number with whitespace before the
+/// dot (`2 . [1, 2]`). A number touching the dot keeps the error (`2.[1, 2]`): there the dot
+/// reads as the number's own decimal point.
+fn dot_is_product(tok: Option<&Token>, space_before: bool) -> bool {
+    match tok.map(|t| &t.kind) {
+        Some(TokenKind::Name(_) | TokenKind::RParen | TokenKind::RBracket) => true,
+        Some(TokenKind::Int(_) | TokenKind::Decimal(_)) => space_before,
+        _ => false,
+    }
 }
 
 /// Whether `c` is a superscript, subscript or modifier letter: U+2070..=U+209F (superscripts
