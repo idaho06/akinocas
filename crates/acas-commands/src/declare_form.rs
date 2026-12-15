@@ -510,28 +510,42 @@ fn checked_name(
 ) -> Option<String> {
     match checked_name_text(state, &form::field_text(form, field), reject_builtin) {
         Ok(name) => Some(name),
-        Err(()) => {
+        Err(_) => {
             set_error(form, field, error);
             None
         }
     }
 }
 
+/// Why a text is not a declarable name: it is not one name, it is a reserved constant, or — when
+/// the caller rejects built-ins — it is a built-in function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NameError {
+    /// The text does not parse to one `Expr::Sym`.
+    NotAName,
+    /// The name is one of [`CONSTANTS`] (`pi`, `e`, `i`, `inf`, …).
+    Reserved(String),
+    /// The name is a built-in function.
+    Builtin(String),
+}
+
 /// The `text` as a declarable name: `Ok(name)` when it parses to one `Expr::Sym` that is not a
-/// reserved constant — and, when `reject_builtin`, not a built-in function — else `Err(())`.
+/// reserved constant — and, when `reject_builtin`, not a built-in function — else the
+/// [`NameError`] saying why. A built-in function name does not parse to a `Sym` (it needs an
+/// argument), so the text itself is checked for one first.
 pub(crate) fn checked_name_text(
     state: &AppState,
     text: &str,
     reject_builtin: bool,
-) -> Result<String, ()> {
+) -> Result<String, NameError> {
+    let trimmed = text.trim();
+    if reject_builtin && is_builtin_function(trimmed) {
+        return Err(NameError::Builtin(trimmed.to_owned()));
+    }
     match form::parse_sym(text, &word_ctx(state)) {
-        Some(name)
-            if !CONSTANTS.contains(&name.as_str())
-                && !(reject_builtin && is_builtin_function(name.as_str())) =>
-        {
-            Ok(name)
-        }
-        _ => Err(()),
+        Some(name) if CONSTANTS.contains(&name.as_str()) => Err(NameError::Reserved(name)),
+        Some(name) => Ok(name),
+        None => Err(NameError::NotAName),
     }
 }
 

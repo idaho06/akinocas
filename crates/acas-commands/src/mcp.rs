@@ -12,7 +12,8 @@ use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{DECLARATION_DOMAINS, DECLARATION_INTERVALS};
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
-    Expr, Head, MathTheme, Name, build, print_canonical, print_latex, print_mathml, substitute,
+    Expr, Head, MathTheme, Name, ParseError, ParseErrorKind, build, print_canonical, print_latex,
+    print_mathml, substitute,
 };
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
@@ -25,6 +26,7 @@ use acas_session::{
     SessionSettings,
 };
 
+use crate::declare_form::NameError;
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
@@ -764,7 +766,7 @@ fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
 /// plus the interval; anything else replies an error listing what is accepted — the canonical
 /// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists.
 fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpReply>) {
-    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+    let Some(name) = declared_name(state, name, false, reply) else {
         return;
     };
     let domain = domain.to_lowercase();
@@ -797,21 +799,58 @@ fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpRep
 }
 
 /// The `name` of a `declare_*` request as a declarable name — a function name when
-/// `reject_builtin`, else a variable name — sending the error reply and returning `None` when
-/// it is not one.
+/// `reject_builtin`, else a variable name — sending the error reply that says why the name
+/// is refused and returning `None` when it is not one.
 fn declared_name(
     state: &AppState,
     name: &str,
     reject_builtin: bool,
-    error: &'static str,
     reply: &Sender<McpReply>,
 ) -> Option<String> {
     match crate::declare_form::checked_name_text(state, name, reject_builtin) {
         Ok(name) => Some(name),
-        Err(()) => {
-            send(reply, McpReply::Text(Err(error.to_owned())));
+        Err(error) => {
+            send(
+                reply,
+                McpReply::Text(Err(describe_name_error(name, &error))),
+            );
             None
         }
+    }
+}
+
+/// The MCP error message of a refused name `text`: why the [`NameError`] rejected it.
+fn describe_name_error(text: &str, error: &NameError) -> String {
+    match error {
+        NameError::NotAName => {
+            if text.trim().is_empty() {
+                "the name is empty".to_owned()
+            } else {
+                format!("`{text}` is not a single name")
+            }
+        }
+        NameError::Reserved(name) => {
+            format!(
+                "`{name}` is a reserved constant ({})",
+                constant_meaning(name)
+            )
+        }
+        NameError::Builtin(name) => format!("`{name}` is a built-in function"),
+    }
+}
+
+/// What a reserved constant `name` means in the error message of a refused declaration.
+fn constant_meaning(name: &str) -> &'static str {
+    match name {
+        "i" => "the imaginary unit",
+        "e" => "Euler's number",
+        "pi" => "the number pi",
+        "inf" => "infinity",
+        "zoo" => "the undirected infinity",
+        "nan" => "undefined",
+        "deg" => "the angle unit degrees",
+        "rad" => "the angle unit radians",
+        _ => "a reserved constant",
     }
 }
 
@@ -842,17 +881,26 @@ fn declare_function(
     body: &str,
     reply: &Sender<McpReply>,
 ) {
-    let Some(name) = declared_name(state, name, true, "a function name", reply) else {
+    let Some(name) = declared_name(state, name, true, reply) else {
         return;
     };
     let mut checked: Vec<String> = Vec::with_capacity(params.len());
     for param in params {
         match crate::declare_form::checked_name_text(state, param, true) {
             Ok(param) if !checked.contains(&param) => checked.push(param),
-            _ => {
+            Ok(_) => {
                 return send(
                     reply,
-                    McpReply::Text(Err("distinct variable names as parameters".to_owned())),
+                    McpReply::Text(Err(format!("parameter `{param}` is repeated"))),
+                );
+            }
+            Err(error) => {
+                return send(
+                    reply,
+                    McpReply::Text(Err(format!(
+                        "parameter {}",
+                        describe_name_error(param, &error)
+                    ))),
                 );
             }
         }
@@ -877,7 +925,7 @@ fn declare_function(
 /// The MCP `declare_vector`: appends `name := [values…]`. The name must be a variable name, every
 /// value must parse — and there must be at least one — else an error reply and no entry.
 fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &Sender<McpReply>) {
-    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+    let Some(name) = declared_name(state, name, false, reply) else {
         return;
     };
     if values.is_empty() {
@@ -899,7 +947,7 @@ fn declare_matrix(
     rows: &[Vec<String>],
     reply: &Sender<McpReply>,
 ) {
-    let Some(name) = declared_name(state, name, false, "a variable name", reply) else {
+    let Some(name) = declared_name(state, name, false, reply) else {
         return;
     };
     let Some(cols) = rows.first().map(Vec::len) else {
@@ -1268,9 +1316,62 @@ pub(crate) fn send(reply: &Sender<McpReply>, message: McpReply) {
     let _ = reply.send(message);
 }
 
-/// Parses `text` in the session's parse context; the parse error's message on failure.
+/// Parses `text` in the session's parse context; a descriptive parse-error message on failure.
 fn parse_expr(state: &AppState, text: &str) -> Result<Expr, String> {
-    parse(text, &state.session.parse_context()).map_err(|error| error.to_string())
+    parse(text, &state.session.parse_context()).map_err(|error| describe_parse_error(text, &error))
+}
+
+/// The MCP error message of `error` on the input `text`: the kind, the byte place and the
+/// offending text, then the error's own suggestion, then — for the two common mistakes of
+/// writing a command as input — a pointer at the right tool.
+fn describe_parse_error(text: &str, error: &ParseError) -> String {
+    let mut message = format!(
+        "{} at bytes {}..{}",
+        error.kind, error.span.start, error.span.end
+    );
+    if !error.span.is_empty()
+        && let Some(token) = text.get(error.span.clone())
+        && !token.is_empty()
+    {
+        message.push_str(&format!(" (`{token}`)"));
+    }
+    if let Some(hint) = &error.hint {
+        message.push_str(&format!(": {hint}"));
+    }
+    if let Some(pointer) = tool_pointer(text, error) {
+        message.push_str(&pointer);
+    }
+    message
+}
+
+/// The command tools that are also expression-like names, as `(typed name, tool name)` — `approx`
+/// points at the `approximate` tool.
+const COMMAND_TOOLS: [(&str, &str); 6] = [
+    ("solve", "solve"),
+    ("factor", "factor"),
+    ("expand", "expand"),
+    ("simplify", "simplify"),
+    ("approximate", "approximate"),
+    ("approx", "approximate"),
+];
+
+/// The pointer at the right tool when `text` has one of the two common command-as-input
+/// mistakes: a trailing `=` after an unexpected end is an Author guess, and a leading `name(`
+/// of a command tool is not an expression function.
+fn tool_pointer(text: &str, error: &ParseError) -> Option<String> {
+    if error.kind == ParseErrorKind::UnexpectedEnd && text.trim_end().ends_with('=') {
+        return Some(" — a trailing `=` is an Author guess; use the `append` tool".to_owned());
+    }
+    let trimmed = text.trim_start();
+    let (name, tool) = COMMAND_TOOLS.iter().find_map(|(name, tool)| {
+        trimmed
+            .strip_prefix(*name)
+            .filter(|rest| rest.starts_with('('))
+            .map(|_| (*name, *tool))
+    })?;
+    Some(format!(
+        " — `{name}(…)` is not an expression function; use the `{tool}` tool"
+    ))
 }
 
 /// The `#n` entry references of the input `text`: every `EntryRef` token resolved to its
