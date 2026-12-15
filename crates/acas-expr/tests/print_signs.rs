@@ -66,7 +66,7 @@ fn a_sum_term_that_starts_with_a_minus_is_parenthesised() {
     round_trips(add(vec![x(), parsed_fraction()]), "x + (-547/39)");
     round_trips(
         add(vec![x(), mul(vec![neg(int(2)), sym("y")])]),
-        "x + (-2)*y",
+        "x + (-2*y)",
     );
 }
 
