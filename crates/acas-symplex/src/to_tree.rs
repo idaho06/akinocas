@@ -211,12 +211,17 @@ fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     })
 }
 
-/// A built-in function: named one-argument variants, n-ary min/max, else `Apply`.
+/// A built-in function: named one- and two-argument variants, n-ary min/max, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     if let Some(mk) = one_arg_builtin(name.as_str())
         && let [child] = children
     {
         return Ok(mk(bx(to_tree(child)?)));
+    }
+    if let [first, second] = children
+        && let Some(mk) = two_arg_builtin(name.as_str())
+    {
+        return Ok(mk(bx(to_tree(first)?), bx(to_tree(second)?)));
     }
     let args = children_trees(children)?;
     match name.as_str() {
@@ -227,6 +232,19 @@ fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
             args,
         }),
     }
+}
+
+/// A constructor of a two-argument `ExprTree` variant.
+type TwoArgVariant = fn(Box<ExprTree>, Box<ExprTree>) -> ExprTree;
+
+/// The named two-argument variant constructor for `name`, if there is one.
+fn two_arg_builtin(name: &str) -> Option<TwoArgVariant> {
+    Some(match name {
+        "Beta" => |a, b| ExprTree::Beta { a, b },
+        "Polygamma" => |n, arg| ExprTree::Polygamma { n, arg },
+        "KroneckerDelta" => |i, j| ExprTree::KroneckerDelta { i, j },
+        _ => return None,
+    })
 }
 
 /// The named one-argument variant constructor for `name`, if there is one.
@@ -257,6 +275,17 @@ fn one_arg_builtin(name: &str) -> Option<fn(Box<ExprTree>) -> ExprTree> {
         "im" => |arg| ExprTree::Im { arg },
         "conj" => |arg| ExprTree::Conjugate { arg },
         "phase" => |arg| ExprTree::Arg { arg },
+        "Erfc" => |arg| ExprTree::Erfc { arg },
+        "LogGamma" => |arg| ExprTree::LogGamma { arg },
+        "Digamma" => |arg| ExprTree::Digamma { arg },
+        "LambertW" => |arg| ExprTree::LambertW { arg },
+        "Si" => |arg| ExprTree::Si { arg },
+        "Ci" => |arg| ExprTree::Ci { arg },
+        "Ei" => |arg| ExprTree::Ei { arg },
+        "Li" => |arg| ExprTree::Li { arg },
+        "Zeta" => |arg| ExprTree::Zeta { arg },
+        "Heaviside" => |arg| ExprTree::Heaviside { arg },
+        "DiracDelta" => |arg| ExprTree::DiracDelta { arg },
         _ => return None,
     })
 }

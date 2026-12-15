@@ -24,6 +24,17 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "re", "im", "conj", "phase",
 ];
 
+/// The special functions the engine prints, spelled as it prints them: capitalised and case-sensitive
+/// (`Zeta(3)`), with no lower-case alias, so that `si`, `ei` and `li` stay products of letters and
+/// `zeta` stays a Greek name. They are built-in functions like the ones in
+/// [`BUILTIN_FUNCTIONS`] — known names in every mode — so that a printed result reads back as
+/// the same call.
+#[rustfmt::skip]
+pub const SPECIAL_FUNCTIONS: &[&str] = &[
+    "Beta", "Ci", "Digamma", "DiracDelta", "Ei", "Erfc", "Heaviside", "KroneckerDelta",
+    "LambertW", "Li", "LogGamma", "Polygamma", "Si", "Zeta",
+];
+
 /// The name of the transpose function: Derive's postfix backquote ``A` ``, also accepted
 /// typed as a one-argument `transpose(A)`. Both parse to [`Head::Transpose`](crate::Head), not
 /// to an `Fn` of this name; the engine carries the node as an application of this name (see
@@ -199,9 +210,13 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
 ];
 
 /// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
-/// [`MATRIX_FUNCTIONS`], or a list generator [`LIST_GENERATORS`].
+/// [`MATRIX_FUNCTIONS`], the special functions [`SPECIAL_FUNCTIONS`], or a list generator
+/// [`LIST_GENERATORS`].
 pub fn is_builtin_function(name: &str) -> bool {
-    BUILTIN_FUNCTIONS.contains(&name) || MATRIX_FUNCTIONS.contains(&name) || is_list_generator(name)
+    BUILTIN_FUNCTIONS.contains(&name)
+        || MATRIX_FUNCTIONS.contains(&name)
+        || SPECIAL_FUNCTIONS.contains(&name)
+        || is_list_generator(name)
 }
 
 /// Whether `name` is a list generator ([`LIST_GENERATORS`]): a built-in function whose first
@@ -231,7 +246,7 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
-        "comb" | "mod" => n == 2,
+        "comb" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
         "max" | "min" | "gcd" | "lcm" => n >= 2,
         "diff" => (2..=3).contains(&n),
         "int" => n == 2 || n == 4,
@@ -369,6 +384,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
         .chain(MATRIX_FUNCTIONS.iter())
+        .chain(SPECIAL_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
         .chain(CONSTANTS.iter())
         .chain(

@@ -58,12 +58,13 @@ fn character_mode_is_the_default() {
 fn known_names_in_character_mode() {
     let u = with_user(&[("ab", UserName::Variable)]);
     for name in [
-        "sin", "sinh", "max", "taylor", "pi", "e", "inf", "alpha", "mu", "omega", "ab",
+        "sin", "sinh", "max", "taylor", "pi", "e", "inf", "alpha", "mu", "omega", "ab", "Si",
+        "Zeta",
     ] {
         assert!(is_character_mode_name(name, &u), "{name}");
     }
     for name in [
-        "xi", "nu", "eta", "lambda", "rho", "x", "abc", "arcsin", "Si",
+        "xi", "nu", "eta", "lambda", "rho", "x", "abc", "arcsin", "Sx", "si",
     ] {
         assert!(!is_character_mode_name(name, &u), "{name}");
     }
