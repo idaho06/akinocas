@@ -4,13 +4,15 @@
 //! [`evaluate`] on the request's expression first (see [`crate::engine`]), so a generator is a
 //! literal list by the time the operation maps over the expression. Invariants: the walk is
 //! bottom-up, so a generator inside another generator's body or bounds is evaluated first; a
-//! generator whose bounds or count do not reduce to exact numbers is left unchanged; and a
-//! range's element count is computed exactly before anything is built, so a range of more than
-//! [`MAX_ELEMENTS`] elements is refused without looping.
+//! binder inside a generator's body that binds the generator's variable is evaluated before the
+//! generator's value is substituted for that variable (the substitution keeps the variable
+//! bound inside the binder); a generator whose bounds or count do not reduce to exact numbers
+//! is left unchanged; and a range's element count is computed exactly before anything is
+//! built, so a range of more than [`MAX_ELEMENTS`] elements is refused without looping.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
 use acas_expr::names::is_list_generator;
-use acas_expr::{Expr, Head, build, substitute};
+use acas_expr::{Expr, Head, Name, build, substitute};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
@@ -65,6 +67,9 @@ fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// `vector(e, k, a, b, step)`, `vector(e, k, a, b)` (step 1) and `vector(e, k, n)` (`a = 1`,
 /// `b = n`, and `n` an integer): the list of `e` with `k` at `a, a + step, …` while not past
 /// `b`. A bound or step that does not reduce to an exact number leaves the call unchanged.
+/// A binder inside `e` that binds `k` is evaluated once, before the loop (see
+/// [`evaluate_inner_binders`]), so each element is `e` at the value rather than a function
+/// of `k`.
 fn eval_vector(
     node: &Expr,
     children: &[Expr],
@@ -99,10 +104,11 @@ fn eval_vector(
     let count = usize::try_from(&count).map_err(|_| {
         EngineError::Internal("an element count of at most 1000 does not fit a usize".to_owned())
     })?;
+    let body = evaluate_inner_binders(body, var, settings);
     let mut elements = Vec::with_capacity(count);
     let mut value = a.clone();
     for _ in 0..count {
-        let substituted = substitute(body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
+        let substituted = substitute(&body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
         // The element is simplified like Derive's VECTOR, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
         elements.push(simplify_one(&substituted, settings)?);
@@ -142,7 +148,9 @@ fn range_len(a: &BigRational, b: &BigRational, step: &BigRational) -> BigInt {
 
 /// `iterates(f, x, x0, n)`: the list of the `n + 1` terms starting at `x0`, each next one the
 /// simplification of `f` with `x` at the previous term, so the terms stay small. `n` must reduce
-/// to a non-negative integer, else the call is left unchanged.
+/// to a non-negative integer, else the call is left unchanged. A binder inside `f` that binds
+/// `x` is evaluated once, before the loop (see [`evaluate_inner_binders`]), so each term is a
+/// number rather than a function of `x`.
 fn eval_iterates(
     node: &Expr,
     children: &[Expr],
@@ -169,10 +177,11 @@ fn eval_iterates(
         EngineError::Internal("a step count of at most 1000 does not fit a usize".to_owned())
     })?;
     let mut term = simplify_one(start, settings)?;
+    let body = evaluate_inner_binders(body, var, settings);
     let mut elements = Vec::with_capacity(steps + 1);
     elements.push(term.clone());
     for _ in 0..steps {
-        let next = substitute(body, &[(Expr::Sym(var.clone()), term)]);
+        let next = substitute(&body, &[(Expr::Sym(var.clone()), term)]);
         term = simplify_one(&next, settings)?;
         elements.push(term.clone());
     }
@@ -192,6 +201,29 @@ fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node
+/// whose head [`Head::is_binder`] and whose bound variable is `var` is replaced by its
+/// simplification (see [`simplify_one`]). The generators call this on their body before
+/// substituting their value for `var`, because [`substitute`] keeps `var` bound inside such a
+/// node and never reaches its body. A binder whose simplification fails is kept unchanged, a
+/// simplification that is still a binder is kept as it is, and a binder on another variable is
+/// left alone.
+fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSettings) -> Expr {
+    let Expr::Node(head, children) = body else {
+        return body.clone();
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_inner_binders(child, var, settings))
+        .collect::<Vec<_>>();
+    let node = Expr::Node(head.clone(), children);
+    if head.is_binder() && node.bound_variable() == Some(var) {
+        simplify_one(&node, settings).unwrap_or(node)
+    } else {
+        node
+    }
+}
 
 /// The exact value of `expr` reduced to a literal number: `expr` simplified with the default
 /// options (see [`simplify_one`]), then read as a literal (see
