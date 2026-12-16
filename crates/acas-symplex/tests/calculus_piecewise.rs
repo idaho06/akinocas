@@ -132,3 +132,71 @@ fn answers_without_a_special_case_are_unchanged() {
         "int(x^n, x, 0, 1)"
     );
 }
+
+// The logarithmic family: an indefinite integral whose special case is a logarithm is the
+// antiderivative that is zero at `x = 1`, so its limit at the special exponent is that logarithm.
+
+#[test]
+fn the_power_integral_is_zero_at_one() {
+    assert_eq!(at("int(x^n, x)", &[("n", "2"), ("x", "1")]), "0");
+    assert_eq!(at("int(x^n, x)", &[("n", "2"), ("x", "2")]), "7/3");
+    assert_eq!(at("int(x^n, x)", &[("n", "-1"), ("x", "1")]), "0");
+    assert_eq!(at("int(x^n, x)", &[("n", "-1"), ("x", "2")]), "ln(2)");
+}
+
+#[test]
+fn the_power_integral_keeps_its_two_cases() {
+    let got = answer("int(x^n, x)");
+    let Expr::Node(Head::Fn(name), args) = &got else {
+        panic!("{}", print_canonical(&got));
+    };
+    assert_eq!(name.as_str(), "piecewise");
+    assert_eq!(args.len(), 3);
+    assert_eq!(print_canonical(&args[1]), "n /= -1");
+    assert_eq!(print_canonical(&args[2]), "ln(abs(x))");
+}
+
+#[test]
+fn the_other_members_of_the_logarithmic_family_are_zero_at_one() {
+    assert_eq!(at("int(x^a, x)", &[("a", "2"), ("x", "1")]), "0");
+    assert_eq!(at("int(x^a, x)", &[("a", "2"), ("x", "2")]), "7/3");
+    assert_eq!(
+        at("int(c*x^n, x)", &[("c", "3"), ("n", "2"), ("x", "2")]),
+        "7"
+    );
+    assert_eq!(
+        at("int(c*x^n, x)", &[("c", "3"), ("n", "2"), ("x", "1")]),
+        "0"
+    );
+    assert_eq!(at("int(x^n*ln(x), x)", &[("n", "1"), ("x", "1")]), "0");
+    assert_eq!(at("int(x^n*ln(x), x)", &[("n", "-1"), ("x", "1")]), "0");
+}
+
+#[test]
+fn the_derivative_of_the_anchored_integral_is_the_integrand() {
+    assert_eq!(at("diff(int(x^n, x), x)", &[("n", "2")]), "x^2");
+    assert_eq!(at("diff(int(x^n, x), x)", &[("n", "-1")]), "1/x");
+}
+
+#[test]
+fn an_integral_without_a_logarithmic_case_is_not_anchored() {
+    // `e^(a*x)/a` and `a^x/ln(a)` are not zero at `x = 1`.
+    assert_eq!(at("int(e^(a*x), x)", &[("a", "2"), ("x", "0")]), "1/2");
+    assert_eq!(at("int(a^x, x)", &[("a", "2"), ("x", "0")]), "1/ln(2)");
+    assert_eq!(at("int(a^x, x)", &[("a", "1"), ("x", "3")]), "3");
+}
+
+#[test]
+fn a_logarithm_in_the_generic_case_alone_is_not_anchored() {
+    // The special case `a = 0` is `x/b`; only a logarithm in a special case anchors.
+    assert_eq!(
+        at("int(1/(a*x + b), x)", &[("a", "1"), ("b", "1"), ("x", "1")]),
+        "ln(2)"
+    );
+}
+
+#[test]
+fn a_definite_integral_is_not_anchored() {
+    assert_eq!(at("int(x^n, x, 1, 2)", &[("n", "2")]), "7/3");
+    assert_eq!(at("int(x^n, x, 2, 3)", &[("n", "2")]), "19/3");
+}
