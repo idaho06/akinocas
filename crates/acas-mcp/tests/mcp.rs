@@ -697,6 +697,28 @@ fn the_instructions_and_the_integrate_tool_describe_the_warning() {
 }
 
 #[test]
+fn the_instructions_and_the_declare_tool_describe_the_interval() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    s.notify("notifications/initialized", json!({}));
+    assert!(instructions.contains("(1, inf)"), "{instructions}");
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let declare = tools
+        .iter()
+        .find(|t| t["name"] == "declare")
+        .expect("the declare tool");
+    let description = declare["description"].as_str().expect("a description");
+    assert!(description.contains("interval"), "{description}");
+    assert!(description.contains("(1, inf)"), "{description}");
+    let schema = declare["inputSchema"]["properties"]["interval"].to_string();
+    assert!(schema.contains("string"), "{schema}");
+}
+
+#[test]
 fn reading_an_unknown_resource_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();

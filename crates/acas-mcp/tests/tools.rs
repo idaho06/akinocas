@@ -606,6 +606,110 @@ fn declare_adds_an_assumption_to_the_next_request() {
 }
 
 #[test]
+fn declare_with_an_interval_adds_the_bounds_to_the_next_request() {
+    for (domain, interval, assumptions) in [
+        (
+            "real",
+            "(1, inf)",
+            json!([{"var": "b", "domain": {"Above": {"bound": "1", "closed": false}}}]),
+        ),
+        (
+            "real",
+            "(-inf, 5]",
+            json!([{"var": "b", "domain": {"Below": {"bound": "5", "closed": true}}}]),
+        ),
+        (
+            "real",
+            "[0.5, 2]",
+            json!([
+                {"var": "b", "domain": {"Above": {"bound": "1/2", "closed": true}}},
+                {"var": "b", "domain": {"Below": {"bound": "2", "closed": true}}},
+            ]),
+        ),
+        (
+            "integer",
+            "[1, inf)",
+            json!([
+                {"var": "b", "domain": "Integer"},
+                {"var": "b", "domain": {"Above": {"bound": "1", "closed": true}}},
+            ]),
+        ),
+        // The five zero-bounded intervals keep their sign.
+        (
+            "real",
+            "(0, inf)",
+            json!([{"var": "b", "domain": "Positive"}]),
+        ),
+    ] {
+        let mut s = Server::spawn(ok_script(&["b"]));
+        s.handshake();
+        let res = s.call(
+            2,
+            "declare",
+            json!({"name": "b", "domain": domain, "interval": interval}),
+        );
+        assert_ne!(res["result"]["isError"], json!(true), "{interval}: {res}");
+        s.call(3, "simplify", json!({"expr": "b"}));
+        let (_, record) = s.finish();
+        assert_eq!(
+            record[0]["settings"]["assumptions"], assumptions,
+            "{interval}"
+        );
+    }
+}
+
+#[test]
+fn declare_with_an_interval_replies_the_entry() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let res = s.call(
+        2,
+        "declare",
+        json!({"name": "b", "domain": "real", "interval": "(1, ∞)"}),
+    );
+    assert!(Server::text(&res).contains("b :∈ Real (1, inf)"), "{res}");
+    s.finish();
+}
+
+#[test]
+fn declare_refuses_a_bad_interval_and_adds_nothing() {
+    for (domain, interval) in [
+        ("real", "(1, 0)"),
+        ("real", "(a, 2)"),
+        ("real", "[1, inf]"),
+        ("real", "1, 2"),
+        ("real", ""),
+        // An interval goes with Real or Integer only.
+        ("complex", "(1, inf)"),
+        ("positive", "(1, inf)"),
+        ("nonpositive", "(-inf, -1)"),
+    ] {
+        let mut s = Server::spawn(json!([]));
+        s.handshake();
+        let res = s.call(
+            2,
+            "declare",
+            json!({"name": "b", "domain": domain, "interval": interval}),
+        );
+        assert_eq!(
+            res["result"]["isError"],
+            json!(true),
+            "{domain} {interval}: {res}"
+        );
+        assert!(
+            Server::text(&res).contains("interval"),
+            "{domain} {interval}: {res}"
+        );
+        let res = s.call(3, "entries", json!({}));
+        assert!(
+            !Server::text(&res).contains("#1"),
+            "{domain} {interval}: {res}"
+        );
+        s.finish();
+    }
+}
+
+#[test]
 fn reset_clears_the_session() {
     let mut s = Server::spawn(json!([]));
     s.handshake();
@@ -1339,7 +1443,11 @@ fn the_schema_of_an_expression_is_a_string_or_a_number_and_a_name_stays_a_string
             "{tool}.{property}: {schema}"
         );
     }
-    for (tool, property) in [("integrate", "var"), ("declare", "name")] {
+    for (tool, property) in [
+        ("integrate", "var"),
+        ("declare", "name"),
+        ("declare", "interval"),
+    ] {
         let schema = schema_of(tool, property);
         assert!(
             schema.contains("string") && !schema.contains("number"),

@@ -1,7 +1,7 @@
 //! Declare ▸ Variable…. The form follows Derive's three prompts: the variable, then
 //! Value / Integer / Real / Complex (Real first), then the interval All / Positive / Negative /
-//! nonpoSitive / nonneGative (All first), with Derive's letters; a Value field for Value.
-//! Nonscalar and Interval with bounds are not offered. The variable starts as the highlighted
+//! nonpoSitive / nonneGative / Range (All first), with Derive's letters, then the Bounds of a
+//! Range (its own file); a Value field for Value. Nonscalar is not offered. The variable starts as the highlighted
 //! entry's preferred variable, and the domain and interval show that name's current
 //! declaration, also after the name is edited. Submit appends the declaration entry — or, for
 //! Value, the definition `name := value` — as one undo step, highlighted, back to the mode the
@@ -121,6 +121,7 @@ fn the_form_has_derives_prompts_and_letters() {
             pair("name", "Variable"),
             pair("domain", "Domain"),
             pair("interval", "Interval"),
+            pair("bounds", "Bounds"),
             pair("value", "Value"),
         ]
     );
@@ -148,6 +149,7 @@ fn the_form_has_derives_prompts_and_letters() {
             ("Negative", 'n'),
             ("Nonpositive", 's'),
             ("Nonnegative", 'g'),
+            ("Range", 'r'),
         ])
     );
 }
