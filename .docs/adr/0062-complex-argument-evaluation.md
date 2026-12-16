@@ -1,6 +1,6 @@
 # ADR 0062 — Simplify evaluates functions of a complex constant: one post-pass that splits them into `re + im*i`
 
-- **Status:** **Decided** for the spelling (owner, 2026-12-16: hyperbolic parts as `cosh`/`sinh`, not Derive's exponentials) and the scope (the core functions plus `asin`/`acos`); the rules below are **Proposed** until the tests exist.
+- **Status:** **Decided** for the spelling (owner, 2026-12-16: hyperbolic parts as `cosh`/`sinh`, not Derive's exponentials) and the scope (the core functions plus `asin`/`acos`); the rules below are implemented in Phase 20 (2026-12-16) and **Proposed** until the owner's window check.
 - **Date:** 2026-12-16
 - **Source:** [research/book-walkthrough-gaps.md](../research/book-walkthrough-gaps.md) gap 5 (complex-argument evaluation); derive-reference checks 127–135.
 
@@ -29,14 +29,16 @@ Derive writes every hyperbolic function as exponentials (`SINH(x)` → `#e^x/2-#
      `asin(b*i) = ln(b + sqrt(b^2+1))*i`, `acos(b*i) = pi/2 - asin(b*i)`; and `atan(b*i) = ln((1+b)/(1-b))/2*i` for `|b| < 1`.
 3. **Spelling.** The hyperbolic parts stay `cosh` and `sinh`: `sin(3+4i)` → `sin(3)*cosh(4) + cos(3)*sinh(4)*i`. The result equals Derive's in value; the spelling differs (a recorded difference, as for `sinh(x)` alone). A logarithm is whatever symplex prints
    for the simplified part (`ln(2 + sqrt(3))` against Derive's `LN(2)-2*LN(SQRT(3)+1)`), so tests compare by value.
-4. **Left as typed:** the reciprocal functions (`sec`, `csc`, `cot`, `sech`, …) of a complex constant, `atan` of a pure imaginary beyond the unit disc (`atan(2i)`: Derive answers `-pi/2 + ln(3)*i/2`, the C99 and mpmath value is `+pi/2`), `acosh(2)`, a symbolic real argument of `asin`/`acos` (`re(asin(x))` is a piecewise; plots already draw it), a variable declared Complex. Expand, Factor and Approximate do not change.
+4. **Left as typed:** `atan` of a pure imaginary beyond the unit disc (`atan(2i)`: Derive answers `-pi/2 + ln(3)*i/2`, the C99 and mpmath value is `+pi/2`), `acosh(2)`, a symbolic real argument of `asin`/`acos` (`re(asin(x))` is a piecewise; plots already draw it), a variable declared Complex, a real base with a complex exponent. Expand, Factor and Approximate do not change.
+   The reciprocal functions are not targets, but symplex rewrites them as quotients (`sec(3+4i)` → `1/cos(3+4i)`), so the function inside splits and the complex-quotient pass rationalizes the denominator.
 5. **Nothing else changes:** no change to `acas-expr`, the session, the engine settings, the forms, the MCP schema or the `.acas` format.
 
 ## Consequences
 
 - `sin(3+4i)`, `cos`, `tan`, the hyperbolics, `ln` of a complex constant, `i^i`, `sqrt(i)` and `asin(2)` evaluate in Simplify and in everything that simplifies first (`re`, `im`, `abs` of them already evaluated).
 - A second `simplify()` runs only on an expression that had a target, so the cost is paid by the expressions this phase is about.
-- `exp(1+i)` and the reciprocal functions still echo; both are listed as known limits.
+- `exp(1+i)` still echoes (Derive keeps it too). A quotient with a complex denominator is spelled by the existing rectangular-quotient pass (`1/tan(1+i)`, `cot(1+i)` print a nested quotient); the value is right and the spelling is not tidied.
+- `atan`, `asin` and `acos` of a negative imaginary or real number are the negative of the form of the absolute value, so a result has `ln(3)`, not `ln(1/3)`.
 
 ## Alternatives rejected
 

@@ -3992,13 +3992,13 @@ The five old intervals, their `.acas` text and the Declare form's other choices 
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass.
 
 - **P20.0** ADR 0062, derive-reference checks 127–135, the gap 5 note — done (docs only).
-- **P20.1** tests `crates/acas-symplex/tests/complex_arguments.rs` for the core: trigonometric and hyperbolic functions, `exp` (only with exact parts), `ln`, powers of a complex base (a real base with a complex exponent stays); guards (`sin^2+cos^2 = 1`, real arguments, a Complex variable, Degree mode, Branch Real, a vector).
-- **P20.2** feat: `ops/{complex_args.rs, complex.rs, mod.rs, simplify.rs}`.
-- **P20.3** a vibe simplify pass over P20.2.
-- **P20.4** tests for `asin`, `acos` of a rational beyond 1 and of a pure imaginary, and `atan` of a pure imaginary inside the unit disc; `re(asin(2))` → `pi/2`.
-- **P20.5** feat: the inverse functions in `complex_args.rs`. **P20.6** a vibe simplify pass.
-- **P20.7** replay (`r11-complex-args.txt`; the ten chapter scenarios and `r6`–`r10` unchanged), docs, the owner's window check.
-- **Known limits:** the reciprocal functions, `atan(2i)`, a Complex variable and a symbolic real `asin(x)` stay as typed; `exp(1+i)` stays (Derive keeps it); the hyperbolics are `cosh`/`sinh`, not Derive's exponentials.
+- **P20.1** tests `crates/acas-symplex/tests/complex_arguments.rs` for the core: trigonometric and hyperbolic functions, `exp` (only with exact parts), `ln`, powers of a complex base (a real base with a complex exponent stays); guards (`sin^2+cos^2 = 1`, real arguments, a Complex variable, Degree mode, Branch, a vector) — done.
+- **P20.2** feat: `ops/{complex_args.rs, complex.rs, mod.rs, simplify.rs}` (a post-pass after symplex's simplification) — done. **P20.3** a vibe simplify pass — done.
+- **P20.4** tests for `asin`, `acos` of a rational beyond 1 and of a pure imaginary, and `atan` of a pure imaginary inside the unit disc; `re(asin(2))` → `pi/2` — done.
+- **P20.5** feat: the inverse functions in `complex_args.rs`, odd for a negative argument — done. **P20.6** a vibe simplify pass — done.
+- **P20.7** replay (`r11-complex-args.txt`; the ten chapter scenarios and `r6`–`r10` unchanged except chapter 8's `e^(i pi/3)`, `e^(i pi/4)` and `re(asin 2)`, which now evaluate), `just mcp-smoke`, docs — done; the owner's window check is pending.
+
+- **Known limits:** `atan(2i)`, a Complex variable and a symbolic real `asin(x)` stay as typed; a complex quotient keeps the rectangular pass's nested spelling; `exp(1+i)` stays (Derive keeps it); the hyperbolics are `cosh`/`sinh`, not Derive's exponentials.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

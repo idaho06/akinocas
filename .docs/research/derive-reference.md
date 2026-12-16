@@ -946,7 +946,7 @@ that printed nothing is not a result.
 126. **A declared interval decides them** (the declaration read back from the file as `b:epsilonReal (1,inf)`): `b :∈ Real (1, ∞)`: `INT(1/x^b,x,1,inf)` → `1/(b-1)`; `b :∈ Real (-1, ∞)`: `INT(x^b,x,0,1)` → `1/(b+1)`;
     `b :∈ Real (0, 1)`: `INT(1/x^b,x,0,1)` → `1/(1-b)`. The interval is taken as given, not only as a sign.
 
-### Checks for functions of a complex constant (Claude, 2026-12-16, with `just derive`, one entry per run; Unverified until a test pins each)
+### Checks for functions of a complex constant (Claude, 2026-12-16, with `just derive`, one entry per run; pinned by `crates/acas-symplex/tests/complex_arguments.rs` except the spelling of the hyperbolics, see check 134)
 
 127. **Trigonometric and hyperbolic functions of `a+b#i` split into real and imaginary parts, hyperbolics as exponentials.** `SIN(3+4#i)` → `(#e^4/2+#e^(-4)/2)*SIN(3)+#i*(#e^4/2-#e^(-4)/2)*COS(3)`;
     `COS(3+4#i)` → `(#e^4/2+#e^(-4)/2)*COS(3)+#i*#e^(-4)*(1-#e^8)*SIN(3)/2`; `SINH(1+#i)` → `#e^(-1)*(#e^2-1)*COS(1)/2+#i*#e^(-1)*(#e^2+1)*SIN(1)/2`;
