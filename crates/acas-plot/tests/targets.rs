@@ -131,7 +131,16 @@ fn iterates_is_not_expanded() {
 fn the_other_command_forms_are_not_plotted_either() {
     assert!(refusal("iterate(cos(x), x, 0.3, 4)").contains("iterate"));
     assert!(refusal("solve(sin(x) = 1/2, x)").contains("solve"));
-    assert!(refusal("piecewise(1, x = 0, 2)").contains("piecewise"));
+}
+
+#[test]
+fn a_piecewise_is_its_own_target() {
+    let found = targets("piecewise(x^2, x < 0, x)");
+    assert_eq!(found, vec![typed("piecewise(x^2, x < 0, x)")]);
+    assert!(matches!(
+        kinds("piecewise(1, x = 0, 2)")[..],
+        [CurveKind::Explicit { .. }]
+    ));
 }
 
 // ---- points ----
