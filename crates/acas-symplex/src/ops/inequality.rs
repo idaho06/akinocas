@@ -1,9 +1,12 @@
 //! Solve of an inequality in one unknown: symplex's sign-chart solution of `l - r` against 0,
-//! one result entry per piece of the solution set, ascending.
+//! one result entry per piece of the solution set, ascending — an inequality symplex leaves
+//! unevaluated but that is linear in the unknown gets a symbolic linear answer, anything else
+//! is echoed as typed.
 
 use acas_engine::{EngineError, EngineOutput, EngineResponse, EvalSettings};
-use acas_expr::build::{node, sym};
+use acas_expr::build::{div, func, mul, node, sym};
 use acas_expr::{ChainKind, Expr, Head, Name};
+use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::context::Context;
 use symplex::expr::Ex;
@@ -24,7 +27,9 @@ use super::solve::{no_solutions, solution_entry, unknown_of};
 /// every other name keeps its request declaration (default per domain). Each interval piece of
 /// the solution set gives one result entry (see [`piece_entry`]); the empty set gives an empty
 /// result with the "No solutions found" note. A set symplex could not solve — a `ConditionSet`,
-/// or an `ImageSet` for a periodic case — echoes the inequality as typed (see [`echo`]).
+/// or an `ImageSet` for a periodic case — first gets the symbolic linear attempt (see
+/// [`linear_or_echo`]), and echoes the inequality as typed when that does not apply (see
+/// [`echo`]).
 pub(crate) fn solve_inequality(
     expr: &Expr,
     vars: &[Name],
@@ -67,12 +72,12 @@ pub(crate) fn solve_inequality(
         }
     };
     // A set symplex leaves unevaluated, or that is not a union of intervals (a periodic
-    // ImageSet), is echoed as typed.
+    // ImageSet), gets the symbolic linear attempt before the echo as typed.
     if set.has_unevaluated() {
-        return echo(expr);
+        return linear_or_echo(expr, &f, &var, unknown, head.clone());
     }
     let Some(pieces) = set.as_intervals() else {
-        return echo(expr);
+        return linear_or_echo(expr, &f, &var, unknown, head.clone());
     };
     if pieces.is_empty() {
         return no_solutions();
@@ -146,4 +151,100 @@ fn echo(expr: &Expr) -> EngineResponse {
         note: None,
         warning: None,
     })
+}
+
+/// The symbolic linear attempt where symplex left the inequality unevaluated, else the echo:
+/// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]), anything else
+/// echoes the inequality as typed (see [`echo`]).
+fn linear_or_echo(expr: &Expr, f: &Ex, var: &Ex, unknown: &str, head: Head) -> EngineResponse {
+    match linear_entry(f, var, unknown, head) {
+        Ok(Some(entry)) => Ok(EngineOutput {
+            results: vec![entry],
+            note: None,
+            warning: None,
+        }),
+        Ok(None) => echo(expr),
+        Err(e) => Err(e),
+    }
+}
+
+/// One relation entry of the symbolic linear solution of `f rel 0` in `var`: when `f` is a
+/// polynomial of degree exactly 1 in `var` — `f = c*var + d`, the coefficients of [`Ex::coeffs`],
+/// both free of `var` — the inequality is `c*var rel -d`, so dividing by `c` gives
+/// `var rel' -d/c`. A `c` of known sign keeps the direction when positive and flips it when
+/// negative (`<` to `>`, `<=` to `>=` and back): `k > 0` turns `k*x < 12` into `x < 12/k`,
+/// `k < 0` into `x > 12/k`. A `c` of unknown sign keeps the direction and carries it in the
+/// relation itself, Derive's form: `k*x < 12` answers `x*sign(k) < 12/abs(k)`. Returns `None`
+/// when `f` is not linear in `var`, so the caller echoes.
+fn linear_entry(f: &Ex, var: &Ex, unknown: &str, head: Head) -> Result<Option<Expr>, EngineError> {
+    let f = f.simplify();
+    if f.degree(var) != Some(1) {
+        return Ok(None);
+    }
+    let Some(coeffs) = f.coeffs(var) else {
+        return Ok(None);
+    };
+    let (Some(d), Some(c)) = (coeffs.first(), coeffs.get(1)) else {
+        return Ok(None);
+    };
+    if c.is_zero_structural() {
+        return Ok(None);
+    }
+    let flipped = match coefficient_sign(c) {
+        CoeffSign::Positive => false,
+        CoeffSign::Negative => true,
+        CoeffSign::Unknown => {
+            // The sign of `c` rides in the relation: `c/|c|` is `sign(c)`, so `c*x rel -d`
+            // becomes `x*sign(c) rel -d/abs(c)`.
+            let c_ast = present(from_ex(c)?);
+            let minus_d = present(from_ex(&(-d.clone()))?);
+            let left = mul(vec![sym(unknown), func("sign", vec![c_ast.clone()])]);
+            let right = div(minus_d, func("abs", vec![c_ast]));
+            return Ok(Some(present(node(head, vec![left, right]))));
+        }
+    };
+    let value = present(from_ex(&((-d.clone()) / c).simplify())?);
+    let head = if flipped { flip(head) } else { head };
+    Ok(Some(node(head, vec![sym(unknown), value])))
+}
+
+/// The sign of the linear coefficient `c` of the unknown.
+enum CoeffSign {
+    /// Provably positive.
+    Positive,
+    /// Provably negative.
+    Negative,
+    /// Sign undecided.
+    Unknown,
+}
+
+/// The sign of `c` (see [`CoeffSign`]): a rational number by its value, anything else by what
+/// the declared assumptions prove — [`Ex::is_positive`] and [`Ex::is_negative`] read the
+/// declarations of the request, so a symbol declared `k > 0` is positive.
+fn coefficient_sign(c: &Ex) -> CoeffSign {
+    if let Some(q) = c.as_rational() {
+        return match q.numer().sign() {
+            Sign::Plus => CoeffSign::Positive,
+            Sign::Minus => CoeffSign::Negative,
+            Sign::NoSign => CoeffSign::Unknown,
+        };
+    }
+    if c.is_positive() == Some(true) {
+        CoeffSign::Positive
+    } else if c.is_negative() == Some(true) {
+        CoeffSign::Negative
+    } else {
+        CoeffSign::Unknown
+    }
+}
+
+/// The relation `head` with its direction flipped: `<` to `>`, `<=` to `>=` and back.
+fn flip(head: Head) -> Head {
+    match head {
+        Head::Lt => Head::Gt,
+        Head::Le => Head::Ge,
+        Head::Gt => Head::Lt,
+        Head::Ge => Head::Le,
+        other => other,
+    }
 }
