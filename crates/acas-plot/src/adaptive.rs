@@ -1,8 +1,9 @@
 //! The generic adaptive sampling core: uniform seed samples over a
 //! parameter interval, recursive bisection where the curve is not smooth on screen, and a
-//! cut wherever the point function is not finite or jumps across the view (a pole, or the
-//! boundary of a domain gap). The explicit sampler wraps it with `t -> [t, f(t)]`; the
-//! parametric sampler reuses it with its own point function `t -> [x(t), y(t)]`.
+//! cut wherever the point function is not finite or the curve jumps (a pole, the boundary
+//! of a domain gap, or a jump discontinuity between two finite points). The explicit
+//! sampler wraps it with `t -> [t, f(t)]`; the parametric sampler reuses it with its own
+//! point function `t -> [x(t), y(t)]`.
 
 use crate::{Polyline, View};
 
@@ -28,8 +29,10 @@ const BUDGET_FACTOR: usize = 20;
 /// included; each interval is then refined by bisection while the curve is not smooth on
 /// screen, the depth is under the limit and the budget of `BUDGET_FACTOR * px.0` points is
 /// not exhausted. A new polyline starts wherever `point` is not finite (the boundary of
-/// the defined region is approached by bisection) and at a pole of either coordinate
-/// between two finite points, where the two sides are not joined. Only finite points are
+/// the defined region is approached by bisection), at a pole of either coordinate between
+/// two finite points, and at a jump discontinuity between two finite points, where the
+/// depth limit has shrunk the interval to a point while the curve still moves far on
+/// screen; in each case the two sides are not joined. Only finite points are
 /// kept, every returned polyline has at least two points with strictly increasing parameter,
 /// and the total number of points is at most the budget, whatever the curve is.
 pub(crate) fn sample_curve(
@@ -203,14 +206,16 @@ impl Sampler<'_> {
     }
 
     /// Refines the interval `[a, b]`, whose ends are finite and in the current polyline,
-    /// appending its points and cutting where the curve is not finite or has a pole.
+    /// appending its points and cutting where the curve is not finite, has a pole, or jumps.
     /// `allow_cut` is false when `b` is the edge of a cut, so that the cut's own pole just
     /// outside `b` is not re-detected; the half of a bisection away from that edge gets
     /// `allow_cut = true` back, so another pole inside the interval is still cut. A pole is
     /// looked for before the off-screen shortcut, because a second pole can hide inside a
     /// stretch whose sampled points are all off the view. The recursion is bounded by the
     /// depth limit, the point budget and the midpoint check, which stops at an interval
-    /// whose ends are adjacent floats.
+    /// whose ends are adjacent floats. At the depth limit an interval whose chord is still
+    /// longer than `SEGMENT_PX` has shrunk to (almost) a point while the curve still moves
+    /// far on screen: a jump discontinuity, whose two sides are cut apart, not joined.
     fn interval(&mut self, a: End, b: End, depth: u32, allow_cut: bool) {
         let m = 0.5 * (a.0 + b.0);
         if !(m > a.0 && m < b.0) {
@@ -232,7 +237,19 @@ impl Sampler<'_> {
             self.push(b);
             return;
         }
-        if depth >= MAX_DEPTH || self.used >= self.budget || self.smooth(a.1, pm, b.1) {
+        if depth >= MAX_DEPTH {
+            if self.used < self.budget && self.chord_px(a.1, b.1) > SEGMENT_PX {
+                // The interval has shrunk to (almost) a point with the curve still far
+                // apart on screen: a jump discontinuity, so the line is cut and a new
+                // polyline starts at `b` instead of joining the two sides.
+                self.close_line();
+                self.begin(b);
+            } else {
+                self.push(b);
+            }
+            return;
+        }
+        if self.used >= self.budget || self.smooth(a.1, pm, b.1) {
             self.push(b);
             return;
         }
@@ -331,11 +348,15 @@ impl Sampler<'_> {
         (0..2).find(|&i| jump_is_pole(pa[i], pb[i], ranges[i]))
     }
 
+    /// The length of the chord from `pa` to `pb`, in pixels.
+    fn chord_px(&self, pa: [f64; 2], pb: [f64; 2]) -> f64 {
+        ((pb[0] - pa[0]) * self.sx).hypot((pb[1] - pa[1]) * self.sy)
+    }
+
     /// Whether `[pa, pm, pb]` is smooth on screen: the chord is at most `SEGMENT_PX` long
     /// and the turning angle at the midpoint at most `ANGLE_RAD`, in pixels.
     fn smooth(&self, pa: [f64; 2], pm: [f64; 2], pb: [f64; 2]) -> bool {
-        let chord = ((pb[0] - pa[0]) * self.sx).hypot((pb[1] - pa[1]) * self.sy);
-        if chord > SEGMENT_PX {
+        if self.chord_px(pa, pb) > SEGMENT_PX {
             return false;
         }
         let ux = (pm[0] - pa[0]) * self.sx;
