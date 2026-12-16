@@ -382,19 +382,19 @@ fn a_spelled_differently_range_prints_in_the_canonical_form() {
 fn latex_shows_the_bounds() {
     assert_eq!(
         print_latex(&p("b :∈ Real (1, inf)")),
-        "b \\mathrel{:\\in} \\mathrm{Real}\\ (1, \\infty)"
+        "b \\mathrel{:\\in} \\mathbb{R}\\ (1, \\infty)"
     );
     assert_eq!(
         print_latex(&p("b :∈ Real (-inf, 5]")),
-        "b \\mathrel{:\\in} \\mathrm{Real}\\ (-\\infty, 5]"
+        "b \\mathrel{:\\in} \\mathbb{R}\\ (-\\infty, 5]"
     );
     assert_eq!(
         print_latex(&p("b :∈ Real [0, 1)")),
-        "b \\mathrel{:\\in} \\mathrm{Real}\\ [0, 1)"
+        "b \\mathrel{:\\in} \\mathbb{R}\\ [0, 1)"
     );
     assert_eq!(
         print_latex(&p("b :∈ Real (-1/2, 3)")),
-        "b \\mathrel{:\\in} \\mathrm{Real}\\ (\\frac{-1}{2}, 3)"
+        "b \\mathrel{:\\in} \\mathbb{R}\\ (\\frac{-1}{2}, 3)"
     );
 }
 
@@ -402,7 +402,7 @@ fn latex_shows_the_bounds() {
 fn mathml_shows_the_bounds_after_a_space() {
     let ml = print_mathml(&p("b :∈ Real [1, inf)"), None, &MathTheme::default());
     assert!(
-        ml.contains("Real</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
+        ml.contains("ℝ</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
         "{ml}"
     );
     for part in [

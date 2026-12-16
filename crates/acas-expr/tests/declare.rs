@@ -174,15 +174,15 @@ fn canonical_text_is_derives_form_with_inf() {
 fn latex_uses_in_and_infinity() {
     assert_eq!(
         print_latex(&declare("x", "real", "positive")),
-        "x \\mathrel{:\\in} \\mathrm{Real}\\ (0, \\infty)"
+        "x \\mathrel{:\\in} \\mathbb{R}\\ (0, \\infty)"
     );
     assert_eq!(
         print_latex(&declare("x", "real", "nonpositive")),
-        "x \\mathrel{:\\in} \\mathrm{Real}\\ (-\\infty, 0]"
+        "x \\mathrel{:\\in} \\mathbb{R}\\ (-\\infty, 0]"
     );
     assert_eq!(
         print_latex(&declare("n", "integer", "all")),
-        "n \\mathrel{:\\in} \\mathrm{Integer}"
+        "n \\mathrel{:\\in} \\mathbb{Z}"
     );
 }
 
@@ -193,15 +193,46 @@ fn mathml_shows_the_name_the_domain_and_the_interval() {
         None,
         &MathTheme::default(),
     );
-    for part in ["<mi>x</mi>", ":∈", ">Real<", "[", "∞", ")"] {
+    for part in ["<mi>x</mi>", ":∈", ">ℝ<", "[", "∞", ")"] {
         assert!(ml.contains(part), "{part} in {ml}");
     }
     // A space between the domain and the interval, as Derive shows `Real (0, ∞)`.
     assert!(
-        ml.contains("Real</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
+        ml.contains("ℝ</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
         "{ml}"
     );
     let all = print_mathml(&declare("n", "integer", "all"), None, &MathTheme::default());
     assert!(!all.contains('∞'), "{all}");
     assert!(!all.contains("mspace"), "{all}");
+}
+
+#[test]
+fn the_domains_print_as_their_double_struck_letters() {
+    for (domain, letter, latex) in [
+        ("real", "ℝ", "\\mathbb{R}"),
+        ("integer", "ℤ", "\\mathbb{Z}"),
+        ("complex", "ℂ", "\\mathbb{C}"),
+    ] {
+        let e = declare("x", domain, "all");
+        let ml = print_mathml(&e, None, &MathTheme::default());
+        assert!(
+            ml.contains(&format!("<mi mathvariant=\"normal\">{letter}</mi>")),
+            "{ml}"
+        );
+        assert_eq!(
+            print_latex(&e),
+            format!("x \\mathrel{{:\\in}} {latex}"),
+            "{domain}"
+        );
+        // The canonical text, the input form, keeps the word.
+        assert!(
+            print_canonical(&e).ends_with(&capitalize(domain)),
+            "{domain}"
+        );
+    }
+}
+
+/// `word` with its first letter uppercased.
+fn capitalize(word: &str) -> String {
+    word[..1].to_uppercase() + &word[1..]
 }
