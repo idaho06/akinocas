@@ -28,9 +28,9 @@ impl SymplexEngine {
 impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
     /// definition is not a command target), then resolves every `deg`/`rad` leaf of it to its
-    /// value for the session angle unit (see [`resolve_units`], so an expanded `a := 30*deg`
+    /// value for the session angle unit (see `resolve_units`, so an expanded `a := 30*deg`
     /// carries no unit), then — except Solve and Check, which keep their expression — replaces
-    /// every evaluable command form in it by its value (see [`ops::lists`]: the list
+    /// every evaluable command form in it by its value (see `ops::lists`: the list
     /// generators, `iterate`, `iterates`, `solve`, `factor` and `expand`), so a bound such as
     /// `3*deg` is a number by then; for Simplify this first phase keeps a `factor` call outside
     /// every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
@@ -38,7 +38,7 @@ impl Engine for SymplexEngine {
     /// the Simplify evaluates what is left (see `evaluate_deferred`). Then — except Simplify,
     /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`
     /// call in the expression is replaced by its value (see `ops::integers`). The
-    /// operation is dispatched to its module in [`ops`]. `Simplify` gives one result; a
+    /// operation is dispatched to its module in `ops`. `Simplify` gives one result; a
     /// relation is simplified side by side and keeps the head the user typed. Every operation
     /// gets the request's settings; the cancel token is not used yet (the worker enforces the
     /// time limit). After a successful operation the definitions are expanded again in each

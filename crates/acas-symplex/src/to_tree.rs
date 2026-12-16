@@ -1,6 +1,6 @@
 //! Our AST → `symplex::tree::ExprTree`.
 
-use acas_expr::names::TRANSPOSE_FUNCTION;
+use acas_expr::names::{TRANSPOSE_FUNCTION, is_piecewise_function};
 use acas_expr::{Decimal, Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -196,6 +196,14 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     }
 }
 
+/// Whether `head` is one of the six relation heads the `node` match converts with [`relation`].
+pub(crate) fn is_relation_head(head: &Head) -> bool {
+    matches!(
+        head,
+        Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le
+    )
+}
+
 /// A binary relation; symplex has no Lt/Le, so those swap sides (a < b is b > a, a ≤ b is b ≥ a).
 fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     let [a, b] = args::<2>(head, children)?;
@@ -211,8 +219,12 @@ fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     })
 }
 
-/// A built-in function: named one- and two-argument variants, n-ary min/max, else `Apply`.
+/// A built-in function: the piecewise pairs, named one- and two-argument variants, n-ary min/max,
+/// else `Apply`.
 fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
+    if is_piecewise_function(name.as_str()) {
+        return piecewise(name, children);
+    }
     if let Some(mk) = one_arg_builtin(name.as_str())
         && let [child] = children
     {
@@ -232,6 +244,44 @@ fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
             args,
         }),
     }
+}
+
+/// `piecewise(v1, c1, v2, c2, …)`: each value with the condition that follows it as a
+/// (value, condition) piece; a final unpaired value (odd argument count) is the `else` value
+/// with the condition `true`.
+fn piecewise(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
+    if children.len() < 2 {
+        return Err(malformed(
+            &Head::Fn(name.clone()),
+            children.len(),
+            "at least 2",
+        ));
+    }
+    let (pairs, remainder) = children.as_chunks::<2>();
+    let mut pieces = Vec::with_capacity(pairs.len() + remainder.len());
+    for pair in pairs {
+        let value = to_tree(&pair[0])?;
+        let condition = piecewise_condition(&pair[1])?;
+        pieces.push((value, condition));
+    }
+    // An odd argument count leaves one final unpaired value: the `else` value, condition `true`.
+    if let [else_value] = remainder {
+        pieces.push((to_tree(else_value)?, ExprTree::BoolTrue));
+    }
+    Ok(ExprTree::Piecewise { pieces })
+}
+
+/// A piecewise condition: a relation node, converted by the relation conversion (which swaps the
+/// `<`/`≤` sides, since symplex has no Lt/Le).
+fn piecewise_condition(condition: &Expr) -> Result<ExprTree, ConvertError> {
+    if let Expr::Node(head, _) = condition
+        && is_relation_head(head)
+    {
+        return to_tree(condition);
+    }
+    Err(ConvertError::Malformed(format!(
+        "piecewise condition must be a relation, got {condition:?}"
+    )))
 }
 
 /// A constructor of a two-argument `ExprTree` variant.

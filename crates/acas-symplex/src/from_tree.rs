@@ -5,14 +5,14 @@
 //! cannot classify become `Opaque` nodes.
 
 use acas_expr::build::{func, node, sym};
-use acas_expr::names::{TRANSPOSE_FUNCTION, is_builtin_function};
+use acas_expr::names::{PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION, is_builtin_function};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::ConvertError;
-use crate::to_tree::{PRODUCT_HELD, SUM_HELD};
+use crate::to_tree::{PRODUCT_HELD, SUM_HELD, is_relation_head};
 
 /// The function name of a `RootOf` node — the one place the string is spelled.
 pub(crate) const ROOT_OF: &str = "RootOf";
@@ -270,14 +270,46 @@ fn held_sum_or_product(name: &str) -> Option<Head> {
     }
 }
 
-/// `Piecewise`: every (value, condition) pair as a child, in order.
+/// `Piecewise`: the `piecewise(v1, c1, …)` call when every condition converts to a relation
+/// node and a `true` condition belongs only to the last pair (it is the unpaired final `else`
+/// value); otherwise the opaque node with every (value, condition) pair as a child, in order.
 fn piecewise(pieces: &[(ExprTree, ExprTree)]) -> Result<Expr, ConvertError> {
+    if let Some(call) = piecewise_call(pieces)? {
+        return Ok(call);
+    }
     let mut children = Vec::with_capacity(pieces.len() * 2);
     for (value, condition) in pieces {
         children.push(from_tree(value)?);
         children.push(from_tree(condition)?);
     }
     Ok(opaque("Piecewise", children))
+}
+
+/// The `piecewise(v1, c1, …)` call for `pieces`, or `None` when a pair has no call form: a
+/// condition that does not convert to a relation node, a `true` condition outside the last
+/// pair, or no pair besides a lone `else`.
+fn piecewise_call(pieces: &[(ExprTree, ExprTree)]) -> Result<Option<Expr>, ConvertError> {
+    if pieces.is_empty() {
+        return Ok(None);
+    }
+    let last = pieces.len() - 1;
+    let mut children = Vec::with_capacity(pieces.len() * 2);
+    for (i, (value, condition)) in pieces.iter().enumerate() {
+        let value = from_tree(value)?;
+        let is_else = i == last && matches!(condition, ExprTree::BoolTrue);
+        let condition = from_tree(condition)?;
+        if is_else {
+            // The last pair's `true` condition is the unpaired final `else` value.
+            children.push(value);
+        } else if matches!(&condition, Expr::Node(head, _) if is_relation_head(head)) {
+            children.push(value);
+            children.push(condition);
+        } else {
+            return Ok(None);
+        }
+    }
+    // A lone `else` value is no piecewise.
+    Ok((children.len() >= 2).then(|| func(PIECEWISE_FUNCTION, children)))
 }
 
 /// Converts child trees in order; errors propagate.
