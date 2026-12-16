@@ -135,3 +135,13 @@ fn a_name_the_lexer_would_refuse_is_refused() {
         assert!(name_from_json(text).is_err(), "{text:?}");
     }
 }
+
+#[test]
+fn a_piecewise_call_round_trips() {
+    let e = func(
+        "piecewise",
+        vec![sym("m"), eq(sym("r"), int(1)), div(int(1), sym("f"))],
+    );
+    assert_eq!(json(&e), "\"piecewise(m, r = 1, 1/f)\"");
+    assert_eq!(from_json(&json(&e)).expect("reads back"), e);
+}
