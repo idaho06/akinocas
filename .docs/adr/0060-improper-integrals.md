@@ -14,7 +14,7 @@ the engine is handed the quotient form unnormalized.
 ## Decision
 
 1. **Divergence is `inf` or `-inf`.** When `integrate_definite` returns `Divergent` for a definite integral with numeric bounds (finite or `±inf`) that do not cross 0, the integrand is tested with the variable declared
-   positive (both bounds ≥ 0) or negative (both ≤ 0), the other symbols carrying the session's declarations: provably positive gives `inf`, provably negative `-inf`, the sign flipped when the bounds are reversed.
+   positive (both bounds ≥ 0) or negative (both ≤ 0), the other symbols carrying the session's declarations: provably positive gives `inf`, provably negative `-inf`. Reversed bounds are not handled here: symplex answers them as the negated integral over the swapped bounds, which stays unevaluated.
    A proven divergence of a positive integrand is `+∞`, so the answer is a proof, and there is no warning.
 2. **Everything else stays an echo:** bounds across 0 (`1/x` over `(-1,1)`), an integrand of unknown sign, an oscillating integrand (`sin x` over `(0,∞)`, which symplex does not prove divergent), Derive's `?` rows (a parameter of undecided sign).
 3. **The quotient shape.** An integral that stays unevaluated is retried once with its body simplified by symplex first, so `1/x^(t+1)` reaches the engine as `x^(-t-1)`.
