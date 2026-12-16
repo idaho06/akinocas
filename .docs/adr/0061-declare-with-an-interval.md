@@ -1,6 +1,6 @@
 # ADR 0061 — `declare` with an interval: bounds in the declaration, a sign class for the engine, a shifted retry for integrals
 
-- **Status:** **Decided** for the engine approach (owner, 2026-12-16: "sign class, plus a shifted retry for integrals"); the syntax, storage and surfaces below are **Proposed** until the owner confirms them in the window. Implemented in Phase 19 (2026-12-16).
+- **Status:** **Decided** for the engine approach (owner, 2026-12-16: "sign class, plus a shifted retry for integrals"); the syntax, storage and surfaces below are **Decided** (owner window check, 2026-12-16). Implemented in Phase 19 (2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md](../research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md) gap 3 (`Declare Variable` with an interval); chapter 14's area-to-infinity family; derive-reference checks 124–126.
 

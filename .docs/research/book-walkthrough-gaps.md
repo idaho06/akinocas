@@ -28,7 +28,7 @@ Priority order, my suggestion:
    (1/x, 1/x^2 … 1/x^b) is half-answered: convergent powers work, divergent ones echo.
 3. **`Declare Variable` with an interval.** Only real/complex/integer/positive/nonnegative/negative/
    nonpositive exist. The book asks for "b real and bigger than 1" for `int(1/x^b,x,1,inf)`;
-   with `b` positive the integral echoes. Fixed 2026-12-16 (Phase 19, ADR 0061; the owner window check is pending).
+   with `b` positive the integral echoes. Fixed 2026-12-16 (Phase 19, ADR 0061; owner window check passed).
 4. **`solve`, `factor`, `expand`, `approximate` as expression functions.** The book authors
    `solve(sinx=1/2,x)` then Simplify, then approX. Here `simplify solve(sin(x)=1/2,x)` is a parse
    error, and in word mode `factor(x^2-1)` becomes the product `factor*(x^2-1)`. Derive's
