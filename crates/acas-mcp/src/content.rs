@@ -73,7 +73,7 @@ no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the fact
 `piecewise(v1, c1, v2, c2, …)` is the value of the first pair whose condition — a relation such as `r = 1` or
 `x < 0` — holds, and an odd argument count adds a final `else` value used when no condition holds; `sum` and
 `integrate` answer it when the parameter has a special case — `sum(r^n, n, 1, m)` is
-`piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)` — and `plot` refuses it. A definite integral the engine
+`piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)` — and `plot` draws it case by case. A definite integral the engine
 cannot decide, because the sign of a symbol is unknown, is answered as the antiderivative at the bounds (like
 Derive); the reply then has a last line `warning: …`, and `declare` of the symbols (for example positive) gives
 the checked answer without it. So
@@ -162,8 +162,8 @@ const PIECEWISE_FORM: &str = "\
 `piecewise(v1, c1, v2, c2, …)` is the value of the first pair whose condition — a relation such
 as `r = 1`, `n /= -1` or `x < 0` — holds; an odd argument count adds a final `else` value used
 when no condition holds. `sum` and `integrate` answer it when the parameter has a special case:
-`sum(r^n, n, 1, m)` is `piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)`. `plot` refuses a
-piecewise.";
+`sum(r^n, n, 1, m)` is `piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)`. `plot` draws it case by
+case, cutting the line at a jump; its parameters must be defined.";
 
 /// Renders the app's syntax help page as markdown.
 fn render_syntax_text() -> String {
