@@ -43,6 +43,19 @@ fn answer(text: &str, assumptions: &[&str]) -> String {
     print_canonical(&output.results[0])
 }
 
+/// Asserts that Simplify of `text` is a closed form equal to `expected` under `assumptions`:
+/// symplex spells a quotient its own way (`-1/(1 - b)` for `1/(b - 1)`), so the difference must
+/// simplify to 0.
+fn assert_equal_to(text: &str, assumptions: &[&str], expected: &str) {
+    let got = answer(text, assumptions);
+    assert!(!got.contains("int("), "{text}: {got}");
+    assert_eq!(
+        answer(&format!("({got}) - ({expected})"), assumptions),
+        "0",
+        "{text} with {assumptions:?}: {got}"
+    );
+}
+
 // ---------------------------------------------------------------- the sign class
 
 #[test]
@@ -78,8 +91,8 @@ fn a_declaration_of_another_name_does_not_leak() {
 #[test]
 fn a_lower_bound_above_a_pole_makes_the_tail_integral_converge() {
     assert_eq!(answer("int(1/x^b, x, 1, inf)", &["b > 1"]), "1/(b - 1)");
-    assert_eq!(answer("int(1/x^b, x, 1, inf)", &["b >= 2"]), "1/(b - 1)");
-    assert_eq!(answer("int(1/x^b, x, 1, inf)", &["b > 3/2"]), "1/(b - 1)");
+    assert_equal_to("int(1/x^b, x, 1, inf)", &["b >= 2"], "1/(b - 1)");
+    assert_equal_to("int(1/x^b, x, 1, inf)", &["b > 3/2"], "1/(b - 1)");
 }
 
 #[test]
@@ -89,8 +102,8 @@ fn a_lower_bound_below_zero_makes_the_unit_integral_converge() {
 
 #[test]
 fn an_upper_bound_shifts_down() {
-    assert_eq!(answer("int(x^b, x, 1, inf)", &["b < -1"]), "-1/(b + 1)");
-    assert_eq!(answer("int(x^b, x, 1, inf)", &["b <= -2"]), "-1/(b + 1)");
+    assert_equal_to("int(x^b, x, 1, inf)", &["b < -1"], "-1/(b + 1)");
+    assert_equal_to("int(x^b, x, 1, inf)", &["b <= -2"], "-1/(b + 1)");
 }
 
 #[test]
