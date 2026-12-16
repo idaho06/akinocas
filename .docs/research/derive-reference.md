@@ -946,6 +946,23 @@ that printed nothing is not a result.
 126. **A declared interval decides them** (the declaration read back from the file as `b:epsilonReal (1,inf)`): `b :∈ Real (1, ∞)`: `INT(1/x^b,x,1,inf)` → `1/(b-1)`; `b :∈ Real (-1, ∞)`: `INT(x^b,x,0,1)` → `1/(b+1)`;
     `b :∈ Real (0, 1)`: `INT(1/x^b,x,0,1)` → `1/(1-b)`. The interval is taken as given, not only as a sign.
 
+### Checks for functions of a complex constant (Claude, 2026-12-16, with `just derive`, one entry per run; Unverified until a test pins each)
+
+127. **Trigonometric and hyperbolic functions of `a+b#i` split into real and imaginary parts, hyperbolics as exponentials.** `SIN(3+4#i)` → `(#e^4/2+#e^(-4)/2)*SIN(3)+#i*(#e^4/2-#e^(-4)/2)*COS(3)`;
+    `COS(3+4#i)` → `(#e^4/2+#e^(-4)/2)*COS(3)+#i*#e^(-4)*(1-#e^8)*SIN(3)/2`; `SINH(1+#i)` → `#e^(-1)*(#e^2-1)*COS(1)/2+#i*#e^(-1)*(#e^2+1)*SIN(1)/2`;
+    `COSH(3+4#i)` → `(#e^3/2+#e^(-3)/2)*COS(4)+#i*(#e^3/2-#e^(-3)/2)*SIN(4)`; `TAN(1+#i)` → `2*#e^2*SIN(2)/(2*#e^2*COS(2)+#e^4+1)+#i*(#e^2+1)*(#e^2-1)/(2*#e^2*COS(2)+#e^4+1)`;
+    `SIN(#i)` → `#i*(#e/2-#e^(-1)/2)`; `COSH(#i)` → `COS(1)`; `RE(SIN(3+4#i))` → `(#e^4/2+#e^(-4)/2)*SIN(3)`. `SIN(3+4#i)^2` → `-#e^(-8)*(#e^16+1)*COS(6)/4+1/2+#i*…` (AkinoCAS gives `sin(3+4i)^2+cos(3+4i)^2` → `1`).
+    `SIN(x+#i*y)` with real `x`, `y` → `-#e^(-y+#i*(2*x+pi)/2)/2-#e^(y-#i*(2*x+pi)/2)/2`, an exponential form that does not read as the split.
+128. **`EXP` splits only when the parts are exact:** `EXP(#i*pi/3)` → `1/2+SQRT(3)*#i/2`; `EXP(1+#i)` → `#e^(1+#i)`.
+129. **`LN` of a complex constant:** `LN(1+#i)` → `LN(2)/2+pi*#i/4`; `LN(3+4#i)` → `LN(5)+#i*(pi/2-ATAN(3/4))`; `LN(-2)` → `LN(2)+pi*#i`.
+130. **Powers with a complex base or exponent:** `#i^#i` → `#e^(-pi/2)`; `(1+#i)^(1+#i)` → `#e^(-pi/4)*(COS(LN(2)/2)-SIN(LN(2)/2))+#i*#e^(-pi/4)*(COS(LN(2)/2)+SIN(LN(2)/2))`; `SQRT(#i)` → `SQRT(2)/2+SQRT(2)*#i/2`; `(3+4#i)^(1/2)` → `2+#i`.
+131. **`ASIN` and `ACOS` of a real number beyond 1:** `ASIN(2)` → `pi/2+#i*(LN(2)-2*LN(SQRT(3)+1))` (= `pi/2-#i*LN(2+SQRT(3))`); `ASIN(-2)` → `-pi/2+#i*(2*LN(SQRT(3)+1)-LN(2))`;
+    `ACOS(2)` → `#i*(2*LN(SQRT(3)+1)-LN(2))`; `ACOS(-2)` → `pi+#i*(LN(2)-2*LN(SQRT(3)+1))`; `RE(ASIN(2))` → `pi/2`; `IM(ASIN(2))` → `LN(2)-2*LN(SQRT(3)+1)`.
+132. **`ASIN`, `ACOS` and `ATAN` of a pure imaginary:** `ASIN(#i)` → `#i*LN(SQRT(2)+1)`; `ACOS(#i)` → `pi/2-#i*LN(SQRT(2)+1)`; `ATAN(#i/2)` → `#i*LN(3)/2`; `ATAN(-#i/2)` → `-#i*LN(3)/2`;
+    `ATAN(2#i)` → `-pi/2+#i*LN(3)/2` (the C99 and mpmath value is `+pi/2`).
+133. **The same rows under `Branch:=Real`:** `ASIN(2)` → `pi/2+#i*(LN(2)-2*LN(SQRT(3)+1))`, `SIN(3+4#i)` as in check 127, `LN(-1)` → `pi*#i`. Branch does not change them.
+134. **Derive writes every hyperbolic function as exponentials:** `SINH(x)` → `#e^x/2-#e^(-x)/2`; `TANH(1)` → `(#e^2-1)/(#e^2+1)`; `COSH(4)` is shown as `#e^4/2+#e^(-4)/2`. AkinoCAS keeps `sinh` and `cosh` (a recorded difference; ADR 0062).
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:

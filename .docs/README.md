@@ -83,6 +83,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0059](adr/0059-plot-piecewise.md) | A `piecewise` plots pointwise (first true case, else, or a gap); a plot line is cut at a jump | Decided |
 | [0060](adr/0060-improper-integrals.md) | A proven divergent definite integral is `inf` or `-inf` when its integrand's sign is provable; a shape retry for `1/x^(t+1)` | Decided |
 | [0061](adr/0061-declare-with-an-interval.md) | `declare` with an interval `b :∈ Real (1, ∞)`: bounds in the declaration node, the sign class they imply for the engine, a shifted retry for integrals | Decided (engine approach), syntax and surfaces Proposed |
+| [0062](adr/0062-complex-argument-evaluation.md) | Simplify splits a function of a complex constant (`sin(3+4i)`, `ln(1+i)`, `i^i`, `asin(2)`) into `re + im*i`, hyperbolic parts as `cosh`/`sinh`; one post-pass in the adapter | Spelling and scope Decided, rules Proposed |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

@@ -35,8 +35,9 @@ Priority order, my suggestion:
    `SOLVE(SIN(x)=1/2,x)` simplifies (derive-reference check 82). `iterate(f,x,x0,n)` (nth term) and
    `iterates(f,x,x0)` without a count (ch7) also fail.
 5. **Complex-argument evaluation.** `simplify sin(3+4i)` and `re(asin(2))` stay unevaluated
-   (`approximate` works). Derive splits `SIN(3+4#i)` into `cosh/sinh` form (checked) and the book plots
-   `re(asin x)`, `im(asin x)` (plots work; the symbolic forms do not).
+   (`approximate` works). Derive splits `SIN(3+4#i)` into `sin 3 cosh 4 + i cos 3 sinh 4`, with the hyperbolics
+   written as exponentials (checks 127–134), and the book plots `re(asin x)`, `im(asin x)` (plots work; the
+   symbolic forms do not). Planned in ADR 0062 (Phase 20).
 6. **`i`, `e`, `d` as parameter names.** `declare_function line(g,h,i,j)` (ch14) fails with the
    misleading message "distinct variable names as parameters" because `i` is the imaginary unit
    (Derive keeps `#i` for the unit and lets plain `i` be a variable). At least improve the message.
