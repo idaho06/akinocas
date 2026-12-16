@@ -109,7 +109,7 @@ fn other_errors_have_no_hint() {
         "x +",
         "(x + 1",
         "x + 1)",
-        "a < b < c",
+        "a < b > c",
         "[[1], [2, 3]]",
         "1.",
         "sin",

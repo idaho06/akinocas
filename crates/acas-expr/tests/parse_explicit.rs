@@ -210,7 +210,7 @@ fn relations_bind_loosest() {
 
 #[test]
 fn chained_relations_are_an_error() {
-    let e = err("a<b<c");
+    let e = err("a<b>c");
     assert_eq!(e.kind, ParseErrorKind::ChainedRelation);
     assert_eq!(e.span, 3..4);
     assert_eq!(err("a = b = c").kind, ParseErrorKind::ChainedRelation);

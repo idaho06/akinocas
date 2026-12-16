@@ -301,7 +301,18 @@ impl Printer<'_> {
                             None => self.write_list(children, in_exp),
                         }
                     }
-                    Head::Chain(_) => todo!("print a chained relation"),
+                    Head::Chain(kind) => match children {
+                        [lo, mid, hi] => {
+                            self.out.push_str("<mrow>");
+                            self.write_child(0, lo, Level::Sum, in_exp);
+                            self.token("mo", chain_op(kind.lower_closed()));
+                            self.write_child(1, mid, Level::Sum, in_exp);
+                            self.token("mo", chain_op(kind.upper_closed()));
+                            self.write_child(2, hi, Level::Sum, in_exp);
+                            self.out.push_str("</mrow>");
+                        }
+                        _ => self.write_list(children, in_exp),
+                    },
                     Head::Declare => self.write_declare(children, in_exp),
                     Head::Define => match children {
                         [lhs, rhs] => {
@@ -941,6 +952,12 @@ fn relation_op(head: &Head) -> Option<&'static str> {
         Head::Ge => Some("≥"),
         _ => None,
     }
+}
+
+/// The operator text of one relation of a chain; escaped when written, so `<` becomes
+/// `&lt;`.
+fn chain_op(closed: bool) -> &'static str {
+    if closed { "≤" } else { "<" }
 }
 
 /// The Unicode letter of a lowercase Greek name: `alpha` → α, `omicron` → ο, `pi` → π.

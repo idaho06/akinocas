@@ -56,6 +56,14 @@ fn an_ascending_chain_parses_in_each_of_its_four_kinds() {
 }
 
 #[test]
+fn a_chain_of_plain_names_parses() {
+    assert_eq!(
+        p("a < x < b"),
+        chain(ChainKind::LtLt, sym("a"), x(), sym("b"))
+    );
+}
+
+#[test]
 fn a_chain_parses_in_word_mode_and_with_expressions_between() {
     let e = parse("0 < 2*x + 1 < y", &ctx(InputMode::Word)).unwrap();
     assert_eq!(

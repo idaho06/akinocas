@@ -6,7 +6,9 @@
 //! matrices, and entry references `#n`.
 //! `parse_canonical_text` parses in the fixed canonical context.
 
-use crate::ast::{BoundValue, Expr, Head, Name, bound_value, build, interval_of_ends, range_end};
+use crate::ast::{
+    BoundValue, ChainKind, Expr, Head, Name, bound_value, build, interval_of_ends, range_end,
+};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
 use crate::names::{
@@ -890,7 +892,9 @@ impl<'a> Parser<'a> {
         result
     }
 
-    /// relation := sum [relop sum] — a second relop after the right side is `ChainedRelation`.
+    /// relation := sum [relop sum] — an ascending second relop (`<`/`≤` after `<`/`≤`) reads a
+    /// chain `sum relop sum relop sum`; every other second relop is `ChainedRelation` on its own
+    /// token, and so is a third relop after a chain.
     fn relation(&mut self) -> Result<Expr, ParseError> {
         let lhs_start = self.pos;
         let lhs = self.sum()?;
@@ -902,16 +906,31 @@ impl<'a> Parser<'a> {
         let rhs_start = self.pos;
         let rhs = self.sum()?;
         let rhs_span = self.operand_span(rhs_start);
-        if let Some(next) = self.peek()
-            && relop_head(&next.kind).is_some()
-        {
-            return Err(ParseError {
-                kind: ParseErrorKind::ChainedRelation,
-                span: next.span.clone(),
-                hint: None,
-            });
+        let Some(next) = self.peek() else {
+            return self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)]);
+        };
+        let next_span = next.span.clone();
+        let Some(next_head) = relop_head(&next.kind) else {
+            return self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)]);
+        };
+        // Only an ascending pair chains: both relops must be `<` or `≤`.
+        if !matches!(head, Head::Lt | Head::Le) || !matches!(next_head, Head::Lt | Head::Le) {
+            return Err(chained_relation(next_span));
         }
-        self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)])
+        self.bump();
+        let hi_start = self.pos;
+        let hi = self.sum()?;
+        let hi_span = self.operand_span(hi_start);
+        if let Some(third) = self.peek()
+            && relop_head(&third.kind).is_some()
+        {
+            return Err(chained_relation(third.span.clone()));
+        }
+        let kind = ChainKind::new(head == Head::Le, next_head == Head::Le);
+        self.build(
+            Head::Chain(kind),
+            vec![(lhs, lhs_span), (rhs, rhs_span), (hi, hi_span)],
+        )
     }
 
     /// sum := product (('+' | '-') product)* — flat `Add`, `-` terms wrapped in `Neg`.
@@ -1537,5 +1556,14 @@ fn relop_head(kind: &TokenKind) -> Option<Head> {
         TokenKind::Gt => Some(Head::Gt),
         TokenKind::Ge => Some(Head::Ge),
         _ => None,
+    }
+}
+
+/// A `ChainedRelation` error spanning `span`, the offending relop token.
+fn chained_relation(span: Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::ChainedRelation,
+        span,
+        hint: None,
     }
 }

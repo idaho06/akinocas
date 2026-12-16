@@ -36,13 +36,27 @@ pub(crate) struct RelationError {
 ///   the unknowns is `RelationOperand`.
 /// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
 ///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
+/// - A chained relation is not a relation, but like one it stays only on its own, in a
+///   vector, on the right of `:=` or as `solve`'s equation argument; anywhere else it is
+///   `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
 pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
     if head.is_relation() {
-        // A relation whose side is itself a relation: `(a < b) = c`, `y = #4`.
+        // A relation whose side is itself a relation or a chain: `(a < b) = c`, `(a < b < c) = d`.
         return no_relation_child(head, children);
+    }
+    // A chain is not a relation, but like one it may only sit where a relation may sit without
+    // arithmetic applying to it: in a vector, on the right of `:=`, as `solve`'s equation
+    // argument. Anywhere else the chain child is `RelationOperand`.
+    let chain_stays = matches!(head, Head::Vector | Head::Define)
+        || matches!(&head, Head::Fn(name) if is_solve_function(name.as_str()));
+    if !chain_stays && let Some(i) = children.iter().position(is_chain) {
+        return Err(RelationError {
+            kind: ParseErrorKind::RelationOperand,
+            child: i,
+        });
     }
     match head {
         Head::Neg => match <[Expr; 1]>::try_from(children) {
@@ -161,13 +175,16 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         // refused.
         Head::Fn(name) if is_solve_function(name.as_str()) => {
             match <[Expr; 2]>::try_from(children) {
-                Ok([eq, unknowns]) => match relation_parts(&unknowns) {
-                    Some(_) => Err(RelationError {
-                        kind: ParseErrorKind::RelationOperand,
-                        child: 1,
-                    }),
-                    None => Ok(Expr::Node(Head::Fn(name), vec![eq, unknowns])),
-                },
+                Ok([eq, unknowns]) => {
+                    // A relation or a chain among the unknowns is refused.
+                    if relation_parts(&unknowns).is_some() || is_chain(&unknowns) {
+                        return Err(RelationError {
+                            kind: ParseErrorKind::RelationOperand,
+                            child: 1,
+                        });
+                    }
+                    Ok(Expr::Node(Head::Fn(name), vec![eq, unknowns]))
+                }
                 Err(children) => no_relation_child(Head::Fn(name), children),
             }
         }
@@ -225,6 +242,11 @@ pub(crate) fn is_relation(expr: &Expr) -> bool {
     relation_parts(expr).is_some()
 }
 
+/// Whether `expr` is a chained relation node (`Head::Chain`).
+fn is_chain(expr: &Expr) -> bool {
+    matches!(expr, Expr::Node(Head::Chain(_), _))
+}
+
 /// If `expr` is a relation node, its head and both sides.
 fn relation_parts(expr: &Expr) -> Option<(Head, &Expr, &Expr)> {
     let Expr::Node(head, children) = expr else {
@@ -264,10 +286,13 @@ fn relation_children(children: &[Expr]) -> Vec<(usize, Head)> {
 }
 
 /// Passes a non-relation node through unchanged, rejecting it when a direct child is a relation
-///; the first relation child is at fault.
+/// or a chain; the first such child is at fault.
 fn no_relation_child(head: Head, children: Vec<Expr>) -> Result<Expr, RelationError> {
-    match relation_children(&children).first() {
-        Some(&(i, _)) => Err(RelationError {
+    match children
+        .iter()
+        .position(|child| relation_parts(child).is_some() || is_chain(child))
+    {
+        Some(i) => Err(RelationError {
             kind: ParseErrorKind::RelationOperand,
             child: i,
         }),

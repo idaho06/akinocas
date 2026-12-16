@@ -94,7 +94,16 @@ fn write_bare(expr: &Expr, out: &mut String) {
                     None => write_list(children, out),
                 }
             }
-            Head::Chain(_) => todo!("print a chained relation"),
+            Head::Chain(kind) => match children.as_slice() {
+                [lo, mid, hi] => {
+                    write_expr(lo, Level::Sum, out);
+                    out.push_str(chain_op(kind.lower_closed()));
+                    write_expr(mid, Level::Sum, out);
+                    out.push_str(chain_op(kind.upper_closed()));
+                    write_expr(hi, Level::Sum, out);
+                }
+                _ => write_list(children, out),
+            },
             Head::Declare => write_declare(children, out),
             Head::Define => write_binary(children, out, |target, rhs, out| {
                 write_expr(target, Level::Sum, out);
@@ -314,6 +323,12 @@ fn relation_op(head: &Head) -> Option<&'static str> {
         Head::Ge => Some(" >= "),
         _ => None,
     }
+}
+
+/// The canonical text of one relation of a chain, with one space on each side: ` <= ` when
+/// that end is closed, ` < ` otherwise.
+fn chain_op(closed: bool) -> &'static str {
+    if closed { " <= " } else { " < " }
 }
 
 /// Fallback for a node whose arity is not the normal one (never reached for normal-form trees):

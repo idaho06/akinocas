@@ -151,7 +151,16 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                     None => write_list(children, in_exp, out),
                 }
             }
-            Head::Chain(_) => todo!("print a chained relation"),
+            Head::Chain(kind) => match children.as_slice() {
+                [lo, mid, hi] => {
+                    write_loose(lo, Level::Sum, in_exp, out);
+                    out.push_str(chain_op(kind.lower_closed()));
+                    write_loose(mid, Level::Sum, in_exp, out);
+                    out.push_str(chain_op(kind.upper_closed()));
+                    write_loose(hi, Level::Sum, in_exp, out);
+                }
+                _ => write_list(children, in_exp, out),
+            },
             Head::Declare => write_declare(children, in_exp, out),
             Head::Define => write_binary(children, in_exp, out, |lhs, rhs, out| {
                 write_loose(lhs, Level::Sum, in_exp, out);
@@ -695,6 +704,12 @@ fn relation_op(head: &Head) -> Option<&'static str> {
         Head::Ge => Some(" \\ge "),
         _ => None,
     }
+}
+
+/// The LaTeX text of one relation of a chain, with one space on each side: ` \le ` when that
+/// end is closed, ` < ` otherwise.
+fn chain_op(closed: bool) -> &'static str {
+    if closed { " \\le " } else { " < " }
 }
 
 /// The LaTeX operator for a built-in function that has one; `None` for the rest, which

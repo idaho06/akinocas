@@ -23,7 +23,7 @@ pub enum Body {
 pub enum EntryKind {
     /// A plain expression (a relation nested inside, e.g. in a vector, counts as one).
     Expression,
-    /// A top-level relation (`=`, `≠`, `<`, `≤`, `>`, `≥`).
+    /// A top-level relation (`=`, `≠`, `<`, `≤`, `>`, `≥`) or chained relation (`a < x < b`).
     Equation,
     /// A top-level definition (`:=`).
     Definition,
@@ -60,7 +60,9 @@ impl Entry {
     pub fn kind(&self) -> EntryKind {
         match self.expr() {
             None => EntryKind::Comment,
-            Some(Expr::Node(head, _)) if head.is_relation() => EntryKind::Equation,
+            Some(Expr::Node(head, _)) if head.is_relation() || matches!(head, Head::Chain(_)) => {
+                EntryKind::Equation
+            }
             Some(Expr::Node(Head::Define, _)) => EntryKind::Definition,
             Some(Expr::Node(Head::Declare, _)) => EntryKind::Declaration,
             Some(_) => EntryKind::Expression,
