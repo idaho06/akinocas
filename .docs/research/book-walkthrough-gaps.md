@@ -23,12 +23,12 @@ Priority order, my suggestion:
 1. **Exact trig values at multiples of 15° / pi/8 / pi/10. Fixed 2026-12-15 (plan P11.16, ADR 0052).** `sin(pi/12)`, `cos(pi/12)`, `sin(pi/8)`,
    `sin(pi/10)` stay unevaluated. Derive: `SIN(pi/12)` → `SQRT(6)/4-SQRT(2)/4`; `COS(pi/8)` →
    `SQRT(SQRT(2)/4+1/2)` (checked). `tan(pi/8)` already works. Affects ch9 unit-circle work.
-2. **Divergent improper integrals.** `int(1/x,x,1,inf)`, `int(1/sqrt(x),x,1,inf)`, `int(x,x,1,inf)`
+2. **Divergent improper integrals. Fixed 2026-12-16 (Phase 18, ADR 0060).** `int(1/x,x,1,inf)`, `int(1/sqrt(x),x,1,inf)`, `int(x,x,1,inf)`
    stay as `int(...)`. Derive gives `inf` (checked). Ch14's whole "area to infinity" series
    (1/x, 1/x^2 … 1/x^b) is half-answered: convergent powers work, divergent ones echo.
 3. **`Declare Variable` with an interval.** Only real/complex/integer/positive/nonnegative/negative/
    nonpositive exist. The book asks for "b real and bigger than 1" for `int(1/x^b,x,1,inf)`;
-   with `b` positive the integral echoes. Planned in ADR 0061 (Phase 19).
+   with `b` positive the integral echoes. Fixed 2026-12-16 (Phase 19, ADR 0061; the owner window check is pending).
 4. **`solve`, `factor`, `expand`, `approximate` as expression functions.** The book authors
    `solve(sinx=1/2,x)` then Simplify, then approX. Here `simplify solve(sin(x)=1/2,x)` is a parse
    error, and in word mode `factor(x^2-1)` becomes the product `factor*(x^2-1)`. Derive's

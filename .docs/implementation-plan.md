@@ -3978,13 +3978,13 @@ Derive checks 124–126; Phase 19 adds `declare` with an interval.
 The five old intervals, their `.acas` text and the Declare form's other choices do not change. Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s), then a vibe `simplify` pass.
 
 - **P19.0** ADR 0061, the S5 rule, the Declare form note, the ADR 0031 §7 note, the walkthrough gap — done (docs only).
-- **P19.1** `acas-expr`: the `range` interval word, `open(v)`/`closed(v)` ends, the parser, the printers, rule 4, `Expr::declaration_interval()`; tests `crates/acas-expr/tests/declare_interval.rs` (and `declare.rs`). Scope `src/{ast,normal,names,parser,print/*}.rs`.
-- **P19.2** `acas-session` (`assumptions()` strings `b > 1`, `b >= 1/2`, `b < 5`, `b <= -2`) and `acas-engine` (`Assumption::parse`, `VarDomain` non-`Copy` with bound variants, serde); then `acas-commands` (Declare form Range + Bounds, `current_declaration`) and `acas-mcp` (`declare` `interval`, tool text, instructions).
-- **P19.3** `acas-symplex`: `context.rs::var_domain` sign class of a bound; `ops/calculus.rs` shifted retry (accepted only without a calculus node); tests `calculus_interval.rs` (`b > 1`: `1/x^b` over `(1,inf)` → `1/(b - 1)`; `b > -1`: `x^b` over `(0,1)` → `1/(b + 1)`; `b < -1`: `x^b` over `(1,inf)` → `-1/(b + 1)`; echoes for `b > 0` only, undeclared `b`, a two-sided `(0,1)` for `x^(-b)` over `(0,1)`).
-- **P19.4** a vibe simplify pass over P19.1–P19.3.
-- **P19.5** replay (`r10-declare-interval.txt`; the ten chapter scenarios and `r6`–`r9` unchanged), docs, the owner's window check (Declare ▸ Variable… `b`, Real, Range, Bounds `(1, ∞)`; `int(1/x^b, x, 1, inf)` Simplify → `1/(b − 1)`; the typed line; save and reload).
+- **P19.1** `acas-expr`: the `range` interval word, `open(v)`/`closed(v)` ends, the parser, the printers, rule 4, `Expr::declaration_interval()`, `exact_number`; tests `crates/acas-expr/tests/declare_interval.rs` (and `declare.rs`) — done.
+- **P19.2** `acas-session` (`assumptions()` strings `b > 1`, `b >= 1/2`, `b < 5`, `b <= -2`; `declaration_expr`) and `acas-engine` (`Assumption::parse`, `VarDomain` non-`Copy` with `Above`/`Below`, serde); `acas-commands` (Declare form Range + Bounds, `current_declaration`; the request `DeclareInterval`) and `acas-mcp` (`declare` `interval`, tool text, instructions) — done.
+- **P19.3** `acas-symplex`: `context.rs` sign class of a bound; `ops/calculus.rs` shifted retry (`shifted_answer`, accepted only without a calculus node); tests `calculus_interval.rs` (`b > 1`: `1/x^b` over `(1,inf)` → `1/(b - 1)`; `b > -1`: `x^b` over `(0,1)` → `1/(b + 1)`; `b < -1`: `x^b` over `(1,inf)` → `-1/(b + 1)`; `b ∈ (0,1)`: `1/x^b` over `(0,1)` → `1/(1 - b)`; echoes for `b > 0` only, undeclared `b`, a closed end that admits the divergent point) — done.
+- **P19.4** a vibe simplify pass over P19.1–P19.3 — done.
+- **P19.5** replay (`r10-declare-interval.txt`; the ten chapter scenarios and `r6`–`r9` unchanged), docs — done; the owner window check is pending (Declare ▸ Variable… `b`, Real, Range, Bounds `(1, ∞)`; `int(1/x^b, x, 1, inf)` Simplify → `1/(b − 1)`; the typed line; save and reload).
 
-- **Known limits:** a two-sided interval is a sign class plus the lower-end shift (`1/x^b` over `(0,1)` with `b ∈ (0,1)` echoes, Derive `1/(1-b)`); the shift covers integrals only; bounds are exact numbers; Complex takes no interval.
+- **Known limits:** the shift covers integrals only (limits, sums and Solve see the sign class); bounds are exact numbers; Complex takes no interval; symplex spells some quotients its own way (`1/(-b - 1)`, `-(1/(1 - b))`), equal in value.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
