@@ -1,6 +1,7 @@
 //! The split of a function of a complex constant into its rectangular form `re + im*i`:
-//! Simplify writes `sin(3+4*i)`, `ln(-2)`, `sqrt(i)` and the like as a real part plus an
-//! imaginary part times `i`, keeping the hyperbolic parts as `cosh`/`sinh`. The pass runs
+//! Simplify writes `sin(3+4*i)`, `ln(-2)`, `sqrt(i)`, `asin(2)`, `atan(i/2)` and the like as a
+//! real part plus an imaginary part times `i`, keeping the hyperbolic parts as `cosh`/`sinh`.
+//! The pass runs
 //! after the main pipeline has simplified in symplex and converted back, so an identity
 //! symplex knows (`sin(z)^2 + cos(z)^2` → `1`) is found first. A target node is rewritten
 //! only when the parts of its value are determined — a variable that is not real leaves
@@ -78,6 +79,8 @@ enum Target<'a> {
     Exp(&'a Expr),
     /// An `ln` call on its argument.
     Ln(&'a Expr),
+    /// An `asin`/`acos`/`atan` call — `name` says which — on its argument.
+    Inverse(&'a str, &'a Expr),
     /// A power `base^exp`; a `sqrt(arg)` call is the form with no exponent, read as `1/2`.
     Pow(&'a Expr, Option<&'a Expr>),
 }
@@ -91,6 +94,7 @@ fn target(node: &Expr) -> Option<Target<'_>> {
                 "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" => Some(Target::Trig(arg)),
                 "exp" => Some(Target::Exp(arg)),
                 "ln" => Some(Target::Ln(arg)),
+                "asin" | "acos" | "atan" => Some(Target::Inverse(name.as_str(), arg)),
                 "sqrt" => Some(Target::Pow(arg, None)),
                 _ => None,
             },
@@ -120,6 +124,7 @@ fn rewrite(node: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
         Target::Trig(arg) => split_call(&ex, arg, ctx, None),
         Target::Exp(arg) => split_call(&ex, arg, ctx, Some(has_trig_call)),
         Target::Ln(arg) => ln(&ex, arg),
+        Target::Inverse(name, arg) => inverse(name, arg, ctx),
         Target::Pow(base, exp) => power(node, &ex, base, exp, ctx),
     }
 }
@@ -153,6 +158,96 @@ fn ln(ex: &Ex, arg: &Expr) -> Result<Option<Expr>, EngineError> {
         return Ok(None);
     }
     split_ex(ex, Some(has_opaque_phase))
+}
+
+/// Rewrites the `asin`/`acos`/`atan` call `name(arg)` when `arg` is a constant (no free
+/// variable) whose value has a closed form the split can spell: a real rational beyond ±1 for
+/// `asin`/`acos` (see [`real_inverse`]), or a pure imaginary `b*i` with `b` an exact nonzero
+/// rational (see [`imaginary_inverse`]). Anything else — a real `atan` argument, a rational of
+/// absolute value at most 1, an `atan` on its branch cut, a general complex number, a symbol —
+/// stays as typed.
+fn inverse(name: &str, arg: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
+    if !free_names(arg).is_empty() {
+        return Ok(None);
+    }
+    if let Some(form) = real_inverse(name, arg, ctx)? {
+        return Ok(Some(form));
+    }
+    imaginary_inverse(name, arg, ctx)
+}
+
+/// The closed form of an `asin`/`acos` call on the real rational `c` of `arg` with `|c| > 1`,
+/// built from the positive `L = ln(|c| + sqrt(c^2 - 1))`: `asin(c) = pi/2 - L*i` above one and
+/// `-pi/2 + L*i` below, `acos(c) = L*i` above one and `pi - L*i` below. `None` for `atan` — a
+/// real argument has a real value — and for `|c| <= 1`, where the value is real.
+fn real_inverse(name: &str, arg: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
+    if name == "atan" {
+        return Ok(None);
+    }
+    let Some(c) = numeric_value(arg) else {
+        return Ok(None);
+    };
+    if c.numer().magnitude() <= c.denom().magnitude() {
+        return Ok(None);
+    }
+    let c_ex = to_ex_unscaled(ctx, arg)?;
+    let abs_c = if c.numer().sign() == Sign::Minus {
+        -&c_ex
+    } else {
+        c_ex.clone()
+    };
+    let l = (&abs_c + &((&c_ex * &c_ex) - &ctx.one()).sqrt()).ln();
+    let im = &l * &ctx.i_unit();
+    let pi_half = &ctx.pi() / &ctx.int(2);
+    let form = match (name, c.numer().sign()) {
+        ("asin", Sign::Plus) => &pi_half - &im,
+        ("asin", Sign::Minus) => -&pi_half + &im,
+        ("acos", Sign::Plus) => im,
+        ("acos", Sign::Minus) => &ctx.pi() - &im,
+        _ => return Ok(None),
+    };
+    Ok(Some(from_ex(&form)?))
+}
+
+/// The closed form of an `asin`/`acos`/`atan` call on a pure imaginary `b*i`, read off the
+/// parts of `arg`'s value: `asin(b*i) = ln(b + sqrt(b^2 + 1))*i` — the inverse hyperbolic sine
+/// of `b`, also for a negative `b` — `acos(b*i) = pi/2 - ln(b + sqrt(b^2 + 1))*i`, and
+/// `atan(b*i) = ln((1 + b)/(1 - b))/2*i` inside the unit disc. `None` when `arg` is not a pure
+/// imaginary rational, and for `atan` at `|b| >= 1`, where the value on the branch cut is a
+/// convention the engine does not decide.
+fn imaginary_inverse(name: &str, arg: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
+    let Some(parts) = real_imag_parts(&to_ex_unscaled(ctx, arg)?)? else {
+        return Ok(None);
+    };
+    if parts.re.is_zero() != Some(true) {
+        return Ok(None);
+    }
+    let Some(b) = numeric_value(&parts.im_expr) else {
+        return Ok(None);
+    };
+    if b.numer().sign() == Sign::NoSign {
+        return Ok(None);
+    }
+    if name == "atan" && b.numer().magnitude() >= b.denom().magnitude() {
+        return Ok(None);
+    }
+    let b_ex = parts.im;
+    let form = match name {
+        "asin" | "acos" => {
+            let l = (&b_ex + &((&b_ex * &b_ex) + &ctx.one()).sqrt()).ln();
+            let im = &l * &ctx.i_unit();
+            if name == "asin" {
+                im
+            } else {
+                &(&ctx.pi() / &ctx.int(2)) - &im
+            }
+        }
+        _ => {
+            let ratio = &(&ctx.one() + &b_ex) / &(&ctx.one() - &b_ex);
+            &(&ratio.ln() / &ctx.int(2)) * &ctx.i_unit()
+        }
+    };
+    Ok(Some(from_ex(&form)?))
 }
 
 /// Rewrites the power `node` = `base^exp` with value `ex` — `exp = None` is the `sqrt` form,
