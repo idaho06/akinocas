@@ -208,3 +208,50 @@ fn an_offset_view_samples_its_own_range() {
     assert_eq!(xs.last(), Some(&12.0));
     assert_smooth("x^2", &lines, &v);
 }
+
+// ---- jumps ----
+
+#[test]
+fn a_jump_between_two_cases_cuts_the_curve_without_a_vertical_line() {
+    let text = "piecewise(x^2, x < 0, x + 1)";
+    let lines = sample(text, square(3.0));
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_on_curve(text, &lines);
+    assert_cut_at(text, &lines, 0.0);
+    let left = lines[0].last().expect("a left end");
+    let right = lines[1].first().expect("a right start");
+    assert!(left[0] < 0.0 && left[0] > -1e-3, "{left:?}");
+    assert!(left[1].abs() < 1e-5, "{left:?}");
+    assert!(right[0] >= 0.0 && right[0] < 1e-3, "{right:?}");
+    assert!((right[1] - 1.0).abs() < 1e-3, "{right:?}");
+}
+
+#[test]
+fn a_jump_under_a_pixel_stays_joined() {
+    let text = "piecewise(x, x < 0, x + 0.001)";
+    let lines = sample(text, square(3.0));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+}
+
+#[test]
+fn the_steps_of_floor_have_no_vertical_bars() {
+    let view = View {
+        x: (-3.0, 3.0),
+        y: (-4.0, 4.0),
+    };
+    let lines = sample("floor(x)", view);
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    for (a, b) in segments(&lines) {
+        assert_eq!(a[1], b[1], "{a:?}–{b:?} is not horizontal");
+    }
+}
+
+#[test]
+fn a_curve_with_jumps_stays_within_the_budget_and_increases() {
+    let text = "piecewise(x + 1, x < -2, x + 2, x < 0, x - 1, x < 2, x + 3)";
+    let lines = sample(text, square(5.0));
+    assert!(lines.len() >= 4, "{lines:?}");
+    assert!(lines.iter().all(|line| line.len() >= 2));
+    assert_on_curve(text, &lines);
+    assert!(points(&lines).count() <= 20 * PX.0 as usize);
+}

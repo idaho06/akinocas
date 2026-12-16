@@ -140,3 +140,19 @@ fn a_wild_curve_stays_within_the_budget() {
     assert_sane(&lines);
     assert!(points(&lines).count() <= 20 * PX.0 as usize);
 }
+
+#[test]
+fn a_jump_in_a_coordinate_cuts_the_curve() {
+    let lines = sample(
+        "t",
+        "piecewise(t, t < 0, t + 2)",
+        "t",
+        (-3.0, 3.0),
+        square(5.0),
+    );
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_sane(&lines);
+    for (a, b) in segments(&lines) {
+        assert!(!(a[0] < 0.0 && 0.0 < b[0]), "{a:?}–{b:?} crosses t = 0");
+    }
+}
