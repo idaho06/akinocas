@@ -6,7 +6,7 @@
 
 use acas_expr::build::{func, node, sym};
 use acas_expr::names::{PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION, is_builtin_function};
-use acas_expr::{Expr, Head, Name};
+use acas_expr::{Expr, Head, Name, has_free_variable};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use symplex::tree::ExprTree;
@@ -33,15 +33,15 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         ExprTree::NegInfinity => Ok(node(Head::Neg, vec![sym("inf")])),
         ExprTree::ComplexInfinity => Ok(sym("zoo")),
         ExprTree::NaN => Ok(sym("nan")),
-        // Arithmetic and relations, exactly as they are.
+        // Arithmetic and relations.
         ExprTree::Add { terms } => Ok(node(Head::Add, kids(terms)?)),
         ExprTree::Mul { factors } => Ok(node(Head::Mul, kids(factors)?)),
         ExprTree::Neg { inner } => Ok(node(Head::Neg, all(&[inner])?)),
         ExprTree::Pow { base, exp } => Ok(node(Head::Pow, all(&[base, exp])?)),
         ExprTree::Eq_ { lhs, rhs } => Ok(node(Head::Eq, all(&[lhs, rhs])?)),
         ExprTree::Ne { lhs, rhs } => Ok(node(Head::Ne, all(&[lhs, rhs])?)),
-        ExprTree::Gt { lhs, rhs } => Ok(node(Head::Gt, all(&[lhs, rhs])?)),
-        ExprTree::Ge { lhs, rhs } => Ok(node(Head::Ge, all(&[lhs, rhs])?)),
+        ExprTree::Gt { lhs, rhs } => relation(Head::Gt, Head::Lt, lhs, rhs),
+        ExprTree::Ge { lhs, rhs } => relation(Head::Ge, Head::Le, lhs, rhs),
         // Our named one-argument functions.
         ExprTree::Sqrt { arg } => func1("sqrt", arg),
         ExprTree::Exp { arg } => func1("exp", arg),
@@ -157,6 +157,20 @@ pub fn from_tree(tree: &ExprTree) -> Result<Expr, ConvertError> {
         }
         ExprTree::Subs { body, var, point } => Ok(opaque("Subs", all(&[body, var, point])?)),
         ExprTree::ImageSet { var, body } => Ok(opaque("ImageSet", all(&[var, body])?)),
+    }
+}
+
+/// A `Gt`/`Ge` relation (`gt` the greater head, `lt` the less one). The engine has no less-than
+/// node, so a constant left side with a free variable on the right swaps the sides under `lt`:
+/// the symbol-first reading restores the form a constant bound is typed in. Every other pair of
+/// sides keeps `gt` as the engine has it.
+fn relation(gt: Head, lt: Head, lhs: &ExprTree, rhs: &ExprTree) -> Result<Expr, ConvertError> {
+    let lhs = from_tree(lhs)?;
+    let rhs = from_tree(rhs)?;
+    if !has_free_variable(&lhs) && has_free_variable(&rhs) {
+        Ok(node(lt, vec![rhs, lhs]))
+    } else {
+        Ok(node(gt, vec![lhs, rhs]))
     }
 }
 
