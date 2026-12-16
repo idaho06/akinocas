@@ -1,22 +1,31 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
 //! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
 //! (a matrix through its row vectors), keeping the body's head and shape; every other node
-//! passes through unchanged. A definite integral symplex refuses (it cannot decide where the
-//! integrand is singular) is answered as the antiderivative at the bounds with a warning
-//! (see [`fallback`]).
+//! passes through unchanged. An integral still unevaluated after symplex's first attempt is
+//! retried once with its integrand simplified first (see [`simplified_integrand`]); a definite
+//! integral symplex proves divergent is `inf` or `-inf` when the integrand's sign is provable on
+//! bounds that do not cross 0 (see [`divergent_answer`]), and one symplex refuses (it cannot
+//! decide where the integrand is singular) may be answered as the antiderivative at the
+//! bounds with a warning (see [`fallback`]).
+
+use std::cmp::Ordering;
 
 use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::build::{add, int, mul, neg};
+use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
 use acas_expr::substitute;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
+use num_rational::BigRational;
+use symplex::assumptions::Assumption;
 use symplex::context::Context;
+use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
 use super::matrix::is_matrix;
-use crate::context::{declared_context, from_ex, to_ex};
+use super::simplify::numeric_value;
+use crate::context::{declare_forced, declared_context, from_ex, new_context, to_ex};
 use crate::present::{contains_sym, is_zero};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -151,10 +160,12 @@ fn order_above_cap() -> EngineError {
 
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`
 /// with respect to `x` (the bounds may be infinite). A variable that is not a symbol stays
-/// unchanged. An indefinite integral whose answer carries a `piecewise` with a `ln` in a value
-/// after the first is anchored at `x = 1` (see [`anchor_at_one`]); a definite integral is not,
-/// but one symplex leaves unevaluated (it cannot decide where `f` is singular) may get the
-/// `F(b) - F(a)` fallback answer with a warning (see [`fallback`]).
+/// unchanged. An integral symplex leaves unevaluated is retried once with the integrand
+/// simplified first (see [`simplified_integrand`]); an indefinite answer whose `piecewise`
+/// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
+/// definite integral symplex proves divergent may answer `inf` / `-inf` (see
+/// [`divergent_answer`]); one it cannot decide may get the `F(b) - F(a)` fallback answer with
+/// a warning (see [`fallback`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -177,23 +188,133 @@ fn eval_integral(
     };
     let (ctx, parts) = setup(node, parts, settings)?;
     let sym = ctx.symbol(name.as_str());
-    let result = match bounds {
-        None => parts[0].integrate(&sym),
-        Some(_) => parts[0].integrate_definite(&sym, &parts[1], &parts[2]),
-    };
-    let expr = finish(node, &result)?;
     match bounds {
-        None => Ok(anchor_at_one(&expr, var)),
-        Some((lo, hi)) => {
-            if expr == *node
-                && let Some(answer) = fallback(body, var, lo, hi, settings)?
-            {
-                warnings.push(FALLBACK_WARNING.to_owned());
-                Ok(answer)
-            } else {
-                Ok(expr)
+        None => {
+            let mut expr = finish(node, &parts[0].integrate(&sym))?;
+            if expr == *node {
+                let retry = simplified_integrand(&parts[0]).integrate(&sym);
+                let retried = finish(node, &retry)?;
+                if retried != *node {
+                    expr = retried;
+                }
             }
+            Ok(anchor_at_one(&expr, var))
         }
+        Some((lo, hi)) => {
+            let mut integrand = parts[0].clone();
+            let mut expr = finish(
+                node,
+                &integrand.integrate_definite(&sym, &parts[1], &parts[2]),
+            )?;
+            if expr == *node {
+                integrand = simplified_integrand(&integrand);
+                let retry = integrand.integrate_definite(&sym, &parts[1], &parts[2]);
+                let retried = finish(node, &retry)?;
+                if retried != *node {
+                    expr = retried;
+                }
+            }
+            if expr == *node {
+                if let Err(SymplexError::Divergent { .. }) =
+                    integrand.try_integrate_definite(&sym, &parts[1], &parts[2])
+                    && let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)?
+                {
+                    return Ok(answer);
+                }
+                if let Some(answer) = fallback(body, var, lo, hi, settings)? {
+                    warnings.push(FALLBACK_WARNING.to_owned());
+                    return Ok(answer);
+                }
+            }
+            Ok(expr)
+        }
+    }
+}
+
+/// The integrand of the one retry, `ex` simplified by symplex in the same context: `simplify()`
+/// normalizes the arithmetic, and the powers are denested because `simplify()`'s size heuristic
+/// keeps a quotient like `1/x^(t + 1)` — which arrives as `(x^(t + 1))^(-1)` — nested, while the
+/// integrator only recognizes the power form `x^(-t - 1)`.
+fn simplified_integrand(ex: &Ex) -> Ex {
+    ex.simplify().powdenest(false)
+}
+
+/// The `inf` / `-inf` answer for a definite integral `[body, var, lo, hi]` that symplex proved
+/// divergent: both bounds must be numeric constants (a finite rational, or `inf` / `-inf`) with
+/// `lo < hi` that do not cross 0, and the integrand's sign must be provable with `var` declared
+/// positive (`lo >= 0`) or negative (`hi <= 0`) while every other name of `body` keeps the
+/// request's declarations — provably positive gives `inf`, provably negative `-inf`. A proven
+/// divergence of a positive integrand is `+∞`, so the answer is a proof and carries no warning.
+/// `Ok(None)` when the rule does not apply (a symbolic bound, reversed bounds, bounds across 0,
+/// an undecided sign).
+fn divergent_answer(
+    body: &Expr,
+    name: &str,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let (Some(lo), Some(hi)) = (bound_value(lo), bound_value(hi)) else {
+        return Ok(None);
+    };
+    if cmp_bound(&lo, &hi) != Ordering::Less {
+        return Ok(None);
+    }
+    let zero = BoundValue::Finite(BigRational::from_integer(BigInt::from(0)));
+    let assumption = if cmp_bound(&lo, &zero) != Ordering::Less {
+        Assumption::Positive
+    } else if cmp_bound(&hi, &zero) != Ordering::Greater {
+        Assumption::Negative
+    } else {
+        return Ok(None);
+    };
+    let ctx = new_context();
+    declare_forced(&ctx, body, settings, name, &[assumption])?;
+    let integrand = to_ex(&ctx, body, settings)?;
+    if integrand.is_positive() == Some(true) {
+        Ok(Some(sym("inf")))
+    } else if integrand.is_negative() == Some(true) {
+        Ok(Some(neg(sym("inf"))))
+    } else {
+        Ok(None)
+    }
+}
+
+/// A definite integral's bound as an extended rational: a finite value, `inf` or `-inf`.
+enum BoundValue {
+    /// A finite rational.
+    Finite(BigRational),
+    /// `inf`.
+    Inf,
+    /// `-inf`.
+    NegInf,
+}
+
+/// The bound `expr` as an extended rational: `Some` only for a literal finite rational or
+/// `inf` / `-inf` carrying no free symbol — a symbolic bound, and constants like `pi`, `zoo` or
+/// `nan`, give `None`.
+fn bound_value(expr: &Expr) -> Option<BoundValue> {
+    if !free_variables(expr).is_empty() {
+        return None;
+    }
+    match expr {
+        Expr::Sym(name) if name.as_str() == "inf" => Some(BoundValue::Inf),
+        Expr::Node(Head::Neg, args) if matches!(args.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf") => {
+            Some(BoundValue::NegInf)
+        }
+        _ => numeric_value(expr).map(BoundValue::Finite),
+    }
+}
+
+/// The order of two extended rational bounds: `inf` above everything, `-inf` below.
+fn cmp_bound(a: &BoundValue, b: &BoundValue) -> Ordering {
+    match (a, b) {
+        (BoundValue::Inf, BoundValue::Inf) | (BoundValue::NegInf, BoundValue::NegInf) => {
+            Ordering::Equal
+        }
+        (BoundValue::Inf, _) | (_, BoundValue::NegInf) => Ordering::Greater,
+        (_, BoundValue::Inf) | (BoundValue::NegInf, _) => Ordering::Less,
+        (BoundValue::Finite(x), BoundValue::Finite(y)) => x.cmp(y),
     }
 }
 

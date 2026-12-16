@@ -193,7 +193,6 @@ fn a_bound_at_a_pole_or_at_infinity_stays_unevaluated() {
         "int(x^n, x, 0, b)",
         "int(x^n, x, 0, 1)",
         "int(x^n, x, 1, inf)",
-        "int(1/x, x, 0, 1)",
     ] {
         let output = simplify_output(text);
         assert_eq!(

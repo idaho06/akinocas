@@ -24,7 +24,7 @@ int(sqrt(x), x, 0, 1)  ==>  2/3
 int(x, x, a, 2*a)  ==>  3*a^2/2
 int(1/x^2, x, 1, inf)  ==>  1
 int(exp(-x^2), x, -inf, inf)  ==>  sqrt(pi)
-int(1/x, x, 1, inf)  ==>  int(1/x, x, 1, inf)
+int(1/x, x, 1, inf)  ==>  inf
 
 # Inside larger expressions, and nested (Simplify's walk is bottom-up)
 diff(x^3, x) + 1  ==>  3*x^2 + 1

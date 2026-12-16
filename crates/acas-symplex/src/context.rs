@@ -95,6 +95,32 @@ pub(crate) fn declare_except(
     Ok(())
 }
 
+/// Like [`declare`], but `forced` is declared with `assumptions` instead of the request's
+/// declarations for it — how a sign test declares one variable positive or negative while every
+/// other name of `expr` keeps the request's declarations. A `forced` name absent from `expr` is
+/// still declared.
+pub(crate) fn declare_forced(
+    ctx: &Context,
+    expr: &Expr,
+    settings: &EvalSettings,
+    forced: &str,
+    assumptions: &[Assumption],
+) -> Result<(), EngineError> {
+    let free = all_names(expr);
+    for name in &free {
+        let assumptions = if *name == forced {
+            assumptions.to_vec()
+        } else {
+            assumptions_for(name, settings)
+        };
+        ctx.symbol_with(name, &assumptions).map_err(math)?;
+    }
+    if !free.contains(forced) {
+        ctx.symbol_with(forced, assumptions).map_err(math)?;
+    }
+    Ok(())
+}
+
 /// Converts trig arguments from degrees to radians when the angle unit is Degree
 /// The argument `a` of every
 /// `sin`, `cos`, `tan`, `cot`, `sec`, `csc` becomes `a*pi/180`. With Radian the expression is
