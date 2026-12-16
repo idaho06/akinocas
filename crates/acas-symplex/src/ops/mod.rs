@@ -9,6 +9,7 @@ pub(crate) mod calculus;
 pub(crate) mod check;
 pub(crate) mod commands;
 pub(crate) mod complex;
+pub(crate) mod complex_args;
 pub(crate) mod expand;
 pub(crate) mod factor;
 pub(crate) mod integers;

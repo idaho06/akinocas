@@ -98,16 +98,20 @@ fn positive_exponent(exp: &Expr) -> Option<Expr> {
 }
 
 /// The simplified real and imaginary parts of a value, as symplex values and as ASTs.
-struct Parts {
-    re: Ex,
-    im: Ex,
-    re_expr: Expr,
-    im_expr: Expr,
+pub(crate) struct Parts {
+    /// The real part as a symplex value.
+    pub(crate) re: Ex,
+    /// The imaginary part as a symplex value.
+    pub(crate) im: Ex,
+    /// The real part as an AST.
+    pub(crate) re_expr: Expr,
+    /// The imaginary part as an AST.
+    pub(crate) im_expr: Expr,
 }
 
 /// The simplified real and imaginary parts of `ex`, each also converted back to an AST;
 /// `None` when a part still holds a complex-part call, i.e. a variable that is not real.
-fn real_imag_parts(ex: &Ex) -> Result<Option<Parts>, EngineError> {
+pub(crate) fn real_imag_parts(ex: &Ex) -> Result<Option<Parts>, EngineError> {
     let (re, im) = ex.as_real_imag();
     let re = re.simplify();
     let im = im.simplify();
@@ -149,7 +153,7 @@ fn quotient(node: &Expr, numer: &Expr, denom: &Expr, ctx: &Context) -> Result<Ex
 }
 
 /// The AST of `re + im*i` from `parts`, dropping a zero part.
-fn rectangular_sum(parts: &Parts) -> Expr {
+pub(crate) fn rectangular_sum(parts: &Parts) -> Expr {
     let re_zero = parts.re.is_zero() == Some(true);
     let im_zero = parts.im.is_zero() == Some(true);
     match (re_zero, im_zero) {
@@ -181,16 +185,19 @@ fn abs_rectangular(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Expr, Engin
 }
 
 /// Whether `expr` contains a call of one of the complex-part functions
-/// ([`COMPLEX_PART_FUNCTIONS`]) — a real/imaginary part that is not determined.
-fn has_part_call(expr: &Expr) -> bool {
+/// ([`COMPLEX_PART_FUNCTIONS`]) anywhere below, inside a function argument included — a
+/// real/imaginary part that is not determined.
+pub(crate) fn has_part_call(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Fn(name), _) => COMPLEX_PART_FUNCTIONS.contains(&name.as_str()),
+        Expr::Node(Head::Fn(name), children) => {
+            COMPLEX_PART_FUNCTIONS.contains(&name.as_str()) || children.iter().any(has_part_call)
+        }
         Expr::Node(_, children) => children.iter().any(has_part_call),
         _ => false,
     }
 }
 
 /// A symplex value in `ctx` from `expr`'s tree, without the trig degree scaling.
-fn to_ex_unscaled(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
+pub(crate) fn to_ex_unscaled(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
     Ok(ctx.from_tree(&to_tree(expr)?))
 }

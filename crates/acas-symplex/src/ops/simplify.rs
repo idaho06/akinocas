@@ -103,7 +103,9 @@ fn walk(
 /// the radical evaluation of the angle functions at special denominators
 /// (see [`super::trig::evaluate_special_angles`], simplified once more when it evaluates
 /// something), the Trigonometry step, the Logarithm step, the rational pass
-/// (see [`super::rational::pass`]), convert back, the quotient-plus-remainder
+/// (see [`super::rational::pass`]), convert back, the split of every function of a complex
+/// constant into `re + im*i` (see [`super::complex_args::pass`], which re-simplifies the
+/// result once when it rewrote anything), the quotient-plus-remainder
 /// expansion of a sum with a quotient term (see [`expand_quotient_sum`]), present. The roots
 /// are rewritten first so that their values are simplified with the rest
 /// (`2*(-8)^(1/3)` → `2 + 2*sqrt(3)*i`). The time limit is enforced by the worker process.
@@ -164,6 +166,10 @@ fn simplify_one(
     };
     let ex = super::rational::pass(&ctx, &ex);
     let expr = from_ex(&ex)?;
+    let (expr, ex) = match super::complex_args::pass(&expr, &ctx, settings)? {
+        Some(split) => split,
+        None => (expr, ex),
+    };
     let expr = match expand_quotient_sum(&ctx, &ex, &expr) {
         Some(expanded) => from_ex(&expanded)?,
         None => expr,
