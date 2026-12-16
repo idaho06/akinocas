@@ -1,5 +1,5 @@
 //! `vector` and `iterates`: evaluation by every operation that works on an expression, the
-//! length cap, and the empty range.
+//! length cap, and the empty range, which is the empty list.
 
 mod common;
 use common::*;
@@ -89,17 +89,46 @@ fn the_length_cap_is_a_thousand_elements() {
 }
 
 #[test]
-fn an_empty_range_is_an_error_not_an_empty_list() {
+fn a_range_that_never_reaches_its_bound_is_the_empty_list() {
     for text in [
         "vector(k, k, 5, 1)",
         "vector(k, k, 1, 5, -1)",
         "vector(k, k, 0)",
     ] {
-        let Err(error) = run_simplify(text) else {
-            panic!("{text} has no elements");
-        };
-        assert!(error.to_string().contains("empty"), "{text}: {error}");
+        assert_eq!(canonical_one(run_simplify(text)), "[]", "{text}");
     }
+}
+
+#[test]
+fn every_operation_maps_over_an_empty_family() {
+    let expr = || typed("vector((a+b)^k, k, 3, 1)");
+    assert_eq!(
+        one(EngineOp::Expand {
+            expr: expr(),
+            vars: vec![]
+        }),
+        "[]"
+    );
+    assert_eq!(
+        one(EngineOp::Factor {
+            expr: expr(),
+            amount: acas_engine::FactorAmount::Rational,
+            vars: vec![]
+        }),
+        "[]"
+    );
+    assert_eq!(
+        one(EngineOp::Approximate {
+            expr: expr(),
+            digits: 10
+        }),
+        "[]"
+    );
+    // A calculus command applies to each element of the list, and there are none.
+    assert_eq!(
+        canonical_one(run_simplify("diff(vector(x^n, n, 0), x)")),
+        "[]"
+    );
 }
 
 #[test]

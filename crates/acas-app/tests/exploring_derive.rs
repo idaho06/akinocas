@@ -173,6 +173,11 @@ fn list_generators_and_commands_over_lists_give_the_books_answers() {
         text.contains("[2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096]"),
         "{text}"
     );
+    // A range that never reaches its bound is the empty list, not an error.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "vector(k, k, 5, 1)"})),
+        "[]"
+    );
     let text = chat.ok("simplify", json!({"expr": "iterates(1+1/x, x, 1, 4)"}));
     assert!(text.contains("[1, 2, 3/2, 5/3, 8/5]"), "{text}");
     let text = chat.ok(
