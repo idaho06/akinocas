@@ -2,7 +2,7 @@
 
 - **Status:** **Decided** for the spelling (owner, 2026-12-16: hyperbolic parts as `cosh`/`sinh`, not Derive's exponentials) and the scope (the core functions plus `asin`/`acos`); the rules below are **Proposed** until the tests exist.
 - **Date:** 2026-12-16
-- **Source:** [research/book-walkthrough-gaps.md](../research/book-walkthrough-gaps.md) gap 5 (complex-argument evaluation); derive-reference checks 127–134.
+- **Source:** [research/book-walkthrough-gaps.md](../research/book-walkthrough-gaps.md) gap 5 (complex-argument evaluation); derive-reference checks 127–135.
 
 ## Context
 
@@ -24,7 +24,7 @@ Derive writes every hyperbolic function as exponentials (`SINH(x)` → `#e^x/2-#
    - `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh` of an argument that contains `i` and is provably not real, when neither part holds a `re`/`im` call. Variables are real unless declared otherwise, so `sin(x+i*y)` splits; a variable declared Complex keeps the call.
    - `exp(a+b*i)` only when neither part holds a `sin` or `cos` call: `exp(i*pi/3)` → `1/2 + sqrt(3)*i/2`, while `exp(1+i)` stays as typed (derive-reference check 128).
    - `ln` of a constant that is not real or is negative: `ln(1+i)` → `ln(2)/2 + pi*i/4`, `ln(-2)` → `ln(2) + pi*i`. An opaque `arg(...)` or `Atan2(...)` in the result refuses the rewrite.
-   - A power of constants with a non-real base or exponent and a non-integer exponent: a real exponent goes to the engine's split (`sqrt(i)`, `(3+4i)^(1/2)` → `2 + i`); a non-real exponent is rewritten as `exp(w*ln(z))` and split (`i^i` → `e^(-pi/2)`).
+   - A power of constants with a non-real base and a non-integer exponent: a real exponent goes to the engine's split (`sqrt(i)`, `(3+4i)^(1/2)` → `2 + i`); a non-real exponent is rewritten as `exp(w*ln(z))` and split (`i^i` → `e^(-pi/2)`). A real base with a non-real exponent (`2^(1+i)`, `e^i`) stays, as `exp(1+i)` does (derive-reference check 135).
    - `asin` and `acos` of an exact rational `c` with `|c| > 1`: `asin(c) = pi/2 - ln(c + sqrt(c^2-1))*i` for `c > 1` and `-pi/2 + ln(-c + sqrt(c^2-1))*i` for `c < -1`; `acos(c) = pi/2 - asin(c)`. Of a pure imaginary `b*i` with rational `b`:
      `asin(b*i) = ln(b + sqrt(b^2+1))*i`, `acos(b*i) = pi/2 - asin(b*i)`; and `atan(b*i) = ln((1+b)/(1-b))/2*i` for `|b| < 1`.
 3. **Spelling.** The hyperbolic parts stay `cosh` and `sinh`: `sin(3+4i)` → `sin(3)*cosh(4) + cos(3)*sinh(4)*i`. The result equals Derive's in value; the spelling differs (a recorded difference, as for `sinh(x)` alone). A logarithm is whatever symplex prints

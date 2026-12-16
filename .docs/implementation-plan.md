@@ -3991,8 +3991,8 @@ The five old intervals, their `.acas` text and the Declare form's other choices 
 `simplify sin(3+4i)` → `sin(3)*cosh(4) + cos(3)*sinh(4)*i`, `ln(1+i)`, `i^i`, `sqrt(i)`, `(3+4i)^(1/2)`, `asin(2)`, `acos(2)`, `asin(i)`, `atan(i/2)` and `re(asin(2))` evaluate. One post-pass in `acas-symplex` (`ops/complex_args.rs`) after symplex's own simplification; nothing changes in the other crates.
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass.
 
-- **P20.0** ADR 0062, derive-reference checks 127–134, the gap 5 note — done (docs only).
-- **P20.1** tests `crates/acas-symplex/tests/complex_arguments.rs` for the core: trigonometric and hyperbolic functions, `exp` (only with exact parts), `ln`, powers; guards (`sin^2+cos^2 = 1`, real arguments, a Complex variable, Degree mode, Branch Real, a vector).
+- **P20.0** ADR 0062, derive-reference checks 127–135, the gap 5 note — done (docs only).
+- **P20.1** tests `crates/acas-symplex/tests/complex_arguments.rs` for the core: trigonometric and hyperbolic functions, `exp` (only with exact parts), `ln`, powers of a complex base (a real base with a complex exponent stays); guards (`sin^2+cos^2 = 1`, real arguments, a Complex variable, Degree mode, Branch Real, a vector).
 - **P20.2** feat: `ops/{complex_args.rs, complex.rs, mod.rs, simplify.rs}`.
 - **P20.3** a vibe simplify pass over P20.2.
 - **P20.4** tests for `asin`, `acos` of a rational beyond 1 and of a pure imaginary, and `atan` of a pure imaginary inside the unit disc; `re(asin(2))` → `pi/2`.

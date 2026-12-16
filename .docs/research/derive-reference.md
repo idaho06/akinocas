@@ -962,6 +962,7 @@ that printed nothing is not a result.
     `ATAN(2#i)` → `-pi/2+#i*LN(3)/2` (the C99 and mpmath value is `+pi/2`).
 133. **The same rows under `Branch:=Real`:** `ASIN(2)` → `pi/2+#i*(LN(2)-2*LN(SQRT(3)+1))`, `SIN(3+4#i)` as in check 127, `LN(-1)` → `pi*#i`. Branch does not change them.
 134. **Derive writes every hyperbolic function as exponentials:** `SINH(x)` → `#e^x/2-#e^(-x)/2`; `TANH(1)` → `(#e^2-1)/(#e^2+1)`; `COSH(4)` is shown as `#e^4/2+#e^(-4)/2`. AkinoCAS keeps `sinh` and `cosh` (a recorded difference; ADR 0062).
+135. **A real base with a complex exponent is not split:** `2^(1+#i)` → `2*#e^(#i*LN(2))`; `2^#i` → `#e^(#i*LN(2))`; `EXP(#i)` → `#e^#i`; `x^#i` → `x^#i`. Only a complex base is (check 130).
 
 ## 3. Provenance: annotations (M 3.12)
 
