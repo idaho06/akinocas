@@ -654,6 +654,23 @@ fn the_instructions_and_the_syntax_resource_describe_the_command_forms() {
 }
 
 #[test]
+fn the_instructions_and_the_syntax_resource_describe_piecewise() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    s.notify("notifications/initialized", json!({}));
+    assert!(instructions.contains("piecewise(v1, c1"), "{instructions}");
+    assert!(instructions.contains("else"), "{instructions}");
+    let read = s.request(2, "resources/read", json!({"uri": "acas://syntax"}));
+    let text = read["result"]["contents"][0]["text"]
+        .as_str()
+        .expect("a text content");
+    assert!(text.contains("piecewise(v1, c1"), "{text}");
+}
+
+#[test]
 fn reading_an_unknown_resource_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();

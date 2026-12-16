@@ -131,6 +131,7 @@ fn iterates_is_not_expanded() {
 fn the_other_command_forms_are_not_plotted_either() {
     assert!(refusal("iterate(cos(x), x, 0.3, 4)").contains("iterate"));
     assert!(refusal("solve(sin(x) = 1/2, x)").contains("solve"));
+    assert!(refusal("piecewise(1, x = 0, 2)").contains("piecewise"));
 }
 
 // ---- points ----

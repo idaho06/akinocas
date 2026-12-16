@@ -754,3 +754,51 @@ fn a_half_turn_in_a_trig_argument_reduces_without_any_option() {
         assert!(text.contains(expected), "{expr} => {text}");
     }
 }
+
+#[test]
+fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
+    let mut chat = Chat::new();
+    // Chapter 5 and chapter 12: the geometric sum and the power integral.
+    let text = chat.ok(
+        "sum",
+        json!({"expr": "r^n", "var": "n", "lower": "1", "upper": "m"}),
+    );
+    assert!(text.starts_with("piecewise(m, r = 1, "), "{text}");
+    let text = chat.ok("integrate", json!({"expr": "x^n", "var": "x"}));
+    assert!(text.starts_with("piecewise("), "{text}");
+    assert!(text.contains("n /= -1"), "{text}");
+    assert!(text.ends_with("ln(abs(x)))"), "{text}");
+    // The entry composes: a reference substitutes the special value and simplifies to its case.
+    chat.ok(
+        "sum",
+        json!({"expr": "r^n", "var": "n", "lower": "1", "upper": "m"}),
+    );
+    let entries = chat.ok("entries", json!({}));
+    let last = entries
+        .lines()
+        .rev()
+        .find_map(|line| {
+            line.split_whitespace()
+                .next()
+                .filter(|w| w.starts_with('#'))
+        })
+        .expect("an entry number")
+        .trim_end_matches(':')
+        .to_owned();
+    let text = chat.ok("substitute", json!({"expr": last, "pairs": [["r", "1"]]}));
+    assert!(text.contains("piecewise(m, 1 = 1, "), "{text}");
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": format!("#{}", entries.lines().count() + 1)}),
+    );
+    assert_eq!(text, "m");
+    // The answer is not plotted, and the parametric integrals that failed before answer too.
+    assert!(
+        chat.tool("plot", json!({"exprs": ["piecewise(1, x = 0, 2)"]}))
+            .error
+    );
+    for (expr, var) in [("e^(a*x)", "x"), ("sin(a*x)", "x"), ("1/(a*x + b)", "x")] {
+        let text = chat.ok("integrate", json!({"expr": expr, "var": var}));
+        assert!(text.starts_with("piecewise("), "{expr}: {text}");
+    }
+}
