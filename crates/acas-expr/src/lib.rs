@@ -14,7 +14,7 @@ pub mod relation;
 mod serde_impl;
 mod substitute;
 
-pub use ast::{Bound, Decimal, Expr, Head, Interval, Name, Path, build};
+pub use ast::{Bound, Decimal, Expr, Head, Interval, Name, Path, build, exact_number};
 pub use error::{Hint, ParseError, ParseErrorKind};
 pub use free::{free_variable_names, free_variables, has_free_variable};
 pub use lexer::is_valid_name;

@@ -492,6 +492,16 @@ pub(crate) fn bound_value(expr: &Expr) -> Option<BoundValue> {
     }
 }
 
+/// The exact value of a plain number expression — an integer, a decimal, a fraction `p/q` of
+/// two integers with an optional minus, any of those negated — and `None` for anything else,
+/// the infinite ends `inf` and `-inf` included.
+pub fn exact_number(expr: &Expr) -> Option<BigRational> {
+    match bound_value(expr)? {
+        BoundValue::Finite(value) => Some(value),
+        BoundValue::PosInf | BoundValue::NegInf => None,
+    }
+}
+
 /// The interval of a declaration's five-child range shape — children 3 and 4, the two end
 /// expressions — read as an [`Interval`], when they are well formed: each end `open(v)` or
 /// `closed(v)` over a plain bound (see [`bound_value`]), the lower end not `inf`, the upper
