@@ -3954,7 +3954,7 @@ whose right side has one around (`x < 0`, `x <= 5`); a condition with symbols on
 - **P17.0** ADR 0057 amended — done.
 - **P17.1** tests (`from_tree`, the `piecewise.txt` fixture, the tools end to end) — done.
 - **P17.2** the flip in `acas-symplex/src/from_tree.rs` (`relation`) — done.
-- **P17.3** replay (the ten chapter scenarios, `r6`, `r7` unchanged), docs — done; the owner window check is pending.
+- **P17.3** replay (the ten chapter scenarios, `r6`, `r7` unchanged), docs — done; the owner confirmed in the window on 2026-12-16 that Simplify keeps `if x < 0` and `if x ≤ 3`, and that the simplified entry plots with the jump at `x = 3` cut.
 
 - **Known limits:** `x < y + 1` still reads `y + 1 > x`; a typed `0 > x` reads `x < 0`.
 
