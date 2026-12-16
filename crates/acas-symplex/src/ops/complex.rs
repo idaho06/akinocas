@@ -189,9 +189,7 @@ fn abs_rectangular(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Expr, Engin
 /// real/imaginary part that is not determined.
 pub(crate) fn has_part_call(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Fn(name), children) => {
-            COMPLEX_PART_FUNCTIONS.contains(&name.as_str()) || children.iter().any(has_part_call)
-        }
+        Expr::Node(Head::Fn(name), _) if COMPLEX_PART_FUNCTIONS.contains(&name.as_str()) => true,
         Expr::Node(_, children) => children.iter().any(has_part_call),
         _ => false,
     }

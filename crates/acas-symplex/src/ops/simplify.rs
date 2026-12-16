@@ -166,10 +166,7 @@ fn simplify_one(
     };
     let ex = super::rational::pass(&ctx, &ex);
     let expr = from_ex(&ex)?;
-    let (expr, ex) = match super::complex_args::pass(&expr, &ctx, settings)? {
-        Some(split) => split,
-        None => (expr, ex),
-    };
+    let (expr, ex) = super::complex_args::pass(&expr, &ctx, settings)?.unwrap_or((expr, ex));
     let expr = match expand_quotient_sum(&ctx, &ex, &expr) {
         Some(expanded) => from_ex(&expanded)?,
         None => expr,

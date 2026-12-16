@@ -18,8 +18,8 @@ use symplex::prelude::Ex;
 
 use super::complex::{has_part_call, real_imag_parts, rectangular_sum, to_ex_unscaled};
 use super::rational;
+use super::simplify::numeric_value;
 use crate::context::{free_names, from_ex};
-use crate::ops::simplify::numeric_value;
 use crate::present::contains_sym;
 use crate::to_tree;
 
@@ -69,77 +69,82 @@ fn walk(expr: &Expr, ctx: &Context) -> Result<(Expr, bool), EngineError> {
     }
 }
 
-/// Rewrites one walked node when it is a target, else returns `None`: a one-argument
-/// `sin`/`cos`/`tan`/`sinh`/`cosh`/`tanh`/`exp`/`ln`/`sqrt` call, or a `Pow` (an `e^w` power
-/// reads as `exp(w)`).
-fn rewrite(node: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
-    if !is_target(node) || to_tree(node).is_err() {
-        // Not a target, or a subtree no symplex tree can hold: the node stays as typed.
-        return Ok(None);
-    }
+/// What a walked node is rewritten as, with the arguments the rewrite needs (see
+/// [`rewrite`]).
+enum Target<'a> {
+    /// A `sin`/`cos`/`tan`/`sinh`/`cosh`/`tanh` call on its argument.
+    Trig(&'a Expr),
+    /// An `exp` call, or an `e^w` power read as `exp(w)`, on its argument.
+    Exp(&'a Expr),
+    /// An `ln` call on its argument.
+    Ln(&'a Expr),
+    /// A power `base^exp`; a `sqrt(arg)` call is the form with no exponent, read as `1/2`.
+    Pow(&'a Expr, Option<&'a Expr>),
+}
+
+/// The rewrite target of `node`, if any (see [`rewrite`]): a one-argument call of one of the
+/// split functions, or a two-argument `Pow`.
+fn target(node: &Expr) -> Option<Target<'_>> {
     match node {
         Expr::Node(Head::Fn(name), children) => match children.as_slice() {
             [arg] => match name.as_str() {
-                "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" => {
-                    split_call(node, arg, ctx, false)
-                }
-                "exp" => split_call(node, arg, ctx, true),
-                "ln" => ln(node, arg, ctx),
-                "sqrt" => power(node, arg, None, ctx),
-                _ => Ok(None),
+                "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" => Some(Target::Trig(arg)),
+                "exp" => Some(Target::Exp(arg)),
+                "ln" => Some(Target::Ln(arg)),
+                "sqrt" => Some(Target::Pow(arg, None)),
+                _ => None,
             },
-            _ => Ok(None),
+            _ => None,
         },
         Expr::Node(Head::Pow, children) => match children.as_slice() {
-            [base, exp] if is_euler(base) => split_call(node, exp, ctx, true),
-            [base, exp] => power(node, base, Some(exp), ctx),
-            _ => Ok(None),
+            [base, exp] if is_euler(base) => Some(Target::Exp(exp)),
+            [base, exp] => Some(Target::Pow(base, Some(exp))),
+            _ => None,
         },
-        _ => Ok(None),
+        _ => None,
     }
 }
 
-/// Whether `node` has a target's shape (see [`rewrite`]).
-fn is_target(node: &Expr) -> bool {
-    match node {
-        Expr::Node(Head::Fn(name), children) => {
-            children.len() == 1
-                && matches!(
-                    name.as_str(),
-                    "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" | "exp" | "ln" | "sqrt"
-                )
-        }
-        Expr::Node(Head::Pow, _) => true,
-        _ => false,
+/// Rewrites one walked node when it is a target (see [`target`]); any other node stays as
+/// typed. The node's value is converted once in `ctx`, without the trig degree scaling; a
+/// subtree no symplex tree can hold leaves the node as typed.
+fn rewrite(node: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
+    let Some(target) = target(node) else {
+        return Ok(None);
+    };
+    let Ok(ex) = to_ex_unscaled(ctx, node) else {
+        // A subtree no symplex tree can hold: the node stays as typed.
+        return Ok(None);
+    };
+    match target {
+        Target::Trig(arg) => split_call(&ex, arg, ctx, None),
+        Target::Exp(arg) => split_call(&ex, arg, ctx, Some(has_trig_call)),
+        Target::Ln(arg) => ln(&ex, arg),
+        Target::Pow(base, exp) => power(node, &ex, base, exp, ctx),
     }
 }
 
-/// Rewrites the one-argument call `node` on its argument `arg` as `re + im*i` when the
-/// argument holds `i`, is not provably real and the parts of the value are determined. With
-/// `refuse_trig_parts` (the `exp` rule) a part that holds a `sin`/`cos` call refuses the
-/// rewrite, so `exp(1+i)` and `e^i` stay as typed.
+/// Rewrites the one-argument call with value `ex` on its argument `arg` as `re + im*i` when
+/// the argument holds `i` and is not provably real, and the parts of the value pass `refuse`
+/// — the `exp` rule refuses a part that holds a `sin`/`cos` call, so `exp(1+i)` and `e^i`
+/// stay as typed.
 fn split_call(
-    node: &Expr,
+    ex: &Ex,
     arg: &Expr,
     ctx: &Context,
-    refuse_trig_parts: bool,
+    refuse: Option<fn(&Expr) -> bool>,
 ) -> Result<Option<Expr>, EngineError> {
     if !contains_sym(arg, "i") || to_ex_unscaled(ctx, arg)?.is_real_valued() == Some(true) {
         return Ok(None);
     }
-    let Some(parts) = real_imag_parts(&to_ex_unscaled(ctx, node)?)? else {
-        return Ok(None);
-    };
-    if refuse_trig_parts && (has_trig_call(&parts.re_expr) || has_trig_call(&parts.im_expr)) {
-        return Ok(None);
-    }
-    Ok(Some(rectangular_sum(&parts)))
+    split_ex(ex, refuse)
 }
 
-/// Rewrites `ln(z)` as `re + im*i` when `z` is a constant (no free variable) that is
-/// non-real or a negative number — `ln(1+i)`, `ln(-2)` — and whose parts hold no opaque
-/// argument call, which refuses the rewrite.
-fn ln(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
+/// Rewrites the `ln` call with value `ex` on its argument `arg` as `re + im*i` when `arg` is
+/// a constant (no free variable) that is non-real or a negative number — `ln(1+i)`,
+/// `ln(-2)` — and the parts of the value hold no opaque argument call, which refuses the
+/// rewrite.
+fn ln(ex: &Ex, arg: &Expr) -> Result<Option<Expr>, EngineError> {
     if !free_names(arg).is_empty() {
         return Ok(None);
     }
@@ -147,22 +152,17 @@ fn ln(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineErro
     if !contains_sym(arg, "i") && !negative {
         return Ok(None);
     }
-    let Some(parts) = real_imag_parts(&to_ex_unscaled(ctx, node)?)? else {
-        return Ok(None);
-    };
-    if has_opaque_phase(&parts.re_expr) || has_opaque_phase(&parts.im_expr) {
-        return Ok(None);
-    }
-    Ok(Some(rectangular_sum(&parts)))
+    split_ex(ex, Some(has_opaque_phase))
 }
 
-/// Rewrites the power `node` = `base^exp` — `exp = None` is the `sqrt` form, read as `1/2` —
-/// when it is a power of constants whose base holds `i` and whose exponent is not an
-/// integer: a real exponent splits the value directly (`sqrt(i)` → `sqrt(2)/2 +
+/// Rewrites the power `node` = `base^exp` with value `ex` — `exp = None` is the `sqrt` form,
+/// read as `1/2` — when it is a power of constants whose base holds `i` and whose exponent is
+/// not an integer: a real exponent splits the value directly (`sqrt(i)` → `sqrt(2)/2 +
 /// sqrt(2)/2*i`), an exponent that holds `i` goes through `z^w = exp(w*ln(z))` (`i^i` →
 /// `e^(-pi/2)`). A real base with a complex exponent (`2^(1+i)`) is not a target.
 fn power(
     node: &Expr,
+    ex: &Ex,
     base: &Expr,
     exp: Option<&Expr>,
     ctx: &Context,
@@ -171,29 +171,29 @@ fn power(
         return Ok(None);
     }
     let Some(exp) = exp else {
-        return split_node(node, ctx);
+        return split_ex(ex, None);
     };
     if numeric_value(exp).is_some_and(|v| v.is_integer()) {
         return Ok(None); // an integer power is evaluated elsewhere
     }
     if !contains_sym(exp, "i") {
-        return split_node(node, ctx);
+        return split_ex(ex, None);
     }
     let z = to_ex_unscaled(ctx, base)?;
     let w = to_ex_unscaled(ctx, exp)?;
-    split_ex(&(&w * &z.ln()).exp().simplify())
+    split_ex(&(&w * &z.ln()).exp().simplify(), None)
 }
 
 /// The symplex value `ex` as `re + im*i` when its parts are determined (see
-/// [`real_imag_parts`]).
-fn split_ex(ex: &Ex) -> Result<Option<Expr>, EngineError> {
-    Ok(real_imag_parts(ex)?.map(|parts| rectangular_sum(&parts)))
-}
-
-/// The node `node`, converted in `ctx` without the trig degree scaling, split (see
-/// [`split_ex`]).
-fn split_node(node: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
-    split_ex(&to_ex_unscaled(ctx, node)?)
+/// [`real_imag_parts`]) and `refuse` accepts both parts; `None` leaves the call as typed.
+fn split_ex(ex: &Ex, refuse: Option<fn(&Expr) -> bool>) -> Result<Option<Expr>, EngineError> {
+    let Some(parts) = real_imag_parts(ex)? else {
+        return Ok(None);
+    };
+    if refuse.is_some_and(|refuse| refuse(&parts.re_expr) || refuse(&parts.im_expr)) {
+        return Ok(None);
+    }
+    Ok(Some(rectangular_sum(&parts)))
 }
 
 /// Whether `base` is Euler's number `e`, so the power `e^w` reads as `exp(w)`.
