@@ -125,9 +125,10 @@ fn walk(
 
 /// `vector(e, k, a, b, step)`, `vector(e, k, a, b)` (step 1) and `vector(e, k, n)` (`a = 1`,
 /// `b = n`, and `n` an integer): the list of `e` with `k` at `a, a + step, …` while not past
-/// `b`. `None` — the call stays unchanged — when the arguments have another shape or a bound
-/// or step does not reduce to an exact number. A binder inside `e` that binds `k` is
-/// evaluated once before the loop (see [`evaluate_inner_binders`]).
+/// `b`; the empty list `[]` when the range never reaches `b`. `None` — the call stays
+/// unchanged — when the arguments have another shape or a bound or step does not reduce to an
+/// exact number. A binder inside `e` that binds `k` is evaluated once before the loop (see
+/// [`evaluate_inner_binders`]).
 fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr>, EngineError> {
     let [body, var, rest @ ..] = children else {
         return Ok(None);
@@ -145,10 +146,8 @@ fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr
     }
     let count = range_len(&a, &b, &step);
     if count.sign() != Sign::Plus {
-        // A `Vector` needs at least one child, so an empty range is an error, not a list.
-        return Err(EngineError::Unsupported(
-            "vector: the range is empty".to_owned(),
-        ));
+        // A range that never reaches its bound has no elements.
+        return Ok(Some(list_node(Vec::new())));
     }
     let count = capped_count(&count, "vector", "element")?;
     let body = evaluate_inner_binders(body, var, settings);
