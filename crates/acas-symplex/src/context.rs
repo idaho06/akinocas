@@ -257,10 +257,10 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
         .assumptions
         .iter()
         .filter(|a| a.var.as_str() == name)
-        .flat_map(|a| var_domain(a.domain))
+        .flat_map(|a| var_domain(&a.domain))
         .collect();
     if declared.is_empty() {
-        var_domain(match settings.domain {
+        var_domain(&match settings.domain {
             Domain::Real => VarDomain::Real,
             Domain::Complex => VarDomain::Complex,
         })
@@ -270,7 +270,7 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
 }
 
 /// Maps one `VarDomain` to its symplex assumptions.
-fn var_domain(domain: VarDomain) -> Vec<Assumption> {
+fn var_domain(domain: &VarDomain) -> Vec<Assumption> {
     match domain {
         VarDomain::Real => vec![Assumption::Real],
         VarDomain::Complex => vec![Assumption::Complex],
@@ -279,6 +279,7 @@ fn var_domain(domain: VarDomain) -> Vec<Assumption> {
         VarDomain::Negative => vec![Assumption::Negative],
         VarDomain::NonNegative => vec![Assumption::Real, Assumption::NonNegative],
         VarDomain::NonPositive => vec![Assumption::Real, Assumption::NonPositive],
+        VarDomain::Above { .. } | VarDomain::Below { .. } => vec![Assumption::Real],
     }
 }
 

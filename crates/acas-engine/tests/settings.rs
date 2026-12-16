@@ -3,8 +3,8 @@
 use acas_engine::{
     AngleUnit, Assumption, CancelToken, Domain, EngineError, Env, EnvDef, EvalSettings, VarDomain,
 };
-use acas_expr::Name;
 use acas_expr::build::*;
+use acas_expr::{Expr, Name, parse_canonical};
 
 fn assume(var: &str, domain: VarDomain) -> Assumption {
     Assumption {
@@ -62,6 +62,65 @@ fn parse_accepts_each_form() {
     }
 }
 
+/// The exact number `text`, as the engine stores a bound.
+fn number(text: &str) -> Expr {
+    parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+}
+
+#[test]
+fn parse_accepts_a_nonzero_bound() {
+    let above = |text: &str, closed: bool| VarDomain::Above {
+        bound: number(text),
+        closed,
+    };
+    let below = |text: &str, closed: bool| VarDomain::Below {
+        bound: number(text),
+        closed,
+    };
+    let cases = [
+        ("b > 1", above("1", false)),
+        ("b >= 1", above("1", true)),
+        ("b >= 1/2", above("1/2", true)),
+        ("b > -1/2", above("-1/2", false)),
+        ("b > -3", above("-3", false)),
+        ("b < 5", below("5", false)),
+        ("b <= 5", below("5", true)),
+        ("b <= -2", below("-2", true)),
+        ("b < 5/2", below("5/2", false)),
+        ("b>0.5", above("0.5", false)),
+        ("  b <= 3  ", below("3", true)),
+    ];
+    for (text, domain) in cases {
+        assert_eq!(Assumption::parse(text), Ok(assume("b", domain)), "{text}");
+    }
+}
+
+#[test]
+fn a_zero_bound_is_still_a_sign() {
+    for (text, domain) in [
+        ("x > 0.0", VarDomain::Positive),
+        ("x >= 0/5", VarDomain::NonNegative),
+        ("x <= 0.00", VarDomain::NonPositive),
+    ] {
+        assert_eq!(Assumption::parse(text), Ok(assume("x", domain)), "{text}");
+    }
+}
+
+#[test]
+fn a_bound_round_trips_through_json() {
+    let settings = EvalSettings {
+        domain: Domain::Real,
+        angle_unit: AngleUnit::Radian,
+        assumptions: vec![
+            Assumption::parse("b > 1").expect("parses"),
+            Assumption::parse("b < -1/2").expect("parses"),
+        ],
+    };
+    let text = serde_json::to_string(&settings).expect("serializes");
+    let back: EvalSettings = serde_json::from_str(&text).expect("deserializes");
+    assert_eq!(back, settings);
+}
+
 #[test]
 fn parse_ignores_spacing() {
     assert_eq!(
@@ -93,7 +152,6 @@ fn parse_refuses_anything_else() {
     for text in [
         "",
         "x",
-        "x > 1",
         "0 < x",
         "x = 0",
         "x == 0",
@@ -101,6 +159,15 @@ fn parse_refuses_anything_else() {
         "x real y",
         "2 > 0",
         "x + y > 0",
+        "x > a",
+        "x > 1 + 1",
+        "x > inf",
+        "x < -inf",
+        "x > 1/0",
+        "x > 1 2",
+        "x >",
+        "x >= 1,",
+        "x > sqrt(2)",
         "> 0",
         "real",
     ] {

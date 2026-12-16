@@ -2,7 +2,7 @@
 //! depend on this crate, so the caller converts.
 
 use crate::EngineError;
-use acas_expr::{Name, is_valid_name};
+use acas_expr::{Expr, Name, is_valid_name};
 use serde::{Deserialize, Serialize};
 
 /// The variables' domain (same variants as `acas_session::Domain`).
@@ -26,7 +26,7 @@ pub enum AngleUnit {
 }
 
 /// What one variable is declared to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VarDomain {
     /// `x real`.
     Real,
@@ -42,6 +42,20 @@ pub enum VarDomain {
     NonNegative,
     /// `x <= 0`.
     NonPositive,
+    /// `x > c` (`x >= c` when `closed`) for an exact number `c` other than 0.
+    Above {
+        /// The exact number `c`.
+        bound: Expr,
+        /// Whether `x = c` is allowed.
+        closed: bool,
+    },
+    /// `x < c` (`x <= c` when `closed`) for an exact number `c` other than 0.
+    Below {
+        /// The exact number `c`.
+        bound: Expr,
+        /// Whether `x = c` is allowed.
+        closed: bool,
+    },
 }
 
 /// A declaration of one variable, for example `x > 0`.
