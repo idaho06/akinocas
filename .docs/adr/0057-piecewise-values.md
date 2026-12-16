@@ -1,7 +1,7 @@
 # ADR 0057 — A `piecewise` value for parametric sums and integrals
 
 - **Status:** **Decided** (owner, 2026-12-16: the answer is a real piecewise value, not the generic branch only; Derive's x = 1 anchoring for the logarithmic family is matched).
-  Implementation pending (Phase 14).
+  Implemented in Phase 14 (2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md](../research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md), gap 3.
   Follows [ADR 0046](0046-undefined-and-infinite-values.md) (the loss this closes) and the built-in-function approach of [ADR 0056](0056-command-valued-expression-forms.md).
@@ -49,6 +49,9 @@ Derive 3.14 (`just derive`, 2026-12-16) never returns a case split; it returns t
 - `acas-symplex` gains the two conversions and the anchoring; `calculus::finish` no longer fails on a `Piecewise`.
 - The limit of an anchored integral at n = -1 needs the branch for n ≠ -1; whether symplex's `lim` does that is verified in Phase 14, and a gap otherwise (the MCP has no `part` argument to pick a branch).
 - `and`, `or` and `not` conditions are out of scope.
+- The engine treats each case on its own: `diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case, where the true derivative is `m*(m+1)/2`. A `<` or `<=` condition prints with the sides swapped
+  (`piecewise(1, 0 > x, 2)`), because the engine has no `<`. `integrate(x^n, x, a, b)` with symbolic bounds still echoes.
+- Verified: `lim(int(x^n,x), n, -1)` is `ln(x)`, as in Derive (the book, chapter 12); `simplify` of a `piecewise` with a decided condition picks its value, with an undecided one keeps the call.
 
 ## Tests
 

@@ -50,6 +50,8 @@ Tags: **K** = already in the earlier notes and still open, **P** = in the plan, 
    `declare` takes a class, not an interval (`b>1`). Finishes chapter 14's area-to-infinity family.
 3. **K — `sum(r^n,n,1,m)` and `integrate x^n` die with "opaque node `Piecewise`"** (ADR 0046 loss). Derive: `SUM(r^n,n,1,m)` → `r^(m+1)/(r-1)-r/(r-1)`;
    `INT(x^n,x)` → `(x^(n+1)-1)/(n+1)`; `INT(x^n,x,0,1)` → `?`. An error is worse than an echo; the geometric sum has a closed form.
+   **Closed by Phase 14 (ADR 0057, 2026-12-16):** `sum` and `integrate` answer a `piecewise(…)` for a parameter with a special case (`sum(r^n,n,1,m)`, `integrate x^n`, and every parametric
+   integral that failed the same way); the logarithmic family is anchored at `x = 1`, so `lim(int(x^n,x),n,-1)` is `ln(x)`.
 4. **P (P11.10, P11.6) — `digits`/radix settings and large-number printing.** `approximate 2^100` → `12676506e23`; no `digits` or `radix` in `set_setting` (chapter 1 problem 23).
 5. **K — complex arguments of elementary functions** (`e^(i*pi/3)`, `sin(3+4i)`, `sin(i)`, `re(asin 2)`); only the Opportunities of chapter 8 touch it.
 6. **P (P11.5) — numeric roots:** `solve cos x = x` echoes.

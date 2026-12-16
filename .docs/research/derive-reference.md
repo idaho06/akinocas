@@ -798,7 +798,7 @@ that printed nothing is not a result.
 82. **`SOLVE(SIN(x)=1/2,x)`** (Simplify of the function form) → `[x=pi/6,x=5*pi/6,x=-7*pi/6]`: three roots, the
     third one outside `0..2*pi` (the book, ch. 11, also reports three roots). AkinoCAS gives two, `pi/6` and `5*pi/6`.
 83. **`INT(x^n,x)`** → `(x^(n+1)-1)/(n+1)`: one expression valid for every `n`, so the limit at `n=-1` is `LN(x)`
-    (the book, ch. 12). AkinoCAS refuses `integrate x^n` (`opaque node "Piecewise"`).
+    (the book, ch. 12). AkinoCAS answers `piecewise(x^(n + 1)/(n + 1) - 1/(n + 1), n /= -1, ln(abs(x)))` (checks 116–119, ADR 0057); its limit at `n = -1` is `ln(x)` too.
 84. **Inequalities are solved.** soLve of `2x<12` → `x<6` (`l 1 enter`). AkinoCAS: "solving inequalities is not
     available yet".
 85. **Complex-part functions, Simplify, default variables.** Variables are real unless declared otherwise:
@@ -919,6 +919,15 @@ that printed nothing is not a result.
     `ITERATES(5-6/x,x,1.8)` (approX) ends `…,3,3`; `ITERATES(COS(x),x,0.3)` ends in a cycle (`…,34111/46153,7770/10513,34111/46153`).
 114. **`FACTOR(x^2-1)` and `EXPAND((x+1)^3)`** (Simplify) → `(x+1)*(x-1)` and `x^3+3*x^2+3*x+1`: one argument each, and Simplify keeps the factored form.
 115. **`APPROX(1/3)` and `APPROX(1/3,20)`** return `1/3` under both Simplify and approX: Derive 3.14's `APPROX` does not approximate, so AkinoCAS adds no `approx`.
+116. **`SUM(r^n,n,1,m)`** (Simplify) → `r^(m+1)/(r-1)-r/(r-1)`; `SUM(r^n,n,0,m)` → `r^(m+1)/(r-1)-1/(r-1)`; `SUM(r^n,n,a,b)` → `r^a/(1-r)+r^(b+1)/(r-1)`;
+    `SUM(r^(2*n),n,1,m)` → `r^(2*(m+1))/(r^2-1)-r^2/(r^2-1)`; `SUM(n*r^n,n,1,m)` → `r^(m+1)*(m*(r-1)-1)/(r-1)^2+r/(r-1)^2`; `SUM(r^n,n,1,inf)` → `?`. Derive gives the generic formula
+    and no case for `r = 1`; AkinoCAS answers `piecewise(m, r = 1, (r - r^(m + 1))/(1 - r), r /= 1)` (a decided difference, exact at `r = 1`).
+117. **Parametric integrals have no case split** (Simplify): `INT(e^(a*x),x)` → `e^(a*x)/(a*LN(e))` (plain `e` is a variable in Derive), `INT(SIN(a*x),x)` → `-COS(a*x)/a`, `INT(COS(n*x),x)` → `SIN(n*x)/n`,
+    `INT(x*e^(a*x),x)` → `e^(a*x)*(x/(a*LN(e))-1/(a^2*LN(e)^2))`, `INT(1/(x^2+a),x)` → `ATAN(x/SQRT(a))/SQRT(a)`, `INT(a^x,x)` → `a^x/LN(a)`. AkinoCAS keeps the case (`piecewise(…, a /= 0, x)`).
+118. **`INT(x^n,x,1,2)`** → `(2^(n+1)-1)/(n+1)`; `INT(x^n,x,a,b)` → `(b^(n+1)-a^(n+1))/(n+1)`; `INT(x^n,x,0,1)` → `?`. AkinoCAS answers the first as `piecewise(2^(n + 1)/(n + 1) - 1/(n + 1), n /= -1, ln(2))`
+    and echoes the other two (the symbolic-bounds integral has no closed form there yet).
+119. **The logarithmic family is anchored at `x = 1`**: `INT(x^n,x)` → `(x^(n+1)-1)/(n+1)`, `INT(x^a,x)` → `(x^(a+1)-1)/(a+1)`, `INT(a*x^n,x)` → `a*(x^(n+1)-1)/(n+1)`,
+    `INT(x^n*LN(x),x)` → `(x^(n+1)*((n+1)*LN(x)-1)+1)/(n+1)^2`; `e^(a*x)/a` and `a^x/LN(a)` are not anchored.
 
 ## 3. Provenance: annotations (M 3.12)
 

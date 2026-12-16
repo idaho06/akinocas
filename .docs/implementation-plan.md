@@ -3897,5 +3897,24 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
   (fmt, clippy, the workspace tests) green. A `vector` range that never reaches its bound is `[]` (ADR 0043 "as in Derive"), done as a follow-up on 2026-12-16. Follow-ups, not in
   this phase: `solve` with a second argument for `factor`/`expand`, and the open gaps of the walkthrough note.
 
+## Phase 14 — A `piecewise` value for parametric sums and integrals (ADR 0057)
+
+`sum(r^n,n,1,m)`, `integrate x^n` and every parametric integral whose answer has a special case (`e^(a*x)`, `sin(a*x)`, `cos(n*x)`, `1/(a*x+b)`, `a^x`, …) answered
+`opaque node "Piecewise"` — the engine's case split, which the adapter kept as an opaque node and then refused. They now answer a `piecewise(v1, c1, …, else)` call, a built-in function
+(no new head), and the logarithmic family is anchored at `x = 1` as in Derive, so `lim(int(x^n,x),n,-1)` is `ln(x)`. Derive checks 116–119.
+
+- **P14.0** ADR 0057 and the syntax rule F6b — done.
+- **P14.1** `acas-expr`: the name and its arity, relation-level argument parsing with a condition check, the canonical, LaTeX (`cases`) and MathML (braced table) printers — done.
+- **P14.2** `acas-symplex`: `to_tree`/`from_tree` convert the call to and from `ExprTree::Piecewise` (an unprintable case stays opaque); Simplify picks a decided case and keeps an undecided one — done.
+- **P14.3** calculus answers: with the conversion in place `sum` and `int` keep the case split; the tests check every answer by substituting parameter values — done.
+- **P14.4** the anchoring at `x = 1` in `ops/calculus.rs::eval_integral` — done.
+- **P14.5** `acas-render` lays the braced table out (display-list test); the window check is the owner's.
+- **P14.6** MCP instructions, `acas://syntax` text, tool descriptions, help rows `F6b`; `plot` refuses a `piecewise` — done.
+- **P14.7** replay (`r6-piecewise.txt`; the ten chapter scenarios change only on the three former `Piecewise` errors), Derive checks and docs — done.
+
+- **Status (2026-12-16):** P14.0–P14.7 done, each test commit before its feat commit; fmt, clippy and the workspace tests green. Known limits: the engine differentiates each case on its own
+  (`diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case); a `<` condition prints as `0 > x` (the engine has no `<`); `integrate(x^n, x, a, b)` with symbolic bounds echoes (Derive:
+  `(b^(n+1)-a^(n+1))/(n+1)`); no plot of a `piecewise`; `and`/`or` conditions.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
