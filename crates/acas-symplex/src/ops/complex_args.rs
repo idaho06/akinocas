@@ -256,24 +256,17 @@ fn imaginary_inverse(
     if call == Inverse::Atan && magnitude_vs_one(&b) != Ordering::Less {
         return Ok(None);
     }
-    let b_ex = parts.im;
+    // All three functions are odd: the form of `|b|` is negated for a negative `b`, so the
+    // logarithms below have an argument above one.
+    let negative = b.numer().sign() == Sign::Minus;
+    let abs_b = if negative { -&parts.im } else { parts.im };
+    let odd = |form: Ex| if negative { -&form } else { form };
     let form = match call {
-        Inverse::Asin | Inverse::Acos => {
-            let im = inverse_hyperbolic_i(&b_ex, &ctx.one(), ctx);
-            if call == Inverse::Asin {
-                im
-            } else {
-                &pi_half(ctx) - &im
-            }
-        }
+        Inverse::Asin => odd(inverse_hyperbolic_i(&abs_b, &ctx.one(), ctx)),
+        Inverse::Acos => &pi_half(ctx) - &odd(inverse_hyperbolic_i(&abs_b, &ctx.one(), ctx)),
         Inverse::Atan => {
-            // `atan` is odd: a negative `b` negates the form of `|b|`, whose quotient is above
-            // one, so no logarithm of a fraction is left in the result.
-            let negative = b.numer().sign() == Sign::Minus;
-            let abs_b = if negative { -&b_ex } else { b_ex };
             let ratio = &(&ctx.one() + &abs_b) / &(&ctx.one() - &abs_b);
-            let form = &(&ratio.ln() / &ctx.int(2)) * &ctx.i_unit();
-            if negative { -&form } else { form }
+            odd(&(&ratio.ln() / &ctx.int(2)) * &ctx.i_unit())
         }
     };
     Ok(Some(from_ex(&form)?))
