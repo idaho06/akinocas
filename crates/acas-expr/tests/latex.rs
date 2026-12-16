@@ -505,3 +505,18 @@ fn c7_nested_groups() {
     (a*b)*c  =>  (a b) c
     ");
 }
+
+#[test]
+fn an_equation_in_a_list_or_as_the_equation_of_solve_is_not_parenthesized() {
+    let latex = |input: &str| {
+        print_latex(&parse_canonical(input).unwrap_or_else(|e| panic!("{input:?}: {e}")))
+    };
+    assert_eq!(latex("[x = 1, y = 2]"), "[x = 1, y = 2]");
+    assert_eq!(latex("solve(x = 1, x)"), r"\operatorname{solve}(x = 1, x)");
+    assert_eq!(
+        latex("solve([x + y = 3, x - y = 1], [x, y])"),
+        r"\operatorname{solve}([x + y = 3, x - y = 1], [x, y])"
+    );
+    // Any other call keeps the parentheses around an equation argument.
+    assert_eq!(latex("f(x = 1)"), r"f((x = 1))");
+}
