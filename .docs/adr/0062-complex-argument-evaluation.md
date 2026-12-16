@@ -1,6 +1,6 @@
 # ADR 0062 — Simplify evaluates functions of a complex constant: one post-pass that splits them into `re + im*i`
 
-- **Status:** **Decided** for the spelling (owner, 2026-12-16: hyperbolic parts as `cosh`/`sinh`, not Derive's exponentials) and the scope (the core functions plus `asin`/`acos`); the rules below are implemented in Phase 20 (2026-12-16) and **Proposed** until the owner's window check.
+- **Status:** **Decided** for the spelling (owner, 2026-12-16: hyperbolic parts as `cosh`/`sinh`, not Derive's exponentials) and the scope (the core functions plus `asin`/`acos`); the rules below are implemented in Phase 20 and **Decided** (owner window check, 2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [research/book-walkthrough-gaps.md](../research/book-walkthrough-gaps.md) gap 5 (complex-argument evaluation); derive-reference checks 127–135.
 
