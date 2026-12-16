@@ -906,11 +906,9 @@ impl<'a> Parser<'a> {
         let rhs_start = self.pos;
         let rhs = self.sum()?;
         let rhs_span = self.operand_span(rhs_start);
-        let Some(next) = self.peek() else {
-            return self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)]);
-        };
-        let next_span = next.span.clone();
-        let Some(next_head) = relop_head(&next.kind) else {
+        // The next token's relop head with its span, when the next token is a relop.
+        let relop = |t: &Token| relop_head(&t.kind).map(|h| (t.span.clone(), h));
+        let Some((next_span, next_head)) = self.peek().and_then(relop) else {
             return self.build(head, vec![(lhs, lhs_span), (rhs, rhs_span)]);
         };
         // Only an ascending pair chains: both relops must be `<` or `≤`.
@@ -921,10 +919,8 @@ impl<'a> Parser<'a> {
         let hi_start = self.pos;
         let hi = self.sum()?;
         let hi_span = self.operand_span(hi_start);
-        if let Some(third) = self.peek()
-            && relop_head(&third.kind).is_some()
-        {
-            return Err(chained_relation(third.span.clone()));
+        if let Some((third_span, _)) = self.peek().and_then(relop) {
+            return Err(chained_relation(third_span));
         }
         let kind = ChainKind::new(head == Head::Le, next_head == Head::Le);
         self.build(

@@ -97,9 +97,9 @@ fn write_bare(expr: &Expr, out: &mut String) {
             Head::Chain(kind) => match children.as_slice() {
                 [lo, mid, hi] => {
                     write_expr(lo, Level::Sum, out);
-                    out.push_str(chain_op(kind.lower_closed()));
+                    out.push_str(lt_op(kind.lower_closed()));
                     write_expr(mid, Level::Sum, out);
-                    out.push_str(chain_op(kind.upper_closed()));
+                    out.push_str(lt_op(kind.upper_closed()));
                     write_expr(hi, Level::Sum, out);
                 }
                 _ => write_list(children, out),
@@ -317,17 +317,17 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some(" = "),
         Head::Ne => Some(" /= "),
-        Head::Lt => Some(" < "),
-        Head::Le => Some(" <= "),
+        Head::Lt => Some(lt_op(false)),
+        Head::Le => Some(lt_op(true)),
         Head::Gt => Some(" > "),
         Head::Ge => Some(" >= "),
         _ => None,
     }
 }
 
-/// The canonical text of one relation of a chain, with one space on each side: ` <= ` when
-/// that end is closed, ` < ` otherwise.
-fn chain_op(closed: bool) -> &'static str {
+/// The canonical text of `<` or `≤`, with one space on each side: ` <= ` when closed, ` < `
+/// otherwise.
+fn lt_op(closed: bool) -> &'static str {
     if closed { " <= " } else { " < " }
 }
 

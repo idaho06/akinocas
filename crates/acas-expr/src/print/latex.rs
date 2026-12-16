@@ -154,9 +154,9 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             Head::Chain(kind) => match children.as_slice() {
                 [lo, mid, hi] => {
                     write_loose(lo, Level::Sum, in_exp, out);
-                    out.push_str(chain_op(kind.lower_closed()));
+                    out.push_str(lt_op(kind.lower_closed()));
                     write_loose(mid, Level::Sum, in_exp, out);
-                    out.push_str(chain_op(kind.upper_closed()));
+                    out.push_str(lt_op(kind.upper_closed()));
                     write_loose(hi, Level::Sum, in_exp, out);
                 }
                 _ => write_list(children, in_exp, out),
@@ -698,17 +698,17 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some(" = "),
         Head::Ne => Some(" \\neq "),
-        Head::Lt => Some(" < "),
-        Head::Le => Some(" \\le "),
+        Head::Lt => Some(lt_op(false)),
+        Head::Le => Some(lt_op(true)),
         Head::Gt => Some(" > "),
         Head::Ge => Some(" \\ge "),
         _ => None,
     }
 }
 
-/// The LaTeX text of one relation of a chain, with one space on each side: ` \le ` when that
-/// end is closed, ` < ` otherwise.
-fn chain_op(closed: bool) -> &'static str {
+/// The LaTeX text of `<` or `≤`, with one space on each side: ` \le ` when closed, ` < `
+/// otherwise.
+fn lt_op(closed: bool) -> &'static str {
     if closed { " \\le " } else { " < " }
 }
 

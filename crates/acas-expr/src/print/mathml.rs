@@ -305,9 +305,9 @@ impl Printer<'_> {
                         [lo, mid, hi] => {
                             self.out.push_str("<mrow>");
                             self.write_child(0, lo, Level::Sum, in_exp);
-                            self.token("mo", chain_op(kind.lower_closed()));
+                            self.token("mo", lt_op(kind.lower_closed()));
                             self.write_child(1, mid, Level::Sum, in_exp);
-                            self.token("mo", chain_op(kind.upper_closed()));
+                            self.token("mo", lt_op(kind.upper_closed()));
                             self.write_child(2, hi, Level::Sum, in_exp);
                             self.out.push_str("</mrow>");
                         }
@@ -946,17 +946,16 @@ fn relation_op(head: &Head) -> Option<&'static str> {
     match head {
         Head::Eq => Some("="),
         Head::Ne => Some("≠"),
-        Head::Lt => Some("<"),
-        Head::Le => Some("≤"),
+        Head::Lt => Some(lt_op(false)),
+        Head::Le => Some(lt_op(true)),
         Head::Gt => Some(">"),
         Head::Ge => Some("≥"),
         _ => None,
     }
 }
 
-/// The operator text of one relation of a chain; escaped when written, so `<` becomes
-/// `&lt;`.
-fn chain_op(closed: bool) -> &'static str {
+/// The operator text of `<` or `≤`; escaped when written, so `<` becomes `&lt;`.
+fn lt_op(closed: bool) -> &'static str {
     if closed { "≤" } else { "<" }
 }
 
