@@ -28,8 +28,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
-/// one system element by element (see [`vector_equation`]), anything else a single equation.
-/// See [`solve_equation`] and [`solve_system`].
+/// one system element by element (see [`vector_equation`]), anything else a single equation —
+/// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
+/// [`super::inequality::solve_inequality`]). See [`solve_equation`] and [`solve_system`].
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     match expr {
         Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
@@ -73,10 +74,12 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 }
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
-/// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. The
-/// unknown is declared complex in either domain, so its complex roots are found in the real
-/// domain too. Inequalities and `≠` are refused. An identity — an equation that simplifies to
-/// `0 = 0` — is every value of the unknown and answers one result `unknown = @1`, as in Derive.
+/// `Eq` relation `l = r` is solved as `l - r = 0`, a non-relation expression as `e = 0`. A lone
+/// inequality (`<`, `≤`, `>`, `≥`) is handed to [`super::inequality::solve_inequality`] before
+/// anything else; `≠` is refused (see [`equation`]). The unknown is declared complex in either
+/// domain, so its complex roots are found in the real domain too. An identity — an equation
+/// that simplifies to `0 = 0` — is every value of the unknown and answers one result
+/// `unknown = @1`, as in Derive.
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
 /// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
 /// quartic with symbolic coefficients), the polynomial is factored and each factor solved (see
@@ -91,9 +94,15 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
 /// solves both branches; every root is checked against the equation (see [`checked_abs_roots`]).
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+    // A lone inequality is solved piece by piece, not as an equation.
+    if let Expr::Node(head, _) = expr
+        && matches!(head, Head::Lt | Head::Le | Head::Gt | Head::Ge)
+    {
+        return super::inequality::solve_inequality(expr, vars, settings);
+    }
     let unknown = unknown_of(expr, vars)?;
-    // The sides are decided before the context is created (error precedence): an inequality
-    // is refused even when declaring the unknown would fail.
+    // The sides are decided before the context is created (error precedence): `≠` is refused
+    // even when declaring the unknown would fail.
     let equation_ast = equation(expr)?;
     let ctx = new_context();
     // One absolute value over the reals is two linear branches, so the unknown keeps the
@@ -160,7 +169,8 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Solves a system — a vector of equations.
 /// Each element is one equation: an `Eq` relation `l = r` becomes `l - r`, a non-relation
-/// expression `e` becomes `e = 0`, any other relation is refused. The unknowns are the names of
+/// expression `e` becomes `e = 0`, any other relation is refused — `≠` on its own, an
+/// inequality as an element of a system (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
 /// they are declared complex in either domain, like a single equation's unknown. When
 /// `vars` is empty and the vector has more free names than equations, the unknowns must be
@@ -337,7 +347,7 @@ fn pair_solution<'a>(
 
 /// The variable to solve for: the one name of `vars`, else the expression's only free
 /// variable when `vars` is empty; anything else (several names, or none free) needs a choice.
-fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str, EngineError> {
+pub(crate) fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str, EngineError> {
     let choice = match vars {
         [name] => Some(name.as_str()),
         [] => single_var(&target_vars(expr, vars)),
@@ -347,7 +357,9 @@ fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str, EngineErr
 }
 
 /// One equation, as decided from its sides: an `Eq` relation `l = r` is solved as `l - r`, a
-/// non-relation expression as `e = 0`. An inequality or `≠` is refused.
+/// non-relation expression as `e = 0`. `≠` is refused; so is an inequality, which reaches
+/// here only as an element of a system, a lone one being solved by
+/// [`super::inequality::solve_inequality`].
 enum Equation<'a> {
     /// `l - r`.
     Sides(&'a Expr, &'a Expr),
@@ -355,15 +367,20 @@ enum Equation<'a> {
     Whole(&'a Expr),
 }
 
-/// Decides one equation's sides (see [`Equation`]). An inequality or `≠` is refused.
+/// Decides one equation's sides (see [`Equation`]). `≠` is refused on its own; an inequality —
+/// an element of a system here, a lone one being intercepted earlier — is refused as part of a
+/// system.
 fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
     match item {
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
             _ => Ok(Equation::Whole(item)),
         },
+        Expr::Node(Head::Ne, _) => Err(EngineError::Unsupported(
+            "solving ≠ is not available yet".into(),
+        )),
         Expr::Node(head, _) if head.is_relation() => Err(EngineError::Unsupported(
-            "solving inequalities is not available yet".into(),
+            "solving a system with an inequality is not available yet".into(),
         )),
         _ => Ok(Equation::Whole(item)),
     }
@@ -424,7 +441,7 @@ fn checked_abs_roots(
 }
 
 /// One solution entry `name = value`, presented.
-fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
+pub(crate) fn solution_entry(name: &str, value: &Ex) -> Result<Expr, EngineError> {
     Ok(presented_entry(name, present(from_ex(value)?)))
 }
 
@@ -534,7 +551,7 @@ fn or_no_solution<T>(
 }
 
 /// The empty result with the "No solutions found" note.
-fn no_solutions() -> EngineResponse {
+pub(crate) fn no_solutions() -> EngineResponse {
     Ok(EngineOutput {
         results: Vec::new(),
         note: Some("No solutions found".into()),

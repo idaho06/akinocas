@@ -12,6 +12,7 @@ pub(crate) mod complex;
 pub(crate) mod complex_args;
 pub(crate) mod expand;
 pub(crate) mod factor;
+pub(crate) mod inequality;
 pub(crate) mod integers;
 pub(crate) mod iterates;
 pub(crate) mod lists;
@@ -27,9 +28,10 @@ use acas_expr::{Expr, Head};
 
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
-/// relation are mapped, and the entries of a vector and the rows of a matrix are mapped
-/// recursively by this same structural map, so a relation inside a vector or matrix is split
-/// into its sides exactly like one at the top level. Any other expression goes to `f` whole.
+/// relation and the three parts of a chained relation are mapped, and the entries of a
+/// vector and the rows of a matrix are mapped recursively by this same structural map, so
+/// a relation inside a vector or matrix is split into its sides exactly like one at the top
+/// level. Any other expression goes to `f` whole.
 pub(crate) fn per_side(
     expr: &Expr,
     f: impl Fn(&Expr) -> Result<Expr, EngineError>,
@@ -50,6 +52,15 @@ fn map_per_side(
         return Ok(Expr::Node(
             head.clone(),
             vec![whole(lhs, f)?, whole(rhs, f)?],
+        ));
+    }
+    // A chained relation maps over its three parts and keeps its head, like a binary relation.
+    if let Expr::Node(head @ Head::Chain(_), children) = expr
+        && let [lo, mid, hi] = children.as_slice()
+    {
+        return Ok(Expr::Node(
+            head.clone(),
+            vec![whole(lo, f)?, whole(mid, f)?, whole(hi, f)?],
         ));
     }
     if let Expr::Node(head @ (Head::Vector | Head::Matrix), children) = expr {
