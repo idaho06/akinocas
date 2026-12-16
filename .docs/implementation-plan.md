@@ -3894,8 +3894,8 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
 - **P13.4** Replay of the ten chapter scenarios, Derive checks and docs — done.
 
 - **Status (2026-12-16):** P13.0–P13.4 done, each test commit before its feat commit and one vibe `simplify` pass over the `acas-expr` and `acas-symplex` feats; `just ci` pieces
-  (fmt, clippy, the workspace tests) green. Follow-ups, not in this phase: an empty `vector` range becomes `[]` (ADR 0043 says "as in Derive"), `solve` with a second argument for
-  `factor`/`expand`, and the open gaps of the walkthrough note.
+  (fmt, clippy, the workspace tests) green. A `vector` range that never reaches its bound is `[]` (ADR 0043 "as in Derive"), done as a follow-up on 2026-12-16. Follow-ups, not in
+  this phase: `solve` with a second argument for `factor`/`expand`, and the open gaps of the walkthrough note.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

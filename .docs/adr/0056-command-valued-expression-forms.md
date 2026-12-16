@@ -44,7 +44,7 @@ Derive 3.14 evaluates all of these inside an expression (`just derive`, 2026-12-
 
 - `acas-expr` gains the names, their arities (`iterate` 4, `iterates` 3 or 4, `solve` 2, `factor` and `expand` 1), a bound-variable role for a vector of unknowns in `solve`, and the empty vector in the parser and printers.
 - `acas-symplex` gains an evaluation mode (exact or approximate with `digits`) for the pass, and the empty-list shortcut; the symplex tree still never sees an empty vector.
-- ADR 0043 says a range that never reaches its bound is the empty list "as in Derive"; the code errors because a `Vector` needs a child. With `[]` as a value that error can become `[]`; a follow-up (owner, 2026-12-15), not part of this ADR.
+- ADR 0043 says a range that never reaches its bound is the empty list "as in Derive" (`VECTOR(k,k,5,1)` → `[]`, Derive check 61). With `[]` as a value the engine now answers `[]` for it (follow-up of this ADR, owner 2026-12-15, done 2026-12-16) instead of an error.
 - A variable called `solve`, `factor` or `expand` can no longer be typed (as for every built-in function name).
 - `factor x^2 - 7x + 5` typed without parentheses is the ambiguous-argument error that `sin x^2` gives (it used to read as the product of the letters `f a c t o r`).
 - Chapters 7 and 11 of the book run as typed.
