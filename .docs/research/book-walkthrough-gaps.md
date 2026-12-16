@@ -52,7 +52,7 @@ Priority order, my suggestion:
     `substitute` leaves `--5` and `+ -547/39` (parses, but ugly); `factor` of an equation also
     normalises the right side, which the book wants left alone ("record a guess").
 11. **Inequalities.** `solve 2x<12`, `-2x<12`, `x^2>4`, `abs(x)<3` answer "solving inequalities is not available yet" (ch12). Derive solves them: one entry per piece,
-    `-3<x<3` for a bounded piece, `x*SIGN(k)<12/ABS(k)` for `k*x<12` (checks 136–141). Planned in Phase 21 ([ADR 0063](../adr/0063-solve-inequalities.md)).
+    `-3<x<3` for a bounded piece, `x*SIGN(k)<12/ABS(k)` for `k*x<12` (checks 136–141). Fixed 2026-12-17 (Phase 21, [ADR 0063](../adr/0063-solve-inequalities.md)): one entry per piece, `a < x < b` as a chained relation, `x*sign(k) < 12/abs(k)` for a symbolic coefficient.
 
 ## MCP ergonomics found on the way (fixes: plan P11.17, ADR 0053)
 

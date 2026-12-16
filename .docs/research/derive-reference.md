@@ -799,8 +799,8 @@ that printed nothing is not a result.
     third one outside `0..2*pi` (the book, ch. 11, also reports three roots). AkinoCAS gives two, `pi/6` and `5*pi/6`.
 83. **`INT(x^n,x)`** → `(x^(n+1)-1)/(n+1)`: one expression valid for every `n`, so the limit at `n=-1` is `LN(x)`
     (the book, ch. 12). AkinoCAS answers `piecewise(x^(n + 1)/(n + 1) - 1/(n + 1), n /= -1, ln(abs(x)))` (checks 116–119, ADR 0057); its limit at `n = -1` is `ln(x)` too.
-84. **Inequalities are solved.** soLve of `2x<12` → `x<6` (`l 1 enter`). AkinoCAS: "solving inequalities is not
-    available yet".
+84. **Inequalities are solved.** soLve of `2x<12` → `x<6` (`l 1 enter`). AkinoCAS answers one entry per piece
+    since Phase 21 (ADR 0063; checks 136–141).
 85. **Complex-part functions, Simplify, default variables.** Variables are real unless declared otherwise:
     `RE(3+4#i)` → `3`, `IM(3+4#i)` → `4`, `CONJ(3+4#i)` → `3-4*#i`, `PHASE(1+#i)` → `pi/4`, `PHASE(-1)` → `pi`,
     `PHASE(3+4#i)` → `pi/2-ATAN(3/4)`, `RE(x)` → `x`, `RE(x+#i*y)` → `x`, `IM(x+#i*y)` → `y`,

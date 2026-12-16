@@ -1,6 +1,6 @@
 # ADR 0063 — Solve inequalities: one entry per piece, a chained relation for a bounded piece
 
-- **Status:** **Decided** for the answer shape, the chained relation, the mathematically correct boundary and the symbolic linear step (owner, 2026-12-16); the details below are **Proposed** until Phase 21 lands.
+- **Status:** **Decided** for the answer shape, the chained relation, the mathematically correct boundary and the symbolic linear step (owner, 2026-12-16). Implemented in Phase 21 (2026-12-17); the details below are as built.
 - **Date:** 2026-12-16
 - **Source:** [research/book-walkthrough-gaps.md](../research/book-walkthrough-gaps.md) gap 11 (inequalities); derive-reference checks 84 and 136–141. Supersedes the postponement in [ADR 0027](0027-phase-6-app-ux.md) §1.
 
@@ -33,7 +33,10 @@ Derive's answers are in derive-reference checks 136–141: one entry per piece, 
 
 - `acas-expr` gains one head, one parser rule, four printer arms and a normal-form rule; `acas-session` one entry-kind arm; `acas-symplex` a module `ops/inequality.rs` and the chain map.
 - Differences from Derive, recorded: ascending order, the correct boundary at a pole, and the echo of a non-linear symbolic inequality (Derive echoes only the periodic ones).
-- Known limits: `x^5-x-1>0` ends in `RootOf(…)` (printed, never evaluated); a Lambert `W(1)` end is whatever the converter shows or echoes.
+- Known limits: an end symplex writes with `RootOf(…)` (`x^5-x-1>0` gives `x > RootOf(x^5 - x - 1, 4)`) or `LambertW(1)` is printed as the equation solver prints it and is not evaluated; a cubic with three real roots
+  (`x^3-3x+1>0`) has ends written with complex radicals; `a < b < c` of three plain names is a chain like any other.
+- Built differently from the first draft: an answer a chain cannot carry (`≠`) and a system with an inequality are refused with their own messages (`solving ≠ is not available yet`, `solving a system with an inequality is not
+  available yet`); the symbolic linear case compares the coefficient's sign through the request's declarations (`k > 0` gives `x < 12/k`).
 
 ## Tests
 

@@ -4008,10 +4008,10 @@ Derive checks 136–141; Derive's own `-1<=x<=1` for `(x-1)/(x+1)<=0` is wrong a
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass.
 
 - **P21.0** ADR 0063, Derive checks 136–141, input-syntax R6, notes in ADR 0027 and 0012, the walkthrough gap 11 — done (docs only).
-- **P21.1** `acas-expr` the chain: `Head::Chain(ChainKind)`, the parser (an ascending chain instead of `ChainedRelation`), the four printers, normal form, `relation.rs` refusal, `serde`, `acas-session` entry kind; tests `crates/acas-expr/tests/chain.rs`.
-- **P21.2** `acas-symplex` numeric inequalities: new `ops/inequality.rs`, `ops/solve.rs` routes `<`, `≤`, `>`, `≥` (the unknown real); the chain maps over its parts in Simplify, Expand, Factor and Approximate; tests `tests/solve_inequality.rs` and the rewritten refusals.
-- **P21.3** commands, MCP and help text; `exploring_derive.rs` `solve_inequalities_give_the_books_answers`, `scenarios.rs`.
-- **P21.4** symbolic linear coefficients (`k*x<12` → `x*sign(k) < 12/abs(k)`, `2x+3y<6` for `x`); non-linear symbolic echoes.
+- **P21.1** `acas-expr` the chain: `Head::Chain(ChainKind)`, the parser (an ascending chain instead of `ChainedRelation`), the four printers, normal form, `relation.rs` refusal, `serde`, `acas-session` entry kind; tests `crates/acas-expr/tests/chain.rs` — done.
+- **P21.2** `acas-symplex` numeric inequalities: new `ops/inequality.rs`, `ops/solve.rs` routes `<`, `≤`, `>`, `≥` (the unknown real); the chain maps over its parts in Simplify, Expand, Factor and Approximate; tests `tests/solve_inequality.rs` and the rewritten refusals — done.
+- **P21.3** commands, MCP and help text; `exploring_derive.rs` `solve_inequalities_give_the_books_answers`, `scenarios.rs` — done.
+- **P21.4** symbolic linear coefficients (`k*x<12` → `x*sign(k) < 12/abs(k)`, `2x+3y<6` for `x`); non-linear symbolic echoes — done.
 - **P21.5** replay `r12-inequalities.txt`, `just ci`, `just doc`, `just mcp-smoke`, the owner's window check.
 
 - **Known limits:** `and`/`or`, `≠`, systems of inequalities and periodic solutions are out; ascending order (Derive's varies).
