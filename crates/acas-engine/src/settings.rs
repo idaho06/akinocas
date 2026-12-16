@@ -2,7 +2,8 @@
 //! depend on this crate, so the caller converts.
 
 use crate::EngineError;
-use acas_expr::{Expr, Name, is_valid_name};
+use acas_expr::{Expr, Name, exact_number, is_valid_name, parse_canonical};
+use num_rational::BigRational;
 use serde::{Deserialize, Serialize};
 
 /// The variables' domain (same variants as `acas_session::Domain`).
@@ -69,7 +70,9 @@ pub struct Assumption {
 
 impl Assumption {
     /// Reads a declaration as the session stores it: `x > 0`, `x >= 0`, `x < 0`, `x <= 0`,
-    /// `x real`, `x complex` or `x integer`. Anything else is `EngineError::Unsupported`.
+    /// `x real`, `x complex`, `x integer`, and `x > c`, `x >= c`, `x < c`, `x <= c` for an
+    /// exact number `c` other than 0 — a zero bound reads as the sign domain. Anything else
+    /// is `EngineError::Unsupported`.
     pub fn parse(text: &str) -> Result<Assumption, EngineError> {
         fn refused(text: &str) -> EngineError {
             EngineError::Unsupported(format!("cannot read assumption `{text}`"))
@@ -84,15 +87,35 @@ impl Assumption {
             return Err(refused(text));
         }
         let tail = tail.trim_start();
+        // A comparison's right side is an exact number: zero gives the sign domain, any other
+        // value gives Above or Below with the bound as parsed.
         let domain = [
-            (">=", VarDomain::NonNegative),
-            ("<=", VarDomain::NonPositive),
-            (">", VarDomain::Positive),
-            ("<", VarDomain::Negative),
+            (">=", true, true),
+            ("<=", true, false),
+            (">", false, true),
+            ("<", false, false),
         ]
         .into_iter()
-        .find(|(op, _)| tail.strip_prefix(op).is_some_and(|rhs| rhs.trim() == "0"))
-        .map(|(_, domain)| domain)
+        .find_map(|(op, closed, above)| {
+            tail.strip_prefix(op).map(|rhs| (rhs.trim(), closed, above))
+        })
+        .map(|(rhs, closed, above)| {
+            let bound = parse_canonical(rhs).map_err(|_| refused(text))?;
+            let value = exact_number(&bound).ok_or_else(|| refused(text))?;
+            Ok(if value == BigRational::ZERO {
+                match (above, closed) {
+                    (true, false) => VarDomain::Positive,
+                    (true, true) => VarDomain::NonNegative,
+                    (false, false) => VarDomain::Negative,
+                    (false, true) => VarDomain::NonPositive,
+                }
+            } else if above {
+                VarDomain::Above { bound, closed }
+            } else {
+                VarDomain::Below { bound, closed }
+            })
+        })
+        .transpose()?
         .or(match tail {
             "real" => Some(VarDomain::Real),
             "complex" => Some(VarDomain::Complex),

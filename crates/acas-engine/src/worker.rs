@@ -53,7 +53,7 @@ pub fn serve<E: Engine>(engine: E, input: impl BufRead, output: impl Write) -> i
 ///   [`crate::WorkerReply`] line per request line, and flushes after each line;
 /// - runs one job at a time, each on a thread with `config.stack_size`;
 /// - a panic in a job becomes `EngineError::Internal("panic: <message>")`, and serving goes on;
-/// - a result is capped before it is replied (see [`check_caps`]): nesting deeper than
+/// - a result is capped before it is replied (see `check_caps`): nesting deeper than
 ///   [`MAX_RESULT_DEPTH`] levels, a canonical text over `config.max_chars` characters, or a
 ///   text `parse_canonical` refuses as too deep give `EngineError::TooLarge`, and any other
 ///   parse failure `EngineError::Internal` "result does not parse back: …";

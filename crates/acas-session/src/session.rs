@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use acas_expr::parser::{EntryLookup, ParseContext};
-use acas_expr::{Expr, Name};
+use acas_expr::{Bound, Expr, Name};
 
 use crate::definitions::Definitions;
 use crate::entry::{Body, Entry, EntryId};
@@ -327,34 +327,45 @@ impl Session {
     /// declaration of the name counts again. Reading the current entries makes undo and
     /// redo come out right. Each declaration spells its domain first — `n integer`,
     /// `z complex`, and `x real` for Real with All — and then, when its interval is not
-    /// All, the interval's sign: `x > 0`, `x < 0`, `x >= 0`, `x <= 0`.
+    /// All, the interval's bounds: the sign words give `x > 0`, `x < 0`, `x >= 0`,
+    /// `x <= 0`, and a range gives one assumption per finite end, the lower end first —
+    /// `b > 1`, `b >= 1/2`, `b < 5`, `b <= -2` — with the exact value in lowest terms.
     pub fn assumptions(&self) -> Vec<String> {
         let mut assumptions = self.doc.settings.assumptions.clone();
         // The latest declaration of each name: the first declaration seen for a name walking
         // backwards is its latest; reversing restores display order.
         let mut seen: HashSet<&str> = HashSet::new();
-        let mut latest: Vec<(&str, &str, &str)> = Vec::new();
-        for (name, domain, interval) in self.declarations_rev() {
+        let mut latest: Vec<(&Expr, &str, &str, &str)> = Vec::new();
+        for (expr, name, domain, interval) in self.declarations_rev() {
             if seen.insert(name.as_str()) {
-                latest.push((name.as_str(), domain, interval));
+                latest.push((expr, name.as_str(), domain, interval));
             }
         }
         latest.reverse();
-        for (name, domain, interval) in latest {
+        for (expr, name, domain, interval) in latest {
             match domain {
                 "integer" => assumptions.push(format!("{name} integer")),
                 "complex" => assumptions.push(format!("{name} complex")),
                 "real" if interval == "all" => assumptions.push(format!("{name} real")),
                 _ => {}
             }
-            let sign = match interval {
-                "positive" => ">",
-                "negative" => "<",
-                "nonnegative" => ">=",
-                "nonpositive" => "<=",
-                _ => continue,
-            };
-            assumptions.push(format!("{name} {sign} 0"));
+            match interval {
+                "positive" => assumptions.push(format!("{name} > 0")),
+                "negative" => assumptions.push(format!("{name} < 0")),
+                "nonnegative" => assumptions.push(format!("{name} >= 0")),
+                "nonpositive" => assumptions.push(format!("{name} <= 0")),
+                // A range spells one assumption per finite end, the lower end first.
+                "range" => {
+                    if let Some(range) = expr.declaration_interval() {
+                        for (end, lower) in [(&range.lower, true), (&range.upper, false)] {
+                            if let Some(text) = end_assumption(name, end, lower) {
+                                assumptions.push(text);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         assumptions
     }
@@ -365,19 +376,20 @@ impl Session {
     /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
         self.declarations_rev()
-            .find(|(declared, _, _)| declared.as_str() == name)
-            .map(|(_, domain, interval)| (domain, interval))
+            .find(|(_, declared, _, _)| declared.as_str() == name)
+            .map(|(_, _, domain, interval)| (domain, interval))
     }
 
     /// The declaration entries among the entries, latest first: walking the entries
     /// backwards, the first declaration of a name is its latest, and a deleted entry no
-    /// longer exists, so an earlier declaration of the name counts again.
-    fn declarations_rev(&self) -> impl Iterator<Item = (&Name, &str, &str)> {
-        self.doc
-            .entries
-            .iter()
-            .rev()
-            .filter_map(|entry| entry.expr()?.declaration())
+    /// longer exists, so an earlier declaration of the name counts again. Each item is
+    /// the entry's expression with its `(name, domain, interval)` declaration parts.
+    fn declarations_rev(&self) -> impl Iterator<Item = (&Expr, &Name, &str, &str)> {
+        self.doc.entries.iter().rev().filter_map(|entry| {
+            let expr = entry.expr()?;
+            let (name, domain, interval) = expr.declaration()?;
+            Some((expr, name, domain, interval))
+        })
     }
 
     /// All entries in display order (`#1` first).
@@ -481,6 +493,25 @@ impl Session {
         }
         text
     }
+}
+
+/// One finite end of a range declaration as an assumption: `b > 1` for an open lower end,
+/// `b >= 1/2` for a closed one, `b < 5` and `b <= -2` for the upper end, the exact value in
+/// lowest terms (`3`, `-3`, `1/2`, `-1/2`, `5/2`). `None` for an infinite end.
+fn end_assumption(name: &str, end: &Bound, lower: bool) -> Option<String> {
+    let value = end.value.as_ref()?;
+    let op = match (lower, end.closed) {
+        (true, false) => ">",
+        (true, true) => ">=",
+        (false, false) => "<",
+        (false, true) => "<=",
+    };
+    let value = if value.is_integer() {
+        value.numer().to_string()
+    } else {
+        format!("{}/{}", value.numer(), value.denom())
+    };
+    Some(format!("{name} {op} {value}"))
 }
 
 /// The plot: the curves are part of the document and undoable; the view and the pane's
