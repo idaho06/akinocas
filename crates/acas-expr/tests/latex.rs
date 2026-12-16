@@ -518,5 +518,6 @@ fn an_equation_in_a_list_or_as_the_equation_of_solve_is_not_parenthesized() {
         r"\operatorname{solve}([x + y = 3, x - y = 1], [x, y])"
     );
     // Any other call keeps the parentheses around an equation argument.
-    assert_eq!(latex("f(x = 1)"), r"f((x = 1))");
+    let call_with_equation = call("f", vec![eq(sym("x"), int(1))]);
+    assert_eq!(print_latex(&call_with_equation), r"f((x = 1))");
 }

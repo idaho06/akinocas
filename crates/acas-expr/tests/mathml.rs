@@ -696,11 +696,11 @@ fn c7_nested_groups() {
 
 #[test]
 fn an_equation_in_a_list_or_as_the_equation_of_solve_is_not_parenthesized() {
-    let parens = |input: &str| body(&parse(input)).matches("<mo>(</mo>").count();
-    assert_eq!(parens("[x = 1, y = 2]"), 0);
+    let parens = |expr: &Expr| body(expr).matches("<mo>(</mo>").count();
+    assert_eq!(parens(&parse("[x = 1, y = 2]")), 0);
     // The one pair of parentheses is the call's own.
-    assert_eq!(parens("solve(x = 1, x)"), 1);
-    assert_eq!(parens("solve([x + y = 3, x - y = 1], [x, y])"), 1);
+    assert_eq!(parens(&parse("solve(x = 1, x)")), 1);
+    assert_eq!(parens(&parse("solve([x + y = 3, x - y = 1], [x, y])")), 1);
     // Any other call keeps the parentheses around an equation argument.
-    assert_eq!(parens("f(x = 1)"), 2);
+    assert_eq!(parens(&call("f", vec![eq(sym("x"), int(1))])), 2);
 }
