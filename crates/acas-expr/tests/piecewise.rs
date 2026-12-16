@@ -180,6 +180,16 @@ fn mathml_shows_the_cases_as_a_braced_left_aligned_table() {
 }
 
 #[test]
+fn mathml_separates_if_from_its_condition_with_a_space_element() {
+    // A trailing space inside `<mtext>` is trimmed by renderers, so the gap is an element.
+    let doc = print_mathml(&sum_answer(), None, &MathTheme::default());
+    assert!(
+        doc.contains(r#"<mtext>if</mtext><mspace width="0.333em"/>"#),
+        "{doc}"
+    );
+}
+
+#[test]
 fn a_relation_argument_of_piecewise_is_not_parenthesized_in_the_printers() {
     let doc = print_mathml(&p("piecewise(a, x /= 0, b)"), None, &MathTheme::default());
     assert!(doc.contains("≠"), "{doc}");
