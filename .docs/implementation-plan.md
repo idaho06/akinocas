@@ -3958,5 +3958,19 @@ whose right side has one around (`x < 0`, `x <= 5`); a condition with symbols on
 
 - **Known limits:** `x < y + 1` still reads `y + 1 > x`; a typed `0 > x` reads `x < 0`.
 
+## Phase 18 — a proven divergent integral is `inf` or `-inf` (ADR 0060)
+
+`1/x` and `1/√x` over `(1,∞)`, `1/x` and `1/x²` over `(0,1)`, `x` over `(0,∞)` echoed; Derive answers `inf` (and `-inf` for a negative integrand). symplex proves these divergent
+(`SymplexError::Divergent`), so the adapter answers `inf` / `-inf` when the integrand's sign is provable on bounds that do not cross 0 (the variable declared positive or negative, the other symbols
+keeping their declarations). `1/x^(t+1)` with `t` positive, which echoed although `x^(-t-1)` integrates, now integrates: an unevaluated integral is retried once with its integrand simplified and denested.
+Derive checks 124–126; Phase 19 adds `declare` with an interval.
+
+- **P18.0** ADR 0060, Derive checks 124–126 — done.
+- **P18.1/P18.2** `acas-symplex/src/ops/calculus.rs` (`integral_with_retry`, `divergent_answer`), tests `calculus_improper.rs` and the tools end to end — done.
+- **P18.3** a vibe simplify pass — done.
+- **P18.4** replay (`r9-improper.txt`; the ten chapter scenarios change only in the chapter 14 integrals, `r7` only in `1/x` over `(0,1)`), docs — done; the owner window check is pending.
+
+- **Known limits:** reversed bounds stay with symplex (`-int(…)`); bounds across 0, an integrand of unknown sign and `sin(x)` to `inf` echo; Derive's `?` rows echo.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

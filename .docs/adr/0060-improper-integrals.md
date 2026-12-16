@@ -1,6 +1,6 @@
 # ADR 0060 — A proven divergent definite integral is `inf` or `-inf`
 
-- **Status:** **Decided** (owner, 2026-12-16: approved the Phase 18 plan, which follows Derive's `inf` answers for the divergent rows of derive-reference checks 124–125).
+- **Status:** **Decided** (owner, 2026-12-16: approved the Phase 18 plan, which follows Derive's `inf` answers for the divergent rows of derive-reference checks 124–125). Implemented in Phase 18 (2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md](../research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md) gap 2 (improper integrals), chapter 14's area-to-infinity family.
 
@@ -25,3 +25,4 @@ the engine is handed the quotient form unnormalized.
   `sin(x)` over `(0,∞)` echoes (Derive `SIN(inf)+1`).
 - The `F(b) - F(a)` fallback of [ADR 0058](0058-definite-integral-fallback.md) still excludes infinite bounds.
 - Intervals for `declare` (`b > 1`) are Phase 19 and ADR 0061.
+- The retry simplifies the integrand and then denests its powers (`simplify()` keeps `(x^(t+1))^-1` nested, which the integrator does not recognise).
