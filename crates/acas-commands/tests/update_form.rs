@@ -65,6 +65,7 @@ fn results(texts: &[&str]) -> EngineResponse {
             .map(|t| parse_canonical(t).unwrap_or_else(|e| panic!("{t}: {e:?}")))
             .collect(),
         note: None,
+        warning: None,
     })
 }
 
@@ -719,6 +720,39 @@ fn ctrl_enter_on_a_building_command_simplifies_the_built_node() {
         Some(&ArgValue::Text("x".into()))
     );
     assert_eq!(status(&state), "Simplify(Integrate(#1))");
+}
+
+/// An answer with `texts` as results and `warning` as its warning.
+fn warned(texts: &[&str], warning: &str) -> EngineResponse {
+    let mut response = results(texts);
+    if let Ok(output) = &mut response {
+        output.warning = Some(warning.to_string());
+    }
+    response
+}
+
+#[test]
+fn the_warning_of_a_built_command_simplify_shows_in_the_status_line() {
+    let mut state = with_entries(&["x^n"]);
+    run(&mut state, "calculus.integrate");
+    let (id, _) = simplify_job(run(&mut state, "form.submit_simplify"));
+    done(&mut state, id, warned(&["x^3/3"], "check the bounds"));
+    let line = state.status_line(&Registry::builtin());
+    assert_eq!(line.text, "check the bounds");
+    assert!(line.warning);
+}
+
+#[test]
+fn the_warning_of_a_chain_simplify_job_shows_when_the_chain_ends() {
+    let mut state = with_entries(&["x^2-1 = 0"]);
+    run(&mut state, "algebra.solve");
+    let (first, _) = job(run(&mut state, "form.submit_simplify"));
+    let (second, _) = simplify_job(done(&mut state, first, results(&["x = 1", "x = -1"])));
+    let (third, _) = simplify_job(done(&mut state, second, warned(&["x = 1"], "a warning")));
+    assert!(done(&mut state, third, results(&["x = -1"])).is_empty());
+    let line = state.status_line(&Registry::builtin());
+    assert_eq!(line.text, "a warning");
+    assert!(line.warning);
 }
 
 #[test]

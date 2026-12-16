@@ -65,6 +65,7 @@ fn note(texts: &[&str], note: &str) -> EngineResponse {
             .map(|t| parse_canonical(t).expect("parses"))
             .collect(),
         note: Some(note.to_string()),
+        warning: None,
     })
 }
 
@@ -149,6 +150,70 @@ fn an_engine_note_is_no_error() {
     let line = line(&state);
     assert_eq!(line.text, "No solutions found");
     assert!(!line.error);
+}
+
+/// An answer with `texts` as results and `warning` as its warning.
+fn warned(texts: &[&str], warning: &str) -> EngineResponse {
+    Ok(EngineOutput {
+        results: texts
+            .iter()
+            .map(|t| parse_canonical(t).expect("parses"))
+            .collect(),
+        note: None,
+        warning: Some(warning.to_string()),
+    })
+}
+
+#[test]
+fn an_engine_warning_is_a_warning_and_no_error() {
+    let mut state = with_entries(&["int(x^n, x, a, b)"]);
+    let id = job(run(&mut state, "algebra.simplify"));
+    done(&mut state, id, warned(&["b - a"], "check the bounds"));
+    let line = line(&state);
+    assert_eq!(line.text, "check the bounds");
+    assert!(line.warning);
+    assert!(!line.error);
+}
+
+#[test]
+fn an_info_or_an_error_is_no_warning() {
+    let mut state = with_entries(&["x^2 + 1 = 0"]);
+    let id = job(run(&mut state, "algebra.solve"));
+    done(&mut state, id, note(&[], "No solutions found"));
+    assert!(!line(&state).warning);
+    let id = job(run(&mut state, "algebra.simplify"));
+    done(&mut state, id, Err(EngineError::Timeout));
+    assert!(!line(&state).warning);
+    assert!(line(&state).error);
+}
+
+#[test]
+fn a_warning_wins_over_a_note_of_the_same_answer() {
+    let mut state = with_entries(&["x + 1"]);
+    let id = job(run(&mut state, "algebra.simplify"));
+    done(
+        &mut state,
+        id,
+        Ok(EngineOutput {
+            results: vec![parse_canonical("x + 1").expect("parses")],
+            note: Some("a note".into()),
+            warning: Some("a warning".into()),
+        }),
+    );
+    let line = line(&state);
+    assert_eq!(line.text, "a warning");
+    assert!(line.warning);
+}
+
+#[test]
+fn a_later_message_replaces_the_warning() {
+    let mut state = with_entries(&["x + 1"]);
+    let id = job(run(&mut state, "algebra.simplify"));
+    done(&mut state, id, warned(&["x + 1"], "a warning"));
+    run(&mut state, "edit.undo");
+    let line = line(&state);
+    assert!(!line.warning);
+    assert_ne!(line.text, "a warning");
 }
 
 #[test]

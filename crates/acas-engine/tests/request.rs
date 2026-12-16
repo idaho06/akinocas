@@ -143,6 +143,25 @@ fn ok_response_round_trips() {
 }
 
 #[test]
+fn a_warning_round_trips_and_an_output_without_one_decodes() {
+    let warned: EngineResponse = Ok(EngineOutput {
+        results: vec![sym("x")],
+        note: None,
+        warning: Some("check the bounds".into()),
+    });
+    round_trip(&warned);
+    // An output with no warning does not carry the field.
+    let json: serde_json::Value =
+        serde_json::to_value(EngineOutput::default()).expect("serializes");
+    assert!(json.get("warning").is_none(), "{json}");
+    // A payload written without the field decodes to no warning.
+    let plain: EngineOutput =
+        serde_json::from_str(r#"{"results":[],"note":"n"}"#).expect("deserializes");
+    assert_eq!(plain.warning, None);
+    assert_eq!(plain.note.as_deref(), Some("n"));
+}
+
+#[test]
 fn every_error_round_trips() {
     let errors = [
         EngineError::Unsupported("Limit from one side".into()),

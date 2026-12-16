@@ -38,6 +38,19 @@ fn a_notice_sets_the_message() {
 }
 
 #[test]
+fn a_warning_notice_sets_a_warning_message() {
+    let mut state = AppState::new();
+    act(
+        &mut state,
+        Action::Notice(MessageKind::Warning, "careful".into()),
+    );
+    assert_eq!(
+        message(&state),
+        Some((MessageKind::Warning, "careful".into()))
+    );
+}
+
+#[test]
 fn a_notice_changes_nothing_else() {
     let mut state = AppState::new();
     state.mode = Mode::Plot;

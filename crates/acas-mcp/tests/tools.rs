@@ -401,6 +401,51 @@ fn json_format_adds_structured_content_to_an_engine_tool() {
 }
 
 #[test]
+fn a_warning_is_a_line_after_the_answer_in_the_compact_reply() {
+    let script =
+        json!([{"Ok": {"results": ["b - a"], "note": null, "warning": "check the bounds"}}]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    let res = s.call(
+        2,
+        "integrate",
+        json!({"expr": "x^n", "var": "x", "lower": "a", "upper": "b"}),
+    );
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert_eq!(
+        Server::text(&res),
+        "b - a\nwarning: check the bounds",
+        "{res}"
+    );
+    s.finish();
+}
+
+#[test]
+fn the_json_reply_carries_the_warning_and_null_without_one() {
+    let script = json!([
+        {"Ok": {"results": ["b - a"], "note": null, "warning": "check the bounds"}},
+        {"Ok": {"results": ["2"], "note": null}}
+    ]);
+    let mut s = Server::spawn(script);
+    s.handshake();
+    let res = s.call(2, "simplify", json!({"expr": "x", "format": "json"}));
+    let sc = &res["result"]["structuredContent"];
+    assert_eq!(sc["warning"], json!("check the bounds"), "{res}");
+    assert_eq!(
+        sc["canonical"],
+        json!("b - a\nwarning: check the bounds"),
+        "{res}"
+    );
+    let res = s.call(3, "simplify", json!({"expr": "y", "format": "json"}));
+    assert_eq!(
+        res["result"]["structuredContent"]["warning"],
+        json!(null),
+        "{res}"
+    );
+    s.finish();
+}
+
+#[test]
 fn json_format_joins_multiple_results_with_newlines() {
     let mut s = Server::spawn(ok_script(&["1", "2"]));
     s.handshake();
