@@ -138,6 +138,77 @@ fn relations() {
     assert_eq!(back(&T::Ge { lhs: a, rhs: b }), rel(Head::Ge));
 }
 
+fn gt(lhs: T, rhs: T) -> T {
+    T::Gt {
+        lhs: bx(lhs),
+        rhs: bx(rhs),
+    }
+}
+
+fn ge(lhs: T, rhs: T) -> T {
+    T::Ge {
+        lhs: bx(lhs),
+        rhs: bx(rhs),
+    }
+}
+
+#[test]
+fn a_relation_with_a_constant_left_and_a_symbolic_right_reads_with_the_symbol_first() {
+    assert_eq!(
+        back(&gt(num("0", "1"), s("x"))),
+        node(Head::Lt, vec![sym("x"), int(0)])
+    );
+    assert_eq!(
+        back(&ge(num("5", "1"), s("x"))),
+        node(Head::Le, vec![sym("x"), int(5)])
+    );
+    assert_eq!(
+        back(&gt(s("pi"), s("x"))),
+        node(Head::Lt, vec![sym("x"), sym("pi")])
+    );
+}
+
+#[test]
+fn every_other_relation_keeps_its_sides() {
+    let sum = || T::Add {
+        terms: vec![s("y"), num("1", "1")],
+    };
+    let square = || T::Add {
+        terms: vec![
+            T::Pow {
+                base: bx(s("x")),
+                exp: bx(num("2", "1")),
+            },
+            num("1", "1"),
+        ],
+    };
+    // The constant is already on the right.
+    assert_eq!(
+        back(&gt(s("x"), num("0", "1"))),
+        node(Head::Gt, vec![sym("x"), int(0)])
+    );
+    assert_eq!(
+        back(&ge(s("x"), num("0", "1"))),
+        node(Head::Ge, vec![sym("x"), int(0)])
+    );
+    assert_eq!(
+        back(&gt(square(), num("0", "1"))),
+        node(
+            Head::Gt,
+            vec![add(vec![pow(sym("x"), int(2)), int(1)]), int(0)]
+        )
+    );
+    // Symbols on both sides, or on neither.
+    assert_eq!(
+        back(&gt(sum(), s("x"))),
+        node(Head::Gt, vec![add(vec![sym("y"), int(1)]), sym("x")])
+    );
+    assert_eq!(
+        back(&gt(num("2", "1"), num("1", "1"))),
+        node(Head::Gt, vec![int(2), int(1)])
+    );
+}
+
 // ---------------------------------------------------------------- functions
 
 #[test]

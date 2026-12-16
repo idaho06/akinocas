@@ -837,3 +837,16 @@ fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
         assert!(text.starts_with("piecewise("), "{expr}: {text}");
     }
 }
+
+#[test]
+fn a_less_than_condition_keeps_its_direction_through_simplify() {
+    let mut chat = Chat::new();
+    // The engine has only `>` and `>=`; a constant bound still reads with the symbol first.
+    let text = chat.ok("simplify", json!({"expr": "piecewise(1, x < 0, 2)"}));
+    assert_eq!(text, "piecewise(1, x < 0, 2)");
+    // The answer is a fixed point of Simplify.
+    let again = chat.ok("simplify", json!({"expr": text}));
+    assert_eq!(again, "piecewise(1, x < 0, 2)");
+    let text = chat.ok("simplify", json!({"expr": "piecewise(x, x <= 3, 2*x)"}));
+    assert_eq!(text, "piecewise(x, x <= 3, 2*x)");
+}
