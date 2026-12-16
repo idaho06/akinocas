@@ -139,6 +139,23 @@ fn a_disabled_field_ignores_edits_and_keeps_its_text() {
 }
 
 #[test]
+fn picking_an_option_never_leaves_the_focus_on_a_disabled_field() {
+    let mut state = open();
+    // A picked option moves the focus on; the next field is Bounds, which Positive disables.
+    focus(&mut state, "interval");
+    edit(&mut state, "interval", "p");
+    assert!(enabled(&state, &focused(&state)), "{}", focused(&state));
+    // Range enables Bounds first, and the focus lands on it.
+    focus(&mut state, "interval");
+    edit(&mut state, "interval", "r");
+    assert_eq!(focused(&state), "bounds");
+    // The Value domain moves on to the Interval, which stays enabled.
+    focus(&mut state, "domain");
+    edit(&mut state, "domain", "v");
+    assert!(enabled(&state, &focused(&state)), "{}", focused(&state));
+}
+
+#[test]
 fn a_click_on_a_disabled_field_does_not_focus_it() {
     let mut state = open();
     let bounds = index(&state, "bounds");
@@ -159,8 +176,8 @@ fn tab_skips_the_disabled_fields() {
     run(&mut state, "form.prev");
     assert_eq!(focused(&state), "interval");
     // With Range the bounds are in the ring; with the Value domain the value is.
+    focus(&mut state, "interval");
     edit(&mut state, "interval", "r");
-    run(&mut state, "form.next");
     assert_eq!(focused(&state), "bounds");
     run(&mut state, "form.next");
     assert_eq!(focused(&state), "name");
