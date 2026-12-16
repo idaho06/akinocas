@@ -3926,7 +3926,7 @@ sign of a bound or parameter. They now answer the antiderivative at the bounds, 
 - **P15.2** `acas-symplex`: `ops/calculus.rs::fallback`/`definite_from` with structural guards (a bound at `inf`, `zoo`, `nan` or a power of `0` stays an echo; a purely numeric integral keeps the engine's verdict), warnings collected through `simplify::run` — done.
 - **P15.3** MCP instructions and the `integrate` description name the warning and `declare`; end-to-end test through the tools — done.
 - **P15.4** a vibe simplify pass over the feats — done.
-- **P15.5** replay (`r7-definite.txt`; the ten chapter scenarios do not change), docs — done; the owner's window check of the yellow status message is pending.
+- **P15.5** replay (`r7-definite.txt`; the ten chapter scenarios do not change), docs — done; the owner confirmed the yellow warning and the declared-symbols answer in the window on 2026-12-16.
 
 - **Known limits:** an interval that crosses a singularity is answered like Derive does (the warning says so); `1/(x^2+k)` comes out as symplex's complex-logarithm form, not Derive's `atan`;
   `(a*x+b)^n` nests two case splits; improper integrals and Derive's `?` for a bound at a pole still echo; `ln(abs(b))` where Derive prints `LN(b)`; no numeric sample check.
