@@ -48,6 +48,7 @@ Tags: **K** = already in the earlier notes and still open, **P** = in the plan, 
    `r5-ch7.txt` and `r5-ch11.txt` runs the book's lines as typed. The exact Simplify of `iterates(5-6/x,x,1.8)` never repeats and answers the 1000-term error that asks for a count.
 2. **K — improper integrals.** `1/x`, `1/sqrt(x)` to `inf` echo (Derive: `inf`, earlier notes); `1/x^2` on (0,1) echoes; `1/x^b` to `inf` echoes for `b` real and for `b` positive, and
    `declare` takes a class, not an interval (`b>1`). Finishes chapter 14's area-to-infinity family.
+   **Planned in Phases 18 (divergence is `inf`/`-inf`, ADR 0060) and 19 (`declare` with an interval, ADR 0061); Derive checks 124–126.**
 3. **K — `sum(r^n,n,1,m)` and `integrate x^n` die with "opaque node `Piecewise`"** (ADR 0046 loss). Derive: `SUM(r^n,n,1,m)` → `r^(m+1)/(r-1)-r/(r-1)`;
    `INT(x^n,x)` → `(x^(n+1)-1)/(n+1)`; `INT(x^n,x,0,1)` → `?`. An error is worse than an echo; the geometric sum has a closed form.
    **Closed by Phase 14 (ADR 0057, 2026-12-16):** `sum` and `integrate` answer a `piecewise(…)` for a parameter with a special case (`sum(r^n,n,1,m)`, `integrate x^n`, and every parametric

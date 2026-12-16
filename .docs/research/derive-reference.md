@@ -938,6 +938,14 @@ that printed nothing is not a result.
     `INT(e^(k*x),x,a,b)` → `e^(b*k)/(k*LN(e))-e^(a*k)/(k*LN(e))`, `INT(SIN(k*x),x,a,b)` → `COS(a*k)/k-COS(b*k)/k`, `INT(a^x,x,0,1)` → `(a-1)/LN(a)`.
     AkinoCAS (ADR 0058) answers the first group as `F(b)-F(a)` with a warning; symplex gives `ln(b/a)` and `(b^(n+1) - a^(n+1))/(n+1)` itself once the symbols are declared positive.
 
+124. **A divergent improper integral is `inf` or `-inf`** (run 2026-12-16): `INT(1/x,x,1,inf)`, `INT(1/SQRT(x),x,1,inf)`, `INT(x,x,0,inf)`, `INT(1/x,x,0,1)` and `INT(1/x^2,x,0,1)` → `inf`;
+    `INT(1/x,x,-inf,-1)` → `-inf` (the integrand is negative there). An oscillating one is not decided: `INT(SIN(x),x,0,inf)` → `SIN(inf)+1`. A convergent one is exact: `INT(1/x^2,x,1,inf)` → `1`.
+    AkinoCAS (ADR 0060) answers `inf`/`-inf` only when symplex proves the divergence and the integrand's sign is provable on a bound pair that does not cross 0; `SIN(x)` stays an echo.
+125. **An undecided parameter gives `?`**: `INT(1/x^b,x,1,inf)` with `b` plain real → `?`; with `b :∈ Real (0, ∞)` → `?` too; `INT(e^(-a*x),x,0,inf)` → `?` even with `a :∈ Real (0, ∞)` (AkinoCAS answers `1/a` once `a` is positive).
+    `INT(1/(x^2+k),x,0,inf)` → `pi/(2*SQRT(k))` with no check on `k`. AkinoCAS keeps the echo for the undecided ones.
+126. **A declared interval decides them** (the declaration read back from the file as `b:epsilonReal (1,inf)`): `b :∈ Real (1, ∞)`: `INT(1/x^b,x,1,inf)` → `1/(b-1)`; `b :∈ Real (-1, ∞)`: `INT(x^b,x,0,1)` → `1/(b+1)`;
+    `b :∈ Real (0, 1)`: `INT(1/x^b,x,0,1)` → `1/(1-b)`. The interval is taken as given, not only as a sign.
+
 ## 3. Provenance: annotations (M 3.12)
 
 - Every entry has an **annotation**, shown on the status line when it is highlighted:
