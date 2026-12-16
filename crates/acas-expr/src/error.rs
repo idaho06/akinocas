@@ -147,6 +147,10 @@ pub enum ParseErrorKind {
         /// How many arguments were given.
         found: usize,
     },
+    /// An argument of `piecewise` in a condition position (the 2nd, 4th, … argument) that
+    /// is not a relation: `piecewise(1, x, 2)`. Span: the offending argument.
+    #[error("the conditions of piecewise must be relations")]
+    ConditionNotRelation,
 }
 
 impl From<LexError> for ParseError {

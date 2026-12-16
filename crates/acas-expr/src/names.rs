@@ -57,6 +57,12 @@ pub const MATRIX_FUNCTIONS: &[&str] = &[
 /// `crate::relation::distribute_node`).
 pub const SOLVE_FUNCTION: &str = "solve";
 
+/// The name of the piecewise function: `piecewise(v1, c1, v2, c2, …)` holds value/condition
+/// pairs, with an optional final `else` value when the argument count is odd. The conditions
+/// (the 2nd, 4th, … argument) are relations, which stay arguments instead of being
+/// distributed (see `crate::relation::distribute_node`).
+pub const PIECEWISE_FUNCTION: &str = "piecewise";
+
 /// The list-generating and solving built-in functions: `vector(expr, k, …)` builds the list
 /// of `expr` over `k`, `iterate(f, x, x0, n)` the `n`-th iterate of `f` starting at `x0`,
 /// `iterates(f, x, x0)` and `iterates(f, x, x0, n)` the iterates of `f` starting at `x0`, and
@@ -229,13 +235,15 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
 
 /// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
 /// [`MATRIX_FUNCTIONS`], the special functions [`SPECIAL_FUNCTIONS`], a list generator
-/// [`LIST_GENERATORS`], or a command function [`COMMAND_FUNCTIONS`].
+/// [`LIST_GENERATORS`], a command function [`COMMAND_FUNCTIONS`], or the piecewise function
+/// [`PIECEWISE_FUNCTION`].
 pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name)
         || MATRIX_FUNCTIONS.contains(&name)
         || SPECIAL_FUNCTIONS.contains(&name)
         || is_list_generator(name)
         || is_command_function(name)
+        || is_piecewise_function(name)
 }
 
 /// Whether `name` is a list generator ([`LIST_GENERATORS`]): a built-in function whose first
@@ -254,6 +262,12 @@ pub fn is_command_function(name: &str) -> bool {
 /// `solve(eq, [x, y])`.
 pub fn is_solve_function(name: &str) -> bool {
     name == SOLVE_FUNCTION
+}
+
+/// Whether `name` is the piecewise function ([`PIECEWISE_FUNCTION`]):
+/// `piecewise(v1, c1, v2, c2, …)`.
+pub fn is_piecewise_function(name: &str) -> bool {
+    name == PIECEWISE_FUNCTION
 }
 
 /// Whether the built-in function `name` binds a variable: its second argument is the variable
@@ -275,7 +289,8 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// `vector(expr, k, a, b)`, `vector(expr, k, a, b, step)`); `iterates` takes 3 or 4
 /// (`iterates(f, x, x0)`, `iterates(f, x, x0, n)`); `iterate` exactly 4
 /// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
-/// `factor` and `expand` exactly 1, like every built-in not listed above.
+/// `piecewise` at least 2 (`piecewise(v1, c1, …)`, an odd count adding a final `else`
+/// value); `factor` and `expand` exactly 1, like every built-in not listed above.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
@@ -289,6 +304,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "iterates" => n == 3 || n == 4,
         "iterate" => n == 4,
         SOLVE_FUNCTION => n == 2,
+        PIECEWISE_FUNCTION => n >= 2,
         // Every other built-in, the command functions included, takes exactly 1.
         _ => is_builtin_function(name) && n == 1,
     }
@@ -414,9 +430,9 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 }
 
 /// The byte length of the longest known name in character mode: the longest built-in
-/// function (the matrix functions, list generators and command functions included),
-/// constant, constant alias, function alias, character-mode Greek name, or user-defined
-/// name.
+/// function (the matrix functions, list generators, command functions and the piecewise
+/// function included), constant, constant alias, function alias, character-mode Greek
+/// name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
@@ -424,6 +440,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
         .chain(SPECIAL_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
         .chain(COMMAND_FUNCTIONS.iter())
+        .chain([PIECEWISE_FUNCTION].iter())
         .chain(CONSTANTS.iter())
         .chain(
             CONSTANT_ALIASES

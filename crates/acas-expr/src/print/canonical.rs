@@ -12,7 +12,9 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
-use crate::names::{SOLVE_FUNCTION, capitalize_first, is_solve_function};
+use crate::names::{
+    PIECEWISE_FUNCTION, SOLVE_FUNCTION, capitalize_first, is_piecewise_function, is_solve_function,
+};
 
 /// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
@@ -99,6 +101,9 @@ fn write_bare(expr: &Expr, out: &mut String) {
                 write_expr(rhs, Level::Relation, out);
             }),
             Head::Fn(name) if is_solve_function(name.as_str()) => write_solve(children, out),
+            Head::Fn(name) if is_piecewise_function(name.as_str()) => {
+                write_piecewise(children, out)
+            }
             Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
             Head::Opaque(name) => write_call(name, children, out),
             Head::Vector => {
@@ -233,6 +238,26 @@ fn write_solve(children: &[Expr], out: &mut String) {
             out.push_str(", ");
         }
         let min = if i == 0 { Level::Relation } else { Level::Sum };
+        write_expr(arg, min, out);
+    }
+    out.push(')');
+}
+
+/// Appends `piecewise(v1, c1, …)`: the values (the odd arguments, 1st, 3rd, …) at sum level
+/// like any other arguments, the conditions (the even arguments) at relation level, so a
+/// relation needs no parentheses.
+fn write_piecewise(children: &[Expr], out: &mut String) {
+    out.push_str(PIECEWISE_FUNCTION);
+    out.push('(');
+    for (i, arg) in children.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let min = if i % 2 == 0 {
+            Level::Sum
+        } else {
+            Level::Relation
+        };
         write_expr(arg, min, out);
     }
     out.push(')');

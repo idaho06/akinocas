@@ -7,7 +7,7 @@ use super::{
     product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{GREEK_NAMES, capitalize_first, is_solve_function};
+use crate::names::{GREEK_NAMES, capitalize_first, is_piecewise_function, is_solve_function};
 
 /// Prints `expr` as math-mode LaTeX. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -159,6 +159,9 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
             }),
             Head::Fn(name) if is_solve_function(name.as_str()) => {
                 write_solve(name.as_str(), children, in_exp, out)
+            }
+            Head::Fn(name) if is_piecewise_function(name.as_str()) => {
+                write_piecewise(children, in_exp, out)
             }
             Head::Fn(name) => write_fn(name.as_str(), children, in_exp, out),
             Head::Call(name) => write_call(name.as_str(), children, in_exp, out),
@@ -496,6 +499,28 @@ fn write_solve(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
         write_items(rest, Level::Sum, in_exp, &mut inner);
     }
     emit_delimited("(", ")", &inner, out);
+}
+
+/// Appends `piecewise(v1, c1, …)` as a `cases` environment: one row per case — the value
+/// at sum level, then ` & \text{if } ` and the condition at relation level (no parentheses)
+/// — and ` & \text{otherwise}` after a final `else` value. The environment prints as an atom.
+fn write_piecewise(children: &[Expr], in_exp: bool, out: &mut String) {
+    out.push_str("\\begin{cases} ");
+    for (i, value) in children.iter().enumerate().step_by(2) {
+        if i > 0 {
+            out.push_str(" \\\\ ");
+        }
+        write_loose(value, Level::Sum, in_exp, out);
+        out.push_str(" & ");
+        match children.get(i + 1) {
+            Some(condition) => {
+                out.push_str("\\text{if } ");
+                write_loose(condition, Level::Relation, in_exp, out);
+            }
+            None => out.push_str("\\text{otherwise}"),
+        }
+    }
+    out.push_str(" \\end{cases}");
 }
 
 /// Appends a matrix as a `pmatrix` environment: rows separated by ` \\ `, cells by ` & `.

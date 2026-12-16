@@ -7,7 +7,7 @@ use super::{
     product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{GREEK_LETTERS, capitalize_first, is_solve_function};
+use crate::names::{GREEK_LETTERS, capitalize_first, is_piecewise_function, is_solve_function};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,6 +312,9 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
+                    Head::Fn(name) if is_piecewise_function(name.as_str()) => {
+                        self.write_piecewise(children, in_exp)
+                    }
                     Head::Fn(name) => self.write_fn(name.as_str(), children, in_exp),
                     Head::Call(name) => {
                         self.out.push_str("<mrow>");
@@ -698,6 +701,32 @@ impl Printer<'_> {
             self.write_child(i, child, Level::Atom, in_exp);
         }
         self.out.push_str("<mo>)</mo></mrow>");
+    }
+
+    /// Appends `piecewise(v1, c1, …)` as a braced left-aligned table:
+    /// `<mrow><mo>{</mo><mtable columnalign="left">` then one `<mtr>` per case — the value in
+    /// the first `<mtd>`, the condition in the second after `<mrow><mtext>if </mtext>` — and
+    /// `<mtext>otherwise</mtext>` for a final `else` value, then `</mtable></mrow>`. The
+    /// value and condition print at their child indices, so a selection still highlights;
+    /// the condition prints at relation level, without parentheses.
+    fn write_piecewise(&mut self, children: &[Expr], in_exp: bool) {
+        self.out
+            .push_str("<mrow><mo>{</mo><mtable columnalign=\"left\">");
+        for (i, value) in children.iter().enumerate().step_by(2) {
+            self.out.push_str("<mtr><mtd>");
+            self.write_child(i, value, Level::Sum, in_exp);
+            self.out.push_str("</mtd><mtd>");
+            match children.get(i + 1) {
+                Some(condition) => {
+                    self.out.push_str("<mrow><mtext>if </mtext>");
+                    self.write_child(i + 1, condition, Level::Relation, in_exp);
+                    self.out.push_str("</mrow>");
+                }
+                None => self.out.push_str("<mtext>otherwise</mtext>"),
+            }
+            self.out.push_str("</mtd></mtr>");
+        }
+        self.out.push_str("</mtable></mrow>");
     }
 
     /// Appends a matrix: `<mrow><mo>(</mo><mtable>…</mtable><mo>)</mo></mrow>`. A row has

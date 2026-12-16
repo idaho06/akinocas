@@ -4,7 +4,7 @@
 
 use crate::ast::{Expr, Head, build};
 use crate::error::ParseErrorKind;
-use crate::names::is_solve_function;
+use crate::names::{is_piecewise_function, is_solve_function};
 use num_bigint::Sign;
 use std::cmp::Ordering;
 
@@ -34,6 +34,8 @@ pub(crate) struct RelationError {
 /// - A one-argument function of a relation, and the transpose of one: only for `=`.
 /// - `solve(eq, unknowns)`: the equation (or system) stays an argument; a relation among
 ///   the unknowns is `RelationOperand`.
+/// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
+///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
@@ -167,6 +169,21 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
                     None => Ok(Expr::Node(Head::Fn(name), vec![eq, unknowns])),
                 },
                 Err(children) => no_relation_child(Head::Fn(name), children),
+            }
+        }
+        // `piecewise(v1, c1, …)`: the conditions (odd children) stay relations, so they are
+        // arguments as they are; a relation in a value position (even child) is refused.
+        Head::Fn(name) if is_piecewise_function(name.as_str()) => {
+            match children
+                .iter()
+                .enumerate()
+                .find(|(i, c)| i % 2 == 0 && is_relation(c))
+            {
+                Some((i, _)) => Err(RelationError {
+                    kind: ParseErrorKind::RelationOperand,
+                    child: i,
+                }),
+                None => Ok(Expr::Node(Head::Fn(name), children)),
             }
         }
         // A one-argument function or the transpose of a relation: only for `=`. The argument

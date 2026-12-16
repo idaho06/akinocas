@@ -4,7 +4,7 @@
 //! backquote included), implicit multiplication in normal and tight mode, character mode,
 //! function application, definitions with `:=`, declarations with `:∈`, vectors and
 //! matrices, and entry references `#n`.
-//! [`parse_canonical_text`] parses in the fixed canonical context.
+//! `parse_canonical_text` parses in the fixed canonical context.
 
 use crate::ast::{Expr, Head, Name, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
@@ -12,8 +12,8 @@ use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
     builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
-    is_binder_function, is_builtin_function, is_solve_function, needs_parentheses,
-    split_character_mode,
+    is_binder_function, is_builtin_function, is_piecewise_function, is_solve_function,
+    needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -161,7 +161,7 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
 
 /// Parses `input` into an expression tree in normal form. The input is lexed once; in character
 /// mode every `Name` token is first split into its parts — except on the left side of a
-/// definition, which is read in word mode (see [`parse_definition`]).
+/// definition, which is read in word mode (see `parse_definition`).
 pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
     parse_inner(input, ctx, false)
 }
@@ -1111,10 +1111,11 @@ impl<'a> Parser<'a> {
 
     /// Parses the `args…)` of a parenthesized call whose `(` is already consumed:
     /// comma-separated arguments, the argument count checked, then the node built. The
-    /// arguments parse at the `sum` level, except `solve`'s, which parse at the `relation`
-    /// level because its first argument is an equation (`solve(sin(x) = 1/2, x)`).
+    /// arguments parse at the `sum` level, except `solve`'s and `piecewise`'s, which parse at
+    /// the `relation` level because their arguments include relations (`solve(sin(x) = 1/2, x)`
+    /// and `piecewise(m, r = 1, f)`).
     fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let parse_arg = if is_solve_function(&name) {
+        let parse_arg = if is_solve_function(&name) || is_piecewise_function(&name) {
             Self::relation
         } else {
             Self::sum
@@ -1139,6 +1140,20 @@ impl<'a> Parser<'a> {
                     found: args.len(),
                 },
                 span: span.start..close.span.end,
+                hint: None,
+            });
+        }
+        // Every condition of `piecewise` (the 2nd, 4th, … argument) must be a relation.
+        if is_piecewise_function(&name)
+            && let Some((_, arg_span)) = args
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .find(|(arg, _)| !is_relation(arg))
+        {
+            return Err(ParseError {
+                kind: ParseErrorKind::ConditionNotRelation,
+                span: arg_span.clone(),
                 hint: None,
             });
         }
