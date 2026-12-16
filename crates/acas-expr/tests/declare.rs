@@ -3,8 +3,8 @@
 //! `Declare[Sym(name), Sym(domain), Sym(interval)]`, typed with `:∈` or Derive's ASCII
 //! `:epsilon`, only as the whole input. The domain is Real, Integer or Complex (any case); the
 //! interval is one of Derive's four, `(0, ∞)`, `[0, ∞)`, `(-∞, 0)`, `(-∞, 0]`, with `inf` for
-//! `∞`, or absent (All). Complex takes no interval. Canonical text writes
-//! `x :∈ Real (0, inf)` (P).
+//! `∞`, or absent (All); an interval of other exact bounds is its own file. Complex takes no
+//! interval. Canonical text writes `x :∈ Real (0, inf)` (P).
 
 use acas_expr::build::*;
 use acas_expr::parser::ParseContext;
@@ -71,8 +71,8 @@ fn a_multi_letter_name_is_one_name_in_character_mode() {
 #[test]
 fn bad_declarations_are_refused() {
     for text in [
-        "x :∈ Real (0, 1)",
-        "x :∈ Real (1, inf)",
+        "x :∈ Real (1, 0)",
+        "x :∈ Real (a, inf)",
         "x :∈ Complex (0, inf)",
         "x :∈ Rational",
         "x :∈",

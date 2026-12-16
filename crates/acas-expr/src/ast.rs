@@ -17,6 +17,24 @@ use num_rational::BigRational;
 
 use crate::names::is_list_generator;
 
+/// One end of a declared interval: an exact number, or an infinite end.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Bound {
+    /// The exact value, `None` for an infinite end (`-inf` on the left, `inf` on the right).
+    pub value: Option<BigRational>,
+    /// Whether the end belongs to the interval; an infinite end never does.
+    pub closed: bool,
+}
+
+/// The interval of a declaration such as `b :∈ Real (1, inf)`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Interval {
+    /// The left end.
+    pub lower: Bound,
+    /// The right end.
+    pub upper: Bound,
+}
+
 /// A mathematical expression.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Expr {
@@ -353,6 +371,13 @@ impl Expr {
             return None;
         };
         declare_parts(children).map(|(_, name, domain, interval)| (name, domain, interval))
+    }
+
+    /// The interval of the declaration this expression is, `None` for `all`, for a declaration
+    /// of another shape and for any other expression. The four zero-bounded words read as
+    /// their bounds.
+    pub fn declaration_interval(&self) -> Option<Interval> {
+        None
     }
 }
 

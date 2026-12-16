@@ -201,6 +201,10 @@ pub const DECLARATION_DOMAINS: &[&str] = &["real", "integer", "complex"];
 pub const DECLARATION_INTERVALS: &[&str] =
     &["all", "positive", "negative", "nonnegative", "nonpositive"];
 
+/// The interval word of a declaration whose interval has other bounds than the five
+/// [`DECLARATION_INTERVALS`]; the bounds are two more children of the `Declare` node.
+pub const DECLARATION_RANGE: &str = "range";
+
 /// `word` with its first char uppercased — the displayed label of a declaration domain or
 /// interval word: `real` → `Real`, `nonpositive` → `Nonpositive`. The printers use it
 /// for the domain, and the Declare form's choices are these labels.
