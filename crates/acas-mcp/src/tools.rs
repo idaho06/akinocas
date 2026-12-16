@@ -859,7 +859,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case."
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case; a definite integral with symbolic bounds the engine cannot decide is answered as F(b) - F(a) with a last reply line `warning: …`, and `declare` of the symbols (for example positive) gives the checked answer."
     )]
     async fn integrate(
         &self,
