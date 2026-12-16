@@ -50,6 +50,9 @@ pub struct FormField {
     pub text: String,
     /// The error the last submit set on this field, cleared by the next edit.
     pub error: Option<String>,
+    /// Whether the field takes edits and the focus; a disabled field is shown greyed, keeps
+    /// its text and is skipped by `form.next` / `form.prev`.
+    pub enabled: bool,
 }
 
 /// The kind of a [`FormField`]: the expression the command runs on, or one argument carrying
@@ -220,6 +223,7 @@ pub(crate) fn field(
         kind,
         text: text.into(),
         error: None,
+        enabled: true,
     }
 }
 
