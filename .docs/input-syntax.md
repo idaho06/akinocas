@@ -154,6 +154,8 @@ gives the built-in function names, constants, Greek names and the session's **us
   terms until one repeats an earlier one, the repeat included (compared exactly, or at the `digits` precision under approXimate; an error after 1 000 terms); `solve(eq, x)`,
   `solve(eq, [x, y])` and `solve([eq1, eq2], [x, y])` give the list of solutions (`[]` when there is none) or, for a system, its solution vector; `factor(u)` and `expand(u)` give the Factor (Rational) and
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
+- **F6b (D)** `piecewise(v1, c1, v2, c2, …)` (ADR 0057): the value of the first pair whose condition `c` (a relation) holds; an odd argument count adds a final `else` value. The conditions are read at relation
+  level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
 - **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
