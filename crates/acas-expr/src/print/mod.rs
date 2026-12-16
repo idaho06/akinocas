@@ -288,6 +288,22 @@ pub(crate) fn declaration_parts(children: &[Expr]) -> Option<(&Expr, &str, &str)
     crate::ast::declare_parts(children).map(|(name, _, domain, interval)| (name, domain, interval))
 }
 
+/// The cases of a `piecewise(v1, c1, …)` call's `children`: each (value, condition) pair as
+/// `(the value's child index, value, Some(condition))`, then a final unpaired `else` value as
+/// `(its child index, value, None)`. A value sits at an even child index, its condition at the
+/// odd index that follows it.
+pub(crate) fn piecewise_cases(
+    children: &[Expr],
+) -> impl Iterator<Item = (usize, &Expr, Option<&Expr>)> + '_ {
+    let (pairs, rest) = children.as_chunks::<2>();
+    let else_index = 2 * pairs.len();
+    pairs
+        .iter()
+        .enumerate()
+        .map(|(i, [value, condition])| (2 * i, value, Some(condition)))
+        .chain(rest.iter().map(move |value| (else_index, value, None)))
+}
+
 /// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10`: a
 /// decimal point inserted `|exp10|` digits from the right — zero-padded so at least one digit
 /// stays before the point (`1.50`, `0.0015`, `0.0`).

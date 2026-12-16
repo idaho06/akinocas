@@ -4,7 +4,7 @@
 use super::{
     Level, SumTerm, abs_literal, declaration_parts, factor_level, interval_shape, is_frac,
     is_int_one, is_negative_literal, is_trailing_deg, leading_minus, level_of as base_level_of,
-    product_needs_dot, sum_term, write_decimal_point,
+    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first, is_piecewise_function, is_solve_function};
@@ -704,19 +704,19 @@ impl Printer<'_> {
     }
 
     /// Appends `piecewise(v1, c1, …)` as a braced left-aligned table:
-    /// `<mrow><mo>{</mo><mtable columnalign="left">` then one `<mtr>` per case — the value in
-    /// the first `<mtd>`, the condition in the second after `<mrow><mtext>if </mtext>` — and
-    /// `<mtext>otherwise</mtext>` for a final `else` value, then `</mtable></mrow>`. The
-    /// value and condition print at their child indices, so a selection still highlights;
-    /// the condition prints at relation level, without parentheses.
+    /// `<mrow><mo>{</mo><mtable columnalign="left">` then one `<mtr>` per case (see
+    /// [`piecewise_cases`]) — the value in the first `<mtd>`, the condition in the second after
+    /// `<mrow><mtext>if </mtext>` — and `<mtext>otherwise</mtext>` for a final `else` value,
+    /// then `</mtable></mrow>`. The value and condition print at their child indices, so a
+    /// selection still highlights; the condition prints at relation level, without parentheses.
     fn write_piecewise(&mut self, children: &[Expr], in_exp: bool) {
         self.out
             .push_str("<mrow><mo>{</mo><mtable columnalign=\"left\">");
-        for (i, value) in children.iter().enumerate().step_by(2) {
+        for (i, value, condition) in piecewise_cases(children) {
             self.out.push_str("<mtr><mtd>");
             self.write_child(i, value, Level::Sum, in_exp);
             self.out.push_str("</mtd><mtd>");
-            match children.get(i + 1) {
+            match condition {
                 Some(condition) => {
                     self.out.push_str("<mrow><mtext>if </mtext>");
                     self.write_child(i + 1, condition, Level::Relation, in_exp);

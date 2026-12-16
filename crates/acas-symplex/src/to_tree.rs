@@ -196,14 +196,6 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     }
 }
 
-/// Whether `head` is one of the six relation heads the `node` match converts with [`relation`].
-pub(crate) fn is_relation_head(head: &Head) -> bool {
-    matches!(
-        head,
-        Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le
-    )
-}
-
 /// A binary relation; symplex has no Lt/Le, so those swap sides (a < b is b > a, a ≤ b is b ≥ a).
 fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     let [a, b] = args::<2>(head, children)?;
@@ -275,7 +267,7 @@ fn piecewise(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
 /// `<`/`≤` sides, since symplex has no Lt/Le).
 fn piecewise_condition(condition: &Expr) -> Result<ExprTree, ConvertError> {
     if let Expr::Node(head, _) = condition
-        && is_relation_head(head)
+        && head.is_relation()
     {
         return to_tree(condition);
     }

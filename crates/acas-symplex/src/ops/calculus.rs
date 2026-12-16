@@ -156,20 +156,19 @@ fn eval_integral(
     let Expr::Sym(name) = var else {
         return Ok(node.clone());
     };
-    let var_symbol = Expr::Sym(name.clone());
     let parts: &[&Expr] = match bounds {
         None => &[body],
         Some((lo, hi)) => &[body, lo, hi],
     };
     let (ctx, parts) = setup(node, parts, settings)?;
-    let var = ctx.symbol(name.as_str());
+    let sym = ctx.symbol(name.as_str());
     let result = match bounds {
-        None => parts[0].integrate(&var),
-        Some(_) => parts[0].integrate_definite(&var, &parts[1], &parts[2]),
+        None => parts[0].integrate(&sym),
+        Some(_) => parts[0].integrate_definite(&sym, &parts[1], &parts[2]),
     };
     let expr = finish(node, &result)?;
     Ok(match bounds {
-        None => anchor_at_one(&expr, &var_symbol),
+        None => anchor_at_one(&expr, var),
         Some(_) => expr,
     })
 }
@@ -193,13 +192,13 @@ fn anchor_at_one(expr: &Expr, var: &Expr) -> Expr {
         if !args.iter().skip(2).step_by(2).any(contains_ln) {
             return expr.clone();
         }
+        let at_one = [(var.clone(), int(1))];
         let anchored = args
             .iter()
             .enumerate()
             .map(|(index, arg)| {
                 if index % 2 == 0 {
-                    let at_one = substitute(arg, &[(var.clone(), int(1))]);
-                    add(vec![arg.clone(), neg(at_one)])
+                    add(vec![arg.clone(), neg(substitute(arg, &at_one))])
                 } else {
                     arg.clone()
                 }

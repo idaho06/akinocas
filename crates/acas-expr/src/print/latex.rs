@@ -4,7 +4,7 @@
 use super::{
     Level, SumTerm, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
     is_negative_literal, is_sym, is_trailing_deg, leading_minus, level_of as base_level_of,
-    product_needs_dot, sum_term, write_decimal_point,
+    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first, is_piecewise_function, is_solve_function};
@@ -501,18 +501,19 @@ fn write_solve(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
     emit_delimited("(", ")", &inner, out);
 }
 
-/// Appends `piecewise(v1, c1, …)` as a `cases` environment: one row per case — the value
-/// at sum level, then ` & \text{if } ` and the condition at relation level (no parentheses)
-/// — and ` & \text{otherwise}` after a final `else` value. The environment prints as an atom.
+/// Appends `piecewise(v1, c1, …)` as a `cases` environment: one row per case (see
+/// [`piecewise_cases`]) — the value at sum level, then ` & \text{if } ` and the condition at
+/// relation level (no parentheses) — and ` & \text{otherwise}` after a final `else` value.
+/// The environment prints as an atom.
 fn write_piecewise(children: &[Expr], in_exp: bool, out: &mut String) {
     out.push_str("\\begin{cases} ");
-    for (i, value) in children.iter().enumerate().step_by(2) {
+    for (i, value, condition) in piecewise_cases(children) {
         if i > 0 {
             out.push_str(" \\\\ ");
         }
         write_loose(value, Level::Sum, in_exp, out);
         out.push_str(" & ");
-        match children.get(i + 1) {
+        match condition {
             Some(condition) => {
                 out.push_str("\\text{if } ");
                 write_loose(condition, Level::Relation, in_exp, out);

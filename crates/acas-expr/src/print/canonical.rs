@@ -8,7 +8,7 @@
 
 use super::{
     Level, SumTerm, declaration_parts, factor_level, interval_shape, is_int_one, leading_minus,
-    level_of, sum_term, write_decimal_point,
+    level_of, piecewise_cases, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
@@ -243,22 +243,23 @@ fn write_solve(children: &[Expr], out: &mut String) {
     out.push(')');
 }
 
-/// Appends `piecewise(v1, c1, …)`: the values (the odd arguments, 1st, 3rd, …) at sum level
-/// like any other arguments, the conditions (the even arguments) at relation level, so a
-/// relation needs no parentheses.
+/// Appends `piecewise(v1, c1, …)`: each case's value (see [`piecewise_cases`]) at sum level
+/// like any other argument, its condition at relation level, so a relation needs no
+/// parentheses.
 fn write_piecewise(children: &[Expr], out: &mut String) {
     out.push_str(PIECEWISE_FUNCTION);
     out.push('(');
-    for (i, arg) in children.iter().enumerate() {
-        if i > 0 {
+    let mut first = true;
+    for (_, value, condition) in piecewise_cases(children) {
+        if !first {
             out.push_str(", ");
         }
-        let min = if i % 2 == 0 {
-            Level::Sum
-        } else {
-            Level::Relation
-        };
-        write_expr(arg, min, out);
+        first = false;
+        write_expr(value, Level::Sum, out);
+        if let Some(condition) = condition {
+            out.push_str(", ");
+            write_expr(condition, Level::Relation, out);
+        }
     }
     out.push(')');
 }

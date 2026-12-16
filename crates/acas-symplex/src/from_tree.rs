@@ -12,7 +12,7 @@ use num_rational::BigRational;
 use symplex::tree::ExprTree;
 
 use crate::ConvertError;
-use crate::to_tree::{PRODUCT_HELD, SUM_HELD, is_relation_head};
+use crate::to_tree::{PRODUCT_HELD, SUM_HELD};
 
 /// The function name of a `RootOf` node — the one place the string is spelled.
 pub(crate) const ROOT_OF: &str = "RootOf";
@@ -301,7 +301,7 @@ fn piecewise_call(pieces: &[(ExprTree, ExprTree)]) -> Result<Option<Expr>, Conve
         if is_else {
             // The last pair's `true` condition is the unpaired final `else` value.
             children.push(value);
-        } else if matches!(&condition, Expr::Node(head, _) if is_relation_head(head)) {
+        } else if matches!(&condition, Expr::Node(head, _) if head.is_relation()) {
             children.push(value);
             children.push(condition);
         } else {

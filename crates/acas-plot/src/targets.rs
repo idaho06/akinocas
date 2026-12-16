@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use acas_expr::names::PIECEWISE_FUNCTION;
 use acas_expr::{Expr, Head, Name, build, free_variables, substitute};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -37,7 +38,7 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
         Expr::Node(Head::Fn(name), _)
             if matches!(
                 name.as_str(),
-                "iterate" | "iterates" | "solve" | "piecewise"
+                "iterate" | "iterates" | "solve" | PIECEWISE_FUNCTION
             ) =>
         {
             Err(PlotError::unsupported(name.as_str()))
