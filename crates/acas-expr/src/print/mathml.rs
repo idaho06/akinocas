@@ -7,7 +7,7 @@ use super::{
     product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{GREEK_LETTERS, capitalize_first};
+use crate::names::{GREEK_LETTERS, capitalize_first, is_solve_function};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,18 +316,20 @@ impl Printer<'_> {
                     Head::Call(name) => {
                         self.out.push_str("<mrow>");
                         self.write_name(name.as_str());
-                        self.write_apply(children, in_exp);
+                        self.write_apply(children, Level::Sum, in_exp);
                         self.out.push_str("</mrow>");
                     }
                     Head::Opaque(name) => {
                         self.out.push_str("<mrow>");
                         self.token("mi", name);
-                        self.write_apply(children, in_exp);
+                        self.write_apply(children, Level::Sum, in_exp);
                         self.out.push_str("</mrow>");
                     }
                     Head::Vector => {
                         self.out.push_str("<mrow><mo>[</mo>");
-                        self.write_items(children, in_exp);
+                        // A list may hold equations, so its items print at relation level,
+                        // without parentheses.
+                        self.write_items(children, Level::Relation, in_exp);
                         self.out.push_str("<mo>]</mo></mrow>");
                     }
                     Head::Matrix => self.write_matrix(children, in_exp),
@@ -338,7 +340,7 @@ impl Printer<'_> {
                     Head::Product => self.write_big_op("∏", children, in_exp),
                     Head::Taylor => {
                         self.out.push_str("<mrow><mi>taylor</mi>");
-                        self.write_apply(children, in_exp);
+                        self.write_apply(children, Level::Sum, in_exp);
                         self.out.push_str("</mrow>");
                     }
                 }
@@ -647,27 +649,41 @@ impl Printer<'_> {
                 };
                 self.out.push_str("<mrow>");
                 self.token("mi", display);
-                self.write_apply(args, in_exp);
+                // The equation of `solve` (child 0) prints at relation level, so it is not
+                // parenthesised; every other function's arguments print at sum level.
+                let first = if is_solve_function(name) {
+                    Level::Relation
+                } else {
+                    Level::Sum
+                };
+                self.write_apply(args, first, in_exp);
                 self.out.push_str("</mrow>");
             }
         }
     }
 
     /// Appends `<mo>&#x2061;</mo><mrow><mo>(</mo>args<mo>)</mo></mrow>`: function
-    /// application with the arguments at sum level.
-    fn write_apply(&mut self, args: &[Expr], in_exp: bool) {
+    /// application. The first argument prints at level `first` — relation level for
+    /// `solve`, whose equation is not parenthesised — the rest at sum level.
+    fn write_apply(&mut self, args: &[Expr], first: Level, in_exp: bool) {
         self.out.push_str("<mo>&#x2061;</mo><mrow><mo>(</mo>");
-        self.write_items(args, in_exp);
+        for (i, arg) in args.iter().enumerate() {
+            if i > 0 {
+                self.out.push_str("<mo>,</mo>");
+            }
+            let min = if i == 0 { first } else { Level::Sum };
+            self.write_child(i, arg, min, in_exp);
+        }
         self.out.push_str("<mo>)</mo></mrow>");
     }
 
-    /// Appends `items` at sum level, separated by `<mo>,</mo>`.
-    fn write_items(&mut self, items: &[Expr], in_exp: bool) {
+    /// Appends `items` at level `min`, separated by `<mo>,</mo>`.
+    fn write_items(&mut self, items: &[Expr], min: Level, in_exp: bool) {
         for (i, item) in items.iter().enumerate() {
             if i > 0 {
                 self.out.push_str("<mo>,</mo>");
             }
-            self.write_child(i, item, Level::Sum, in_exp);
+            self.write_child(i, item, min, in_exp);
         }
     }
 

@@ -7,7 +7,7 @@ use super::{
     product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{GREEK_NAMES, capitalize_first};
+use crate::names::{GREEK_NAMES, capitalize_first, is_solve_function};
 
 /// Prints `expr` as math-mode LaTeX. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -157,12 +157,17 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                 out.push_str(" := ");
                 write_loose(rhs, Level::Relation, in_exp, out);
             }),
+            Head::Fn(name) if is_solve_function(name.as_str()) => {
+                write_solve(name.as_str(), children, in_exp, out)
+            }
             Head::Fn(name) => write_fn(name.as_str(), children, in_exp, out),
             Head::Call(name) => write_call(name.as_str(), children, in_exp, out),
             Head::Opaque(name) => write_call(name, children, in_exp, out),
             Head::Vector => {
                 let mut inner = String::new();
-                write_items(children, in_exp, &mut inner);
+                // A list may hold equations, so its items print at relation level, without
+                // parentheses.
+                write_items(children, Level::Relation, in_exp, &mut inner);
                 emit_delimited("[", "]", &inner, out);
             }
             Head::Matrix => write_matrix(children, in_exp, out),
@@ -463,18 +468,34 @@ fn write_frac(out: &mut String, num: &str, den: &str) {
 /// brackets grow when an argument is tall).
 fn write_paren_args(args: &[Expr], in_exp: bool, out: &mut String) {
     let mut inner = String::new();
-    write_items(args, in_exp, &mut inner);
+    write_items(args, Level::Sum, in_exp, &mut inner);
     emit_delimited("(", ")", &inner, out);
 }
 
-/// Appends `items` at sum level, separated by `, `.
-fn write_items(items: &[Expr], in_exp: bool, out: &mut String) {
+/// Appends `items` at level `min`, separated by `, `.
+fn write_items(items: &[Expr], min: Level, in_exp: bool, out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        write_loose(item, Level::Sum, in_exp, out);
+        write_loose(item, min, in_exp, out);
     }
+}
+
+/// Appends `solve(eq, unknowns)`: `\operatorname{solve}` then the arguments inside the
+/// call's parentheses — the equation (child 0) at relation level, so it prints without
+/// parentheses, the unknowns at sum level like any other arguments.
+fn write_solve(name: &str, args: &[Expr], in_exp: bool, out: &mut String) {
+    write_operatorname(name, out);
+    let mut inner = String::new();
+    if let Some((eq, rest)) = args.split_first() {
+        write_loose(eq, Level::Relation, in_exp, &mut inner);
+        if !rest.is_empty() {
+            inner.push_str(", ");
+        }
+        write_items(rest, Level::Sum, in_exp, &mut inner);
+    }
+    emit_delimited("(", ")", &inner, out);
 }
 
 /// Appends a matrix as a `pmatrix` environment: rows separated by ` \\ `, cells by ` & `.
