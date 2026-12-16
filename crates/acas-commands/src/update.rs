@@ -115,6 +115,8 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             let submit_now = form::edit_field(state, field, text);
             // A Declare form's name field re-reads the current declaration or renames the cells.
             declare_form::edit_name(state, field);
+            declare_form::sync_variable_fields(state);
+            form::settle_focus(state);
             // An option letter picked on the form's last field accepts the form at once,
             // exactly as `form.submit` (Enter) would.
             if submit_now {
@@ -128,6 +130,8 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::FormStep(index, step) => {
             form::step_choice(state, index, step);
+            declare_form::sync_variable_fields(state);
+            form::settle_focus(state);
             Vec::new()
         }
         Action::PaletteEdit(text) => {

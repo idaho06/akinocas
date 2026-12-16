@@ -14,6 +14,9 @@
 //!   With Range, submit reads the Bounds field as the interval of the typed declaration
 //!   `name :∈ Domain bounds` (`b :∈ Real (1, inf)`), so the form accepts what a typed
 //!   declaration accepts; a bad bound is the `bounds` field's error `an interval like (1, inf)`.
+//!   `bounds` is enabled only for a Real or Integer domain with the Range interval, `value` only
+//!   for the Value domain (see [`sync_variable_fields`]); a disabled field keeps its text and
+//!   is skipped by the focus keys.
 //! - Function: `name` — `params` — `body`. Submit appends `f(x, y) := body`, which registers the
 //!   name as a function of that arity, so `f(…)` parses as a call afterwards.
 //! - Vector and Matrix ask the dimensions first (`size`, or `rows` and `cols`), then open a
@@ -184,6 +187,28 @@ fn open_variable(state: &mut AppState) {
         form::expr_field("value", "Value", ""),
     ];
     form::open_fields(state, CommandId::new(VARIABLE_ID), fields);
+    sync_variable_fields(state);
+}
+
+/// Enables the Variable form's `bounds` field only for a Real or Integer domain with the
+/// Range interval, and its `value` field only for the Value domain; a no-op on any other form.
+/// Called whenever a choice or the name changes.
+pub(crate) fn sync_variable_fields(state: &mut AppState) {
+    let Some(form) = state.form.as_mut() else {
+        return;
+    };
+    if form.command.as_str() != VARIABLE_ID {
+        return;
+    }
+    let domain = form::field_text(form, "domain");
+    let range = form::field_text(form, "interval") == "Range";
+    for field in &mut form.fields {
+        match field.name.as_str() {
+            "bounds" => field.enabled = range && matches!(domain.as_str(), "Real" | "Integer"),
+            "value" => field.enabled = domain == "Value",
+            _ => {}
+        }
+    }
 }
 
 /// The Variable form's `name` edit: the `domain`, `interval` and `bounds` fields are set again

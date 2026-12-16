@@ -44,7 +44,7 @@ impl Form {
 
     /// Draws the open form of `state` into `ui`, when there is one: the command's display name
     /// first, then one row per field — a text edit for the expression (field 0) and every
-    /// non-choice argument, one `selectable_label` per option of a choice with the current
+    /// non-choice argument (greyed and read-only while the field is disabled), one `selectable_label` per option of a choice with the current
     /// one marked — and the field's error under its row in the error colour. Returns the
     /// actions the widgets collected — a text edit's `FormEdit(index, text)` when it changed,
     /// a clicked option's `FormEdit(index, letter)` — for the caller to dispatch after drawing,
@@ -66,6 +66,7 @@ impl Form {
                 // The focused field's label is marked: a choice row has no caret, so without
                 // it nothing shows which field takes the keys.
                 let label = egui::RichText::new(&field.label);
+                let label = if field.enabled { label } else { label.weak() };
                 let label_id = if index == form.focus {
                     let color = ui.visuals().selection.stroke.color;
                     ui.label(label.strong().color(color)).id
@@ -87,7 +88,8 @@ impl Form {
                         let mut text = field.text.clone();
                         // The field is named by its label for screen readers.
                         let response = ui
-                            .add(
+                            .add_enabled(
+                                field.enabled,
                                 egui::TextEdit::singleline(&mut text)
                                     .id(field_id(index))
                                     .desired_width(FIELD_WIDTH),

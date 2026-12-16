@@ -286,19 +286,19 @@ fn default_text(name: &str, defaults: &BTreeMap<String, ArgValue>) -> String {
 }
 
 /// `Action::FormFocus(index)`: the
-/// clicked field `index` becomes the focused field. A no-op without a form or when `index` is
-/// out of range.
+/// clicked field `index` becomes the focused field. A no-op without a form, when `index` is
+/// out of range or when the field is disabled.
 pub(crate) fn focus_field(state: &mut AppState, index: usize) {
     if let Some(form) = state.form.as_mut()
-        && index < form.fields.len()
+        && form.fields.get(index).is_some_and(|field| field.enabled)
     {
         form.focus = index;
     }
 }
 
-/// `form.next`/`form.prev`: moves the focus one field forward or backward, wrapping around —
-/// past the last field back to the expression, before the first to the last. A no-op without
-/// an open form.
+/// `form.next`/`form.prev`: moves the focus to the next or previous enabled field, wrapping
+/// around — past the last field back to the expression, before the first to the last. A no-op
+/// without an open form.
 pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
     let Some(form) = state.form.as_mut() else {
         return;
@@ -307,11 +307,28 @@ pub(crate) fn move_focus(state: &mut AppState, forward: bool) {
     if len == 0 {
         return;
     }
-    form.focus = if forward {
-        (form.focus + 1) % len
-    } else {
-        (form.focus + len - 1) % len
-    };
+    let step = if forward { 1 } else { len - 1 };
+    let mut next = form.focus;
+    for _ in 0..len {
+        next = (next + step) % len;
+        if form.fields[next].enabled {
+            form.focus = next;
+            return;
+        }
+    }
+}
+
+/// Moves the focus on to the next enabled field when the focused one is disabled: a choice
+/// picked on the field before a field it disables leaves the focus there. A no-op otherwise.
+pub(crate) fn settle_focus(state: &mut AppState) {
+    if state
+        .form
+        .as_ref()
+        .and_then(|form| form.fields.get(form.focus))
+        .is_some_and(|field| !field.enabled)
+    {
+        move_focus(state, true);
+    }
 }
 
 /// `Action::FormStep(index, step)` (`←`/`→` in a choice field): the choice field `index`
@@ -394,6 +411,9 @@ pub(crate) fn edit_field(state: &mut AppState, index: usize, text: String) -> bo
         return false;
     }
     let field = &mut form.fields[index];
+    if !field.enabled {
+        return false;
+    }
     field.error = None;
     let last = index + 1 >= len;
     let mut picked = false;
