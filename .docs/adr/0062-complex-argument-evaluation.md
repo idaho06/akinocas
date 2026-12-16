@@ -29,8 +29,7 @@ Derive writes every hyperbolic function as exponentials (`SINH(x)` → `#e^x/2-#
      `asin(b*i) = ln(b + sqrt(b^2+1))*i`, `acos(b*i) = pi/2 - asin(b*i)`; and `atan(b*i) = ln((1+b)/(1-b))/2*i` for `|b| < 1`.
 3. **Spelling.** The hyperbolic parts stay `cosh` and `sinh`: `sin(3+4i)` → `sin(3)*cosh(4) + cos(3)*sinh(4)*i`. The result equals Derive's in value; the spelling differs (a recorded difference, as for `sinh(x)` alone). A logarithm is whatever symplex prints
    for the simplified part (`ln(2 + sqrt(3))` against Derive's `LN(2)-2*LN(SQRT(3)+1)`), so tests compare by value.
-4. **Left as typed:** the reciprocal functions (`sec`, `csc`, `cot`, `sech`, …) of a complex constant, `atan` of a pure imaginary beyond the unit disc (`atan(2i)`: Derive answers `-pi/2 + ln(3)*i/2`, the C99 and mpmath value is `+pi/2`), `acosh(2)`, a decimal argument
-   (`approximate` evaluates it), a symbolic real argument of `asin`/`acos` (`re(asin(x))` is a piecewise; plots already draw it), a variable declared Complex. Expand, Factor and Approximate do not change.
+4. **Left as typed:** the reciprocal functions (`sec`, `csc`, `cot`, `sech`, …) of a complex constant, `atan` of a pure imaginary beyond the unit disc (`atan(2i)`: Derive answers `-pi/2 + ln(3)*i/2`, the C99 and mpmath value is `+pi/2`), `acosh(2)`, a symbolic real argument of `asin`/`acos` (`re(asin(x))` is a piecewise; plots already draw it), a variable declared Complex. Expand, Factor and Approximate do not change.
 5. **Nothing else changes:** no change to `acas-expr`, the session, the engine settings, the forms, the MCP schema or the `.acas` format.
 
 ## Consequences
