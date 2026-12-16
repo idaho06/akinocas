@@ -208,7 +208,8 @@ Implemented in P6.4 (Proposed where marked P):
 - **Every form can be completed with `Enter` alone (P)**, because every field has a default. The
   "one letter + Enter" rhythm of Derive's keystroke recipes depends on this.
 - **The Declare forms (ADR 0040)** are App commands' forms without an expression field:
-  Variable… keeps Derive's prompts (name, domain, interval, value); Function… asks name,
+  Variable… keeps Derive's prompts (name, domain, interval, value), and its Interval choice has a Range entry
+  with a Bounds field, `(1, inf)` (**Proposed**, ADR 0061); Function… asks name,
   parameters, definition and appends `f(x, y) := body`; Vector…/Matrix… ask the dimensions
   first (size, or rows and cols), then open a second form with one field per component/cell
   (`v[1]`, `A[1,2]`, pre-filled `0`), and append `v := […]` / `A := [[…]]` — one undo step each.

@@ -97,8 +97,8 @@ The code before Phase 9:
      - it starts from the name's current declaration;
      - Value appends a definition `x := …`.
 
-     Nonscalar and Interval with bounds are not offered in 0.1.0, because the engine has no
-     such assumptions.
+     Nonscalar is not offered in 0.1.0, because the engine has no such assumption. Interval with
+     bounds, not offered in 0.1.0 for the same reason, is [ADR 0061](0061-declare-with-an-interval.md).
    - The form appends the entry as one undo step.
    - A later declaration of the same name wins (check 45).
    - **The entries are the only source of declarations, so deleting the entry drops the

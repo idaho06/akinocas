@@ -246,6 +246,11 @@ From lowest to highest:
   Derive's four, `(0, inf)`, `[0, inf)`, `(-inf, 0)`, `(-inf, 0]` (`∞` for `inf`), or absent
   (All); Complex takes none. Anything else is the error `BadDeclaration`. Canonical text:
   `x :∈ Real (0, inf)`. Decided by the owner on 2026-12-08.
+  **Proposed (ADR 0061):** any interval with exact bounds is also read, `b :∈ Real (1, inf)`, `Real [1, inf)`,
+  `Real (-inf, 5]`, `Real (-1/2, 3)`: each bound is an integer, a decimal or a fraction with an optional
+  minus, or `inf` / `-inf`; the left bound is less than the right one; an infinite end is open (`[1, inf]` is
+  an error); `(-inf, inf)` is All. Bad bounds are `BadDeclaration`. Canonical text: the input form,
+  `b :∈ Real (1, inf)`.
 - **S4 (D)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 
