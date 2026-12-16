@@ -1,7 +1,7 @@
 //! The server's static content: the `initialize` instructions (the usage manual), the
 //! `acas://syntax` resource — the app's own input-syntax help page rendered as markdown plus the
-//! arbitrary-constants paragraph, so the syntax rows cannot drift from the in-app help — and
-//! the `start_session` prompt.
+//! arbitrary-constants and piecewise paragraphs, so the syntax rows cannot drift from the
+//! in-app help — and the `start_session` prompt.
 
 use std::sync::LazyLock;
 
@@ -69,7 +69,11 @@ is the n-th term (n = 0 is x0), and `iterates(f, x, x0)` without a count lists t
 repeats an earlier one, the repeat included — `iterates(5-6/x, x, 2)` is `[2, 2]` — while no repeat within 1000
 terms is an error that asks for a count. `solve(eq, x)` — also `solve(eq, [x, y])` and `solve([e1, e2], [x, y])` — is
 the list of solutions as equations; a system gives its solution vector (a list of vectors when there are several), and
-no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the factored or expanded form of `u`. So
+no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the factored or expanded form of `u`.
+`piecewise(v1, c1, v2, c2, …)` is the value of the first pair whose condition — a relation such as `r = 1` or
+`x < 0` — holds, and an odd argument count adds a final `else` value used when no condition holds; `sum` and
+`integrate` answer it when the parameter has a special case — `sum(r^n, n, 1, m)` is
+`piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)` — and `plot` refuses it. So
 `simplify solve(sin(x) = 1/2, x)` gives `[x = pi/6, x = 5*pi/6]`, and `approximate #n` of a stored `solve(…)` entry
 gives its decimals.
 
@@ -149,6 +153,15 @@ dependent system or an identity with `@1`, `@2`, … in the order of the unknown
 `[x + y = 27, 2*x + 2*y = 54]` gives `[x = @1, y = 27 - @1]`; `3*x + 1 = 3*x + 1` gives `x = @1`.
 An inconsistent system answers `No solutions found`.";
 
+/// The paragraph the `acas://syntax` resource renders after the Lists section's rows: the
+/// piecewise form in full, which the app's help page shows only through its examples.
+const PIECEWISE_FORM: &str = "\
+`piecewise(v1, c1, v2, c2, …)` is the value of the first pair whose condition — a relation such
+as `r = 1`, `n /= -1` or `x < 0` — holds; an odd argument count adds a final `else` value used
+when no condition holds. `sum` and `integrate` answer it when the parameter has a special case:
+`sum(r^n, n, 1, m)` is `piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)`. `plot` refuses a
+piecewise.";
+
 /// Renders the app's syntax help page as markdown.
 fn render_syntax_text() -> String {
     use std::fmt::Write as _;
@@ -166,6 +179,9 @@ fn render_syntax_text() -> String {
         }
         if section.heading == "Numbers and names" {
             write!(out, "\n\n{ARBITRARY_CONSTANTS}").unwrap();
+        }
+        if section.heading == "Lists" {
+            write!(out, "\n\n{PIECEWISE_FORM}").unwrap();
         }
     }
     out.push('\n');

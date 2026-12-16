@@ -859,7 +859,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case."
     )]
     async fn integrate(
         &self,
@@ -884,7 +884,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case."
     )]
     async fn sum(
         &self,

@@ -142,6 +142,8 @@ pub fn syntax_page() -> HelpPage {
             ("factor(x^2 - 1)", "The factored form: (x + 1)*(x - 1).", "F6a"),
             ("expand((x + 1)^3)", "The expanded form: x^3 + 3*x^2 + 3*x + 1.", "F6a"),
             ("[]", "The empty list.", "F6a"),
+            ("piecewise(m, r = 1, f)", "The value of the first case whose condition holds; a final value without a condition is the else.", "F6b"),
+            ("sum(r^n, n, 1, m)", "A case split on the ratio: the answer is a piecewise.", "F6b"),
         ]),
         ("Definitions and relations", &[
             ("a := 2", "Define the name a.", "S3"),

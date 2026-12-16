@@ -15,8 +15,8 @@ use crate::eval::rational_value;
 /// The expressions to plot for `expr`, in order. A `vector(…)` generator is expanded element by
 /// element; a list or matrix is split into one target per element, except a list of constant
 /// pairs (one point set) and a 2-element list in at most one variable (one parametric curve or
-/// point); anything else is its own target. `iterate(…)`, `iterates(…)` and `solve(…)` and more
-/// than 100 targets are refused.
+/// point); anything else is its own target. `iterate(…)`, `iterates(…)`, `solve(…)` and
+/// `piecewise(…)` and more than 100 targets are refused.
 pub fn plot_targets(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
     let targets = split(expr)?;
     if targets.len() > 100 {
@@ -26,8 +26,8 @@ pub fn plot_targets(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
 }
 
 /// Splits one expression into its targets: a generator is expanded and its elements split as a
-/// list, a list or matrix is split by [`split_list`], `iterate(…)`, `iterates(…)` and `solve(…)`
-/// are refused, anything else is its own target.
+/// list, a list or matrix is split by [`split_list`], `iterate(…)`, `iterates(…)`, `solve(…)`
+/// and `piecewise(…)` are refused, anything else is its own target.
 fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
     match expr {
         Expr::Node(Head::Fn(name), children) if name.as_str() == "vector" => {
@@ -35,7 +35,10 @@ fn split(expr: &Expr) -> Result<Vec<Expr>, PlotError> {
             split(&Expr::Node(Head::Vector, elements))
         }
         Expr::Node(Head::Fn(name), _)
-            if matches!(name.as_str(), "iterate" | "iterates" | "solve") =>
+            if matches!(
+                name.as_str(),
+                "iterate" | "iterates" | "solve" | "piecewise"
+            ) =>
         {
             Err(PlotError::unsupported(name.as_str()))
         }
