@@ -410,6 +410,12 @@ fn the_inverse_tangent_of_a_pure_imaginary_inside_the_unit_disc_is_imaginary() {
 }
 
 #[test]
+fn the_inverse_tangent_of_a_negative_imaginary_has_no_logarithm_of_a_fraction() {
+    assert_eq!(simplify_in("im(atan(-i/2))", real()), "-(ln(3)/2)");
+    assert_eq!(simplify_in("im(atan(-3*i/4))", real()), "-(ln(7)/2)");
+}
+
+#[test]
 fn the_inverse_functions_in_a_larger_expression_split() {
     assert_split_by_value("2*asin(2)+1");
     assert_split_by_value("asin(2)^2");
