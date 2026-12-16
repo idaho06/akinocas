@@ -10,8 +10,8 @@ use acas_expr::build::{call, declare, sym};
 use acas_expr::names::{DECLARATION_INTERVALS, DECLARATION_RANGE};
 use acas_expr::parser::ParseContext;
 use acas_expr::{
-    Bound, Expr, Head, Interval, MathTheme, ParseErrorKind, free_variable_names, is_normal_form,
-    parse_canonical, print_canonical, print_latex, print_mathml, substitute,
+    Bound, Expr, Head, Interval, MathTheme, ParseErrorKind, exact_number, free_variable_names,
+    is_normal_form, parse_canonical, print_canonical, print_latex, print_mathml, substitute,
 };
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -421,4 +421,33 @@ fn mathml_shows_the_bounds_after_a_space() {
         "{negative}"
     );
     assert!(negative.contains("<mo>]</mo>"), "{negative}");
+}
+
+// ---------------------------------------------------------------- exact numbers
+
+#[test]
+fn an_exact_number_reads_its_value() {
+    for (text, value) in [
+        ("3", q(3, 1)),
+        ("-3", q(-3, 1)),
+        ("1/2", q(1, 2)),
+        ("-1/2", q(-1, 2)),
+        ("6/4", q(3, 2)),
+        ("0.5", q(1, 2)),
+        ("-0.25", q(-1, 4)),
+        ("0", q(0, 1)),
+        ("0/5", q(0, 1)),
+    ] {
+        assert_eq!(exact_number(&p(text)), Some(value), "{text}");
+    }
+}
+
+#[test]
+fn anything_else_is_not_an_exact_number() {
+    for text in [
+        "inf", "-inf", "a", "1 + 1", "2^3", "sqrt(2)", "1/0", "pi", "1/x",
+    ] {
+        let parsed = parse_ok(text, &ParseContext::default());
+        assert_eq!(exact_number(&parsed), None, "{text}");
+    }
 }
