@@ -706,7 +706,8 @@ impl Printer<'_> {
     /// Appends `piecewise(v1, c1, …)` as a braced left-aligned table:
     /// `<mrow><mo>{</mo><mtable columnalign="left">` then one `<mtr>` per case (see
     /// [`piecewise_cases`]) — the value in the first `<mtd>`, the condition in the second after
-    /// `<mrow><mtext>if </mtext>` — and `<mtext>otherwise</mtext>` for a final `else` value,
+    /// `<mrow><mtext>if</mtext><mspace/>` — the space is an element because renderers trim an
+    /// `<mtext>`'s trailing space — and `<mtext>otherwise</mtext>` for a final `else` value,
     /// then `</mtable></mrow>`. The value and condition print at their child indices, so a
     /// selection still highlights; the condition prints at relation level, without parentheses.
     fn write_piecewise(&mut self, children: &[Expr], in_exp: bool) {
@@ -718,7 +719,8 @@ impl Printer<'_> {
             self.out.push_str("</mtd><mtd>");
             match condition {
                 Some(condition) => {
-                    self.out.push_str("<mrow><mtext>if </mtext>");
+                    self.out
+                        .push_str("<mrow><mtext>if</mtext><mspace width=\"0.333em\"/>");
                     self.write_child(i + 1, condition, Level::Relation, in_exp);
                     self.out.push_str("</mrow>");
                 }
