@@ -29,7 +29,8 @@ cancel, error display, and a cheaper frame. Several questions were open at the m
 ## Decision
 
 1. **Inequalities and the `or`/`and` heads come after v1.** Solve on an inequality keeps its
-   refusal. ADR 0012's later list records it.
+   refusal. ADR 0012's later list records it. *(2026-12-16: Solve of inequalities is taken up in
+   [ADR 0063](0063-solve-inequalities.md); the `or`/`and` heads stay later.)*
 2. **A second engine command is refused while a job runs**: the status line says `computing… (Esc
    cancels)`. Navigation, Author and Select keep working. A job queue is a post-v1 idea; the owner
    will revisit it.

@@ -286,6 +286,13 @@ From lowest to highest:
   and every other place in R4 are unchanged. Decided by the owner on 2026-12-05
   ([ADR 0025](adr/0025-relations-inside-vectors.md)).
 
+- **R6 (P)** A **chained relation** `a < x < b` is one expression (`Head::Chain`): two `<` or `≤` in
+  ascending order, in either mix (`1 <= x < 5`). It is what Solve gives for a bounded piece of an
+  inequality (`abs(x) < 3` → `-3 < x < 3`). Other chains (`a < b > c`, `a = b = c`, `a > b > c`)
+  stay errors ("relations cannot be chained"). A chain is not a relation for R3: arithmetic on it is
+  "a relation cannot be used here". Simplify and the other commands work on its three parts.
+  ([ADR 0063](adr/0063-solve-inequalities.md))
+
 ## 8. Canonical form (storage format)
 
 - **C1 (D)** On Enter, the parsed AST is printed in canonical form and that text is what is stored.

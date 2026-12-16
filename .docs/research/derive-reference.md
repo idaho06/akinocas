@@ -963,6 +963,14 @@ that printed nothing is not a result.
 133. **The same rows under `Branch:=Real`:** `ASIN(2)` → `pi/2+#i*(LN(2)-2*LN(SQRT(3)+1))`, `SIN(3+4#i)` as in check 127, `LN(-1)` → `pi*#i`. Branch does not change them.
 134. **Derive writes every hyperbolic function as exponentials:** `SINH(x)` → `#e^x/2-#e^(-x)/2`; `TANH(1)` → `(#e^2-1)/(#e^2+1)`; `COSH(4)` is shown as `#e^4/2+#e^(-4)/2`. AkinoCAS keeps `sinh` and `cosh` (a recorded difference; ADR 0062).
 135. **A real base with a complex exponent is not split:** `2^(1+#i)` → `2*#e^(#i*LN(2))`; `2^#i` → `#e^(#i*LN(2))`; `EXP(#i)` → `#e^#i`; `x^#i` → `x^#i`. Only a complex base is (check 130).
+136. **soLve of an inequality gives one entry per piece, and one chained entry for a bounded piece** (`l 1 enter`, 2026-12-16): `x^2>4` → `x>2` and `x<-2` (two entries); `2*x<12` → `x<6`; `-2*x<12` → `x>-6`;
+    `ABS(x)<3` → `-3<x<3`; `x^2<=4` → `-2<=x<=2`; `x^3-x<0` → `x<-1` and `0<x<1`; `1/x>1` → `0<x<1`; `ABS(x-1)>2` → `x<-1` and `x>3`; `x^2-2>0` → `x>SQRT(2)` and `x<-SQRT(2)`;
+    `(x-1)*(x+2)>=0` → `x>=1` and `x<=-2`. The order of the pieces is not always ascending (`x^2>4` is descending, `x^3-x<0` ascending). AkinoCAS answers the pieces ascending.
+137. **No solution, every value and echo:** `x^2<0` → no entry ("No solutions found"); `x^2+1>0` → `x=@1`; `SIN(x)>1/2` → `SIN(x)>1/2` (echoed). AkinoCAS: no entry with a note, `x = @1`, and the inequality echoed.
+138. **`SOLVE(x^2>4,x)`** (Simplify of the function form) → `[x>2,x<-2]`, the vector of the pieces.
+139. **A symbolic coefficient and a second variable:** `k*x<12` (unknown `x`, `k` free) → `x*SIGN(k)<12/ABS(k)`; `2*x+3*y<6` (unknown `x`) → `x<3*(2-y)/2`.
+140. **`AND` and `OR` are not simplified:** `x>1 AND x<5` → `x>1 AND x<5`; `x>1 OR x<-1` → `x>1 OR x<-1`; `x^2>4 AND x>0` (soLve) → `(x>2 OR x<-2) AND x>0`. AkinoCAS has no `and`/`or` heads (ADR 0063).
+141. **Derive's boundary can be wrong:** `(x-1)/(x+1)<=0` → `-1<=x<=1`, which includes the pole at `x = -1`. The right answer is `-1<x<=1`, which symplex gives and AkinoCAS keeps (a decided difference, ADR 0063).
 
 ## 3. Provenance: annotations (M 3.12)
 
