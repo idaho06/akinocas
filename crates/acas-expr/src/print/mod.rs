@@ -42,7 +42,7 @@ pub(crate) fn level_of(expr: &Expr) -> Level {
             // `!` and the transpose print postfix (``A` ``), so they bind at postfix level.
             Head::Factorial | Head::Transpose => Level::Postfix,
             // A declaration binds like a relation: `x :∈ Real (0, inf)`.
-            Head::Declare => Level::Relation,
+            Head::Declare | Head::Chain(_) => Level::Relation,
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Define => {
                 Level::Relation
             }

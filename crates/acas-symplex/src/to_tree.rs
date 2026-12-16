@@ -163,6 +163,10 @@ fn node(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
             })
         }
         Head::Eq | Head::Ne | Head::Gt | Head::Ge | Head::Lt | Head::Le => relation(head, children),
+        // A chain is mapped over its parts by the operations, so it never reaches the engine.
+        Head::Chain(_) => Err(ConvertError::Unsupported(
+            "chained relations have no symplex tree".to_owned(),
+        )),
         Head::Define => Err(ConvertError::Unsupported(
             "definitions have no symplex tree".to_owned(),
         )),

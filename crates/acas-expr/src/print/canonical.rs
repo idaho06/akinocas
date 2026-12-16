@@ -94,6 +94,7 @@ fn write_bare(expr: &Expr, out: &mut String) {
                     None => write_list(children, out),
                 }
             }
+            Head::Chain(_) => todo!("print a chained relation"),
             Head::Declare => write_declare(children, out),
             Head::Define => write_binary(children, out, |target, rhs, out| {
                 write_expr(target, Level::Sum, out);

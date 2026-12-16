@@ -42,6 +42,8 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         | Head::Gt
         | Head::Ge
         | Head::Define => children.len() == 2,
+        // Rule 4: a chained relation has three children.
+        Head::Chain(_) => children.len() == 3,
         Head::Declare => declare_ok(children),
         // Rule 4: unary heads.
         Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,

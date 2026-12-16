@@ -48,7 +48,7 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
     if let Expr::Node(head, children) = expr {
         match head {
             Head::Define => return Err(PlotError::unsupported("a definition")),
-            Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
+            Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge | Head::Chain(_) => {
                 return Err(PlotError::unsupported("an inequality"));
             }
             Head::Matrix => return classify_matrix(children),

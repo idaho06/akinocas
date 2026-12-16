@@ -301,6 +301,7 @@ impl Printer<'_> {
                             None => self.write_list(children, in_exp),
                         }
                     }
+                    Head::Chain(_) => todo!("print a chained relation"),
                     Head::Declare => self.write_declare(children, in_exp),
                     Head::Define => match children {
                         [lhs, rhs] => {

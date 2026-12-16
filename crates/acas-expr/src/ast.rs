@@ -123,6 +123,41 @@ impl Name {
     }
 }
 
+/// The two relations of a chained relation `a < x < b` (see [`Head::Chain`]): each is `<` or `≤`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChainKind {
+    /// `a < x < b`.
+    LtLt,
+    /// `a ≤ x < b`.
+    LeLt,
+    /// `a < x ≤ b`.
+    LtLe,
+    /// `a ≤ x ≤ b`.
+    LeLe,
+}
+
+impl ChainKind {
+    /// The kind whose lower and upper relations are `≤` where the flags say so.
+    pub fn new(lower_closed: bool, upper_closed: bool) -> Self {
+        match (lower_closed, upper_closed) {
+            (false, false) => Self::LtLt,
+            (true, false) => Self::LeLt,
+            (false, true) => Self::LtLe,
+            (true, true) => Self::LeLe,
+        }
+    }
+
+    /// Whether the lower relation `a ? x` is `≤`.
+    pub fn lower_closed(self) -> bool {
+        matches!(self, Self::LeLt | Self::LeLe)
+    }
+
+    /// Whether the upper relation `x ? b` is `≤`.
+    pub fn upper_closed(self) -> bool {
+        matches!(self, Self::LtLe | Self::LeLe)
+    }
+}
+
 /// The operation of a [`Expr::Node`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Head {
@@ -153,6 +188,10 @@ pub enum Head {
     Gt,
     /// `a ≥ b`.
     Ge,
+    /// A chained relation `a < x < b`, `a ≤ x < b`, `a < x ≤ b` or `a ≤ x ≤ b`: three children
+    /// `[a, x, b]`, the kind saying which of the two relations are `≤`. Only an ascending chain
+    /// exists. It is not a relation for [`Head::is_relation`].
+    Chain(ChainKind),
     /// Definition `a := b` or `f(x) := b`.
     Define,
     /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable):

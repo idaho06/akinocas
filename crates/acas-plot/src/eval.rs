@@ -196,6 +196,7 @@ impl<'a> Compiler<'a> {
             // A declaration states an assumption; it
             // has no f64 value to plot.
             Head::Declare => Err(PlotError::unsupported("a declaration")),
+            Head::Chain(_) => Err(PlotError::unsupported("an inequality")),
             Head::Fn(name) => self.fn_call(name, children),
             Head::Call(name) => Err(PlotError::unsupported(name.as_str())),
             Head::Vector => Err(PlotError::unsupported("a vector")),

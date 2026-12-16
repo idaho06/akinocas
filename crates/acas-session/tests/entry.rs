@@ -95,3 +95,12 @@ fn entries_are_shared_between_copies_of_a_session() {
     let first: &Arc<Entry> = &s.entries()[0];
     assert!(Arc::ptr_eq(first, &copy.entries()[0]));
 }
+
+#[test]
+fn a_chained_relation_is_an_equation_entry() {
+    let chain = node(
+        Head::Chain(acas_expr::ChainKind::LtLt),
+        vec![neg(int(3)), sym("x"), int(3)],
+    );
+    assert_eq!(kind_of(chain), EntryKind::Equation);
+}

@@ -151,6 +151,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
                     None => write_list(children, in_exp, out),
                 }
             }
+            Head::Chain(_) => todo!("print a chained relation"),
             Head::Declare => write_declare(children, in_exp, out),
             Head::Define => write_binary(children, in_exp, out, |lhs, rhs, out| {
                 write_loose(lhs, Level::Sum, in_exp, out);
