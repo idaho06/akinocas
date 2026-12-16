@@ -349,22 +349,14 @@ impl Session {
                 "real" if interval == "all" => assumptions.push(format!("{name} real")),
                 _ => {}
             }
-            match interval {
-                "positive" => assumptions.push(format!("{name} > 0")),
-                "negative" => assumptions.push(format!("{name} < 0")),
-                "nonnegative" => assumptions.push(format!("{name} >= 0")),
-                "nonpositive" => assumptions.push(format!("{name} <= 0")),
-                // A range spells one assumption per finite end, the lower end first.
-                "range" => {
-                    if let Some(range) = expr.declaration_interval() {
-                        for (end, lower) in [(&range.lower, true), (&range.upper, false)] {
-                            if let Some(text) = end_assumption(name, end, lower) {
-                                assumptions.push(text);
-                            }
-                        }
+            // When the interval is not All, its bounds: the sign words read as their bounds,
+            // and a range spells one assumption per finite end, the lower end first.
+            if let Some(range) = expr.declaration_interval() {
+                for (end, lower) in [(&range.lower, true), (&range.upper, false)] {
+                    if let Some(text) = end_assumption(name, end, lower) {
+                        assumptions.push(text);
                     }
                 }
-                _ => {}
             }
         }
         assumptions
@@ -516,11 +508,7 @@ fn end_assumption(name: &str, end: &Bound, lower: bool) -> Option<String> {
         (false, false) => "<",
         (false, true) => "<=",
     };
-    let value = if value.is_integer() {
-        value.numer().to_string()
-    } else {
-        format!("{}/{}", value.numer(), value.denom())
-    };
+    // `BigRational`'s display is the exact value in lowest terms (`3`, `-3`, `1/2`, `5/2`).
     Some(format!("{name} {op} {value}"))
 }
 

@@ -166,7 +166,7 @@ fn write_declare(children: &[Expr], out: &mut String) {
                     write_expr(upper, Level::Relation, out);
                     out.push(close);
                 }
-                IntervalPrint::None => {}
+                IntervalPrint::All => {}
             }
         }
         None => write_list(children, out),

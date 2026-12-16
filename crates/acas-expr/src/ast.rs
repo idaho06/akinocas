@@ -407,8 +407,8 @@ impl Expr {
             }),
             "nonnegative" => Some(Interval {
                 lower: Bound {
-                    value: Some(BigRational::from_integer(BigInt::from(0))),
                     closed: true,
+                    ..zero()
                 },
                 upper: infinite(),
             }),
@@ -419,8 +419,8 @@ impl Expr {
             "nonpositive" => Some(Interval {
                 lower: infinite(),
                 upper: Bound {
-                    value: Some(BigRational::from_integer(BigInt::from(0))),
                     closed: true,
+                    ..zero()
                 },
             }),
             DECLARATION_RANGE => range_interval(children),
@@ -455,6 +455,19 @@ impl BoundValue {
     }
 }
 
+/// A plain integer, optionally negated by a `Neg`: `n` or `-n`, as a `BigInt`; `None` for
+/// anything else.
+fn plain_int(expr: &Expr) -> Option<BigInt> {
+    match expr {
+        Expr::Int(n) => Some(n.clone()),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [Expr::Int(n)] => Some(-n.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The bound a declaration's end expression reads as: a finite exact value, or an infinite
 /// end (`inf` / `-inf`). The plain bound forms only — an integer, a decimal, a fraction
 /// `p/q` of two integers with an optional minus on `p`, any of those negated by a `Neg` —
@@ -462,33 +475,21 @@ impl BoundValue {
 /// or negated denominator) gives `None`.
 pub(crate) fn bound_value(expr: &Expr) -> Option<BoundValue> {
     match expr {
-        Expr::Int(n) => Some(BoundValue::Finite(BigRational::from_integer(n.clone()))),
         Expr::Decimal(d) => Some(BoundValue::Finite(d.value()?)),
         Expr::Sym(name) if name.as_str() == "inf" => Some(BoundValue::PosInf),
         Expr::Node(Head::Neg, children) => match children.as_slice() {
-            [Expr::Int(n)] => Some(BoundValue::Finite(BigRational::from_integer(-n.clone()))),
             [Expr::Decimal(d)] => Some(BoundValue::Finite(-d.value()?)),
             [Expr::Sym(name)] if name.as_str() == "inf" => Some(BoundValue::NegInf),
+            [inner] => plain_int(inner).map(|n| BoundValue::Finite(BigRational::from_integer(-n))),
             _ => None,
         },
-        Expr::Node(Head::Div, children) => {
-            let [numer, Expr::Int(denom)] = children.as_slice() else {
-                return None;
-            };
-            let numer = match numer {
-                Expr::Int(n) => n.clone(),
-                Expr::Node(Head::Neg, nums) => match nums.as_slice() {
-                    [Expr::Int(n)] => -n.clone(),
-                    _ => return None,
-                },
-                _ => return None,
-            };
-            if denom.sign() == Sign::NoSign {
-                return None;
-            }
-            Some(BoundValue::Finite(BigRational::new(numer, denom.clone())))
-        }
-        _ => None,
+        Expr::Node(Head::Div, children) => match children.as_slice() {
+            [numer, Expr::Int(denom)] if denom.sign() != Sign::NoSign => Some(BoundValue::Finite(
+                BigRational::new(plain_int(numer)?, denom.clone()),
+            )),
+            _ => None,
+        },
+        _ => plain_int(expr).map(|n| BoundValue::Finite(BigRational::from_integer(n))),
     }
 }
 
@@ -503,26 +504,57 @@ pub fn exact_number(expr: &Expr) -> Option<BigRational> {
 }
 
 /// The interval of a declaration's five-child range shape — children 3 and 4, the two end
-/// expressions — read as an [`Interval`], when they are well formed: each end `open(v)` or
-/// `closed(v)` over a plain bound (see [`bound_value`]), the lower end not `inf`, the upper
-/// end not `-inf`, an infinite end open, and the lower value below the upper one. `None` for
-/// any other shape.
+/// expressions — read as an [`Interval`], when they are well formed (see
+/// [`interval_of_ends`]); `None` for any other shape.
 pub(crate) fn range_interval(children: &[Expr]) -> Option<Interval> {
     let (lower_end, upper_end) = declare_range_ends(children)?;
-    let (lower, lower_value) = read_range_end(lower_end)?;
-    let (upper, upper_value) = read_range_end(upper_end)?;
-    if matches!(lower_value, BoundValue::PosInf)
-        || matches!(upper_value, BoundValue::NegInf)
-        || !lower_value.below(&upper_value)
-    {
-        return None;
-    }
-    Some(Interval { lower, upper })
+    interval_of_ends(lower_end, upper_end)
 }
 
-/// One end expression of a range declaration — `open(v)` or `closed(v)` over a plain bound
-/// `v` — read as its [`Bound`] and its value. An infinite end is never closed.
-fn read_range_end(end: &Expr) -> Option<(Bound, BoundValue)> {
+/// The interval of two range ends — `open(v)` / `closed(v)` nodes — read as an [`Interval`]
+/// when they are well formed: each end over a plain bound (see [`bound_value`]), an
+/// infinite end open, `inf` only on the right, `-inf` only on the left, and the lower value
+/// below the upper one (see [`bounds_well_formed`]). `None` otherwise.
+pub(crate) fn interval_of_ends(lower_end: &Expr, upper_end: &Expr) -> Option<Interval> {
+    let (lower_closed, lower_bound) = range_end_parts(lower_end)?;
+    let (upper_closed, upper_bound) = range_end_parts(upper_end)?;
+    let lower_value = bound_value(lower_bound)?;
+    let upper_value = bound_value(upper_bound)?;
+    if !bounds_well_formed(&lower_value, &upper_value, lower_closed, upper_closed) {
+        return None;
+    }
+    let end = |closed: bool, value: &BoundValue| Bound {
+        value: match value {
+            BoundValue::Finite(v) => Some(v.clone()),
+            BoundValue::PosInf | BoundValue::NegInf => None,
+        },
+        closed,
+    };
+    Some(Interval {
+        lower: end(lower_closed, &lower_value),
+        upper: end(upper_closed, &upper_value),
+    })
+}
+
+/// Whether two bound values with their closed flags form a well-formed interval: an
+/// infinite end is open, `inf` ends only on the right, `-inf` only on the left, and the
+/// lower value is strictly below the upper one.
+pub(crate) fn bounds_well_formed(
+    lower: &BoundValue,
+    upper: &BoundValue,
+    lower_closed: bool,
+    upper_closed: bool,
+) -> bool {
+    !(lower_closed && matches!(lower, BoundValue::NegInf))
+        && !(upper_closed && matches!(upper, BoundValue::PosInf))
+        && !matches!(lower, BoundValue::PosInf)
+        && !matches!(upper, BoundValue::NegInf)
+        && lower.below(upper)
+}
+
+/// One end of a range declaration as stored — `open(v)` or `closed(v)` over the bound `v` —
+/// read as whether the end is closed and its bound expression; `None` for any other shape.
+pub(crate) fn range_end_parts(end: &Expr) -> Option<(bool, &Expr)> {
     let Expr::Node(head, children) = end else {
         return None;
     };
@@ -533,23 +565,16 @@ fn read_range_end(end: &Expr) -> Option<(Bound, BoundValue)> {
         Head::Fn(name) | Head::Call(name) => name.as_str(),
         _ => return None,
     };
-    let closed = match name {
-        "open" => false,
-        "closed" => true,
-        _ => return None,
-    };
-    let value = bound_value(bound)?;
-    if closed && !matches!(value, BoundValue::Finite(_)) {
-        return None;
+    match name {
+        "open" => Some((false, bound)),
+        "closed" => Some((true, bound)),
+        _ => None,
     }
-    let bound = Bound {
-        value: match &value {
-            BoundValue::Finite(v) => Some(v.clone()),
-            BoundValue::PosInf | BoundValue::NegInf => None,
-        },
-        closed,
-    };
-    Some((bound, value))
+}
+
+/// One end of a range declaration: `open(v)` / `closed(v)` over the bound `v`.
+pub(crate) fn range_end(closed: bool, bound: Expr) -> Expr {
+    build::call(if closed { "closed" } else { "open" }, vec![bound])
 }
 
 /// A `Declare` node's children in a declared shape — `[Sym(name), Sym(domain), Sym(interval)]`

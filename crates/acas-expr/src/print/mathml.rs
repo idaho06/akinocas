@@ -404,7 +404,7 @@ impl Printer<'_> {
                         self.out.push(close);
                         self.out.push_str("</mo>");
                     }
-                    IntervalPrint::None => {}
+                    IntervalPrint::All => {}
                 }
                 self.out.push_str("</mrow>");
             }

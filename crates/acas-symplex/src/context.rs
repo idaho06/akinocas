@@ -264,18 +264,18 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
         .filter(|a| a.var.as_str() == name)
         .flat_map(|a| var_domain(&a.domain))
         .collect();
+    if declared
+        .iter()
+        .any(|a| matches!(a, Assumption::Positive | Assumption::Negative))
+    {
+        declared.retain(|a| !matches!(a, Assumption::Real));
+    }
     if declared.is_empty() {
         var_domain(&match settings.domain {
             Domain::Real => VarDomain::Real,
             Domain::Complex => VarDomain::Complex,
         })
     } else {
-        if declared
-            .iter()
-            .any(|a| matches!(a, Assumption::Positive | Assumption::Negative))
-        {
-            declared.retain(|a| !matches!(a, Assumption::Real));
-        }
         declared
     }
 }

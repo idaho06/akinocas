@@ -241,10 +241,11 @@ fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState
                 }
             }
         } else {
+            // Not Range, so the interval is one of the five stored words.
             declare(
                 &name,
                 word_of(&domain, DECLARATION_DOMAINS, "real"),
-                word_of(&interval, &interval_words(), "all"),
+                word_of(&interval, DECLARATION_INTERVALS, "all"),
             )
         }
     };

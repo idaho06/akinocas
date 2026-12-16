@@ -835,55 +835,56 @@ fn declare(
     };
     let domain = domain.to_lowercase();
     let word = domain.as_str();
-    let expr = if let Some(interval) = interval {
-        if !matches!(word, "real" | "integer") {
-            send(
-                reply,
-                McpReply::Text(Err(
-                    "an interval goes with the domain real or integer".to_owned()
-                )),
-            );
-            return;
-        }
-        let ctx = state.session.parse_context();
-        match parse_declaration(&name, &capitalize_first(word), interval, &ctx) {
-            Some(expr) => expr,
-            None => {
-                send(
-                    reply,
-                    McpReply::Text(Err(format!(
-                        "bad interval \"{interval}\": expected exact bounds such as \
-                         (1, inf), [0, 5) or (-inf, -1]"
-                    ))),
-                );
-                return;
+    let expr = match interval {
+        Some(interval) if matches!(word, "real" | "integer") => {
+            let ctx = state.session.parse_context();
+            match parse_declaration(&name, &capitalize_first(word), interval, &ctx) {
+                Some(expr) => expr,
+                None => {
+                    return refuse(
+                        reply,
+                        format!(
+                            "bad interval \"{interval}\": expected exact bounds such as \
+                             (1, inf), [0, 5) or (-inf, -1]"
+                        ),
+                    );
+                }
             }
         }
-    } else if DECLARATION_DOMAINS.contains(&word) {
-        build::declare(&name, word, "all")
-    } else if word != "all" && DECLARATION_INTERVALS.contains(&word) {
-        build::declare(&name, "real", word)
-    } else {
-        let accepted = DECLARATION_DOMAINS
-            .iter()
-            .copied()
-            .chain(
-                DECLARATION_INTERVALS
-                    .iter()
-                    .copied()
-                    .filter(|interval| *interval != "all"),
-            )
-            .collect::<Vec<_>>()
-            .join(", ");
-        send(
-            reply,
-            McpReply::Text(Err(format!(
-                "unknown domain \"{domain}\": expected {accepted}"
-            ))),
-        );
-        return;
+        Some(_) => {
+            return refuse(
+                reply,
+                "an interval goes with the domain real or integer".to_owned(),
+            );
+        }
+        None if DECLARATION_DOMAINS.contains(&word) => build::declare(&name, word, "all"),
+        None if word != "all" && DECLARATION_INTERVALS.contains(&word) => {
+            build::declare(&name, "real", word)
+        }
+        None => {
+            let accepted = DECLARATION_DOMAINS
+                .iter()
+                .copied()
+                .chain(
+                    DECLARATION_INTERVALS
+                        .iter()
+                        .copied()
+                        .filter(|interval| *interval != "all"),
+                )
+                .collect::<Vec<_>>()
+                .join(", ");
+            return refuse(
+                reply,
+                format!("unknown domain \"{domain}\": expected {accepted}"),
+            );
+        }
     };
     append_and_reply(state, expr, None, Provenance::Authored, reply);
+}
+
+/// Replies an error text, appending nothing.
+fn refuse(reply: &Sender<McpReply>, message: String) {
+    send(reply, McpReply::Text(Err(message)));
 }
 
 /// The `name` of a `declare_*` request as a declarable name — a function name when
@@ -898,10 +899,7 @@ fn declared_name(
     match checked_name_text(state, name, reject_builtin) {
         Ok(name) => Some(name),
         Err(error) => {
-            send(
-                reply,
-                McpReply::Text(Err(describe_name_error(name, &error))),
-            );
+            refuse(reply, describe_name_error(name, &error));
             None
         }
     }

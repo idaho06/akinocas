@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use acas_engine::{Capability, EngineError, EvalSettings, VarDomain};
-use acas_expr::build::{add, div, int, mul, neg, sym};
+use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
@@ -27,7 +27,7 @@ use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
 use super::matrix::is_matrix;
-use super::simplify::numeric_value;
+use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex,
 };
@@ -416,7 +416,7 @@ fn shifted_answer(
     let Some(value) = exact_number(bound) else {
         return Ok(None);
     };
-    let end_expr = rational_expr(&value);
+    let end_expr = rational_literal(&value);
     let used: BTreeSet<&str> = all_names(node)
         .into_iter()
         .chain(settings.assumptions.iter().map(|a| a.var.as_str()))
@@ -434,19 +434,15 @@ fn shifted_answer(
     } else {
         VarDomain::Positive
     };
-    let shifted_settings = EvalSettings {
-        assumptions: settings
-            .assumptions
-            .iter()
-            .filter(|a| a.var.as_str() != param)
-            .cloned()
-            .chain([acas_engine::Assumption {
-                var: Name::new(&s),
-                domain: s_domain,
-            }])
-            .collect(),
-        ..settings.clone()
-    };
+    // Every other symbol keeps its declarations; the shifted one is replaced by `s`.
+    let mut shifted_settings = settings.clone();
+    shifted_settings
+        .assumptions
+        .retain(|a| a.var.as_str() != param);
+    shifted_settings.assumptions.push(acas_engine::Assumption {
+        var: Name::new(&s),
+        domain: s_domain,
+    });
     let shifted_node = substitute(node, &[(sym(param), shifted)]);
     let mut sink = Vec::new();
     let result = eval_integral(&shifted_node, &shifted_settings, &mut sink)?;
@@ -487,27 +483,32 @@ fn shift_candidate<'b, 'a>(
         .into_iter()
         .filter(|name| *name != var)
         .find_map(|name| {
-            let bounds = || {
-                settings
-                    .assumptions
-                    .iter()
-                    .filter(|a| a.var.as_str() == name)
-                    .filter_map(|a| match &a.domain {
-                        VarDomain::Above { bound, closed } => Some(End::Lower {
-                            bound,
-                            closed: *closed,
-                        }),
-                        VarDomain::Below { bound, closed } => Some(End::Upper {
-                            bound,
-                            closed: *closed,
-                        }),
-                        _ => None,
-                    })
-            };
-            bounds()
-                .find(|end| matches!(end, End::Lower { .. }))
-                .or_else(|| bounds().find(|end| matches!(end, End::Upper { .. })))
-                .map(|end| (name, end))
+            // One pass over the name's bound declarations: the `Above` end wins over the
+            // `Below` one.
+            let mut upper = None;
+            for end in settings
+                .assumptions
+                .iter()
+                .filter(|a| a.var.as_str() == name)
+                .filter_map(|a| match &a.domain {
+                    VarDomain::Above { bound, closed } => Some(End::Lower {
+                        bound,
+                        closed: *closed,
+                    }),
+                    VarDomain::Below { bound, closed } => Some(End::Upper {
+                        bound,
+                        closed: *closed,
+                    }),
+                    _ => None,
+                })
+            {
+                match end {
+                    End::Lower { .. } => return Some((name, end)),
+                    End::Upper { .. } if upper.is_none() => upper = Some(end),
+                    _ => {}
+                }
+            }
+            upper.map(|end| (name, end))
         })
 }
 
@@ -527,38 +528,20 @@ fn fresh_name(used: &BTreeSet<&str>) -> String {
     }
 }
 
-/// The exact rational `q` as a plain expression: an integer leaf, its negation, or a quotient —
-/// the shapes the parser reads (`3/2` is `Div[3, 2]`).
-fn rational_expr(q: &BigRational) -> Expr {
-    let numer = q.numer();
-    let numerator = if numer.sign() == Sign::Minus {
-        neg(integer(-numer.clone()))
-    } else {
-        integer(numer.clone())
-    };
-    if q.is_integer() {
-        numerator
-    } else {
-        div(numerator, integer(q.denom().clone()))
-    }
-}
-
-/// `n` as an integer leaf: `int` when it fits a `u64`, the `Int` leaf itself otherwise.
-fn integer(n: BigInt) -> Expr {
-    match u64::try_from(&n) {
-        Ok(value) => int(value),
-        Err(_) => Expr::Int(n),
-    }
-}
-
 /// Whether `expr` has a value that does not exist anywhere in its tree: a `zoo` or `nan` leaf,
 /// or a power of the literal zero — unlike an `inf`, which is a value (see [`refused`], which
 /// refuses `inf` as well).
 fn undefined(expr: &Expr) -> bool {
     any_node(expr, &|node| {
         matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
-            || matches!(node, Expr::Node(Head::Pow, args) if matches!(args.as_slice(), [base, _] if is_zero(base)))
+            || zero_base_pow(node)
     })
+}
+
+/// Whether `node` is a `Pow` whose base is the literal integer zero — `0^(n + 1)` at a zero
+/// bound, undefined for a negative exponent.
+fn zero_base_pow(node: &Expr) -> bool {
+    matches!(node, Expr::Node(Head::Pow, args) if matches!(args.as_slice(), [base, _] if is_zero(base)))
 }
 
 /// `F(hi) - F(lo)` for the antiderivative `f` of a definite integral in `var`: every `var`
@@ -669,8 +652,7 @@ fn simplified_once(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// zero (`0^(n + 1)` at a zero bound, undefined for a negative exponent).
 fn refused(expr: &Expr) -> bool {
     any_node(expr, &|node| {
-        is_special_constant(node)
-            || matches!(node, Expr::Node(Head::Pow, args) if matches!(args.as_slice(), [base, _] if is_zero(base)))
+        is_special_constant(node) || zero_base_pow(node)
     })
 }
 

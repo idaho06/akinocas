@@ -6,9 +6,9 @@
 //! matrices, and entry references `#n`.
 //! `parse_canonical_text` parses in the fixed canonical context.
 
-use crate::ast::{BoundValue, Expr, Head, Name, bound_value, build};
+use crate::ast::{BoundValue, Expr, Head, Name, bound_value, build, interval_of_ends, range_end};
 use crate::error::{Hint, ParseError, ParseErrorKind};
-use crate::lexer::{Token, TokenKind, lex};
+use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName, UserNames,
     builtin_accepts, canonical_constant, canonical_function, constant_meaning, greek_letter_name,
@@ -192,7 +192,7 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
             // A `:∈` anywhere makes the whole input a declaration, and a declaration's every
             // bad shape — a character the lexer refuses included — is a `BadDeclaration`
             // spanning the whole input, not a lex error.
-            if has_declare_operator(input) {
+            if contains_declare_operator(input) {
                 return Err(bad_declaration(0..input.len()));
             }
             return Err(err.into());
@@ -432,12 +432,6 @@ fn bad_declaration(span: Range<usize>) -> ParseError {
     }
 }
 
-/// Whether the raw input contains a declare operator — `:∈` or Derive's ASCII `:epsilon` —
-/// which the lexer always reads as a `Declare` token when it reaches it.
-fn has_declare_operator(input: &str) -> bool {
-    input.contains(":\u{2208}") || input.contains(":epsilon")
-}
-
 /// The stored domain of a declaration for the domain word `word`, matched case-insensitively
 /// `Real` → `real`, `COMPLEX` → `complex`. `None` for any
 /// other word.
@@ -493,44 +487,35 @@ fn declaration_interval(
     }
     let lower_value = bound_value(&lower)?;
     let upper_value = bound_value(&upper)?;
-    // An infinite end is open, `inf` ends only on the right, `-inf` only on the left, and
-    // the left bound is below the right one.
-    if (lower_closed && matches!(lower_value, BoundValue::NegInf))
-        || (upper_closed && matches!(upper_value, BoundValue::PosInf))
-        || matches!(lower_value, BoundValue::PosInf)
-        || matches!(upper_value, BoundValue::NegInf)
-        || !lower_value.below(&upper_value)
-    {
-        return None;
-    }
-    // The four zero-bounded intervals and the whole line keep their stored words.
+    // The four zero-bounded intervals and the whole line keep their stored words; an
+    // infinite end is always open. Any other interval is a range, accepted when it reads
+    // back as a well-formed interval (see [`interval_of_ends`]).
     let zero = BigRational::from_integer(BigInt::from(0));
     match (&lower_value, &upper_value) {
-        (BoundValue::Finite(value), BoundValue::PosInf) if *value == zero => {
+        (BoundValue::Finite(value), BoundValue::PosInf) if *value == zero && !upper_closed => {
             Some(DeclarationInterval::Word(if lower_closed {
                 "nonnegative"
             } else {
                 "positive"
             }))
         }
-        (BoundValue::NegInf, BoundValue::Finite(value)) if *value == zero => {
+        (BoundValue::NegInf, BoundValue::Finite(value)) if *value == zero && !lower_closed => {
             Some(DeclarationInterval::Word(if upper_closed {
                 "nonpositive"
             } else {
                 "negative"
             }))
         }
-        (BoundValue::NegInf, BoundValue::PosInf) => Some(DeclarationInterval::Word("all")),
-        _ => Some(DeclarationInterval::Range(
-            range_end(lower_closed, lower),
-            range_end(upper_closed, upper),
-        )),
+        (BoundValue::NegInf, BoundValue::PosInf) if !lower_closed && !upper_closed => {
+            Some(DeclarationInterval::Word("all"))
+        }
+        _ => {
+            let lower_end = range_end(lower_closed, lower);
+            let upper_end = range_end(upper_closed, upper);
+            interval_of_ends(&lower_end, &upper_end)
+                .map(|_| DeclarationInterval::Range(lower_end, upper_end))
+        }
     }
-}
-
-/// One end of a range declaration: `open(v)` / `closed(v)` over the bound `v`.
-fn range_end(closed: bool, bound: Expr) -> Expr {
-    build::call(if closed { "closed" } else { "open" }, vec![bound])
 }
 
 /// Parses one bound of a declaration interval as an ordinary expression over `tokens` (raw,

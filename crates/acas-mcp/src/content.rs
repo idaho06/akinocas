@@ -24,8 +24,9 @@ definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption
 domain real or integer and an `interval` such as `(1, inf)` it declares a bounded range, which
 lets integrals such as `int(1/x^b, x, 1, inf)` answer), `declare_function`/`declare_vector`/
 `declare_matrix` add a function, vector or matrix definition, `reset` clears the session, and
-`save`/`open` persist it as `*.acas` files under the server's working directory only. `settings` lists the session's settings and `set_setting`
-changes one of them (one undo step, saved with the session).
+`save`/`open` persist it as `*.acas` files under the server's working directory only.
+`settings` lists the session's settings and `set_setting` changes one of them (one undo step,
+saved with the session).
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
 canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by

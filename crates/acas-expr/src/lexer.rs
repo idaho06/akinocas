@@ -245,6 +245,12 @@ pub fn is_valid_name(text: &str) -> bool {
     is_name_start(first) && text.chars().count() <= MAX_NAME_LEN && chars.all(is_name_char)
 }
 
+/// Whether the raw input contains a declare operator — `:∈` or Derive's ASCII `:epsilon`
+/// spelling — which [`lex`] reads as a [`TokenKind::Declare`] when it reaches it.
+pub fn contains_declare_operator(input: &str) -> bool {
+    input.contains(":\u{2208}") || input.contains(":epsilon")
+}
+
 /// A cursor over the input: a peekable char iterator with byte indices, plus the byte offset just
 /// past the last consumed char.
 struct Lexer<'a> {

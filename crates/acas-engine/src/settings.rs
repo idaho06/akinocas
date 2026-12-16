@@ -89,7 +89,7 @@ impl Assumption {
         let tail = tail.trim_start();
         // A comparison's right side is an exact number: zero gives the sign domain, any other
         // value gives Above or Below with the bound as parsed.
-        let domain = [
+        let comparison = [
             (">=", true, true),
             ("<=", true, false),
             (">", false, true),
@@ -98,32 +98,30 @@ impl Assumption {
         .into_iter()
         .find_map(|(op, closed, above)| {
             tail.strip_prefix(op).map(|rhs| (rhs.trim(), closed, above))
-        })
-        .map(|(rhs, closed, above)| {
-            let bound = parse_canonical(rhs).map_err(|_| refused(text))?;
-            let value = exact_number(&bound).ok_or_else(|| refused(text))?;
-            Ok(if value == BigRational::ZERO {
-                match (above, closed) {
-                    (true, false) => VarDomain::Positive,
-                    (true, true) => VarDomain::NonNegative,
-                    (false, false) => VarDomain::Negative,
-                    (false, true) => VarDomain::NonPositive,
-                }
-            } else if above {
-                VarDomain::Above { bound, closed }
-            } else {
-                VarDomain::Below { bound, closed }
-            })
-        })
-        .transpose()?
-        .or(match tail {
-            "real" => Some(VarDomain::Real),
-            "complex" => Some(VarDomain::Complex),
-            "integer" => Some(VarDomain::Integer),
-            _ => None,
         });
-        let Some(domain) = domain else {
-            return Err(refused(text));
+        let domain = match comparison {
+            Some((rhs, closed, above)) => {
+                let bound = parse_canonical(rhs).map_err(|_| refused(text))?;
+                let value = exact_number(&bound).ok_or_else(|| refused(text))?;
+                if value == BigRational::ZERO {
+                    match (above, closed) {
+                        (true, false) => VarDomain::Positive,
+                        (true, true) => VarDomain::NonNegative,
+                        (false, false) => VarDomain::Negative,
+                        (false, true) => VarDomain::NonPositive,
+                    }
+                } else if above {
+                    VarDomain::Above { bound, closed }
+                } else {
+                    VarDomain::Below { bound, closed }
+                }
+            }
+            None => match tail {
+                "real" => VarDomain::Real,
+                "complex" => VarDomain::Complex,
+                "integer" => VarDomain::Integer,
+                _ => return Err(refused(text)),
+            },
         };
         Ok(Assumption {
             var: Name::new(name),

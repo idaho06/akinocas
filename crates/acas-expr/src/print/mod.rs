@@ -276,7 +276,7 @@ pub(crate) fn interval_print<'a>(
         Some(IntervalPrint::Shape(shape))
     } else {
         // `all` — and an unknown word — print no interval.
-        Some(IntervalPrint::None)
+        Some(IntervalPrint::All)
     }
 }
 
@@ -285,7 +285,7 @@ pub(crate) enum IntervalPrint<'a> {
     /// One of the four stored words, as its fixed shape.
     Shape(IntervalShape),
     /// No interval (`all`).
-    None,
+    All,
     /// A range of exact bounds: each end's delimiter — `(`/`[` on the left, `)`/`]` on the
     /// right — and its bound expression.
     Range((char, &'a Expr), (char, &'a Expr)),
@@ -295,22 +295,12 @@ pub(crate) enum IntervalPrint<'a> {
 /// `]` on the right — and its bound expression; `None` when `end` is not `open(v)` /
 /// `closed(v)`.
 pub(crate) fn range_end_delimiter(end: &Expr, left: bool) -> Option<(char, &Expr)> {
-    let Expr::Node(head, children) = end else {
-        return None;
-    };
-    let [bound] = children.as_slice() else {
-        return None;
-    };
-    let name = match head {
-        Head::Fn(name) | Head::Call(name) => name.as_str(),
-        _ => return None,
-    };
-    let delimiter = match (name, left) {
-        ("open", true) => '(',
-        ("closed", true) => '[',
-        ("open", false) => ')',
-        ("closed", false) => ']',
-        _ => return None,
+    let (closed, bound) = crate::ast::range_end_parts(end)?;
+    let delimiter = match (closed, left) {
+        (false, true) => '(',
+        (true, true) => '[',
+        (false, false) => ')',
+        (true, false) => ']',
     };
     Some((delimiter, bound))
 }

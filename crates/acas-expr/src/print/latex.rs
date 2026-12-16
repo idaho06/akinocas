@@ -223,7 +223,7 @@ fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
                     write_loose(upper, Level::Relation, in_exp, out);
                     out.push(close);
                 }
-                IntervalPrint::None => {}
+                IntervalPrint::All => {}
             }
         }
         None => write_list(children, in_exp, out),
