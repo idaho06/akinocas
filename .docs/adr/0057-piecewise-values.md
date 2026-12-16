@@ -41,7 +41,7 @@ Derive 3.14 (`just derive`, 2026-12-16) never returns a case split; it returns t
    This is a decided difference from Derive, which gives the generic formula and is undefined there.
 5. **Anchoring.** For an indefinite integral whose piecewise answer has a branch containing `ln`, every branch `v` becomes `v - v[x := 1]` (Derive's form). Other integrals and all definite integrals are not changed.
 6. **Printing:** LaTeX `\begin{cases} … \end{cases}` with `\text{if}` and `\text{otherwise}`; MathML an `mrow` with a `{` and a left-aligned `mtable`; the canonical text is the call.
-7. **`plot` of a piecewise** answers `cannot plot piecewise`; plotting the branches is later work. The MCP instructions and the `acas://syntax` text describe the form.
+7. **`plot` of a piecewise** answered `cannot plot piecewise` in Phase 14; [ADR 0059](0059-plot-piecewise.md) plots it pointwise. The MCP instructions and the `acas://syntax` text describe the form.
 
 ## Consequences
 

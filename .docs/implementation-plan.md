@@ -3931,5 +3931,20 @@ sign of a bound or parameter. They now answer the antiderivative at the bounds, 
 - **Known limits:** an interval that crosses a singularity is answered like Derive does (the warning says so); `1/(x^2+k)` comes out as symplex's complex-logarithm form, not Derive's `atan`;
   `(a*x+b)^n` nests two case splits; improper integrals and Derive's `?` for a bound at a pole still echo; `ln(abs(b))` where Derive prints `LN(b)`; no numeric sample check.
 
+## Phase 16 — Plot a `piecewise`, case by case (ADR 0059)
+
+`plot` refused every `piecewise` (`cannot plot piecewise`). The f64 evaluator of `acas-plot` gets a piecewise node (first true case, `else`, or `NaN`), and the adaptive sampler cuts a line at a
+jump, so the cases of the geometric-sum and integral answers draw, and `floor`/`sign` steps lose their vertical bars.
+
+- **P16.0** ADR 0059, docs — done.
+- **P16.1** evaluator node and targets (`acas-plot`) — planned.
+- **P16.2** the jump cut in the adaptive sampler — planned.
+- **P16.3** MCP text, commands and end-to-end tests — planned.
+- **P16.4** a vibe simplify pass over the feats — planned.
+- **P16.5** replay (`r8-plot-piecewise.txt`), docs, owner window check — planned.
+
+- **Known limits:** a lone `r = 1` case is one sample and never shows by itself; no open/closed circles at a jump; an implicit curve with a `piecewise` can show a spurious contour at a jump;
+  parameters must be defined.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

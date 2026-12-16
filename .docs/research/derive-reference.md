@@ -1203,7 +1203,7 @@ not test it.
 | D26 | Aspect-ratio control ("circle looks round") | aspect lock in the options form (v1, plotting.md §1) | already covered; a one-key toggle later | — |
 | D27 | Cross coordinates copyable into the algebra window | absent | later (owner, 2026-12-02): key to insert cross x or (x, y) into the author line | — |
 | D28 | Split windows, forked history | single document | skip (tabs/second document instead) | — |
-| D29 | IF / ITERATES / CHI / FIT / TRUTH_TABLE / user programs, utility libraries | absent | later | Unverified |
+| D29 | IF / ITERATES / CHI / FIT / TRUTH_TABLE / user programs, utility libraries | absent (`piecewise` plots pointwise, ADR 0059; whether Derive joins an `IF` jump is unverified, the plot windows cannot be captured headless) | later | Unverified |
 | D30 | Export to Basic/C/Fortran/Pascal | LaTeX export | skip | — |
 | D31 | 3D wireframe | out of v1 | later (ADR 0012) | — |
 | D32 | Printable session record (input vs output styling) | LaTeX export | adopt: export marks input vs result | — |

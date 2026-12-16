@@ -38,6 +38,7 @@
   own. Reasons: no engine round trip per point, fast enough for 2D, independent of the engine.
   (symplex also offers `compile(&["x"])`, an alternative to evaluate in the spike.)
 - Domain errors (log of a negative, division by zero) produce `NaN` → a gap in the curve.
+- `piecewise(v1, c1, …)` evaluates pointwise (ADR 0059): the first case whose relation holds gives the value, no case gives `NaN` (a gap); a jump between cases cuts the line like a gap or a pole.
 - What it cannot compute in real f64 (`erf`, `gamma`, `i`, calculus heads, …) is refused with
   `cannot plot …` (ADR 0028 §6).
 
