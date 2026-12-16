@@ -1,0 +1,12 @@
+# `piecewise(v1, c1, …)` evaluated by Simplify. Line: `input ==> Simplify result`.
+
+# A condition that is decided picks its value; the first true pair wins.
+piecewise(1, 2 = 1, 3)  ==>  3
+piecewise(m, 1 = 1, f)  ==>  m
+piecewise(x, 2 /= 1, 0)  ==>  x
+piecewise(a, 1 /= 1, b, 2 = 2, c)  ==>  b
+
+# A condition that stays undecided keeps the piecewise as it is.
+piecewise(m, r = 1, f)  ==>  piecewise(m, r = 1, f)
+piecewise(m, r = 1, f, r /= 1)  ==>  piecewise(m, r = 1, f, r /= 1)
+piecewise(1/3, r /= 1, 2)  ==>  piecewise(1/3, r /= 1, 2)

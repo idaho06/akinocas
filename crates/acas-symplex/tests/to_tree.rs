@@ -568,3 +568,57 @@ fn symplex_accepts_every_converted_tree() {
         assert_eq!(ctx.from_tree(&ex.to_tree()), ex, "{e:?}");
     }
 }
+
+// ---------------------------------------------------------------- piecewise
+
+fn eq_t(a: T, b: T) -> T {
+    T::Eq_ {
+        lhs: bx(a),
+        rhs: bx(b),
+    }
+}
+
+fn ne_t(a: T, b: T) -> T {
+    T::Ne {
+        lhs: bx(a),
+        rhs: bx(b),
+    }
+}
+
+#[test]
+fn piecewise_pairs_become_a_piecewise_tree() {
+    let two_cases = func(
+        "piecewise",
+        vec![
+            sym("a"),
+            node(Head::Ne, vec![sym("x"), int(0)]),
+            sym("b"),
+            eq(sym("x"), int(0)),
+        ],
+    );
+    assert_eq!(
+        conv(&two_cases),
+        T::Piecewise {
+            pieces: vec![
+                (s("a"), ne_t(s("x"), num(0, 1))),
+                (s("b"), eq_t(s("x"), num(0, 1))),
+            ]
+        }
+    );
+}
+
+#[test]
+fn a_final_else_value_has_the_condition_true() {
+    let with_else = func("piecewise", vec![sym("m"), eq(sym("r"), int(1)), sym("f")]);
+    assert_eq!(
+        conv(&with_else),
+        T::Piecewise {
+            pieces: vec![(s("m"), eq_t(s("r"), num(1, 1))), (s("f"), T::BoolTrue),]
+        }
+    );
+}
+
+#[test]
+fn a_condition_that_is_not_a_relation_is_malformed() {
+    malformed(&func("piecewise", vec![sym("a"), sym("x"), sym("b")]));
+}

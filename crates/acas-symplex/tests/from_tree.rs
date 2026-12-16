@@ -483,3 +483,91 @@ fn symplex_results_convert() {
         assert!(result.is_ok(), "{e:?} → {result:?}");
     }
 }
+
+// ---------------------------------------------------------------- piecewise
+
+fn eq_t(a: T, b: T) -> T {
+    T::Eq_ {
+        lhs: bx(a),
+        rhs: bx(b),
+    }
+}
+
+fn ne_t(a: T, b: T) -> T {
+    T::Ne {
+        lhs: bx(a),
+        rhs: bx(b),
+    }
+}
+
+#[test]
+fn a_piecewise_with_relation_conditions_is_a_piecewise_call() {
+    let tree = T::Piecewise {
+        pieces: vec![
+            (s("m"), eq_t(s("r"), num("1", "1"))),
+            (s("f"), ne_t(s("r"), num("1", "1"))),
+        ],
+    };
+    let expected = func(
+        "piecewise",
+        vec![
+            sym("m"),
+            eq(sym("r"), int(1)),
+            sym("f"),
+            node(Head::Ne, vec![sym("r"), int(1)]),
+        ],
+    );
+    assert_eq!(back(&tree), expected);
+    assert!(is_normal_form(&back(&tree)));
+}
+
+#[test]
+fn a_final_true_condition_is_the_else_value() {
+    let tree = T::Piecewise {
+        pieces: vec![(s("m"), eq_t(s("r"), num("1", "1"))), (s("f"), T::BoolTrue)],
+    };
+    assert_eq!(
+        back(&tree),
+        func("piecewise", vec![sym("m"), eq(sym("r"), int(1)), sym("f")])
+    );
+}
+
+#[test]
+fn a_piecewise_the_call_cannot_hold_stays_opaque() {
+    // A condition that is not a relation, a true condition before the last pair, and a false
+    // condition have no `piecewise` call, so the node keeps its engine form.
+    for pieces in [
+        vec![(
+            s("a"),
+            T::And {
+                args: vec![s("p"), s("q")],
+            },
+        )],
+        vec![(s("a"), T::BoolTrue), (s("b"), eq_t(s("x"), num("0", "1")))],
+        vec![(s("a"), T::BoolFalse), (s("b"), T::BoolTrue)],
+    ] {
+        let got = back(&T::Piecewise { pieces });
+        assert!(
+            matches!(&got, Expr::Node(Head::Opaque(name), _) if name == "Piecewise"),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_piecewise_survives_the_round_trip_through_the_tree() {
+    for e in [
+        func("piecewise", vec![sym("m"), eq(sym("r"), int(1)), sym("f")]),
+        func(
+            "piecewise",
+            vec![
+                sym("a"),
+                node(Head::Ne, vec![sym("x"), int(0)]),
+                sym("b"),
+                eq(sym("x"), int(0)),
+            ],
+        ),
+    ] {
+        assert_eq!(back(&to_tree(&e).expect("converts")), e);
+    }
+}
