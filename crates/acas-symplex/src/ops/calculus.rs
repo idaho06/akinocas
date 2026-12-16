@@ -4,12 +4,17 @@
 //! passes through unchanged. An integral still unevaluated after symplex's first attempt is
 //! retried once with its integrand simplified first (see [`simplified_integrand`]); a definite
 //! integral symplex proves divergent is `inf` or `-inf` when the integrand's sign is provable on
-//! bounds that do not cross 0 (see [`divergent_answer`]), and one symplex refuses (it cannot
+//! bounds that do not cross 0 (see [`divergent_answer`]), one symplex refuses (it cannot
 //! decide where the integrand is singular) may be answered as the antiderivative at the
-//! bounds with a warning (see [`fallback`]).
+//! bounds with a warning (see [`fallback`]), and one still unevaluated after that is retried
+//! once with a bound-declared parameter shifted by an end of its interval (see
+//! [`shifted_answer`]).
 
-use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::build::{add, int, mul, neg, sym};
+use std::collections::BTreeSet;
+
+use acas_engine::{Capability, EngineError, EvalSettings, VarDomain};
+use acas_expr::build::{add, div, int, mul, neg, sym};
+use acas_expr::exact_number;
 use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
 use acas_expr::substitute;
@@ -23,7 +28,9 @@ use symplex::expr::Ex;
 
 use super::matrix::is_matrix;
 use super::simplify::numeric_value;
-use crate::context::{declare_forced, declared_context, from_ex, new_context, to_ex};
+use crate::context::{
+    all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex,
+};
 use crate::present::{contains_sym, is_zero};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
@@ -163,7 +170,8 @@ fn order_above_cap() -> EngineError {
 /// has a `ln` in a value after the first is anchored at `x = 1` (see [`anchor_at_one`]). A
 /// definite integral symplex proves divergent may answer `inf` / `-inf` (see
 /// [`divergent_answer`]); one it cannot decide may get the `F(b) - F(a)` fallback answer with
-/// a warning (see [`fallback`]).
+/// a warning (see [`fallback`]); one still unevaluated after that may be answered by shifting a
+/// bound-declared parameter by an end of its interval (see [`shifted_answer`]).
 fn eval_integral(
     node: &Expr,
     settings: &EvalSettings,
@@ -205,6 +213,9 @@ fn eval_integral(
                 }
                 if let Some(answer) = fallback(body, var, lo, hi, settings)? {
                     warnings.push(FALLBACK_WARNING.to_owned());
+                    return Ok(answer);
+                }
+                if let Some(answer) = shifted_answer(node, body, var, settings)? {
                     return Ok(answer);
                 }
             }
@@ -357,6 +368,197 @@ fn fallback(
         return Ok(None);
     }
     Ok(Some(candidate))
+}
+
+/// One end of a parameter's declared interval: the bound to shift by, and whether the end
+/// is closed (the bound's value itself is allowed).
+enum End<'a> {
+    /// The lower end (an `Above` declaration): shift `b = L + s`.
+    Lower { bound: &'a Expr, closed: bool },
+    /// The upper end (a `Below` declaration): shift `b = U - s`.
+    Upper { bound: &'a Expr, closed: bool },
+}
+
+/// The shifted-parameter retry for a definite integral `node` whose body is `body` in `var`
+/// that everything before it left unevaluated (see [`eval_integral`]). The candidate parameter
+/// is the first free name of the integrand in name order, other than the integration variable,
+/// that the request declares with a bound (`Above` or `Below`); a sign-only declaration does not
+/// count. The end shifted by is the `Above` bound when there is one (the lower end `L`), else the
+/// `Below` bound (the upper end `U`): the parameter `b` is replaced by `L + s` (lower end) or
+/// `U - s` (upper end), with `s` a fresh name — one occurring nowhere in the integral nor in the
+/// declarations — declared `Positive` for an open end and `NonNegative` for a closed one; every
+/// other symbol keeps its declarations and `b` does not occur in it. The shifted integral runs the
+/// same evaluation (see [`eval_integral`], retries included); its answer is accepted only when
+/// that evaluation produced an answer (not the echo) without a warning — the fallback's answer
+/// is the only warned one — and with no calculus node left in it, and, for a closed end, only
+/// when the answer also holds at `s = 0` (the closed end admits the point where the integral
+/// may diverge: `b >= 1` lets `b = 1`, where ∫₁^∞ 1/x diverges, so symplex refusing the
+/// non-negative shifted symbol is what keeps that case an echo). The accepted answer is unshifted
+/// (`s → b - L`, respectively `s → U - b`) and simplified once (see [`simplified_once`]).
+/// `Ok(None)` when there is no candidate or the attempt yields no answer; the integral then
+/// echoes, and the attempt itself never pushes a warning.
+fn shifted_answer(
+    node: &Expr,
+    body: &Expr,
+    var: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let Expr::Sym(var_name) = var else {
+        return Ok(None);
+    };
+    let Some((param, end)) = shift_candidate(body, var_name.as_str(), settings) else {
+        return Ok(None);
+    };
+    let (bound, closed, lower) = match &end {
+        End::Lower { bound, closed } => (bound, *closed, true),
+        End::Upper { bound, closed } => (bound, *closed, false),
+    };
+    let Some(value) = exact_number(bound) else {
+        return Ok(None);
+    };
+    let end_expr = rational_expr(&value);
+    let used: BTreeSet<&str> = all_names(node)
+        .into_iter()
+        .chain(settings.assumptions.iter().map(|a| a.var.as_str()))
+        .collect();
+    let s = fresh_name(&used);
+    // `b = L + s` for the lower end, `b = U - s` for the upper end.
+    let shifted = if lower {
+        add(vec![end_expr.clone(), sym(&s)])
+    } else {
+        add(vec![end_expr.clone(), neg(sym(&s))])
+    };
+    // `s > 0` for an open end, `s >= 0` for a closed one.
+    let s_domain = if closed {
+        VarDomain::NonNegative
+    } else {
+        VarDomain::Positive
+    };
+    let shifted_settings = EvalSettings {
+        assumptions: settings
+            .assumptions
+            .iter()
+            .filter(|a| a.var.as_str() != param)
+            .cloned()
+            .chain([acas_engine::Assumption {
+                var: Name::new(&s),
+                domain: s_domain,
+            }])
+            .collect(),
+        ..settings.clone()
+    };
+    let shifted_node = substitute(node, &[(sym(param), shifted)]);
+    let mut sink = Vec::new();
+    let result = eval_integral(&shifted_node, &shifted_settings, &mut sink)?;
+    if result == shifted_node || !sink.is_empty() || has_calculus_node(&result) {
+        return Ok(None);
+    }
+    if closed {
+        // The closed end admits `s = 0`: the answer must exist there too.
+        let at_zero = simplified_once(
+            &substitute(&result, &[(sym(&s), int(0))]),
+            &shifted_settings,
+        )?;
+        if undefined(&at_zero) {
+            return Ok(None);
+        }
+    }
+    // Undo the shift: `s = b - L` for the lower end, `s = U - b` for the upper end.
+    let undo = if lower {
+        add(vec![sym(param), neg(end_expr.clone())])
+    } else {
+        add(vec![end_expr, neg(sym(param))])
+    };
+    let unshifted = substitute(&result, &[(sym(&s), undo)]);
+    // Simplify once.
+    Ok(Some(simplified_once(&unshifted, settings)?))
+}
+
+/// The parameter to shift by one of its declared ends, and that end: the first free name of
+/// `body` in name order, other than the integration variable `var`, whose request declarations
+/// include a bound. The end is the `Above` bound when there is one (the lower end), else the
+/// `Below` bound (the upper end). `None` when no such name exists.
+fn shift_candidate<'b, 'a>(
+    body: &'b Expr,
+    var: &str,
+    settings: &'a EvalSettings,
+) -> Option<(&'b str, End<'a>)> {
+    free_names(body)
+        .into_iter()
+        .filter(|name| *name != var)
+        .find_map(|name| {
+            let bounds = || {
+                settings
+                    .assumptions
+                    .iter()
+                    .filter(|a| a.var.as_str() == name)
+                    .filter_map(|a| match &a.domain {
+                        VarDomain::Above { bound, closed } => Some(End::Lower {
+                            bound,
+                            closed: *closed,
+                        }),
+                        VarDomain::Below { bound, closed } => Some(End::Upper {
+                            bound,
+                            closed: *closed,
+                        }),
+                        _ => None,
+                    })
+            };
+            bounds()
+                .find(|end| matches!(end, End::Lower { .. }))
+                .or_else(|| bounds().find(|end| matches!(end, End::Upper { .. })))
+                .map(|end| (name, end))
+        })
+}
+
+/// A name for the shifted symbol that occurs in none of `used`: `s`, then `s1`, `s2`, ….
+fn fresh_name(used: &BTreeSet<&str>) -> String {
+    let mut n = 0;
+    loop {
+        let candidate = if n == 0 {
+            "s".to_owned()
+        } else {
+            format!("s{n}")
+        };
+        if !used.contains(candidate.as_str()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// The exact rational `q` as a plain expression: an integer leaf, its negation, or a quotient —
+/// the shapes the parser reads (`3/2` is `Div[3, 2]`).
+fn rational_expr(q: &BigRational) -> Expr {
+    let numer = q.numer();
+    let numerator = if numer.sign() == Sign::Minus {
+        neg(integer(-numer.clone()))
+    } else {
+        integer(numer.clone())
+    };
+    if q.is_integer() {
+        numerator
+    } else {
+        div(numerator, integer(q.denom().clone()))
+    }
+}
+
+/// `n` as an integer leaf: `int` when it fits a `u64`, the `Int` leaf itself otherwise.
+fn integer(n: BigInt) -> Expr {
+    match u64::try_from(&n) {
+        Ok(value) => int(value),
+        Err(_) => Expr::Int(n),
+    }
+}
+
+/// Whether `expr` has a value that does not exist anywhere in its tree: a `zoo` or `nan` leaf,
+/// or a power of the literal zero — unlike an `inf`, which is a value (see [`refused`], which
+/// refuses `inf` as well).
+fn undefined(expr: &Expr) -> bool {
+    any_node(expr, &|node| {
+        matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
+            || matches!(node, Expr::Node(Head::Pow, args) if matches!(args.as_slice(), [base, _] if is_zero(base)))
+    })
 }
 
 /// `F(hi) - F(lo)` for the antiderivative `f` of a definite integral in `var`: every `var`

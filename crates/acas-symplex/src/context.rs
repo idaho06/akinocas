@@ -8,8 +8,10 @@ use acas_expr::Expr;
 use acas_expr::Head;
 use acas_expr::Name;
 use acas_expr::build::{div, int, mul, sym};
+use acas_expr::exact_number;
 use acas_expr::free_variable_names;
 use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS, is_angle_unit};
+use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
 use symplex::context::Context;
@@ -251,9 +253,12 @@ pub(crate) fn single_var<'a>(vars: &BTreeSet<&'a str>) -> Option<&'a str> {
 }
 
 /// The symplex assumptions for `name`: the request's declarations for it in order, or the
-/// domain's default when it has none.
+/// domain's default when it has none. When any of its declarations gives the name a sign
+/// (a `Positive` or `Negative` class from a bound), the plain `Real` entries of its other
+/// declarations are dropped: a two-sided interval `b > 1, b < 3` declares `[Positive, Real]`,
+/// and the sign class is the one `abs(b)` reads.
 fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
-    let declared: Vec<Assumption> = settings
+    let mut declared: Vec<Assumption> = settings
         .assumptions
         .iter()
         .filter(|a| a.var.as_str() == name)
@@ -265,11 +270,18 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
             Domain::Complex => VarDomain::Complex,
         })
     } else {
+        if declared
+            .iter()
+            .any(|a| matches!(a, Assumption::Positive | Assumption::Negative))
+        {
+            declared.retain(|a| !matches!(a, Assumption::Real));
+        }
         declared
     }
 }
 
-/// Maps one `VarDomain` to its symplex assumptions.
+/// Maps one `VarDomain` to its symplex assumptions. symplex has no interval assumptions, so a
+/// bound declaration keeps only the sign class its value implies (see [`bound_sign`]).
 fn var_domain(domain: &VarDomain) -> Vec<Assumption> {
     match domain {
         VarDomain::Real => vec![Assumption::Real],
@@ -279,7 +291,20 @@ fn var_domain(domain: &VarDomain) -> Vec<Assumption> {
         VarDomain::Negative => vec![Assumption::Negative],
         VarDomain::NonNegative => vec![Assumption::Real, Assumption::NonNegative],
         VarDomain::NonPositive => vec![Assumption::Real, Assumption::NonPositive],
-        VarDomain::Above { .. } | VarDomain::Below { .. } => vec![Assumption::Real],
+        VarDomain::Above { bound, .. } => bound_sign(bound, true),
+        VarDomain::Below { bound, .. } => bound_sign(bound, false),
+    }
+}
+
+/// The symplex assumptions of one bound declaration: the sign class the bound's value implies
+/// — `Positive` for an `Above` bound above 0, `Negative` for a `Below` bound below 0, plain
+/// `Real` when the bound is on the other side of 0. Open and closed ends give the same class
+/// (a zero bound never reaches here: it reads as a sign domain).
+fn bound_sign(bound: &Expr, above: bool) -> Vec<Assumption> {
+    match exact_number(bound).map(|value| value.numer().sign()) {
+        Some(Sign::Plus) if above => vec![Assumption::Positive],
+        Some(Sign::Minus) if !above => vec![Assumption::Negative],
+        _ => vec![Assumption::Real],
     }
 }
 
