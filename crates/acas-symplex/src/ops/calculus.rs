@@ -4,6 +4,9 @@
 //! passes through unchanged.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
+use acas_expr::build::{add, int, neg};
+use acas_expr::names::is_piecewise_function;
+use acas_expr::substitute;
 use acas_expr::{Expr, Head};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
@@ -138,7 +141,8 @@ fn order_above_cap() -> EngineError {
 
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`
 /// with respect to `x` (the bounds may be infinite). A variable that is not a symbol stays
-/// unchanged.
+/// unchanged. An indefinite integral whose answer carries a `piecewise` with a `ln` in a value
+/// after the first is anchored at `x = 1` (see [`anchor_at_one`]); a definite integral is not.
 fn eval_integral(
     node: &Expr,
     children: &[Expr],
@@ -152,6 +156,7 @@ fn eval_integral(
     let Expr::Sym(name) = var else {
         return Ok(node.clone());
     };
+    let var_symbol = Expr::Sym(name.clone());
     let parts: &[&Expr] = match bounds {
         None => &[body],
         Some((lo, hi)) => &[body, lo, hi],
@@ -162,7 +167,66 @@ fn eval_integral(
         None => parts[0].integrate(&var),
         Some(_) => parts[0].integrate_definite(&var, &parts[1], &parts[2]),
     };
-    finish(node, &result)
+    let expr = finish(node, &result)?;
+    Ok(match bounds {
+        None => anchor_at_one(&expr, &var_symbol),
+        Some(_) => expr,
+    })
+}
+
+/// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
+/// (the 3rd, 5th, … argument, the `else` value included) contains a `ln` call: every value `v` of
+/// that piecewise becomes `v - v[x := 1]`, its conditions staying unchanged. The antiderivative
+/// that vanishes at `x = 1` keeps the case split continuous at the special parameter — the limit
+/// of `(x^(n+1) - 1)/(n + 1)` as `n → -1` is `ln(x)`. The answer is walked for piecewise calls,
+/// because symplex factors a constant out (`int(c*x^n, x)` answers `c*piecewise(…)`); a
+/// piecewise nested in a value of another piecewise is a value like any other, not walked as a
+/// piecewise. A `ln` only in the first (generic) value, a piecewise whose later values have no
+/// `ln`, and a non-piecewise answer pass through unchanged; symplex simplifies the anchored
+/// result afterwards, so `1^(n+1)` and `ln(1)` fold there, not here.
+fn anchor_at_one(expr: &Expr, var: &Expr) -> Expr {
+    if let Expr::Node(Head::Fn(name), args) = expr
+        && is_piecewise_function(name.as_str())
+    {
+        // The values sit at the even indices (the 1st, 3rd, … argument); those after the first
+        // are the indices 2, 4, ….
+        if !args.iter().skip(2).step_by(2).any(contains_ln) {
+            return expr.clone();
+        }
+        let anchored = args
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                if index % 2 == 0 {
+                    let at_one = substitute(arg, &[(var.clone(), int(1))]);
+                    add(vec![arg.clone(), neg(at_one)])
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect();
+        return Expr::Node(Head::Fn(name.clone()), anchored);
+    }
+    match expr {
+        Expr::Node(head, children) => Expr::Node(
+            head.clone(),
+            children
+                .iter()
+                .map(|child| anchor_at_one(child, var))
+                .collect(),
+        ),
+        _ => expr.clone(),
+    }
+}
+
+/// Whether `expr` contains a call of the function `ln` (`Head::Fn` named `ln`) anywhere in its
+/// tree; a `ln` inside a value nested in a nested piecewise counts too.
+fn contains_ln(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Fn(name), _) if name.as_str() == "ln" => true,
+        Expr::Node(_, children) => children.iter().any(contains_ln),
+        _ => false,
+    }
 }
 
 /// Which side of the point a `Limit` node approaches from.
