@@ -604,7 +604,7 @@ mod tests {
         let err = run(&expr, &vars, &EvalSettings::default()).unwrap_err();
         assert_eq!(
             err,
-            EngineError::Unsupported("solving inequalities is not available yet".into())
+            EngineError::Unsupported("solving ≠ is not available yet".into())
         );
     }
 

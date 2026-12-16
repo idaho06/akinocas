@@ -104,7 +104,7 @@ fn the_chosen_variable_is_solved_for() {
 
 #[test]
 fn an_inequality_inside_a_system_is_refused() {
-    // Like a lone inequality; a system of equations is solved for all its variables.
+    // A system of equations is solved for all its variables, so an inequality has no place in it.
     assert!(matches!(
         run_in(EvalSettings::default(), "[x + y < 3, x - y = 1]", &[]),
         Err(EngineError::Unsupported(_))
@@ -117,16 +117,6 @@ fn several_variables_need_a_choice() {
         run_in(EvalSettings::default(), "a*x + b = 0", &[]),
         Err(EngineError::Unsupported(_))
     ));
-}
-
-#[test]
-fn inequalities_are_not_solved_yet() {
-    match run_in(EvalSettings::default(), "2*x + 3 < 11", &[]) {
-        Err(EngineError::Unsupported(message)) => {
-            assert_eq!(message, "solving inequalities is not available yet")
-        }
-        other => panic!("{other:?}"),
-    }
 }
 
 #[test]
