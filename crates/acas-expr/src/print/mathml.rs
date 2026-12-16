@@ -2,12 +2,12 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    IntervalPrint, Level, SumTerm, abs_literal, declaration_parts, factor_level, interval_print,
-    is_frac, is_int_one, is_negative_literal, is_trailing_deg, leading_minus,
+    IntervalPrint, Level, SumTerm, abs_literal, declaration_parts, domain_letter, factor_level,
+    interval_print, is_frac, is_int_one, is_negative_literal, is_trailing_deg, leading_minus,
     level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
-use crate::names::{GREEK_LETTERS, capitalize_first, is_piecewise_function, is_solve_function};
+use crate::names::{GREEK_LETTERS, is_piecewise_function, is_solve_function};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,7 +353,7 @@ impl Printer<'_> {
 
     /// Appends a declaration: the
     /// name through the child-0 path, so a selection on it still works, then
-    /// `<mo>:∈</mo>`, `<mi mathvariant="normal">Domain</mi>` with the domain capitalised,
+    /// `<mo>:∈</mo>`, `<mi mathvariant="normal">ℝ</mi>` (`ℤ`, `ℂ`) for the domain,
     /// and for one of the four intervals a space (`<mspace width="0.333em"/>`), the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
     /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative —
     /// or, for a range, the space, each end's bracket as `<mo>`, its bound printed as an
@@ -369,9 +369,8 @@ impl Printer<'_> {
                 self.out.push_str("<mrow>");
                 self.write_child(0, name, Level::Sum, in_exp);
                 self.token("mo", ":∈");
-                let domain = capitalize_first(domain);
                 self.out.push_str("<mi mathvariant=\"normal\">");
-                self.escape(&domain);
+                self.escape(domain_letter(domain));
                 self.out.push_str("</mi>");
                 match printed {
                     IntervalPrint::Shape(shape) => {

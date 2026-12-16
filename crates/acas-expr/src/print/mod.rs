@@ -328,6 +328,18 @@ pub(crate) fn product_needs_dot(
         || word_product_dot(prev, factor)
 }
 
+/// The double-struck letter a declaration's domain word prints as: `real` → `ℝ`, `integer` →
+/// `ℤ`, `complex` → `ℂ`; any other word is unchanged. The canonical text keeps the word, which
+/// is also the input form.
+pub(crate) fn domain_letter(domain: &str) -> &str {
+    match domain {
+        "real" => "ℝ",
+        "integer" => "ℤ",
+        "complex" => "ℂ",
+        other => other,
+    }
+}
+
 /// A `Declare` node's children as `(name, domain, interval)` when they have the declared
 /// shape (see [`crate::ast::declare_parts`]); `None` for any other shape, which the printers
 /// fall back to writing as a list.

@@ -7,7 +7,7 @@ use super::{
     level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{GREEK_NAMES, capitalize_first, is_piecewise_function, is_solve_function};
+use crate::names::{GREEK_NAMES, is_piecewise_function, is_solve_function};
 
 /// Prints `expr` as math-mode LaTeX. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -189,7 +189,7 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
 
 /// Appends a declaration: the name
 /// written like any other symbol (Greek and subscripts included), `\mathrel{:\in}`,
-/// `\mathrm{Domain}` with the domain capitalised, then the interval — `\ (0, \infty)`,
+/// `\mathbb{R}`, `\mathbb{Z}` or `\mathbb{C}` for the domain, then the interval — `\ (0, \infty)`,
 /// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` for the four stored words, or
 /// `\ (lower, upper)` with each end's own brackets and the bounds printed as ordinary
 /// expressions for a range — and nothing for `all`.
@@ -201,9 +201,13 @@ fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
                 return;
             };
             write_loose(name, Level::Sum, in_exp, out);
-            out.push_str(" \\mathrel{:\\in} \\mathrm{");
-            out.push_str(&capitalize_first(domain));
-            out.push('}');
+            out.push_str(" \\mathrel{:\\in} ");
+            out.push_str(match domain {
+                "real" => "\\mathbb{R}",
+                "integer" => "\\mathbb{Z}",
+                "complex" => "\\mathbb{C}",
+                other => other,
+            });
             match printed {
                 IntervalPrint::Shape(shape) => {
                     out.push_str("\\ ");

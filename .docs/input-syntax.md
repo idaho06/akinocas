@@ -250,7 +250,7 @@ From lowest to highest:
   `Real (-inf, 5]`, `Real (-1/2, 3)`: each bound is an integer, a decimal or a fraction with an optional
   minus, or `inf` / `-inf`; the left bound is less than the right one; an infinite end is open (`[1, inf]` is
   an error); `(-inf, inf)` is All. Bad bounds are `BadDeclaration`. Canonical text: the input form,
-  `b :∈ Real (1, inf)`.
+  `b :∈ Real (1, inf)`. The entry and the preview show the domain as `ℝ`, `ℤ` or `ℂ`.
 - **S4 (D)** Entry references: `#3` is replaced by **a copy** of entry 3's expression at parse time
   (snapshot semantics, ADR 0007). Referencing a missing entry → error.
 
