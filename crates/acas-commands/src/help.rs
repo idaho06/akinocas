@@ -148,7 +148,8 @@ pub fn syntax_page() -> HelpPage {
         ("Definitions and relations", &[
             ("a := 2", "Define the name a.", "S3"),
             ("x^2 = 4", "An equation.", "S2"),
-            ("x < 1", "An inequality.", "S2"),
+            ("x < 1", "An inequality: Solve answers one entry per piece of its solution.", "S2"),
+            ("-3 < x < 3", "A chained relation, what Solve answers for a bounded piece.", "R6"),
             ("38*42 = 1596", "A relation, to check with K (Check).", "S2"),
             ("38*42 =", "A trailing `=` stores expr = Simplify(expr).", "R1"),
         ]),

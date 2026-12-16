@@ -335,10 +335,7 @@ fn solve_treats_a_vector_equality_as_a_system() {
     let text = res["result"]["content"][0]["text"]
         .as_str()
         .expect("a text block");
-    assert!(
-        text.contains("solving inequalities is not available yet"),
-        "{text}"
-    );
+    assert!(text.contains("solving ≠ is not available yet"), "{text}");
     let (code, _err) = s.finish();
     assert_eq!(code, Some(0));
 }

@@ -82,6 +82,12 @@ the checked answer without it. So
 `simplify solve(sin(x) = 1/2, x)` gives `[x = pi/6, x = 5*pi/6]`, and `approximate #n` of a stored `solve(…)` entry
 gives its decimals.
 
+Inequalities: `solve` of `<`, `<=`, `>` or `>=` in one unknown answers one result per piece of the solution set, ascending.
+A bounded piece is one chained relation `a < x < b` (also `a <= x < b`, `a < x <= b`, `a <= x <= b`: only ascending
+chains exist) — `solve abs(x) < 3` is `-3 < x < 3` — a half line is `x > a`, a point `x = a`, every value `x = @1`, and no
+value is `No solutions found`. `simplify solve(x^2 > 4, x)` is the list `[x < -2, x > 2]`. An inequality the engine cannot
+solve (`sin(x) > 1/2`) comes back as typed. `≠` and systems of inequalities are refused, and `plot` of an inequality is an error.
+
 A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` gives), or `nan`,
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,
 and `approximate` keeps them. The angle units `deg` (also typed `°`) and `rad` are input constants
