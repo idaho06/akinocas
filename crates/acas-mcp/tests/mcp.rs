@@ -409,6 +409,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "`phase`",
         "`compact`",
         "trailing `=`",
+        "chained",
     ] {
         assert!(
             instructions.contains(needle),
@@ -620,6 +621,7 @@ fn solve_advertises_systems_the_unknowns_and_arbitrary_constants() {
     let description = tool["description"].as_str().expect("a description");
     assert!(description.contains("@1"), "{description}");
     assert!(description.contains("dependent"), "{description}");
+    assert!(description.contains("inequalit"), "{description}");
     let vars = tool["inputSchema"]["properties"]["vars"]["description"]
         .as_str()
         .expect("the vars description");

@@ -876,3 +876,42 @@ fn a_divergent_improper_integral_answers_inf_and_an_undecided_one_echoes() {
     );
     assert_eq!(text, "1/t");
 }
+
+#[test]
+fn solve_inequalities_give_the_books_answers() {
+    let mut chat = Chat::new();
+    let pieces = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
+    // Chapter 12: a linear inequality is a half line, and dividing by a negative number flips it.
+    assert_eq!(chat.ok("solve", json!({"expr": "2x<12"})), "x < 6");
+    assert_eq!(chat.ok("solve", json!({"expr": "-2x<12"})), "x > -6");
+    // A bounded piece is one chained entry; two pieces are two entries.
+    assert_eq!(chat.ok("solve", json!({"expr": "abs(x)<3"})), "-3 < x < 3");
+    let text = chat.ok("solve", json!({"expr": "x^2>4"}));
+    assert_eq!(pieces(&text), ["x < -2", "x > 2"], "{text}");
+    let text = chat.ok("solve", json!({"expr": "x^3-x<0"}));
+    assert_eq!(pieces(&text), ["x < -1", "0 < x < 1"], "{text}");
+    // No value, every value, and a single point.
+    let text = chat.ok("solve", json!({"expr": "x^2<0"}));
+    assert!(text.contains("No solutions found"), "{text}");
+    assert_eq!(chat.ok("solve", json!({"expr": "x^2+1>0"})), "x = @1");
+    assert_eq!(chat.ok("solve", json!({"expr": "x^2<=0"})), "x = 0");
+    // The expression form lists the pieces, so a stored entry composes.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "solve(x^2>4, x)"})),
+        "[x < -2, x > 2]"
+    );
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "solve(x^2<0, x)"})),
+        "[]"
+    );
+    // A chain is an expression of its own: typed, stored and simplified part by part.
+    let text = chat.ok("simplify", json!({"expr": "1+1 <= x < 2*3"}));
+    assert_eq!(text, "2 <= x < 6");
+    // An inequality the engine cannot solve comes back as typed.
+    assert_eq!(
+        chat.ok("solve", json!({"expr": "sin(x)>1/2"})),
+        "sin(x) > 1/2"
+    );
+    // `≠` and systems stay refused.
+    assert!(chat.tool("solve", json!({"expr": "x /= 3"})).error);
+}
