@@ -1,0 +1,28 @@
+# Phase 15: a definite integral with symbolic bounds is F(b) - F(a) with a warning (ADR 0058)
+integrate {"expr":"x^n","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"x^n","var":"x","lower":"1","upper":"b"}
+integrate {"expr":"x^n","var":"x","lower":"a","upper":"1"}
+integrate {"expr":"x^a","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"1/x","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"1/x","var":"x","lower":"1","upper":"b"}
+integrate {"expr":"1/(x^2+k)","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"x^n*ln(x)","var":"x","lower":"1","upper":"b"}
+integrate {"expr":"1/(a*x+b)","var":"x","lower":"c","upper":"d"}
+integrate {"expr":"(a*x+b)^n","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"c*x^n","var":"x","lower":"1","upper":"b"}
+# echoes: a bound at the pole or at infinity (Derive prints ?)
+integrate {"expr":"x^n","var":"x","lower":"0","upper":"b"}
+integrate {"expr":"x^n","var":"x","lower":"0","upper":"1"}
+integrate {"expr":"x^n","var":"x","lower":"1","upper":"inf"}
+integrate {"expr":"1/x","var":"x","lower":"0","upper":"1"}
+# no fallback, no warning
+integrate {"expr":"x^2","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"e^(k*x)","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"x^n","var":"x","lower":"1","upper":"2"}
+integrate {"expr":"x^(-2)","var":"x","lower":"-1","upper":"1"}
+# declared symbols: the engine's own answer
+declare {"name":"a","domain":"positive"}
+declare {"name":"b","domain":"positive"}
+declare {"name":"n","domain":"positive"}
+integrate {"expr":"x^n","var":"x","lower":"a","upper":"b"}
+integrate {"expr":"1/x","var":"x","lower":"a","upper":"b"}

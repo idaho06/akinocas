@@ -925,7 +925,7 @@ that printed nothing is not a result.
 117. **Parametric integrals have no case split** (Simplify): `INT(e^(a*x),x)` → `e^(a*x)/(a*LN(e))` (plain `e` is a variable in Derive), `INT(SIN(a*x),x)` → `-COS(a*x)/a`, `INT(COS(n*x),x)` → `SIN(n*x)/n`,
     `INT(x*e^(a*x),x)` → `e^(a*x)*(x/(a*LN(e))-1/(a^2*LN(e)^2))`, `INT(1/(x^2+a),x)` → `ATAN(x/SQRT(a))/SQRT(a)`, `INT(a^x,x)` → `a^x/LN(a)`. AkinoCAS keeps the case (`piecewise(…, a /= 0, x)`).
 118. **`INT(x^n,x,1,2)`** → `(2^(n+1)-1)/(n+1)`; `INT(x^n,x,a,b)` → `(b^(n+1)-a^(n+1))/(n+1)`; `INT(x^n,x,0,1)` → `?`. AkinoCAS answers the first as `piecewise(2^(n + 1)/(n + 1) - 1/(n + 1), n /= -1, ln(2))`
-    and echoes the other two (the symbolic-bounds integral has no closed form there yet).
+    and, since Phase 15, answers the second as `F(b) - F(a)` with a warning (checks 120–123) and echoes the third (Derive's `?`).
 119. **The logarithmic family is anchored at `x = 1`**: `INT(x^n,x)` → `(x^(n+1)-1)/(n+1)`, `INT(x^a,x)` → `(x^(a+1)-1)/(a+1)`, `INT(a*x^n,x)` → `a*(x^(n+1)-1)/(n+1)`,
     `INT(x^n*LN(x),x)` → `(x^(n+1)*((n+1)*LN(x)-1)+1)/(n+1)^2`; `e^(a*x)/a` and `a^x/LN(a)` are not anchored.
 120. **A definite integral with symbolic bounds is `F(b)-F(a)` of the generic antiderivative** (Simplify, 2026-12-16): `INT(x^n,x,1,b)` → `(b^(n+1)-1)/(n+1)`, `INT(x^n,x,a,1)` → `(1-a^(n+1))/(n+1)`,

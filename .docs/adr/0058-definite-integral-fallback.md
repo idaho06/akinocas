@@ -1,6 +1,6 @@
 # ADR 0058 — A definite integral with symbolic bounds falls back to F(b) − F(a), with a warning
 
-- **Status:** **Decided** (owner, 2026-12-16: follow Derive and take the antiderivative at the bounds, but warn in the status bar, in yellow, and hint `declare`; no numeric sample check yet).
+- **Status:** **Decided** (owner, 2026-12-16: follow Derive and take the antiderivative at the bounds, but warn in the status bar, in yellow, and hint `declare`; no numeric sample check yet). Implemented in Phase 15 (2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md](../research/exploring-derive-ch1-14-book-walkthrough-2026-12-15.md), follow-up of
   [ADR 0057](0057-piecewise-values.md) (`integrate(x^n,x,a,b)` was the one echo left).

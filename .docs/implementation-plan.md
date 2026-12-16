@@ -3913,8 +3913,23 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
 - **P14.7** replay (`r6-piecewise.txt`; the ten chapter scenarios change only on the three former `Piecewise` errors), Derive checks and docs — done.
 
 - **Status (2026-12-16):** P14.0–P14.7 done, each test commit before its feat commit; fmt, clippy and the workspace tests green. Known limits: the engine differentiates each case on its own
-  (`diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case); a `<` condition prints as `0 > x` (the engine has no `<`); `integrate(x^n, x, a, b)` with symbolic bounds echoes (Derive:
-  `(b^(n+1)-a^(n+1))/(n+1)`); no plot of a `piecewise`; `and`/`or` conditions.
+  (`diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case); a `<` condition prints as `0 > x` (the engine has no `<`); `integrate(x^n, x, a, b)` with symbolic bounds echoed (closed in Phase 15); no plot of a `piecewise`; `and`/`or` conditions.
+
+## Phase 15 — A definite integral with symbolic bounds is `F(b) - F(a)`, with a warning (ADR 0058)
+
+`integrate(x^n, x, a, b)`, `1/x`, `1/(x^2+k)`, `x^n*ln(x)`, `1/(a*x+b)` and `(a*x+b)^n` between symbolic bounds echoed: symplex refuses a definite integral when it cannot decide the
+sign of a bound or parameter. They now answer the antiderivative at the bounds, as Derive does (the `piecewise` case split stays), and the reply carries a **warning** — a new
+`EngineOutput.warning`, shown in yellow in the status line and as a `warning:` line in the MCP reply — that names the fallback and hints `declare`. Derive checks 120–123.
+
+- **P15.0** ADR 0058 and Derive checks 120–123 — done.
+- **P15.1** the warning channel: `EngineOutput.warning`, `MessageKind::Warning`, `StatusLine.warning` painted with `warn_fg_color`, the Simplify chain carries the first warning, the MCP reply line and `"warning"` field, the CLI's stderr — done.
+- **P15.2** `acas-symplex`: `ops/calculus.rs::fallback`/`definite_from` with structural guards (a bound at `inf`, `zoo`, `nan` or a power of `0` stays an echo; a purely numeric integral keeps the engine's verdict), warnings collected through `simplify::run` — done.
+- **P15.3** MCP instructions and the `integrate` description name the warning and `declare`; end-to-end test through the tools — done.
+- **P15.4** a vibe simplify pass over the feats — done.
+- **P15.5** replay (`r7-definite.txt`; the ten chapter scenarios do not change), docs — done; the owner's window check of the yellow status message is pending.
+
+- **Known limits:** an interval that crosses a singularity is answered like Derive does (the warning says so); `1/(x^2+k)` comes out as symplex's complex-logarithm form, not Derive's `atan`;
+  `(a*x+b)^n` nests two case splits; improper integrals and Derive's `?` for a bound at a pole still echo; `ln(abs(b))` where Derive prints `LN(b)`; no numeric sample check.
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
