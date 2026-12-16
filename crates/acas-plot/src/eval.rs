@@ -213,9 +213,13 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Compiles `Fn(name)[children…]`: an evaluable built-in function, or `cannot plot {name}`.
+    /// Compiles `Fn(name)[children…]`: a `piecewise(…)` call, an evaluable built-in function,
+    /// or `cannot plot {name}`.
     pub(crate) fn fn_call(&self, name: &Name, children: &[Expr]) -> Result<Op, PlotError> {
         let text = name.as_str();
+        if text == names::PIECEWISE_FUNCTION {
+            return self.piecewise(children);
+        }
         let kind = fn_kind(text, children.len()).ok_or_else(|| PlotError::unsupported(text))?;
         let mut ops = self.all(children)?;
         if self.angle == Angle::Degree && is_angle_fn(text) && ops.len() == 1 {
@@ -223,6 +227,49 @@ impl<'a> Compiler<'a> {
             ops.push(fold(Op::Mul(vec![arg, Op::Const(DEG_TO_RAD)])));
         }
         Ok(Op::Fn(kind, ops))
+    }
+
+    /// Compiles `piecewise(v1, c1, v2, c2, …[else])` left to right, so the first error wins: the
+    /// value/condition pairs become the cases, an odd final child the else value.
+    fn piecewise(&self, children: &[Expr]) -> Result<Op, PlotError> {
+        let mut cases = Vec::new();
+        let mut index = 0;
+        while index + 1 < children.len() {
+            let value = self.expr(&children[index])?;
+            let cond = self.condition(&children[index + 1])?;
+            cases.push((cond, value));
+            index += 2;
+        }
+        let otherwise = match children.get(index) {
+            Some(else_value) => Some(Box::new(self.expr(else_value)?)),
+            None => None,
+        };
+        Ok(Op::Piecewise { cases, otherwise })
+    }
+
+    /// Compiles a piecewise condition: a relation node with exactly two sides, whose sides
+    /// compile as ordinary expressions; anything else is `cannot plot a condition`.
+    fn condition(&self, expr: &Expr) -> Result<Cond, PlotError> {
+        let Expr::Node(head, sides) = expr else {
+            return Err(PlotError::unsupported("a condition"));
+        };
+        let rel = match head {
+            Head::Eq => Rel::Eq,
+            Head::Ne => Rel::Ne,
+            Head::Lt => Rel::Lt,
+            Head::Le => Rel::Le,
+            Head::Gt => Rel::Gt,
+            Head::Ge => Rel::Ge,
+            _ => return Err(PlotError::unsupported("a condition")),
+        };
+        let [lhs, rhs] = sides.as_slice() else {
+            return Err(PlotError::unsupported("a condition"));
+        };
+        Ok(Cond {
+            rel,
+            lhs: Box::new(self.expr(lhs)?),
+            rhs: Box::new(self.expr(rhs)?),
+        })
     }
 
     /// Compiles children left to right; the first error wins.
@@ -288,6 +335,71 @@ pub(crate) enum Op {
     /// A complex tree whose value the curve reads as real: the real part when the imaginary
     /// part is negligible, `NaN` (a gap) when it is not.
     Real(Box<COp>),
+    /// `piecewise(v1, c1, …[else])`: the value of the first case whose condition holds, the else
+    /// value when none does, `NaN` (a gap in the curve) when there is no else. Only the chosen
+    /// value is evaluated, so an unchosen case's `NaN` never leaks.
+    Piecewise {
+        /// The `(condition, value)` cases, in order.
+        cases: Vec<(Cond, Op)>,
+        /// The final `else` value, when the argument count is odd.
+        otherwise: Option<Box<Op>>,
+    },
+}
+
+/// A piecewise condition `lhs rel rhs`: it holds at a point when the relation does. A `NaN` on
+/// either side makes every relation false, `/=` included, so an undefined side never selects
+/// its case.
+#[derive(Debug, Clone)]
+pub(crate) struct Cond {
+    /// The relation.
+    rel: Rel,
+    /// The left side.
+    lhs: Box<Op>,
+    /// The right side.
+    rhs: Box<Op>,
+}
+
+/// The six relations a piecewise condition compares with, matching the relation heads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rel {
+    /// `=`.
+    Eq,
+    /// `≠` (`/=`).
+    Ne,
+    /// `<`.
+    Lt,
+    /// `≤`.
+    Le,
+    /// `>`.
+    Gt,
+    /// `≥`.
+    Ge,
+}
+
+impl Cond {
+    /// Whether the condition holds at `args`.
+    fn holds(&self, args: &[f64]) -> bool {
+        let (a, b) = (self.lhs.eval(args), self.rhs.eval(args));
+        if a.is_nan() || b.is_nan() {
+            false
+        } else {
+            self.rel.holds(a, b)
+        }
+    }
+}
+
+impl Rel {
+    /// Whether `a rel b` holds, for non-`NaN` `a` and `b`.
+    fn holds(self, a: f64, b: f64) -> bool {
+        match self {
+            Rel::Eq => a == b,
+            Rel::Ne => a != b,
+            Rel::Lt => a < b,
+            Rel::Le => a <= b,
+            Rel::Gt => a > b,
+            Rel::Ge => a >= b,
+        }
+    }
 }
 
 /// The real-valued part of a complex value a [`Op::Part`] node reads.
@@ -337,6 +449,17 @@ impl Op {
                     f64::NAN
                 }
             }
+            Op::Piecewise { cases, otherwise } => {
+                for (cond, value) in cases {
+                    if cond.holds(args) {
+                        return value.eval(args);
+                    }
+                }
+                match otherwise {
+                    Some(op) => op.eval(args),
+                    None => f64::NAN,
+                }
+            }
         }
     }
 }
@@ -352,6 +475,11 @@ pub(crate) fn op_has_vars(op: &Op) -> bool {
         Op::Pow(a, PowExp::Exp(b)) => op_has_vars(a) || op_has_vars(b),
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => op_has_vars(a),
         Op::Part(_, cop) | Op::Real(cop) => cop.has_vars(),
+        Op::Piecewise { cases, otherwise } => {
+            cases.iter().any(|(cond, value)| {
+                op_has_vars(&cond.lhs) || op_has_vars(&cond.rhs) || op_has_vars(value)
+            }) || otherwise.as_ref().is_some_and(|op| op_has_vars(op))
+        }
     }
 }
 
@@ -402,6 +530,12 @@ fn fold(op: Op) -> Op {
         Op::Pow(a, PowExp::Exp(b)) => is_const(a) && is_const(b),
         Op::Pow(a, PowExp::Root(_)) | Op::PowI(a, _) => is_const(a),
         Op::Part(_, cop) | Op::Real(cop) => !cop.has_vars(),
+        Op::Piecewise { cases, otherwise } => {
+            cases
+                .iter()
+                .all(|(cond, value)| is_const(&cond.lhs) && is_const(&cond.rhs) && is_const(value))
+                && otherwise.as_ref().is_none_or(|op| is_const(op))
+        }
     };
     if children_const {
         Op::Const(op.eval(&[]))
