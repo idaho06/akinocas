@@ -3968,7 +3968,7 @@ Derive checks 124–126; Phase 19 adds `declare` with an interval.
 - **P18.0** ADR 0060, Derive checks 124–126 — done.
 - **P18.1/P18.2** `acas-symplex/src/ops/calculus.rs` (`integral_with_retry`, `divergent_answer`), tests `calculus_improper.rs` and the tools end to end — done.
 - **P18.3** a vibe simplify pass — done.
-- **P18.4** replay (`r9-improper.txt`; the ten chapter scenarios change only in the chapter 14 integrals — `1/x^b` over `(1,10)` now answers its `piecewise` through the retry —, `r7` only in `1/x` over `(0,1)`), docs — done; the owner window check is pending.
+- **P18.4** replay (`r9-improper.txt`; the ten chapter scenarios change only in the chapter 14 integrals — `1/x^b` over `(1,10)` now answers its `piecewise` through the retry —, `r7` only in `1/x` over `(0,1)`), docs — done; the owner confirmed in the window on 2026-12-16 that `int(1/x, x, 1, inf)` simplifies to `inf`, `int(1/x, x, -1, 1)` still echoes, and `int(1/x^(t + 1), x, 1, inf)` gives `1/t` after `t :∈ Real (0, ∞)`.
 
 - **Known limits:** reversed bounds stay with symplex (`-int(…)`); bounds across 0, an integrand of unknown sign and `sin(x)` to `inf` echo; Derive's `?` rows echo.
 
