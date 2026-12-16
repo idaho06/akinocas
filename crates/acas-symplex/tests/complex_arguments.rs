@@ -1,6 +1,7 @@
 //! Simplify on a function of a complex constant: `sin`, `cos`, `tan`, `sinh`, `cosh`, `tanh`, `ln`,
-//! `exp` (only when both parts are exact) and a power with a complex base are written as
-//! `re + im*i`, the hyperbolic parts as `cosh` and `sinh`. Every split is checked three ways: no
+//! `exp` (only when both parts are exact), a power with a complex base and `asin`, `acos`, `atan` of
+//! a rational beyond 1 or of a pure imaginary are written as `re + im*i`, the hyperbolic parts as
+//! `cosh` and `sinh`. Every split is checked three ways: no
 //! function of a complex argument is left in the result, its real and imaginary parts have the
 //! expected closed forms, and the result approximates to the same number as the typed
 //! expression. The parts are compared instead of the sum because symplex orders the terms of a
@@ -67,9 +68,24 @@ fn approximate(text: &str) -> String {
 }
 
 /// The names of the functions the pass evaluates at a complex argument.
-const TARGETS: [&str; 9] = [
-    "sin", "cos", "tan", "sinh", "cosh", "tanh", "ln", "exp", "sqrt",
+const TARGETS: [&str; 12] = [
+    "sin", "cos", "tan", "sinh", "cosh", "tanh", "ln", "exp", "sqrt", "asin", "acos", "atan",
 ];
+
+/// Whether `expr` is a number of absolute value above 1: an integer, a quotient of integers, or
+/// the negative of one.
+fn beyond_one(expr: &Expr) -> bool {
+    match expr {
+        Expr::Int(n) => n.magnitude() > &num_bigint::BigUint::from(1u8),
+        Expr::Rational(q) => q.numer().magnitude() > q.denom().magnitude(),
+        Expr::Node(Head::Neg, children) => children.first().is_some_and(beyond_one),
+        Expr::Node(Head::Div, children) => match children.as_slice() {
+            [Expr::Int(p), Expr::Int(q)] => p.magnitude() > q.magnitude(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
 
 /// Whether `expr` has the imaginary unit anywhere below.
 fn has_i(expr: &Expr) -> bool {
@@ -86,6 +102,8 @@ fn holds_complex_call(expr: &Expr) -> bool {
     match expr {
         Expr::Node(Head::Fn(name), children) if TARGETS.contains(&name.as_str()) => {
             children.iter().any(has_i)
+                || (matches!(name.as_str(), "asin" | "acos")
+                    && children.first().is_some_and(beyond_one))
         }
         Expr::Node(Head::Pow, children) if children.iter().any(has_i) => {
             // An integer power of a complex number is not a call; any other exponent is.
@@ -331,4 +349,63 @@ fn the_branch_does_not_change_the_split() {
             "{branch:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------- inverse functions
+
+#[test]
+fn the_inverse_sine_of_a_real_number_beyond_one_is_complex() {
+    assert_split_by_value("asin(2)");
+    assert_split_by_value("asin(-2)");
+    assert_split_by_value("asin(5/3)");
+    assert_eq!(simplify_in("re(asin(2))", real()), "pi/2");
+    assert_eq!(simplify_in("re(asin(-2))", real()), "-(pi/2)");
+    assert_eq!(simplify_in("re(asin(5/3))", real()), "pi/2");
+}
+
+#[test]
+fn the_inverse_sine_below_minus_one_is_the_negative_of_the_one_above_one() {
+    let above = simplify_in("im(asin(2))", real());
+    let below = simplify_in("im(asin(-2))", real());
+    assert_eq!(simplify_in(&format!("({above}) + ({below})"), real()), "0");
+}
+
+#[test]
+fn the_inverse_cosine_of_a_real_number_beyond_one_is_complex() {
+    assert_split_by_value("acos(2)");
+    assert_split_by_value("acos(-2)");
+    assert_eq!(simplify_in("re(acos(2))", real()), "0");
+    assert_eq!(simplify_in("re(acos(-2))", real()), "pi");
+}
+
+#[test]
+fn the_inverse_sine_and_cosine_of_a_pure_imaginary_are_complex() {
+    assert_split_by_value("asin(i)");
+    assert_split_by_value("asin(-i)");
+    assert_split_by_value("asin(2*i)");
+    assert_split_by_value("acos(i)");
+    assert_eq!(simplify_in("re(asin(i))", real()), "0");
+    assert_eq!(simplify_in("re(acos(i))", real()), "pi/2");
+}
+
+#[test]
+fn the_inverse_tangent_of_a_pure_imaginary_inside_the_unit_disc_is_imaginary() {
+    assert_split_by_value("atan(i/2)");
+    assert_split_by_value("atan(-i/2)");
+    assert_split_by_value("atan(3*i/4)");
+    assert_eq!(simplify_in("re(atan(i/2))", real()), "0");
+}
+
+#[test]
+fn the_inverse_functions_in_a_larger_expression_split() {
+    assert_split_by_value("2*asin(2)+1");
+    assert_split_by_value("asin(2)^2");
+}
+
+#[test]
+fn an_inverse_function_that_is_real_or_undecided_stays_as_typed() {
+    for input in ["asin(1/3)", "asin(x)", "acos(x)", "atan(2*i)", "asin(z)"] {
+        assert_eq!(simplify_in(input, complex()), input, "{input}");
+    }
+    assert_eq!(simplify_in("asin(1)", real()), "pi/2");
 }
