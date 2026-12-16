@@ -113,6 +113,7 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let response = Ok(EngineOutput {
         results: vec![int(5)],
         note: None,
+        warning: None,
     });
     let effects = update(
         &mut state,
@@ -231,6 +232,7 @@ fn append_with_a_trailing_equals_stores_the_expression_equal_to_its_simplificati
             Ok(EngineOutput {
                 results: vec![int(1596)],
                 note: None,
+                warning: None,
             }),
         ),
     );
@@ -384,6 +386,7 @@ fn steps_of_a_command_result_names_the_tool() {
             Ok(EngineOutput {
                 results: vec![int(5)],
                 note: None,
+                warning: None,
             }),
         ),
     );
@@ -426,6 +429,7 @@ fn run_op_records_the_referenced_entries_as_the_results_inputs() {
             Ok(EngineOutput {
                 results: vec![int(2)],
                 note: None,
+                warning: None,
             }),
         ),
     );
@@ -954,6 +958,7 @@ fn a_second_run_op_is_refused_and_the_first_still_gets_its_reply() {
             Ok(EngineOutput {
                 results: vec![int(1)],
                 note: None,
+                warning: None,
             }),
         ),
     );
@@ -1685,6 +1690,7 @@ fn answered_simplify(state: &mut AppState, expr: &str, transient: bool) -> (Engi
     let response = Ok(EngineOutput {
         results: vec![int(5)],
         note: None,
+        warning: None,
     });
     let effects = update(
         state,
@@ -1706,7 +1712,8 @@ fn a_transient_run_replies_like_any_run_but_appends_no_entry() {
         *response,
         Ok(EngineOutput {
             results: vec![int(5)],
-            note: None
+            note: None,
+            warning: None,
         })
     );
     assert_eq!(*entry, None, "no entry landed: {reply:?}");

@@ -35,6 +35,7 @@ fn notes_pass_through() {
     let answer = EngineOutput {
         results: vec![],
         note: Some("No solutions found".into()),
+        warning: None,
     };
     let mut fake = FakeEngine::with_responses([Ok(answer.clone())]);
     assert_eq!(run(&mut fake, &simplify(sym("x"))), Ok(answer));

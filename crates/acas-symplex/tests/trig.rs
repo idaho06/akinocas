@@ -232,7 +232,12 @@ fn the_result_is_one_result_without_a_note() {
             ..SimplifyOptions::default()
         },
     });
-    let Ok(EngineOutput { results, note }) = response else {
+    let Ok(EngineOutput {
+        results,
+        note,
+        warning: None,
+    }) = response
+    else {
         panic!("{response:?}");
     };
     assert_eq!(results.len(), 1);

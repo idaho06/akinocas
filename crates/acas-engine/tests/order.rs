@@ -97,6 +97,7 @@ fn innermost_first_sends_the_nodes_in_post_order_and_returns_the_roots_answer() 
         Ok(EngineOutput {
             results: vec![int(10)],
             note: Some("root note".into()),
+            warning: None,
         }),
     ]);
     let result = run(&mut engine, &req).expect("runs");

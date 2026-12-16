@@ -23,13 +23,18 @@ fn run_in(settings: EvalSettings, text: &str, vars: &[&str]) -> EngineResponse {
 /// The solutions joined by ` ; `, or `(none)` with the note "No solutions found".
 fn solve_in(settings: EvalSettings, text: &str, vars: &[&str]) -> String {
     match run_in(settings, text, vars) {
-        Ok(EngineOutput { results, note }) if results.is_empty() => {
+        Ok(EngineOutput {
+            results,
+            note,
+            warning: None,
+        }) if results.is_empty() => {
             assert_eq!(note.as_deref(), Some("No solutions found"), "{text}");
             "(none)".to_string()
         }
         Ok(EngineOutput {
             results,
             note: None,
+            warning: None,
         }) => results
             .iter()
             .map(print_canonical)
@@ -146,6 +151,7 @@ fn entries(text: &str, vars: &[&str]) -> Vec<String> {
     let Ok(EngineOutput {
         results,
         note: None,
+        warning: None,
     }) = run_in(EvalSettings::default(), text, vars)
     else {
         panic!("{text}: no solution vector");

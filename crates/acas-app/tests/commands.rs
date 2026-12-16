@@ -25,6 +25,7 @@ fn app(responses: Vec<Result<Vec<Expr>, EngineError>>) -> App<FakeEngine> {
         r.map(|results| EngineOutput {
             results,
             note: None,
+            warning: None,
         })
     });
     harness(AkinoApp::with_engine(FakeEngine::with_responses(responses)).expect("app"))

@@ -20,6 +20,7 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     Ok(EngineOutput {
         results: vec![result],
         note: None,
+        warning: None,
     })
 }
 

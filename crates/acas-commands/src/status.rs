@@ -1,6 +1,6 @@
 //! The status line: the mode, the session's
 //! parse-relevant settings, and the message or the highlighted entry's origin — plus whether
-//! that text is an error. The status message ([`Message`]) lives here too.
+//! that text is an error or a warning. The status message ([`Message`]) lives here too.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
@@ -8,12 +8,13 @@ use acas_session::{AngleUnit, Domain, SessionSettings};
 use crate::registry::Registry;
 use crate::state::AppState;
 
-/// A status-line message, set through [`AppState::error`] and [`AppState::info`].
+/// A status-line message, set through [`AppState::error`], [`AppState::info`] and
+/// [`AppState::warn`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     /// The message's text.
     pub text: String,
-    /// The message's kind: an error or an info.
+    /// The message's kind: an error, a warning or an info.
     pub kind: MessageKind,
 }
 
@@ -23,6 +24,9 @@ pub enum MessageKind {
     /// Not an error: an engine note (`No solutions found`, Check's reason), `Nothing to undo` /
     /// `Nothing to redo`.
     Info,
+    /// Not an error: an answer that holds under an assumption the user should know (an engine
+    /// warning).
+    Warning,
     /// An error: a refusal (`no entry highlighted`, the busy refusal), an engine failure
     /// (`aborted`, `engine not available: …`, `the engine gave no result`), a `Reevaluate: …`
     /// error, `the part is gone`.
@@ -31,7 +35,8 @@ pub enum MessageKind {
 
 impl AppState {
     /// The status line's contents: the mode upper case, the parse-relevant settings, and
-    /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`].
+    /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`]
+    /// and a warning only when it is [`MessageKind::Warning`].
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
             mode: self.mode.name().into(),
@@ -41,6 +46,10 @@ impl AppState {
                 .message
                 .as_ref()
                 .is_some_and(|message| message.kind == MessageKind::Error),
+            warning: self
+                .message
+                .as_ref()
+                .is_some_and(|message| message.kind == MessageKind::Warning),
         }
     }
 }
@@ -79,4 +88,7 @@ pub struct StatusLine {
     pub text: String,
     /// Whether `text` is an error (a refusal, an engine error, a cancelled job).
     pub error: bool,
+    /// Whether `text` is a warning (an engine warning: an answer that holds under an assumption
+    /// the user should know); `error` stays false for it.
+    pub warning: bool,
 }

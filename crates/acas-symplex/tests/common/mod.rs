@@ -54,6 +54,7 @@ pub fn canonical_one(response: EngineResponse) -> String {
         Ok(EngineOutput {
             results,
             note: None,
+            warning: None,
         }) if results.len() == 1 => print_canonical(&results[0]),
         other => format!("{other:?}"),
     }

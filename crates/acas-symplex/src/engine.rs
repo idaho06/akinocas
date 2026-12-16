@@ -129,12 +129,20 @@ fn evaluate_deferred(
     output: EngineOutput,
     settings: &EvalSettings,
 ) -> Result<EngineOutput, EngineError> {
-    let EngineOutput { results, note } = output;
+    let EngineOutput {
+        results,
+        note,
+        warning,
+    } = output;
     let results = results
         .iter()
         .map(|result| ops::lists::evaluate(result, settings, EvalMode::Exact))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput { results, note })
+    Ok(EngineOutput {
+        results,
+        note,
+        warning,
+    })
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
@@ -181,13 +189,17 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 /// [`resolve_units`]), and simplifies a result that changed with the default options. With
 /// `x := 3`, `Integral(x, x)` is computed as `x^2/2`, which expands to `3^2/2` and simplifies
 /// to `9/2`. A result that did not change is kept as it is, and a changed result keeps its
-/// expanded form when the simplification does not give exactly one result. The note is kept
-/// as it was. With no definitions, `output` is returned unchanged.
+/// expanded form when the simplification does not give exactly one result. The note and the
+/// warning are kept as they were. With no definitions, `output` is returned unchanged.
 fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> EngineResponse {
     if env.defs.is_empty() {
         return Ok(output);
     }
-    let EngineOutput { results, note } = output;
+    let EngineOutput {
+        results,
+        note,
+        warning,
+    } = output;
     let mut expanded = Vec::with_capacity(results.len());
     for result in results {
         let def_expanded = env.expand(&result)?;
@@ -211,5 +223,6 @@ fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> E
     Ok(EngineOutput {
         results: expanded,
         note,
+        warning,
     })
 }

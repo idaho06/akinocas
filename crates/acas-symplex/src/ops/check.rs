@@ -120,6 +120,7 @@ fn verdict(ok: bool) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![sym(if ok { "true" } else { "false" })],
         note: None,
+        warning: None,
     })
 }
 
@@ -128,5 +129,6 @@ fn echo(expr: &Expr, note: &str) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr.clone()],
         note: Some(note.to_owned()),
+        warning: None,
     })
 }

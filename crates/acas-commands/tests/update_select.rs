@@ -71,6 +71,7 @@ fn results(texts: &[&str]) -> EngineResponse {
             .map(|t| parse_canonical(t).unwrap_or_else(|e| panic!("{t}: {e:?}")))
             .collect(),
         note: None,
+        warning: None,
     })
 }
 

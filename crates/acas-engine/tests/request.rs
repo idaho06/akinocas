@@ -124,6 +124,7 @@ fn output_defaults_to_no_results_and_no_note() {
         EngineOutput {
             results: vec![],
             note: None,
+            warning: None,
         }
     );
 }
@@ -133,11 +134,13 @@ fn ok_response_round_trips() {
     let resp: EngineResponse = Ok(EngineOutput {
         results: vec![sym("x"), int(2)],
         note: None,
+        warning: None,
     });
     round_trip(&resp);
     let with_note: EngineResponse = Ok(EngineOutput {
         results: vec![],
         note: Some("No solutions found".into()),
+        warning: None,
     });
     round_trip(&with_note);
 }

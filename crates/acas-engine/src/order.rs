@@ -53,6 +53,7 @@ pub fn run_ordered(
             Ok(EngineOutput {
                 results: vec![tree],
                 note: Some(format!("{reason}; partial result")),
+                warning: None,
             })
         }
     }

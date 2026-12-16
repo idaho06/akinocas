@@ -49,6 +49,7 @@ fn result(text: &str) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![parse_canonical(text).expect("canonical")],
         note: None,
+        warning: None,
     })
 }
 

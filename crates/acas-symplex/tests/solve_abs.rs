@@ -16,13 +16,18 @@ fn solve_in(settings: EvalSettings, text: &str, vars: &[&str]) -> Vec<String> {
         vars: vars.iter().map(|v| Name::new(*v)).collect(),
     };
     match common::run(op, settings) {
-        Ok(EngineOutput { results, note }) if results.is_empty() => {
+        Ok(EngineOutput {
+            results,
+            note,
+            warning: None,
+        }) if results.is_empty() => {
             assert_eq!(note.as_deref(), Some("No solutions found"), "{text}");
             vec!["(none)".to_string()]
         }
         Ok(EngineOutput {
             results,
             note: None,
+            warning: None,
         }) => {
             let mut texts: Vec<String> = results.iter().map(print_canonical).collect();
             texts.sort();

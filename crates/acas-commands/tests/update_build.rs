@@ -252,6 +252,7 @@ fn reevaluate_runs_an_engine_command_again_on_its_source() {
         Ok(EngineOutput {
             results: vec![two_x.clone()],
             note: None,
+            warning: None,
         }),
     );
     let effects = run(&mut state, "entry.reevaluate");
@@ -274,6 +275,7 @@ fn reevaluate_runs_an_engine_command_again_on_its_source() {
         Ok(EngineOutput {
             results: vec![two_x],
             note: None,
+            warning: None,
         }),
     );
     assert_eq!(state.session.entries().len(), 3);

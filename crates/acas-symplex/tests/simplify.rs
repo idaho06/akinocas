@@ -38,6 +38,7 @@ fn one(results: Vec<Expr>) -> EngineOutput {
     EngineOutput {
         results,
         note: None,
+        warning: None,
     }
 }
 

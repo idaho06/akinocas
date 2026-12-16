@@ -105,6 +105,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             match kind {
                 MessageKind::Error => state.error(text),
                 MessageKind::Info => state.info(text),
+                MessageKind::Warning => state.warn(text),
             }
             Vec::new()
         }

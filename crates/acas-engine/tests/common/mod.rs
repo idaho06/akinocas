@@ -29,5 +29,6 @@ pub fn out(results: Vec<Expr>) -> EngineOutput {
     EngineOutput {
         results,
         note: None,
+        warning: None,
     }
 }

@@ -1,6 +1,7 @@
 //! The status line: the bottom-most panel, below the author line, in
 //! three parts — the mode and the settings on the left, the message or the highlighted entry's
-//! origin in the middle (in the error colour when it is an error), and the engine job's time
+//! origin in the middle (in the error colour when it is an error, in the warning colour when it
+//! is a warning), and the engine job's time
 //! right-aligned on the right. [`JobClock`] is that time part.
 
 use std::time::{Duration, Instant};
@@ -64,13 +65,19 @@ impl JobClock {
 }
 
 /// Draws the status line into `ui`: the mode and settings on the left, `line.text` in the
-/// middle (in the error colour when `line.error`), and `time` right-aligned on the right, if
-/// there is one.
+/// middle (in the error colour when `line.error`, in the warning colour when `line.warning`),
+/// and `time` right-aligned on the right, if there is one.
 pub(crate) fn show(line: &StatusLine, time: Option<&str>, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         part(ui, &format!("{} · {}", line.mode, line.settings), None);
         ui.add_space(MIDDLE_GAP);
-        let color = line.error.then(|| ui.visuals().error_fg_color);
+        let color = if line.error {
+            Some(ui.visuals().error_fg_color)
+        } else if line.warning {
+            Some(ui.visuals().warn_fg_color)
+        } else {
+            None
+        };
         part(ui, &line.text, color);
         if let Some(time) = time {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

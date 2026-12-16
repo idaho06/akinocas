@@ -21,6 +21,7 @@ fn approximate_expr(text: &str, digits: u32) -> Expr {
         Ok(EngineOutput {
             mut results,
             note: None,
+            warning: None,
         }) if results.len() == 1 => results.remove(0),
         other => panic!("{text}: {other:?}"),
     }

@@ -1,5 +1,6 @@
 //! `akinocas --eval 'EXPR'`: the one-shot command line — parse the expression, simplify it in the
-//! engine worker and print the canonical result on stdout.
+//! engine worker and print the canonical result on stdout; the engine's note and its warning
+//! (`warning: …`) go to stderr.
 
 use acas_engine::{
     CancelToken, Engine, EngineOp, EngineRequest, Env, EvalSettings, ProcessRunner, SimplifyOptions,
@@ -49,6 +50,9 @@ pub fn run(expr: &str) -> i32 {
         Ok(output) => {
             if let Some(note) = output.note {
                 eprintln!("{note}");
+            }
+            if let Some(warning) = output.warning {
+                eprintln!("warning: {warning}");
             }
             for result in &output.results {
                 println!("{}", print_canonical(result));

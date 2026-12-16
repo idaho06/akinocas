@@ -41,6 +41,7 @@ fn one(expr: Expr) -> EngineResponse {
     Ok(EngineOutput {
         results: vec![expr],
         note: None,
+        warning: None,
     })
 }
 
@@ -107,6 +108,7 @@ fn text(response: EngineResponse) -> String {
         Ok(EngineOutput {
             results,
             note: None,
+            warning: None,
         }) if results.len() == 1 => acas_expr::print_canonical(&results[0]),
         other => panic!("{other:?}"),
     }

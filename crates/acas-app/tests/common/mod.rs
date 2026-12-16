@@ -188,6 +188,7 @@ impl Engine for Gate {
                 return Ok(EngineOutput {
                     results: vec![mul(vec![int(2), sym("x")])],
                     note: None,
+                    warning: None,
                 });
             }
             if start.elapsed() > Duration::from_secs(10) {

@@ -22,6 +22,7 @@ pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineRe
     Ok(EngineOutput {
         results: vec![result],
         note: None,
+        warning: None,
     })
 }
 

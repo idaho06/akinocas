@@ -27,6 +27,7 @@ fn ok(results: &[&str]) -> EngineResponse {
     Ok(EngineOutput {
         results,
         note: None,
+        warning: None,
     })
 }
 

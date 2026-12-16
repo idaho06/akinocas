@@ -111,6 +111,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         return Ok(EngineOutput {
             results: vec![solution_entry(unknown, &ctx.symbol("@1"))?],
             note: None,
+            warning: None,
         });
     }
     // Set when symplex refuses the equation and our own polynomial roots find none either:
@@ -153,6 +154,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     Ok(EngineOutput {
         results,
         note: None,
+        warning: None,
     })
 }
 
@@ -224,6 +226,7 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     Ok(EngineOutput {
         results,
         note: None,
+        warning: None,
     })
 }
 
@@ -259,6 +262,7 @@ fn linear_solution(
     Ok(EngineOutput {
         results: vec![vector(entries)],
         note: None,
+        warning: None,
     })
 }
 
@@ -463,6 +467,7 @@ fn echo_response(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> EngineR
     Ok(EngineOutput {
         results: vec![entry],
         note: None,
+        warning: None,
     })
 }
 
@@ -533,6 +538,7 @@ fn no_solutions() -> EngineResponse {
     Ok(EngineOutput {
         results: Vec::new(),
         note: Some("No solutions found".into()),
+        warning: None,
     })
 }
 

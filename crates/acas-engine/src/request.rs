@@ -119,13 +119,17 @@ pub enum EngineError {
 }
 
 /// The engine's results: one or more expressions (Solve gives one per solution, and none when
-/// there is no solution), and an optional status-line note.
+/// there is no solution), an optional status-line note, and an optional status-line warning.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineOutput {
     /// The results, in order.
     pub results: Vec<Expr>,
     /// Status-line text, such as Check's reason or Solve's "No solutions found".
     pub note: Option<String>,
+    /// A status-line warning shown in the warning colour, for a result that holds under an
+    /// assumption the user should know. Missing in older output text, it reads as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// The engine's answer: results, or an error.

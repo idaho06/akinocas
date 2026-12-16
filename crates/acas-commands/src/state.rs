@@ -84,8 +84,8 @@ pub struct AppState {
     /// a second dialog request is refused (see [`crate::files::choose_file`); the dialog's answer
     /// clears it (see [`crate::files::chosen`]).
     pub(crate) choosing: Option<crate::files::FilePurpose>,
-    /// A status-line message (an error, a refusal, a note), shown until the next command; set
-    /// through [`Self::error`] and [`Self::info`].
+    /// A status-line message (an error, a refusal, a note, a warning), shown until the next
+    /// command; set through [`Self::error`], [`Self::info`] and [`Self::warn`].
     pub message: Option<Message>,
     /// The next engine job's id; `run.rs` owns the counter.
     pub(crate) next_job: u64,
@@ -131,6 +131,12 @@ impl AppState {
     /// Sets the status message to the info `text` — an engine note, `Nothing to undo`.
     pub fn info(&mut self, text: impl Into<String>) {
         self.set_message(MessageKind::Info, text);
+    }
+
+    /// Sets the status message to the warning `text` — an engine warning, an answer that holds
+    /// under an assumption the user should know.
+    pub fn warn(&mut self, text: impl Into<String>) {
+        self.set_message(MessageKind::Warning, text);
     }
 
     /// Sets the status message to `text` with the kind `kind`.

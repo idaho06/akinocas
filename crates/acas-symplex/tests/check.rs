@@ -30,7 +30,11 @@ fn run(settings: EvalSettings, expr: Expr) -> EngineResponse {
 /// `result | note` as in the fixture, or the response's debug text.
 fn check(assumptions: &str, text: &str) -> String {
     match run(settings(assumptions), typed(text)) {
-        Ok(EngineOutput { results, note }) if results.len() == 1 => format!(
+        Ok(EngineOutput {
+            results,
+            note,
+            warning: None,
+        }) if results.len() == 1 => format!(
             "{} | {}",
             print_canonical(&results[0]),
             note.as_deref().unwrap_or("-")

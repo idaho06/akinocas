@@ -18,8 +18,8 @@
 //! `compact` (the default: the one text block), `text` (the canonical block plus the LaTeX
 //! block, for `plot` the curves line plus the SVG) or `json` (the compact text block plus a
 //! machine-readable `structuredContent` object): for an engine tool the result
-//! entry's `#n`, the canonical, LaTeX and MathML forms and the note, for `plot` the curves, the
-//! expressions and the SVG.
+//! entry's `#n`, the canonical, LaTeX and MathML forms, the note and the warning, for `plot`
+//! the curves, the expressions and the SVG.
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
@@ -1553,7 +1553,8 @@ fn text_blocks(format: ReplyFormat, first: String, second: Option<String>) -> Ve
     }
 }
 
-/// An engine tool's reply: `Engine(Ok)` is the one-block success (the canonical text) with
+/// An engine tool's reply: `Engine(Ok)` is the one-block success (the canonical text, carrying
+/// the note and the `warning: …` line when the answer has them) with
 /// `format` `compact` (the default) or `json` — `json` also carries the `structuredContent`
 /// object of [`engine_structured`] — and the two-block success (canonical text, then LaTeX)
 /// with `format` `text`; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
@@ -1565,7 +1566,11 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
             response: Ok(output),
             entry,
         } => {
-            let canonical = canonical_text(&output.results, output.note.as_deref());
+            let canonical = canonical_text(
+                &output.results,
+                output.note.as_deref(),
+                output.warning.as_deref(),
+            );
             // The LaTeX form is a reply block in the `text` format and part of the `json`
             // format's `structuredContent`; `compact` never prints it.
             let latex = (format != ReplyFormat::Compact).then(|| latex_text(&output.results));
@@ -1700,15 +1705,23 @@ fn joined(results: &[Expr], print: fn(&Expr) -> String) -> String {
 }
 
 /// The canonical text of an engine result, as the compact reply's one text block carries it:
-/// the results' canonical texts joined by newlines, with the note on its own line when there
-/// is one.
-fn canonical_text(results: &[Expr], note: Option<&str>) -> String {
+/// the results' canonical texts joined by newlines, with the note on its own line when there is
+/// one, and the warning as a `warning: …` line after the results (and after the note line when
+/// there is one).
+fn canonical_text(results: &[Expr], note: Option<&str>, warning: Option<&str>) -> String {
     let mut canonical = joined(results, print_canonical);
     if let Some(note) = note {
         if !canonical.is_empty() {
             canonical.push('\n');
         }
         canonical.push_str(note);
+    }
+    if let Some(warning) = warning {
+        if !canonical.is_empty() {
+            canonical.push('\n');
+        }
+        canonical.push_str("warning: ");
+        canonical.push_str(warning);
     }
     canonical
 }
@@ -1720,8 +1733,9 @@ fn latex_text(results: &[Expr]) -> String {
 
 /// The `structuredContent` object of a `json`-format engine reply: the first result entry's
 /// `#n` line (`null` when the results did not land as entries), the canonical text of the
-/// reply's text block (`canonical`) and the LaTeX text (`latex`), every result's MathML form
-/// joined by newlines, and the note (`null` when there is none).
+/// reply's text block (`canonical`, the `warning: …` line included), the LaTeX text (`latex`),
+/// every result's MathML form joined by newlines, the note and the warning (`null` when there
+/// is none of each).
 fn engine_structured(
     output: &EngineOutput,
     entry: Option<usize>,
@@ -1736,6 +1750,7 @@ fn engine_structured(
             print_mathml(expr, None, &MathTheme::default())
         }),
         "note": output.note,
+        "warning": output.warning,
     })
 }
 

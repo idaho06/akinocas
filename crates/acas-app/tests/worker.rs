@@ -91,7 +91,12 @@ fn the_worker_simplifies_through_the_process_runner() {
     // The worker gives what symplex gives in this process: `x + 1` up to term order, which the
     // presentation pass settles.
     let in_process = SymplexEngine::new().run(&request, &CancelToken::new());
-    let Ok(EngineOutput { results, note }) = &in_process else {
+    let Ok(EngineOutput {
+        results,
+        note,
+        warning: None,
+    }) = &in_process
+    else {
         panic!("{in_process:?}");
     };
     assert_eq!(note, &None);

@@ -50,6 +50,7 @@ pub(crate) fn run(
     Ok(EngineOutput {
         results: vec![result],
         note: None,
+        warning: None,
     })
 }
 

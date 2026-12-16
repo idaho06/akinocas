@@ -49,6 +49,7 @@ impl Engine for Scripted {
         Ok(EngineOutput {
             results: vec![result],
             note: None,
+            warning: None,
         })
     }
 }

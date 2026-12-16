@@ -116,6 +116,7 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
     let (mut h, tx) = app_with_channel(vec![Ok(EngineOutput {
         results: vec![typed("5*x")],
         note: None,
+        warning: None,
     })]);
     let rrx = send(
         &tx,

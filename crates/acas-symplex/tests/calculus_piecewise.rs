@@ -18,6 +18,7 @@ fn simplify_expr(expr: Expr) -> Expr {
         Ok(EngineOutput {
             mut results,
             note: None,
+            warning: None,
         }) if results.len() == 1 => results.remove(0),
         other => panic!("{other:?}"),
     }

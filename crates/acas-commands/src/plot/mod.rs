@@ -130,19 +130,19 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
 /// split, classified and compiled again, exactly as [`add`] does with its target, and added as
 /// the source entry `source`'s curves — a parametric result through its range form. A result
 /// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
-/// `note`, when there is one, is shown once the curves are decided.
+/// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
+/// a warning, winning over the note (see [`crate::run::show_note`]).
 pub(crate) fn add_simplified(
     state: &mut AppState,
     expr: Expr,
     source: Option<EntryId>,
     note: Option<String>,
+    warning: Option<String>,
 ) {
     match plot_targets_of(state, &expr) {
         Ok((_, targets)) => {
             add_targets(state, targets, source);
-            if let Some(note) = note {
-                state.info(note);
-            }
+            crate::run::show_note(state, note, warning);
         }
         Err(error) => state.error(format!("Plot: {error}")),
     }

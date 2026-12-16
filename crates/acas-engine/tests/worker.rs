@@ -246,6 +246,7 @@ fn errors_and_notes_pass_through() {
         Ok(EngineOutput {
             results: vec![],
             note: Some("No solutions found".into()),
+            warning: None,
         }),
     ]);
     let input = format!(
@@ -263,6 +264,7 @@ fn errors_and_notes_pass_through() {
         Ok(EngineOutput {
             results: vec![],
             note: Some("No solutions found".into()),
+            warning: None,
         })
     );
 }
