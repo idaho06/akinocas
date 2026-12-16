@@ -756,6 +756,32 @@ fn a_half_turn_in_a_trig_argument_reduces_without_any_option() {
 }
 
 #[test]
+fn an_integral_with_symbolic_bounds_answers_with_a_warning_until_the_symbols_are_declared() {
+    let mut chat = Chat::new();
+    let bounds = json!({"expr": "x^n", "var": "x", "lower": "a", "upper": "b"});
+    let text = chat.ok("integrate", bounds.clone());
+    let (answer, warning) = text.split_once("\nwarning: ").expect("a warning line");
+    assert_eq!(
+        answer,
+        "piecewise(b^(n + 1)/(n + 1) - a^(n + 1)/(n + 1), n /= -1, ln(abs(b)) - ln(abs(a)))"
+    );
+    assert!(warning.contains("F(b) - F(a)"), "{warning}");
+    assert!(warning.contains("declare"), "{warning}");
+    // The numeric bounds and the engine's own answers carry no warning.
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "x^2", "var": "x", "lower": "a", "upper": "b"}),
+    );
+    assert_eq!(text, "b^3/3 - a^3/3");
+    // Declaring the symbols positive gives the engine's own answer, with no warning.
+    for name in ["a", "b", "n"] {
+        chat.ok("declare", json!({"name": name, "domain": "positive"}));
+    }
+    let text = chat.ok("integrate", bounds);
+    assert_eq!(text, "(b^(n + 1) - a^(n + 1))/(n + 1)");
+}
+
+#[test]
 fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
     let mut chat = Chat::new();
     // Chapter 5 and chapter 12: the geometric sum and the power integral.

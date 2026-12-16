@@ -671,6 +671,27 @@ fn the_instructions_and_the_syntax_resource_describe_piecewise() {
 }
 
 #[test]
+fn the_instructions_and_the_integrate_tool_describe_the_warning() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    s.notify("notifications/initialized", json!({}));
+    assert!(instructions.contains("warning:"), "{instructions}");
+    assert!(instructions.contains("declare"), "{instructions}");
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let integrate = tools
+        .iter()
+        .find(|t| t["name"] == "integrate")
+        .expect("the integrate tool");
+    let description = integrate["description"].as_str().expect("a description");
+    assert!(description.contains("warning"), "{description}");
+    assert!(description.contains("declare"), "{description}");
+}
+
+#[test]
 fn reading_an_unknown_resource_is_a_json_rpc_error() {
     let mut s = Server::spawn();
     s.handshake();
