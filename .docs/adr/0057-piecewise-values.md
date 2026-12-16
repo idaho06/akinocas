@@ -49,8 +49,9 @@ Derive 3.14 (`just derive`, 2026-12-16) never returns a case split; it returns t
 - `acas-symplex` gains the two conversions and the anchoring; `calculus::finish` no longer fails on a `Piecewise`.
 - The limit of an anchored integral at n = -1 needs the branch for n ≠ -1; whether symplex's `lim` does that is verified in Phase 14, and a gap otherwise (the MCP has no `part` argument to pick a branch).
 - `and`, `or` and `not` conditions are out of scope.
-- The engine treats each case on its own: `diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case, where the true derivative is `m*(m+1)/2`. A `<` or `<=` condition prints with the sides swapped
-  (`piecewise(1, 0 > x, 2)`), because the engine has no `<`. `integrate(x^n, x, a, b)` with symbolic bounds echoed; [ADR 0058](0058-definite-integral-fallback.md) answers it.
+- The engine treats each case on its own: `diff(sum(r^n,n,1,m), r)` is `0` in the `r = 1` case, where the true derivative is `m*(m+1)/2`. The engine has no `<`, so a `<` or `<=` condition comes back with the sides swapped; the adapter
+  turns it around when the left side has no free symbol and the right side has one (`0 > x` reads `x < 0`, a typed `0 > x` too), and a condition with symbols on both sides
+  (`x < y + 1`) still reads `y + 1 > x`. `integrate(x^n, x, a, b)` with symbolic bounds echoed; [ADR 0058](0058-definite-integral-fallback.md) answers it.
 - Verified: `lim(int(x^n,x), n, -1)` is `ln(x)`, as in Derive (the book, chapter 12); `simplify` of a `piecewise` with a decided condition picks its value, with an undecided one keeps the call.
 
 ## Tests

@@ -3946,5 +3946,17 @@ jump, so the cases of the geometric-sum and integral answers draw, and `floor`/`
 - **Known limits:** a lone `r = 1` case is one sample and never shows by itself; no open/closed circles at a jump; an implicit curve with a `piecewise` can show a spurious contour at a jump;
   parameters must be defined.
 
+## Phase 17 — a `<` condition keeps its direction when the engine returns it (ADR 0057)
+
+symplex has only `>` and `>=`, so `Simplify` of `piecewise(1, x < 0, 2)` answered `piecewise(1, 0 > x, 2)`. The adapter's `from_tree` now turns a `>`/`>=` whose left side has no free symbol and
+whose right side has one around (`x < 0`, `x <= 5`); a condition with symbols on both sides is unchanged.
+
+- **P17.0** ADR 0057 amended — done.
+- **P17.1** tests (`from_tree`, the `piecewise.txt` fixture, the tools end to end) — done.
+- **P17.2** the flip in `acas-symplex/src/from_tree.rs` — planned.
+- **P17.3** replay, docs, owner window check — planned.
+
+- **Known limits:** `x < y + 1` still reads `y + 1 > x`; a typed `0 > x` reads `x < 0`.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
