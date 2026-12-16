@@ -293,3 +293,24 @@ fn the_corpus_layout_in_the_default_font() {
     glyph 1142 at (14.8, 0.0) size 20.0
     ");
 }
+
+#[test]
+fn a_piecewise_is_laid_out_as_a_braced_table_taller_than_a_line() {
+    let cases = func("piecewise", vec![sym("m"), eq(sym("r"), int(1)), sym("f")]);
+    for font in MathFont::bundled() {
+        let list = lay(&cases, None, font);
+        assert!(list.width > 0.0, "{}: width", font.name);
+        // Two rows stacked, so the formula is taller than one line of text.
+        assert!(
+            list.ascent + list.descent > 2.0 * SIZE,
+            "{}: height {}",
+            font.name,
+            list.ascent + list.descent
+        );
+        // Selecting a value and selecting a condition each highlight one subexpression.
+        for path in [vec![0], vec![1], vec![2]] {
+            let list = lay(&cases, Some(&Path(path.clone())), font);
+            assert_eq!(backgrounds(&list).len(), 1, "{}: path {path:?}", font.name);
+        }
+    }
+}
