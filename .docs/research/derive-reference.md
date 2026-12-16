@@ -928,6 +928,15 @@ that printed nothing is not a result.
     and echoes the other two (the symbolic-bounds integral has no closed form there yet).
 119. **The logarithmic family is anchored at `x = 1`**: `INT(x^n,x)` → `(x^(n+1)-1)/(n+1)`, `INT(x^a,x)` → `(x^(a+1)-1)/(a+1)`, `INT(a*x^n,x)` → `a*(x^(n+1)-1)/(n+1)`,
     `INT(x^n*LN(x),x)` → `(x^(n+1)*((n+1)*LN(x)-1)+1)/(n+1)^2`; `e^(a*x)/a` and `a^x/LN(a)` are not anchored.
+120. **A definite integral with symbolic bounds is `F(b)-F(a)` of the generic antiderivative** (Simplify, 2026-12-16): `INT(x^n,x,1,b)` → `(b^(n+1)-1)/(n+1)`, `INT(x^n,x,a,1)` → `(1-a^(n+1))/(n+1)`,
+    `INT(x^n,x,2,3)` → `(3^(n+1)-2^(n+1))/(n+1)`, `INT(x^a,x,a,b)` → `(b^(a+1)-a^(a+1))/(a+1)`, `INT(x^n*LN(x),x,1,b)` → `(b^(n+1)*((n+1)*LN(b)-1)+1)/(n+1)^2`, `INT(x^2,x,a,b)` → `b^3/3-a^3/3`.
+121. **The logarithm family and the rational ones**: `INT(1/x,x,a,b)` → `LN(b)-LN(a)`, `INT(1/x,x,1,b)` → `LN(b)`, `INT(x^(-1),x,2,3)` → `LN(3/2)`, `INT(1/(x^2+k),x,0,1)` → `ATAN(1/SQRT(k))/SQRT(k)`,
+    `INT(1/(x^2+k),x,a,b)` → `ATAN(b/SQRT(k))/SQRT(k)-ATAN(a/SQRT(k))/SQRT(k)`, `INT(1/(a*x+b),x,0,1)` → `LN(a+b)/a-LN(b)/a`, `INT(1/(a*x+b),x,c,d)` → `LN(a*d+b)/a-LN(a*c+b)/a`,
+    `INT((a*x+b)^n,x,0,1)` → `(a+b)^(n+1)/(a*(n+1))-b^(n+1)/(a*(n+1))`.
+122. **A bound at the pole or at infinity gives `?`**: `INT(x^n,x,0,b)`, `INT(x^n,x,0,1)` and `INT(x^n,x,1,inf)` → `?`. AkinoCAS echoes the integral for these (ADR 0058).
+123. **Derive does not see the singularity**: `INT(x^n,x,-1,1)` → `(COS(pi*n)+1)/(n+1)+#i*SIN(pi*n)/(n+1)` (a complex value for a real integrand). The parametric exponentials and sines are exact:
+    `INT(e^(k*x),x,a,b)` → `e^(b*k)/(k*LN(e))-e^(a*k)/(k*LN(e))`, `INT(SIN(k*x),x,a,b)` → `COS(a*k)/k-COS(b*k)/k`, `INT(a^x,x,0,1)` → `(a-1)/LN(a)`.
+    AkinoCAS (ADR 0058) answers the first group as `F(b)-F(a)` with a warning; symplex gives `ln(b/a)` and `(b^(n+1) - a^(n+1))/(n+1)` itself once the symbols are declared positive.
 
 ## 3. Provenance: annotations (M 3.12)
 

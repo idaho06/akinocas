@@ -79,6 +79,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0055](adr/0055-integer-functions-abs-solve-and-readable-names.md) | `mod`/`gcd`/`lcm`/`comb` evaluate on exact numbers, `factor` of a constant expression, `solve` of one absolute value, the 14 printed names read back, a dot after a number and a space is the product | Decided |
 | [0056](adr/0056-command-valued-expression-forms.md) | `iterate`, `iterates` without a count, `solve(…)`, `factor(…)`, `expand(…)` evaluate inside an expression; `[]` is a value; `approx` is not added (Derive 3.14 does not approximate) | Decided |
 | [0057](adr/0057-piecewise-values.md) | `piecewise(v1, c1, …, else)` is a built-in function; parametric sums and integrals keep their case split; Derive's x = 1 anchoring for the logarithmic family | Decided |
+| [0058](adr/0058-definite-integral-fallback.md) | A definite integral with symbolic bounds falls back to F(b) − F(a) like Derive, with a yellow status-bar warning that hints `declare` | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);
