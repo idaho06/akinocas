@@ -208,12 +208,9 @@ fn a_bound_at_a_pole_or_at_infinity_stays_unevaluated() {
 #[test]
 fn a_numeric_integral_keeps_the_engine_verdict() {
     // A proven divergence is never turned into a number by the fallback.
-    match run_default(simplify_op("int(x^(-2), x, -1, 1)")) {
-        Ok(output) => {
-            assert_eq!(output.warning, None, "{output:?}");
-            assert_ne!(print_canonical(&output.results[0]), "-2", "{output:?}");
-        }
-        Err(_) => {}
+    if let Ok(output) = run_default(simplify_op("int(x^(-2), x, -1, 1)")) {
+        assert_eq!(output.warning, None, "{output:?}");
+        assert_ne!(print_canonical(&output.results[0]), "-2", "{output:?}");
     }
 }
 

@@ -46,29 +46,46 @@ pub(crate) fn run(
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let walked = walk(expr, settings)?;
+    let mut warnings = Vec::new();
+    let walked = walk(expr, settings, &mut warnings)?;
     let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning: None,
+        warning: joined_warnings(&warnings),
     })
 }
 
+/// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
+/// walk collected none, so two fallbacks in one expression warn once.
+fn joined_warnings(warnings: &[String]) -> Option<String> {
+    let mut distinct: Vec<&str> = Vec::new();
+    for warning in warnings {
+        if !distinct.contains(&warning.as_str()) {
+            distinct.push(warning.as_str());
+        }
+    }
+    (!distinct.is_empty()).then(|| distinct.join("; "))
+}
+
 /// Walks `expr` bottom-up (children first), running the calculus, then the matrix, then the
-/// integer pass on every node.
-fn walk(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// integer pass on every node. The calculus pass collects its warnings in `warnings`.
+fn walk(
+    expr: &Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
     let expr = match expr {
         Expr::Node(head, children) => Expr::Node(
             head.clone(),
             children
                 .iter()
-                .map(|child| walk(child, settings))
+                .map(|child| walk(child, settings, warnings))
                 .collect::<Result<Vec<_>, EngineError>>()?,
         ),
         leaf => leaf.clone(),
     };
-    let expr = super::calculus::eval(expr, settings)?;
+    let expr = super::calculus::eval(expr, settings, warnings)?;
     let expr = super::matrix::eval(expr, settings)?;
     Ok(super::integers::eval(&expr, settings).unwrap_or(expr))
 }

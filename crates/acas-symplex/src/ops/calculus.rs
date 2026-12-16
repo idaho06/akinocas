@@ -1,13 +1,16 @@
 //! The calculus pass of Simplify's walk: `Diff`, `Integral`, `Limit`, `Taylor`, `Sum` and
 //! `Product` nodes. A node whose body is a vector or a matrix maps over the body's elements
 //! (a matrix through its row vectors), keeping the body's head and shape; every other node
-//! passes through unchanged.
+//! passes through unchanged. A definite integral symplex refuses (it cannot decide where the
+//! integrand is singular) is answered as the antiderivative at the bounds with a warning
+//! (see [`fallback`]).
 
 use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::build::{add, int, neg};
+use acas_expr::build::{add, int, mul, neg};
+use acas_expr::free_variables;
 use acas_expr::names::is_piecewise_function;
 use acas_expr::substitute;
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::expr::Ex;
@@ -20,16 +23,21 @@ use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 /// already evaluated: Simplify's walk is bottom-up). A node whose body is a vector or a matrix
 /// is mapped element by element (see [`eval_elementwise`]). A node symplex cannot evaluate — an
 /// integral with no closed form, a divergent limit, a series it cannot compute — stays as it
-/// was.
-pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+/// was; a definite integral symplex refuses may instead get the `F(b) - F(a)` fallback answer
+/// (see [`fallback`]), which pushes [`FALLBACK_WARNING`] to `warnings`.
+pub(crate) fn eval(
+    expr: Expr,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<Expr, EngineError> {
     match &expr {
         Expr::Node(head, children)
             if head.is_binder() && children.first().is_some_and(is_matrix) =>
         {
-            eval_elementwise(&expr, head, children, settings)
+            eval_elementwise(&expr, head, children, settings, warnings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
-        Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings),
+        Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings, warnings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
         Expr::Node(Head::Sum, children) => eval_sum_or_product(&expr, children, true, settings),
@@ -55,6 +63,7 @@ fn eval_elementwise(
     head: &Head,
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let Some(Expr::Node(body_head, elements)) = children.first() else {
         return Ok(node.clone());
@@ -69,7 +78,7 @@ fn eval_elementwise(
         let element_node = Expr::Node(head.clone(), element_children);
         // A list element maps again inside, where the failing element is named at that inner
         // level, so only a plain element's error gets this level's index.
-        let result = eval(element_node, settings).map_err(|error| {
+        let result = eval(element_node, settings, warnings).map_err(|error| {
             if is_matrix(element) {
                 error
             } else {
@@ -142,11 +151,14 @@ fn order_above_cap() -> EngineError {
 /// `Integral [f, x]` or `[f, x, a, b]`: the indefinite, respectively definite, integral of `f`
 /// with respect to `x` (the bounds may be infinite). A variable that is not a symbol stays
 /// unchanged. An indefinite integral whose answer carries a `piecewise` with a `ln` in a value
-/// after the first is anchored at `x = 1` (see [`anchor_at_one`]); a definite integral is not.
+/// after the first is anchored at `x = 1` (see [`anchor_at_one`]); a definite integral is not,
+/// but one symplex leaves unevaluated (it cannot decide where `f` is singular) may get the
+/// `F(b) - F(a)` fallback answer with a warning (see [`fallback`]).
 fn eval_integral(
     node: &Expr,
     children: &[Expr],
     settings: &EvalSettings,
+    warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
     let (body, var, bounds) = match children {
         [body, var] => (body, var, None),
@@ -167,10 +179,196 @@ fn eval_integral(
         Some(_) => parts[0].integrate_definite(&sym, &parts[1], &parts[2]),
     };
     let expr = finish(node, &result)?;
-    Ok(match bounds {
-        None => anchor_at_one(&expr, var),
-        Some(_) => expr,
-    })
+    match bounds {
+        None => Ok(anchor_at_one(&expr, var)),
+        Some((lo, hi)) => {
+            if expr == *node
+                && let Some(answer) = fallback(body, var, lo, hi, settings)?
+            {
+                warnings.push(FALLBACK_WARNING.to_owned());
+                Ok(answer)
+            } else {
+                Ok(expr)
+            }
+        }
+    }
+}
+
+/// The warning a fallback answer carries: the antiderivative is taken at the bounds with no
+/// check for singularities between them, and declaring the symbols gives a checked answer.
+const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for singularities between the bounds; declare the symbols (e.g. a positive) for a checked answer";
+
+/// The `F(b) - F(a)` fallback for a definite integral `[body, var, lo, hi]` that symplex left
+/// unevaluated: the antiderivative at the bounds, the way Derive answers it. Eligible only
+/// when neither bound mentions `var` or an infinite or undefined constant (`inf`, `zoo`,
+/// `nan`), when the body or a bound has a free symbol other than `var` (a purely numeric
+/// integral keeps symplex's verdict), and when the indefinite integral `F` of the body (through
+/// [`eval_integral`], so the `x = 1` anchoring and the case split come along) is fully evaluated
+/// and no `piecewise` in it mentions `var` in a condition. The candidate `F(hi) - F(lo)` (see
+/// [`definite_from`]) is simplified once (see [`simplified_once`]) and refused — the integral
+/// stays unevaluated — when that answer contains `inf`, `zoo` or `nan`, or a power of the
+/// literal zero (see [`refused`]). `Ok(None)` when the fallback does not apply, `Ok(Some)` with
+/// the answer otherwise.
+fn fallback(
+    body: &Expr,
+    var: &Expr,
+    lo: &Expr,
+    hi: &Expr,
+    settings: &EvalSettings,
+) -> Result<Option<Expr>, EngineError> {
+    let Expr::Sym(name) = var else {
+        return Ok(None);
+    };
+    if contains_name(lo, name)
+        || contains_name(hi, name)
+        || has_special_constant(lo)
+        || has_special_constant(hi)
+    {
+        return Ok(None);
+    }
+    let mut free = free_variables(body);
+    free.extend(free_variables(lo));
+    free.extend(free_variables(hi));
+    if !free.iter().any(|n| n != name) {
+        return Ok(None);
+    }
+    let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
+    let mut sink = Vec::new();
+    let antiderivative = eval_integral(
+        &indefinite,
+        &[body.clone(), var.clone()],
+        settings,
+        &mut sink,
+    )?;
+    if has_calculus_node(&antiderivative) || piecewise_conditions_mention(&antiderivative, name) {
+        return Ok(None);
+    }
+    let candidate = simplified_once(&definite_from(&antiderivative, var, lo, hi), settings)?;
+    if refused(&candidate) {
+        return Ok(None);
+    }
+    Ok(Some(candidate))
+}
+
+/// `F(hi) - F(lo)` for the antiderivative `f` of a definite integral in `var`: every `var`
+/// replaced by `hi`, minus the same with `lo`. A `piecewise` answer keeps its conditions and
+/// takes the difference in each value (the even-indexed arguments, a final `else` value
+/// included); a product with exactly one factor that mentions `var`, that factor a `piecewise`
+/// (symplex factors a constant out: `c*piecewise(…)`), takes the difference inside that factor
+/// and keeps the other factors.
+fn definite_from(f: &Expr, var: &Expr, lo: &Expr, hi: &Expr) -> Expr {
+    let Expr::Sym(name) = var else {
+        return f.clone();
+    };
+    let at = |bound: &Expr| [(var.clone(), bound.clone())];
+    let difference = |value: &Expr| {
+        add(vec![
+            substitute(value, &at(hi)),
+            neg(substitute(value, &at(lo))),
+        ])
+    };
+    match f {
+        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => Expr::Node(
+            Head::Fn(func.clone()),
+            args.iter()
+                .enumerate()
+                .map(|(index, arg)| {
+                    if index % 2 == 0 {
+                        difference(arg)
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect(),
+        ),
+        Expr::Node(Head::Mul, factors) => {
+            let with_var: Vec<usize> = factors
+                .iter()
+                .enumerate()
+                .filter(|(_, factor)| contains_name(factor, name))
+                .map(|(index, _)| index)
+                .collect();
+            if with_var.len() == 1
+                && matches!(&factors[with_var[0]], Expr::Node(Head::Fn(func), _) if is_piecewise_function(func.as_str()))
+            {
+                let mut factors = factors.clone();
+                let index = with_var[0];
+                factors[index] = definite_from(&factors[index], var, lo, hi);
+                mul(factors)
+            } else {
+                difference(f)
+            }
+        }
+        _ => difference(f),
+    }
+}
+
+/// Whether `expr` has a `Sym` leaf named `name` anywhere in its tree.
+fn contains_name(expr: &Expr, name: &Name) -> bool {
+    match expr {
+        Expr::Sym(n) => n == name,
+        Expr::Node(_, children) => children.iter().any(|child| contains_name(child, name)),
+        _ => false,
+    }
+}
+
+/// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.
+fn has_special_constant(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(name) => matches!(name.as_str(), "inf" | "zoo" | "nan"),
+        Expr::Node(_, children) => children.iter().any(has_special_constant),
+        _ => false,
+    }
+}
+
+/// Whether any `piecewise` call in `expr` mentions `name` in one of its conditions (the
+/// odd-indexed arguments, the 2nd, 4th, …): a condition on the integration variable would be
+/// left dangling in a definite answer.
+fn piecewise_conditions_mention(expr: &Expr, name: &Name) -> bool {
+    match expr {
+        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => {
+            args.iter()
+                .skip(1)
+                .step_by(2)
+                .any(|arg| contains_name(arg, name))
+                || args
+                    .iter()
+                    .any(|arg| piecewise_conditions_mention(arg, name))
+        }
+        Expr::Node(_, children) => children
+            .iter()
+            .any(|child| piecewise_conditions_mention(child, name)),
+        _ => false,
+    }
+}
+
+/// `expr` simplified once in a fresh symplex context with its free variables declared (see
+/// [`setup`]): the candidate answer of the fallback, simplified and checked before it is
+/// returned.
+fn simplified_once(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let (_ctx, parts) = setup(expr, &[expr], settings)?;
+    from_ex(&parts[0].simplify())
+}
+
+/// Whether the simplified fallback candidate `expr` is refused: it contains `inf`, `zoo` or
+/// `nan` (a bound sat at a pole or at infinity), or a `Pow` whose base is the literal integer
+/// zero (`0^(n + 1)` at a zero bound, undefined for a negative exponent).
+fn refused(expr: &Expr) -> bool {
+    if has_special_constant(expr) {
+        return true;
+    }
+    match expr {
+        Expr::Node(Head::Pow, args) => {
+            matches!(args.as_slice(), [base, _] if is_zero(base)) || args.iter().any(refused)
+        }
+        Expr::Node(_, children) => children.iter().any(refused),
+        _ => false,
+    }
+}
+
+/// Whether `expr` is the literal integer zero.
+fn is_zero(expr: &Expr) -> bool {
+    matches!(expr, Expr::Int(n) if n.sign() == Sign::NoSign)
 }
 
 /// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
