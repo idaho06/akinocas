@@ -1,6 +1,6 @@
 # ADR 0059 — A `piecewise` plots pointwise, and a plot line is cut at a jump
 
-- **Status:** **Decided** (owner, 2026-12-16: plot the cases of a `piecewise`; at a jump between two cases the line is cut, no vertical segment).
+- **Status:** **Decided** (owner, 2026-12-16: plot the cases of a `piecewise`; at a jump between two cases the line is cut, no vertical segment)). Implemented in Phase 16 (2026-12-16).
 - **Date:** 2026-12-16
 - **Source:** [ADR 0057](0057-piecewise-values.md) §7 (`plot` refused a `piecewise`), Derive's `IF(test, then, else)` plots
   ([research/derive-reference.md](../research/derive-reference.md) §8, D29).

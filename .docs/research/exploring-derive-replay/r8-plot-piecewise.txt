@@ -1,0 +1,8 @@
+# Phase 16: a piecewise plots case by case, and a jump cuts the line (ADR 0059)
+define {"lhs":"m","rhs":"4"}
+plot {"exprs":["piecewise(x^2, x < 0, x + 1)"],"format":"text","transient":true}
+plot {"exprs":["piecewise(m, r = 1, (r - r^(m + 1))/(1 - r), r /= 1)"],"format":"text","transient":true}
+plot {"exprs":["piecewise(x, x < 0, x + 5, x > 2)"],"format":"text","transient":true}
+plot {"exprs":["floor(x)"],"format":"text","transient":true}
+plot {"exprs":["piecewise(q, r = 1, 0)"],"format":"text","transient":true}
+plot {"exprs":["piecewise(1, x, 2)"],"format":"text","transient":true}

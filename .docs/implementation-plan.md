@@ -3937,11 +3937,11 @@ sign of a bound or parameter. They now answer the antiderivative at the bounds, 
 jump, so the cases of the geometric-sum and integral answers draw, and `floor`/`sign` steps lose their vertical bars.
 
 - **P16.0** ADR 0059, docs — done.
-- **P16.1** evaluator node and targets (`acas-plot`) — planned.
-- **P16.2** the jump cut in the adaptive sampler — planned.
-- **P16.3** MCP text, commands and end-to-end tests — planned.
-- **P16.4** a vibe simplify pass over the feats — planned.
-- **P16.5** replay (`r8-plot-piecewise.txt`), docs, owner window check — planned.
+- **P16.1** `acas-plot`: `Op::Piecewise` (first true case, `else`, or `NaN`; only the chosen value is evaluated) and `piecewise` as its own plot target — done.
+- **P16.2** the adaptive sampler cuts a line at the depth limit when the chord is still longer than a segment (a jump), so `floor`/`sign` steps lose their vertical bars too — done.
+- **P16.3** MCP instructions and `plot` description, commands and end-to-end tests — done.
+- **P16.4** a vibe simplify pass over the feats — done.
+- **P16.5** replay (`r8-plot-piecewise.txt`: two paths for the jump, one for the sum answer, two around a gap; the ten chapter scenarios do not change), docs — done; the owner window check is pending.
 
 - **Known limits:** a lone `r = 1` case is one sample and never shows by itself; no open/closed circles at a jump; an implicit curve with a `piecewise` can show a spurious contour at a jump;
   parameters must be defined.
