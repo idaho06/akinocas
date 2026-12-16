@@ -85,7 +85,8 @@ pub struct AppState {
     /// clears it (see [`crate::files::chosen`]).
     pub(crate) choosing: Option<crate::files::FilePurpose>,
     /// A status-line message (an error, a refusal, a note, a warning), shown until the next
-    /// command; set through [`Self::error`], [`Self::info`] and [`Self::warn`].
+    /// command; set through [`Self::error`], [`Self::info`], [`Self::warn`] and
+    /// [`Self::show_engine_note`].
     pub message: Option<Message>,
     /// The next engine job's id; `run.rs` owns the counter.
     pub(crate) next_job: u64,
@@ -139,8 +140,16 @@ impl AppState {
         self.set_message(MessageKind::Warning, text);
     }
 
+    /// Shows an engine answer's `note` and `warning` as the status message when it has one —
+    /// the `warning` as a warning, else the `note` as an info (see [`Message::of_answer`]).
+    pub fn show_engine_note(&mut self, note: Option<String>, warning: Option<String>) {
+        if let Some(message) = Message::of_answer(note, warning) {
+            self.set_message(message.kind, message.text);
+        }
+    }
+
     /// Sets the status message to `text` with the kind `kind`.
-    fn set_message(&mut self, kind: MessageKind, text: impl Into<String>) {
+    pub(crate) fn set_message(&mut self, kind: MessageKind, text: impl Into<String>) {
         self.message = Some(Message {
             text: text.into(),
             kind,

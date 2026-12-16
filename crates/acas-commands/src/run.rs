@@ -27,7 +27,7 @@ use crate::registry::Registry;
 use crate::settings::eval_settings;
 use crate::spec::{CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
-use crate::status::MessageKind;
+use crate::status::{Message, MessageKind};
 use crate::update::{BUSY_MESSAGE, append_authored, entry_expr_ref};
 
 /// The id of the Simplify command (`algebra.simplify`): the one command referenced outside its
@@ -171,7 +171,7 @@ enum Then {
         rest: VecDeque<Expr>,
         /// The message the chain carries to its end: the first job's note, or the first warning
         /// of the chain — a warning wins over the note.
-        message: Option<(MessageKind, String)>,
+        message: Option<Message>,
     },
 }
 
@@ -745,7 +745,7 @@ fn finish_ok(
                 .into_iter()
                 .next()
                 .map(|result| append_authored(state, eq(expr, result), Some(input)));
-            show_note(state, output.note, output.warning);
+            state.show_engine_note(output.note, output.warning);
             (Vec::new(), first)
         }
         PendingKind::Plot => (finish_plot(state, target.source, output), None),
@@ -788,15 +788,20 @@ fn finish_command(
                 let id = put_back_and_append(state, command, &target, rewrite, result);
                 first = first.or(Some(id));
             }
-            show_note(state, output.note, output.warning);
+            state.show_engine_note(output.note, output.warning);
             (Vec::new(), first)
         }
         Then::Own => {
             // The command's own job answered: its raw results (the parts only, before any put
             // back) are simplified one at a time; the first Simplify job starts now, carrying
             // the answer's message.
-            let message = answer_message(&output);
-            let raw: VecDeque<Expr> = output.results.into();
+            let EngineOutput {
+                results,
+                note,
+                warning,
+            } = output;
+            let message = Message::of_answer(note, warning);
+            let raw: VecDeque<Expr> = results.into();
             (
                 simplify_next(state, registry, command, target, rewrite, raw, message),
                 None,
@@ -838,40 +843,20 @@ fn put_back_and_append(
     append_result(state, command, target, expr)
 }
 
-/// Shows the engine's `note` as an info message and its `warning` as a warning message when
-/// there is one — a warning wins over a note of the same answer.
-pub(crate) fn show_note(state: &mut AppState, note: Option<String>, warning: Option<String>) {
-    if let Some(warning) = warning {
-        state.warn(warning);
-    } else if let Some(note) = note {
-        state.info(note);
-    }
-}
-
-/// The message an engine answer carries for the status line: its warning as a warning, else its
-/// note as an info — a warning wins over a note of the same answer.
-fn answer_message(output: &EngineOutput) -> Option<(MessageKind, String)> {
-    output
-        .warning
-        .clone()
-        .map(|warning| (MessageKind::Warning, warning))
-        .or_else(|| output.note.clone().map(|note| (MessageKind::Info, note)))
-}
-
 /// The message a "run and simplify" chain carries on from the answering job's `output`: the
 /// carried one stays when it is a warning (the first warning wins) or when the job warns about
 /// nothing (the first job's note stays); otherwise the job's warning becomes the carried
 /// warning.
-fn carried_message(
-    carried: Option<(MessageKind, String)>,
-    output: &EngineOutput,
-) -> Option<(MessageKind, String)> {
+fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Message> {
     match carried {
-        Some((MessageKind::Warning, _)) => carried,
+        Some(message) if message.kind == MessageKind::Warning => Some(message),
         _ => output
             .warning
             .clone()
-            .map(|warning| (MessageKind::Warning, warning))
+            .map(|text| Message {
+                kind: MessageKind::Warning,
+                text,
+            })
             .or(carried),
     }
 }
@@ -911,7 +896,7 @@ fn simplify_next(
     target: JobTarget,
     rewrite: bool,
     mut raw: VecDeque<Expr>,
-    message: Option<(MessageKind, String)>,
+    message: Option<Message>,
 ) -> Vec<Effect> {
     let Some(expr) = raw.pop_front() else {
         return end_chain(state, message);
@@ -933,22 +918,12 @@ fn simplify_next(
 }
 
 /// The chain ends: the pending entry is already taken out, so the app is not busy any more;
-/// the carried `message`, if any, is shown — a warning as a warning, a note as an info (see
-/// [`show_message`]). Returns no effects.
-fn end_chain(state: &mut AppState, message: Option<(MessageKind, String)>) -> Vec<Effect> {
-    if let Some((kind, text)) = message {
-        show_message(state, kind, text);
+/// the carried `message`, if any, is shown. Returns no effects.
+fn end_chain(state: &mut AppState, message: Option<Message>) -> Vec<Effect> {
+    if let Some(message) = message {
+        state.set_message(message.kind, message.text);
     }
     Vec::new()
-}
-
-/// Shows the status message `text` with the kind `kind`.
-fn show_message(state: &mut AppState, kind: MessageKind, text: String) {
-    match kind {
-        MessageKind::Error => state.error(text),
-        MessageKind::Info => state.info(text),
-        MessageKind::Warning => state.warn(text),
-    }
 }
 
 /// Puts the result `result` of a command run on the source entry `source` back into the

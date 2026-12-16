@@ -33,6 +33,24 @@ pub enum MessageKind {
     Error,
 }
 
+impl Message {
+    /// The status message an engine answer carries — its `warning` as a warning, else its
+    /// `note` as an info; a warning wins over a note of the same answer.
+    pub fn of_answer(note: Option<String>, warning: Option<String>) -> Option<Message> {
+        warning
+            .map(|text| Message {
+                kind: MessageKind::Warning,
+                text,
+            })
+            .or_else(|| {
+                note.map(|text| Message {
+                    kind: MessageKind::Info,
+                    text,
+                })
+            })
+    }
+}
+
 impl AppState {
     /// The status line's contents: the mode upper case, the parse-relevant settings, and
     /// [`AppState::status_text`], an error only when the message's kind is [`MessageKind::Error`]

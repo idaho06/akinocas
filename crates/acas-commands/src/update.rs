@@ -27,7 +27,6 @@ use crate::run;
 use crate::select;
 use crate::spec::{Applicability, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::{AppState, ZOOM_MAX, ZOOM_MIN};
-use crate::status::MessageKind;
 
 /// The default engine time limit in milliseconds: the default of the
 /// `time_limit_seconds` preference, which every request takes through
@@ -102,11 +101,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         // The app's own status messages: the message only.
         Action::Notice(kind, text) => {
-            match kind {
-                MessageKind::Error => state.error(text),
-                MessageKind::Info => state.info(text),
-                MessageKind::Warning => state.warn(text),
-            }
+            state.set_message(kind, text);
             Vec::new()
         }
         // The author line's text field, as `PaletteEdit` is for the palette.

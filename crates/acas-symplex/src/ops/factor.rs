@@ -21,7 +21,7 @@ use crate::context::{
     declare_except, declared_context, free_names, from_ex, has_free_variable, new_context,
     single_var, target_vars, to_ex,
 };
-use crate::present::{contains_sym, is_number_literal, present, product, symbol_factor};
+use crate::present::{contains_sym, is_number_literal, is_zero, present, product, symbol_factor};
 
 mod extension;
 
@@ -514,11 +514,6 @@ fn add_expr(a: Expr, b: Expr) -> Expr {
     } else {
         add(vec![a, b])
     }
-}
-
-/// Whether `e` is the literal zero.
-fn is_zero(e: &Expr) -> bool {
-    matches!(e, Expr::Int(n) if *n == BigInt::ZERO)
 }
 
 /// Whether `e` is the number one or its negation — both are units, so neither is a content

@@ -502,6 +502,11 @@ fn irrational_constants_first(terms: &mut [(Expr, TermClass)]) {
     }
 }
 
+/// Whether `expr` is the literal integer zero.
+pub(crate) fn is_zero(expr: &Expr) -> bool {
+    matches!(expr, Expr::Int(n) if *n == BigInt::ZERO)
+}
+
 /// Whether `term` is a number literal, possibly negated (`2`, `5/2`, `−1/2`, `0.5`).
 pub(crate) fn is_number_literal(term: &Expr) -> bool {
     match term {

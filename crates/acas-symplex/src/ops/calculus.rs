@@ -17,6 +17,7 @@ use symplex::expr::Ex;
 
 use super::matrix::is_matrix;
 use crate::context::{declared_context, from_ex, to_ex};
+use crate::present::{contains_sym, is_zero};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
@@ -37,7 +38,7 @@ pub(crate) fn eval(
             eval_elementwise(&expr, head, children, settings, warnings)
         }
         Expr::Node(Head::Diff, children) => eval_diff(&expr, children, settings),
-        Expr::Node(Head::Integral, children) => eval_integral(&expr, children, settings, warnings),
+        Expr::Node(Head::Integral, _) => eval_integral(&expr, settings, warnings),
         Expr::Node(Head::Limit, children) => eval_limit(&expr, children, settings),
         Expr::Node(Head::Taylor, children) => eval_taylor(&expr, children, settings),
         Expr::Node(Head::Sum, children) => eval_sum_or_product(&expr, children, true, settings),
@@ -156,11 +157,13 @@ fn order_above_cap() -> EngineError {
 /// `F(b) - F(a)` fallback answer with a warning (see [`fallback`]).
 fn eval_integral(
     node: &Expr,
-    children: &[Expr],
     settings: &EvalSettings,
     warnings: &mut Vec<String>,
 ) -> Result<Expr, EngineError> {
-    let (body, var, bounds) = match children {
+    let Expr::Node(Head::Integral, children) = node else {
+        return Ok(node.clone());
+    };
+    let (body, var, bounds) = match children.as_slice() {
         [body, var] => (body, var, None),
         [body, var, lo, hi] => (body, var, Some((lo, hi))),
         _ => return Ok(node.clone()),
@@ -219,8 +222,8 @@ fn fallback(
     let Expr::Sym(name) = var else {
         return Ok(None);
     };
-    if contains_name(lo, name)
-        || contains_name(hi, name)
+    if contains_sym(lo, name.as_str())
+        || contains_sym(hi, name.as_str())
         || has_special_constant(lo)
         || has_special_constant(hi)
     {
@@ -234,13 +237,10 @@ fn fallback(
     }
     let indefinite = Expr::Node(Head::Integral, vec![body.clone(), var.clone()]);
     let mut sink = Vec::new();
-    let antiderivative = eval_integral(
-        &indefinite,
-        &[body.clone(), var.clone()],
-        settings,
-        &mut sink,
-    )?;
-    if has_calculus_node(&antiderivative) || piecewise_conditions_mention(&antiderivative, name) {
+    let antiderivative = eval_integral(&indefinite, settings, &mut sink)?;
+    if has_calculus_node(&antiderivative)
+        || piecewise_conditions_mention(&antiderivative, name.as_str())
+    {
         return Ok(None);
     }
     let candidate = simplified_once(&definite_from(&antiderivative, var, lo, hi), settings)?;
@@ -260,32 +260,23 @@ fn definite_from(f: &Expr, var: &Expr, lo: &Expr, hi: &Expr) -> Expr {
     let Expr::Sym(name) = var else {
         return f.clone();
     };
-    let at = |bound: &Expr| [(var.clone(), bound.clone())];
+    let at_hi = [(var.clone(), hi.clone())];
+    let at_lo = [(var.clone(), lo.clone())];
     let difference = |value: &Expr| {
         add(vec![
-            substitute(value, &at(hi)),
-            neg(substitute(value, &at(lo))),
+            substitute(value, &at_hi),
+            neg(substitute(value, &at_lo)),
         ])
     };
     match f {
-        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => Expr::Node(
-            Head::Fn(func.clone()),
-            args.iter()
-                .enumerate()
-                .map(|(index, arg)| {
-                    if index % 2 == 0 {
-                        difference(arg)
-                    } else {
-                        arg.clone()
-                    }
-                })
-                .collect(),
-        ),
+        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => {
+            map_piecewise_values(func, args, difference)
+        }
         Expr::Node(Head::Mul, factors) => {
             let with_var: Vec<usize> = factors
                 .iter()
                 .enumerate()
-                .filter(|(_, factor)| contains_name(factor, name))
+                .filter(|(_, factor)| contains_sym(factor, name.as_str()))
                 .map(|(index, _)| index)
                 .collect();
             if with_var.len() == 1
@@ -303,43 +294,55 @@ fn definite_from(f: &Expr, var: &Expr, lo: &Expr, hi: &Expr) -> Expr {
     }
 }
 
-/// Whether `expr` has a `Sym` leaf named `name` anywhere in its tree.
-fn contains_name(expr: &Expr, name: &Name) -> bool {
-    match expr {
-        Expr::Sym(n) => n == name,
-        Expr::Node(_, children) => children.iter().any(|child| contains_name(child, name)),
-        _ => false,
-    }
+/// A `piecewise` call with each of its values (the even-indexed arguments, a final `else`
+/// value included) mapped through `value`, its conditions unchanged.
+fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Expr) -> Expr {
+    Expr::Node(
+        Head::Fn(func.clone()),
+        args.iter()
+            .enumerate()
+            .map(|(index, arg)| {
+                if index % 2 == 0 {
+                    value(arg)
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect(),
+    )
+}
+
+/// Whether any node of `expr`'s tree — `expr` itself included — satisfies `pred`.
+fn any_node(expr: &Expr, pred: &impl Fn(&Expr) -> bool) -> bool {
+    pred(expr)
+        || match expr {
+            Expr::Node(_, children) => children.iter().any(|child| any_node(child, pred)),
+            _ => false,
+        }
 }
 
 /// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.
 fn has_special_constant(expr: &Expr) -> bool {
-    match expr {
-        Expr::Sym(name) => matches!(name.as_str(), "inf" | "zoo" | "nan"),
-        Expr::Node(_, children) => children.iter().any(has_special_constant),
-        _ => false,
-    }
+    any_node(expr, &is_special_constant)
+}
+
+/// Whether `node` is an `inf`, `zoo` or `nan` symbol leaf.
+fn is_special_constant(node: &Expr) -> bool {
+    matches!(node, Expr::Sym(name) if matches!(name.as_str(), "inf" | "zoo" | "nan"))
 }
 
 /// Whether any `piecewise` call in `expr` mentions `name` in one of its conditions (the
 /// odd-indexed arguments, the 2nd, 4th, …): a condition on the integration variable would be
 /// left dangling in a definite answer.
-fn piecewise_conditions_mention(expr: &Expr, name: &Name) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => {
-            args.iter()
-                .skip(1)
-                .step_by(2)
-                .any(|arg| contains_name(arg, name))
-                || args
-                    .iter()
-                    .any(|arg| piecewise_conditions_mention(arg, name))
-        }
-        Expr::Node(_, children) => children
+fn piecewise_conditions_mention(expr: &Expr, name: &str) -> bool {
+    any_node(expr, &|node| match node {
+        Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => args
             .iter()
-            .any(|child| piecewise_conditions_mention(child, name)),
+            .skip(1)
+            .step_by(2)
+            .any(|arg| contains_sym(arg, name)),
         _ => false,
-    }
+    })
 }
 
 /// `expr` simplified once in a fresh symplex context with its free variables declared (see
@@ -354,21 +357,10 @@ fn simplified_once(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// `nan` (a bound sat at a pole or at infinity), or a `Pow` whose base is the literal integer
 /// zero (`0^(n + 1)` at a zero bound, undefined for a negative exponent).
 fn refused(expr: &Expr) -> bool {
-    if has_special_constant(expr) {
-        return true;
-    }
-    match expr {
-        Expr::Node(Head::Pow, args) => {
-            matches!(args.as_slice(), [base, _] if is_zero(base)) || args.iter().any(refused)
-        }
-        Expr::Node(_, children) => children.iter().any(refused),
-        _ => false,
-    }
-}
-
-/// Whether `expr` is the literal integer zero.
-fn is_zero(expr: &Expr) -> bool {
-    matches!(expr, Expr::Int(n) if n.sign() == Sign::NoSign)
+    any_node(expr, &|node| {
+        is_special_constant(node)
+            || matches!(node, Expr::Node(Head::Pow, args) if matches!(args.as_slice(), [base, _] if is_zero(base)))
+    })
 }
 
 /// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
@@ -391,18 +383,8 @@ fn anchor_at_one(expr: &Expr, var: &Expr) -> Expr {
             return expr.clone();
         }
         let at_one = [(var.clone(), int(1))];
-        let anchored = args
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| {
-                if index % 2 == 0 {
-                    add(vec![arg.clone(), neg(substitute(arg, &at_one))])
-                } else {
-                    arg.clone()
-                }
-            })
-            .collect();
-        return Expr::Node(Head::Fn(name.clone()), anchored);
+        let anchor = |value: &Expr| add(vec![value.clone(), neg(substitute(value, &at_one))]);
+        return map_piecewise_values(name, args, anchor);
     }
     match expr {
         Expr::Node(head, children) => Expr::Node(
@@ -419,11 +401,10 @@ fn anchor_at_one(expr: &Expr, var: &Expr) -> Expr {
 /// Whether `expr` contains a call of the function `ln` (`Head::Fn` named `ln`) anywhere in its
 /// tree; a `ln` inside a value nested in a nested piecewise counts too.
 fn contains_ln(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(name), _) if name.as_str() == "ln" => true,
-        Expr::Node(_, children) => children.iter().any(contains_ln),
-        _ => false,
-    }
+    any_node(
+        expr,
+        &|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "ln"),
+    )
 }
 
 /// Which side of the point a `Limit` node approaches from.
@@ -549,9 +530,8 @@ fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
 
 /// Whether `expr` contains a calculus node anywhere (a binder head, see [`Head::is_binder`]).
 fn has_calculus_node(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(head, _) if head.is_binder() => true,
-        Expr::Node(_, children) => children.iter().any(has_calculus_node),
-        _ => false,
-    }
+    any_node(
+        expr,
+        &|node| matches!(node, Expr::Node(head, _) if head.is_binder()),
+    )
 }

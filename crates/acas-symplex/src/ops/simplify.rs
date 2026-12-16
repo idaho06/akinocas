@@ -1,5 +1,7 @@
 //! Simplify.
 
+use std::collections::BTreeSet;
+
 use acas_engine::{
     Branch, Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, LogMode, OpKind,
     SimplifyOptions, TrigMode,
@@ -59,12 +61,12 @@ pub(crate) fn run(
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
 /// walk collected none, so two fallbacks in one expression warn once.
 fn joined_warnings(warnings: &[String]) -> Option<String> {
-    let mut distinct: Vec<&str> = Vec::new();
-    for warning in warnings {
-        if !distinct.contains(&warning.as_str()) {
-            distinct.push(warning.as_str());
-        }
-    }
+    let mut seen = BTreeSet::new();
+    let distinct: Vec<&str> = warnings
+        .iter()
+        .map(String::as_str)
+        .filter(|warning| seen.insert(*warning))
+        .collect();
     (!distinct.is_empty()).then(|| distinct.join("; "))
 }
 

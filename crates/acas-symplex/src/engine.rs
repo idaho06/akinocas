@@ -126,23 +126,14 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
 /// relation result included; a form that cannot evaluate stays as it is. The value is final
 /// and is not simplified again, so a factored form survives the Simplify.
 fn evaluate_deferred(
-    output: EngineOutput,
+    mut output: EngineOutput,
     settings: &EvalSettings,
 ) -> Result<EngineOutput, EngineError> {
-    let EngineOutput {
-        results,
-        note,
-        warning,
-    } = output;
-    let results = results
-        .iter()
-        .map(|result| ops::lists::evaluate(result, settings, EvalMode::Exact))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note,
-        warning,
-    })
+    for result in &mut output.results {
+        let evaluated = ops::lists::evaluate(result, settings, EvalMode::Exact)?;
+        *result = evaluated;
+    }
+    Ok(output)
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
@@ -191,17 +182,12 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 /// to `9/2`. A result that did not change is kept as it is, and a changed result keeps its
 /// expanded form when the simplification does not give exactly one result. The note and the
 /// warning are kept as they were. With no definitions, `output` is returned unchanged.
-fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> EngineResponse {
+fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) -> EngineResponse {
     if env.defs.is_empty() {
         return Ok(output);
     }
-    let EngineOutput {
-        results,
-        note,
-        warning,
-    } = output;
-    let mut expanded = Vec::with_capacity(results.len());
-    for result in results {
+    let mut expanded = Vec::with_capacity(output.results.len());
+    for result in std::mem::take(&mut output.results) {
         let def_expanded = env.expand(&result)?;
         let again = resolve_units(&def_expanded, settings);
         let result = if *again == result {
@@ -220,9 +206,6 @@ fn expand_results(output: EngineOutput, env: &Env, settings: &EvalSettings) -> E
         };
         expanded.push(result);
     }
-    Ok(EngineOutput {
-        results: expanded,
-        note,
-        warning,
-    })
+    output.results = expanded;
+    Ok(output)
 }

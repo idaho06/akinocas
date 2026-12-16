@@ -1711,19 +1711,20 @@ fn joined(results: &[Expr], print: fn(&Expr) -> String) -> String {
 fn canonical_text(results: &[Expr], note: Option<&str>, warning: Option<&str>) -> String {
     let mut canonical = joined(results, print_canonical);
     if let Some(note) = note {
-        if !canonical.is_empty() {
-            canonical.push('\n');
-        }
-        canonical.push_str(note);
+        push_line(&mut canonical, note);
     }
     if let Some(warning) = warning {
-        if !canonical.is_empty() {
-            canonical.push('\n');
-        }
-        canonical.push_str("warning: ");
-        canonical.push_str(warning);
+        push_line(&mut canonical, &format!("warning: {warning}"));
     }
     canonical
+}
+
+/// Appends `line` to `text` on its own line, unless `text` is empty.
+fn push_line(text: &mut String, line: &str) {
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str(line);
 }
 
 /// The LaTeX forms of the results joined by newlines.
