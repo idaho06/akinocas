@@ -156,6 +156,27 @@ fn what_cannot_be_plotted_is_refused_with_the_reason() {
 }
 
 #[test]
+fn a_piecewise_is_added_as_one_curve() {
+    let mut state = with_entries(&["piecewise(x^2, x < 0, x + 1)"]);
+    quiet(&mut state, "plot.add");
+    assert_eq!(curve_exprs(&state), [typed("piecewise(x^2, x < 0, x + 1)")]);
+    assert_eq!(state.mode, Mode::Plot);
+}
+
+#[test]
+fn a_piecewise_with_a_defined_parameter_plots_and_with_a_free_one_is_refused() {
+    let mut state = with_entries(&[
+        "m := 4",
+        "piecewise(m, r = 1, (r - r^(m + 1))/(1 - r), r /= 1)",
+    ]);
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.session.curves().len(), 1);
+    let mut state = with_entries(&["piecewise(m, r = 1, 0)"]);
+    quiet(&mut state, "plot.add");
+    assert_error(&state, "Plot: cannot plot a surface");
+}
+
+#[test]
 fn a_recursive_definition_is_refused() {
     let mut state = with_entries(&["f(x) := f(x) + 1", "f(x)"]);
     quiet(&mut state, "plot.add");

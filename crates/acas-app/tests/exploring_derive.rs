@@ -818,11 +818,20 @@ fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
         json!({"expr": format!("#{}", entries.lines().count() + 1)}),
     );
     assert_eq!(text, "m");
-    // The answer is not plotted, and the parametric integrals that failed before answer too.
-    assert!(
-        chat.tool("plot", json!({"exprs": ["piecewise(1, x = 0, 2)"]}))
-            .error
+    // The answer plots case by case once its parameter is defined, and is refused while a
+    // second symbol is free; the parametric integrals that failed before answer too.
+    let unplottable = chat.tool("plot", json!({"exprs": ["piecewise(q, r = 1, 0)"]}));
+    assert!(unplottable.error, "{}", unplottable.text);
+    chat.ok("define", json!({"lhs": "m", "rhs": "4"}));
+    let plotted = chat.tool(
+        "plot",
+        json!({
+            "exprs": ["piecewise(m, r = 1, (r - r^(m + 1))/(1 - r), r /= 1)"],
+            "transient": true
+        }),
     );
+    assert!(!plotted.error, "{}", plotted.text);
+    assert!(plotted.svg.contains("<svg"), "{}", plotted.svg);
     for (expr, var) in [("e^(a*x)", "x"), ("sin(a*x)", "x"), ("1/(a*x + b)", "x")] {
         let text = chat.ok("integrate", json!({"expr": expr, "var": var}));
         assert!(text.starts_with("piecewise("), "{expr}: {text}");

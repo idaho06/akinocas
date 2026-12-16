@@ -663,6 +663,11 @@ fn the_instructions_and_the_syntax_resource_describe_piecewise() {
     s.notify("notifications/initialized", json!({}));
     assert!(instructions.contains("piecewise(v1, c1"), "{instructions}");
     assert!(instructions.contains("else"), "{instructions}");
+    assert!(
+        instructions.contains("`plot` draws it case by case"),
+        "{instructions}"
+    );
+    assert!(!instructions.contains("refuses it"), "{instructions}");
     let read = s.request(2, "resources/read", json!({"uri": "acas://syntax"}));
     let text = read["result"]["contents"][0]["text"]
         .as_str()
