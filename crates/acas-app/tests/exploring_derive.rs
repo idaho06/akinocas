@@ -915,3 +915,18 @@ fn solve_inequalities_give_the_books_answers() {
     // `≠` and systems stay refused.
     assert!(chat.tool("solve", json!({"expr": "x /= 3"})).error);
 }
+
+#[test]
+fn a_symbolic_coefficient_in_an_inequality_gives_sign_and_abs() {
+    let mut chat = Chat::new();
+    // Chapter 12: `kx < 12`, whose direction depends on the sign of k.
+    assert_eq!(
+        chat.ok("solve", json!({"expr": "k x<12", "vars": ["x"]})),
+        "x*sign(k) < 12/abs(k)"
+    );
+    chat.ok("declare", json!({"name": "k", "domain": "positive"}));
+    assert_eq!(
+        chat.ok("solve", json!({"expr": "k x<12", "vars": ["x"]})),
+        "x < 12/k"
+    );
+}
