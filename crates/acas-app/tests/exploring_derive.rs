@@ -850,3 +850,29 @@ fn a_less_than_condition_keeps_its_direction_through_simplify() {
     let text = chat.ok("simplify", json!({"expr": "piecewise(x, x <= 3, 2*x)"}));
     assert_eq!(text, "piecewise(x, x <= 3, 2*x)");
 }
+
+#[test]
+fn a_divergent_improper_integral_answers_inf_and_an_undecided_one_echoes() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "1/x", "var": "x", "lower": "1", "upper": "inf"}),
+    );
+    assert_eq!(text, "inf");
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "1/x", "var": "x", "lower": "-inf", "upper": "-1"}),
+    );
+    assert_eq!(text, "-inf");
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "1/x", "var": "x", "lower": "-1", "upper": "1"}),
+    );
+    assert_eq!(text, "int(1/x, x, -1, 1)");
+    chat.ok("declare", json!({"name": "t", "domain": "positive"}));
+    let text = chat.ok(
+        "integrate",
+        json!({"expr": "1/x^(t+1)", "var": "x", "lower": "1", "upper": "inf"}),
+    );
+    assert_eq!(text, "1/t");
+}
