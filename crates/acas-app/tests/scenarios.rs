@@ -133,6 +133,32 @@ fn solve_a_quadratic() {
 }
 
 #[test]
+fn solve_an_inequality_gives_one_entry_per_piece() {
+    // Chapter 12: `L Enter` on `x^2>4` is two half lines.
+    let mut h = app();
+    author(&mut h, "x^2>4");
+    letter(&mut h, 'l');
+    press(&mut h, Key::Enter);
+    assert_eq!(entries(&h), 3);
+    assert_eq!(entry(&h, 2), canon("x < -2"));
+    assert_eq!(entry(&h, 3), canon("x > 2"));
+}
+
+#[test]
+fn solve_a_bounded_inequality_is_a_chained_entry_that_simplifies() {
+    let mut h = app();
+    author(&mut h, "abs(x)<3");
+    letter(&mut h, 'l');
+    press(&mut h, Key::Enter);
+    assert_eq!(entries(&h), 2);
+    assert_eq!(last(&h), canon("-3 < x < 3"));
+    letter(&mut h, 's');
+    press(&mut h, Key::Enter);
+    assert_eq!(entries(&h), 3);
+    assert_eq!(last(&h), canon("-3 < x < 3"));
+}
+
+#[test]
 fn solve_a_quadratic_by_factoring() {
     let mut h = app();
     author(&mut h, "x^2-5x+6=0");
