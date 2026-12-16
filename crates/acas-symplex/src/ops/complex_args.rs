@@ -267,8 +267,13 @@ fn imaginary_inverse(
             }
         }
         Inverse::Atan => {
-            let ratio = &(&ctx.one() + &b_ex) / &(&ctx.one() - &b_ex);
-            &(&ratio.ln() / &ctx.int(2)) * &ctx.i_unit()
+            // `atan` is odd: a negative `b` negates the form of `|b|`, whose quotient is above
+            // one, so no logarithm of a fraction is left in the result.
+            let negative = b.numer().sign() == Sign::Minus;
+            let abs_b = if negative { -&b_ex } else { b_ex };
+            let ratio = &(&ctx.one() + &abs_b) / &(&ctx.one() - &abs_b);
+            let form = &(&ratio.ln() / &ctx.int(2)) * &ctx.i_unit();
+            if negative { -&form } else { form }
         }
     };
     Ok(Some(from_ex(&form)?))
