@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use crate::ast::{Decimal, Expr, Head};
-use crate::names::{CONSTANTS, GREEK_NAMES, is_angle_unit};
+use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_NAMES, is_angle_unit};
 use num_bigint::{BigInt, Sign};
 
 pub mod canonical;
@@ -256,6 +256,63 @@ pub(crate) fn interval_shape(interval: &str) -> Option<IntervalShape> {
         }),
         _ => None,
     }
+}
+
+/// How the interval of a `Declare` node whose child 2 stores `interval` prints:
+/// one of the four stored words as its fixed shape, nothing (`all`), or the two ends of a
+/// range. `None` when the children have the range shape but its ends are not well formed,
+/// which the printers fall back to writing as a list.
+pub(crate) fn interval_print<'a>(
+    children: &'a [Expr],
+    interval: &str,
+) -> Option<IntervalPrint<'a>> {
+    if interval == DECLARATION_RANGE {
+        let (lower, upper) = crate::ast::declare_range_ends(children)?;
+        Some(IntervalPrint::Range(
+            range_end_delimiter(lower, true)?,
+            range_end_delimiter(upper, false)?,
+        ))
+    } else if let Some(shape) = interval_shape(interval) {
+        Some(IntervalPrint::Shape(shape))
+    } else {
+        // `all` — and an unknown word — print no interval.
+        Some(IntervalPrint::None)
+    }
+}
+
+/// How a declaration's interval prints.
+pub(crate) enum IntervalPrint<'a> {
+    /// One of the four stored words, as its fixed shape.
+    Shape(IntervalShape),
+    /// No interval (`all`).
+    None,
+    /// A range of exact bounds: each end's delimiter — `(`/`[` on the left, `)`/`]` on the
+    /// right — and its bound expression.
+    Range((char, &'a Expr), (char, &'a Expr)),
+}
+
+/// One end of a range declaration as printed: its delimiter — `(` or `[` on the left, `)` or
+/// `]` on the right — and its bound expression; `None` when `end` is not `open(v)` /
+/// `closed(v)`.
+pub(crate) fn range_end_delimiter(end: &Expr, left: bool) -> Option<(char, &Expr)> {
+    let Expr::Node(head, children) = end else {
+        return None;
+    };
+    let [bound] = children.as_slice() else {
+        return None;
+    };
+    let name = match head {
+        Head::Fn(name) | Head::Call(name) => name.as_str(),
+        _ => return None,
+    };
+    let delimiter = match (name, left) {
+        ("open", true) => '(',
+        ("closed", true) => '[',
+        ("open", false) => ')',
+        ("closed", false) => ']',
+        _ => return None,
+    };
+    Some((delimiter, bound))
 }
 
 /// Whether `expr` prints as a fraction — a rational or a `Div` — self-delimiting, so it never

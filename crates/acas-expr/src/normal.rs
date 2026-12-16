@@ -1,7 +1,9 @@
 //! The normal-form check.
 
-use crate::ast::{Expr, Head, declare_parts};
-use crate::names::{CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, LIMIT_DIRECTIONS};
+use crate::ast::{Expr, Head, declare_parts, range_interval};
+use crate::names::{
+    CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, LIMIT_DIRECTIONS,
+};
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -87,16 +89,26 @@ fn limit_ok(children: &[Expr]) -> bool {
     }
 }
 
-/// Rule 4 for `Declare`: exactly
+/// Rule 4 for `Declare`: the three-child shape
 /// `[Sym(name), Sym(domain), Sym(interval)]`, where the name is not a reserved constant, the
 /// domain is one of [`DECLARATION_DOMAINS`], the interval one of [`DECLARATION_INTERVALS`],
-/// and `complex` only comes with `all`.
+/// and `complex` only comes with `all` — or the five-child range shape
+/// `[Sym(name), Sym(domain), Sym(range), lower, upper]`, where the domain is not `complex`
+/// and the two ends read as a well-formed interval (see [`range_interval`]).
 fn declare_ok(children: &[Expr]) -> bool {
     let Some((_, name, domain, interval)) = declare_parts(children) else {
         return false;
     };
-    !CONSTANTS.contains(&name.as_str())
-        && DECLARATION_DOMAINS.contains(&domain)
-        && DECLARATION_INTERVALS.contains(&interval)
-        && (domain != "complex" || interval == "all")
+    if CONSTANTS.contains(&name.as_str()) || !DECLARATION_DOMAINS.contains(&domain) {
+        return false;
+    }
+    if domain == "complex" {
+        // Complex takes no interval.
+        return interval == "all";
+    }
+    if DECLARATION_INTERVALS.contains(&interval) {
+        // A stored word, only in the three-child shape.
+        return children.len() == 3;
+    }
+    interval == DECLARATION_RANGE && range_interval(children).is_some()
 }

@@ -2,9 +2,9 @@
 //! in `acas-render`, with the selected subexpression highlighted by `mathbackground`.
 
 use super::{
-    Level, SumTerm, abs_literal, declaration_parts, factor_level, interval_shape, is_frac,
-    is_int_one, is_negative_literal, is_trailing_deg, leading_minus, level_of as base_level_of,
-    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
+    IntervalPrint, Level, SumTerm, abs_literal, declaration_parts, factor_level, interval_print,
+    is_frac, is_int_one, is_negative_literal, is_trailing_deg, leading_minus,
+    level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, capitalize_first, is_piecewise_function, is_solve_function};
@@ -355,11 +355,17 @@ impl Printer<'_> {
     /// name through the child-0 path, so a selection on it still works, then
     /// `<mo>:∈</mo>`, `<mi mathvariant="normal">Domain</mi>` with the domain capitalised,
     /// and for one of the four intervals a space (`<mspace width="0.333em"/>`), the brackets as `<mo>`, `<mn>0</mn>`, `<mo>,</mo>`
-    /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative.
+    /// and `<mi>∞</mi>` — with `<mo>−</mo>` before the `∞` when the interval is negative —
+    /// or, for a range, the space, each end's bracket as `<mo>`, its bound printed as an
+    /// ordinary expression and `<mo>,</mo>` between the two ends.
     /// `all` shows no interval.
     fn write_declare(&mut self, children: &[Expr], in_exp: bool) {
         match declaration_parts(children) {
             Some((name, domain, interval)) => {
+                let Some(printed) = interval_print(children, interval) else {
+                    self.write_list(children, in_exp);
+                    return;
+                };
                 self.out.push_str("<mrow>");
                 self.write_child(0, name, Level::Sum, in_exp);
                 self.token("mo", ":∈");
@@ -367,27 +373,63 @@ impl Printer<'_> {
                 self.out.push_str("<mi mathvariant=\"normal\">");
                 self.escape(&domain);
                 self.out.push_str("</mi>");
-                if let Some(shape) = interval_shape(interval) {
-                    // A space before the interval, as Derive shows it (`Real (0, ∞)`) and in
-                    // LaTeX (`\ `).
-                    self.out.push_str("<mspace width=\"0.333em\"/>");
-                    self.out.push_str("<mo>");
-                    self.out.push(shape.open);
-                    self.out.push_str("</mo>");
-                    if shape.negative {
-                        self.out
-                            .push_str("<mo>−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>");
-                    } else {
-                        self.out.push_str("<mn>0</mn><mo>,</mo><mi>∞</mi>");
+                match printed {
+                    IntervalPrint::Shape(shape) => {
+                        // A space before the interval, as Derive shows it (`Real (0, ∞)`) and in
+                        // LaTeX (`\ `).
+                        self.out.push_str("<mspace width=\"0.333em\"/>");
+                        self.out.push_str("<mo>");
+                        self.out.push(shape.open);
+                        self.out.push_str("</mo>");
+                        if shape.negative {
+                            self.out
+                                .push_str("<mo>−</mo><mi>∞</mi><mo>,</mo><mn>0</mn>");
+                        } else {
+                            self.out.push_str("<mn>0</mn><mo>,</mo><mi>∞</mi>");
+                        }
+                        self.out.push_str("<mo>");
+                        self.out.push(shape.close);
+                        self.out.push_str("</mo>");
                     }
-                    self.out.push_str("<mo>");
-                    self.out.push(shape.close);
-                    self.out.push_str("</mo>");
+                    IntervalPrint::Range((open, lower), (close, upper)) => {
+                        // The same space before the interval as the four words get.
+                        self.out.push_str("<mspace width=\"0.333em\"/>");
+                        self.out.push_str("<mo>");
+                        self.out.push(open);
+                        self.out.push_str("</mo>");
+                        self.write_range_bound(3, lower, in_exp);
+                        self.out.push_str("<mo>,</mo>");
+                        self.write_range_bound(4, upper, in_exp);
+                        self.out.push_str("<mo>");
+                        self.out.push(close);
+                        self.out.push_str("</mo>");
+                    }
+                    IntervalPrint::None => {}
                 }
                 self.out.push_str("</mrow>");
             }
             None => self.write_list(children, in_exp),
         }
+    }
+
+    /// Appends one bound of a range declaration at path `index` (the end node's child 0):
+    /// a negation prints its minus without the wrapping `<mrow>` a standalone negation
+    /// gets, so the two ends read as one row (`-∞, 5]`).
+    fn write_range_bound(&mut self, index: usize, bound: &Expr, in_exp: bool) {
+        self.path.push(index);
+        self.path.push(0);
+        if let Expr::Node(Head::Neg, children) = bound
+            && let [u] = children.as_slice()
+        {
+            self.out.push_str("<mo>−</mo>");
+            self.path.push(0);
+            self.write_loose(u, Level::Product, in_exp);
+            self.path.pop();
+        } else {
+            self.write_loose(bound, Level::Relation, in_exp);
+        }
+        self.path.pop();
+        self.path.pop();
     }
 
     /// Appends the operand `u` of a `Neg` at path `index`, where the minus sign has just been

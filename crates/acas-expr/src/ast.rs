@@ -7,7 +7,8 @@
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
 //! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial` and `Transpose`
 //!    are unary; `Vector` has any number of children (`[]` is the empty list); `Matrix` has
-//!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty).
+//!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty); `Declare` is
+//!    `[Sym, Sym, Sym]` or the five-child range shape (see [`Head::Declare`]).
 //! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
 //! 6. No `Rational` and no `Opaque` (these come only from the engine).
@@ -15,7 +16,7 @@
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
-use crate::names::is_list_generator;
+use crate::names::{DECLARATION_DOMAINS, DECLARATION_RANGE, is_list_generator};
 
 /// One end of a declared interval: an exact number, or an infinite end.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -157,7 +158,10 @@ pub enum Head {
     /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable):
     /// `[Sym(name), Sym(domain), Sym(interval)]`, the domain
     /// `real`, `integer` or `complex` and the interval `all`, `positive`, `negative`,
-    /// `nonnegative` or `nonpositive`. Only at the top level.
+    /// `nonnegative` or `nonpositive` — or, for an interval of other exact bounds such as
+    /// `(1, inf)`, the five-child shape `[Sym(name), Sym(domain), Sym(range), lower, upper]`
+    /// with each end `open(v)` / `closed(v)` over the bound `v` as the parser reads it. Only at
+    /// the top level.
     Declare,
     /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity. The list
     /// generators ([`is_list_generator`]: `vector`, `iterates`, `iterate`, `solve`) are `Fn`
@@ -354,7 +358,8 @@ impl Expr {
 
     /// The declaration this expression is, if it is one: a `Declare` node's
     /// `[Sym(name), Sym(domain), Sym(interval)]` children as `(name, domain, interval)`, the
-    /// domain and interval as stored, lowercase. Any other expression — or a `Declare` node of
+    /// domain and interval as stored, lowercase — `range` for the five-child shape, whose
+    /// interval has other exact bounds. Any other expression — or a `Declare` node of
     /// another shape — is not a declaration.
     ///
     /// ```
@@ -373,17 +378,174 @@ impl Expr {
         declare_parts(children).map(|(_, name, domain, interval)| (name, domain, interval))
     }
 
-    /// The interval of the declaration this expression is, `None` for `all`, for a declaration
-    /// of another shape and for any other expression. The four zero-bounded words read as
-    /// their bounds.
+    /// The interval of the declaration this expression is, `None` for `all`, for a malformed
+    /// declaration and for any other expression. The four zero-bounded words read as their
+    /// bounds (`positive` is `(0, inf)`, `nonnegative` `[0, inf)`, `negative` `(-inf, 0)`,
+    /// `nonpositive` `(-inf, 0]`); a range reads its two ends exactly, an infinite end as
+    /// `value: None, closed: false`.
     pub fn declaration_interval(&self) -> Option<Interval> {
-        None
+        let Expr::Node(Head::Declare, children) = self else {
+            return None;
+        };
+        let (_, _, domain, interval) = declare_parts(children)?;
+        if !DECLARATION_DOMAINS.contains(&domain) || (domain == "complex" && interval != "all") {
+            return None;
+        }
+        let zero = || Bound {
+            value: Some(BigRational::from_integer(BigInt::from(0))),
+            closed: false,
+        };
+        let infinite = || Bound {
+            value: None,
+            closed: false,
+        };
+        match interval {
+            "all" => None,
+            "positive" => Some(Interval {
+                lower: zero(),
+                upper: infinite(),
+            }),
+            "nonnegative" => Some(Interval {
+                lower: Bound {
+                    value: Some(BigRational::from_integer(BigInt::from(0))),
+                    closed: true,
+                },
+                upper: infinite(),
+            }),
+            "negative" => Some(Interval {
+                lower: infinite(),
+                upper: zero(),
+            }),
+            "nonpositive" => Some(Interval {
+                lower: infinite(),
+                upper: Bound {
+                    value: Some(BigRational::from_integer(BigInt::from(0))),
+                    closed: true,
+                },
+            }),
+            DECLARATION_RANGE => range_interval(children),
+            _ => None,
+        }
     }
 }
 
-/// A `Declare` node's children in the declared shape — `[Sym(name), Sym(domain), Sym(interval)]`
-/// — as `(name expression, name, domain, interval)`, the domain and interval as stored,
-/// lowercase; `None` for any other shape.
+/// What a declaration bound reads as: an exact finite value, or an infinite end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BoundValue {
+    /// A finite exact value.
+    Finite(BigRational),
+    /// `inf`, the infinite right end.
+    PosInf,
+    /// `-inf`, the infinite left end.
+    NegInf,
+}
+
+impl BoundValue {
+    /// Whether `self` is strictly below `other`: a finite value is below `inf` and above
+    /// `-inf`, which are above and below every finite value.
+    pub(crate) fn below(&self, other: &BoundValue) -> bool {
+        match (self, other) {
+            (BoundValue::NegInf, BoundValue::NegInf) | (BoundValue::PosInf, BoundValue::PosInf) => {
+                false
+            }
+            (BoundValue::Finite(a), BoundValue::Finite(b)) => a < b,
+            (BoundValue::Finite(_), BoundValue::PosInf) | (BoundValue::NegInf, _) => true,
+            (BoundValue::PosInf, _) | (_, BoundValue::NegInf) => false,
+        }
+    }
+}
+
+/// The bound a declaration's end expression reads as: a finite exact value, or an infinite
+/// end (`inf` / `-inf`). The plain bound forms only — an integer, a decimal, a fraction
+/// `p/q` of two integers with an optional minus on `p`, any of those negated by a `Neg` —
+/// so anything else (a name other than `inf`, a sum, a power, a call, a quotient with a zero
+/// or negated denominator) gives `None`.
+pub(crate) fn bound_value(expr: &Expr) -> Option<BoundValue> {
+    match expr {
+        Expr::Int(n) => Some(BoundValue::Finite(BigRational::from_integer(n.clone()))),
+        Expr::Decimal(d) => Some(BoundValue::Finite(d.value()?)),
+        Expr::Sym(name) if name.as_str() == "inf" => Some(BoundValue::PosInf),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [Expr::Int(n)] => Some(BoundValue::Finite(BigRational::from_integer(-n.clone()))),
+            [Expr::Decimal(d)] => Some(BoundValue::Finite(-d.value()?)),
+            [Expr::Sym(name)] if name.as_str() == "inf" => Some(BoundValue::NegInf),
+            _ => None,
+        },
+        Expr::Node(Head::Div, children) => {
+            let [numer, Expr::Int(denom)] = children.as_slice() else {
+                return None;
+            };
+            let numer = match numer {
+                Expr::Int(n) => n.clone(),
+                Expr::Node(Head::Neg, nums) => match nums.as_slice() {
+                    [Expr::Int(n)] => -n.clone(),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            if denom.sign() == Sign::NoSign {
+                return None;
+            }
+            Some(BoundValue::Finite(BigRational::new(numer, denom.clone())))
+        }
+        _ => None,
+    }
+}
+
+/// The interval of a declaration's five-child range shape — children 3 and 4, the two end
+/// expressions — read as an [`Interval`], when they are well formed: each end `open(v)` or
+/// `closed(v)` over a plain bound (see [`bound_value`]), the lower end not `inf`, the upper
+/// end not `-inf`, an infinite end open, and the lower value below the upper one. `None` for
+/// any other shape.
+pub(crate) fn range_interval(children: &[Expr]) -> Option<Interval> {
+    let (lower_end, upper_end) = declare_range_ends(children)?;
+    let (lower, lower_value) = read_range_end(lower_end)?;
+    let (upper, upper_value) = read_range_end(upper_end)?;
+    if matches!(lower_value, BoundValue::PosInf)
+        || matches!(upper_value, BoundValue::NegInf)
+        || !lower_value.below(&upper_value)
+    {
+        return None;
+    }
+    Some(Interval { lower, upper })
+}
+
+/// One end expression of a range declaration — `open(v)` or `closed(v)` over a plain bound
+/// `v` — read as its [`Bound`] and its value. An infinite end is never closed.
+fn read_range_end(end: &Expr) -> Option<(Bound, BoundValue)> {
+    let Expr::Node(head, children) = end else {
+        return None;
+    };
+    let [bound] = children.as_slice() else {
+        return None;
+    };
+    let name = match head {
+        Head::Fn(name) | Head::Call(name) => name.as_str(),
+        _ => return None,
+    };
+    let closed = match name {
+        "open" => false,
+        "closed" => true,
+        _ => return None,
+    };
+    let value = bound_value(bound)?;
+    if closed && !matches!(value, BoundValue::Finite(_)) {
+        return None;
+    }
+    let bound = Bound {
+        value: match &value {
+            BoundValue::Finite(v) => Some(v.clone()),
+            BoundValue::PosInf | BoundValue::NegInf => None,
+        },
+        closed,
+    };
+    Some((bound, value))
+}
+
+/// A `Declare` node's children in a declared shape — `[Sym(name), Sym(domain), Sym(interval)]`
+/// or, for an interval of other exact bounds, `[Sym(name), Sym(domain), Sym(range), lower,
+/// upper]` — as `(name expression, name, domain, interval)`, the domain and interval as stored,
+/// lowercase (`range` for the five-child shape); `None` for any other shape.
 pub(crate) fn declare_parts(children: &[Expr]) -> Option<(&Expr, &Name, &str, &str)> {
     match children {
         [
@@ -391,6 +553,26 @@ pub(crate) fn declare_parts(children: &[Expr]) -> Option<(&Expr, &Name, &str, &s
             Expr::Sym(domain),
             Expr::Sym(interval),
         ] => Some((name, sym, domain.as_str(), interval.as_str())),
+        [
+            name @ Expr::Sym(sym),
+            Expr::Sym(domain),
+            Expr::Sym(interval),
+            _,
+            _,
+        ] if interval.as_str() == DECLARATION_RANGE => {
+            Some((name, sym, domain.as_str(), interval.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// The two end expressions of a `Declare` node in the five-child range shape — children 3
+/// and 4, each `open(v)` / `closed(v)`; `None` for any other shape.
+pub(crate) fn declare_range_ends(children: &[Expr]) -> Option<(&Expr, &Expr)> {
+    match children {
+        [_, _, Expr::Sym(word), lower, upper] if word.as_str() == DECLARATION_RANGE => {
+            Some((lower, upper))
+        }
         _ => None,
     }
 }
@@ -402,6 +584,7 @@ pub struct Path(pub Vec<usize>);
 /// Small constructors, mainly for tests and the parser.
 pub mod build {
     use super::{Decimal, Expr, Head, Name};
+    use crate::names::DECLARATION_RANGE;
     use num_bigint::BigInt;
 
     /// `Int(n)`.
@@ -476,6 +659,23 @@ pub mod build {
                 Expr::Sym(Name::new(name)),
                 Expr::Sym(Name::new(domain)),
                 Expr::Sym(Name::new(interval)),
+            ],
+        )
+    }
+
+    /// `Declare[Sym(name), Sym(domain), Sym(range), lower, upper]`: a declaration over an
+    /// interval of other exact bounds, each end `open(v)` / `closed(v)` over the bound `v` —
+    /// `declare_range("b", "real", call("open", vec![int(1)]), call("open", vec![sym("inf")]))`
+    /// is `b :∈ Real (1, inf)`.
+    pub fn declare_range(name: &str, domain: &str, lower: Expr, upper: Expr) -> Expr {
+        node(
+            Head::Declare,
+            vec![
+                Expr::Sym(Name::new(name)),
+                Expr::Sym(Name::new(domain)),
+                Expr::Sym(Name::new(DECLARATION_RANGE)),
+                lower,
+                upper,
             ],
         )
     }

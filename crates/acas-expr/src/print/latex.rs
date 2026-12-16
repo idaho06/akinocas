@@ -2,9 +2,9 @@
 //! export.
 
 use super::{
-    Level, SumTerm, declaration_parts, factor_level, interval_shape, is_frac, is_int_one,
-    is_negative_literal, is_sym, is_trailing_deg, leading_minus, level_of as base_level_of,
-    piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
+    IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_frac,
+    is_int_one, is_negative_literal, is_sym, is_trailing_deg, leading_minus,
+    level_of as base_level_of, piecewise_cases, product_needs_dot, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, capitalize_first, is_piecewise_function, is_solve_function};
@@ -190,23 +190,40 @@ fn write_bare(expr: &Expr, in_exp: bool, out: &mut String) {
 /// Appends a declaration: the name
 /// written like any other symbol (Greek and subscripts included), `\mathrel{:\in}`,
 /// `\mathrm{Domain}` with the domain capitalised, then the interval — `\ (0, \infty)`,
-/// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` — and nothing for `all`.
+/// `\ [0, \infty)`, `\ (-\infty, 0)` or `\ (-\infty, 0]` for the four stored words, or
+/// `\ (lower, upper)` with each end's own brackets and the bounds printed as ordinary
+/// expressions for a range — and nothing for `all`.
 fn write_declare(children: &[Expr], in_exp: bool, out: &mut String) {
     match declaration_parts(children) {
         Some((name, domain, interval)) => {
+            let Some(printed) = interval_print(children, interval) else {
+                write_list(children, in_exp, out);
+                return;
+            };
             write_loose(name, Level::Sum, in_exp, out);
             out.push_str(" \\mathrel{:\\in} \\mathrm{");
             out.push_str(&capitalize_first(domain));
             out.push('}');
-            if let Some(shape) = interval_shape(interval) {
-                out.push_str("\\ ");
-                out.push(shape.open);
-                if shape.negative {
-                    out.push_str("-\\infty, 0");
-                } else {
-                    out.push_str("0, \\infty");
+            match printed {
+                IntervalPrint::Shape(shape) => {
+                    out.push_str("\\ ");
+                    out.push(shape.open);
+                    if shape.negative {
+                        out.push_str("-\\infty, 0");
+                    } else {
+                        out.push_str("0, \\infty");
+                    }
+                    out.push(shape.close);
                 }
-                out.push(shape.close);
+                IntervalPrint::Range((open, lower), (close, upper)) => {
+                    out.push_str("\\ ");
+                    out.push(open);
+                    write_loose(lower, Level::Relation, in_exp, out);
+                    out.push_str(", ");
+                    write_loose(upper, Level::Relation, in_exp, out);
+                    out.push(close);
+                }
+                IntervalPrint::None => {}
             }
         }
         None => write_list(children, in_exp, out),

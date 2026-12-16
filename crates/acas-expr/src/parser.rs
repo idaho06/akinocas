@@ -6,7 +6,7 @@
 //! matrices, and entry references `#n`.
 //! `parse_canonical_text` parses in the fixed canonical context.
 
-use crate::ast::{Expr, Head, Name, build};
+use crate::ast::{BoundValue, Expr, Head, Name, bound_value, build};
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, lex};
 use crate::names::{
@@ -17,7 +17,8 @@ use crate::names::{
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
-use num_bigint::{BigInt, Sign};
+use num_bigint::BigInt;
+use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -134,7 +135,12 @@ pub enum Input {
 /// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
 /// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
-    let tokens = lex(input)?;
+    let tokens = match lex(input) {
+        Ok(tokens) => tokens,
+        // `parse` reports the lex error — as a `BadDeclaration` over the whole input when a
+        // `:∈` makes the input a declaration.
+        Err(_) => return parse(input, ctx).map(Input::Expr),
+    };
     let trailing_eq = match tokens.last() {
         Some(tok) if tok.kind == TokenKind::Eq => tok.span.clone(),
         _ => return parse(input, ctx).map(Input::Expr),
@@ -180,7 +186,18 @@ pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
 
 /// The body of [`parse`]; `canonical` switches on the fixed canonical context.
 fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
-    let tokens = lex(input)?;
+    let tokens = match lex(input) {
+        Ok(tokens) => tokens,
+        Err(err) => {
+            // A `:∈` anywhere makes the whole input a declaration, and a declaration's every
+            // bad shape — a character the lexer refuses included — is a `BadDeclaration`
+            // spanning the whole input, not a lex error.
+            if has_declare_operator(input) {
+                return Err(bad_declaration(0..input.len()));
+            }
+            return Err(err.into());
+        }
+    };
     // A `:∈` switches to declaration parsing: a declaration is only the whole input.
     // Without one, a `:=` switches to definition parsing; without either the tokens are
     // read as a plain expression.
@@ -190,7 +207,7 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
         .find(|(_, tok)| tok.kind == TokenKind::Declare)
         .map(|(d, tok)| (d, tok.span.clone()));
     if let Some((d, declare_span)) = declare {
-        return parse_declaration(&tokens, d, declare_span, input);
+        return parse_declaration(&tokens, d, declare_span, input, ctx, canonical);
     }
     let define = tokens
         .iter()
@@ -330,16 +347,18 @@ fn at_top_level(tokens: &[Token], d: usize) -> bool {
 /// Parses a declaration:
 /// `tokens[d]` is the `:∈` of span `declare_span`. A declaration is only the whole input:
 /// the tokens before the `:∈` must be exactly one name token (read in word mode, never split,
-/// so `rate :∈ Real` declares `rate`), after it one domain name and optionally one of
-/// Derive's four intervals, read as raw tokens before any character-mode splitting. A `:∈`
-/// that is not alone, sits inside brackets or comes with a `:=` is `BadDeclaration` spanning
-/// that `:∈`; any other bad shape (a bad left side, an unknown or missing domain, a bad
-/// interval, extra tokens, an interval on Complex) spans the whole input.
+/// so `rate :∈ Real` declares `rate`), after it one domain name and optionally an interval,
+/// read as raw tokens before any character-mode splitting. A `:∈` that is not alone, sits
+/// inside brackets or comes with a `:=` is `BadDeclaration` spanning that `:∈`; any other bad
+/// shape (a bad left side, an unknown or missing domain, a bad interval, extra tokens, an
+/// interval on Complex) spans the whole input.
 fn parse_declaration(
     tokens: &[Token],
     d: usize,
     declare_span: Range<usize>,
     input: &str,
+    ctx: &ParseContext,
+    canonical: bool,
 ) -> Result<Expr, ParseError> {
     // More than one `:∈`: the second one is refused on its own span.
     if let Some(second) = tokens
@@ -382,12 +401,25 @@ fn parse_declaration(
         },
         None => return Err(bad_declaration(whole())),
     };
-    // The interval: nothing (all), or exactly one of Derive's four; Complex takes none.
-    let interval = declaration_interval(&rest[1..]).ok_or_else(|| bad_declaration(whole()))?;
-    if domain == "complex" && interval != "all" {
-        return Err(bad_declaration(whole()));
-    }
-    Ok(build::declare(&name, domain, interval))
+    // The interval: nothing (all), one of Derive's four zero-bounded words, or any other
+    // interval of exact bounds as a range. Complex takes no interval.
+    let interval = declaration_interval(&rest[1..], input, ctx, canonical)
+        .ok_or_else(|| bad_declaration(whole()))?;
+    let expr = match interval {
+        DeclarationInterval::Word(word) => {
+            if domain == "complex" && word != "all" {
+                return Err(bad_declaration(whole()));
+            }
+            build::declare(&name, domain, word)
+        }
+        DeclarationInterval::Range(lower, upper) => {
+            if domain == "complex" {
+                return Err(bad_declaration(whole()));
+            }
+            build::declare_range(&name, domain, lower, upper)
+        }
+    };
+    Ok(expr)
 }
 
 /// A `BadDeclaration` error spanning `span`: the whole input for a bad shape, the
@@ -400,6 +432,12 @@ fn bad_declaration(span: Range<usize>) -> ParseError {
     }
 }
 
+/// Whether the raw input contains a declare operator — `:∈` or Derive's ASCII `:epsilon` —
+/// which the lexer always reads as a `Declare` token when it reaches it.
+fn has_declare_operator(input: &str) -> bool {
+    input.contains(":\u{2208}") || input.contains(":epsilon")
+}
+
 /// The stored domain of a declaration for the domain word `word`, matched case-insensitively
 /// `Real` → `real`, `COMPLEX` → `complex`. `None` for any
 /// other word.
@@ -410,52 +448,110 @@ fn declaration_domain(word: &str) -> Option<&'static str> {
         .copied()
 }
 
-/// The stored interval of a declaration for the raw tokens after the domain:
-/// `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]`, with
-/// `inf` for `∞` (which lexes as the name `inf`), or nothing for `all`. `None` for anything
-/// else — another interval, extra tokens, a bound that is not `0` or `inf`.
-fn declaration_interval(tokens: &[Token]) -> Option<&'static str> {
-    // Nothing after the domain: All. Otherwise exactly `open bound, bound close`, with an
-    // optional minus on the first bound (`-inf` lexes as `-` + the name `inf`).
-    let [open, rest @ .., close] = tokens else {
-        return tokens.is_empty().then_some("all");
-    };
-    let (negative, bounds) = match rest {
-        [minus, rest @ ..] if minus.kind == TokenKind::Minus => (true, rest),
-        _ => (false, rest),
-    };
-    let [a, comma, b] = bounds else {
-        return None;
-    };
-    if comma.kind != TokenKind::Comma {
+/// The interval of a declaration as parsed: one of the stored words, or a range as its two
+/// end expressions.
+enum DeclarationInterval {
+    Word(&'static str),
+    Range(Expr, Expr),
+}
+
+/// The interval of a declaration for the raw tokens after the domain: nothing (`all`), or
+/// `open bound , bound close` — `(`, `[` … `)`, `]` — with each bound read as an ordinary
+/// expression over the raw tokens and required to be a plain number (`inf` / `-inf`
+/// included), the left bound below the right one, an infinite end open, `inf` only on the
+/// right and `-inf` only on the left. The four zero-bounded intervals and the whole line
+/// keep their stored words; any other valid interval is a range. `None` for anything else —
+/// another shape, extra tokens, a bound that is not a plain number.
+fn declaration_interval(
+    tokens: &[Token],
+    input: &str,
+    ctx: &ParseContext,
+    canonical: bool,
+) -> Option<DeclarationInterval> {
+    if tokens.is_empty() {
+        return Some(DeclarationInterval::Word("all"));
+    }
+    let (open, close) = (tokens.first()?, tokens.last()?);
+    if !matches!(open.kind, TokenKind::LParen | TokenKind::LBracket)
+        || !matches!(close.kind, TokenKind::RParen | TokenKind::RBracket)
+    {
         return None;
     }
-    // The bounds are `0` and `inf`, `0` first unless the interval is negative.
-    let bounds_ok = if negative {
-        is_inf(a) && is_zero(b)
-    } else {
-        is_zero(a) && is_inf(b)
-    };
-    if !bounds_ok {
+    let lower_closed = open.kind == TokenKind::LBracket;
+    let upper_closed = close.kind == TokenKind::RBracket;
+    // The inside, `lower bound , upper bound`: each bound parses as an ordinary expression,
+    // which stops on its own at the `,` and at the closing bracket.
+    let inner = &tokens[1..tokens.len() - 1];
+    let (lower, used) = parse_bound(inner, input, ctx, canonical)?;
+    if inner.get(used)?.kind != TokenKind::Comma {
         return None;
     }
-    match (&open.kind, &close.kind, negative) {
-        (TokenKind::LParen, TokenKind::RParen, false) => Some("positive"),
-        (TokenKind::LBracket, TokenKind::RParen, false) => Some("nonnegative"),
-        (TokenKind::LParen, TokenKind::RParen, true) => Some("negative"),
-        (TokenKind::LParen, TokenKind::RBracket, true) => Some("nonpositive"),
-        _ => None,
+    let rest = &inner[used + 1..];
+    let (upper, used) = parse_bound(rest, input, ctx, canonical)?;
+    if used != rest.len() {
+        return None;
+    }
+    let lower_value = bound_value(&lower)?;
+    let upper_value = bound_value(&upper)?;
+    // An infinite end is open, `inf` ends only on the right, `-inf` only on the left, and
+    // the left bound is below the right one.
+    if (lower_closed && matches!(lower_value, BoundValue::NegInf))
+        || (upper_closed && matches!(upper_value, BoundValue::PosInf))
+        || matches!(lower_value, BoundValue::PosInf)
+        || matches!(upper_value, BoundValue::NegInf)
+        || !lower_value.below(&upper_value)
+    {
+        return None;
+    }
+    // The four zero-bounded intervals and the whole line keep their stored words.
+    let zero = BigRational::from_integer(BigInt::from(0));
+    match (&lower_value, &upper_value) {
+        (BoundValue::Finite(value), BoundValue::PosInf) if *value == zero => {
+            Some(DeclarationInterval::Word(if lower_closed {
+                "nonnegative"
+            } else {
+                "positive"
+            }))
+        }
+        (BoundValue::NegInf, BoundValue::Finite(value)) if *value == zero => {
+            Some(DeclarationInterval::Word(if upper_closed {
+                "nonpositive"
+            } else {
+                "negative"
+            }))
+        }
+        (BoundValue::NegInf, BoundValue::PosInf) => Some(DeclarationInterval::Word("all")),
+        _ => Some(DeclarationInterval::Range(
+            range_end(lower_closed, lower),
+            range_end(upper_closed, upper),
+        )),
     }
 }
 
-/// Whether `tok` is the integer `0`.
-fn is_zero(tok: &Token) -> bool {
-    matches!(&tok.kind, TokenKind::Int(n) if n.sign() == Sign::NoSign)
+/// One end of a range declaration: `open(v)` / `closed(v)` over the bound `v`.
+fn range_end(closed: bool, bound: Expr) -> Expr {
+    build::call(if closed { "closed" } else { "open" }, vec![bound])
 }
 
-/// Whether `tok` is the name `inf` — the `∞` char lexes as this name.
-fn is_inf(tok: &Token) -> bool {
-    matches!(&tok.kind, TokenKind::Name(name) if name == "inf")
+/// Parses one bound of a declaration interval as an ordinary expression over `tokens` (raw,
+/// unsplit), returning the expression and the number of tokens it consumed; `None` when the
+/// tokens do not start an expression.
+fn parse_bound(
+    tokens: &[Token],
+    input: &str,
+    ctx: &ParseContext,
+    canonical: bool,
+) -> Option<(Expr, usize)> {
+    let mut parser = Parser::from_tokens(
+        tokens.to_vec(),
+        input,
+        is_tight(ctx),
+        ctx.user_names,
+        ctx.entries,
+        canonical,
+    );
+    let bound = parser.relation().ok()?;
+    (parser.pos > 0).then_some((bound, parser.pos))
 }
 
 /// A normalized left-side name of a definition with its token span: the defined name or one

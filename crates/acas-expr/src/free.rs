@@ -8,8 +8,8 @@ use crate::{Expr, Name};
 
 /// The distinct free variables of `expr`, in name order: every `Sym` except the constants
 /// (`pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`), the bound variable inside its binder's body, a
-/// limit's direction, and a declaration's domain and interval (only its declared name is a
-/// variable).
+/// limit's direction, and a declaration's domain, interval and bound ends (only its declared
+/// name is a variable).
 pub fn free_variables(expr: &Expr) -> BTreeSet<Name> {
     free_variable_names(expr).into_iter().cloned().collect()
 }
@@ -43,8 +43,8 @@ where
             visit(name)
         }
         Expr::Node(head, children) => {
-            // A declaration's child 0 is the declared variable; its domain and interval
-            // (children 1 and 2) are words, never free variables.
+            // A declaration's child 0 is the declared variable; its domain, interval and
+            // bound ends (children 1 on) are words, never free variables.
             if *head == Head::Declare {
                 return children
                     .first()

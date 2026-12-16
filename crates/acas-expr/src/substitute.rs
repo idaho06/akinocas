@@ -19,8 +19,9 @@ use crate::ast::{BinderRole, Expr, Head, Name};
 ///   containing any bound variable matches. The other children (bounds, point, order) are
 ///   outside the binding and are substituted. A limit's direction (`left`/`right`) is never
 ///   replaced.
-/// - **Declarations**: in `Declare [name, domain, interval]` only the name (child 0)
-///   is substituted; the domain and interval are words, never replaced.
+/// - **Declarations**: in `Declare [name, domain, interval, …]` only the name (child 0)
+///   is substituted; the domain, the interval word and the range's bound ends are words,
+///   never replaced.
 /// - **Nesting kept:** an inserted value keeps its own node, so a sum inserted into a sum stays
 ///   nested. The result need not be in normal form.
 pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
@@ -31,7 +32,7 @@ pub fn substitute(expr: &Expr, pairs: &[(Expr, Expr)]) -> Expr {
 /// Replaces every subtree of `expr` equal to a pattern with that pattern's value, all pairs at
 /// once, with the same rules as [`substitute`]: simultaneous (an inserted value is never
 /// searched again), top-down with the first pair winning, structural (a symbol pattern matches only
-/// `Sym` leaves), and a declaration's domain and interval (children 1 and 2) as well as a
+/// `Sym` leaves), and a declaration's domain, interval word and range ends (children 1 on) as well as a
 /// limit's direction are words, never replaced — except that a binder protects nothing: the
 /// bound variable (child 1) and the body (child 0) are substituted like any other child.
 ///
@@ -76,8 +77,8 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
         .iter()
         .enumerate()
         .map(|(i, child)| {
-            // A declaration's domain and interval (children 1 and 2) are words, never
-            // substituted; only the declared name (child 0) is.
+            // A declaration's domain, interval word and range ends (children 1 on) are
+            // words, never substituted; only the declared name (child 0) is.
             if *head == Head::Declare && i > 0 {
                 return child.clone();
             }

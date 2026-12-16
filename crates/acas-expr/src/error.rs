@@ -89,11 +89,11 @@ pub enum ParseErrorKind {
     #[error("`:=` is only allowed once, at the top level")]
     DefineNotTopLevel,
     /// A declaration that is not `name :∈ Real`, `Integer` or `Complex`, optionally followed
-    /// by `(0, inf)`, `[0, inf)`, `(-inf, 0)` or `(-inf, 0]` (Complex takes none), or one that
-    /// is not the whole input. Span: the
+    /// by an interval of exact bounds such as `(0, inf)`, `[0, inf)`, `(-inf, 0)`, `(-inf, 0]`
+    /// or `(1, inf)` (Complex takes none), or one that is not the whole input. Span: the
     /// whole declaration, or the `:∈` when it is not at the top level.
     #[error(
-        "a declaration is name :∈ Real, Integer or Complex, optionally with (0, inf), [0, inf), (-inf, 0) or (-inf, 0]"
+        "a declaration is name :∈ Real, Integer or Complex, optionally with an interval such as (0, inf), [0, inf), (-inf, 0), (-inf, 0] or (1, inf)"
     )]
     BadDeclaration,
     /// The left side of `:=` is not a name or a name applied to parameter names: `a + 1 := 3`,

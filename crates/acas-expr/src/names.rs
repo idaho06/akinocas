@@ -197,7 +197,8 @@ pub const DECLARATION_DOMAINS: &[&str] = &["real", "integer", "complex"];
 
 /// The declaration intervals as stored in child 2 of a `Declare` node, lowercase
 /// `all`, `positive`, `negative`,
-/// `nonnegative`, `nonpositive`.
+/// `nonnegative`, `nonpositive`. An interval of other exact bounds stores
+/// [`DECLARATION_RANGE`] instead, with its two ends as two more children.
 pub const DECLARATION_INTERVALS: &[&str] =
     &["all", "positive", "negative", "nonnegative", "nonpositive"];
 

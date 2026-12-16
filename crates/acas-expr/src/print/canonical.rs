@@ -7,8 +7,8 @@
 //! `parse_canonical(&print_canonical(e)) == Ok(e)`.
 
 use super::{
-    Level, SumTerm, declaration_parts, factor_level, interval_shape, is_int_one, leading_minus,
-    level_of, piecewise_cases, sum_term, write_decimal_point,
+    IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_int_one,
+    leading_minus, level_of, piecewise_cases, sum_term, write_decimal_point,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
@@ -133,24 +133,40 @@ fn write_bare(expr: &Expr, out: &mut String) {
     }
 }
 
-/// Appends a declaration: `name :∈
-/// Domain` with the domain capitalised, then the interval — ` (0, inf)`, ` [0, inf)`,
-/// ` (-inf, 0)` or ` (-inf, 0]` — and nothing for `all`.
+/// Appends a declaration: `name :∈ Domain` with the domain capitalised, then the interval —
+/// ` (0, inf)`, ` [0, inf)`, ` (-inf, 0)` or ` (-inf, 0]` for the four stored words, or
+/// ` (lower, upper)` with each end's own brackets for a range of exact bounds — and nothing
+/// for `all`.
 fn write_declare(children: &[Expr], out: &mut String) {
     match declaration_parts(children) {
         Some((name, domain, interval)) => {
+            let Some(printed) = interval_print(children, interval) else {
+                write_list(children, out);
+                return;
+            };
             write_expr(name, Level::Sum, out);
             out.push_str(" :∈ ");
             out.push_str(&capitalize_first(domain));
-            if let Some(shape) = interval_shape(interval) {
-                out.push(' ');
-                out.push(shape.open);
-                if shape.negative {
-                    out.push_str("-inf, 0");
-                } else {
-                    out.push_str("0, inf");
+            match printed {
+                IntervalPrint::Shape(shape) => {
+                    out.push(' ');
+                    out.push(shape.open);
+                    if shape.negative {
+                        out.push_str("-inf, 0");
+                    } else {
+                        out.push_str("0, inf");
+                    }
+                    out.push(shape.close);
                 }
-                out.push(shape.close);
+                IntervalPrint::Range((open, lower), (close, upper)) => {
+                    out.push(' ');
+                    out.push(open);
+                    write_expr(lower, Level::Relation, out);
+                    out.push_str(", ");
+                    write_expr(upper, Level::Relation, out);
+                    out.push(close);
+                }
+                IntervalPrint::None => {}
             }
         }
         None => write_list(children, out),
