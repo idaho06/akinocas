@@ -64,7 +64,7 @@ pub(crate) fn declare(
     expr: &Expr,
     settings: &EvalSettings,
 ) -> Result<(), EngineError> {
-    declare_except(ctx, expr, settings, &[])
+    declare_with(ctx, expr, settings, &[])
 }
 
 /// Like [`declare`], but every name in `complex` is declared complex, in either domain, instead
@@ -77,22 +77,11 @@ pub(crate) fn declare_except(
     settings: &EvalSettings,
     complex: &[&str],
 ) -> Result<(), EngineError> {
-    let free = all_names(expr);
-    for name in &free {
-        let assumptions = if complex.contains(name) {
-            vec![Assumption::Complex]
-        } else {
-            assumptions_for(name, settings)
-        };
-        ctx.symbol_with(name, &assumptions).map_err(math)?;
-    }
-    for name in complex {
-        if !free.contains(name) {
-            ctx.symbol_with(name, &[Assumption::Complex])
-                .map_err(math)?;
-        }
-    }
-    Ok(())
+    let forced = complex
+        .iter()
+        .map(|&name| (name, vec![Assumption::Complex]))
+        .collect::<Vec<_>>();
+    declare_with(ctx, expr, settings, &forced)
 }
 
 /// Like [`declare`], but `forced` is declared with `assumptions` instead of the request's
@@ -106,17 +95,31 @@ pub(crate) fn declare_forced(
     forced: &str,
     assumptions: &[Assumption],
 ) -> Result<(), EngineError> {
+    declare_with(ctx, expr, settings, &[(forced, assumptions.to_vec())])
+}
+
+/// The shared body of [`declare`], [`declare_except`] and [`declare_forced`]: declares every
+/// free name of `expr` in `ctx`, each with the assumptions its `forced` entry maps it to when it
+/// has one, else with the request's assumptions for it (see [`assumptions_for`]); a `forced`
+/// name absent from `expr` is still declared with its mapped assumptions.
+fn declare_with(
+    ctx: &Context,
+    expr: &Expr,
+    settings: &EvalSettings,
+    forced: &[(&str, Vec<Assumption>)],
+) -> Result<(), EngineError> {
     let free = all_names(expr);
     for name in &free {
-        let assumptions = if *name == forced {
-            assumptions.to_vec()
-        } else {
-            assumptions_for(name, settings)
+        let assumptions = match forced.iter().find(|(entry, _)| entry == name) {
+            Some((_, assumptions)) => assumptions.clone(),
+            None => assumptions_for(name, settings),
         };
         ctx.symbol_with(name, &assumptions).map_err(math)?;
     }
-    if !free.contains(forced) {
-        ctx.symbol_with(forced, assumptions).map_err(math)?;
+    for (name, assumptions) in forced {
+        if !free.contains(name) {
+            ctx.symbol_with(name, assumptions).map_err(math)?;
+        }
     }
     Ok(())
 }

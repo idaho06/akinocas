@@ -8,8 +8,6 @@
 //! decide where the integrand is singular) may be answered as the antiderivative at the
 //! bounds with a warning (see [`fallback`]).
 
-use std::cmp::Ordering;
-
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::free_variables;
@@ -190,31 +188,15 @@ fn eval_integral(
     let sym = ctx.symbol(name.as_str());
     match bounds {
         None => {
-            let mut expr = finish(node, &parts[0].integrate(&sym))?;
-            if expr == *node {
-                let retry = simplified_integrand(&parts[0]).integrate(&sym);
-                let retried = finish(node, &retry)?;
-                if retried != *node {
-                    expr = retried;
-                }
-            }
+            let expr = integral_with_retry(node, &parts[0], |integrand| integrand.integrate(&sym))?;
             Ok(anchor_at_one(&expr, var))
         }
         Some((lo, hi)) => {
-            let mut integrand = parts[0].clone();
-            let mut expr = finish(
-                node,
-                &integrand.integrate_definite(&sym, &parts[1], &parts[2]),
-            )?;
+            let expr = integral_with_retry(node, &parts[0], |integrand| {
+                integrand.integrate_definite(&sym, &parts[1], &parts[2])
+            })?;
             if expr == *node {
-                integrand = simplified_integrand(&integrand);
-                let retry = integrand.integrate_definite(&sym, &parts[1], &parts[2]);
-                let retried = finish(node, &retry)?;
-                if retried != *node {
-                    expr = retried;
-                }
-            }
-            if expr == *node {
+                let integrand = simplified_integrand(&parts[0]);
                 if let Err(SymplexError::Divergent { .. }) =
                     integrand.try_integrate_definite(&sym, &parts[1], &parts[2])
                     && let Some(answer) = divergent_answer(body, name.as_str(), lo, hi, settings)?
@@ -229,6 +211,24 @@ fn eval_integral(
             Ok(expr)
         }
     }
+}
+
+/// The integral of `integrand` by `attempt`, retried once with the integrand simplified first
+/// (see [`simplified_integrand`]) when the first attempt left `node` unevaluated; the retried
+/// answer replaces the first only when it evaluates.
+fn integral_with_retry(
+    node: &Expr,
+    integrand: &Ex,
+    attempt: impl Fn(&Ex) -> Ex,
+) -> Result<Expr, EngineError> {
+    let mut expr = finish(node, &attempt(integrand))?;
+    if expr == *node {
+        let retried = finish(node, &attempt(&simplified_integrand(integrand)))?;
+        if retried != *node {
+            expr = retried;
+        }
+    }
+    Ok(expr)
 }
 
 /// The integrand of the one retry, `ex` simplified by symplex in the same context: `simplify()`
@@ -257,13 +257,13 @@ fn divergent_answer(
     let (Some(lo), Some(hi)) = (bound_value(lo), bound_value(hi)) else {
         return Ok(None);
     };
-    if cmp_bound(&lo, &hi) != Ordering::Less {
+    if lo >= hi {
         return Ok(None);
     }
-    let zero = BoundValue::Finite(BigRational::from_integer(BigInt::from(0)));
-    let assumption = if cmp_bound(&lo, &zero) != Ordering::Less {
+    let zero = BoundValue::Finite(BigRational::from_integer(BigInt::ZERO));
+    let assumption = if lo >= zero {
         Assumption::Positive
-    } else if cmp_bound(&hi, &zero) != Ordering::Greater {
+    } else if hi <= zero {
         Assumption::Negative
     } else {
         return Ok(None);
@@ -280,41 +280,29 @@ fn divergent_answer(
     }
 }
 
-/// A definite integral's bound as an extended rational: a finite value, `inf` or `-inf`.
+/// A definite integral's bound as an extended rational: `-inf`, a finite value, or `inf`. The
+/// variant order is the extended order (`-inf` below everything, `inf` above), so the derived
+/// `Ord` compares two bounds.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum BoundValue {
+    /// `-inf`.
+    NegInf,
     /// A finite rational.
     Finite(BigRational),
     /// `inf`.
     Inf,
-    /// `-inf`.
-    NegInf,
 }
 
-/// The bound `expr` as an extended rational: `Some` only for a literal finite rational or
-/// `inf` / `-inf` carrying no free symbol — a symbolic bound, and constants like `pi`, `zoo` or
-/// `nan`, give `None`.
+/// The bound `expr` as an extended rational: `Some` only for a literal `inf` / `-inf` or a
+/// finite rational constant — a symbolic bound, and constants like `pi`, `zoo` or `nan`, give
+/// `None` (see [`numeric_value`]).
 fn bound_value(expr: &Expr) -> Option<BoundValue> {
-    if !free_variables(expr).is_empty() {
-        return None;
-    }
     match expr {
         Expr::Sym(name) if name.as_str() == "inf" => Some(BoundValue::Inf),
         Expr::Node(Head::Neg, args) if matches!(args.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf") => {
             Some(BoundValue::NegInf)
         }
         _ => numeric_value(expr).map(BoundValue::Finite),
-    }
-}
-
-/// The order of two extended rational bounds: `inf` above everything, `-inf` below.
-fn cmp_bound(a: &BoundValue, b: &BoundValue) -> Ordering {
-    match (a, b) {
-        (BoundValue::Inf, BoundValue::Inf) | (BoundValue::NegInf, BoundValue::NegInf) => {
-            Ordering::Equal
-        }
-        (BoundValue::Inf, _) | (_, BoundValue::NegInf) => Ordering::Greater,
-        (_, BoundValue::Inf) | (BoundValue::NegInf, _) => Ordering::Less,
-        (BoundValue::Finite(x), BoundValue::Finite(y)) => x.cmp(y),
     }
 }
 
