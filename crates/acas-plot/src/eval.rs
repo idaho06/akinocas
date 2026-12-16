@@ -217,7 +217,7 @@ impl<'a> Compiler<'a> {
     /// or `cannot plot {name}`.
     pub(crate) fn fn_call(&self, name: &Name, children: &[Expr]) -> Result<Op, PlotError> {
         let text = name.as_str();
-        if text == names::PIECEWISE_FUNCTION {
+        if names::is_piecewise_function(text) {
             return self.piecewise(children);
         }
         let kind = fn_kind(text, children.len()).ok_or_else(|| PlotError::unsupported(text))?;
@@ -232,17 +232,16 @@ impl<'a> Compiler<'a> {
     /// Compiles `piecewise(v1, c1, v2, c2, …[else])` left to right, so the first error wins: the
     /// value/condition pairs become the cases, an odd final child the else value.
     fn piecewise(&self, children: &[Expr]) -> Result<Op, PlotError> {
+        let (pairs, rest) = children.as_chunks::<2>();
         let mut cases = Vec::new();
-        let mut index = 0;
-        while index + 1 < children.len() {
-            let value = self.expr(&children[index])?;
-            let cond = self.condition(&children[index + 1])?;
+        for [value_expr, cond_expr] in pairs {
+            let value = self.expr(value_expr)?;
+            let cond = self.condition(cond_expr)?;
             cases.push((cond, value));
-            index += 2;
         }
-        let otherwise = match children.get(index) {
-            Some(else_value) => Some(Box::new(self.expr(else_value)?)),
-            None => None,
+        let otherwise = match rest {
+            [else_value] => Some(Box::new(self.expr(else_value)?)),
+            _ => None,
         };
         Ok(Op::Piecewise { cases, otherwise })
     }
@@ -380,11 +379,7 @@ impl Cond {
     /// Whether the condition holds at `args`.
     fn holds(&self, args: &[f64]) -> bool {
         let (a, b) = (self.lhs.eval(args), self.rhs.eval(args));
-        if a.is_nan() || b.is_nan() {
-            false
-        } else {
-            self.rel.holds(a, b)
-        }
+        !a.is_nan() && !b.is_nan() && self.rel.holds(a, b)
     }
 }
 
