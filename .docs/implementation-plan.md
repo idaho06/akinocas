@@ -3908,7 +3908,7 @@ value, the 14 special function names read back (`acas-expr` `names.rs`, `acas-sy
 - **P14.2** `acas-symplex`: `to_tree`/`from_tree` convert the call to and from `ExprTree::Piecewise` (an unprintable case stays opaque); Simplify picks a decided case and keeps an undecided one — done.
 - **P14.3** calculus answers: with the conversion in place `sum` and `int` keep the case split; the tests check every answer by substituting parameter values — done.
 - **P14.4** the anchoring at `x = 1` in `ops/calculus.rs::eval_integral` — done.
-- **P14.5** `acas-render` lays the braced table out (display-list test); the window check is the owner's.
+- **P14.5** `acas-render` lays the braced table out (display-list test); the owner confirmed the window on 2026-12-16 (braced table, `if` spacing, `#n` reference, copy as LaTeX, `cannot plot piecewise`).
 - **P14.6** MCP instructions, `acas://syntax` text, tool descriptions, help rows `F6b`; `plot` refuses a `piecewise` — done.
 - **P14.7** replay (`r6-piecewise.txt`; the ten chapter scenarios change only on the three former `Piecewise` errors), Derive checks and docs — done.
 
