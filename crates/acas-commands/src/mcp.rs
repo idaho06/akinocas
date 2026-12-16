@@ -11,8 +11,8 @@ use acas_engine::{EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
-    DECLARATION_DOMAINS, DECLARATION_INTERVALS, constant_meaning, reserved_bound_variable,
-    reserved_variable_message,
+    DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first, constant_meaning,
+    reserved_bound_variable, reserved_variable_message,
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
@@ -30,7 +30,7 @@ use acas_session::{
     SessionSettings,
 };
 
-use crate::declare_form::{NameError, checked_name_text};
+use crate::declare_form::{NameError, checked_name_text, parse_declaration};
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
@@ -187,6 +187,16 @@ pub enum McpRequestKind {
         name: String,
         /// The domain word.
         domain: String,
+    },
+    /// Append a declaration of `name` in `domain` (`real` or `integer`) with an `interval` of
+    /// exact bounds such as `(1, inf)`: `name :∈ Real (1, inf)`.
+    DeclareInterval {
+        /// The variable name.
+        name: String,
+        /// The domain word.
+        domain: String,
+        /// The interval of exact bounds, in input syntax.
+        interval: String,
     },
     /// Append a function definition `name(params…) := body`, registering `name` as a function of
     /// that arity.
@@ -553,7 +563,12 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Define { lhs, rhs } => {
             append_typed(state, &format!("{lhs} := {rhs}"), reply)
         }
-        McpRequestKind::Declare { name, domain } => declare(state, name, domain, reply),
+        McpRequestKind::Declare { name, domain } => declare(state, name, domain, None, reply),
+        McpRequestKind::DeclareInterval {
+            name,
+            domain,
+            interval,
+        } => declare(state, name, domain, Some(interval), reply),
         McpRequestKind::DeclareFunction { name, params, body } => {
             declare_function(state, name, params, body, reply)
         }
@@ -803,14 +818,48 @@ fn append_typed(state: &mut AppState, text: &str, reply: &Sender<McpReply>) {
 /// The MCP `declare`: the name must be a variable name — an invalid one replies an error and
 /// appends nothing; the sign domains are intervals of the real line, so they declare `real`
 /// plus the interval; anything else replies an error listing what is accepted — the canonical
-/// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists.
-fn declare(state: &mut AppState, name: &str, domain: &str, reply: &Sender<McpReply>) {
+/// [`DECLARATION_DOMAINS`] and [`DECLARATION_INTERVALS`] word lists. With `interval` (an
+/// interval of exact bounds such as `(1, inf)`), the domain must be `real` or `integer` — else
+/// the reply is `an interval goes with the domain real or integer` — and the declaration
+/// `name :∈ Real (1, inf)` is parsed as typed; a bad interval replies an error and appends
+/// nothing.
+fn declare(
+    state: &mut AppState,
+    name: &str,
+    domain: &str,
+    interval: Option<&str>,
+    reply: &Sender<McpReply>,
+) {
     let Some(name) = declared_name(state, name, false, reply) else {
         return;
     };
     let domain = domain.to_lowercase();
     let word = domain.as_str();
-    let expr = if DECLARATION_DOMAINS.contains(&word) {
+    let expr = if let Some(interval) = interval {
+        if !matches!(word, "real" | "integer") {
+            send(
+                reply,
+                McpReply::Text(Err(
+                    "an interval goes with the domain real or integer".to_owned()
+                )),
+            );
+            return;
+        }
+        let ctx = state.session.parse_context();
+        match parse_declaration(&name, &capitalize_first(word), interval, &ctx) {
+            Some(expr) => expr,
+            None => {
+                send(
+                    reply,
+                    McpReply::Text(Err(format!(
+                        "bad interval \"{interval}\": expected exact bounds such as \
+                         (1, inf), [0, 5) or (-inf, -1]"
+                    ))),
+                );
+                return;
+            }
+        }
+    } else if DECLARATION_DOMAINS.contains(&word) {
         build::declare(&name, word, "all")
     } else if word != "all" && DECLARATION_INTERVALS.contains(&word) {
         build::declare(&name, "real", word)

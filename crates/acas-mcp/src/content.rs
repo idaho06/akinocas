@@ -20,10 +20,11 @@ AkinoCAS MCP server: one stateful computer-algebra session per server process.
 
 Session model: every tool works on the one session. `entries` lists it as `#1`, `#2`, … lines,
 and `#n` in any expression refers to entry n. `append` adds a typed expression, `define` adds a
-definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption,
-`declare_function`/`declare_vector`/`declare_matrix` add a function, vector or matrix
-definition, `reset` clears the session, and `save`/`open` persist it as `*.acas` files under the
-server's working directory only. `settings` lists the session's settings and `set_setting`
+definition (`lhs`/`rhs` become `lhs := rhs`), `declare` adds a domain assumption (with the
+domain real or integer and an `interval` such as `(1, inf)` it declares a bounded range, which
+lets integrals such as `int(1/x^b, x, 1, inf)` answer), `declare_function`/`declare_vector`/
+`declare_matrix` add a function, vector or matrix definition, `reset` clears the session, and
+`save`/`open` persist it as `*.acas` files under the server's working directory only. `settings` lists the session's settings and `set_setting`
 changes one of them (one undo step, saved with the session).
 
 Engine tools run a job and land each result as a new session entry; their reply carries the

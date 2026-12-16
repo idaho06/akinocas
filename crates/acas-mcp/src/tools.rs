@@ -612,6 +612,10 @@ struct DeclareArgs {
     /// The domain to declare it in: real, complex, integer, positive, nonnegative, negative or
     /// nonpositive.
     domain: String,
+    /// An interval of exact bounds such as `(1, inf)`, `[0, 5)` or `(-inf, -1]`, with the
+    /// domain real or integer; optional.
+    #[serde(default)]
+    interval: Option<String>,
 }
 
 /// The arguments of the `declare_function` tool.
@@ -1190,22 +1194,25 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; returns the entry's `#n` line."
+        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; with the domain real or integer, the optional `interval` of exact bounds such as `(1, inf)` declares a range (`b :∈ Real (1, inf)`), which lets integrals such as `int(1/x^b, x, 1, inf)` answer; returns the entry's `#n` line."
     )]
     async fn declare(
         &self,
         context: RequestContext<RoleServer>,
         Parameters(args): Parameters<DeclareArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.call_text(
-            &context,
-            "declare",
-            McpRequestKind::Declare {
+        let kind = match args.interval {
+            Some(interval) => McpRequestKind::DeclareInterval {
+                name: args.name,
+                domain: args.domain,
+                interval,
+            },
+            None => McpRequestKind::Declare {
                 name: args.name,
                 domain: args.domain,
             },
-        )
-        .await
+        };
+        self.call_text(&context, "declare", kind).await
     }
 
     #[tool(

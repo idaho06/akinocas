@@ -375,9 +375,19 @@ impl Session {
     /// declaration of the name wins, and a deleted entry no longer exists, so an earlier
     /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
+        self.declaration_expr(name)
+            .and_then(|expr| expr.declaration())
+            .map(|(_, domain, interval)| (domain, interval))
+    }
+
+    /// The latest declaration entry's expression of `name`, if any: the first declaration of
+    /// `name` walking the entries backwards (as `declarations_rev` does) — a later
+    /// declaration of the name wins, and a deleted entry no longer exists, so an earlier
+    /// declaration of the name counts again.
+    pub fn declaration_expr(&self, name: &str) -> Option<&Expr> {
         self.declarations_rev()
             .find(|(_, declared, _, _)| declared.as_str() == name)
-            .map(|(_, _, domain, interval)| (domain, interval))
+            .map(|(expr, _, _, _)| expr)
     }
 
     /// The declaration entries among the entries, latest first: walking the entries

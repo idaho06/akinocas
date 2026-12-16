@@ -6,10 +6,14 @@
 //! - Variable keeps Derive's prompts, in order: `name` — an expression field, starting as the
 //!   highlighted entry's preferred variable (blank when nothing is highlighted); `domain` —
 //!   Value (v) / Integer (i) / Real (r) / Complex (c); `interval` — All (a) / Positive (p) /
-//!   Negative (n) / Nonpositive (s) / Nonnegative (g); `value` — an expression field, blank;
-//!   only for the Value domain. The domain and interval start at the name's current
-//!   declaration — the latest `Declare` entry for that name, `Real` / `All` when there is
-//!   none — and are set again whenever the `name` field is edited.
+//!   Negative (n) / Nonpositive (s) / Nonnegative (g) / Range (r); `bounds` — an ordinary text
+//!   field, `(0, inf)` by default, read only for the Range interval; `value` — an expression
+//!   field, blank; only for the Value domain. The domain, interval and bounds start at the
+//!   name's current declaration — the latest `Declare` entry for that name, `Real` / `All` /
+//!   `(0, inf)` when there is none — and are set again whenever the `name` field is edited.
+//!   With Range, submit reads the Bounds field as the interval of the typed declaration
+//!   `name :∈ Domain bounds` (`b :∈ Real (1, inf)`), so the form accepts what a typed
+//!   declaration accepts; a bad bound is the `bounds` field's error `an interval like (1, inf)`.
 //! - Function: `name` — `params` — `body`. Submit appends `f(x, y) := body`, which registers the
 //!   name as a function of that arity, so `f(…)` parses as a call afterwards.
 //! - Vector and Matrix ask the dimensions first (`size`, or `rows` and `cols`), then open a
@@ -29,7 +33,8 @@
 
 use acas_expr::build::{call, declare, define, matrix, sym, vector};
 use acas_expr::names::{
-    CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first, is_builtin_function,
+    CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, capitalize_first,
+    is_builtin_function,
 };
 use acas_expr::parser::{InputMode, ParseContext, parse};
 use acas_expr::{Expr, print_canonical};
@@ -61,6 +66,9 @@ const DIM_FIELD: (i64, i64, i64) = (2, 1, 4);
 /// The components form's cell fields' name prefix: `e:<row>` for a vector, `e:<row>:<col>`
 /// for a matrix (0-based). Only the components form's fields carry it.
 const CELL_PREFIX: &str = "e:";
+
+/// The Bounds field's initial text: the example range `(0, inf)`, which stores as `positive`.
+const EXAMPLE_BOUNDS: &str = "(0, inf)";
 
 /// The Declare kind of a command id.
 #[derive(Clone, Copy)]
@@ -163,40 +171,45 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, form: FormState) 
 
 // ---------------------------------------------------------------- Variable
 
-/// Declare ▸ Variable…: Derive's prompts — name, domain, interval, value (see the module docs).
+/// Declare ▸ Variable…: Derive's prompts — name, domain, interval, bounds, value (see the
+/// module docs).
 fn open_variable(state: &mut AppState) {
     let name = preferred_name(state);
-    let (domain, interval) = current_declaration(state, &name);
+    let (domain, interval, bounds) = current_declaration(state, &name);
     let fields = vec![
         form::expr_field("name", "Variable", name),
         form::choice_field("domain", "Domain", domain_options(), &domain),
         form::choice_field("interval", "Interval", interval_options(), &interval),
+        form::expr_field("bounds", "Bounds", bounds),
         form::expr_field("value", "Value", ""),
     ];
     form::open_fields(state, CommandId::new(VARIABLE_ID), fields);
 }
 
-/// The Variable form's `name` edit: the `domain` and `interval` fields are set again from the
-/// edited name's current declaration (`Real` / `All` when it has none).
+/// The Variable form's `name` edit: the `domain`, `interval` and `bounds` fields are set again
+/// from the edited name's current declaration (`Real` / `All` / `(0, inf)` when it has none).
 fn edit_variable_name(state: &mut AppState, index: usize) {
     let Some(form) = state.form.as_ref() else {
         return;
     };
     let name = form.fields[index].text.clone();
-    let (domain, interval) = current_declaration(state, &name);
+    let (domain, interval, bounds) = current_declaration(state, &name);
     let Some(form) = state.form.as_mut() else {
         return;
     };
-    set_choice(form, "domain", &domain);
-    set_choice(form, "interval", &interval);
+    set_text(form, "domain", &domain);
+    set_text(form, "interval", &interval);
+    set_text(form, "bounds", &bounds);
 }
 
 /// `form.submit` of the Variable form: the name must parse to one `Expr::Sym` that is not a
 /// reserved constant, else the `name` field gets the error `a variable name` and the submit is
 /// refused. With the Value domain the `value` field must parse to an expression (else its error
 /// `an expression`) and the definition `name := value` is appended; Complex takes no interval
-/// (else the `interval` field's error `Complex takes no interval`), otherwise the declaration
-/// `declare(name, domain, interval)` is appended.
+/// (else the `interval` field's error `Complex takes no interval`); with the Range interval the
+/// `bounds` field must give a declaration — `name :∈ Domain bounds` parsed as typed, else its
+/// error `an interval like (1, inf)` — otherwise the declaration `declare(name, domain,
+/// interval)` is appended.
 fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
     let ctx = state.session.parse_context();
     let Some(name) = checked_name(state, &mut form, "name", false, "a variable name") else {
@@ -217,11 +230,23 @@ fn submit_variable(state: &mut AppState, spec: &CommandSpec, mut form: FormState
             set_error(&mut form, "interval", "Complex takes no interval");
             return form::refuse_submit(state, spec, form);
         }
-        declare(
-            &name,
-            word_of(&domain, DECLARATION_DOMAINS, "real"),
-            word_of(&interval, DECLARATION_INTERVALS, "all"),
-        )
+        if interval == "Range" {
+            // The Bounds field gives the declaration as a typed one: `b :∈ Real (1, inf)`.
+            let bounds = form::field_text(&form, "bounds");
+            match parse_declaration(&name, &domain, &bounds, &ctx) {
+                Some(expr) => expr,
+                None => {
+                    set_error(&mut form, "bounds", "an interval like (1, inf)");
+                    return form::refuse_submit(state, spec, form);
+                }
+            }
+        } else {
+            declare(
+                &name,
+                word_of(&domain, DECLARATION_DOMAINS, "real"),
+                word_of(&interval, &interval_words(), "all"),
+            )
+        }
     };
     append(state, expr);
     form::close(state);
@@ -583,8 +608,9 @@ fn domain_options() -> Vec<ChoiceOption> {
 }
 
 /// The Interval choice's options, in the form's order: All, Positive, Negative, Nonpositive,
-/// Nonnegative (All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`).
-/// Each label is its stored word capitalized (`All` is `all`).
+/// Nonnegative, Range (All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`;
+/// Range `r` reads the Bounds field). Each label is its stored word capitalized (`All` is
+/// `all`, `Range` is [`DECLARATION_RANGE`]).
 fn interval_options() -> Vec<ChoiceOption> {
     vec![
         opt("All", 'a', None),
@@ -592,7 +618,19 @@ fn interval_options() -> Vec<ChoiceOption> {
         opt("Negative", 'n', None),
         opt("Nonpositive", 's', None),
         opt("Nonnegative", 'g', None),
+        opt("Range", 'r', None),
     ]
+}
+
+/// The stored interval words the Interval choice's labels map to and from: the five
+/// [`DECLARATION_INTERVALS`] plus [`DECLARATION_RANGE`], which stores its two bounds as two
+/// more children of the `Declare` node and so is not one of [`DECLARATION_INTERVALS`].
+fn interval_words() -> Vec<&'static str> {
+    DECLARATION_INTERVALS
+        .iter()
+        .copied()
+        .chain([DECLARATION_RANGE])
+        .collect()
 }
 
 /// The stored declaration word of a choice `label`: the known `words` entry whose capitalized
@@ -617,29 +655,78 @@ fn label_of(word: &str, words: &[&str], fallback: &str) -> String {
 
 // ---------------------------------------------------------------- the current declaration
 
-/// The domain and interval labels of `name`'s current declaration:
-/// the latest `Declare` entry for that name in the session, `("Real", "All")` when there is
-/// none — or when `name` does not parse to a variable.
-fn current_declaration(state: &AppState, name: &str) -> (String, String) {
-    let declared = match parse_name(state, name) {
-        Ok(Expr::Sym(name)) => state.session.declaration_of(name.as_str()),
+/// The domain label, interval label and bounds text of `name`'s current declaration:
+/// the latest `Declare` entry for that name in the session, `("Real", "All", "(0, inf)")`
+/// when there is none — or when `name` does not parse to a variable. A Range declaration's
+/// bounds are the interval part of its canonical text (`(1, inf)`, `[-1/2, 7)` — the text
+/// after the leading `name :∈ Domain `); any other interval has the example bounds.
+fn current_declaration(state: &AppState, name: &str) -> (String, String, String) {
+    let expr = match parse_name(state, name) {
+        Ok(Expr::Sym(name)) => state.session.declaration_expr(name.as_str()),
         _ => None,
     };
-    match declared {
-        Some((domain, interval)) => (
-            label_of(domain, DECLARATION_DOMAINS, "Real"),
-            label_of(interval, DECLARATION_INTERVALS, "All"),
-        ),
-        None => ("Real".to_string(), "All".to_string()),
+    let Some(expr) = expr else {
+        return default_declaration();
+    };
+    let Some((_, domain, interval)) = expr.declaration() else {
+        return default_declaration();
+    };
+    let bounds = if interval == DECLARATION_RANGE {
+        range_bounds(expr, domain)
+    } else {
+        EXAMPLE_BOUNDS.to_string()
+    };
+    (
+        label_of(domain, DECLARATION_DOMAINS, "Real"),
+        label_of(interval, &interval_words(), "All"),
+        bounds,
+    )
+}
+
+/// The `("Real", "All", "(0, inf)")` the Variable form shows for a name with no declaration.
+fn default_declaration() -> (String, String, String) {
+    (
+        "Real".to_string(),
+        "All".to_string(),
+        EXAMPLE_BOUNDS.to_string(),
+    )
+}
+
+/// The interval part of a range declaration's canonical text: `(1, inf)`, `[-1/2, 7)` — the
+/// text after the leading `name :∈ Domain `, with the separating space trimmed.
+fn range_bounds(expr: &Expr, domain: &str) -> String {
+    print_canonical(expr)
+        .split_once(" :∈ ")
+        .and_then(|(_, rest)| rest.strip_prefix(&capitalize_first(domain)))
+        .map_or_else(
+            || EXAMPLE_BOUNDS.to_string(),
+            |interval| interval.trim().to_string(),
+        )
+}
+
+/// The typed declaration `name :∈ domain interval` as an expression, parsed with `ctx`:
+/// `Some(expr)` when the text parses as a declaration, `None` otherwise. An empty `interval`
+/// is malformed too — the bare `name :∈ domain` would parse as All.
+pub(crate) fn parse_declaration(
+    name: &str,
+    domain: &str,
+    interval: &str,
+    ctx: &ParseContext,
+) -> Option<Expr> {
+    if interval.trim().is_empty() {
+        return None;
     }
+    parse(&format!("{name} :∈ {domain} {interval}"), ctx)
+        .ok()
+        .filter(|expr| expr.declaration().is_some())
 }
 
 // ---------------------------------------------------------------- setting the fields back
 
-/// Sets the choice field `name`'s text to `label` and clears its error.
-fn set_choice(form: &mut FormState, name: &str, label: &str) {
+/// Sets the field `name`'s text to `text` and clears its error.
+fn set_text(form: &mut FormState, name: &str, text: &str) {
     if let Some(field) = form.fields.iter_mut().find(|f| f.name == name) {
-        field.text = label.to_string();
+        field.text = text.to_string();
         field.error = None;
     }
 }
