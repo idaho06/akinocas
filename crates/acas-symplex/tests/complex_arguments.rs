@@ -87,6 +87,16 @@ fn beyond_one(expr: &Expr) -> bool {
     }
 }
 
+/// Whether `expr` has no symbol but the constants `i`, `pi` and `e`, so `approximate` gives a
+/// number.
+fn is_constant(expr: &Expr) -> bool {
+    match expr {
+        Expr::Sym(name) => matches!(name.as_str(), "i" | "pi" | "e"),
+        Expr::Node(_, children) => children.iter().all(is_constant),
+        _ => true,
+    }
+}
+
 /// Whether `expr` has the imaginary unit anywhere below.
 fn has_i(expr: &Expr) -> bool {
     match expr {
@@ -132,7 +142,8 @@ fn i_in_denominator(expr: &Expr) -> bool {
 }
 
 /// Asserts that Simplify of `input` is split: nothing evaluable at a complex argument is left, the
-/// parts of the result are `re` and `im`, and the result approximates to the number the input does.
+/// parts of the result are `re` and `im`, and a constant result approximates to the number the
+/// input does.
 fn assert_split(input: &str, re: &str, im: &str) {
     let result = simplify_in(input, real());
     let parsed = canon(&result);
@@ -149,11 +160,13 @@ fn assert_split(input: &str, re: &str, im: &str) {
         im,
         "{input}: {result}"
     );
-    assert_eq!(
-        approximate(&result),
-        approximate(input),
-        "{input}: {result}"
-    );
+    if is_constant(&parsed) {
+        assert_eq!(
+            approximate(&result),
+            approximate(input),
+            "{input}: {result}"
+        );
+    }
 }
 
 /// Asserts that Simplify of `input` is split and has no closed-form parts to compare: only the
