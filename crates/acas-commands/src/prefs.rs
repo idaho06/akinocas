@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 
 use acas_engine::EvalOrder;
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_session::{AngleUnit, Domain, Session, SessionSettings};
+use acas_session::{AngleUnit, Domain, Precision, Session, SessionSettings};
 
 /// The Approximate digits a preference may hold.
 pub const DIGITS_RANGE: RangeInclusive<i64> = 1..=100;
@@ -43,6 +43,12 @@ pub(crate) const DOMAINS: [(&str, Domain); 2] =
 /// preferences form offers them capitalized as labels.
 pub(crate) const ANGLE_UNITS: [(&str, AngleUnit); 2] =
     [("radian", AngleUnit::Radian), ("degree", AngleUnit::Degree)];
+/// The `precision` values as the session file and the MCP `set_setting` spell them.
+pub(crate) const PRECISIONS: [(&str, Precision); 3] = [
+    ("exact", Precision::Exact),
+    ("mixed", Precision::Mixed),
+    ("approximate", Precision::Approximate),
+];
 
 /// The colour theme: the `[appearance] theme` key of the preferences file, cycled by
 /// View ▸ Theme.

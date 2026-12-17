@@ -25,12 +25,16 @@ domain real or integer and an `interval` such as `(1, inf)` it declares a bounde
 lets integrals such as `int(1/x^b, x, 1, inf)` answer), `declare_function`/`declare_vector`/
 `declare_matrix` add a function, vector or matrix definition, `reset` clears the session, and
 `save`/`open` persist it as `*.acas` files under the server's working directory only.
-`settings` lists the session's settings and `set_setting` changes one of them (one undo step,
-saved with the session).
+`settings` lists the session's settings — input_mode, implicit_mul, domain, angle_unit,
+precision, digits and assumptions, one `name = value` line each — and `set_setting` changes one
+of them (one undo step, saved with the session): `precision` takes `exact`, `mixed` or
+`approximate`, and `digits` a whole number from 1 to 100 or `default` (back to the surface's
+own default, 10 here).
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
-canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, 10 by
-default), `solve`, `check`, and the calculus wrappers `derivative` (`var`, `order`), `integrate`
+canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, the session's `digits`
+setting when set, else 10), `solve`, `check`, and the calculus wrappers `derivative` (`var`,
+`order`), `integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
 both required). Each takes `expr` in the input syntax and an

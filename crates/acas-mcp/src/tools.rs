@@ -312,7 +312,7 @@ struct FactorArgs {
 struct ApproximateArgs {
     /// The expression to approximate.
     expr: InputText,
-    /// The number of significant digits (10 by default).
+    /// The number of significant digits (the session's `digits` setting when set, else 10).
     #[serde(default)]
     digits: Option<u32>,
     /// The job's time limit in milliseconds (60 000 by default).
@@ -671,10 +671,12 @@ struct SettingsArgs {}
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct SetSettingArgs {
-    /// The setting's name: `input_mode`, `implicit_mul`, `domain` or `angle_unit`.
+    /// The setting's name: `input_mode`, `implicit_mul`, `domain`, `angle_unit`, `precision` or
+    /// `digits`.
     name: String,
-    /// The new value: `character`/`word`, `normal`/`tight`, `real`/`complex` or
-    /// `radian`/`degree`.
+    /// The new value: `character`/`word`, `normal`/`tight`, `real`/`complex`,
+    /// `radian`/`degree`, `exact`/`mixed`/`approximate`, or for `digits` a whole number from 1 to
+    /// 100 or `default`.
     value: String,
 }
 
@@ -868,7 +870,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Approximate an expression to a number of significant digits (10 by default); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Approximate an expression to a number of significant digits (`digits` defaults to the session's `digits` setting when set, else 10); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
     )]
     async fn approximate(
         &self,
@@ -876,7 +878,7 @@ impl AkinoServer {
         Parameters(args): Parameters<ApproximateArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let op = McpOp::Approximate {
-            digits: args.digits.unwrap_or(10),
+            digits: args.digits,
         };
         self.run_op(
             &context,
@@ -1241,7 +1243,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "List the session's settings — input_mode, implicit_mul, domain, angle_unit and assumptions — one name = value line each."
+        description = "List the session's settings — input_mode, implicit_mul, domain, angle_unit, precision, digits and assumptions — one name = value line each."
     )]
     async fn settings(
         &self,
@@ -1253,7 +1255,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Set one session setting: name is one of input_mode, implicit_mul, domain, angle_unit and value its new value (character|word, normal|tight, real|complex, radian|degree); replies with the changed name = value line only. The change affects all later parsing, is one undo step, and is saved with the session; an unknown name or value is a tool error."
+        description = "Set one session setting: name is one of input_mode, implicit_mul, domain, angle_unit, precision, digits and value its new value (character|word, normal|tight, real|complex, radian|degree, exact|mixed|approximate, or for digits a whole number from 1 to 100 or `default`); replies with the changed name = value line only. The change affects all later parsing and evaluation, is one undo step, and is saved with the session; an unknown name or value is a tool error."
     )]
     async fn set_setting(
         &self,

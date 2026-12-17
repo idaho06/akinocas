@@ -3,12 +3,21 @@
 use acas_engine::{AngleUnit, Assumption, Domain, EngineError, EvalSettings, Precision};
 use acas_session::SessionSettings;
 
+/// The digits an engine job of an MCP request uses when neither the request nor the session
+/// says: the MCP server's own default.
+pub const MCP_DEFAULT_DIGITS: u32 = 10;
+
 /// The engine's evaluation settings for `settings`: the domain, the angle unit, the precision
-/// with its digits and the parsed assumptions. An assumption that does not parse is an error
+/// with its digits and the parsed assumptions. The significant digits are the session's `digits`
+/// when set, else `default_digits` — the surface's own default (the window's preference, or
+/// [`MCP_DEFAULT_DIGITS`] for an MCP request). An assumption that does not parse is an error
 /// (`Assumption::parse`). For a whole session, the caller passes its settings with
 /// [`acas_session::Session::assumptions`] as the `assumptions`, so every declaration entry's
 /// assumptions reach the engine.
-pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineError> {
+pub fn eval_settings(
+    settings: &SessionSettings,
+    default_digits: u32,
+) -> Result<EvalSettings, EngineError> {
     let domain = match settings.domain {
         acas_session::Domain::Real => Domain::Real,
         acas_session::Domain::Complex => Domain::Complex,
@@ -31,7 +40,7 @@ pub fn eval_settings(settings: &SessionSettings) -> Result<EvalSettings, EngineE
         domain,
         angle_unit,
         precision,
-        precision_digits: settings.digits.unwrap_or(6),
+        precision_digits: settings.digits.unwrap_or(default_digits),
         assumptions,
     })
 }

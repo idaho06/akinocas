@@ -166,6 +166,12 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
             defaults.insert(arg.name.clone(), value);
         }
     }
+    // The session's own digits win over the preference as a `digits` argument's default.
+    if spec.args.iter().any(|arg| arg.name == "digits")
+        && let Some(digits) = state.session.settings().digits
+    {
+        defaults.insert("digits".to_owned(), ArgValue::Int(i64::from(digits)));
+    }
     let mut fields = Vec::with_capacity(spec.args.len() + 1);
     fields.push(field(
         "expression",

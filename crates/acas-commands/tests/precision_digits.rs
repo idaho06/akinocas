@@ -9,7 +9,7 @@ use acas_commands::{
     Action, AppState, CommandId, Effect, McpOp, McpReply, McpRequest, McpRequestKind, Mode,
     Registry, ReplyTx, eval_settings, update,
 };
-use acas_engine::{EngineOp, EngineRequest, Precision as EnginePrecision};
+use acas_engine::{EngineError, EngineOp, EngineRequest, Precision as EnginePrecision};
 use acas_session::{Precision, Provenance, SessionSettings};
 
 fn session_with(precision: Precision, digits: Option<u32>) -> SessionSettings {
@@ -174,7 +174,15 @@ fn run_op(state: &mut AppState, op: McpOp, command: &str) -> EngineRequest {
     });
     let effects = update(state, &Registry::builtin(), Action::Mcp(req));
     match <[Effect; 1]>::try_from(effects) {
-        Ok([Effect::RunEngine(_, request)]) => request,
+        Ok([Effect::RunEngine(job, request)]) => {
+            // Answer the job, so the next request is not refused as busy.
+            update(
+                state,
+                &Registry::builtin(),
+                Action::EngineDone(job, Err(EngineError::Timeout)),
+            );
+            request
+        }
         other => panic!("expected one engine job: {other:?}"),
     }
 }

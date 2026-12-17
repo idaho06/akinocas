@@ -35,7 +35,8 @@ use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
 use crate::plot::{drawable_range, parse_bound};
-use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, name_of};
+use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
+use crate::settings::MCP_DEFAULT_DIGITS;
 use crate::update::BUSY_MESSAGE;
 use crate::{AppState, Effect, Registry, plot_angle, run};
 
@@ -66,10 +67,11 @@ pub enum McpOp {
         /// The variables, as names.
         vars: Vec<String>,
     },
-    /// Approximate to `digits` digits.
+    /// Approximate to `digits` significant digits; `None` falls back to the session's `digits`,
+    /// then to [`MCP_DEFAULT_DIGITS`].
     Approximate {
-        /// The number of digits.
-        digits: u32,
+        /// The number of digits, or `None` for the session's value then the MCP's default.
+        digits: Option<u32>,
     },
     /// Solve in `vars` (empty means all).
     Solve {
@@ -259,8 +261,9 @@ pub enum McpRequestKind {
     Redo,
     /// List the session's settings, one `name = value` line each.
     Settings,
-    /// Set one session setting to `value` (`name` is `input_mode`, `implicit_mul`, `domain` or
-    /// `angle_unit`), one undo step, and reply the changed `name = value` line.
+    /// Set one session setting to `value` (`name` is `input_mode`, `implicit_mul`, `domain`,
+    /// `angle_unit`, `precision` or `digits`), one undo step, and reply the changed
+    /// `name = value` line.
     SetSetting {
         /// The setting's name.
         name: String,
@@ -460,7 +463,9 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
         },
         McpOp::Approximate { digits } => EngineOp::Approximate {
             expr,
-            digits: *digits,
+            digits: digits
+                .or(state.session.settings().digits)
+                .unwrap_or(MCP_DEFAULT_DIGITS),
         },
         McpOp::Solve { vars } => EngineOp::Solve {
             expr,
@@ -683,39 +688,46 @@ fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
     send(reply, McpReply::Text(Ok(text)));
 }
 
-/// The MCP `settings`: the session's settings as one `name = value` line each — the four
-/// switchable settings in a fixed order, spelled as the session file spells them, then the
-/// assumptions as typed joined with `", "`, or `(none)` when there are none.
+/// The MCP `settings`: the session's settings as one `name = value` line each — the six
+/// settings in a fixed order, spelled as the session file spells them (`digits` as its number,
+/// or `default` when the session leaves it to the surface), then the assumptions as typed joined
+/// with `", "`, or `(none)` when there are none.
 fn settings_text(settings: &SessionSettings) -> String {
     let assumptions = if settings.assumptions.is_empty() {
         "(none)".to_owned()
     } else {
         settings.assumptions.join(", ")
     };
+    let digits = match settings.digits {
+        Some(digits) => digits.to_string(),
+        None => "default".to_owned(),
+    };
     format!(
         "input_mode = {}\n\
          implicit_mul = {}\n\
          domain = {}\n\
          angle_unit = {}\n\
+         precision = {}\n\
+         digits = {digits}\n\
          assumptions = {assumptions}",
         name_of(&INPUT_MODES, settings.input_mode),
         name_of(&IMPLICIT_MULS, settings.implicit_mul),
         name_of(&DOMAINS, settings.domain),
         name_of(&ANGLE_UNITS, settings.angle_unit),
+        name_of(&PRECISIONS, settings.precision),
     )
 }
 
-/// The MCP `set_setting`: parses `name`/`value` into the [`Setting`] they pick — an unknown
-/// name or value is the error reply listing the choices — and applies it like the window's
-/// Session submenu pick: one undo step through [`Session::set_settings`], skipped when the
-/// value is already the current one ([`Setting::current`]). The reply is the changed
-/// `name = value` line only.
+/// The MCP `set_setting`: parses `name`/`value` into the change they pick — an unknown name or
+/// value is the error reply listing the choices — and applies it: one undo step through
+/// [`Session::set_settings`], skipped when the value is already the current one
+/// ([`SettingChange::is_current`]). The reply is the changed `name = value` line only.
 fn set_setting_reply(state: &mut AppState, name: &str, value: &str, reply: &Sender<McpReply>) {
     match parse_setting(name, value) {
-        Ok((setting, spelling)) => {
-            if setting.current(state.session.settings()) != setting {
+        Ok((change, spelling)) => {
+            if !change.is_current(state.session.settings()) {
                 let mut settings = state.session.settings().clone();
-                setting.apply(&mut settings);
+                change.apply(&mut settings);
                 state.session.set_settings(settings);
             }
             send(reply, McpReply::Text(Ok(format!("{name} = {spelling}"))));
@@ -724,20 +736,102 @@ fn set_setting_reply(state: &mut AppState, name: &str, value: &str, reply: &Send
     }
 }
 
-/// One `set_setting` request's `name`/`value` as the [`Setting`] they pick, with the value's
-/// spelling; an unknown name or value is the error message listing the expected choices.
-fn parse_setting(name: &str, value: &str) -> Result<(Setting, &'static str), String> {
+/// What one `set_setting` request changes in the session's settings.
+enum SettingChange {
+    /// One of the window's two-valued Session submenu picks.
+    Menu(Setting),
+    /// The precision mode.
+    Precision(acas_session::Precision),
+    /// The significant digits; `None` is the surface's own default.
+    Digits(Option<u32>),
+}
+
+impl SettingChange {
+    /// Whether the session's `settings` already hold this change's value, so applying it would
+    /// record no undo step.
+    fn is_current(&self, settings: &SessionSettings) -> bool {
+        match self {
+            SettingChange::Menu(setting) => setting.current(settings) == *setting,
+            SettingChange::Precision(precision) => settings.precision == *precision,
+            SettingChange::Digits(digits) => settings.digits == *digits,
+        }
+    }
+
+    /// Applies the change to `settings`.
+    fn apply(&self, settings: &mut SessionSettings) {
+        match self {
+            SettingChange::Menu(setting) => setting.apply(settings),
+            SettingChange::Precision(precision) => settings.precision = *precision,
+            SettingChange::Digits(digits) => settings.digits = *digits,
+        }
+    }
+}
+
+/// One `set_setting` request's `name`/`value` as the [`SettingChange`] they pick, with the value's
+/// spelling for the reply; an unknown name or value is the error message listing the expected
+/// choices.
+fn parse_setting(name: &str, value: &str) -> Result<(SettingChange, String), String> {
     match name {
-        "input_mode" => setting_value(&INPUT_MODES, name, value)
-            .map(|(spelling, mode)| (Setting::InputMode(mode), spelling)),
-        "implicit_mul" => setting_value(&IMPLICIT_MULS, name, value)
-            .map(|(spelling, mul)| (Setting::Multiplication(mul), spelling)),
-        "domain" => setting_value(&DOMAINS, name, value)
-            .map(|(spelling, domain)| (Setting::Domain(domain), spelling)),
-        "angle_unit" => setting_value(&ANGLE_UNITS, name, value)
-            .map(|(spelling, unit)| (Setting::Angles(unit), spelling)),
+        "input_mode" => setting_value(&INPUT_MODES, name, value).map(|(spelling, mode)| {
+            (
+                SettingChange::Menu(Setting::InputMode(mode)),
+                spelling.to_owned(),
+            )
+        }),
+        "implicit_mul" => setting_value(&IMPLICIT_MULS, name, value).map(|(spelling, mul)| {
+            (
+                SettingChange::Menu(Setting::Multiplication(mul)),
+                spelling.to_owned(),
+            )
+        }),
+        "domain" => setting_value(&DOMAINS, name, value).map(|(spelling, domain)| {
+            (
+                SettingChange::Menu(Setting::Domain(domain)),
+                spelling.to_owned(),
+            )
+        }),
+        "angle_unit" => setting_value(&ANGLE_UNITS, name, value).map(|(spelling, unit)| {
+            (
+                SettingChange::Menu(Setting::Angles(unit)),
+                spelling.to_owned(),
+            )
+        }),
+        "precision" => setting_value(&PRECISIONS, name, value).map(|(spelling, precision)| {
+            (SettingChange::Precision(precision), spelling.to_owned())
+        }),
+        "digits" => parse_digits(value).map(|digits| {
+            let spelling = match digits {
+                Some(digits) => digits.to_string(),
+                None => "default".to_owned(),
+            };
+            (SettingChange::Digits(digits), spelling)
+        }),
         _ => Err(format!(
-            "unknown setting \"{name}\": expected input_mode, implicit_mul, domain or angle_unit"
+            "unknown setting \"{name}\": expected input_mode, implicit_mul, domain, angle_unit, \
+             precision or digits"
+        )),
+    }
+}
+
+/// The `digits` setting's `value` as written: `default` gives `None` (back to the surface's own
+/// default), a whole number from 1 to 100 of ASCII digits (no sign, no point) gives
+/// `Some(digits)`; anything else is the error naming what is accepted.
+fn parse_digits(value: &str) -> Result<Option<u32>, String> {
+    if value == "default" {
+        return Ok(None);
+    }
+    let parsed = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value.parse::<u32>().ok()
+    } else {
+        None
+    };
+    match parsed {
+        Some(digits) if (acas_session::MIN_DIGITS..=acas_session::MAX_DIGITS).contains(&digits) => {
+            Ok(Some(digits))
+        }
+        _ => Err(format!(
+            "unknown value \"{value}\" for digits: expected a whole number from 1 to 100, \
+             or default"
         )),
     }
 }

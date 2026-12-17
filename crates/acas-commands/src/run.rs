@@ -23,8 +23,9 @@ use crate::effect::{Effect, JobId};
 use crate::env::env_from;
 use crate::mcp::{McpReply, entry_line, send};
 use crate::plot;
+use crate::prefs::DIGITS_RANGE;
 use crate::registry::Registry;
-use crate::settings::eval_settings;
+use crate::settings::{MCP_DEFAULT_DIGITS, eval_settings};
 use crate::spec::{CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
 use crate::status::{Message, MessageKind};
@@ -344,7 +345,7 @@ pub(crate) fn start_plot_simplify(
     expr: Expr,
     source: Option<EntryId>,
 ) -> Vec<Effect> {
-    match request(state, simplify_op(expr)) {
+    match request(state, simplify_op(expr), window_default_digits(state)) {
         Ok(request) => start_job(
             state,
             &CommandId::new("plot.add"),
@@ -400,7 +401,9 @@ pub(crate) fn start_mcp(
         send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
         return Vec::new();
     }
-    match request(state, op) {
+    // An MCP request's job takes the MCP's own default digits; the window's preference is the
+    // default of a job it started.
+    match request(state, op, MCP_DEFAULT_DIGITS) {
         Ok(mut engine_request) => {
             engine_request.time_limit_ms = options.time_limit_ms;
             if let Some(order) = options.order {
@@ -582,7 +585,9 @@ fn fail(
 
 /// Builds the request for `op` and starts the job `kind` for the command `spec` on what `target`
 /// says — the source entry, the selected part and the arguments to record:
-/// returns the one [`Effect::RunEngine`]. When the session's settings do not evaluate, sets
+/// returns the one [`Effect::RunEngine`]. The job's fallback digits are the MCP's when an MCP
+/// request started it (`mcp_reply` is `Some`), the window's preference otherwise. When the
+/// session's settings do not evaluate, sets
 /// `<Name>(#n): <error>` (see [`error_message`]) — replied on `mcp_reply` when an MCP request
 /// started the job, so it does not wait for an answer that never comes — and returns no
 /// effects.
@@ -594,7 +599,14 @@ fn start(
     kind: PendingKind,
     mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
-    match request(state, op) {
+    // A job an MCP request started (the `mcp_reply` channel is its) falls back to the MCP's
+    // default digits; the window's jobs fall back to its preference.
+    let default_digits = if mcp_reply.is_some() {
+        MCP_DEFAULT_DIGITS
+    } else {
+        window_default_digits(state)
+    };
+    match request(state, op, default_digits) {
         Ok(request) => start_job(state, &spec.id, target, kind, request, mcp_reply, false),
         Err(error) => {
             state.error(error_message(
@@ -614,8 +626,15 @@ fn start(
 
 /// The engine request for `op`: the session's definitions and settings — with the session's
 /// assumptions, so the declarations reach the engine —
-/// and the preferred time limit. An assumption that does not parse is an error.
-fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError> {
+/// and the preferred time limit. The significant digits fall back to `default_digits`, the
+/// surface's own default when the session does not set `digits` — the window's preference, or
+/// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. An assumption that does not parse
+/// is an error.
+fn request(
+    state: &AppState,
+    op: EngineOp,
+    default_digits: u32,
+) -> Result<EngineRequest, EngineError> {
     // The session's assumptions — the settings' own plus each declaration entry's — go with
     // the request, so the declarations reach the engine.
     let mut settings = state.session.settings().clone();
@@ -623,10 +642,19 @@ fn request(state: &AppState, op: EngineOp) -> Result<EngineRequest, EngineError>
     Ok(EngineRequest {
         op,
         env: env_from(state.session.definitions()),
-        settings: eval_settings(&settings)?,
+        settings: eval_settings(&settings, default_digits)?,
         time_limit_ms: state.prefs.time_limit_ms(),
         order: state.prefs.evaluation_order,
     })
+}
+
+/// The window's own default digits for an engine request: the `approximate_digits` preference,
+/// clamped into the digits range a session may hold.
+fn window_default_digits(state: &AppState) -> u32 {
+    state
+        .prefs
+        .approximate_digits
+        .clamp(*DIGITS_RANGE.start(), *DIGITS_RANGE.end()) as u32
 }
 
 /// Starts a job: takes the next job id, increments it, records the pending job — carrying
