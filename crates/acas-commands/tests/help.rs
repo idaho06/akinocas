@@ -11,7 +11,7 @@ use acas_commands::{
 };
 use acas_expr::names::{
     BUILTIN_FUNCTIONS, COMMAND_FUNCTIONS, CONSTANTS, IF_FUNCTION, LIST_GENERATORS,
-    MATRIX_FUNCTIONS, PIECEWISE_FUNCTION,
+    MATRIX_FUNCTIONS, PIECEWISE_FUNCTION, builtin_accepts,
 };
 
 fn registry() -> Registry {
@@ -275,29 +275,41 @@ fn author_rows() -> Vec<HelpRow> {
 }
 
 #[test]
-fn the_author_sections_list_every_reserved_constant_and_function_word() {
-    let rows = author_rows();
+fn the_author_sections_come_in_this_order() {
+    let headings: Vec<String> = author_sections().into_iter().map(|s| s.heading).collect();
+    assert_eq!(
+        headings,
+        ["Define and declare", "Reserved names", "Built-in functions"]
+    );
+}
+
+#[test]
+fn the_reserved_names_list_the_constants_but_not_the_function_words() {
+    let sections = author_sections();
+    let reserved = sections
+        .iter()
+        .find(|s| s.heading == "Reserved names")
+        .expect("a Reserved names section");
     // One row lists the reserved constants, exactly as the parser knows them.
     let constants = CONSTANTS.join(", ");
-    let row = rows
+    let row = reserved
+        .rows
         .iter()
         .find(|r| r.keys == constants)
-        .unwrap_or_else(|| panic!("no row listing {constants} in {rows:?}"));
+        .unwrap_or_else(|| panic!("no row listing {constants} in {reserved:?}"));
     assert!(row.label.to_lowercase().contains("reserved"), "{row:?}");
     assert!(row.detail.contains("this name is reserved"), "{row:?}");
-    // One row lists every built-in function name, constants included in MATRIX_FUNCTIONS.
-    let functions: Vec<&str> = BUILTIN_FUNCTIONS
-        .iter()
-        .chain(MATRIX_FUNCTIONS.iter())
-        .copied()
-        .collect();
-    let functions = functions.join(", ");
-    let row = rows
-        .iter()
-        .find(|r| r.keys == functions)
-        .unwrap_or_else(|| panic!("no row listing the built-in function names in {rows:?}"));
-    assert!(row.label.to_lowercase().contains("reserved"), "{row:?}");
-    assert!(row.detail.contains("this name is reserved"), "{row:?}");
+    // A function word is refused the same way, but the words are not listed here.
+    assert!(
+        reserved
+            .rows
+            .iter()
+            .any(|r| r.detail.contains("sin := 3") && r.detail.contains("this name is reserved")),
+        "{reserved:?}"
+    );
+    for row in &reserved.rows {
+        assert!(!row.keys.contains("sinh"), "a function list: {row:?}");
+    }
 }
 
 #[test]
@@ -445,4 +457,142 @@ fn a_function_is_documented_once() {
     let names: Vec<&str> = rows.iter().map(row_name).collect();
     let unique: BTreeSet<&&str> = names.iter().collect();
     assert_eq!(names.len(), unique.len(), "a name has two rows: {names:?}");
+}
+
+// ---------------------------------------------------------------- the built-in functions section
+
+/// The function names every form of which the Built-in functions section must show.
+fn function_names() -> Vec<&'static str> {
+    BUILTIN_FUNCTIONS
+        .iter()
+        .chain(MATRIX_FUNCTIONS)
+        .chain(LIST_GENERATORS)
+        .chain(COMMAND_FUNCTIONS)
+        .chain(&[PIECEWISE_FUNCTION, IF_FUNCTION])
+        .copied()
+        .collect()
+}
+
+/// The rows of the Built-in functions section.
+fn function_section_rows() -> Vec<HelpRow> {
+    author_sections()
+        .into_iter()
+        .find(|s| s.heading == "Built-in functions")
+        .expect("a Built-in functions section")
+        .rows
+}
+
+/// The forms of a row: one signature per line of its keys.
+fn forms(row: &HelpRow) -> Vec<&str> {
+    row.keys.lines().map(str::trim).collect()
+}
+
+/// The number of top-level arguments of `form`, and whether it ends in `…` (any number more).
+fn argument_count(form: &str) -> (usize, bool) {
+    let inner = form
+        .split_once('(')
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .unwrap_or_default();
+    let (mut depth, mut count) = (0_i32, usize::from(!inner.trim().is_empty()));
+    for c in inner.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => count += 1,
+            _ => {}
+        }
+    }
+    let open = inner.trim_end().ends_with('…');
+    (if open { count - 1 } else { count }, open)
+}
+
+/// Whether the forms of a function accept `n` arguments.
+fn forms_accept(forms: &[&str], n: usize) -> bool {
+    forms.iter().any(|form| {
+        let (count, open) = argument_count(form);
+        if open { n >= count } else { n == count }
+    })
+}
+
+/// The documented forms of `name` in `rows`: the forms of its row.
+fn forms_of<'a>(rows: &'a [HelpRow], name: &str) -> Vec<&'a str> {
+    rows.iter()
+        .find(|row| row.keys.split('(').next().is_some_and(|n| n.trim() == name))
+        .map(forms)
+        .unwrap_or_else(|| panic!("no row for {name}"))
+}
+
+#[test]
+fn every_function_has_a_row_with_a_description_in_the_built_in_functions_section() {
+    let rows = function_section_rows();
+    for name in function_names() {
+        let row = rows
+            .iter()
+            .find(|r| r.keys.split('(').next().is_some_and(|n| n.trim() == name))
+            .unwrap_or_else(|| panic!("no row for {name}"));
+        assert!(row.label.ends_with('.') && row.label.len() > 8, "{row:?}");
+        assert!(!row.detail.is_empty(), "{row:?}");
+    }
+}
+
+#[test]
+fn a_function_row_shows_every_form_the_parser_accepts_and_no_other() {
+    let rows = function_section_rows();
+    for name in function_names() {
+        let forms = forms_of(&rows, name);
+        for n in 0..=6 {
+            assert_eq!(
+                forms_accept(&forms, n),
+                builtin_accepts(name, n),
+                "{name} with {n} arguments: the forms are {forms:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_forms_of_a_function_are_together_in_its_one_row() {
+    let rows = function_section_rows();
+    for (name, expected) in [
+        ("log", &["log(x)", "log(x, b)"][..]),
+        ("diff", &["diff(f, x)", "diff(f, x, n)"]),
+        ("int", &["int(f, x)", "int(f, x, a, b)"]),
+        ("element", &["element(v, i)", "element(m, i, j)"]),
+        ("if", &["if(r)", "if(r, t, f)"]),
+        ("iterates", &["iterates(f, x, x0)", "iterates(f, x, x0, n)"]),
+    ] {
+        let forms = forms_of(&rows, name);
+        for form in expected {
+            assert!(forms.contains(form), "{name}: {form} not in {forms:?}");
+        }
+    }
+    let names: Vec<&str> = rows
+        .iter()
+        .map(|r| r.keys.split('(').next().unwrap_or(""))
+        .collect();
+    let unique: BTreeSet<&&str> = names.iter().collect();
+    assert_eq!(
+        names.len(),
+        unique.len(),
+        "a function has two rows: {names:?}"
+    );
+}
+
+#[test]
+fn the_functions_page_shows_the_same_forms() {
+    let page_rows: Vec<HelpRow> = functions_page()
+        .sections
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .collect();
+    for name in function_names() {
+        let forms = forms_of(&page_rows, name);
+        for n in 0..=6 {
+            assert_eq!(
+                forms_accept(&forms, n),
+                builtin_accepts(name, n),
+                "{name} with {n} arguments on the functions page: {forms:?}"
+            );
+        }
+    }
 }

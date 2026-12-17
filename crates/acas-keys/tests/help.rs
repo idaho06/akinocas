@@ -120,13 +120,13 @@ fn the_syntax_kind_is_the_syntax_page() {
 }
 
 #[test]
-fn f1_in_author_lists_the_keys_then_the_reserved_names_and_how_to_define() {
+fn f1_in_author_lists_the_keys_then_how_to_define_the_reserved_names_and_the_functions() {
     let page = page(HelpKind::Context(Mode::Author), &registry(), &defaults());
     assert_eq!(page.title, "Keys in AUTHOR mode");
     // The mode's key rows come first, under the mode's heading.
     assert_eq!(page.sections[0].heading, "AUTHOR");
     assert_eq!(row(&page, "Accept").keys, "Enter");
-    // Then the reserved names and the define/declare examples.
+    // Then the define/declare examples, the reserved names and the built-in functions.
     assert_eq!(page.sections[1..], author_sections());
     let text: String = page
         .sections
