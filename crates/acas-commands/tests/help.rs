@@ -551,6 +551,15 @@ fn a_function_row_shows_every_form_the_parser_accepts_and_no_other() {
 }
 
 #[test]
+fn the_built_in_functions_are_in_alphabetical_order() {
+    let rows = function_section_rows();
+    let names: Vec<String> = rows.iter().map(|r| row_name(r).to_lowercase()).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted);
+}
+
+#[test]
 fn the_forms_of_a_function_are_together_in_its_one_row() {
     let rows = function_section_rows();
     for (name, expected) in [
