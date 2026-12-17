@@ -1,7 +1,5 @@
-//! The problems of chapters 1–2 of *Exploring Derive* replayed through the headless MCP server
-//! with the real engine. A problem that works asserts the book's answer; a gap asserts only that
-//! the reply is an error or is not the book's answer, so the step that closes a gap flips its
-//! assertion to the book's answer and no test depends on the wording of an error.
+//! Scenarios of the algebra, calculus, matrix, complex, plot and solver commands driven through the
+//! headless MCP server with the real engine, each asserting the exact answer.
 
 mod mcp_server;
 use mcp_server::Server;
@@ -74,7 +72,7 @@ impl Drop for Chat {
 }
 
 #[test]
-fn chapter_one_algebra_problems_give_the_books_answers() {
+fn algebra_commands_give_the_expected_answers() {
     let mut chat = Chat::new();
     let text = chat.ok(
         "factor",
@@ -106,7 +104,7 @@ fn chapter_one_algebra_problems_give_the_books_answers() {
 }
 
 #[test]
-fn chapter_two_decimals_and_matrices_give_the_books_answers() {
+fn decimals_and_matrices_give_the_expected_answers() {
     let mut chat = Chat::new();
     let text = chat.ok("approximate", json!({"expr": "1/7", "digits": 40}));
     assert!(
@@ -164,7 +162,7 @@ fn simplify_reduces_a_complex_power_and_a_nested_fraction() {
 }
 
 #[test]
-fn list_generators_and_commands_over_lists_give_the_books_answers() {
+fn list_generators_and_commands_over_lists_give_the_expected_answers() {
     let mut chat = Chat::new();
     let text = chat.ok("simplify", json!({"expr": "vector(k^2, k, 1, 5)"}));
     assert!(text.contains("[1, 4, 9, 16, 25]"), "{text}");
@@ -211,7 +209,7 @@ fn list_generators_and_commands_over_lists_give_the_books_answers() {
 }
 
 #[test]
-fn newtons_method_with_iterates_gives_the_books_numbers() {
+fn newtons_method_with_iterates_gives_the_expected_numbers() {
     let mut chat = Chat::new();
     let text = chat.ok(
         "simplify",
@@ -229,9 +227,9 @@ fn newtons_method_with_iterates_gives_the_books_numbers() {
 }
 
 #[test]
-fn solve_iterate_factor_and_expand_are_expressions_as_the_books_type_them() {
+fn solve_iterate_factor_and_expand_are_expressions_as_they_are_typed() {
     let mut chat = Chat::new();
-    // Chapter 11: Author `solve(sin x = 1/2, x)`, Simplify, then approX.
+    // Solving sin x = 1/2 symbolically, then approximating the solutions.
     let text = chat.ok("simplify", json!({"expr": "solve(sin x = 1/2, x)"}));
     assert_eq!(text, "[x = pi/6, x = 5*pi/6]");
     let text = chat.ok(
@@ -261,7 +259,7 @@ fn solve_iterate_factor_and_expand_are_expressions_as_the_books_type_them() {
         ),
         "[x = 16, y = 11]"
     );
-    // Chapter 7: the nth iterate and the iterates up to a repeated value.
+    // The nth iterate and the iterates up to a repeated value.
     assert_eq!(
         chat.ok("simplify", json!({"expr": "iterate(5-6/x, x, 1.8, 6)"})),
         "473/115"
@@ -305,7 +303,7 @@ fn solve_iterate_factor_and_expand_are_expressions_as_the_books_type_them() {
 }
 
 #[test]
-fn a_function_argument_replaces_the_parameter_inside_a_binder_as_derive_does() {
+fn a_function_argument_replaces_the_parameter_inside_a_binder() {
     let mut chat = Chat::new();
     chat.ok(
         "declare_function",
@@ -316,7 +314,7 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder_as_derive_does() {
         json!({"name": "h", "params": ["k"], "body": "sum(k^2, k, 1, 3)"}),
     );
     // A name as the argument gives the derivative or the sum; a number has no variable to
-    // differentiate or index to sum over, so the call stays (Derive: `DIF(2^3,2)`).
+    // differentiate or index to sum over, so the call stays unevaluated.
     let text = chat.ok("simplify", json!({"expr": "g(y)"}));
     assert!(text.contains("3*y^2"), "{text}");
     let text = chat.ok("simplify", json!({"expr": "g(2)"}));
@@ -330,31 +328,9 @@ fn a_function_argument_replaces_the_parameter_inside_a_binder_as_derive_does() {
 }
 
 #[test]
-fn every_gap_of_the_replay_still_fails() {
+fn a_reserved_name_as_an_index_is_an_error_and_another_name_works() {
     let mut chat = Chat::new();
-
-    // Word mode: a multi-letter name is split into single letters.
-    let reply = chat.tool(
-        "solve",
-        json!({"expr": "force=mass*acceleration", "vars": ["mass"]}),
-    );
-    assert!(
-        reply.error || !reply.text.contains("force/acceleration"),
-        "{}",
-        reply.text
-    );
-
-    // `lambertw(x, k)` does not parse, so a root cannot be approximated.
-    assert!(
-        chat.tool("approximate", json!({"expr": "lambertw(1, 0)"}))
-            .error
-    );
-}
-
-#[test]
-fn a_reserved_name_as_an_index_is_an_error_and_another_name_gives_the_books_answer() {
-    let mut chat = Chat::new();
-    // `i` is the imaginary unit: the sum of the book's `k` form must not come out as -4.
+    // `i` is the imaginary unit and cannot be the index of a sum or product.
     for (tool, arguments) in [
         ("simplify", json!({"expr": "sum(i^2, i, 1, 4)"})),
         (
@@ -386,7 +362,7 @@ fn a_reserved_name_as_an_index_is_an_error_and_another_name_gives_the_books_answ
 }
 
 #[test]
-fn chapter_eight_complex_numbers_give_the_books_answers() {
+fn complex_numbers_give_the_expected_answers() {
     let mut chat = Chat::new();
     // Powers of i and of 1 + i.
     let text = chat.ok("simplify", json!({"expr": "i^3"}));
@@ -442,7 +418,7 @@ fn infinite_and_undefined_results_are_zoo_and_nan() {
 }
 
 #[test]
-fn the_trigonometric_table_of_problem_seven_has_its_poles() {
+fn a_trigonometric_table_has_its_poles() {
     let mut chat = Chat::new();
     chat.ok(
         "set_setting",
@@ -495,7 +471,7 @@ fn degrees_and_radians_are_units_in_both_angle_modes() {
 }
 
 #[test]
-fn the_trigonometric_table_of_problem_seven_typed_as_in_the_book() {
+fn a_trigonometric_table_typed_with_implicit_functions() {
     let mut chat = Chat::new();
     let text = chat.ok(
         "simplify",
@@ -512,14 +488,14 @@ fn the_trigonometric_table_of_problem_seven_typed_as_in_the_book() {
 }
 
 #[test]
-fn chapter_eight_nine_and_eleven_plots_draw() {
+fn complex_trig_and_solution_plots_draw() {
     let mut chat = Chat::new();
     let plot = |chat: &mut Chat, args: Value| {
         let reply = chat.tool("plot", args.clone());
         assert!(!reply.error, "plot {args} failed: {}", reply.text);
         reply
     };
-    // Chapter 8: the circle of i^n and the spiral of (1+i)^n, simplified to cos and sin first.
+    // The circle of i^n and the spiral of (1+i)^n, simplified to cos and sin first.
     let text = chat.ok("simplify", json!({"expr": "[re(i^n), im(i^n)]"}));
     assert!(text.contains("cos") && text.contains("sin"), "{text}");
     let reply = plot(
@@ -536,7 +512,7 @@ fn chapter_eight_nine_and_eleven_plots_draw() {
         &mut chat,
         json!({"exprs": ["[2^(n/2) cos(pi*n/4), 2^(n/2) sin(pi*n/4)]"], "t_min": "0", "t_max": "8"}),
     );
-    // Chapter 9: the unit circle as thirteen dots, a ruler of eleven, and the radian circle.
+    // The unit circle as thirteen dots, a ruler of eleven, and the radian circle.
     let reply = plot(
         &mut chat,
         json!({"exprs": ["[cos(x deg), sin(x deg)]"], "t_min": "0", "t_max": "360", "points": 13}),
@@ -561,12 +537,12 @@ fn chapter_eight_nine_and_eleven_plots_draw() {
         &mut chat,
         json!({"exprs": ["[cos(x), sin(x)]"], "t_min": "0", "t_max": "2pi"}),
     );
-    // Chapter 11: sin x between -1.57 and 1.57 drawn parametrically, with the line y = 1/2.
+    // sin x between -1.57 and 1.57 drawn parametrically, with the line y = 1/2.
     plot(
         &mut chat,
         json!({"exprs": ["[x, sin(x)]", "[x, 1/2]"], "t_min": "-1.57", "t_max": "1.57"}),
     );
-    // Chapter 3 and 16: a family of parabolas and a table of points.
+    // A family of parabolas and a table of points.
     let reply = plot(
         &mut chat,
         json!({"exprs": ["vector(x^2 - b*x + 1, b, -3, 3, 0.5)"]}),
@@ -587,9 +563,9 @@ fn chapter_eight_nine_and_eleven_plots_draw() {
 }
 
 #[test]
-fn chapter_six_linear_systems_give_the_books_answers() {
+fn linear_systems_give_the_expected_answers() {
     let mut chat = Chat::new();
-    // Numbers, then the general solution with symbols (`h` for the book's `e`: `e` is Euler's number).
+    // Numbers, then the general solution with symbols (`h` instead of `e`, which is Euler's number).
     let text = chat.ok("solve", json!({"expr": "[x+y=27,x-y=5]"}));
     assert!(text.contains("[x = 16, y = 11]"), "{text}");
     let text = chat.ok(
@@ -683,12 +659,12 @@ fn only_symbols_in_trig_calls(text: &str) -> bool {
 }
 
 #[test]
-fn trigonometry_expand_gives_the_identities_of_chapters_one_and_nine() {
+fn trigonometry_expand_gives_the_identities() {
     let mut chat = Chat::new();
     let expand =
         |chat: &mut Chat, expr: &str| chat.ok("simplify", json!({"expr": expr, "trig": "expand"}));
 
-    // The addition formulas, as Derive's Trigonometry Expand.
+    // The addition formulas, with trigonometry expand.
     let text = expand(&mut chat, "sin(x+y)");
     assert!(
         text.contains("sin(x)*cos(y)") && text.contains("sin(y)*cos(x)"),
@@ -702,7 +678,7 @@ fn trigonometry_expand_gives_the_identities_of_chapters_one_and_nine() {
     let text = expand(&mut chat, "sin(x-y)");
     assert!(!text.contains("(-"), "{text}");
 
-    // Multiples of an angle (problem 24 of chapter 1) reach sines and cosines of x alone.
+    // Multiples of an angle reach sines and cosines of x alone.
     for expr in [
         "sin(2x)", "cos(2x)", "sin(3x)", "cos(3x)", "sin(4x)", "sin(6x)",
     ] {
@@ -784,7 +760,7 @@ fn an_integral_with_symbolic_bounds_answers_with_a_warning_until_the_symbols_are
 #[test]
 fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
     let mut chat = Chat::new();
-    // Chapter 5 and chapter 12: the geometric sum and the power integral.
+    // The geometric sum and the power integral.
     let text = chat.ok(
         "sum",
         json!({"expr": "r^n", "var": "n", "lower": "1", "upper": "m"}),
@@ -819,7 +795,7 @@ fn a_sum_or_integral_with_a_special_case_answers_a_piecewise() {
     );
     assert_eq!(text, "m");
     // The answer plots case by case once its parameter is defined, and is refused while a
-    // second symbol is free; the parametric integrals that failed before answer too.
+    // second symbol is free; the parametric integrals answer too.
     let unplottable = chat.tool("plot", json!({"exprs": ["piecewise(q, r = 1, 0)"]}));
     assert!(unplottable.error, "{}", unplottable.text);
     chat.ok("define", json!({"lhs": "m", "rhs": "4"}));
@@ -878,10 +854,10 @@ fn a_divergent_improper_integral_answers_inf_and_an_undecided_one_echoes() {
 }
 
 #[test]
-fn solve_inequalities_give_the_books_answers() {
+fn solve_inequalities_give_the_expected_answers() {
     let mut chat = Chat::new();
     let pieces = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
-    // Chapter 12: a linear inequality is a half line, and dividing by a negative number flips it.
+    // A linear inequality is a half line, and dividing by a negative number flips it.
     assert_eq!(chat.ok("solve", json!({"expr": "2x<12"})), "x < 6");
     assert_eq!(chat.ok("solve", json!({"expr": "-2x<12"})), "x > -6");
     // A bounded piece is one chained entry; two pieces are two entries.
@@ -919,7 +895,7 @@ fn solve_inequalities_give_the_books_answers() {
 #[test]
 fn a_symbolic_coefficient_in_an_inequality_gives_sign_and_abs() {
     let mut chat = Chat::new();
-    // Chapter 12: `kx < 12`, whose direction depends on the sign of k.
+    // `k x < 12`, whose direction depends on the sign of k.
     assert_eq!(
         chat.ok("solve", json!({"expr": "k x<12", "vars": ["x"]})),
         "x*sign(k) < 12/abs(k)"
@@ -932,9 +908,9 @@ fn a_symbolic_coefficient_in_an_inequality_gives_sign_and_abs() {
 }
 
 #[test]
-fn branch_real_gives_the_real_cube_root_and_the_real_chapter_sixteen_integral() {
+fn branch_real_gives_the_real_cube_root_and_integral() {
     let mut chat = Chat::new();
-    // Chapter 12: Derive's principal cube root of -8, then `Manage Branch Real`.
+    // The principal cube root of -8, then the real branch.
     assert_eq!(
         chat.ok("simplify", json!({"expr": "(-8)^(1/3)"})),
         "1 + sqrt(3)*i"
@@ -946,8 +922,8 @@ fn branch_real_gives_the_real_cube_root_and_the_real_chapter_sixteen_integral() 
             "{branch}"
         );
     }
-    // Chapter 16: the integral across the blow-up at x = 1 is complex under the principal
-    // branch and real under Branch Real.
+    // The integral across the blow-up at x = 1 is complex under the principal
+    // branch and real under the real branch.
     let integral = json!({"expr": "1/(x-1)^(2/3)", "var": "x", "lower": "0", "upper": "3"});
     assert_eq!(
         chat.ok("integrate", integral.clone()),
@@ -978,7 +954,7 @@ fn branch_real_holds_in_the_innermost_first_order_and_a_declared_domain_still_ap
         ),
         "x - 4"
     );
-    // An even root has no real value: the principal value stays under Branch Real.
+    // An even root has no real value: the principal value stays under the real branch.
     assert_eq!(
         chat.ok("simplify", json!({"expr": "(-4)^(1/2)", "branch": "real"})),
         "2*i"
