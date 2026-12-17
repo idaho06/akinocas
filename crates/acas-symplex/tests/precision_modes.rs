@@ -136,15 +136,21 @@ fn mixed_keeps_a_rational_and_approximates_the_rest() {
 }
 
 #[test]
-fn mixed_keeps_the_rational_coefficient_beside_a_decimal_one() {
+fn mixed_keeps_a_rational_coefficient_and_approximates_an_irrational_product() {
+    // The exact Simplify result is `x*(x + 3*sqrt(2))/3`: the factor `3*sqrt(2)` is one
+    // irrational number and becomes one decimal, the division by 3 stays exact.
     let got = simplify_with(Precision::Mixed, "x^2/3 + sqrt(2)*x");
-    assert!(got.contains("1.41421"), "{got}");
+    assert!(got.contains("4.24264"), "{got}");
     assert!(
         got.contains("/3"),
         "a rational coefficient stays exact: {got}"
     );
     assert!(!got.contains("sqrt"), "{got}");
     assert!(!got.contains("0.33"), "{got}");
+    assert!(
+        !got.contains("3*1.41421"),
+        "no half-evaluated product: {got}"
+    );
 }
 
 #[test]
@@ -187,9 +193,10 @@ fn factor_with_complex_roots_follows_the_mode() {
         ))
     };
     let approximate = factor(Precision::Approximate);
-    assert!(approximate.contains("0.866025"), "{approximate}");
-    assert!(approximate.contains("2.5"), "{approximate}");
-    assert!(!approximate.contains("sqrt"), "{approximate}");
+    assert_eq!(
+        approximate, "(x - 2.5 + 0.866025*i)*(x - 2.5 - 0.866025*i)",
+        "a negative imaginary part is a subtraction"
+    );
     let exact = factor(Precision::Exact);
     assert!(exact.contains("sqrt(3)"), "{exact}");
 }
@@ -213,8 +220,10 @@ fn solve_follows_the_mode() {
         Err(error) => panic!("{error:?}"),
     };
     let mixed = roots(Precision::Mixed);
-    assert!(mixed.contains("5/2"), "the rational part stays: {mixed}");
-    assert!(mixed.contains("0.866025"), "{mixed}");
+    assert_eq!(
+        mixed, "x = 5/2 + 0.866025*i\nx = 5/2 - 0.866025*i",
+        "the rational part stays exact, the imaginary part is a decimal"
+    );
     let approximate = roots(Precision::Approximate);
     assert!(approximate.contains("2.5"), "{approximate}");
     assert!(approximate.contains("0.866025"), "{approximate}");
@@ -235,5 +244,18 @@ fn the_approximate_command_ignores_the_mode() {
             settings(precision, 20),
         ));
         assert_eq!(got, "0.3333", "{precision:?}");
+    }
+}
+
+#[test]
+fn a_negative_imaginary_decimal_prints_as_a_subtraction() {
+    // The Approximate command, whose result the precision pass shares.
+    for (input, expected) in [
+        ("x - sqrt(3)*i/2", "x - 0.866025*i"),
+        ("x - 5/2 - sqrt(3)*i/2", "x - 2.5 - 0.866025*i"),
+        ("x - 5/2 + sqrt(3)*i/2", "x - 2.5 + 0.866025*i"),
+        ("2 - sqrt(3)*i", "2 - 1.73205*i"),
+    ] {
+        assert_eq!(approximate(input, 6), expected, "{input}");
     }
 }
