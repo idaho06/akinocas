@@ -10,17 +10,14 @@
 
 use super::{
     IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_int_one,
-    leading_minus, level_of, piecewise_cases, sum_term, write_decimal_point,
+    leading_minus, level_of, piecewise_cases, sum_term,
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::error::ParseError;
 use crate::names::{
     PIECEWISE_FUNCTION, SOLVE_FUNCTION, capitalize_first, is_piecewise_function, is_solve_function,
 };
-use crate::radix::{NumberStyle, decimal_in_base, written_integer};
-
-/// The base-10 radix, the base [`print_canonical`] writes numbers in.
-const RADIX_TEN: u32 = 10;
+use crate::radix::{NumberStyle, RADIX_TEN, base_ten_text, decimal_in_base, written_integer};
 
 /// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
@@ -202,13 +199,7 @@ fn write_declare(style: &NumberStyle, children: &[Expr], out: &mut String) {
 /// base (see [`decimal_in_base`]).
 fn write_decimal(style: &NumberStyle, d: &Decimal, out: &mut String) {
     if style.radix == RADIX_TEN {
-        if d.exp10 >= 0 {
-            out.push_str(&d.mantissa.to_string());
-            out.push('e');
-            out.push_str(&d.exp10.to_string());
-        } else {
-            write_decimal_point(out, &d.mantissa, d.exp10);
-        }
+        out.push_str(&base_ten_text(d));
     } else {
         out.push_str(&decimal_in_base(d, style.radix, style.digits));
     }

@@ -15,6 +15,7 @@ use acas_expr::names::{
     reserved_bound_variable, reserved_variable_message,
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
+use acas_expr::radix::RADIX_TEN;
 use acas_expr::{
     Expr, Head, MathTheme, Name, NumberStyle, ParseError, ParseErrorKind, build, print_canonical,
     print_canonical_in, print_latex, print_mathml, substitute,
@@ -726,7 +727,7 @@ fn settings_text(settings: &SessionSettings) -> String {
         settings.radix_out,
     );
     // Base 10 reads typed numbers as they are written, so it gets no note.
-    if settings.radix_in != 10 {
+    if settings.radix_in != RADIX_TEN {
         let _ = write!(
             text,
             "\nnote: typed numbers are read in base {}",
@@ -738,16 +739,14 @@ fn settings_text(settings: &SessionSettings) -> String {
 
 /// The MCP `set_setting`: parses `name`/`value` into the change they pick — an unknown name or
 /// value is the error reply listing the choices — and applies it: one undo step through
-/// [`Session::set_settings`], skipped when the value is already the current one
-/// ([`SettingChange::is_current`]). The reply is the changed `name = value` line only.
+/// [`Session::set_settings`], skipped when the value is already the current one. The reply
+/// is the changed `name = value` line only.
 fn set_setting_reply(state: &mut AppState, name: &str, value: &str, reply: &Sender<McpReply>) {
     match parse_setting(name, value) {
         Ok((change, spelling)) => {
-            if !change.is_current(state.session.settings()) {
-                let mut settings = state.session.settings().clone();
-                change.apply(&mut settings);
-                state.session.set_settings(settings);
-            }
+            let mut settings = state.session.settings().clone();
+            change.apply(&mut settings);
+            state.commit_settings(settings);
             send(reply, McpReply::Text(Ok(format!("{name} = {spelling}"))));
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
@@ -769,18 +768,6 @@ enum SettingChange {
 }
 
 impl SettingChange {
-    /// Whether the session's `settings` already hold this change's value, so applying it would
-    /// record no undo step.
-    fn is_current(&self, settings: &SessionSettings) -> bool {
-        match self {
-            SettingChange::Menu(setting) => setting.current(settings) == *setting,
-            SettingChange::Precision(precision) => settings.precision == *precision,
-            SettingChange::Digits(digits) => settings.digits == *digits,
-            SettingChange::RadixIn(radix) => settings.radix_in == *radix,
-            SettingChange::RadixOut(radix) => settings.radix_out == *radix,
-        }
-    }
-
     /// Applies the change to `settings`.
     fn apply(&self, settings: &mut SessionSettings) {
         match self {
@@ -851,16 +838,9 @@ fn parse_digits(value: &str) -> Result<Option<u32>, String> {
     if value == "default" {
         return Ok(None);
     }
-    let parsed = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        value.parse::<u32>().ok()
-    } else {
-        None
-    };
-    match parsed {
-        Some(digits) if (acas_session::MIN_DIGITS..=acas_session::MAX_DIGITS).contains(&digits) => {
-            Ok(Some(digits))
-        }
-        _ => Err(format!(
+    match ascii_whole(value, acas_session::MIN_DIGITS, acas_session::MAX_DIGITS) {
+        Some(digits) => Ok(Some(digits)),
+        None => Err(format!(
             "unknown value \"{value}\" for digits: expected a whole number from 1 to 100, \
              or default"
         )),
@@ -870,18 +850,24 @@ fn parse_digits(value: &str) -> Result<Option<u32>, String> {
 /// The `radix_in`/`radix_out` setting's `value`: a whole number from 2 to 36 of ASCII digits
 /// (no sign, no point); anything else is the error naming what is accepted.
 fn parse_radix(name: &str, value: &str) -> Result<u32, String> {
-    let parsed = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        value.parse::<u32>().ok()
-    } else {
-        None
-    };
-    match parsed {
-        Some(radix) if (acas_session::MIN_RADIX..=acas_session::MAX_RADIX).contains(&radix) => {
-            Ok(radix)
-        }
-        _ => Err(format!(
+    match ascii_whole(value, acas_session::MIN_RADIX, acas_session::MAX_RADIX) {
+        Some(radix) => Ok(radix),
+        None => Err(format!(
             "unknown value \"{value}\" for {name}: expected a whole number from 2 to 36"
         )),
+    }
+}
+
+/// `value` as a whole number of ASCII digits (no sign, no point) within `min..=max`:
+/// `Some(value)`, or `None` for anything else.
+fn ascii_whole(value: &str, min: u32, max: u32) -> Option<u32> {
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value
+            .parse::<u32>()
+            .ok()
+            .filter(|number| (min..=max).contains(number))
+    } else {
+        None
     }
 }
 
@@ -952,7 +938,7 @@ fn result_text(state: &AppState, result: &Expr) -> String {
     let mut text = print_canonical(result);
     let settings = state.session.settings();
     // Base 10 writes the result as it is, so it gets no base line.
-    if settings.radix_out != 10 {
+    if settings.radix_out != RADIX_TEN {
         let style = display_style(settings, MCP_DEFAULT_DIGITS);
         let _ = write!(
             text,
@@ -1656,7 +1642,7 @@ fn command_tool(text: &str) -> Option<(&'static str, &'static str)> {
 /// provenance inputs, so `steps` can name them. A text that does not lex gives none (`apply`
 /// parses the same text first, so that does not happen there).
 fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
-    let Ok(tokens) = lex(text, 10) else {
+    let Ok(tokens) = lex(text, RADIX_TEN) else {
         return Vec::new();
     };
     let mut refs = Vec::new();

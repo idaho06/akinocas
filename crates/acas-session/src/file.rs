@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_expr::radix::RADIX_TEN;
 use acas_expr::{Expr, Path, parse_canonical, print_canonical};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -644,9 +645,9 @@ enum PrecisionDef {
     Approximate,
 }
 
-/// The radix a file without a radix field reads as: 10.
+/// The radix a file without a radix field reads as: base 10.
 fn default_radix() -> u32 {
-    10
+    RADIX_TEN
 }
 
 /// Whether `precision` is the default Exact, which the file leaves out.
@@ -654,9 +655,9 @@ fn is_exact(precision: &Precision) -> bool {
     *precision == Precision::Exact
 }
 
-/// Whether `radix` is the default 10, which the file leaves out.
+/// Whether `radix` is the default base 10, which the file leaves out.
 fn is_ten(radix: &u32) -> bool {
-    *radix == 10
+    *radix == RADIX_TEN
 }
 
 /// Reads `digits`: `None`, or a whole number within [`MIN_DIGITS`]..=[`MAX_DIGITS`]. Any other

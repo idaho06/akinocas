@@ -53,6 +53,23 @@ pub(crate) enum EvalMode {
     DeferFactorApprox(u32),
 }
 
+impl EvalMode {
+    /// The significant digits an approximate mode compares `iterates` terms at, when the mode
+    /// is an approximate one.
+    pub(crate) fn approx_digits(self) -> Option<u32> {
+        match self {
+            EvalMode::Approx(digits) | EvalMode::DeferFactorApprox(digits) => Some(digits),
+            EvalMode::Exact | EvalMode::DeferFactor => None,
+        }
+    }
+
+    /// Whether the mode keeps a `factor` call outside every command argument as a call, for
+    /// the Simplify that follows to evaluate.
+    fn defers_factor(self) -> bool {
+        matches!(self, EvalMode::DeferFactor | EvalMode::DeferFactorApprox(_))
+    }
+}
+
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
 /// first); every other node keeps its shape with its children evaluated. An expression with
 /// no command is returned as it is, without rebuilding it.
@@ -106,10 +123,7 @@ fn walk(
     let value = if let Expr::Node(Head::Fn(name), children) = &node {
         // Simplify's first phase keeps a `factor` call outside every command argument, so
         // the Simplify that follows sees an unknown function of its evaluated argument.
-        if !inside_command
-            && matches!(mode, EvalMode::DeferFactor | EvalMode::DeferFactorApprox(_))
-            && name.as_str() == "factor"
-        {
+        if !inside_command && mode.defers_factor() && name.as_str() == "factor" {
             None
         } else {
             match name.as_str() {

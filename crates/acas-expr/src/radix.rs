@@ -19,14 +19,21 @@ pub const MAX_RADIX: u32 = 36;
 /// positional string.
 const MAX_POSITIONAL_EXP10: u32 = 1_000;
 
-/// The base-10 radix.
-const RADIX_TEN: u32 = 10;
+/// The base-10 radix: the base canonical text writes numbers in, and the one a session or a
+/// context reads them in when it does not say otherwise.
+pub const RADIX_TEN: u32 = 10;
 
 /// Writes the integer `n` in `radix` (clamped into 2..=36): digits `0-9A-Z` in upper case, a
 /// `-` for a negative, no padding — `255` in base 16 is `FF`.
 pub fn integer_in_base(n: &BigInt, radix: u32) -> String {
-    n.to_str_radix(radix.clamp(MIN_RADIX, MAX_RADIX))
-        .to_uppercase()
+    let radix = radix.clamp(MIN_RADIX, MAX_RADIX);
+    let text = n.to_str_radix(radix);
+    // Only a base above 10 has letter digits to upper-case; below it the text is digits.
+    if radix > RADIX_TEN {
+        text.to_uppercase()
+    } else {
+        text
+    }
 }
 
 /// Writes the integer `n` in `radix` as [`integer_in_base`] does, plus a leading `0` when the
@@ -70,19 +77,31 @@ pub fn decimal_in_base(d: &Decimal, radix: u32, digits: u32) -> String {
     if negative {
         out.push('-');
     }
-    out.push_str(&written_integer(&int_part, radix));
+    let int_text = written_integer(&int_part, radix);
+    // The integer part's digit count for the significant-digit count below: the text's length
+    // without the leading `0` a letter-first number in a base above 10 carries (see
+    // [`written_integer`]).
+    let int_digits = if int_part.sign() == Sign::NoSign {
+        0
+    } else {
+        int_text.len() as u32 - u32::from(int_text.starts_with('0'))
+    };
+    out.push_str(&int_text);
     if rem.sign() == Sign::NoSign {
         return out;
     }
     // Whether the fraction rem/den terminates in this base: its denominator must divide a
     // power of the radix, that is, every prime factor of the denominator divides the radix.
+    // Each step takes the gcd from the small remainder `rest % radix` first, so the huge
+    // `rest` is never cloned.
+    let one = BigInt::from(1u32);
     let mut rest = den.clone();
     let terminates = loop {
-        if rest == BigInt::from(1) {
+        if rest == one {
             break true;
         }
-        let common = gcd(rest.clone(), radix_big.clone());
-        if common == BigInt::from(1) {
+        let common = gcd(radix_big.clone(), &rest % &radix_big);
+        if common == one {
             break false;
         }
         rest /= common;
@@ -101,11 +120,6 @@ pub fn decimal_in_base(d: &Decimal, radix: u32, digits: u32) -> String {
         // Truncated: keep `digits` significant digits, counted from the first non-zero digit
         // of the whole value — the integer part's digits when the value is at least 1,
         // otherwise from the first non-zero digit after the point.
-        let int_digits = if int_part.sign() == Sign::NoSign {
-            0
-        } else {
-            integer_in_base(&int_part, radix).len() as u32
-        };
         let mut significant = int_digits;
         while significant < digits {
             rem *= &radix_big;
@@ -136,7 +150,7 @@ pub fn working_digits(digits: u32, radix: u32) -> u32 {
 
 /// How the typeset forms (LaTeX, MathML, the window's formulas) write numbers: the base they
 /// are written in and the significant digits a decimal keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NumberStyle {
     /// The base numbers are written in, 2..=36.
     pub radix: u32,
@@ -168,7 +182,7 @@ impl NumberStyle {
 /// The decimal's own base-10 text — `{mantissa}e{exp10}` for a non-negative exponent,
 /// decimal-point form for a negative one (`1.50`, `0.0015`) — written when the value is not
 /// written positionally in another base.
-fn base_ten_text(d: &Decimal) -> String {
+pub(crate) fn base_ten_text(d: &Decimal) -> String {
     let mut out = String::new();
     if d.exp10 >= 0 {
         out.push_str(&d.mantissa.to_string());

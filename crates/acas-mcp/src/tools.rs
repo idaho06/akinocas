@@ -40,6 +40,7 @@ use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{
     Branch, CancelToken, EngineOutput, EvalOrder, LogMode, SimplifyOptions, TrigMode,
 };
+use acas_expr::radix::RADIX_TEN;
 use acas_expr::{
     Expr, MathTheme, NumberStyle, print_canonical, print_canonical_in, print_latex_in,
     print_mathml_in,
@@ -1683,7 +1684,21 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
         } => {
             let note = output.note.as_deref();
             let warning = output.warning.as_deref();
-            let canonical = canonical_text(&output.results, note, warning, &style);
+            // Each result's text is printed once: the base-10 canonical texts serve the text
+            // block and the `json` reply's `canonical` field, the output-base texts the
+            // `base N: …` lines and the `radix` object.
+            let base_ten = joined(&output.results, print_canonical);
+            // Base 10 writes the results as they are, so it gets no base line.
+            let in_base: Vec<String> = if style.radix != RADIX_TEN {
+                output
+                    .results
+                    .iter()
+                    .map(|result| print_canonical_in(result, &style))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let canonical = canonical_text(&base_ten, &in_base, &style, note, warning);
             // The LaTeX form is a reply block in the `text` format and part of the `json`
             // format's `structuredContent`; `compact` never prints it. Both write the results in
             // the session's output base.
@@ -1693,9 +1708,10 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
                 (Some(latex), ReplyFormat::Json) => Some(engine_structured(
                     &output,
                     entry,
-                    &plain_text(&output.results, note, warning),
+                    &plain_text(&base_ten, note, warning),
                     latex,
                     &style,
+                    (!in_base.is_empty()).then(|| in_base.join("\n")),
                 )),
                 _ => None,
             };
@@ -1823,39 +1839,30 @@ fn joined(results: &[Expr], print: impl Fn(&Expr) -> String) -> String {
     text
 }
 
-/// The canonical text of an engine result, as the compact reply's one text block carries it:
-/// the results' base-10 canonical texts joined by newlines, then — when the session's output
-/// base is not 10 — one `base N: …` line per result with the result written in that base, then
-/// the note on its own line when there is one, and the warning as a `warning: …` line after
-/// the results (and after the note line when there is one).
+/// The canonical text block of an engine reply: `base_ten`, the results' base-10 canonical
+/// texts joined by newlines, then — when the session's output base is not 10 — one
+/// `base N: …` line per result with the result's `in_base` text, then the note on its own
+/// line when there is one, and the warning as a `warning: …` line after the results (and after
+/// the note line when there is one).
 fn canonical_text(
-    results: &[Expr],
+    base_ten: &str,
+    in_base: &[String],
+    style: &NumberStyle,
     note: Option<&str>,
     warning: Option<&str>,
-    style: &NumberStyle,
 ) -> String {
-    let mut text = joined(results, print_canonical);
-    // Base 10 writes the results as they are, so it gets no base line.
-    if style.radix != 10 {
-        for result in results {
-            push_line(
-                &mut text,
-                &format!(
-                    "base {}: {}",
-                    style.radix,
-                    print_canonical_in(result, style)
-                ),
-            );
-        }
+    let mut text = base_ten.to_owned();
+    for text_in_base in in_base {
+        push_line(&mut text, &format!("base {}: {text_in_base}", style.radix));
     }
     append_note_warning(&mut text, note, warning);
     text
 }
 
-/// The base-10 canonical text of the results with the note and the warning lines — the `json`
-/// reply's `canonical` field, which never carries a base line.
-fn plain_text(results: &[Expr], note: Option<&str>, warning: Option<&str>) -> String {
-    let mut text = joined(results, print_canonical);
+/// The `json` reply's `canonical` field: `base_ten` with the note and the warning lines —
+/// it never carries a base line.
+fn plain_text(base_ten: &str, note: Option<&str>, warning: Option<&str>) -> String {
+    let mut text = base_ten.to_owned();
     append_note_warning(&mut text, note, warning);
     text
 }
@@ -1896,14 +1903,15 @@ fn engine_structured(
     canonical: &str,
     latex: &str,
     style: &NumberStyle,
+    radix_text: Option<String>,
 ) -> Value {
-    let radix = if style.radix == 10 {
-        Value::Null
-    } else {
-        json!({
+    // Base 10 carries no `radix` object.
+    let radix = match radix_text {
+        Some(text) => json!({
             "base": style.radix,
-            "text": joined(&output.results, |expr| print_canonical_in(expr, style)),
-        })
+            "text": text,
+        }),
+        None => Value::Null,
     };
     json!({
         "entry": entry.map(|n| format!("#{n}")),

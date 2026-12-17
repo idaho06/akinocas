@@ -9,7 +9,7 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{GREEK_NAMES, is_piecewise_function, is_solve_function};
-use crate::radix::{NumberStyle, decimal_in_base, written_integer};
+use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Prints `expr` as math-mode LaTeX in base 10. Needs no package beyond `amsmath`.
 pub fn print_latex(expr: &Expr) -> String {
@@ -698,7 +698,7 @@ fn write_variable(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut Stri
 /// (`25 \cdot 10^{2}`); in another base the value written positionally (see
 /// [`decimal_in_base`]).
 fn write_decimal(style: &NumberStyle, d: &Decimal, out: &mut String) {
-    if style.radix == 10 {
+    if style.radix == RADIX_TEN {
         if d.exp10 >= 0 {
             out.push_str(&d.mantissa.to_string());
             out.push_str(" \\cdot 10^{");

@@ -3,6 +3,9 @@
 //! options, not settings.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
+use acas_expr::radix::RADIX_TEN;
+
+pub use acas_expr::radix::{MAX_RADIX, MIN_RADIX};
 
 /// The variables' domain. Results may still be complex in the real domain, as in Derive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,13 +43,9 @@ pub enum Precision {
 pub const MIN_DIGITS: u32 = 1;
 /// The largest `digits` a session may hold.
 pub const MAX_DIGITS: u32 = 100;
-/// The smallest radix a session may read or write numbers in.
-pub const MIN_RADIX: u32 = 2;
-/// The largest radix a session may read or write numbers in.
-pub const MAX_RADIX: u32 = 36;
 
-/// The radix of a session that does not say otherwise: 10.
-const DEFAULT_RADIX: u32 = 10;
+/// The radix of a session that does not say otherwise: base 10.
+const DEFAULT_RADIX: u32 = RADIX_TEN;
 
 /// The settings of one session.
 #[derive(Clone, Debug, PartialEq, Eq)]

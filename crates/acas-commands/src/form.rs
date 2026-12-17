@@ -393,6 +393,26 @@ pub(crate) fn field_text(form: &FormState, name: &str) -> String {
         .map_or_else(String::new, |f| f.text.trim().to_string())
 }
 
+/// Sets the field `name`'s error to `message` (a no-op when the form has no such field).
+pub(crate) fn set_error(form: &mut FormState, name: &str, message: &str) {
+    if let Some(field) = form.fields.iter_mut().find(|f| f.name == name) {
+        field.error = Some(message.to_string());
+    }
+}
+
+/// The field `name`'s text parsed by [`parse_whole`] in `min..=max`, as a `u32`:
+/// `Some(value)`, or `None` with the field's error set when the text is not a whole number
+/// in the range.
+pub(crate) fn whole_field(form: &mut FormState, name: &str, min: i64, max: i64) -> Option<u32> {
+    match parse_whole(&field_text(form, name), min, max) {
+        Ok(value) => u32::try_from(value).ok(),
+        Err(message) => {
+            set_error(form, name, &message);
+            None
+        }
+    }
+}
+
 /// A choice field `name`/`label` with `options`, showing `default` (one of their labels).
 pub(crate) fn choice_field(
     name: &str,

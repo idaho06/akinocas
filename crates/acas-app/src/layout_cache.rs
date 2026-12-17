@@ -30,9 +30,9 @@ struct ListKey {
     /// The em size the list was laid out at, as bits (f32 is not `Eq`) — another zoom step
     /// gets its own entry and never shows a stale list.
     size: u32,
-    /// The number style the list was laid out with, as `(radix, digits)` — another output base
-    /// gets its own entry and never shows a stale list.
-    style: (u32, u32),
+    /// The number style the list was laid out with — another output base gets its own entry
+    /// and never shows a stale list.
+    style: NumberStyle,
 }
 
 /// The laid-out formulas by (entry, selection, em size), and how many times a formula was laid
@@ -76,7 +76,7 @@ impl LayoutCache {
             entry: entry.id,
             selection: selection.cloned(),
             size: size.to_bits(),
-            style: (style.radix, style.digits),
+            style,
         };
         if let Some(hit) = self.lists.get(&key) {
             return hit.clone();

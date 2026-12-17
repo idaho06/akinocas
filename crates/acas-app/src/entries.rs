@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use acas_commands::{Action, AppState, CommandId, Mode};
-use acas_expr::{Expr, Path, print_canonical};
+use acas_expr::{Expr, NumberStyle, Path, print_canonical};
 use acas_render::DisplayList;
 use acas_session::{Body, Entry, EntryId};
 use eframe::egui;
@@ -57,9 +57,8 @@ struct BoxKey {
     ppp: u32,
     /// The em size the formula was laid out at, as bits (another zoom measures another box).
     size: u32,
-    /// The number style the formula was written in, as `(radix, digits)` — another output
-    /// base measures another box.
-    style: (u32, u32),
+    /// The number style the formula was written in — another output base measures another box.
+    style: NumberStyle,
 }
 
 /// The metrics of a `#n:` label galley: the baseline's distance from the galley's top, the
@@ -180,7 +179,7 @@ impl EntryRows {
             selection: selection.cloned(),
             ppp: ppp.to_bits(),
             size: painter.size_bits(),
-            style: (style.radix, style.digits),
+            style,
         };
         let fm = match self.boxes.get(&key) {
             Some(fm) => *fm,

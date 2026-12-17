@@ -3,7 +3,8 @@
 //! that text is an error or a warning. The status message ([`Message`]) lives here too.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_session::{AngleUnit, Domain, MAX_DIGITS, MIN_DIGITS, Precision, SessionSettings};
+use acas_expr::radix::RADIX_TEN;
+use acas_session::{AngleUnit, Domain, Precision, SessionSettings};
 
 use crate::registry::Registry;
 use crate::state::AppState;
@@ -58,12 +59,7 @@ impl AppState {
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
             mode: self.mode.name().into(),
-            settings: settings_text(
-                self.session.settings(),
-                self.prefs
-                    .approximate_digits
-                    .clamp(i64::from(MIN_DIGITS), i64::from(MAX_DIGITS)) as u32,
-            ),
+            settings: settings_text(self.session.settings(), self.prefs.default_digits()),
             text: self.status_text(registry),
             error: self
                 .message
@@ -118,9 +114,8 @@ fn settings_text(settings: &SessionSettings, default_digits: u32) -> String {
         ));
     }
     // The decimal pair shows nothing.
-    const DECIMAL: u32 = 10;
     if settings.radix_in == settings.radix_out {
-        if settings.radix_in != DECIMAL {
+        if settings.radix_in != RADIX_TEN {
             parts.push(format!("base {}", settings.radix_in));
         }
     } else {

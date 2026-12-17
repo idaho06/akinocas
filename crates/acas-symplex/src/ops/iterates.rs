@@ -198,12 +198,8 @@ fn same_term(
 /// precision; `None` under the exact modes and for a non-numeric term, so those compare
 /// structurally.
 fn term_key(term: &Expr, mode: EvalMode) -> Option<BigRational> {
-    match mode {
-        EvalMode::Approx(digits) | EvalMode::DeferFactorApprox(digits) => {
-            numeric_value(term).map(|value| rounded_sig(&value, digits + 1))
-        }
-        _ => None,
-    }
+    let digits = mode.approx_digits()?;
+    numeric_value(term).map(|value| rounded_sig(&value, digits + 1))
 }
 
 /// `q` rounded to `digits` significant decimal digits, as an exact rational: the value a

@@ -6,10 +6,12 @@ use std::ops::RangeInclusive;
 
 use acas_engine::EvalOrder;
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_session::{AngleUnit, Domain, Precision, Session, SessionSettings};
+use acas_session::{
+    AngleUnit, Domain, MAX_DIGITS, MIN_DIGITS, Precision, Session, SessionSettings,
+};
 
-/// The Approximate digits a preference may hold.
-pub const DIGITS_RANGE: RangeInclusive<i64> = 1..=100;
+/// The Approximate digits a preference may hold: the digits range a session may hold.
+pub const DIGITS_RANGE: RangeInclusive<i64> = MIN_DIGITS as i64..=MAX_DIGITS as i64;
 /// The math sizes a preference may hold, in points.
 pub const MATH_SIZE_RANGE: RangeInclusive<i64> = 10..=48;
 /// The engine time limits a preference may hold, in seconds.
@@ -253,6 +255,14 @@ impl Preferences {
     /// The engine time limit in milliseconds.
     pub fn time_limit_ms(&self) -> u64 {
         self.time_limit_seconds.max(0) as u64 * 1000
+    }
+
+    /// The window's own default digits: the `approximate_digits` preference clamped into the
+    /// digits range a session may hold — the digits a surface uses when the session does not
+    /// set its own.
+    pub fn default_digits(&self) -> u32 {
+        self.approximate_digits
+            .clamp(*DIGITS_RANGE.start(), *DIGITS_RANGE.end()) as u32
     }
 
     /// An empty session with the preferred settings and no undo step, as New makes it.

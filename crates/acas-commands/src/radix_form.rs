@@ -53,39 +53,26 @@ pub(crate) fn open(state: &mut AppState) {
 /// bases are set with one `set_settings` call when a base differs. The form closes and the status
 /// line says the new bases.
 pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormState) -> Vec<Effect> {
-    let radix_in = base_value(&mut form, "radix_in");
-    let radix_out = base_value(&mut form, "radix_out");
+    let radix_in = form::whole_field(
+        &mut form,
+        "radix_in",
+        i64::from(MIN_RADIX),
+        i64::from(MAX_RADIX),
+    );
+    let radix_out = form::whole_field(
+        &mut form,
+        "radix_out",
+        i64::from(MIN_RADIX),
+        i64::from(MAX_RADIX),
+    );
     let (Some(radix_in), Some(radix_out)) = (radix_in, radix_out) else {
         return form::refuse_submit(state, spec, form);
     };
     let mut settings = state.session.settings().clone();
-    let changed = settings.radix_in != radix_in || settings.radix_out != radix_out;
     settings.radix_in = radix_in;
     settings.radix_out = radix_out;
-    if changed {
-        state.session.set_settings(settings);
-    }
+    state.commit_settings(settings);
     form::close(state);
     state.info(format!("Radix: in {radix_in}, out {radix_out}"));
     Vec::new()
-}
-
-/// The field `name`'s base: `Some(radix)` for a whole number in `MIN_RADIX..=MAX_RADIX`, or
-/// `None` with the field's error set (see [`form::parse_whole`]).
-fn base_value(form: &mut FormState, name: &str) -> Option<u32> {
-    let text = form::field_text(form, name);
-    match form::parse_whole(&text, i64::from(MIN_RADIX), i64::from(MAX_RADIX)) {
-        Ok(value) => u32::try_from(value).ok(),
-        Err(message) => {
-            set_error(form, name, &message);
-            None
-        }
-    }
-}
-
-/// Sets the field `name`'s error to `message`.
-fn set_error(form: &mut FormState, name: &str, message: &str) {
-    if let Some(field) = form.fields.iter_mut().find(|f| f.name == name) {
-        field.error = Some(message.to_string());
-    }
 }

@@ -49,7 +49,7 @@ pub(crate) fn open(state: &mut AppState) {
         "digits",
         "Digits (blank = default)",
         FieldKind::Arg(ArgKind::Int {
-            default: default_digits(state),
+            default: i64::from(state.prefs.default_digits()),
             min: i64::from(MIN_DIGITS),
             max: i64::from(MAX_DIGITS),
         }),
@@ -74,16 +74,24 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
         .iter()
         .find(|(label, _, _)| *label == form::field_text(&form, "precision"))
         .map_or(state.session.settings().precision, |(_, value, _)| *value);
-    let Some(digits) = digits_value(&mut form) else {
+    let digits = if form::field_text(&form, "digits").is_empty() {
+        Some(None)
+    } else {
+        form::whole_field(
+            &mut form,
+            "digits",
+            i64::from(MIN_DIGITS),
+            i64::from(MAX_DIGITS),
+        )
+        .map(Some)
+    };
+    let Some(digits) = digits else {
         return form::refuse_submit(state, spec, form);
     };
     let mut settings = state.session.settings().clone();
-    let changed = settings.precision != precision || settings.digits != digits;
     settings.precision = precision;
     settings.digits = digits;
-    if changed {
-        state.session.set_settings(settings);
-    }
+    state.commit_settings(settings);
     let label = PRECISIONS
         .iter()
         .find(|(_, value, _)| *value == precision)
@@ -95,37 +103,4 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, mut form: FormSta
     form::close(state);
     state.info(format!("Precision: {label}, {digits_text}"));
     Vec::new()
-}
-
-/// The `digits` field's value: `Some(None)` when its text is blank (the default), else
-/// `Some(Some(n))` for a whole number in `MIN_DIGITS..=MAX_DIGITS` — or `None` with the field's
-/// error set (see [`form::parse_whole`]).
-fn digits_value(form: &mut FormState) -> Option<Option<u32>> {
-    let text = form::field_text(form, "digits");
-    if text.is_empty() {
-        return Some(None);
-    }
-    match form::parse_whole(&text, i64::from(MIN_DIGITS), i64::from(MAX_DIGITS)) {
-        Ok(value) => Some(u32::try_from(value).ok()),
-        Err(message) => {
-            set_error(form, "digits", &message);
-            None
-        }
-    }
-}
-
-/// The digits a blank `digits` field stands for: the window preference clamped to the session's
-/// digits range.
-fn default_digits(state: &AppState) -> i64 {
-    state
-        .prefs
-        .approximate_digits
-        .clamp(i64::from(MIN_DIGITS), i64::from(MAX_DIGITS))
-}
-
-/// Sets the field `name`'s error to `message`.
-fn set_error(form: &mut FormState, name: &str, message: &str) {
-    if let Some(field) = form.fields.iter_mut().find(|f| f.name == name) {
-        field.error = Some(message.to_string());
-    }
 }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use acas_expr::{Expr, Path};
-use acas_session::{ArgValue, EntryId, Provenance, Session};
+use acas_session::{ArgValue, EntryId, Provenance, Session, SessionSettings};
 
 use crate::form::FormState;
 use crate::palette::PaletteState;
@@ -121,6 +121,15 @@ impl AppState {
     /// is pending.
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// Replaces the session's settings with `settings` through
+    /// [`Session::set_settings`] — one undo step — when they differ from the current ones; a
+    /// no-op when they are the same, so no undo step is recorded.
+    pub(crate) fn commit_settings(&mut self, settings: SessionSettings) {
+        if self.session.settings() != &settings {
+            self.session.set_settings(settings);
+        }
     }
 
     /// Sets the status message to the error `text` — a refusal, an engine failure, a cancelled

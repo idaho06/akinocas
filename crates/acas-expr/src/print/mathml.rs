@@ -8,7 +8,7 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, is_piecewise_function, is_solve_function};
-use crate::radix::{NumberStyle, decimal_in_base, written_integer};
+use crate::radix::{NumberStyle, RADIX_TEN, decimal_in_base, written_integer};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -579,7 +579,7 @@ impl Printer<'_> {
     /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`; in another base
     /// the value written positionally as one number token (see [`decimal_in_base`]).
     fn write_decimal(&mut self, d: &Decimal) {
-        if self.style.radix == 10 {
+        if self.style.radix == RADIX_TEN {
             if d.exp10 >= 0 {
                 self.out.push_str("<mrow>");
                 self.token("mn", &d.mantissa.to_string());
@@ -601,7 +601,7 @@ impl Printer<'_> {
     /// the selection highlight on the number as a whole, outside its token. In base 10 the
     /// number is the bare `<mn>` token (see [`Printer::write_decimal`]).
     fn write_number(&mut self, text: &str) {
-        if self.style.radix == 10 {
+        if self.style.radix == RADIX_TEN {
             self.token("mn", text);
         } else {
             self.out.push_str("<mrow>");

@@ -929,7 +929,7 @@ fn set_setting(state: &mut AppState, setting: Setting) {
     }
     let mut settings = state.session.settings().clone();
     setting.apply(&mut settings);
-    state.session.set_settings(settings);
+    state.commit_settings(settings);
 }
 
 /// The `session.input_mode` / `session.multiplication` / `session.domain` / `session.angles`
@@ -969,13 +969,10 @@ fn about(state: &mut AppState) {
 }
 
 /// The [`NumberStyle`] `entry.copy_latex` and `entry.copy_mathml` write numbers in: the
-/// session's output base and digits, with the Approximate form's default digits (clamped to
-/// 1..=100) when the session does not say.
+/// session's output base and digits, with the window's own default digits when the session does
+/// not say.
 fn copy_style(state: &AppState) -> NumberStyle {
-    display_style(
-        state.session.settings(),
-        state.prefs.approximate_digits.clamp(1, 100) as u32,
-    )
+    display_style(state.session.settings(), state.prefs.default_digits())
 }
 
 /// `entry.copy_text` / `entry.copy_latex` (Edit menu): the highlighted entry's expression —

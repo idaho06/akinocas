@@ -445,7 +445,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let math_size = self.math_size();
         let style = acas_commands::display_style(
             self.state.session.settings(),
-            self.state.prefs.approximate_digits as u32,
+            self.state.prefs.default_digits(),
         );
         let mut painter = FormulaPainter::new(
             &self.font,

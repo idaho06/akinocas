@@ -13,14 +13,12 @@
 //! [`LexErrorKind::InvalidDigit`]. Exponent notation (`2e3`) is read only in base 10.
 
 use crate::ast::Decimal;
+use crate::radix::RADIX_TEN;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use std::iter::Peekable;
 use std::ops::Range;
 use std::str::CharIndices;
-
-/// The base-10 radix: decimal literals, with exponent notation.
-const RADIX_TEN: u32 = 10;
 
 /// One token of the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,31 +486,35 @@ impl<'a> Lexer<'a> {
         tokens: &mut Vec<Token>,
         space_before: bool,
     ) -> Result<(), LexError> {
-        let mut int_digits = String::new();
-        let mut frac_digits = String::new();
+        // Every digit of the number (integer part then fraction) as one string; `frac_len`
+        // counts the fraction's.
+        let mut digits = String::new();
         // Set when an ASCII digit the base does not have was consumed: it stays part of the
         // number token (so the error spans all of it), but the number is refused.
         let mut invalid = false;
         if first != '.' {
-            self.take_radix_digits(&mut int_digits, base, &mut invalid);
+            self.take_radix_digits(&mut digits, base, &mut invalid);
         }
-        if self.peek_char() == Some('.') {
+        let frac_len = if self.peek_char() == Some('.') {
             self.bump();
-            let count = self.take_radix_digits(&mut frac_digits, base, &mut invalid);
+            let count = self.take_radix_digits(&mut digits, base, &mut invalid);
             if count == 0 && !invalid {
                 // A `.` with no digit of the base after it (`1.`, `1.x`): the span includes
                 // the dot, exactly as in base 10.
                 return Err(self.error(start, LexErrorKind::BadNumber));
             }
-        }
+            count
+        } else {
+            0
+        };
         if invalid {
             return Err(self.error(start, LexErrorKind::InvalidDigit { base }));
         }
         let span = start..self.pos();
-        let Some(numerator) = bigint_in_base(&format!("{int_digits}{frac_digits}"), base) else {
+        let Some(numerator) = bigint_in_base(&digits, base) else {
             return Err(self.error(start, LexErrorKind::BadNumber));
         };
-        if frac_digits.is_empty() {
+        if frac_len == 0 {
             tokens.push(Token {
                 kind: TokenKind::Int(numerator),
                 span,
@@ -520,7 +522,7 @@ impl<'a> Lexer<'a> {
             });
             return Ok(());
         }
-        let denominator = BigInt::from(base).pow(frac_digits.len() as u32);
+        let denominator = BigInt::from(base).pow(frac_len as u32);
         // `base = 2^a · 5^b · rest`: the fraction is a finite decimal exactly when `rest` is 1.
         let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
         while rest % 2 == 0 {
@@ -534,7 +536,7 @@ impl<'a> Lexer<'a> {
         if rest == 1 {
             // Finite decimal: the value is `numerator / denominator = mantissa · 10^-k`, with
             // `k = max(a, b) · (fraction digits)`; past ±MAX_EXP10 it is NumberTooLarge.
-            let k = twos.max(fives) * frac_digits.len() as u32;
+            let k = twos.max(fives) * frac_len as u32;
             if k > Decimal::MAX_EXP10.unsigned_abs() {
                 return Err(self.error(start, LexErrorKind::NumberTooLarge));
             }

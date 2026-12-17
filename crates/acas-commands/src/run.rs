@@ -25,7 +25,6 @@ use crate::effect::{Effect, JobId};
 use crate::env::env_from;
 use crate::mcp::{McpReply, entry_line, send};
 use crate::plot;
-use crate::prefs::DIGITS_RANGE;
 use crate::registry::Registry;
 use crate::settings::{MCP_DEFAULT_DIGITS, eval_settings};
 use crate::spec::{CommandId, CommandKind, CommandSpec};
@@ -359,7 +358,7 @@ pub(crate) fn start_plot_simplify(
     expr: Expr,
     source: Option<EntryId>,
 ) -> Vec<Effect> {
-    match request(state, simplify_op(expr), window_default_digits(state)) {
+    match request(state, simplify_op(expr), state.prefs.default_digits()) {
         Ok(request) => start_job(
             state,
             &CommandId::new("plot.add"),
@@ -608,8 +607,8 @@ fn fail(
 /// returns the one [`Effect::RunEngine`]. The job's fallback digits are the MCP's when an MCP
 /// request started it (`mcp_reply` is `Some`), the window's preference otherwise. When the
 /// session's settings do not evaluate, sets
-/// `<Name>(#n): <error>` (see [`error_message`]) — replied on `mcp_reply` when an MCP request
-/// started the job, so it does not wait for an answer that never comes — and returns no
+/// `<Name>(#n): <error>` (see [`error_message`]) — replied on the request's channel when an MCP
+/// request started the job, so it does not wait for an answer that never comes — and returns no
 /// effects.
 fn start(
     state: &mut AppState,
@@ -624,7 +623,7 @@ fn start(
     let default_digits = if mcp_reply.is_some() {
         MCP_DEFAULT_DIGITS
     } else {
-        window_default_digits(state)
+        state.prefs.default_digits()
     };
     let mcp = mcp_reply.map(|reply| McpReplyPlan {
         reply,
@@ -655,8 +654,8 @@ fn start(
 /// surface's own default when the session does not set `digits` — the window's preference, or
 /// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. Off base 10 an approximation is
 /// sent with enough decimal digits for its `digits` in the output base, and so is the
-/// precision the settings carry; in base 10 the numbers are unchanged. An assumption that
-/// does not parse is an error.
+/// precision the settings carry; [`working_digits`] sends base 10's digits unchanged. An
+/// assumption that does not parse is an error.
 fn request(
     state: &AppState,
     op: EngineOp,
@@ -667,18 +666,15 @@ fn request(
     let mut settings = state.session.settings().clone();
     settings.assumptions = state.session.assumptions();
     let radix_out = settings.radix_out;
-    // Base 10 needs no guard digits: the requested digits are sent as they are.
     let op = match op {
-        EngineOp::Approximate { expr, digits } if radix_out != 10 => EngineOp::Approximate {
+        EngineOp::Approximate { expr, digits } => EngineOp::Approximate {
             expr,
             digits: working_digits(digits, radix_out),
         },
         op => op,
     };
     let mut eval = eval_settings(&settings, default_digits)?;
-    if radix_out != 10 {
-        eval.precision_digits = working_digits(eval.precision_digits, radix_out);
-    }
+    eval.precision_digits = working_digits(eval.precision_digits, radix_out);
     Ok(EngineRequest {
         op,
         env: env_from(state.session.definitions()),
@@ -699,15 +695,6 @@ pub(crate) fn reply_style(state: &AppState, op: &EngineOp, default_digits: u32) 
         }
         _ => display_style(state.session.settings(), default_digits),
     }
-}
-
-/// The window's own default digits for an engine request: the `approximate_digits` preference,
-/// clamped into the digits range a session may hold.
-fn window_default_digits(state: &AppState) -> u32 {
-    state
-        .prefs
-        .approximate_digits
-        .clamp(*DIGITS_RANGE.start(), *DIGITS_RANGE.end()) as u32
 }
 
 /// Starts a job: takes the next job id, increments it, records the pending job — carrying the
