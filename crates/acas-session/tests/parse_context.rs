@@ -85,3 +85,27 @@ fn the_context_borrows_without_copying() {
     assert!(std::ptr::eq(seen, own));
     assert!(std::ptr::eq(ctx.user_names, s.definitions().user_names()));
 }
+
+#[test]
+fn the_input_radix_is_part_of_the_context() {
+    let mut s = Session::new();
+    assert_eq!(s.parse_context().radix_in, 10);
+    s.set_settings(SessionSettings {
+        radix_in: 16,
+        ..Default::default()
+    });
+    let ctx = s.parse_context();
+    assert_eq!(ctx.radix_in, 16);
+    assert_eq!(parse("0ff", &ctx), Ok(int(255)));
+    assert_eq!(parse("10", &ctx), Ok(int(16)));
+}
+
+#[test]
+fn the_output_radix_does_not_change_what_is_read() {
+    let mut s = Session::new();
+    s.set_settings(SessionSettings {
+        radix_out: 2,
+        ..Default::default()
+    });
+    assert_eq!(parse("101", &s.parse_context()), Ok(int(101)));
+}
