@@ -11,7 +11,7 @@ use acas_session::{AngleUnit, Domain, SessionSettings};
 #[test]
 fn default_session_settings_convert_to_default_eval_settings() {
     assert_eq!(
-        eval_settings(&SessionSettings::default()),
+        eval_settings(&SessionSettings::default(), 6),
         Ok(EvalSettings::default())
     );
 }
@@ -25,7 +25,7 @@ fn domain_angle_unit_and_assumptions_convert() {
         ..SessionSettings::default()
     };
     assert_eq!(
-        eval_settings(&session),
+        eval_settings(&session, 6),
         Ok(EvalSettings {
             domain: EngineDomain::Complex,
             angle_unit: EngineAngle::Degree,
@@ -50,7 +50,7 @@ fn an_unreadable_assumption_is_an_error() {
         ..SessionSettings::default()
     };
     assert!(matches!(
-        eval_settings(&session),
+        eval_settings(&session, 6),
         Err(EngineError::Unsupported(_))
     ));
 }

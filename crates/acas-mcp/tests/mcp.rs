@@ -904,6 +904,8 @@ const DEFAULT_SETTINGS: &str = "input_mode = character\n\
      implicit_mul = normal\n\
      domain = real\n\
      angle_unit = radian\n\
+     precision = exact\n\
+     digits = default\n\
      assumptions = (none)";
 
 #[test]
@@ -996,7 +998,7 @@ fn set_setting_with_an_unknown_name_or_value_is_a_tool_error_and_changes_nothing
     let err = tool_text(&bad_name);
     assert!(err.contains("unknown setting \"foo\""), "{err}");
     assert!(
-        err.contains("input_mode, implicit_mul, domain or angle_unit"),
+        err.contains("input_mode, implicit_mul, domain, angle_unit, precision or digits"),
         "{err}"
     );
     let bad_value = call(
