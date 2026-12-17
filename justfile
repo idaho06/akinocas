@@ -53,6 +53,9 @@ run:
 # Everything CI runs
 ci: fmt-check lint test deny
 
+# Everything to run before tagging a release; then `just appimage` on Linux and `just package` on Windows
+release-check: ci doc release
+
 # Build API docs
 doc:
     cargo doc --workspace --no-deps
