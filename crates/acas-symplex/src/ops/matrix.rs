@@ -6,7 +6,7 @@
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
 //! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, the transpose
-//! ``M` `` (`Head::Transpose`, Derive's postfix backquote), and the vector and matrix calls
+//! ``M` `` (`Head::Transpose`, the postfix backquote), and the vector and matrix calls
 //! `trace`, `dimension`, `element`, `identity_matrix` and `cross` (see [`eval_call`]).
 //! Everything else is returned unchanged. A vector is one row by default, but as the right
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a

@@ -99,7 +99,7 @@ fn without_definitions_nothing_changes() {
 }
 
 // The bound variable stays symbolic through definitions, and after the operation the
-// definitions are expanded in the result again and it is simplified, as Derive does.
+// definitions are expanded in the result again and it is simplified.
 
 /// The canonical text of the one result: an exact fraction comes back as the engine's
 /// rational, which prints as typed.
@@ -119,7 +119,7 @@ fn integral(children: Vec<Expr>) -> Expr {
 }
 
 #[test]
-fn derive_check_39_a_defined_value_inside_an_integral() {
+fn a_defined_value_inside_an_integral() {
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     assert_eq!(
         text(simplify(&defs, integral(vec![sym("a"), sym("x")]))),
@@ -136,7 +136,7 @@ fn derive_check_39_a_defined_value_inside_an_integral() {
 }
 
 #[test]
-fn derive_check_39_a_defined_value_inside_a_derivative() {
+fn a_defined_value_inside_a_derivative() {
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     assert_eq!(
         text(simplify(
@@ -151,7 +151,7 @@ fn derive_check_39_a_defined_value_inside_a_derivative() {
 }
 
 #[test]
-fn derive_check_40_the_result_is_expanded_again() {
+fn the_result_is_expanded_again() {
     let defs = [(sym("x"), int(3))];
     assert_eq!(
         text(simplify(&defs, integral(vec![sym("x"), sym("x")]))),
@@ -168,7 +168,7 @@ fn derive_check_40_the_result_is_expanded_again() {
 }
 
 #[test]
-fn derive_check_41_a_free_name_in_a_body_is_captured() {
+fn a_free_name_in_a_body_is_captured() {
     let f_def = (call("f", vec![sym("t")]), typed("t^2 + x"));
     assert_eq!(
         text(simplify(

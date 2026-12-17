@@ -431,8 +431,7 @@ fn nonzero_integer(q: &BigRational) -> Option<BigInt> {
 // ---------------------------------------------------------------- special angles
 
 /// The denominators at which Simplify writes the angle functions of a rational multiple of pi
-/// in radicals: the set Derive evaluates, deliberately smaller than the set symplex's `eval`
-/// knows.
+/// in radicals: a deliberately smaller set than symplex's `eval` knows.
 const SPECIAL_DENOMINATORS: [i64; 4] = [5, 8, 10, 12];
 
 /// Rewrites every angle-function call at a special angle to its radical value (see

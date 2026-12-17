@@ -126,7 +126,7 @@ const ABCD: &[&str] = &["a", "b", "c", "d"];
 #[test]
 fn the_general_cubic_has_three_roots_in_the_real_domain() {
     // The rows with b^2 - 3ac > 0 and one real root
-    // (1, 0, -3, ±3), (-1, 0, 3, 3), (2, 1, -5, 4), (1, -6, 11, -13/2) are the ones Derive's
+    // (1, 0, -3, ±3), (-1, 0, 3, 3), (2, 1, -5, 4), (1, -6, 11, -13/2) are the ones the
     // formula gets wrong under our branch conventions.
     assert_roots(
         real(),
@@ -247,7 +247,7 @@ fn canonical(text: &str) -> String {
 
 #[test]
 fn a_quintic_with_parameters_is_echoed() {
-    // Degree 5 has no general formula (Abel–Ruffini); Derive echoes it.
+    // Degree 5 has no general formula (Abel–Ruffini); it is echoed.
     assert_eq!(
         result_texts("x^5 + p*x + q = 0"),
         vec![canonical("x^5 + p*x = -q")]
@@ -297,7 +297,7 @@ fn x6_plus_p_x2_plus_q_has_six_roots() {
 
 #[test]
 fn x6_plus_p_x3_plus_q_has_six_roots() {
-    // symplex reports success with only 2 of the 6 roots; Derive gives 6.
+    // symplex reports success with only 2 of the 6 roots; the factored path gives 6.
     assert_roots(
         real(),
         "x^6 + p*x^3 + q = 0",
@@ -321,8 +321,8 @@ fn x8_plus_p_x4_plus_q_has_eight_roots() {
 
 #[test]
 fn a_numeric_quintic_keeps_its_rootof_roots() {
-    // Derive echoes x^5-x-1=0 as x^5-x=1; AkinoCAS keeps symplex's
-    // RootOf roots instead. The root-count rule must not fire: the coefficients are numeric.
+    // x^5-x-1=0 echoes as x^5-x=1 without the RootOf path; symplex's
+    // RootOf roots are kept instead. The root-count rule must not fire: the coefficients are numeric.
     let roots = roots(real(), "x^5 - x - 1 = 0");
     assert!(!roots.is_empty(), "no roots");
     for root in &roots {
@@ -346,7 +346,7 @@ fn a_biquadratic_stays_with_symplex() {
 
 #[test]
 fn x10_plus_p_x2_plus_q_is_echoed() {
-    // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). Derive echoes it as
+    // In y = x^2 it is a quintic: no general formula (Abel–Ruffini). It echoes as
     // x^10+p*x^2=-q.
     assert_eq!(
         result_texts("x^10 + p*x^2 + q = 0"),
@@ -370,8 +370,7 @@ fn a_transcendental_equation_is_echoed_as_left_minus_right() {
 
 #[test]
 fn a_successful_symplex_answer_is_not_echoed() {
-    // exp(x) + x = 0: symplex succeeds (a LambertW root); Derive echoes it, we keep the root
-    //.
+    // exp(x) + x = 0: symplex succeeds (a LambertW root); the root is kept.
     let texts = result_texts("exp(x) + x = 0");
     assert_eq!(texts.len(), 1);
     assert!(texts[0].contains("Lambert"), "{}", texts[0]);

@@ -76,7 +76,7 @@ fn simplified(text: &str) -> String {
     }
 }
 
-// ---- The book's inequalities and Derive's pieces ----
+// ---- The book's inequalities and the half-line forms ----
 
 #[test]
 fn a_linear_inequality_is_a_half_line() {

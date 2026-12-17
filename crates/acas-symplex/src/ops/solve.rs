@@ -79,7 +79,7 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// anything else; `≠` is refused (see [`equation`]). The unknown is declared complex in either
 /// domain, so its complex roots are found in the real domain too. An identity — an equation
 /// that simplifies to `0 = 0` — is every value of the unknown and answers one result
-/// `unknown = @1`, as in Derive.
+/// `unknown = @1`.
 /// Every root gives one `unknown = root` result, in symplex's order; no solution gives an empty
 /// result with a note. When symplex refuses the equation (`ComputationFailed` — a cubic or
 /// quartic with symbolic coefficients), the polynomial is factored and each factor solved (see
@@ -179,7 +179,7 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 ///
 /// A linear system is answered first with its generic solution (see [`linear_solution`]):
 /// `linsolve` is tried before the general path, with the unknowns reversed — symplex frees the
-/// last unknown of the list it is given, Derive the first of the user's list — and one result
+/// last unknown of the list it is given, the first of the user's list is freed instead — and one result
 /// `vector([v1 = value1, v2 = value2, …])` comes back in the user's unknown order, free
 /// unknowns as arbitrary constants `@1`, `@2`, …; an inconsistent system gives an empty
 /// result with a note. Any `linsolve` error — a nonlinear system or an undecided pivot — falls
@@ -300,7 +300,7 @@ fn substitute_constants(value: &Ex, constants: &[(Ex, Ex)]) -> Ex {
     })
 }
 
-/// Cleans one linear solution value into its presented AST, the way Derive prints it:
+/// Cleans one linear solution value into its presented AST:
 /// simplified, sign-normalised and cancelled (`ratsimp`, then the rational pass), then
 /// summed over its one denominator when every term of the sum is a fraction with that
 /// denominator — `k/3 + 1/3` prints `(k + 1)/3`. The arena distributes a rebuilt quotient
@@ -454,7 +454,7 @@ fn presented_entry(name: &str, value: Expr) -> Expr {
 /// error. A polynomial in the unknown echoes as (terms with the unknown) = −(the other
 /// terms), in the unknown's descending powers (see [`polynomial_echo`]); anything else as
 /// `left − right = 0` — `x = cos(x)` as `cos(x) - x = 0`, with a bare unknown on the left
-/// moved to the right as in Derive — and a bare expression as `e = 0`.
+/// moved to the right — and a bare expression as `e = 0`.
 fn echo_entry(equation_ast: &Equation, equation_ex: &Ex, var: &Ex) -> Result<Expr, EngineError> {
     if let Some(echo) = polynomial_echo(equation_ex, var)? {
         return Ok(echo);

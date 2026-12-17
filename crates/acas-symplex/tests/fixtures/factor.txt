@@ -1,8 +1,7 @@
-# Factor golden results, amounts Trivial, Squarefree, Rational (implementation-plan P4.12;
-# ADR 0019; S6 §4; derive-reference §7). Line: `amount | vars | input ==> result`; `vars` is `-`
-# (Enter: all) or comma-separated names. Variables are real by default (P4.8). Produced by
-# symplex 0.60.1 through our pipeline and checked by hand (2026-12-05). Factor order is Derive's
-# (derive-reference §2b check 7): the number first, and linear factors in the same variable by
+# Factor golden results, amounts Trivial, Squarefree, Rational. Line: `amount | vars | input ==> result`; `vars` is `-`
+# (Enter: all) or comma-separated names. Variables are real by default. Produced by
+# symplex 0.60.1 through our pipeline and checked by hand (2026-12-05). Factor order:
+# the number first, and linear factors in the same variable by
 # descending constant term, `(x + 1)*(x - 1)`; other factors keep symplex's order.
 
 # Trivial: the common factor of the terms, numeric and symbolic
@@ -32,7 +31,7 @@ rational | - | x^2*y + x*y^2  ==>  x*y*(x + y)
 rational | - | x^3 + x^2  ==>  x^2*(x + 1)
 rational | - | (x^2 - 1)/(x^2 + 2*x + 1)  ==>  (x - 1)/(x + 1)
 
-# Integers factor into primes (derive-reference §7)
+# Integers factor into primes
 rational | - | 360  ==>  2^3*3^2*5
 rational | - | 97  ==>  97
 
@@ -43,7 +42,7 @@ rational | - | x^5 - x - 1  ==>  x^5 - x - 1
 trivial | - | x + 1  ==>  x + 1
 squarefree | - | x^2 - 1  ==>  x^2 - 1
 
-# Powers of factors (derive-reference check 43; ADR 0030 §7): by total degree, then base
+# Powers of factors: by total degree, then base
 # degree, then the base's next coefficient, descending; the key never expands the power. The
 # inputs are expanded: an input that is already factored comes back as typed.
 rational | - | x^3 + 5*x^2 + 3*x - 9  ==>  (x - 1)*(x + 3)^2

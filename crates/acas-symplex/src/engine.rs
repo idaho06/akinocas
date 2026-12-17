@@ -194,7 +194,7 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
     op
 }
 
-/// Derive's second pass: after a successful operation, expands `env`'s definitions in each
+/// The second pass: after a successful operation, expands `env`'s definitions in each
 /// result again, resolves the `deg`/`rad` leaves a definition's value can bring back (see
 /// [`resolve_units`]), and simplifies a result that changed with the default options. With
 /// `x := 3`, `Integral(x, x)` is computed as `x^2/2`, which expands to `3^2/2` and simplifies

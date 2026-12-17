@@ -1,5 +1,5 @@
-# Calculus evaluated by Simplify: Diff and Integrate (implementation-plan P4.17a; D20;
-# derive-reference §7). Line: `input ==> Simplify result`. Variables are real by default (P4.8).
+# Calculus evaluated by Simplify: Diff and Integrate. Line: `input ==> Simplify result`.
+# Variables are real by default.
 # A node symplex cannot do stays unevaluated (the honest result). Produced by symplex 0.60.1
 # through our pipeline and checked by hand (2026-12-05).
 

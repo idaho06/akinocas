@@ -5,8 +5,8 @@
 //! plus `i` for Complex)
 //! with symplex's `factor_extension`. A root that is a `RootOf` (a root without radicals, as
 //! symplex's solve returns beyond degree 4) contributes no radical, so the extension is
-//! empty or `factor_extension` echoes the input, and the factor stays unsplit (an echo, as
-//! Derive: `x^5 - x - 1`). Every non-constant factor of a split result is made monic in the
+//! empty or `factor_extension` echoes the input, and the factor stays unsplit (an echo,
+//! `x^5 - x - 1`). Every non-constant factor of a split result is made monic in the
 //! variable; its leading coefficient joins the content (so `x^2 - x - 1` is
 //! `(x + sqrt(5)/2 - 1/2)*(x - sqrt(5)/2 - 1/2)`, not symplex's `1/4*(2*x + sqrt(5) - 1)*(…)`).
 
@@ -102,7 +102,7 @@ fn split_part(
     let res = part.factor_extension(var_ex, &extension);
     let res_tree = res.to_tree();
     if res_tree == part.to_tree() {
-        // The extension failed: the input comes back (an echo, as Derive).
+        // The extension failed: the input comes back (an echo).
         return Ok(None);
     }
     // Split the result into its factors: the numbers join the content, every other factor is

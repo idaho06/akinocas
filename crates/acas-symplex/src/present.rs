@@ -19,7 +19,7 @@ use crate::to_tree::MAX_DIFF_ORDER;
 /// 3. a negative leading coefficient becomes a negation: `(−c)·a·b` → `−(c·a·b)`, `(−1)·a` → `−a`;
 /// 4. negative powers become a quotient: `a·b^(−k)` → `a / b^k`, `b^(−1)` → `1 / b`;
 /// 5. `Add` and `Mul` are flattened: no child with the parent's head;
-/// 6. Derive's term order in a sum: a term is a
+/// 6. The term order in a sum: a term is a
 ///    monomial per 6a — a quotient `m/k` of a monomial by a positive integer counts as `m`
 ///    (8b), and a factor of a product with no free variable counts as a numeric coefficient
 ///    (`sqrt(2)*x` is a monomial), the imaginary unit `i` excepted —; when every
@@ -30,7 +30,7 @@ use crate::to_tree::MAX_DIFF_ORDER;
 ///    real part (no `i`) before the imaginary part (6d); among the real constant terms the
 ///    irrational ones (`π`, `√2`, `√33/2`) come before the plain numbers (6e); and a two-term
 ///    sum `−a + b` reads `b − a` (6c);
-/// 7. Derive's factor order in a product: numbers first, then the factors by name,
+/// 7. The factor order in a product: numbers first, then the factors by name,
 ///    `2·a·b`; a factor with no free variable is a number too (`sqrt(2)·x`). When
 ///    every factor is simple (a number, a symbol, a power of one) they sort that way; otherwise
 ///    a stable partition moves the numbers to the front and every other factor keeps its order;
@@ -75,7 +75,7 @@ fn present_node(head: Head, children: Vec<Expr>) -> Expr {
             Ok([b, e]) => present_pow(b, e),
             Err(children) => Expr::Node(Head::Pow, children),
         },
-        // Rule 5: no `Add` directly inside an `Add`; then rule 6: Derive's term order, the
+        // Rule 5: no `Add` directly inside an `Add`; then rule 6: the term order, the
         // 8b quotient terms by their numerator.
         Head::Add => {
             let terms = flatten(children, &Head::Add);
@@ -138,8 +138,8 @@ fn presented_power(b: Expr, k: Expr) -> Expr {
 }
 
 /// Rules 4, 7, 8 and 8b: presents a product. A factor that is a negative power `b^(−k)` becomes a
-/// denominator factor (4a); the factor lists get Derive's order, numbers first then by name
-/// (rule 7); a leading non-integer rational coefficient of a product without quotient factors
+/// denominator factor (4a); the factor lists get the canonical order, numbers first then by
+/// name (rule 7); a leading non-integer rational coefficient of a product without quotient factors
 /// becomes a quotient with an integer denominator (rule 8b); a leading `Neg(c)` factor with `c`
 /// a literal negates the result (4b, 4d); a leading rational coefficient of a quotient splits
 /// into `p / (q·…)` (rule 8).
@@ -157,7 +157,7 @@ fn present_mul(factors: Vec<Expr>) -> Expr {
             Err(f) => numerator.push(f),
         }
     }
-    // Rule 7: Derive's factor order, before rule 4b looks at the leading
+    // Rule 7: the factor order, before rule 4b looks at the leading
     // factor (a `Neg(number)` sorts as a number, so it stays in front).
     sort_factors(&mut numerator);
     sort_factors(&mut denominator);

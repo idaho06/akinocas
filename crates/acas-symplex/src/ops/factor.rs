@@ -39,7 +39,7 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
-/// as in Derive). A relation is factored side by side, keeping the head the user typed.
+/// for all free variables. A relation is factored side by side, keeping the head the user typed.
 pub(crate) fn run(
     expr: &Expr,
     amount: FactorAmount,
@@ -247,7 +247,7 @@ fn content_of(ex: &Ex) -> Result<Option<Expr>, EngineError> {
     Ok(if is_one_or_neg_one(&e) { None } else { Some(e) })
 }
 
-/// The content (when not a unit) and the factors as one product in Derive's order (see
+/// The content (when not a unit) and the factors as one product in the canonical order (see
 /// [`assemble`]).
 fn join(
     content: Option<Expr>,
@@ -264,7 +264,7 @@ fn join(
     assemble(all, var, ctx, settings)
 }
 
-/// The factors as one product in Derive's order (see [`order_factors`]), presented. The product
+/// The factors as one product in the canonical order (see [`order_factors`]), presented. The product
 /// is built in our AST, never from symplex values: symplex distributes a number times a sum,
 /// so `2*(2*x + 3*y)` would collapse back to `4*x + 6*y`.
 fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &EvalSettings) -> Expr {
@@ -273,7 +273,7 @@ fn assemble(factors: Vec<Expr>, var: Option<&str>, ctx: &Context, settings: &Eva
     present(product(factors))
 }
 
-/// Derive's factor order: the number (the content) first; then the powers of the bare
+/// The factor order: the number (the content) first; then the powers of the bare
 /// variable (`x`, `x^2` — so `x^3 + x^2` is `x^2*(x + 1)`);
 /// then the linear factors — those of base degree 1 with no power (`k == 1`), `(x + c)` — by
 /// their constant `c`, the real constants first, descending, then the non-real ones by real
@@ -386,7 +386,7 @@ fn numeric_key(ctx: &Context, settings: &EvalSettings, e: &Expr) -> Option<Compl
     to_ex(ctx, e, settings).ok()?.eval_complex64().ok()
 }
 
-/// Derive's descending order of two precomputed factor keys (see [`cmp_constant_desc`]); a
+/// The descending order of two precomputed factor keys (see [`cmp_constant_desc`]); a
 /// constant that does not evaluate compares equal, so the stable sort keeps symplex's order.
 fn cmp_keys_desc(a: &Option<Complex64>, b: &Option<Complex64>) -> Ordering {
     match (a, b) {
@@ -395,7 +395,7 @@ fn cmp_keys_desc(a: &Option<Complex64>, b: &Option<Complex64>) -> Ordering {
     }
 }
 
-/// Derive's order of two constants: the real ones first, by descending value; then
+/// The order of two constants: the real ones first, by descending value; then
 /// the non-real ones by real part descending, then imaginary part descending.
 fn cmp_constant_desc(a: &Complex64, b: &Complex64) -> Ordering {
     match (a.im == 0.0, b.im == 0.0) {

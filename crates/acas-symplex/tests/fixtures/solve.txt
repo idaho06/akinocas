@@ -1,5 +1,4 @@
-# Solve golden results (implementation-plan P4.15; ADR 0024: one entry per solution;
-# derive-reference §2a, §2b check 4, §7). Line: `vars | input ==> solutions`, solutions separated
+# Solve golden results, one entry per solution. Line: `vars | input ==> solutions`, solutions separated
 # by ` ; ` in symplex's order, `(none)` for no solution (note "No solutions found"). `vars` is `-`
 # (the only free variable) or comma-separated names. The unknown is complex in every domain
 # (P4.8), so complex roots are found (check 4). Produced by symplex 0.60.1 through our pipeline
@@ -14,7 +13,7 @@
 - | x^4 = 16  ==>  x = 2 ; x = -2 ; x = 2*i ; x = -(2*i)
 - | x^2 + 2*x + 5 = 0  ==>  x = 2*i - 1 ; x = -1 - 2*i
 
-# An expression is solved as `expression = 0` (§2a)
+# An expression is solved as `expression = 0`
 - | x^2 + 1  ==>  x = i ; x = -i
 
 # Degree 5 and up: RootOf, honestly
@@ -29,9 +28,9 @@ x | a*x + b = 0  ==>  x = -(b/a)
 - | x = x + 1  ==>  (none)
 - | 1/x = 0  ==>  (none)
 
-# Systems (P4.15b; ADR 0025; derive-reference §2b check 12): a vector of equations, one
-# vector of equations per solution, for all its variables or the chosen ones. Derive 3.14
-# solves the linear one only; symplex also solves the nonlinear one.
+# Systems: a vector of equations, one
+# vector of equations per solution, for all its variables or the chosen ones. Symplex
+# also solves the nonlinear one.
 - | [x + y = 3, x - y = 1]  ==>  [x = 2, y = 1]
 x, y | [x + y = 3, x - y = 1]  ==>  [x = 2, y = 1]
 - | [x + y - 3, x - y - 1]  ==>  [x = 2, y = 1]

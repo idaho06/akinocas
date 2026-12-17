@@ -1,6 +1,6 @@
-# Calculus evaluated by Simplify: Limit and Taylor (implementation-plan P4.17b; D20;
-# derive-reference §7). Line: `input ==> Simplify result`. Variables are real by default (P4.8).
-# A limit that does not exist stays unevaluated. Taylor's order term is dropped (S1 §3).
+# Calculus evaluated by Simplify: Limit and Taylor. Line: `input ==> Simplify result`.
+# Variables are real by default.
+# A limit that does not exist stays unevaluated. Taylor's order term is dropped.
 # Produced by symplex 0.60.1 through our pipeline and checked by hand (2026-12-05).
 
 # Two-sided limits

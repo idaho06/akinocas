@@ -163,7 +163,7 @@ fn linear_or_echo(expr: &Expr, f: &Ex, var: &Ex, unknown: &str, head: Head) -> E
 /// `var rel' -d/c`. A `c` of known sign keeps the direction when positive and flips it when
 /// negative (`<` to `>`, `<=` to `>=` and back): `k > 0` turns `k*x < 12` into `x < 12/k`,
 /// `k < 0` into `x > 12/k`. A `c` of unknown sign keeps the direction and carries it in the
-/// relation itself, Derive's form: `k*x < 12` answers `x*sign(k) < 12/abs(k)`. Returns `None`
+/// relation itself: `k*x < 12` answers `x*sign(k) < 12/abs(k)`. Returns `None`
 /// when `f` is not linear in `var`, so the caller echoes.
 fn linear_entry(f: &Ex, var: &Ex, unknown: &str, head: Head) -> Result<Option<Expr>, EngineError> {
     let f = f.simplify();

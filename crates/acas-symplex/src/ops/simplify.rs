@@ -529,8 +529,8 @@ pub(crate) fn rational_literal(q: &BigRational) -> Expr {
 
 // ---------------------------------------------------------------- sum with a quotient term
 
-/// A simplified sum in the one free variable is put in the quotient-plus-remainder form Derive
-/// gives when the sum, read as one reduced fraction, has a numerator and a denominator of the
+/// A simplified sum in the one free variable is put in the quotient-plus-remainder form given
+/// when the sum, read as one reduced fraction, has a numerator and a denominator of the
 /// same degree — a quotient plus a number, as `x/(x + 1) + 1 = (2x + 1)/(x + 1)`: the partial
 /// fractions of the reduced fraction (`2 - 1/(x + 1)`). A sum whose fraction is proper keeps
 /// its form, so `1/x + 1 = (x + 1)/x` comes back as `1/x + 1` unchanged, as does the expansion's

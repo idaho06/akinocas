@@ -1,5 +1,5 @@
-# Calculus evaluated by Simplify: Sum and Product (implementation-plan P4.17c; D20;
-# derive-reference §7). Line: `input ==> Simplify result`. Infinite bounds are allowed; what
+# Calculus evaluated by Simplify: Sum and Product. Line: `input ==> Simplify result`.
+# Infinite bounds are allowed; what
 # symplex cannot do stays unevaluated. Produced by symplex 0.60.1 through our pipeline and
 # checked by hand (2026-12-05).
 

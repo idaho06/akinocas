@@ -1,8 +1,8 @@
-# Check golden verdicts (implementation-plan P4.16; ADR 0018 amendment 2026-12-03; S6 §2).
+# Check golden verdicts.
 # Line: `assumptions | relation ==> result | note`. `assumptions` as typed in Declare, comma-
 # separated, `-` for none; `note` `-` for none. The result is `true`, `false`, or the relation
 # echoed unchanged with a note: "depends on <variables>" (it fails at some value) or "could not
-# decide". Variables are real by default (P4.8). S6 §2's 37 pairs, run again through symplex
+# decide". Variables are real by default. Run through symplex
 # 0.60.1 with real variables and checked by hand (2026-12-05).
 
 # Numbers
@@ -57,7 +57,7 @@ x > 0, y > 0 | sqrt(x)*sqrt(y) = sqrt(x*y)  ==>  true | -
 - | 2 + 2 /= 4  ==>  false | -
 - | x /= 0  ==>  x /= 0 | could not decide
 
-# Inequalities between numbers are decided (S6 §3); others are echoed
+# Inequalities between numbers are decided; others are echoed
 - | 38*42 < 1600  ==>  true | -
 - | 38*42 > 1600  ==>  false | -
 - | sqrt(8) >= 2  ==>  true | -

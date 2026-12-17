@@ -1,6 +1,6 @@
-# Simplify golden results (implementation-plan P2.5, P4.9): typed input ==> canonical result.
+# Simplify golden results: typed input ==> canonical result.
 # Produced by symplex 0.60.1 and checked by hand (2026-12-04; term order 2026-12-05). Term order
-# is Derive's (P4.9, derive-reference §2b check 1): a polynomial sum is lexicographic in the
+# the canonical one: a polynomial sum is lexicographic in the
 # variables' alphabetical order, constant last; a monomial's factors are the number then the
 # names; a sum of two terms with only the first negative reads `positive - negative` (check 6).
 # Variables are real by default (P4.8). sqrt(x)^2 ==> x is symplex's choice.

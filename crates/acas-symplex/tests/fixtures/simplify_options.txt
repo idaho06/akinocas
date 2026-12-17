@@ -1,5 +1,4 @@
-# Simplify options golden results (implementation-plan P4.10; ADR 0019, 0024; S6 §4;
-# derive-reference §2b check 4, §5). Line: `options | assumptions | input ==> result`.
+# Simplify options golden results. Line: `options | assumptions | input ==> result`.
 # options: `trig=auto|expand|collect`, `log=…`, `branch=principal|real|any`, comma-separated; `-`
 # means all defaults. assumptions: as typed in Declare (`a > 0`), comma-separated; `-` for none.
 # Variables are real by default (P4.8). Produced by symplex 0.60.1 through our pipeline and

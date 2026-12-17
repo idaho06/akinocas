@@ -90,7 +90,7 @@ fn the_capabilities_list_approximate() {
 
 #[test]
 fn a_closed_integral_or_sum_is_numeric() {
-    // Bound variables are not free: like Derive's approX, the value is computed.
+    // Bound variables are not free: the value is computed.
     let approx = |text| print_canonical(&approximate_expr(text, 6));
     assert_eq!(approx("int(t, t, 0, 1)"), "0.5");
     assert_eq!(approx("sum(1/k, k, 1, 3)"), "1.83333");

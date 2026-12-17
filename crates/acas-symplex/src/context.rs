@@ -23,7 +23,7 @@ use crate::{from_tree, to_tree};
 /// A fresh symplex context for one request.
 ///
 /// symplex's caps on automatic numeric evaluation (`max_pow_exponent` 1000, `max_result_digits`
-/// 5000) are lifted, so every integer result is exact, as in Derive (`1000!`, `2^1001`).
+/// 5000) are lifted, so every integer result is exact (`1000!`, `2^1001`).
 /// A runaway such as `9^9^9` is stopped by the worker's time limit and result cap instead.
 /// The request's settings declare the variables in the context (see [`declare`]).
 pub(crate) fn new_context() -> Context {

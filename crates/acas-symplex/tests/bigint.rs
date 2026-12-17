@@ -1,5 +1,5 @@
-//! Exact large integers. Derive
-//! simplified `1000!` to its full exact value; symplex's default
+//! Exact large integers. `1000!` is
+//! simplified to its full exact value; symplex's default
 //! caps (`max_pow_exponent` 1000, `max_result_digits` 5000) would leave `2^1001` unevaluated.
 
 mod common;

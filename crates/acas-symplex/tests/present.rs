@@ -1,4 +1,4 @@
-//! The presentation pass: Derive's term and factor order, negative coefficients, rational
+//! The presentation pass: the canonical term and factor order, negative coefficients, rational
 //! coefficients of quotients and division, and folded derivatives.
 
 use acas_expr::build::*;
@@ -229,7 +229,7 @@ fn present_is_idempotent() {
     }
 }
 
-// ---------------------------------------------------------------- rule 6: Derive's term order
+// ---------------------------------------------------------------- rule 6: the term order
 //
 
 fn diff(f: Expr, var: &str, n: u64) -> Expr {
@@ -348,7 +348,7 @@ fn coefficients_and_signs_come_along_with_their_terms() {
 
 #[test]
 fn two_terms_read_positive_minus_negative() {
-    // 5 − x, 1 − x², y − x stay as Derive writes them.
+    // 5 − x, 1 − x², y − x keep that order.
     let cases = vec![
         add(vec![int(5), neg(x())]),
         add(vec![int(1), neg(pow(x(), int(2)))]),
@@ -473,8 +473,7 @@ fn a_numeric_factor_is_a_coefficient_for_the_term_order() {
 
 #[test]
 fn a_negative_rational_reads_as_typed() {
-    // `-1/2` as the parser reads it (and Derive shows it): the minus on the numerator, not
-    // `-(1/2)`.
+    // `-1/2` as the parser reads it: the minus on the numerator, not `-(1/2)`.
     assert_eq!(p(neg(half())), div(neg(int(1)), int(2)));
     assert_eq!(p(neg(rational(3, 4))), div(neg(int(3)), int(4)));
     // An exponent keeps rule 2/4's handling: x^(-1/2) → 1/sqrt(x).
@@ -592,7 +591,7 @@ fn a_rational_coefficient_of_a_quotient_splits() {
 
 #[test]
 fn a_rational_coefficient_becomes_a_quotient() {
-    // Rule 8b: Derive writes x^3/3, n*(n + 1)/2, sqrt(3)*i/2.
+    // Rule 8b: x^3/3, n*(n + 1)/2, sqrt(3)*i/2.
     assert_eq!(p(mul(vec![half(), x()])), div(x(), int(2)));
     assert_eq!(
         p(mul(vec![rational(3, 4), x()])),

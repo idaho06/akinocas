@@ -176,7 +176,7 @@ fn eval_vector(children: &[Expr], settings: &EvalSettings) -> Result<Option<Expr
     let mut value = a.clone();
     for _ in 0..count {
         let substituted = substitute(&body, &[(Expr::Sym(var.clone()), rational_literal(&value))]);
-        // The element is simplified like Derive's VECTOR, which evaluates the body at each
+        // The element is simplified, which evaluates the body at each
         // value (`x^1` folds to `x`), so the operation mapping over the list sees plain entries.
         elements.push(simplify_one(&substituted, settings)?);
         value += &step;

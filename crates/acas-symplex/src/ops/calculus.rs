@@ -320,7 +320,7 @@ fn bound_value(expr: &Expr) -> Option<BoundValue> {
 const FALLBACK_WARNING: &str = "Integral taken as F(b) - F(a) with no check for singularities between the bounds; declare the symbols (e.g. a positive) for a checked answer";
 
 /// The `F(b) - F(a)` fallback for a definite integral `[body, var, lo, hi]` that symplex left
-/// unevaluated: the antiderivative at the bounds, the way Derive answers it. Eligible only
+/// unevaluated: the antiderivative at the bounds. Eligible only
 /// when neither bound mentions `var` or an infinite or undefined constant (`inf`, `zoo`,
 /// `nan`), when the body or a bound has a free symbol other than `var` (a purely numeric
 /// integral keeps symplex's verdict), and when the indefinite integral `F` of the body (through
