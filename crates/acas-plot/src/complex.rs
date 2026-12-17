@@ -132,12 +132,10 @@ impl<'a> ComplexCompiler<'a> {
             "sech" => Some(CFnKind::Unary(|z| ONE / z.cosh())),
             "csch" => Some(CFnKind::Unary(|z| ONE / z.sinh())),
             "asin" => Some(CFnKind::Unary(casin)),
-            "acos" => Some(CFnKind::Unary(|z| Complex::new(FRAC_PI_2, 0.0) - casin(z))),
+            "acos" => Some(CFnKind::Unary(cacos)),
             "atan" => Some(CFnKind::Unary(|z| z.atan())),
             "acot" => Some(CFnKind::Unary(|z| (ONE / z).atan())),
-            "asec" => Some(CFnKind::Unary(|z| {
-                Complex::new(FRAC_PI_2, 0.0) - casin(ONE / z)
-            })),
+            "asec" => Some(CFnKind::Unary(|z| cacos(ONE / z))),
             "acsc" => Some(CFnKind::Unary(|z| casin(ONE / z))),
             "sinh" => Some(CFnKind::Unary(|z| z.sinh())),
             "cosh" => Some(CFnKind::Unary(|z| z.cosh())),
@@ -320,6 +318,11 @@ pub(crate) fn upper(z: Complex<f64>) -> Complex<f64> {
     } else {
         z
     }
+}
+
+/// The principal arccosine on Derive's branch: `acos(z) = π/2 − asin(z)` (see [`casin`]).
+fn cacos(z: Complex<f64>) -> Complex<f64> {
+    Complex::new(FRAC_PI_2, 0.0) - casin(z)
 }
 
 /// The principal arcsine on Derive's branch: a real argument x with |x| > 1 gives

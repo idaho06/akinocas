@@ -279,10 +279,11 @@ fn eval_div(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce` and `eigenvalues` go to [`eval_fn`] when their argument is a vector or
-/// matrix, and `trace`, `dimension`, `element`, `identity_matrix` and `cross` are evaluated
+/// `det`, `row_reduce`, `eigenvalues` and `trace` take a vector or matrix argument (a symbol:
+/// `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
 /// when their arguments fit their form (see the evaluators below). Every other call — another
-/// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged.
+/// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
+/// transpose has its own head and is dispatched in [`eval`].)
 fn eval_call(
     node: &Expr,
     name: &Name,
@@ -290,32 +291,14 @@ fn eval_call(
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     match (name.as_str(), children) {
-        ("det" | "row_reduce" | "eigenvalues", [arg]) if is_matrix(arg) => {
-            eval_fn(node, name, arg, settings)
-        }
+        ("det", [arg]) if is_matrix(arg) => eval_det(arg, settings),
+        ("row_reduce", [arg]) if is_matrix(arg) => eval_row_reduce(arg, settings),
+        ("eigenvalues", [arg]) if is_matrix(arg) => eval_eigenvalues(arg, settings),
         ("trace", [arg]) if is_matrix(arg) => eval_trace(arg, settings),
         ("dimension", [arg]) if is_matrix(arg) => eval_dimension(node, arg),
         ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
         ("cross", [u, v]) => eval_cross(node, u, v),
-        _ => Ok(node.clone()),
-    }
-}
-
-/// A one-argument `Fn` whose argument is a vector or matrix node: `det`, `row_reduce` and
-/// `eigenvalues` are evaluated; any other function of a vector or matrix, and any of these
-/// with a non-matrix argument (a symbol: `det(A)`), stays unchanged. (The transpose has its own
-/// head and is dispatched in [`eval`], the other vector and matrix calls in [`eval_call`].)
-fn eval_fn(
-    node: &Expr,
-    name: &Name,
-    arg: &Expr,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    match name.as_str() {
-        "det" => eval_det(arg, settings),
-        "row_reduce" => eval_row_reduce(arg, settings),
-        "eigenvalues" => eval_eigenvalues(arg, settings),
         _ => Ok(node.clone()),
     }
 }
@@ -382,12 +365,13 @@ fn eval_trace(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> 
 /// `dimension(v)`: the number of elements of a vector, the number of rows of a matrix, a
 /// scalar. Any other argument never reaches this function (see [`eval_call`]).
 fn eval_dimension(node: &Expr, arg: &Expr) -> Result<Expr, EngineError> {
-    let count = match arg {
-        Expr::Node(Head::Vector, items) => items.len(),
-        Expr::Node(Head::Matrix, rows) => rows.len(),
+    // A vector's children are its elements, a matrix's its rows: the dimension is the child
+    // count either way.
+    let items = match arg {
+        Expr::Node(Head::Vector | Head::Matrix, items) => items,
         _ => return Ok(node.clone()),
     };
-    let count = u64::try_from(count)
+    let count = u64::try_from(items.len())
         .map_err(|_| EngineError::Internal("a list length that does not fit a u64".to_owned()))?;
     Ok(int(count))
 }
@@ -401,32 +385,25 @@ fn eval_element(
     index: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    match (first, index) {
-        (Expr::Node(Head::Vector, items), [k]) => {
-            Ok(element_at(items, k, settings).unwrap_or_else(|| node.clone()))
-        }
-        (Expr::Node(Head::Matrix, rows), [j]) => {
-            Ok(element_at(rows, j, settings).unwrap_or_else(|| node.clone()))
-        }
+    let found = match (first, index) {
+        (Expr::Node(Head::Vector, items), [k]) => element_at(items, k, settings),
+        (Expr::Node(Head::Matrix, rows), [j]) => element_at(rows, j, settings),
         (Expr::Node(Head::Matrix, rows), [j, k]) => {
-            let Some(row) = element_at(rows, j, settings) else {
-                return Ok(node.clone());
-            };
-            let Expr::Node(Head::Vector, items) = &row else {
-                return Ok(node.clone());
-            };
-            Ok(element_at(items, k, settings).unwrap_or_else(|| node.clone()))
+            element_at(rows, j, settings).and_then(|row| match row {
+                Expr::Node(Head::Vector, items) => element_at(&items, k, settings),
+                _ => None,
+            })
         }
-        _ => Ok(node.clone()),
-    }
+        _ => None,
+    };
+    Ok(found.unwrap_or_else(|| node.clone()))
 }
 
 /// The `at`-th entry (1-based) of `items`, when `at` reduces to an integer in `1..=items.len()`;
 /// `None` for anything else, so the caller keeps the call as typed.
 fn element_at(items: &[Expr], at: &Expr, settings: &EvalSettings) -> Option<Expr> {
-    let at = integer_arg(at, settings)?;
-    let at = usize::try_from(&at).ok()?;
-    (at >= 1 && at <= items.len()).then(|| items[at - 1].clone())
+    let at = usize::try_from(&integer_arg(at, settings)?).ok()?;
+    at.checked_sub(1).and_then(|i| items.get(i)).cloned()
 }
 
 // ---------------------------------------------------------------- identity_matrix, cross
@@ -438,25 +415,24 @@ fn eval_identity_matrix(
     n: &Expr,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    let Some(n) = integer_arg(n, settings) else {
-        return Ok(node.clone());
-    };
-    if n.sign() != Sign::Plus {
-        return Ok(node.clone());
-    }
-    let Ok(n) = u64::try_from(&n) else {
-        return Ok(node.clone());
-    };
-    if n > MAX_IDENTITY_SIZE {
-        return Ok(node.clone());
-    }
-    let Ok(n) = usize::try_from(n) else {
+    let Some(n) = identity_size(n, settings) else {
         return Ok(node.clone());
     };
     let rows = (0..n)
         .map(|i| (0..n).map(|j| int(u64::from(i == j))).collect())
         .collect();
     Ok(matrix_node(rows))
+}
+
+/// The side `n` of an `identity_matrix(n)` call that builds a matrix: an integer from 1 up to
+/// [`MAX_IDENTITY_SIZE`] as a `usize`. `None` for anything else, so the call stays as typed.
+fn identity_size(n: &Expr, settings: &EvalSettings) -> Option<usize> {
+    // A negative `n` fails the `u64` conversion as well.
+    let n = u64::try_from(&integer_arg(n, settings)?).ok()?;
+    if n == 0 || n > MAX_IDENTITY_SIZE {
+        return None;
+    }
+    usize::try_from(n).ok()
 }
 
 /// `cross(u, v)`: the cross product of two 3-vectors, a 3-vector, symbolic components

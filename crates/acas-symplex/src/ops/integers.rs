@@ -158,10 +158,7 @@ fn eval_comb(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     if n_nonneg_integer && k_int > n.numer() {
         return Some(int_literal(BigInt::ZERO));
     }
-    let k = u64::try_from(k_int).ok()?;
-    if k > MAX_COMB_K {
-        return None;
-    }
+    let k = k_within_cap(k_int)?;
     let steps = if n_nonneg_integer {
         u64::try_from(k_int.clone().min(n.numer() - k_int)).ok()?
     } else {
@@ -201,10 +198,7 @@ fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
     if k > n {
         return Some(int_literal(BigInt::ZERO));
     }
-    let k = u64::try_from(k).ok()?;
-    if k > MAX_COMB_K {
-        return None;
-    }
+    let k = k_within_cap(k)?;
     // One factor per step: n·(n-1)…(n-k+1), exactly k factors.
     let mut acc = BigInt::ONE;
     for i in 0..k {
@@ -214,6 +208,13 @@ fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// The `k` of a `comb`/`perm` call as a `u64` when it fits and stays within [`MAX_COMB_K`];
+/// `None` beyond the cap, so the call stays unevaluated.
+fn k_within_cap(k: &BigInt) -> Option<u64> {
+    let k = u64::try_from(k).ok()?;
+    (k <= MAX_COMB_K).then_some(k)
+}
 
 /// The arguments of an integer call as exact numbers: no argument may have a `Sym` leaf (a
 /// constant such as `pi` included), so a symbolic call never starts a simplification, and

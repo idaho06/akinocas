@@ -302,25 +302,22 @@ fn two_arg_builtin(name: &str) -> Option<TwoArgVariant> {
 /// no `step`/`chi` call reaches symplex. `Ok(None)` for any other name or argument count, which
 /// keeps the generic conversion of [`fn_node`] below.
 fn step_or_chi(name: &str, children: &[Expr]) -> Result<Option<ExprTree>, ConvertError> {
-    match (name, children) {
-        ("step", [u]) => Ok(Some(ExprTree::Add {
-            terms: vec![sign_half(to_tree(u)?), num(1, 2)],
-        })),
+    let terms = match (name, children) {
+        ("step", [u]) => vec![sign_half(to_tree(u)?), num(1, 2)],
         ("chi", [a, x, b]) => {
             let a = to_tree(a)?;
             let x = to_tree(x)?;
             let b = to_tree(b)?;
-            Ok(Some(ExprTree::Add {
-                terms: vec![
-                    sign_half(sub(x.clone(), a)),
-                    ExprTree::Neg {
-                        inner: bx(sign_half(sub(x, b))),
-                    },
-                ],
-            }))
+            vec![
+                sign_half(sub(&x, &a)),
+                ExprTree::Neg {
+                    inner: bx(sign_half(sub(&x, &b))),
+                },
+            ]
         }
-        _ => Ok(None),
-    }
+        _ => return Ok(None),
+    };
+    Ok(Some(ExprTree::Add { terms }))
 }
 
 /// `sign(arg)/2` as a tree.
@@ -331,9 +328,14 @@ fn sign_half(arg: ExprTree) -> ExprTree {
 }
 
 /// `x - a` as a tree: a sum with a negated second term.
-fn sub(x: ExprTree, a: ExprTree) -> ExprTree {
+fn sub(x: &ExprTree, a: &ExprTree) -> ExprTree {
     ExprTree::Add {
-        terms: vec![x, ExprTree::Neg { inner: bx(a) }],
+        terms: vec![
+            x.clone(),
+            ExprTree::Neg {
+                inner: bx(a.clone()),
+            },
+        ],
     }
 }
 
