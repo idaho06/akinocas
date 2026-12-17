@@ -2,11 +2,12 @@
 //! data the app draws. The key pages are built by `acas_keys::help::page` from the registry and
 //! the effective key map, so a keymap rebind shows; the syntax page is static text,
 //! [`syntax_page`], with a rule id per example. The `Keys in AUTHOR mode`
-//! page appends [`author_sections`]: the reserved names and how to define and declare.
+//! page appends [`author_sections`]: how to define and declare, the reserved names and the
+//! built-in functions.
 //! The functions page, [`functions_page`], lists every built-in function and constant, one row
 //! each with a signature, a sentence and an example.
 
-use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
+use acas_expr::names::CONSTANTS;
 
 use crate::spec::Mode;
 use crate::update::{enter_mode, leave_mode};
@@ -206,7 +207,7 @@ pub fn functions_page() -> HelpPage {
             ("sqrt(x)", "The square root of x.", "sqrt(8) → 2*sqrt(2)"),
             ("exp(x)", "The exponential of x, e^x.", "exp(1) → e"),
             ("ln(x)", "The natural logarithm of x.", "ln(e) → 1"),
-            ("log(x, b)", "The logarithm of x to base b; log(x) is the natural logarithm.", "log(8, 2) → 3"),
+            ("log(x)\nlog(x, b)", "The natural logarithm of x, or the logarithm of x to base b.", "log(8, 2) → 3"),
             ("abs(x)", "The absolute value of x.", "abs(-3) → 3"),
             ("sign(x)", "The sign of x: 1, -1 or 0.", "sign(-4) → -1"),
             ("floor(x)", "The greatest integer not above x.", "floor(7/2) → 3"),
@@ -255,12 +256,12 @@ pub fn functions_page() -> HelpPage {
             ("step(x)", "The unit step: 1 above 0, 1/2 at 0, 0 below.", "step(2) → 1"),
             ("chi(a, x, b)", "1 for x between a and b, 0 outside.", "chi(1, 2, 3) → 1"),
             ("piecewise(v, c, …)", "The value of the first case whose condition holds.", "piecewise(1, 2 = 1, 3) → 3"),
-            ("if(r, t, f)", "t when the relation r holds, else f; if(r) is 1 or 0.", "if(2 > 1, 5, 0) → 5"),
+            ("if(r)\nif(r, t, f)", "t when the relation r holds, else f; with r alone, 1 or 0.", "if(2 > 1, 5, 0) → 5"),
         ]),
         ("Calculus", &[
-            ("diff(f, x)", "The derivative of f with respect to x.", "diff(x^2, x) → 2*x"),
-            ("int(f, x, a, b)", "The integral of f: indefinite with two arguments, definite from a to b.", "int(x^2, x, 0, 1) → 1/3"),
-            ("lim(f, x, p)", "The limit of f as x approaches p.", "lim(sin(x)/x, x, 0) → 1"),
+            ("diff(f, x)\ndiff(f, x, n)", "The derivative of f with respect to x, or the n-th derivative.", "diff(x^2, x) → 2*x"),
+            ("int(f, x)\nint(f, x, a, b)", "The integral of f: indefinite, or definite from a to b.", "int(x^2, x, 0, 1) → 1/3"),
+            ("lim(f, x, p)\nlim(f, x, p, left)\nlim(f, x, p, right)", "The limit of f as x approaches p, from both sides, the left or the right.", "lim(sin(x)/x, x, 0) → 1"),
             ("sum(f, k, a, b)", "The sum of f over k from a to b.", "sum(k, k, 1, 100) → 5050"),
             ("prod(f, k, a, b)", "The product of f over k from a to b.", "prod(k, k, 1, 5) → 120"),
             ("taylor(f, x, p, n)", "The Taylor polynomial of f at p, degree n.", "taylor(sin(x), x, 0, 5) → x^5/120 - x^3/6 + x"),
@@ -279,14 +280,14 @@ pub fn functions_page() -> HelpPage {
             ("trace(A)", "The trace of the matrix A.", "trace([[1, 2], [3, 4]]) → 5"),
             ("dimension(v)", "The row count of a matrix or the length of a vector.", "dimension([1, 2, 3]) → 3"),
             ("identity_matrix(n)", "The n by n identity matrix.", "identity_matrix(2) → [[1, 0], [0, 1]]"),
-            ("element(v, i, j)", "The element at row i, column j, or index i of a vector.", "element([7, 8, 9], 2) → 8"),
+            ("element(v, i)\nelement(m, i, j)", "The element at index i of a vector, or at row i, column j of a matrix.", "element([7, 8, 9], 2) → 8"),
             ("cross(u, v)", "The cross product of the 3-vectors u and v.", "cross([1, 0, 0], [0, 1, 0]) → [0, 0, 1]"),
         ]),
         ("Lists and solving", &[
-            ("vector(expr, k, a, b)", "The list of expr for k from a to b.", "vector(k^2, k, 1, 5) → [1, 4, 9, 16, 25]"),
-            ("iterates(f, x, x0)", "The iterates of f starting at x0.", "iterates(1 + 1/x, x, 1, 4) → [1, 2, 3/2, 5/3, 8/5]"),
+            ("vector(expr, k, n)\nvector(expr, k, a, b)\nvector(expr, k, a, b, s)", "The list of expr for k from 1 to n, from a to b, or from a to b in steps of s.", "vector(k^2, k, 1, 5) → [1, 4, 9, 16, 25]"),
+            ("iterates(f, x, x0)\niterates(f, x, x0, n)", "The iterates of f from x0: up to the first repeat, or n applications.", "iterates(1 + 1/x, x, 1, 4) → [1, 2, 3/2, 5/3, 8/5]"),
             ("iterate(f, x, x0, n)", "The n-th iterate of f starting at x0.", "iterate(2*x, x, 1, 10) → 1024"),
-            ("solve(eq, x)", "The solutions of an equation or a system.", "solve(sin(x) = 1/2, x) → [x = pi/6, x = 5*pi/6]"),
+            ("solve(eq, x)\nsolve([eq1, eq2], [x, y])", "The solutions of an equation in x, or of a system in several unknowns.", "solve(sin(x) = 1/2, x) → [x = pi/6, x = 5*pi/6]"),
             ("factor(u)", "The factored form of u.", "factor(x^2 - 1) → (x + 1)*(x - 1)"),
             ("expand(u)", "The expanded form of u.", "expand((x + 1)^3) → x^3 + 3*x^2 + 3*x + 1"),
         ]),
@@ -305,66 +306,87 @@ pub fn functions_page() -> HelpPage {
     table_page("Functions", SECTIONS)
 }
 
-/// The extra sections of the `Keys in AUTHOR mode` page, after the mode's key rows: the reserved
-/// names the author line refuses, and how to define and declare. The name lists come from
-/// `acas_expr::names`, so they cannot drift from the parser. The rows are `(example as typed,
-/// what it means, a plain-language explanation)` — unlike [`syntax_page`], no rule id shows.
+/// The extra sections of the `Keys in AUTHOR mode` page, after the mode's key rows: how to
+/// define and declare, the reserved names the author line refuses, and the built-in functions
+/// with every form of their arguments. The names come from `acas_expr::names` and the function
+/// rows from [`functions_page`], so they cannot drift from the parser. The rows are `(example
+/// as typed, what it means, a plain-language explanation)` — unlike [`syntax_page`], no rule id
+/// shows.
 pub fn author_sections() -> Vec<HelpSection> {
-    let functions: Vec<&str> = BUILTIN_FUNCTIONS
-        .iter()
-        .chain(MATRIX_FUNCTIONS.iter())
-        .copied()
-        .collect();
     vec![
-        HelpSection {
-            heading: "Reserved names".to_string(),
-            rows: vec![
-                HelpRow {
-                    keys: CONSTANTS.join(", "),
-                    label: "Reserved constants: they cannot be defined, declared or used as \
-                            parameters."
-                        .to_string(),
-                    detail: "`pi := 3` or `pi :∈ Real` give the error `this name is \
-                             reserved`."
-                        .to_string(),
-                },
-                HelpRow {
-                    keys: functions.join(", "),
-                    label: "Reserved built-in function words, refused the same way.".to_string(),
-                    detail: "`sin := 3` or `f(sin) := 1` give the error `this name is \
-                             reserved`."
-                        .to_string(),
-                },
-            ],
-        },
-        HelpSection {
-            heading: "Define and declare".to_string(),
-            rows: vec![
-                HelpRow {
-                    keys: "a := 2".to_string(),
-                    label: "Define a variable: a stands for 2.".to_string(),
-                    detail: "The left side is one whole name: `ab := 2` defines `ab`, not a·b. \
-                             The right side may be a relation: `eq := x^2 = 4`."
-                        .to_string(),
-                },
-                HelpRow {
-                    keys: "f(x) := x^2".to_string(),
-                    label: "Define a function: f(3) is 9.".to_string(),
-                    detail: "More parameters are comma-separated: `g(x, y) := x y`; the \
-                             parameter names must be distinct and not reserved."
-                        .to_string(),
-                },
-                HelpRow {
-                    keys: "x :∈ Real".to_string(),
-                    label: "Declare a variable's domain.".to_string(),
-                    detail: "Real, Integer or Complex, with an optional interval: \
-                             `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
-                             `x :epsilon Real (0, inf)`."
-                        .to_string(),
-                },
-            ],
-        },
+        define_and_declare_section(),
+        reserved_names_section(),
+        built_in_functions_section(),
     ]
+}
+
+/// How to define a variable and a function, and declare a domain.
+fn define_and_declare_section() -> HelpSection {
+    HelpSection {
+        heading: "Define and declare".to_string(),
+        rows: vec![
+            HelpRow {
+                keys: "a := 2".to_string(),
+                label: "Define a variable: a stands for 2.".to_string(),
+                detail: "The left side is one whole name: `ab := 2` defines `ab`, not a·b. \
+                         The right side may be a relation: `eq := x^2 = 4`."
+                    .to_string(),
+            },
+            HelpRow {
+                keys: "f(x) := x^2".to_string(),
+                label: "Define a function: f(3) is 9.".to_string(),
+                detail: "More parameters are comma-separated: `g(x, y) := x y`; the \
+                         parameter names must be distinct and not reserved."
+                    .to_string(),
+            },
+            HelpRow {
+                keys: "x :∈ Real".to_string(),
+                label: "Declare a variable's domain.".to_string(),
+                detail: "Real, Integer or Complex, with an optional interval: \
+                         `x :∈ Real (0, inf)`; Complex takes no interval. Also typed \
+                         `x :epsilon Real (0, inf)`."
+                    .to_string(),
+            },
+        ],
+    }
+}
+
+/// The reserved constants, and the note that the function names below are reserved too.
+fn reserved_names_section() -> HelpSection {
+    HelpSection {
+        heading: "Reserved names".to_string(),
+        rows: vec![
+            HelpRow {
+                keys: CONSTANTS.join(", "),
+                label: "Reserved constants: they cannot be defined, declared or used as \
+                        parameters."
+                    .to_string(),
+                detail: "`pi := 3` or `pi :∈ Real` give the error `this name is reserved`."
+                    .to_string(),
+            },
+            HelpRow {
+                keys: "sin := 3".to_string(),
+                label: "The built-in function names listed below are reserved the same way."
+                    .to_string(),
+                detail: "`sin := 3` or `f(sin) := 1` give the error `this name is reserved`."
+                    .to_string(),
+            },
+        ],
+    }
+}
+
+/// Every built-in function, one row each with all its forms: the rows of [`functions_page`]
+/// without its constants.
+fn built_in_functions_section() -> HelpSection {
+    HelpSection {
+        heading: "Built-in functions".to_string(),
+        rows: functions_page()
+            .sections
+            .into_iter()
+            .filter(|section| section.heading != "Constants")
+            .flat_map(|section| section.rows)
+            .collect(),
+    }
 }
 
 /// `help.context` / `help.keys` / `help.syntax`: enters Help mode (remembering the mode it was
