@@ -85,5 +85,6 @@ pub enum EvalOrder {
     #[default]
     Whole,
     /// Every sub-expression is reduced before its parent, the leaves first and the root last.
+    /// With angles in degrees the expression goes whole, so no angle is converted twice.
     InnermostFirst,
 }

@@ -10,8 +10,8 @@ use std::time::Instant;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 
 use crate::{
-    CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse,
-    EvalOrder,
+    AngleUnit, CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
+    EngineResponse, EvalOrder,
 };
 
 /// Runs `req` on `engine` in the order the request asks for. [`EvalOrder::Whole`] sends the
@@ -59,10 +59,12 @@ pub fn run_ordered(
     }
 }
 
-/// Whether the request goes to the engine as one piece: the whole order, an operation that does
-/// not compose, a leaf expression, or a definition at the root.
+/// Whether the request goes to the engine as one piece: the whole order, angles in degrees, an
+/// operation that does not compose, a leaf expression, or a definition at the root. In degree
+/// mode every request converts the argument of each trig call from degrees to radians, so a
+/// parent that received a child's already converted result would convert it a second time.
 fn sends_whole(req: &EngineRequest) -> bool {
-    if req.order == EvalOrder::Whole {
+    if req.order == EvalOrder::Whole || req.settings.angle_unit == AngleUnit::Degree {
         return true;
     }
     if !matches!(req.op, EngineOp::Simplify { .. } | EngineOp::Expand { .. }) {
