@@ -81,6 +81,7 @@ pub fn syntax_page() -> HelpPage {
             ("123", "An integer.", "L2"),
             ("1.5", "A decimal is exact: 3/2.", "L2a"),
             ("1.5e3", "Scientific notation: 1500.", "L2"),
+            ("0ff", "With the input base 16 (Session ▸ Radix…): the number 255; a number starts with a digit, a name with a letter.", "L2c"),
             ("x_1", "One name with a subscript; a name with `_` is never split.", "N3"),
             ("2xy", "Character mode splits a run of letters: 2·x·y.", "N2"),
             ("x2", "Digits after a letter are a number factor: x·2.", "N4"),
