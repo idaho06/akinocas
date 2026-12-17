@@ -96,7 +96,7 @@ pub struct Menu {
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
     pub label: String,
-    /// The item's mnemonic (Derive's capitals): the letter of its command's
+    /// The item's mnemonic (a capital): the letter of its command's
     /// first default key's last chord when the label has it (`L` for `Solve…`), else the
     /// first letter of the label no earlier item of the menu took. Unique within the menu and
     /// contained in the label, case-insensitively.
@@ -199,8 +199,8 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Eigenvalues", "matrix.eigen", &[]),
         ("Row reduce", "matrix.rref", &[]),
     ]),
-    // Declare: the four declare forms, on the D prefix (Derive's letters:
-    // V variable, F function, R row vector, M matrix).
+    // Declare: the four declare forms, on the D prefix
+    // (V variable, F function, R row vector, M matrix).
     ("Declare", &[
         ("Variable…", "declare.variable", &[]),
         ("Function…", "declare.function", &[]),
@@ -253,7 +253,7 @@ impl Registry {
         MENUS
             .iter()
             .map(|(title, items)| {
-                // The mnemonic letters the items processed so far took in this menu.
+                // The mnemonic letters the items processed took in this menu.
                 let mut used = Vec::new();
                 Menu {
                     title: (*title).to_string(),
@@ -275,10 +275,10 @@ impl Registry {
             .collect()
     }
 
-    /// The mnemonic of the item `(label, command)` in a menu whose items so far took the
+    /// The mnemonic of the item `(label, command)` in a menu whose items took the
     /// letters `used`: the letter of the item's command's first default key's
     /// last chord (`"C D"` → `d`) when the lowercased label contains it and it is still free
-    /// (`S` for `Simplify`, `L` for `Solve…` — Derive's capitals), else the first letter of
+    /// (`S` for `Simplify`, `L` for `Solve…` — capitals), else the first letter of
     /// the lowercased label that is still free. The mnemonic is pushed onto `used`, so it is
     /// unique within the menu.
     fn item_mnemonic(&self, label: &str, command: &str, used: &mut Vec<char>) -> char {

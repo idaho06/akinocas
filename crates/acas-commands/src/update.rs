@@ -1035,7 +1035,7 @@ pub(crate) fn undo_redo(state: &mut AppState, undo: bool) -> bool {
     changed
 }
 
-/// Moves a highlight whose entry no longer exists to the last entry (`None` when there are no
+/// Moves a highlight whose entry does not exist to the last entry (`None` when there are no
 /// entries).
 fn repair_highlight(state: &mut AppState) {
     if state
@@ -1103,7 +1103,7 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 /// recorded them — an engine command starts a job, a building command appends at once. With a
 /// source entry (`source`), the command runs on the source's current expression, on the same
 /// selected part when the provenance records one (`selection`), and the result is recorded with
-/// the same selection (a Rewrite puts it back at `path`); when the part is no longer in the
+/// the same selection (a Rewrite puts it back at `path`); when the part is not in the
 /// source expression, sets `<Name>(#n'): the part is gone` and appends nothing. When the source
 /// entry is gone or has no expression, sets [`REEVALUATE_GONE`]. With no source entry, the
 /// command ran on a typed expression in a form's expression field: when the recorded `args`

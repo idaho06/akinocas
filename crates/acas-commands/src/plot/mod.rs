@@ -26,7 +26,7 @@ use crate::update::{highlighted_expr_ref, refuse_if_busy};
 /// trace and the current curve. Not saved, not undone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlotState {
-    /// The cross in data coordinates; `(1, 1)` at first, as in Derive.
+    /// The cross in data coordinates; `(1, 1)` at first.
     pub cross: [f64; 2],
     /// The pane's size in pixels (width, height), as last drawn; an arrow moves the cross one
     /// pixel of it.
@@ -43,7 +43,7 @@ pub struct PlotState {
 }
 
 impl Default for PlotState {
-    /// The cross at `(1, 1)` (Derive), a 600 × 400 px pane until the app reports its size, no
+    /// The cross at `(1, 1)`, a 600 × 400 px pane until the app reports its size, no
     /// trace, the first curve, no pending add.
     fn default() -> Self {
         Self {

@@ -121,11 +121,11 @@ const MENU: &[Mode] = &[Menu];
 const PALETTE: &[Mode] = &[Palette];
 /// Keys that work in the plot pane.
 const PLOT: &[Mode] = &[Plot];
-/// Keys that work in Home, Select and the plot pane (`P` and `O` work from Derive's plot
+/// Keys that work in Home, Select and the plot pane (`P` and `O` work from the plot
 /// window too).
 const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 /// Keys that work in Home, Select, the author line and the plot pane (F1 works in Plot too,
-/// as in Derive's plot window).
+/// as in the plot window).
 const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 /// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
@@ -224,7 +224,7 @@ const COMMANDS: &[Row] = &[
     ("matrix.rref", "Row reduce", "The row-reduced form of the selected matrix.",
         Build, &["M R"], HOME_SELECT, NeedsExpression, no_args),
     // The remaining App commands: plot, entries, navigation, selection, session, editing, help.
-    // P also plots from Plot mode, as in Derive's plot window.
+    // P also plots from Plot mode, as in the plot window.
     ("plot.add", "Add to plot", "Plot the selected expression.",
         App, &["P"], HOME_SELECT_PLOT, NeedsExpression, no_args),
     ("entry.reevaluate", "Reevaluate", "Reevaluate the highlighted entry.",
@@ -271,7 +271,7 @@ const COMMANDS: &[Row] = &[
     ("palette.open", "Command palette", "Open the command palette.",
         App, &["Ctrl+P"], HOME_SELECT_PLOT, Always, no_args),
     ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
-    // F1 works in Plot too, as in Derive's plot window.
+    // F1 works in Plot too, as in the plot window.
     ("help.context", "Context help", "Help for the current mode.",
         App, &["F1"], HOME_SELECT_AUTHOR_PLOT, Always, no_args),
     ("help.keys", "Key bindings", "List the key bindings.",
@@ -322,7 +322,7 @@ const COMMANDS: &[Row] = &[
     ("plot.exit", "Leave the plot", "Back to the algebra window.",
         App, &["Esc"], PLOT, Always, no_args),
     // The Plot-mode keys:
-    // Derive's plot keys with our aliases.
+    // The plot keys with our aliases.
     ("plot.cross_left", "Cross left", "Move the cross one pixel left.",
         App, &["Left"], PLOT, Always, no_args),
     ("plot.cross_right", "Cross right", "Move the cross one pixel right.",
@@ -373,7 +373,7 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT, Always, no_args),
     ("session.radix", "Radix", "Set the base numbers are typed in and written in.",
         App, &[], HOME_SELECT, Always, no_args),
-    // The Declare menu, on the D prefix (Derive's letters: V variable, F function, R vector, M matrix).
+    // The Declare menu, on the D prefix (V variable, F function, R vector, M matrix).
     ("declare.variable", "Declare variable", "Declare the properties of a variable.",
         App, &["D V"], HOME_SELECT, Always, no_args),
     ("declare.function", "Declare function", "Define a function f(x, y) := ….",
@@ -620,7 +620,7 @@ fn branch_options() -> Vec<ChoiceOption> {
     ]
 }
 
-/// Factor's amounts, as in Derive.
+/// Factor's amounts.
 fn factor_amount_options() -> Vec<ChoiceOption> {
     vec![
         opt(

@@ -3,7 +3,7 @@
 //! form's argument values, or from the command's argument defaults (which come from the
 //! registry's [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args))
 //! for the runs without a form — and append it at once; no engine job, the
-//! engine evaluates it later when a Simplify runs on it (D20).
+//! engine evaluates it later when a Simplify runs on it.
 
 use std::collections::BTreeMap;
 

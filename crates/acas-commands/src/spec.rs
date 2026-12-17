@@ -116,7 +116,7 @@ pub enum Applicability {
     NeedsRelation,
 }
 
-/// One value of a choice field: its label, the letter that picks it in the form (Derive's
+/// One value of a choice field: its label, the letter that picks it in the form (a
 /// capital) and the engine capability it needs, if any: an unsupported option is not
 /// offered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

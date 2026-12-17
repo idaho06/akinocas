@@ -3,7 +3,7 @@
 //! form — one command per action on the `D` prefix, as the Calculus menu does (`D V`, `D F`,
 //! `D R`, `D M`).
 //!
-//! - Variable keeps Derive's prompts, in order: `name` — an expression field, starting as the
+//! - Variable prompts, in order: `name` — an expression field, starting as the
 //!   highlighted entry's preferred variable (blank when nothing is highlighted); `domain` —
 //!   Value (v) / Integer (i) / Real (r) / Complex (c); `interval` — All (a) / Positive (p) /
 //!   Negative (n) / Nonpositive (s) / Nonnegative (g) / Range (r); `bounds` — an ordinary text
@@ -174,7 +174,7 @@ pub(crate) fn submit(state: &mut AppState, spec: &CommandSpec, form: FormState) 
 
 // ---------------------------------------------------------------- Variable
 
-/// Declare ▸ Variable…: Derive's prompts — name, domain, interval, bounds, value (see the
+/// Declare ▸ Variable…: prompts — name, domain, interval, bounds, value (see the
 /// module docs).
 fn open_variable(state: &mut AppState) {
     let name = preferred_name(state);
@@ -634,7 +634,7 @@ fn domain_options() -> Vec<ChoiceOption> {
 }
 
 /// The Interval choice's options, in the form's order: All, Positive, Negative, Nonpositive,
-/// Nonnegative, Range (All first, with Derive's letters — nonpoSitive `s`, nonneGative `g`;
+/// Nonnegative, Range (All first, with letters — nonpoSitive `s`, nonneGative `g`;
 /// Range `r` reads the Bounds field). Each label is its stored word capitalized (`All` is
 /// `all`, `Range` is [`DECLARATION_RANGE`]).
 fn interval_options() -> Vec<ChoiceOption> {

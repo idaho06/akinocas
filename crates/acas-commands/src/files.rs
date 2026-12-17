@@ -118,7 +118,7 @@ impl FilePurpose {
 pub struct FileRequest {
     /// What the file is for: the dialog's kind (open or save) and its filter.
     pub purpose: FilePurpose,
-    /// The file the dialog starts with, if any (Derive's prompt starts with the current file).
+    /// The file the dialog starts with, if any (the current file when there is one).
     pub suggested: Option<PathBuf>,
 }
 

@@ -53,7 +53,7 @@ fn full() -> Preferences {
 // ---- reading ----
 
 #[test]
-fn the_defaults_are_derives_and_the_apps() {
+fn the_defaults_are_the_documented_ones_and_the_apps() {
     let p = Preferences::default();
     assert_eq!(p.session_defaults, SessionSettings::default());
     assert_eq!(p.approximate_digits, 6);

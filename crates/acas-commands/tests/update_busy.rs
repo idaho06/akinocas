@@ -1,6 +1,6 @@
 //! A running engine job: while a job runs the app is busy, a second engine command is refused,
 //! navigation and the
-//! building commands keep working, and `Esc` cancels the job — Derive's `Aborted`, nothing
+//! building commands keep working, and `Esc` cancels the job — `Aborted`, nothing
 //! appended, the source entry still highlighted.
 
 use acas_commands::{Action, AppState, CommandId, Effect, JobId, Mode, Registry, update};
@@ -193,7 +193,7 @@ fn esc_with_nothing_running_does_nothing() {
 
 #[test]
 fn a_cancelled_job_says_aborted_appends_nothing_and_keeps_the_highlight() {
-    // Derive shows `Aborted` and appends nothing.
+    // A cancelled job shows `Aborted` and appends nothing.
     let mut state = with_entries(&["x", "1001!"]);
     let source = state.highlight;
     let (id, _) = job(run(&mut state, "algebra.simplify"));

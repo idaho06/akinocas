@@ -111,7 +111,7 @@ pub(crate) fn leave_if_select(state: &mut AppState) {
 
 /// The selected part of `expr` for the selection `selection` — the part at `path`, with `path` —
 /// when `selection` is a non-root path inside `expr`; `None` for no selection, the root, or a
-/// path no longer in `expr`.
+/// path not in `expr`.
 pub(crate) fn selected_part<'a, 'p>(
     expr: &'a Expr,
     selection: Option<&'p Path>,
@@ -122,7 +122,7 @@ pub(crate) fn selected_part<'a, 'p>(
 
 /// The selection to record in a run's provenance on `expr` with the selection
 /// `selection`: the path when it is a non-root path inside `expr`; `None` for the root, no
-/// selection, or a path no longer in `expr`.
+/// selection, or a path not in `expr`.
 pub(crate) fn recorded_selection(expr: &Expr, selection: Option<&Path>) -> Option<Path> {
     selected_part(expr, selection).map(|(_, path)| path.clone())
 }
@@ -136,7 +136,7 @@ pub(crate) fn target_expr<'a>(expr: &'a Expr, selection: Option<&'a Path>) -> &'
 /// The target of a command run on `expr` with the selection `selection`, and the selection to
 /// record in the result's provenance: the part at `path` — recorded as
 /// `Some(path)` — when `selection` is a non-root path inside `expr`; the whole `expr` —
-/// recorded as `None`, no prime — for the root, no selection, or a path no longer in `expr`.
+/// recorded as `None`, no prime — for the root, no selection, or a path not in `expr`.
 pub(crate) fn command_target(expr: &Expr, selection: Option<&Path>) -> (Expr, Option<Path>) {
     if let Some((part, path)) = selected_part(expr, selection) {
         (part.clone(), Some(path.clone()))

@@ -317,7 +317,7 @@ pub enum McpRequestKind {
         /// The parameter range's upper bound of a parametric curve, in input syntax; pi by
         /// default. Ignored for the other curve kinds.
         t_max: Option<String>,
-        /// Draw a parametric curve as this many dots (Derive's Discrete mode), a whole number
+        /// Draw a parametric curve as this many dots (discrete mode), a whole number
         /// from 2 to 10000. Ignored for the other curve kinds.
         points: Option<u32>,
     },
@@ -1537,7 +1537,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                 .filter_map(|(index, curve)| {
                     let kind = classify(&curve.expr).ok()?;
                     let compiled = compile_curve(&kind, angle).ok()?;
-                    // A discrete curve (Derive's Discrete mode) is drawn as its dots.
+                    // A discrete curve (discrete mode) is drawn as its dots.
                     let compiled = match curve.discrete {
                         Some(n) => compiled.discrete(n),
                         None => compiled,

@@ -217,7 +217,7 @@ fn the_denominator_and_the_exponent_are_second_parts() {
 
 #[test]
 fn parent_widens_to_the_whole_entry_and_then_leaves_select() {
-    // Check 19: ↑ from a top operand selects the whole entry. Derive's next ↑ moves to the
+    // ↑ from a top operand selects the whole entry. The next ↑ moves to the
     // previous entry; AkinoCAS leaves Select on the same entry instead.
     let mut state = with_entries(&["1", ENTRY]);
     let entry = state.highlight;

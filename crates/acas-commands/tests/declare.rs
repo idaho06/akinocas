@@ -1,6 +1,6 @@
-//! Declare ▸ Variable…. The form follows Derive's three prompts: the variable, then
+//! Declare ▸ Variable…. The form prompts for the variable, then
 //! Value / Integer / Real / Complex (Real first), then the interval All / Positive / Negative /
-//! nonpoSitive / nonneGative / Range (All first), with Derive's letters, then the Bounds of a
+//! nonpoSitive / nonneGative / Range (All first), with letters, then the Bounds of a
 //! Range (its own file); a Value field for Value. Nonscalar is not offered. The variable starts as the highlighted
 //! entry's preferred variable, and the domain and interval show that name's current
 //! declaration, also after the name is edited. Submit appends the declaration entry — or, for
@@ -104,7 +104,7 @@ fn declare_variable_is_available_and_nothing_is_greyed_any_more() {
 }
 
 #[test]
-fn the_form_has_derives_prompts_and_letters() {
+fn the_form_has_the_prompts_and_letters() {
     let mut state = with_entry("abs(y)");
     assert!(run(&mut state, "declare.variable").is_empty());
     assert_eq!(state.mode, Mode::Form);
@@ -178,7 +178,7 @@ fn submitting_appends_the_declaration_as_one_undo_step() {
 }
 
 #[test]
-fn derives_letters_pick_the_interval() {
+fn letters_pick_the_interval() {
     for (letter, interval) in [
         ("a", "all"),
         ("p", "positive"),

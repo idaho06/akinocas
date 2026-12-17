@@ -118,7 +118,7 @@ fn the_curve_is_a_copy_of_the_expression_when_plotted() {
 
 #[test]
 fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
-    // Derive's default range for a 2-vector: P opens the range form, and Enter takes −π..π.
+    // The default range for a 2-vector: P opens the range form, and Enter takes −π..π.
     let mut state = with_entries(&["[cos(t), sin(t)]"]);
     quiet(&mut state, "plot.add");
     quiet(&mut state, "form.submit");
@@ -128,7 +128,7 @@ fn a_parametric_curve_gets_minus_pi_to_pi_by_default() {
 
 #[test]
 fn p_works_in_plot_mode_and_does_not_add_a_copy() {
-    // Derive's plot window: P plots the highlighted algebra entry. The same entry again makes
+    // In the plot window: P plots the highlighted algebra entry. The same entry again makes
     // no copy.
     let mut state = with_entries(&["x^2", "sin(x)"]);
     quiet(&mut state, "plot.add");

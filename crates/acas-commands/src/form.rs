@@ -524,7 +524,7 @@ pub(crate) fn refuse_submit(
 /// Converts the form's argument fields (all but the expression) into the command's arguments,
 /// inserted into `args` keyed by field name, each through [`convert_field`]:
 /// setting a field's `error` and returning `false` when a field is invalid (the arguments
-/// collected so far stay in `args`).
+/// collected stay in `args`).
 pub(crate) fn collect_args(
     form: &mut FormState,
     ctx: &ParseContext,

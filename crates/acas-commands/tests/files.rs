@@ -144,7 +144,10 @@ fn undoing_back_to_the_saved_state_is_still_dirty() {
     let mut state = saved_state();
     author(&mut state, "y");
     run(&mut state, "edit.undo");
-    assert!(state.dirty(), "ADR 0029 §6");
+    assert!(
+        state.dirty(),
+        "undoing back to the saved state keeps the session dirty"
+    );
 }
 
 // ---------------------------------------------------------------- save and save as

@@ -1,5 +1,5 @@
 //! Forms for App commands: Plot options (`O`) and the parameter range of a parametric curve
-//! (Derive prompts for min and max, −π..π). These forms have no expression field.
+//! (min and max prompted, −π..π). These forms have no expression field.
 
 use std::f64::consts::PI;
 

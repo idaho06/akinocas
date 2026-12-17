@@ -67,8 +67,8 @@ fn assert_cross(state: &AppState, x: f64, y: f64) {
 // ---------------------------------------------------------------- the key table
 
 #[test]
-fn the_plot_keys_are_derive_s_with_our_aliases() {
-    // F9 zooms in and F10 out, as in Derive.
+fn the_plot_keys_have_our_aliases() {
+    // F9 zooms in and F10 out.
     let reg = registry();
     for (id, keys) in [
         ("plot.cross_left", &["Left"][..]),
@@ -102,7 +102,7 @@ fn the_plot_keys_are_derive_s_with_our_aliases() {
 
 #[test]
 fn the_cross_starts_at_one_one() {
-    // Derive's cross starts at (1, 1).
+    // The cross starts at (1, 1).
     let state = plotted(&["x^2"]);
     assert_cross(&state, 1.0, 1.0);
 }
@@ -151,7 +151,7 @@ fn the_pixel_follows_the_pane_s_size() {
 
 #[test]
 fn f9_zooms_in_and_f10_out_around_the_view_s_centre() {
-    // Derive's F9 halves both ranges and F10 doubles them, keeping the centre.
+    // F9 halves both ranges and F10 doubles them, keeping the centre.
     let mut state = plotted(&["x^2"]);
     quiet(&mut state, "plot.zoom_in");
     assert_eq!(view(&state), ([-2.5, 2.5], [-2.5, 2.5]));
@@ -286,7 +286,7 @@ fn while_tracing_the_arrows_move_along_the_curve() {
 
 #[test]
 fn up_and_down_change_the_traced_curve() {
-    // Derive: Up and Down switch curve while tracing.
+    // Up and Down switch curve while tracing.
     let mut state = plotted(&["x^2", "x^3"]);
     quiet(&mut state, "plot.trace");
     assert_eq!(state.plot.current, 1);

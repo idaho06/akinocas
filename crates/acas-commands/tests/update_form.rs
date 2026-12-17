@@ -184,11 +184,7 @@ fn a_form_opened_from_select_keeps_the_selection_and_the_entry_number() {
     assert_eq!(state.mode, Mode::Form);
     assert_eq!(state.return_mode, Mode::Select);
     assert_eq!(state.selection, Some(Path::root().child(0)));
-    assert_eq!(
-        texts(&state)[0],
-        "#1",
-        "left as it is, it keeps the part (ADR 0027 §6)"
-    );
+    assert_eq!(texts(&state)[0], "#1", "left as it is, it keeps the part");
 }
 
 #[test]
@@ -556,7 +552,7 @@ fn hash_k_of_a_missing_entry_is_an_error_on_the_field() {
 
 #[test]
 fn a_typed_expression_appends_only_the_result() {
-    // Derive's `Simp(User)`.
+    // A typed expression simplifies as `Simp(User)`.
     let mut state = with_entries(&["a+b"]);
     run(&mut state, "algebra.simplify");
     edit(&mut state, 0, "2x+x");

@@ -101,7 +101,7 @@ pub(crate) const THEMES: [(&str, Theme); 3] = [
     ("dark", Theme::Dark),
 ];
 
-/// The user's preferences. [`Default`] gives Derive's values and the app's own: the default
+/// The user's preferences. [`Default`] gives the default values: the default
 /// session settings, 6 digits, STIX Two Math at 22, the system theme, 30 s, simplify-first off.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
@@ -241,8 +241,7 @@ impl Preferences {
     }
 
     /// The default this preference gives the argument `arg` of the command `command`'s form, if
-    /// any: over the registry's static default, which stays Derive's. Today only
-    /// Approximate's digits.
+    /// any: over the registry's static default. Only Approximate's digits.
     pub fn arg_default(&self, command: &str, arg: &str) -> Option<acas_session::ArgValue> {
         match (command, arg) {
             ("algebra.approximate", "digits") => {

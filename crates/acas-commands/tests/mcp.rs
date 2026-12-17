@@ -1070,7 +1070,7 @@ fn plot_add_reveals_the_plot_pane_when_it_is_hidden() {
     });
     apply(&mut state, req);
     assert!(matches!(rx.recv().expect("a reply"), McpReply::Plot(Ok(_))));
-    // A mirrored window shows the new curve: the pane is no longer hidden.
+    // A mirrored window shows the new curve: the pane is not hidden.
     assert_ne!(state.session.pane(), PanePlace::Hidden);
 }
 

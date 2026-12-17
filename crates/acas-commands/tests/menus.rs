@@ -458,7 +458,7 @@ fn a_menu_opened_from_a_form_returns_to_the_form() {
 // ---------------------------------------------------------------- mnemonics
 
 /// A menu's letter is its title's first; an item's is its command's own key letter when the
-/// label has it (Derive's capitals: `soLve`, `sUbstitute`), else the label's first letter not
+/// label has it (capitals: `soLve`, `sUbstitute`), else the label's first letter not
 /// yet taken in that menu.
 #[test]
 fn menus_and_items_have_unique_mnemonics_from_their_labels() {

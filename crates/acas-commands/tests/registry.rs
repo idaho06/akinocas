@@ -77,7 +77,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("matrix.transpose", Build, &["M T"], &[Home, Select]),
     ("matrix.eigen", Build, &["M E"], &[Home, Select]),
     ("matrix.rref", Build, &["M R"], &[Home, Select]),
-    // P also plots from Plot mode, as in Derive's plot window.
+    // P also plots from Plot mode, as in the plot window.
     ("plot.add", App, &["P"], &[Home, Select, Plot]),
     ("entry.reevaluate", App, &["R"], &[Home]),
     ("entry.delete", App, &["Delete"], &[Home]),
@@ -425,8 +425,8 @@ fn factor_options() -> Vec<ChoiceOption> {
 }
 
 #[test]
-fn factor_offers_derive_s_five_amounts_and_variables() {
-    // Derive's amounts and letters, default Rational.
+fn factor_offers_five_amounts_and_variables() {
+    // The amounts and letters, default Rational.
     assert_eq!(
         args("algebra.factor"),
         vec![
