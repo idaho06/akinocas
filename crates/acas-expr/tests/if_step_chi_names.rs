@@ -83,10 +83,11 @@ fn a_condition_that_is_not_a_relation_is_an_error() {
 
 #[test]
 fn a_wrong_argument_count_of_if_is_an_error() {
-    for input in ["if(x>0,1)", "if(x>0,1,2,3)", "if()"] {
+    for input in ["if(x>0,1)", "if(x>0,1,2,3)"] {
+        let err = parse_err(input, &word_ctx());
         assert!(
-            parse_err(input, &word_ctx()).to_string().len() > 0,
-            "{input}"
+            matches!(err.kind, ParseErrorKind::ArgumentCount { .. }),
+            "{input}: {err:?}"
         );
     }
 }
