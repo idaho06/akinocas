@@ -39,7 +39,11 @@ running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the 
 `innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an
 error stops it, replies with the tree so far and a `partial result` note. `simplify` also takes
 `trig` (`auto`, `expand` or `collect`): `expand` turns `sin(x+y)` and `sin(2x)` into sines and
-cosines of the single variables. Each also takes `format`: `compact` (the default: the
+cosines of the single variables. `simplify` also takes `log` (`auto`, `expand` or `collect`)
+and `branch` (`principal`, `real` or `any`), and the calculus tools `derivative`, `integrate`,
+`limit`, `taylor`, `sum` and `prod` take `branch`: Derive's Manage Branch Real is
+`branch: \"real\"`, so `integrate` of `1/(x-1)^(2/3)` from 0 to 3 gives `3*2^(1/3) + 3`
+instead of a complex value. Each also takes `format`: `compact` (the default: the
 canonical text block only), `text` (adds the LaTeX block) or `json` (adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
 note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`).

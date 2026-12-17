@@ -34,7 +34,9 @@ use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::{Branch, CancelToken, EngineOutput, EvalOrder, SimplifyOptions, TrigMode};
+use acas_engine::{
+    Branch, CancelToken, EngineOutput, EvalOrder, LogMode, SimplifyOptions, TrigMode,
+};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -115,6 +117,54 @@ impl From<TrigArg> for TrigMode {
     }
 }
 
+/// The `log` argument of `simplify`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+enum LogArg {
+    /// Leave the choice to the engine (the default).
+    #[default]
+    Auto,
+    /// Split logarithms of products and powers into sums of logarithms.
+    Expand,
+    /// Combine sums of logarithms into one.
+    Collect,
+}
+
+impl From<LogArg> for LogMode {
+    fn from(arg: LogArg) -> Self {
+        match arg {
+            LogArg::Auto => LogMode::Auto,
+            LogArg::Expand => LogMode::Expand,
+            LogArg::Collect => LogMode::Collect,
+        }
+    }
+}
+
+/// The `branch` argument of `simplify` and the calculus tools.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde", rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+enum BranchArg {
+    /// The principal value (the default): `(-8)^(1/3)` is `1 + sqrt(3)*i`.
+    #[default]
+    Principal,
+    /// The real value where there is one: `(-8)^(1/3)` is `-2`.
+    Real,
+    /// Any branch.
+    Any,
+}
+
+impl From<BranchArg> for Branch {
+    fn from(arg: BranchArg) -> Self {
+        match arg {
+            BranchArg::Principal => Branch::Principal,
+            BranchArg::Real => Branch::Real,
+            BranchArg::Any => Branch::Any,
+        }
+    }
+}
+
 /// The per-call options of an engine tool.
 #[derive(Clone, Copy, Debug)]
 struct CallOptions {
@@ -179,6 +229,12 @@ struct SimplifyArgs {
     /// The Trigonometry option: `auto` (the default), `expand` (expands `sin(x+y)`, `sin(2x)`, `tan(x+y)` into sines and cosines) or `collect` (combines products and powers of sines and cosines into sums of angles).
     #[serde(default)]
     trig: TrigArg,
+    /// The Logarithm option: `auto` (the default), `expand` (splits `ln(a*b)` into `ln(a) + ln(b)` when a and b are declared positive) or `collect` (combines logarithms).
+    #[serde(default)]
+    log: LogArg,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -319,6 +375,9 @@ struct DerivativeArgs {
     /// How many times to differentiate (1 by default).
     #[serde(default)]
     order: Option<u32>,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -346,6 +405,9 @@ struct IntegrateArgs {
     /// The upper bound of a definite integral; give both bounds or neither.
     #[serde(default)]
     upper: Option<InputText>,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -371,6 +433,9 @@ struct SumArgs {
     lower: InputText,
     /// The upper bound of the sum, in input syntax (`#n` is entry n).
     upper: InputText,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -396,6 +461,9 @@ struct ProdArgs {
     lower: InputText,
     /// The upper bound of the product, in input syntax (`#n` is entry n).
     upper: InputText,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -422,6 +490,9 @@ struct LimitArgs {
     /// The side to approach from: `left` or `right` (two-sided by default).
     #[serde(default)]
     side: Option<String>,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -447,6 +518,9 @@ struct TaylorArgs {
     at: InputText,
     /// The degree of the Taylor polynomial.
     degree: u32,
+    /// The Branch option: `principal` (the default; `(-8)^(1/3)` is `1 + sqrt(3)*i`), `real` (the real root where one exists: `-2`) or `any`.
+    #[serde(default)]
+    branch: BranchArg,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -705,7 +779,7 @@ struct ScreenshotArgs {
 #[tool_router(allow_empty, vis = "pub(crate)")]
 impl AkinoServer {
     #[tool(
-        description = "Simplify an expression with the engine; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Simplify an expression with the engine; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `log` (`auto`, `expand` or `collect`) and `branch` (`principal`, `real` or `any`) arguments set the engine's Logarithm and Branch options."
     )]
     async fn simplify(
         &self,
@@ -718,7 +792,8 @@ impl AkinoServer {
             McpOp::Simplify {
                 options: SimplifyOptions {
                     trig: args.trig.into(),
-                    ..SimplifyOptions::default()
+                    log: args.log.into(),
+                    branch: args.branch.into(),
                 },
             },
             "simplify",
@@ -843,7 +918,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Differentiate an expression with respect to a variable, `order` times (1 by default); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify."
     )]
     async fn derivative(
         &self,
@@ -853,7 +928,7 @@ impl AkinoServer {
         let op = McpOp::Diff {
             var: args.var,
             order: args.order.unwrap_or(1),
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,
@@ -867,7 +942,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case; a definite integral with symbolic bounds the engine cannot decide is answered as F(b) - F(a) with a last reply line `warning: …`, and `declare` of the symbols (for example positive) gives the checked answer."
+        description = "Integrate an expression with respect to a variable, definite when both `lower` and `upper` are given; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify. The answer may be a `piecewise` for a parameter with a special case; a definite integral with symbolic bounds the engine cannot decide is answered as F(b) - F(a) with a last reply line `warning: …`, and `declare` of the symbols (for example positive) gives the checked answer."
     )]
     async fn integrate(
         &self,
@@ -879,7 +954,7 @@ impl AkinoServer {
             var: args.var,
             lower: args.lower.map(InputText::into_string),
             upper: args.upper.map(InputText::into_string),
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,
@@ -893,7 +968,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The answer may be a `piecewise` for a parameter with a special case."
+        description = "Sum an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify. The answer may be a `piecewise` for a parameter with a special case."
     )]
     async fn sum(
         &self,
@@ -904,7 +979,7 @@ impl AkinoServer {
             var: args.var,
             lower: Some(args.lower.into_string()),
             upper: Some(args.upper.into_string()),
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,
@@ -918,7 +993,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Multiply an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Multiply an expression over a variable from lower to upper (both bounds required, in input syntax with #n); replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify."
     )]
     async fn prod(
         &self,
@@ -929,7 +1004,7 @@ impl AkinoServer {
             var: args.var,
             lower: Some(args.lower.into_string()),
             upper: Some(args.upper.into_string()),
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,
@@ -943,7 +1018,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Take the limit of an expression in a variable at a point, one-sided when `side` is `left` or `right`; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify."
     )]
     async fn limit(
         &self,
@@ -955,7 +1030,7 @@ impl AkinoServer {
             var: args.var,
             at: args.at.into_string(),
             side: args.side,
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,
@@ -969,7 +1044,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+        description = "Expand an expression as a Taylor polynomial in a variable at a point to a degree; replies the canonical text of the result — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object). The `branch` argument (`principal`, `real` or `any`) sets the Branch option of the final simplify."
     )]
     async fn taylor(
         &self,
@@ -980,7 +1055,7 @@ impl AkinoServer {
             var: args.var,
             at: args.at.into_string(),
             degree: args.degree,
-            branch: Branch::Principal,
+            branch: args.branch.into(),
         };
         self.run_op(
             &context,

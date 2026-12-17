@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::Sender};
 
-use acas_engine::{EngineOp, EngineResponse, FactorAmount};
+use acas_engine::{Branch, EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
@@ -467,11 +467,18 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             vars: names(vars),
         },
         McpOp::Check => EngineOp::Check(expr),
-        McpOp::Diff { var, order, .. } => {
-            node_op(Head::Diff, vec![expr, sym(var), int(u64::from(*order))])
-        }
+        McpOp::Diff {
+            var, order, branch, ..
+        } => node_op(
+            Head::Diff,
+            vec![expr, sym(var), int(u64::from(*order))],
+            *branch,
+        ),
         McpOp::Integrate {
-            var, lower, upper, ..
+            var,
+            lower,
+            upper,
+            branch,
         } => {
             let children = match (lower, upper) {
                 (Some(lower), Some(upper)) => vec![
@@ -483,15 +490,27 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
                 (None, None) => vec![expr, sym(var)],
                 _ => return Err("give both lower and upper, or neither".to_owned()),
             };
-            node_op(Head::Integral, children)
+            node_op(Head::Integral, children, *branch)
         }
         McpOp::Sum {
-            var, lower, upper, ..
-        } => bounded_node_op(state, Head::Sum, expr, var, lower, upper)?,
+            var,
+            lower,
+            upper,
+            branch,
+        } => bounded_node_op(state, Head::Sum, expr, var, lower, upper, *branch)?,
         McpOp::Product {
-            var, lower, upper, ..
-        } => bounded_node_op(state, Head::Product, expr, var, lower, upper)?,
-        McpOp::Limit { var, at, side, .. } => {
+            var,
+            lower,
+            upper,
+            branch,
+        } => bounded_node_op(state, Head::Product, expr, var, lower, upper, *branch)?,
+        McpOp::Limit {
+            var,
+            at,
+            side,
+            branch,
+            ..
+        } => {
             let mut children = vec![expr, sym(var), parse_expr(state, at)?];
             if let Some(side) = side {
                 match side.to_lowercase().as_str() {
@@ -502,10 +521,13 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
                     }
                 }
             }
-            node_op(Head::Limit, children)
+            node_op(Head::Limit, children, *branch)
         }
         McpOp::Taylor {
-            var, at, degree, ..
+            var,
+            at,
+            degree,
+            branch,
         } => node_op(
             Head::Taylor,
             vec![
@@ -514,6 +536,7 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
                 parse_expr(state, at)?,
                 int(u64::from(*degree)),
             ],
+            *branch,
         ),
     };
     // A reserved constant as a binder's variable is a tool error here, before any job runs and
@@ -525,15 +548,21 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
 }
 
 /// A calculus operation as an engine operation: the built `node(head, children)` run as a
-/// Simplify with the default options, which the engine evaluates.
-fn node_op(head: Head, children: Vec<Expr>) -> EngineOp {
-    run::simplify_op(node(head, children))
+/// Simplify with the given Branch (the other options default), which the engine evaluates.
+fn node_op(head: Head, children: Vec<Expr>, branch: Branch) -> EngineOp {
+    EngineOp::Simplify {
+        expr: node(head, children),
+        options: SimplifyOptions {
+            branch,
+            ..SimplifyOptions::default()
+        },
+    }
 }
 
 /// A bounded operation (`sum`/`prod`) as an engine operation: both bounds are required — the
 /// typed forms always take them — and are parsed with the session's context (`#n` works), so
-/// the built `node(head, [expr, var, lower, upper])` runs as a Simplify, which the engine
-/// evaluates. One bound alone is the error.
+/// the built `node(head, [expr, var, lower, upper])` runs as a Simplify with the given Branch,
+/// which the engine evaluates. One bound alone is the error.
 fn bounded_node_op(
     state: &AppState,
     head: Head,
@@ -541,6 +570,7 @@ fn bounded_node_op(
     var: &str,
     lower: &Option<String>,
     upper: &Option<String>,
+    branch: Branch,
 ) -> Result<EngineOp, String> {
     let (Some(lower), Some(upper)) = (lower, upper) else {
         return Err("give both lower and upper".to_owned());
@@ -553,6 +583,7 @@ fn bounded_node_op(
             parse_expr(state, lower)?,
             parse_expr(state, upper)?,
         ],
+        branch,
     ))
 }
 
