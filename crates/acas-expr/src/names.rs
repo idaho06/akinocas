@@ -24,6 +24,34 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "re", "im", "conj", "phase",
 ];
 
+/// Derive built-in function names that are not implemented: a name here is a function name in
+/// every position and any use of it is an error, so it never reads as a product of letters or as
+/// a variable.
+#[rustfmt::skip]
+pub const UNIMPLEMENTED_FUNCTIONS: &[&str] = &[
+    // reciprocal and inverse trigonometric and hyperbolic
+    "asec", "acsc", "acoth", "asech", "acsch", "sech", "csch",
+    // piecewise
+    "step", "chi", "if", "mods",
+    // probability and number theory
+    "perm", "random", "prime", "next_prime",
+    // expression decomposition
+    "numerator", "denominator", "quotient", "remainder", "poly_gcd", "terms", "factors",
+    "variables", "lhs", "rhs",
+    // vectors and matrices
+    "identity_matrix", "dimension", "element", "append", "delete_element", "insert_element",
+    "replace_element", "reverse_vector", "select", "cross", "trace", "charpoly",
+    // vector calculus
+    "grad", "div", "laplacian", "curl", "potential", "vector_potential",
+    // programming
+    "approx",
+];
+
+/// Whether `name` is one of [`UNIMPLEMENTED_FUNCTIONS`].
+pub fn is_unimplemented_function(name: &str) -> bool {
+    UNIMPLEMENTED_FUNCTIONS.contains(&name)
+}
+
 /// The special functions the engine prints, spelled as it prints them: capitalised and case-sensitive
 /// (`Zeta(3)`), with no lower-case alias, so that `si`, `ei` and `li` stay products of letters and
 /// `zeta` stays a Greek name. They are built-in functions like the ones in
