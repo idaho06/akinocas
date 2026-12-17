@@ -19,7 +19,10 @@
 //! block, for `plot` the curves line plus the SVG) or `json` (the compact text block plus a
 //! machine-readable `structuredContent` object): for an engine tool the result
 //! entry's `#n`, the canonical, LaTeX and MathML forms, the note and the warning, for `plot`
-//! the curves, the expressions and the SVG.
+//! the curves, the expressions and the SVG. With the session's `radix_out` other than 10, an
+//! engine reply keeps its base-10 canonical text and adds one `base N: …` line per result, the
+//! LaTeX and MathML forms are written in that base, and the `json` reply's `structuredContent`
+//! carries a `radix` object with the results' texts in that base (`null` in base 10).
 //!
 //! Invariants: a `notifications/cancelled` for the call stops the pending job — the headless
 //! backend's [`CancelToken`], or a `CancelRun` request after the windowed one — and rmcp drops
@@ -37,7 +40,10 @@ use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{
     Branch, CancelToken, EngineOutput, EvalOrder, LogMode, SimplifyOptions, TrigMode,
 };
-use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
+use acas_expr::{
+    Expr, MathTheme, NumberStyle, print_canonical, print_canonical_in, print_latex_in,
+    print_mathml_in,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rmcp::{
@@ -671,12 +677,12 @@ struct SettingsArgs {}
 #[serde(crate = "rmcp::serde")]
 #[schemars(crate = "rmcp::schemars")]
 struct SetSettingArgs {
-    /// The setting's name: `input_mode`, `implicit_mul`, `domain`, `angle_unit`, `precision` or
-    /// `digits`.
+    /// The setting's name: `input_mode`, `implicit_mul`, `domain`, `angle_unit`, `precision`,
+    /// `digits`, `radix_in` or `radix_out`.
     name: String,
     /// The new value: `character`/`word`, `normal`/`tight`, `real`/`complex`,
-    /// `radian`/`degree`, `exact`/`mixed`/`approximate`, or for `digits` a whole number from 1 to
-    /// 100 or `default`.
+    /// `radian`/`degree`, `exact`/`mixed`/`approximate`, for `digits` a whole number from 1 to
+    /// 100 or `default`, for `radix_in`/`radix_out` a whole number from 2 to 36.
     value: String,
 }
 
@@ -1243,7 +1249,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "List the session's settings — input_mode, implicit_mul, domain, angle_unit, precision, digits and assumptions — one name = value line each."
+        description = "List the session's settings — input_mode, implicit_mul, domain, angle_unit, precision, digits, radix_in, radix_out and assumptions — one name = value line each. radix_in is the base typed numbers are read in, radix_out the base results are shown in."
     )]
     async fn settings(
         &self,
@@ -1255,7 +1261,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Set one session setting: name is one of input_mode, implicit_mul, domain, angle_unit, precision, digits and value its new value (character|word, normal|tight, real|complex, radian|degree, exact|mixed|approximate, or for digits a whole number from 1 to 100 or `default`); replies with the changed name = value line only. The change affects all later parsing and evaluation, is one undo step, and is saved with the session; an unknown name or value is a tool error."
+        description = "Set one session setting: name is one of input_mode, implicit_mul, domain, angle_unit, precision, digits, radix_in, radix_out and value its new value (character|word, normal|tight, real|complex, radian|degree, exact|mixed|approximate, for digits a whole number from 1 to 100 or `default`, for radix_in/radix_out a whole number from 2 to 36); replies with the changed name = value line only. The change affects all later parsing and evaluation, is one undo step, and is saved with the session; an unknown name or value is a tool error. radix_in is the base typed numbers are read in, and radix_out the base results are shown in: with an output base other than 10, engine replies keep their base-10 canonical text and add one `base N:` line per result."
     )]
     async fn set_setting(
         &self,
@@ -1660,10 +1666,12 @@ fn text_blocks(format: ReplyFormat, first: String, second: Option<String>) -> Ve
 }
 
 /// An engine tool's reply: `Engine(Ok)` is the one-block success (the canonical text, carrying
-/// the note and the `warning: …` line when the answer has them) with
+/// the note and the `warning: …` line when the answer has them, plus one `base N: …` line per
+/// result when the session's output base is not 10) with
 /// `format` `compact` (the default) or `json` — `json` also carries the `structuredContent`
-/// object of [`engine_structured`] — and the two-block success (canonical text, then LaTeX)
-/// with `format` `text`; `Engine(Err)` and `Text(Err)` are tool errors (the backend answers
+/// object of [`engine_structured`] — and the two-block success (canonical text, then LaTeX in
+/// the output base) with `format` `text`; `Engine(Err)` and `Text(Err)` are tool errors (the
+/// backend answers
 /// parse and settings errors of a `RunOp` as `Text(Err)`), `Text(Ok)` is a one-block success,
 /// and any other reply is a tool error naming its kind.
 fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
@@ -1671,19 +1679,24 @@ fn engine_reply(reply: McpReply, format: ReplyFormat) -> CallToolResult {
         McpReply::Engine {
             response: Ok(output),
             entry,
+            style,
         } => {
-            let canonical = canonical_text(
-                &output.results,
-                output.note.as_deref(),
-                output.warning.as_deref(),
-            );
+            let note = output.note.as_deref();
+            let warning = output.warning.as_deref();
+            let canonical = canonical_text(&output.results, note, warning, &style);
             // The LaTeX form is a reply block in the `text` format and part of the `json`
-            // format's `structuredContent`; `compact` never prints it.
-            let latex = (format != ReplyFormat::Compact).then(|| latex_text(&output.results));
+            // format's `structuredContent`; `compact` never prints it. Both write the results in
+            // the session's output base.
+            let latex =
+                (format != ReplyFormat::Compact).then(|| latex_text(&output.results, &style));
             let structured = match (&latex, format) {
-                (Some(latex), ReplyFormat::Json) => {
-                    Some(engine_structured(&output, entry, &canonical, latex))
-                }
+                (Some(latex), ReplyFormat::Json) => Some(engine_structured(
+                    &output,
+                    entry,
+                    &plain_text(&output.results, note, warning),
+                    latex,
+                    &style,
+                )),
                 _ => None,
             };
             success_result(text_blocks(format, canonical, latex), structured)
@@ -1799,7 +1812,7 @@ fn screenshot_reply(reply: McpReply) -> CallToolResult {
 }
 
 /// The results' forms printed with `print`, joined by newlines.
-fn joined(results: &[Expr], print: fn(&Expr) -> String) -> String {
+fn joined(results: &[Expr], print: impl Fn(&Expr) -> String) -> String {
     let mut text = String::new();
     for (i, result) in results.iter().enumerate() {
         if i > 0 {
@@ -1811,18 +1824,51 @@ fn joined(results: &[Expr], print: fn(&Expr) -> String) -> String {
 }
 
 /// The canonical text of an engine result, as the compact reply's one text block carries it:
-/// the results' canonical texts joined by newlines, with the note on its own line when there is
-/// one, and the warning as a `warning: …` line after the results (and after the note line when
-/// there is one).
-fn canonical_text(results: &[Expr], note: Option<&str>, warning: Option<&str>) -> String {
-    let mut canonical = joined(results, print_canonical);
+/// the results' base-10 canonical texts joined by newlines, then — when the session's output
+/// base is not 10 — one `base N: …` line per result with the result written in that base, then
+/// the note on its own line when there is one, and the warning as a `warning: …` line after
+/// the results (and after the note line when there is one).
+fn canonical_text(
+    results: &[Expr],
+    note: Option<&str>,
+    warning: Option<&str>,
+    style: &NumberStyle,
+) -> String {
+    let mut text = joined(results, print_canonical);
+    // Base 10 writes the results as they are, so it gets no base line.
+    if style.radix != 10 {
+        for result in results {
+            push_line(
+                &mut text,
+                &format!(
+                    "base {}: {}",
+                    style.radix,
+                    print_canonical_in(result, style)
+                ),
+            );
+        }
+    }
+    append_note_warning(&mut text, note, warning);
+    text
+}
+
+/// The base-10 canonical text of the results with the note and the warning lines — the `json`
+/// reply's `canonical` field, which never carries a base line.
+fn plain_text(results: &[Expr], note: Option<&str>, warning: Option<&str>) -> String {
+    let mut text = joined(results, print_canonical);
+    append_note_warning(&mut text, note, warning);
+    text
+}
+
+/// Appends the note on its own line when there is one, and the warning as a `warning: …` line
+/// after it.
+fn append_note_warning(text: &mut String, note: Option<&str>, warning: Option<&str>) {
     if let Some(note) = note {
-        push_line(&mut canonical, note);
+        push_line(text, note);
     }
     if let Some(warning) = warning {
-        push_line(&mut canonical, &format!("warning: {warning}"));
+        push_line(text, &format!("warning: {warning}"));
     }
-    canonical
 }
 
 /// Appends `line` to `text` on its own line, unless `text` is empty.
@@ -1833,31 +1879,42 @@ fn push_line(text: &mut String, line: &str) {
     text.push_str(line);
 }
 
-/// The LaTeX forms of the results joined by newlines.
-fn latex_text(results: &[Expr]) -> String {
-    joined(results, print_latex)
+/// The LaTeX forms of the results in the base of `style`, joined by newlines.
+fn latex_text(results: &[Expr], style: &NumberStyle) -> String {
+    joined(results, |expr| print_latex_in(expr, style))
 }
 
 /// The `structuredContent` object of a `json`-format engine reply: the first result entry's
-/// `#n` line (`null` when the results did not land as entries), the canonical text of the
-/// reply's text block (`canonical`, the `warning: …` line included), the LaTeX text (`latex`),
-/// every result's MathML form joined by newlines, the note and the warning (`null` when there
-/// is none of each).
+/// `#n` line (`null` when the results did not land as entries), the base-10 canonical text of
+/// the reply (`canonical`, the `warning: …` line included), the LaTeX text in the output base
+/// (`latex`), every result's MathML form in the output base joined by newlines, the note and
+/// the warning (`null` when there is none of each), and — off base 10 — the `radix` object
+/// `{"base": N, "text": …}` with the results' texts in the output base (`null` in base 10).
 fn engine_structured(
     output: &EngineOutput,
     entry: Option<usize>,
     canonical: &str,
     latex: &str,
+    style: &NumberStyle,
 ) -> Value {
+    let radix = if style.radix == 10 {
+        Value::Null
+    } else {
+        json!({
+            "base": style.radix,
+            "text": joined(&output.results, |expr| print_canonical_in(expr, style)),
+        })
+    };
     json!({
         "entry": entry.map(|n| format!("#{n}")),
         "canonical": canonical,
         "latex": latex,
         "mathml": joined(&output.results, |expr| {
-            print_mathml(expr, None, &MathTheme::default())
+            print_mathml_in(expr, None, &MathTheme::default(), style)
         }),
         "note": output.note,
         "warning": output.warning,
+        "radix": radix,
     })
 }
 

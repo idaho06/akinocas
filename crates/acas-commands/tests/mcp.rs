@@ -13,7 +13,7 @@ use acas_engine::{
 };
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
-use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
+use acas_expr::{Expr, MathTheme, NumberStyle, print_canonical, print_latex, print_mathml};
 use acas_session::{AngleUnit, PanePlace, PlotView, Provenance};
 
 fn typed(text: &str) -> Expr {
@@ -128,6 +128,7 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let McpReply::Engine {
         response: got,
         entry,
+        ..
     } = &reply
     else {
         panic!("{reply:?}");
@@ -170,6 +171,7 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
         McpReply::Engine {
             response: Err(EngineError::Timeout),
             entry: None,
+            style: NumberStyle::new(10, 10),
         }
     );
     assert!(state.session.entries().is_empty());
@@ -1837,7 +1839,10 @@ fn answered_simplify(state: &mut AppState, expr: &str, transient: bool) -> (Engi
 fn a_transient_run_replies_like_any_run_but_appends_no_entry() {
     let mut state = AppState::new();
     let (_, reply) = answered_simplify(&mut state, "2x+3x", true);
-    let McpReply::Engine { response, entry } = &reply else {
+    let McpReply::Engine {
+        response, entry, ..
+    } = &reply
+    else {
         panic!("{reply:?}");
     };
     assert_eq!(
@@ -1911,7 +1916,8 @@ fn a_transient_run_that_fails_replies_the_error_and_appends_nothing() {
             &reply,
             McpReply::Engine {
                 response: Err(EngineError::Timeout),
-                entry: None
+                entry: None,
+                ..
             }
         ),
         "{reply:?}"

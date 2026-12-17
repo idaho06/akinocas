@@ -4,7 +4,9 @@
 //! parentheses the tree needs; [`parse_canonical`] reads it back in the fixed canonical context
 //!: word mode, no implicit multiplication, every `name(` a function application. For every
 //! tree the parser produces, and for normal-form trees with same-head groups,
-//! `parse_canonical(&print_canonical(e)) == Ok(e)`.
+//! `parse_canonical(&print_canonical(e)) == Ok(e)`. [`print_canonical_in`] writes the same
+//! syntax with every number in the base of the [`NumberStyle`] it is given; base 10 prints
+//! exactly as [`print_canonical`], so canonical text itself never changes.
 
 use super::{
     IntervalPrint, Level, SumTerm, declaration_parts, factor_level, interval_print, is_int_one,
@@ -15,11 +17,22 @@ use crate::error::ParseError;
 use crate::names::{
     PIECEWISE_FUNCTION, SOLVE_FUNCTION, capitalize_first, is_piecewise_function, is_solve_function,
 };
+use crate::radix::{NumberStyle, decimal_in_base, written_integer};
+
+/// The base-10 radix, the base [`print_canonical`] writes numbers in.
+const RADIX_TEN: u32 = 10;
 
 /// Prints `expr` as canonical text.
 pub fn print_canonical(expr: &Expr) -> String {
+    print_canonical_in(expr, &NumberStyle::default())
+}
+
+/// Prints `expr` as canonical text, writing every number — integers, the parts of a fraction,
+/// exponents, decimals — in the base of `style` (see [`NumberStyle`]). Base 10 prints exactly
+/// as [`print_canonical`].
+pub fn print_canonical_in(expr: &Expr, style: &NumberStyle) -> String {
     let mut out = String::new();
-    write_expr(expr, Level::Relation, &mut out);
+    write_expr(style, expr, Level::Relation, &mut out);
     out
 }
 
@@ -33,93 +46,93 @@ pub fn parse_canonical(text: &str) -> Result<Expr, ParseError> {
 
 /// Appends `expr` to `out`, parenthesised when its level is below `min`, the level the
 /// surrounding position requires.
-fn write_expr(expr: &Expr, min: Level, out: &mut String) {
+fn write_expr(style: &NumberStyle, expr: &Expr, min: Level, out: &mut String) {
     if level_of(expr) < min {
         out.push('(');
-        write_bare(expr, out);
+        write_bare(style, expr, out);
         out.push(')');
     } else {
-        write_bare(expr, out);
+        write_bare(style, expr, out);
     }
 }
 
 /// Appends `expr` to `out` without the parentheses [`write_expr`] would add.
-fn write_bare(expr: &Expr, out: &mut String) {
+fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
     match expr {
-        Expr::Int(n) => out.push_str(&n.to_string()),
-        Expr::Decimal(d) => write_decimal(d, out),
+        Expr::Int(n) => out.push_str(&written_integer(n, style.radix)),
+        Expr::Decimal(d) => write_decimal(style, d, out),
         Expr::Sym(name) => out.push_str(name.as_str()),
         // An exact fraction prints as a quotient.
         Expr::Rational(r) => {
             let num = Expr::Int(r.numer().clone());
             let den = Expr::Int(r.denom().clone());
-            write_expr(&num, Level::Product, out);
+            write_expr(style, &num, Level::Product, out);
             out.push('/');
-            write_expr(&den, Level::Power, out);
+            write_expr(style, &den, Level::Power, out);
         }
         Expr::Node(head, children) => match head {
-            Head::Add => write_sum(children, out),
-            Head::Mul => write_product(children, out),
-            Head::Div => write_binary(children, out, |a, b, out| {
-                write_expr(a, Level::Product, out);
+            Head::Add => write_sum(style, children, out),
+            Head::Mul => write_product(style, children, out),
+            Head::Div => write_binary(style, children, out, |style, a, b, out| {
+                write_expr(style, a, Level::Product, out);
                 out.push('/');
-                write_expr(b, Level::Power, out);
+                write_expr(style, b, Level::Power, out);
             }),
-            Head::Neg => write_unary(children, out, |u, out| {
+            Head::Neg => write_unary(style, children, out, |style, u, out| {
                 out.push('-');
-                write_after_minus(u, Level::Neg, out);
+                write_after_minus(style, u, Level::Neg, out);
             }),
-            Head::Pow => write_binary(children, out, |a, b, out| {
-                write_expr(a, Level::Postfix, out);
+            Head::Pow => write_binary(style, children, out, |style, a, b, out| {
+                write_expr(style, a, Level::Postfix, out);
                 out.push('^');
-                write_expr(b, Level::Neg, out);
+                write_expr(style, b, Level::Neg, out);
             }),
             // Derive's postfix transpose: the operand at postfix level followed by a
             // backquote (`A``), parenthesised like the operand of `!`.
-            Head::Transpose => write_unary(children, out, |a, out| {
-                write_expr(a, Level::Postfix, out);
+            Head::Transpose => write_unary(style, children, out, |style, a, out| {
+                write_expr(style, a, Level::Postfix, out);
                 out.push('`');
             }),
-            Head::Factorial => write_unary(children, out, |a, out| {
-                write_expr(a, Level::Postfix, out);
+            Head::Factorial => write_unary(style, children, out, |style, a, out| {
+                write_expr(style, a, Level::Postfix, out);
                 out.push('!');
             }),
             Head::Eq | Head::Ne | Head::Lt | Head::Le | Head::Gt | Head::Ge => {
                 match relation_op(head) {
-                    Some(op) => write_binary(children, out, |l, r, out| {
-                        write_expr(l, Level::Sum, out);
+                    Some(op) => write_binary(style, children, out, |style, l, r, out| {
+                        write_expr(style, l, Level::Sum, out);
                         out.push_str(op);
-                        write_expr(r, Level::Sum, out);
+                        write_expr(style, r, Level::Sum, out);
                     }),
-                    None => write_list(children, out),
+                    None => write_list(style, children, out),
                 }
             }
             Head::Chain(kind) => match children.as_slice() {
                 [lo, mid, hi] => {
-                    write_expr(lo, Level::Sum, out);
+                    write_expr(style, lo, Level::Sum, out);
                     out.push_str(lt_op(kind.lower_closed()));
-                    write_expr(mid, Level::Sum, out);
+                    write_expr(style, mid, Level::Sum, out);
                     out.push_str(lt_op(kind.upper_closed()));
-                    write_expr(hi, Level::Sum, out);
+                    write_expr(style, hi, Level::Sum, out);
                 }
-                _ => write_list(children, out),
+                _ => write_list(style, children, out),
             },
-            Head::Declare => write_declare(children, out),
-            Head::Define => write_binary(children, out, |target, rhs, out| {
-                write_expr(target, Level::Sum, out);
+            Head::Declare => write_declare(style, children, out),
+            Head::Define => write_binary(style, children, out, |style, target, rhs, out| {
+                write_expr(style, target, Level::Sum, out);
                 out.push_str(" := ");
-                write_expr(rhs, Level::Relation, out);
+                write_expr(style, rhs, Level::Relation, out);
             }),
-            Head::Fn(name) if is_solve_function(name.as_str()) => write_solve(children, out),
+            Head::Fn(name) if is_solve_function(name.as_str()) => write_solve(style, children, out),
             Head::Fn(name) if is_piecewise_function(name.as_str()) => {
-                write_piecewise(children, out)
+                write_piecewise(style, children, out)
             }
-            Head::Fn(name) | Head::Call(name) => write_call(name.as_str(), children, out),
-            Head::Opaque(name) => write_call(name, children, out),
+            Head::Fn(name) | Head::Call(name) => write_call(style, name.as_str(), children, out),
+            Head::Opaque(name) => write_call(style, name, children, out),
             Head::Vector => {
                 // A vector may hold relations, so its items print at relation level.
                 out.push('[');
-                write_items(children, Level::Relation, out);
+                write_items(style, children, Level::Relation, out);
                 out.push(']');
             }
             Head::Matrix => {
@@ -129,16 +142,16 @@ fn write_bare(expr: &Expr, out: &mut String) {
                         out.push_str(", ");
                     }
                     // A row is a vector, so it prints with its own brackets.
-                    write_bare(row, out);
+                    write_bare(style, row, out);
                 }
                 out.push(']');
             }
-            Head::Diff => write_calculus("diff", children, out),
-            Head::Integral => write_calculus("int", children, out),
-            Head::Limit => write_calculus("lim", children, out),
-            Head::Sum => write_calculus("sum", children, out),
-            Head::Product => write_calculus("prod", children, out),
-            Head::Taylor => write_calculus("taylor", children, out),
+            Head::Diff => write_calculus(style, "diff", children, out),
+            Head::Integral => write_calculus(style, "int", children, out),
+            Head::Limit => write_calculus(style, "lim", children, out),
+            Head::Sum => write_calculus(style, "sum", children, out),
+            Head::Product => write_calculus(style, "prod", children, out),
+            Head::Taylor => write_calculus(style, "taylor", children, out),
         },
     }
 }
@@ -147,14 +160,14 @@ fn write_bare(expr: &Expr, out: &mut String) {
 /// ` (0, inf)`, ` [0, inf)`, ` (-inf, 0)` or ` (-inf, 0]` for the four stored words, or
 /// ` (lower, upper)` with each end's own brackets for a range of exact bounds — and nothing
 /// for `all`.
-fn write_declare(children: &[Expr], out: &mut String) {
+fn write_declare(style: &NumberStyle, children: &[Expr], out: &mut String) {
     match declaration_parts(children) {
         Some((name, domain, interval)) => {
             let Some(printed) = interval_print(children, interval) else {
-                write_list(children, out);
+                write_list(style, children, out);
                 return;
             };
-            write_expr(name, Level::Sum, out);
+            write_expr(style, name, Level::Sum, out);
             out.push_str(" :∈ ");
             out.push_str(&capitalize_first(domain));
             match printed {
@@ -171,92 +184,97 @@ fn write_declare(children: &[Expr], out: &mut String) {
                 IntervalPrint::Range((open, lower), (close, upper)) => {
                     out.push(' ');
                     out.push(open);
-                    write_expr(lower, Level::Relation, out);
+                    write_expr(style, lower, Level::Relation, out);
                     out.push_str(", ");
-                    write_expr(upper, Level::Relation, out);
+                    write_expr(style, upper, Level::Relation, out);
                     out.push(close);
                 }
                 IntervalPrint::All => {}
             }
         }
-        None => write_list(children, out),
+        None => write_list(style, children, out),
     }
 }
 
-/// Appends the canonical text of `d`: `{mantissa}e{exp10}` for a non-negative exponent,
-/// decimal-point form for a negative one (`1.50`, `0.0015`, `0.0`).
-fn write_decimal(d: &Decimal, out: &mut String) {
-    if d.exp10 >= 0 {
-        out.push_str(&d.mantissa.to_string());
-        out.push('e');
-        out.push_str(&d.exp10.to_string());
+/// Appends the text of `d` in the base of `style`: the canonical base-10 digits —
+/// `{mantissa}e{exp10}` for a non-negative exponent, decimal-point form for a negative one
+/// (`1.50`, `0.0015`, `0.0`) — in base 10, and the value written positionally in the other
+/// base (see [`decimal_in_base`]).
+fn write_decimal(style: &NumberStyle, d: &Decimal, out: &mut String) {
+    if style.radix == RADIX_TEN {
+        if d.exp10 >= 0 {
+            out.push_str(&d.mantissa.to_string());
+            out.push('e');
+            out.push_str(&d.exp10.to_string());
+        } else {
+            write_decimal_point(out, &d.mantissa, d.exp10);
+        }
     } else {
-        write_decimal_point(out, &d.mantissa, d.exp10);
+        out.push_str(&decimal_in_base(d, style.radix, style.digits));
     }
 }
 
 /// Appends an `Add`: terms at product level, each later term as [`sum_term`] decides — so no
 /// sign ever follows a sign. The parser reads a full product after the `-` (so `a - 2*x`,
 /// `a - (b + c)`).
-fn write_sum(terms: &[Expr], out: &mut String) {
+fn write_sum(style: &NumberStyle, terms: &[Expr], out: &mut String) {
     for (i, term) in terms.iter().enumerate() {
         if i > 0 {
             match sum_term(term, false) {
                 SumTerm::Sub(u) => {
                     out.push_str(" - ");
-                    write_after_minus(&u, Level::Product, out);
+                    write_after_minus(style, &u, Level::Product, out);
                     continue;
                 }
                 SumTerm::Wrapped(wrapped) => {
                     out.push_str(" + ");
                     out.push('(');
-                    write_bare(wrapped, out);
+                    write_bare(style, wrapped, out);
                     out.push(')');
                     continue;
                 }
                 SumTerm::Plain => out.push_str(" + "),
             }
         }
-        write_expr(term, Level::Product, out);
+        write_expr(style, term, Level::Product, out);
     }
 }
 
 /// Appends `u` where a minus sign has just been printed, at level `min`: parenthesised when
 /// its printed text starts with a minus, so the two signs never end up in a row.
-fn write_after_minus(u: &Expr, min: Level, out: &mut String) {
+fn write_after_minus(style: &NumberStyle, u: &Expr, min: Level, out: &mut String) {
     if leading_minus(u, false) {
         out.push('(');
-        write_bare(u, out);
+        write_bare(style, u, out);
         out.push(')');
     } else {
-        write_expr(u, min, out);
+        write_expr(style, u, min, out);
     }
 }
 
 /// Appends a `Mul`: factors joined by `*`, the first at product level (a leading `-` or `/`
 /// stays bare: `-2*x^2`, `a/b*c`), the rest at power level (parenthesised there: `a*(b/c)`,
 /// `a*(-b)`); see [`factor_level`] for a nested group: `(a*b)*c`.
-fn write_product(factors: &[Expr], out: &mut String) {
+fn write_product(style: &NumberStyle, factors: &[Expr], out: &mut String) {
     for (i, factor) in factors.iter().enumerate() {
         if i > 0 {
             out.push('*');
         }
-        write_expr(factor, factor_level(i, factor), out);
+        write_expr(style, factor, factor_level(i, factor), out);
     }
 }
 
-/// Appends `name(args)` with the arguments at sum level: no space before the `(`, `, `
-/// between the arguments.
-fn write_call(name: &str, args: &[Expr], out: &mut String) {
+/// Appends `name(args)` with the arguments at sum level: no space before the `(`, `, `\n/// between the arguments.
+fn write_call(style: &NumberStyle, name: &str, args: &[Expr], out: &mut String) {
     out.push_str(name);
     out.push('(');
-    write_items(args, Level::Sum, out);
+    write_items(style, args, Level::Sum, out);
     out.push(')');
 }
 
 /// Appends `solve(eq, unknowns)`: the equation (child 0) at relation level, so it needs no
 /// parentheses, the unknowns at sum level like any other arguments.
-fn write_solve(children: &[Expr], out: &mut String) {
+fn write_solve(style: &NumberStyle, children: &[Expr], out: &mut String) {
     out.push_str(SOLVE_FUNCTION);
     out.push('(');
     for (i, arg) in children.iter().enumerate() {
@@ -264,7 +282,7 @@ fn write_solve(children: &[Expr], out: &mut String) {
             out.push_str(", ");
         }
         let min = if i == 0 { Level::Relation } else { Level::Sum };
-        write_expr(arg, min, out);
+        write_expr(style, arg, min, out);
     }
     out.push(')');
 }
@@ -272,7 +290,7 @@ fn write_solve(children: &[Expr], out: &mut String) {
 /// Appends `piecewise(v1, c1, …)`: each case's value (see [`piecewise_cases`]) at sum level
 /// like any other argument, its condition at relation level, so a relation needs no
 /// parentheses.
-fn write_piecewise(children: &[Expr], out: &mut String) {
+fn write_piecewise(style: &NumberStyle, children: &[Expr], out: &mut String) {
     out.push_str(PIECEWISE_FUNCTION);
     out.push('(');
     let mut first = true;
@@ -281,17 +299,17 @@ fn write_piecewise(children: &[Expr], out: &mut String) {
             out.push_str(", ");
         }
         first = false;
-        write_expr(value, Level::Sum, out);
+        write_expr(style, value, Level::Sum, out);
         if let Some(condition) = condition {
             out.push_str(", ");
-            write_expr(condition, Level::Relation, out);
+            write_expr(style, condition, Level::Relation, out);
         }
     }
     out.push(')');
 }
 
 /// Appends a calculus node as `keyword(args)`; `diff` drops a trailing order of 1.
-fn write_calculus(keyword: &str, children: &[Expr], out: &mut String) {
+fn write_calculus(style: &NumberStyle, keyword: &str, children: &[Expr], out: &mut String) {
     let mut args = children;
     if keyword == "diff"
         && let [rest @ .., last] = children
@@ -299,16 +317,16 @@ fn write_calculus(keyword: &str, children: &[Expr], out: &mut String) {
     {
         args = rest;
     }
-    write_call(keyword, args, out);
+    write_call(style, keyword, args, out);
 }
 
 /// Appends `items` at level `min`, separated by `, `.
-fn write_items(items: &[Expr], min: Level, out: &mut String) {
+fn write_items(style: &NumberStyle, items: &[Expr], min: Level, out: &mut String) {
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        write_expr(item, min, out);
+        write_expr(style, item, min, out);
     }
 }
 
@@ -333,29 +351,39 @@ fn lt_op(closed: bool) -> &'static str {
 
 /// Fallback for a node whose arity is not the normal one (never reached for normal-form trees):
 /// the children at atom level in parentheses.
-fn write_list(children: &[Expr], out: &mut String) {
+fn write_list(style: &NumberStyle, children: &[Expr], out: &mut String) {
     out.push('(');
     for (i, child) in children.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        write_expr(child, Level::Atom, out);
+        write_expr(style, child, Level::Atom, out);
     }
     out.push(')');
 }
 
 /// Appends a unary node via `f(u)`, falling back to [`write_list`] when the arity is not 1.
-fn write_unary(children: &[Expr], out: &mut String, f: impl FnOnce(&Expr, &mut String)) {
+fn write_unary(
+    style: &NumberStyle,
+    children: &[Expr],
+    out: &mut String,
+    f: impl FnOnce(&NumberStyle, &Expr, &mut String),
+) {
     match children {
-        [u] => f(u, out),
-        _ => write_list(children, out),
+        [u] => f(style, u, out),
+        _ => write_list(style, children, out),
     }
 }
 
 /// Appends a binary node via `f(a, b)`, falling back to [`write_list`] when the arity is not 2.
-fn write_binary(children: &[Expr], out: &mut String, f: impl FnOnce(&Expr, &Expr, &mut String)) {
+fn write_binary(
+    style: &NumberStyle,
+    children: &[Expr],
+    out: &mut String,
+    f: impl FnOnce(&NumberStyle, &Expr, &Expr, &mut String),
+) {
     match children {
-        [a, b] => f(a, b, out),
-        _ => write_list(children, out),
+        [a, b] => f(style, a, b, out),
+        _ => write_list(style, children, out),
     }
 }

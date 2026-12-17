@@ -15,10 +15,12 @@ use acas_engine::{
     FactorAmount, LogMode, SimplifyOptions, TrigMode,
 };
 use acas_expr::build::eq;
-use acas_expr::{Expr, Path};
+use acas_expr::radix::working_digits;
+use acas_expr::{Expr, NumberStyle, Path};
 use acas_session::{ArgValue, EntryId};
 
 use crate::args::{default_args, int, text, vars};
+use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
 use crate::mcp::{McpReply, entry_line, send};
@@ -73,13 +75,28 @@ pub(crate) fn cancel(state: &AppState) -> Vec<Effect> {
 
 /// The MCP `cancel_run` request: cancels the pending job — the one [`Effect::CancelEngine`],
 /// exactly as [`cancel`] — but only when an MCP request started it (the pending job's
-/// `mcp_reply` is `Some`); a job the window started is left alone. With nothing pending: no
+/// `mcp` is `Some`); a job the window started is left alone. With nothing pending: no
 /// effects.
 pub(crate) fn cancel_mcp(state: &AppState) -> Vec<Effect> {
     match state.pending.as_ref() {
-        Some(pending) if pending.mcp_reply.is_some() => cancel(state),
+        Some(pending) if pending.mcp.is_some() => cancel(state),
         _ => Vec::new(),
     }
+}
+
+/// What an MCP request waiting on a job needs when the job answers: its reply channel,
+/// whether the run is transient (no result lands as an entry, see [`engine_done`]), and the
+/// number style the reply's results are written in (see [`reply_style`]).
+#[derive(Clone, Debug)]
+pub(crate) struct McpReplyPlan {
+    /// The MCP reply channel: the engine's answer goes to it in [`engine_done`], success or
+    /// failure.
+    pub(crate) reply: Sender<McpReply>,
+    /// Whether the run is transient: the answer is replied as usual, but no result lands as
+    /// an entry.
+    pub(crate) transient: bool,
+    /// The number style of the run's reply.
+    pub(crate) style: NumberStyle,
 }
 
 /// An engine job that was started but whose result has not arrived yet. While one is pending
@@ -96,15 +113,12 @@ pub(crate) struct Pending {
     target: JobTarget,
     /// What the job computes.
     kind: PendingKind,
-    /// The MCP reply channel, when an MCP request started the job: the engine's answer goes to
-    /// it in [`engine_done`], success or failure — an engine reply for a run request, the new
-    /// entry's `#n` line for a trailing-`=` append — with the first appended result entry's
-    /// 1-based position when the results landed. `None` for jobs the UI started.
-    pub(crate) mcp_reply: Option<Sender<McpReply>>,
-    /// Whether the MCP request that started the job was transient: the answer is replied as
-    /// usual, but no result lands as an entry (see [`engine_done`]). Always `false` for jobs
-    /// the UI started.
-    pub(crate) transient: bool,
+    /// The MCP request waiting on the job, when an MCP request started it — the engine's
+    /// answer goes to its channel in [`engine_done`], success or failure — an engine reply for
+    /// a run request, the new entry's `#n` line for a trailing-`=` append, with the first
+    /// appended result entry's 1-based position when the results landed. `None` for jobs the
+    /// UI started.
+    pub(crate) mcp: Option<McpReplyPlan>,
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
@@ -302,8 +316,8 @@ pub(crate) fn start_guess_mcp(
 
 /// The trailing `=`'s guess job: a Simplify of `expr` decoded from the `algebra.simplify` spec
 /// `spec`'s default arguments exactly as [`command_op`] does; when it is done,
-/// `expr = result` is appended as typed. `mcp_reply` rides on the pending job when an MCP
-/// `append` started the job, so its reply channel gets the answer in [`engine_done`].
+/// `expr = result` is appended as typed. `mcp_reply` rides on the pending job's `mcp` plan when
+/// an MCP `append` started the job, so its reply channel gets the answer in [`engine_done`].
 fn guess_job(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -358,7 +372,6 @@ pub(crate) fn start_plot_simplify(
             PendingKind::Plot,
             request,
             None,
-            false,
         ),
         Err(error) => {
             state.error(format!("Plot: {error}"));
@@ -403,6 +416,7 @@ pub(crate) fn start_mcp(
     }
     // An MCP request's job takes the MCP's own default digits; the window's preference is the
     // default of a job it started.
+    let style = reply_style(state, &op, MCP_DEFAULT_DIGITS);
     match request(state, op, MCP_DEFAULT_DIGITS) {
         Ok(mut engine_request) => {
             engine_request.time_limit_ms = options.time_limit_ms;
@@ -423,8 +437,11 @@ pub(crate) fn start_mcp(
                     then: Then::None,
                 },
                 engine_request,
-                Some(reply),
-                options.transient,
+                Some(McpReplyPlan {
+                    reply,
+                    transient: options.transient,
+                    style,
+                }),
             )
         }
         Err(error) => {
@@ -453,7 +470,7 @@ pub(crate) fn engine_done(
     let Some(pending) = take_pending(state, job) else {
         return Vec::new();
     };
-    let mcp_reply = pending.mcp_reply.clone();
+    let mcp = pending.mcp.clone();
     // The answer replaces whatever the status line said while the job ran (the busy refusal).
     state.message = None;
     // A trailing-`=` append that started this job waits with a text reply, not the engine
@@ -462,52 +479,54 @@ pub(crate) fn engine_done(
     match response {
         Ok(output) if output.results.is_empty() && output.note.is_none() => {
             fail(state, registry, &pending, "the engine gave no result");
-            send_done_reply(state, &mcp_reply, guess, &Ok(output), None);
+            send_done_reply(state, &mcp, guess, &Ok(output), None);
             Vec::new()
         }
         Ok(output) => {
             // A transient run lands no entry: the reply carries the output alone, with no
             // position, and the session (undo steps, selection) is left alone. Nothing else
             // consumes the output, so the reply gets it by move instead of a clone.
-            let (effects, first, reply_output) = if pending.transient {
-                (Vec::new(), None, mcp_reply.as_ref().map(|_| output))
+            let transient = mcp.as_ref().is_some_and(|plan| plan.transient);
+            let (effects, first, reply_output) = if transient {
+                (Vec::new(), None, mcp.as_ref().map(|_| output))
             } else {
                 // The reply needs the output after `finish_ok` consumed it, so clone it only
                 // when an MCP request is actually waiting for it.
-                let reply_output = mcp_reply.as_ref().map(|_| output.clone());
+                let reply_output = mcp.as_ref().map(|_| output.clone());
                 let (effects, first) = finish_ok(state, registry, pending, output);
                 (effects, first, reply_output)
             };
             if let Some(output) = reply_output {
-                send_done_reply(state, &mcp_reply, guess, &Ok(output), first);
+                send_done_reply(state, &mcp, guess, &Ok(output), first);
             }
             effects
         }
         Err(EngineError::Cancelled) => {
             fail(state, registry, &pending, "aborted");
-            send_done_reply(state, &mcp_reply, guess, &Err(EngineError::Cancelled), None);
+            send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), None);
             Vec::new()
         }
         Err(error) => {
             fail(state, registry, &pending, &error);
-            send_done_reply(state, &mcp_reply, guess, &Err(error), None);
+            send_done_reply(state, &mcp, guess, &Err(error), None);
             Vec::new()
         }
     }
 }
 
-/// Sends the reply of the finished job to the MCP request waiting on `reply`, when there is
-/// one. A run request's reply is the engine `response`, with the first appended result entry's
-/// 1-based position when `first` landed as an entry; a trailing-`=` append's reply is a text —
-/// the new entry's `#n` line when `first` landed, the error's text otherwise.
+/// Sends the reply of the finished job to the MCP request waiting on `mcp`, when there is one.
+/// A run request's reply is the engine `response` with the number style the run asked for, plus
+/// the first appended result entry's 1-based position when `first` landed as an entry; a
+/// trailing-`=` append's reply is a text — the new entry's `#n` line when `first` landed, the
+/// error's text otherwise.
 fn send_done_reply(
     state: &AppState,
-    reply: &Option<Sender<McpReply>>,
+    mcp: &Option<McpReplyPlan>,
     guess: bool,
     response: &EngineResponse,
     first: Option<EntryId>,
 ) {
-    let Some(reply) = reply else {
+    let Some(plan) = mcp else {
         return;
     };
     if guess {
@@ -516,14 +535,15 @@ fn send_done_reply(
             (Ok(_), None) => Err("the engine gave no result".to_owned()),
             (Err(error), _) => Err(error.to_string()),
         };
-        send(reply, McpReply::Text(text));
+        send(&plan.reply, McpReply::Text(text));
     } else {
         let entry = first.and_then(|id| state.session.position_of(id));
         send(
-            reply,
+            &plan.reply,
             McpReply::Engine {
                 response: response.clone(),
                 entry,
+                style: plan.style,
             },
         );
     }
@@ -541,9 +561,9 @@ pub(crate) fn engine_unavailable(
     if let Some(pending) = take_pending(state, job) {
         let error = format!("engine not available: {reason}");
         if matches!(&pending.kind, PendingKind::Guess { .. })
-            && let Some(reply) = &pending.mcp_reply
+            && let Some(plan) = &pending.mcp
         {
-            send(reply, McpReply::Text(Err(error.clone())));
+            send(&plan.reply, McpReply::Text(Err(error.clone())));
         }
         fail(state, registry, &pending, &error);
     }
@@ -599,15 +619,20 @@ fn start(
     kind: PendingKind,
     mcp_reply: Option<Sender<McpReply>>,
 ) -> Vec<Effect> {
-    // A job an MCP request started (the `mcp_reply` channel is its) falls back to the MCP's
-    // default digits; the window's jobs fall back to its preference.
+    // An MCP request's job takes the MCP's own default digits; the window's preference is the
+    // default of a job it started.
     let default_digits = if mcp_reply.is_some() {
         MCP_DEFAULT_DIGITS
     } else {
         window_default_digits(state)
     };
+    let mcp = mcp_reply.map(|reply| McpReplyPlan {
+        reply,
+        transient: false,
+        style: reply_style(state, &op, default_digits),
+    });
     match request(state, op, default_digits) {
-        Ok(request) => start_job(state, &spec.id, target, kind, request, mcp_reply, false),
+        Ok(request) => start_job(state, &spec.id, target, kind, request, mcp),
         Err(error) => {
             state.error(error_message(
                 state,
@@ -616,8 +641,8 @@ fn start(
                 target.selection.as_ref(),
                 &error,
             ));
-            if let Some(reply) = &mcp_reply {
-                send(reply, McpReply::Text(Err(error.to_string())));
+            if let Some(plan) = &mcp {
+                send(&plan.reply, McpReply::Text(Err(error.to_string())));
             }
             Vec::new()
         }
@@ -628,8 +653,10 @@ fn start(
 /// assumptions, so the declarations reach the engine —
 /// and the preferred time limit. The significant digits fall back to `default_digits`, the
 /// surface's own default when the session does not set `digits` — the window's preference, or
-/// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. An assumption that does not parse
-/// is an error.
+/// [`MCP_DEFAULT_DIGITS`] for a job an MCP request started. Off base 10 an approximation is
+/// sent with enough decimal digits for its `digits` in the output base, and so is the
+/// precision the settings carry; in base 10 the numbers are unchanged. An assumption that
+/// does not parse is an error.
 fn request(
     state: &AppState,
     op: EngineOp,
@@ -639,13 +666,39 @@ fn request(
     // the request, so the declarations reach the engine.
     let mut settings = state.session.settings().clone();
     settings.assumptions = state.session.assumptions();
+    let radix_out = settings.radix_out;
+    // Base 10 needs no guard digits: the requested digits are sent as they are.
+    let op = match op {
+        EngineOp::Approximate { expr, digits } if radix_out != 10 => EngineOp::Approximate {
+            expr,
+            digits: working_digits(digits, radix_out),
+        },
+        op => op,
+    };
+    let mut eval = eval_settings(&settings, default_digits)?;
+    if radix_out != 10 {
+        eval.precision_digits = working_digits(eval.precision_digits, radix_out);
+    }
     Ok(EngineRequest {
         op,
         env: env_from(state.session.definitions()),
-        settings: eval_settings(&settings, default_digits)?,
+        settings: eval,
         time_limit_ms: state.prefs.time_limit_ms(),
         order: state.prefs.evaluation_order,
     })
+}
+
+/// The number style an MCP run's reply writes its results in: the session's output radix with
+/// the digits the run asked for — an Approximate op's own digits (the call's, the session's
+/// or the surface's default), else the session's `digits` or `default_digits`, as
+/// [`display_style`] gives them.
+pub(crate) fn reply_style(state: &AppState, op: &EngineOp, default_digits: u32) -> NumberStyle {
+    match op {
+        EngineOp::Approximate { digits, .. } => {
+            NumberStyle::new(state.session.settings().radix_out, *digits)
+        }
+        _ => display_style(state.session.settings(), default_digits),
+    }
 }
 
 /// The window's own default digits for an engine request: the `approximate_digits` preference,
@@ -657,9 +710,9 @@ fn window_default_digits(state: &AppState) -> u32 {
         .clamp(*DIGITS_RANGE.start(), *DIGITS_RANGE.end()) as u32
 }
 
-/// Starts a job: takes the next job id, increments it, records the pending job — carrying
-/// `mcp_reply` and `transient` when an MCP request started the job, so the engine's answer
-/// reaches the request's reply channel (see [`engine_done`]) — and returns the one
+/// Starts a job: takes the next job id, increments it, records the pending job — carrying the
+/// waiting MCP request's `mcp` plan when an MCP request started the job, so the engine's
+/// answer reaches the request's reply channel (see [`engine_done`]) — and returns the one
 /// [`Effect::RunEngine`]. A second job is never started while one is pending: the callers
 /// refuse an engine command while the app is busy — [`start_mcp`] replies the busy message on
 /// the request's reply channel — except the "run and simplify" chain, which starts its next
@@ -671,8 +724,7 @@ fn start_job(
     target: JobTarget,
     kind: PendingKind,
     request: EngineRequest,
-    mcp_reply: Option<Sender<McpReply>>,
-    transient: bool,
+    mcp: Option<McpReplyPlan>,
 ) -> Vec<Effect> {
     let job = JobId(state.next_job);
     state.next_job += 1;
@@ -681,8 +733,7 @@ fn start_job(
         command: command.clone(),
         target,
         kind,
-        mcp_reply,
-        transient,
+        mcp,
     });
     vec![Effect::RunEngine(job, request)]
 }

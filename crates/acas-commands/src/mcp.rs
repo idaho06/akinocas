@@ -16,8 +16,8 @@ use acas_expr::names::{
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::{
-    Expr, Head, MathTheme, Name, ParseError, ParseErrorKind, build, print_canonical, print_latex,
-    print_mathml, substitute,
+    Expr, Head, MathTheme, Name, NumberStyle, ParseError, ParseErrorKind, build, print_canonical,
+    print_canonical_in, print_latex, print_mathml, substitute,
 };
 use acas_plot::png::{DEFAULT_SIZE, render_png};
 use acas_plot::svg::{SvgCurve, render};
@@ -31,6 +31,7 @@ use acas_session::{
 };
 
 use crate::declare_form::{NameError, checked_name_text, parse_declaration};
+use crate::display::display_style;
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
@@ -262,8 +263,8 @@ pub enum McpRequestKind {
     /// List the session's settings, one `name = value` line each.
     Settings,
     /// Set one session setting to `value` (`name` is `input_mode`, `implicit_mul`, `domain`,
-    /// `angle_unit`, `precision` or `digits`), one undo step, and reply the changed
-    /// `name = value` line.
+    /// `angle_unit`, `precision`, `digits`, `radix_in` or `radix_out`), one undo step, and
+    /// reply the changed `name = value` line.
     SetSetting {
         /// The setting's name.
         name: String,
@@ -375,12 +376,15 @@ pub enum McpReply {
     /// A parsed expression's three forms, or the parse error's message.
     Parse(Result<ParsedForms, String>),
     /// An engine response, plus the first appended result entry's 1-based position when the
-    /// results landed as entries.
+    /// results landed as entries, and the number style the reply's results are written in.
     Engine {
         /// The engine's answer.
         response: EngineResponse,
         /// The first result entry's 1-based position, when results were appended.
         entry: Option<usize>,
+        /// The number style of the run's reply: the session's output radix with the digits the
+        /// run asked for (see `run::reply_style`).
+        style: NumberStyle,
     },
     /// The plotted curves' 1-based indices and their shared SVG document, or why they are not
     /// plottable.
@@ -688,10 +692,11 @@ fn undo_redo_reply(state: &mut AppState, undo: bool, reply: &Sender<McpReply>) {
     send(reply, McpReply::Text(Ok(text)));
 }
 
-/// The MCP `settings`: the session's settings as one `name = value` line each — the six
+/// The MCP `settings`: the session's settings as one `name = value` line each — the eight
 /// settings in a fixed order, spelled as the session file spells them (`digits` as its number,
 /// or `default` when the session leaves it to the surface), then the assumptions as typed joined
-/// with `", "`, or `(none)` when there are none.
+/// with `", "`, or `(none)` when there are none. When the input base is not 10, one more line
+/// follows the assumptions: `note: typed numbers are read in base N`.
 fn settings_text(settings: &SessionSettings) -> String {
     let assumptions = if settings.assumptions.is_empty() {
         "(none)".to_owned()
@@ -702,20 +707,33 @@ fn settings_text(settings: &SessionSettings) -> String {
         Some(digits) => digits.to_string(),
         None => "default".to_owned(),
     };
-    format!(
+    let mut text = format!(
         "input_mode = {}\n\
          implicit_mul = {}\n\
          domain = {}\n\
          angle_unit = {}\n\
          precision = {}\n\
          digits = {digits}\n\
+         radix_in = {}\n\
+         radix_out = {}\n\
          assumptions = {assumptions}",
         name_of(&INPUT_MODES, settings.input_mode),
         name_of(&IMPLICIT_MULS, settings.implicit_mul),
         name_of(&DOMAINS, settings.domain),
         name_of(&ANGLE_UNITS, settings.angle_unit),
         name_of(&PRECISIONS, settings.precision),
-    )
+        settings.radix_in,
+        settings.radix_out,
+    );
+    // Base 10 reads typed numbers as they are written, so it gets no note.
+    if settings.radix_in != 10 {
+        let _ = write!(
+            text,
+            "\nnote: typed numbers are read in base {}",
+            settings.radix_in
+        );
+    }
+    text
 }
 
 /// The MCP `set_setting`: parses `name`/`value` into the change they pick — an unknown name or
@@ -744,6 +762,10 @@ enum SettingChange {
     Precision(acas_session::Precision),
     /// The significant digits; `None` is the surface's own default.
     Digits(Option<u32>),
+    /// The base typed numbers are read in (`radix_in`).
+    RadixIn(u32),
+    /// The base results are written in (`radix_out`).
+    RadixOut(u32),
 }
 
 impl SettingChange {
@@ -754,6 +776,8 @@ impl SettingChange {
             SettingChange::Menu(setting) => setting.current(settings) == *setting,
             SettingChange::Precision(precision) => settings.precision == *precision,
             SettingChange::Digits(digits) => settings.digits == *digits,
+            SettingChange::RadixIn(radix) => settings.radix_in == *radix,
+            SettingChange::RadixOut(radix) => settings.radix_out == *radix,
         }
     }
 
@@ -763,6 +787,8 @@ impl SettingChange {
             SettingChange::Menu(setting) => setting.apply(settings),
             SettingChange::Precision(precision) => settings.precision = *precision,
             SettingChange::Digits(digits) => settings.digits = *digits,
+            SettingChange::RadixIn(radix) => settings.radix_in = *radix,
+            SettingChange::RadixOut(radix) => settings.radix_out = *radix,
         }
     }
 }
@@ -806,9 +832,14 @@ fn parse_setting(name: &str, value: &str) -> Result<(SettingChange, String), Str
             };
             (SettingChange::Digits(digits), spelling)
         }),
+        "radix_in" => {
+            parse_radix(name, value).map(|radix| (SettingChange::RadixIn(radix), radix.to_string()))
+        }
+        "radix_out" => parse_radix(name, value)
+            .map(|radix| (SettingChange::RadixOut(radix), radix.to_string())),
         _ => Err(format!(
             "unknown setting \"{name}\": expected input_mode, implicit_mul, domain, angle_unit, \
-             precision or digits"
+             precision, digits, radix_in or radix_out"
         )),
     }
 }
@@ -832,6 +863,24 @@ fn parse_digits(value: &str) -> Result<Option<u32>, String> {
         _ => Err(format!(
             "unknown value \"{value}\" for digits: expected a whole number from 1 to 100, \
              or default"
+        )),
+    }
+}
+
+/// The `radix_in`/`radix_out` setting's `value`: a whole number from 2 to 36 of ASCII digits
+/// (no sign, no point); anything else is the error naming what is accepted.
+fn parse_radix(name: &str, value: &str) -> Result<u32, String> {
+    let parsed = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value.parse::<u32>().ok()
+    } else {
+        None
+    };
+    match parsed {
+        Some(radix) if (acas_session::MIN_RADIX..=acas_session::MAX_RADIX).contains(&radix) => {
+            Ok(radix)
+        }
+        _ => Err(format!(
+            "unknown value \"{value}\" for {name}: expected a whole number from 2 to 36"
         )),
     }
 }
@@ -881,7 +930,7 @@ fn substitute_entry(
             let substituted = substitute(&expr, &pairs);
             // A transient call replies the result's canonical text alone; no entry is appended.
             if transient {
-                send(reply, McpReply::Text(Ok(print_canonical(&substituted))));
+                send(reply, McpReply::Text(Ok(result_text(state, &substituted))));
                 return;
             }
             let provenance = Provenance::Command {
@@ -895,6 +944,24 @@ fn substitute_entry(
         }
         Err(error) => send(reply, McpReply::Text(Err(error))),
     }
+}
+
+/// A result's reply text: its base-10 canonical text, plus a `base N: …` line with the result
+/// written in the session's output base (see [`print_canonical_in`]) when that base is not 10.
+fn result_text(state: &AppState, result: &Expr) -> String {
+    let mut text = print_canonical(result);
+    let settings = state.session.settings();
+    // Base 10 writes the result as it is, so it gets no base line.
+    if settings.radix_out != 10 {
+        let style = display_style(settings, MCP_DEFAULT_DIGITS);
+        let _ = write!(
+            text,
+            "\nbase {}: {}",
+            style.radix,
+            print_canonical_in(result, &style)
+        );
+    }
+    text
 }
 
 /// The MCP `parse`: parses `text` in the session's parse context and replies its three printed

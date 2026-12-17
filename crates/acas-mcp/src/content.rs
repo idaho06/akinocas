@@ -26,10 +26,15 @@ lets integrals such as `int(1/x^b, x, 1, inf)` answer), `declare_function`/`decl
 `declare_matrix` add a function, vector or matrix definition, `reset` clears the session, and
 `save`/`open` persist it as `*.acas` files under the server's working directory only.
 `settings` lists the session's settings — input_mode, implicit_mul, domain, angle_unit,
-precision, digits and assumptions, one `name = value` line each — and `set_setting` changes one
+precision, digits, radix_in, radix_out and assumptions, one `name = value` line each — and
+`set_setting` changes one
 of them (one undo step, saved with the session): `precision` takes `exact`, `mixed` or
-`approximate`, and `digits` a whole number from 1 to 100 or `default` (back to the surface's
-own default, 10 here).
+`approximate`, `digits` a whole number from 1 to 100 or `default` (back to the surface's
+own default, 10 here), and `radix_in`/`radix_out` a whole number from 2 to 36 — `radix_in` is
+the base typed numbers are read in, `radix_out` the base results are shown in: with an output
+base other than 10, every engine reply keeps its base-10 canonical text and adds one
+`base N: …` line per result (the `json` reply's `radix` object carries the same texts), while
+canonical text itself stays base 10.
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
 canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, the session's `digits`
@@ -50,7 +55,7 @@ and `branch` (`principal`, `real` or `any`), and the calculus tools `derivative`
 instead of a complex value. Each also takes `format`: `compact` (the default: the
 canonical text block only), `text` (adds the LaTeX block) or `json` (adds a
 machine-readable `structuredContent` object to the reply — `{entry, canonical, latex, mathml,
-note}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`).
+note, radix}` for an engine result, and `plot` with `json` replies `{curves, exprs, svg}`).
 Every engine tool and `substitute` also take `transient`: the reply is the same, but no entry
 is appended — use it for scratch questions, so the session reads as the solution.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
@@ -156,8 +161,10 @@ subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
 how an entry was obtained: `steps(n)` returns its `#n` line and a `from: …` origin line, or
 `from: typed` for a typed entry. The engine
 tools and `plot` take `format: \"json\"` for a machine-readable `structuredContent` reply —
-`{entry, canonical, latex, mathml, note}` for an engine result, `{curves, exprs, svg}` for
-`plot` — alongside the text blocks. `plot` draws the expressions in `exprs` into one SVG and
+`{entry, canonical, latex, mathml, note, radix}` for an engine result, `{curves, exprs, svg}` for
+`plot` — alongside the text blocks. With the session's `radix_out` other than 10 an engine
+reply keeps its base-10 canonical text and adds one `base N:` line per result, the LaTeX and
+MathML forms are written in that base, and `radix_in` says the base typed numbers are read in. `plot` draws the expressions in `exprs` into one SVG and
 takes `transient` (add the curves but no entries) and `set_view` (point the window's plot pane
 at the same region). Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
