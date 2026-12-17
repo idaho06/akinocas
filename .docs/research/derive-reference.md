@@ -990,7 +990,7 @@ that printed nothing is not a result.
    approX in base 2 counts the digits in the output base: `1/3` → `0.0101010`, `1.5` → `1.1`, `-5` → `-101`, `SQRT(2)` → `1.01101`.
 153. **Hexadecimal output:** `255` → `0FF`: digits are upper case, and a number whose first digit is a letter gets a leading `0` (so it reads back under check 154).
 154. **Input radix** (`o r h enter`, Input Hexadecimal; the command inserts `InputBase := Hexadecimal`; keys `a … enter` author the text): `10` → `16`; `10.8` → `16.5` (a point is allowed, the fraction is in the base); `0ff` → `255`; `1a` → `26`; `ff` stays the product `f·f`, `a` stays the name `a`;
-   `1g` stops at the prompt (an error). A token that starts with a digit is a number and continues with the letters that are digits; a token that starts with a letter is a name. The `+` key name did not type in the harness; use one operand per entry.
+   `1g` is the product `1·g` (a letter that is not a digit ends the number). A decimal digit that the base does not have is a syntax error: `12` in Binary gives "Syntax error detected at cursor". A token that starts with a digit is a number and continues with the letters that are digits; a token that starts with a letter is a name. The `+` key name did not type in the harness; use one operand per entry.
 
 ## 3. Provenance: annotations (M 3.12)
 

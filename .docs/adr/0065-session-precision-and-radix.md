@@ -31,7 +31,7 @@ The MCP already has the `settings` and `set_setting` tools; ADR 0044 named them 
    - A decimal prints in the base with `digits` significant digits counted in that base (check 152: `sqrt(2)` approximated in base 2 is `1.01101`). So that the printer has enough digits, `approximate` works at `ceil(digits·log10(radix_out)) + 1` decimal digits when `radix_out` is not 10.
    - The entries pane shows every entry in the current base; Derive keeps the base in which an old entry was shown. A deliberate difference, because the display here is a function of the tree and the setting.
 5. **Radix input** (the last stage of the phase) follows check 154: with `radix_in = b`, a token that starts with a digit that is valid in `b` is a number and continues over the characters that are digits in `b` (letters in either case) and one `.` for a fraction; a token that starts with a letter is a name (`ff` stays `f·f`, `0ff` is 255, `1a` is 26).
-   - A digit that is not valid in the base is the lex error `InvalidDigit` with a hint (`12` in base 2, `1g` in hex).
+   - A decimal digit the base does not have is the lex error `InvalidDigit` (`12` in base 2; Derive: syntax error); a letter that is not a digit of the base ends the number, so `1g` in hex is `1·g` (check 154).
    - Exponent notation (`2e3`) is read only in base 10; in the other bases `e` follows the digit rule.
    - A fraction is a decimal when its value is a finite decimal (`10.8` in hex is `16.5`), else the exact quotient of two integers.
    - So that a number may be followed by a name, in a base of 11 or more a number glued to letters that are digits is one number (`2a` in hex is 42, not 2·a).
