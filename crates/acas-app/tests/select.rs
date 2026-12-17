@@ -1,6 +1,6 @@
 //! Select mode in the window: the keys reach the select commands, the
 //! selected part is drawn with the selection background — in Select mode only the part, not the
-//! whole row, as Derive did — a command on the part appends the rewritten
+//! whole row — a command on the part appends the rewritten
 //! entry, and a part far to the right is scrolled into view.
 
 mod common;

@@ -140,7 +140,7 @@ fn a_runaway_integer_is_stopped_by_the_time_limit() {
 #[test]
 fn innermost_first_keeps_the_inner_power_when_the_outer_one_times_out() {
     // The inner 9^9 reduces to 387420489 at once; the outer power then runs into the time limit,
-    // and the walk returns the tree so far with a partial-result note.
+    // and the walk returns the partial tree with a partial-result note.
     let mut runner = ProcessRunner::new(worker_command()).expect("the worker starts");
     let request = EngineRequest {
         op: EngineOp::Simplify {
@@ -174,7 +174,7 @@ fn innermost_first_keeps_the_inner_power_when_the_outer_one_times_out() {
 }
 
 #[test]
-#[ignore = "slow: run with `just test-slow` (implementation-plan P4.21)"]
+#[ignore = "slow: run with `just test-slow`"]
 fn a_runaway_expansion_is_stopped_and_the_next_request_works() {
     // (x + y + z + w + 1)^60 expands to about 635,000 terms: the 2 s limit (or the result size
     // cap) stops it, the worker is replaced, and the next request works.

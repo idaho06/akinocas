@@ -138,7 +138,7 @@ fn a_runaway_job_hits_the_per_call_time_limit() {
 #[test]
 fn innermost_first_returns_the_partial_result_of_a_runaway_power() {
     // The inner 9^9 reduces at once; the outer power hits the per-call limit, and the walk
-    // replies with the tree so far and a note instead of an error.
+    // replies with the partial tree and a note instead of an error.
     let mut s = Server::spawn(&[]);
     s.handshake();
     let res = call(

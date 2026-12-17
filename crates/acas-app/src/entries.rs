@@ -1,7 +1,7 @@
 //! The entry list: every session entry as one row of the central panel — `#n:` followed by
 //! its typeset formula, or by the comment text for a comment — in a scroll area, the highlighted
 //! row marked and scrolled into view. In Select mode the mark is the selected part's background
-//! inside the highlighted row's formula (not the whole row, as Derive did), and the list also
+//! inside the highlighted row's formula (not the whole row), and the list also
 //! scrolls sideways, so the selected part is scrolled into view however far right it is.
 //!
 //! Per-frame cost: each entry's formula is laid out at most once per selection (the

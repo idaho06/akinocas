@@ -58,7 +58,7 @@ pub(crate) struct EngineHost {
     replies: Receiver<Reply>,
     /// The cancel tokens of the jobs sent and not answered yet.
     tokens: HashMap<JobId, CancelToken>,
-    /// Every request sent so far, in order.
+    /// Every request sent, in order.
     requests: Vec<EngineRequest>,
     /// The status line's time part: when the pending job was sent, and the last answered job's
     /// compute time.
@@ -118,7 +118,7 @@ impl EngineHost {
         Ok(())
     }
 
-    /// Every request sent so far, in order.
+    /// Every request sent, in order.
     pub(crate) fn requests(&self) -> &[EngineRequest] {
         &self.requests
     }
@@ -135,7 +135,7 @@ impl EngineHost {
         }
     }
 
-    /// Drains every reply the engine thread has sent so far, forgetting their cancel tokens
+    /// Drains every reply the engine thread has sent, forgetting their cancel tokens
     /// and timing each on the clock.
     pub(crate) fn take_replies(&mut self) -> Vec<Reply> {
         let replies: Vec<Reply> = self.replies.try_iter().collect();

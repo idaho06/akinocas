@@ -972,8 +972,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// Error display: when an accept of the author line (`author.accept` /
     /// `author.accept_simplify`) leaves the app in Author mode with the line unchanged because
-    /// it does not parse, put the caret at the error's span start — as Derive put the cursor
-    /// where the error was — through the text edit's stored state, and remember the failed text
+    /// it does not parse, put the caret at the error's span start through the text edit's
+    /// stored state, and remember the failed text
     /// and its error span, so [`crate::author::show`] underlines the span while the text is
     /// unchanged. A line that parses (accepted, or a trailing-`=` guess refused while a job
     /// runs) and a blank line mark nothing.
@@ -1022,7 +1022,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         }
     }
 
-    /// Drains every reply the engine host has sent so far — each timed on the host's clock as
+    /// Drains every reply the engine host has sent — each timed on the host's clock as
     /// it is collected — and feeds each into the dispatch: a job's answer becomes
     /// [`Action::EngineDone`], a failed engine start [`Action::EngineUnavailable`].
     fn collect_replies(&mut self, ctx: &egui::Context) {

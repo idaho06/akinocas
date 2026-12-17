@@ -1,4 +1,4 @@
-//! *Exploring Derive* plot scenarios: the book's plotting recipes that v1 can do, key by key in
+//! Plot scenarios: plotting recipes that v1 can do, key by key in
 //! the whole app with the real symplex engine — the mathematical microscope, a curve with poles
 //! and no false vertical lines, a round circle with the aspect lock, a parametric curve, trace,
 //! and a plot that survives a save.

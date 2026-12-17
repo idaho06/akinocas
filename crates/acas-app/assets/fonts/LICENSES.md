@@ -3,7 +3,7 @@
 Unmodified copies, taken 2026-12-04 from the Arch Linux package `noto-fonts` 1:2026.12.01-1
 (upstream: <https://github.com/notofonts/latin-greek-cyrillic>), embedded by `acas-app` as the
 UI's proportional and monospace fonts. egui's own default fonts are turned off because they include
-Ubuntu-Light under the Ubuntu Font Licence, which is not known to be GPL-3-compatible (ADR 0022).
+Ubuntu-Light under the Ubuntu Font Licence, which is not known to be GPL-3-compatible.
 Neither font has the arrows `←↑→↓` in its proportional form, so STIX Two Math (from `acas-render`)
 is the fallback.
 

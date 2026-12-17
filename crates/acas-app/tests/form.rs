@@ -205,11 +205,7 @@ fn a_typed_expression_in_the_expression_field() {
     author(&mut h, "a");
     letter(&mut h, 's');
     press_mods(&mut h, Key::Tab, Modifiers::SHIFT);
-    assert_eq!(
-        focus(&h),
-        0,
-        "Shift+Tab goes back to the expression (ADR 0027 §7)"
-    );
+    assert_eq!(focus(&h), 0, "Shift+Tab goes back to the expression");
     type_text(&mut h, "x+x");
     press(&mut h, Key::Enter);
     assert_eq!(entries(&h), 2);

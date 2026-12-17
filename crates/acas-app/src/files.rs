@@ -114,7 +114,7 @@ impl FakeChooser {
         self.lock().answers.push_back(path);
     }
 
-    /// The requests of every dialog started so far, in order.
+    /// The requests of every dialog started, in order.
     pub fn requests(&self) -> Vec<FileRequest> {
         self.lock().requests.clone()
     }

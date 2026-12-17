@@ -45,8 +45,8 @@ struct MenuIds {
     /// The popup id of the menu's button ([`egui::Popup::default_response_id`] of its
     /// response); [`egui::Id::NULL`] until the first draw.
     popup: egui::Id,
-    /// The first item's widget id — focused when the menu is opened from the keyboard, as
-    /// Derive highlights the first choice.
+    /// The first item's widget id — focused when the menu is opened from the keyboard,
+    /// where the first choice is highlighted.
     first_item: Option<egui::Id>,
     /// The menu's submenu buttons, `(item index, button id)`.
     submenu_buttons: Vec<(usize, egui::Id)>,
@@ -241,7 +241,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 if let Some(i) = open
                     && self.open_submenu_item(ctx, i).is_some()
                 {
-                    // Esc goes back one level (Derive): egui would close the whole menu, so
+                    // Esc goes back one level: egui would close the whole menu, so
                     // close only the submenu and put the focus back on its button.
                     let popup = self.menu.ids[i].popup;
                     let button =
@@ -469,8 +469,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
             }
         });
         if let Some(i) = request {
-            // Open the menu now and focus its first item once it is drawn, as Derive
-            // highlights the first choice (its id is known only after the popup drew).
+            // Open the menu now and focus its first item once it is drawn, highlighting the
+            // first choice (its id is known only after the popup drew).
             egui::Popup::open_id(ui.ctx(), self.menu.ids[i].popup);
             self.menu.focus_first = Some(i);
             ui.ctx().request_repaint();
@@ -512,7 +512,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 }
 
-/// A label whose mnemonic letter is underlined (Derive's capitals), as a [`LayoutJob`].
+/// A label whose mnemonic letter is underlined, as a [`LayoutJob`].
 pub(crate) fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let color = ui.visuals().text_color();

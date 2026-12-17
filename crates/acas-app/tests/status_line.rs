@@ -1,5 +1,5 @@
 //! The status line in the window: three parts — the mode and settings, the message or the
-//! origin, and the time: `computing… 1.2 seconds` while a job runs, Derive's
+//! origin, and the time: `computing… 1.2 seconds` while a job runs,
 //! `Compute time: 0.1 seconds` after.
 
 mod common;
@@ -64,7 +64,7 @@ fn a_finished_job_shows_its_compute_time() {
 
 #[test]
 fn an_aborted_job_shows_no_compute_time() {
-    // Derive's message line says only `Aborted`.
+    // The message line says only `Aborted`.
     let (mut h, _open) = slow_app();
     tap(&mut h, Key::S, Some("s"));
     tap(&mut h, Key::Enter, None); // the form's defaults

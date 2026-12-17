@@ -1,6 +1,6 @@
 //! Error display: a parse error on the author line puts the caret at
-//! the error and underlines the offending span, with the hint below (as Derive put the cursor
-//! where the error was); a form field's error shows under the field; engine errors and
+//! the error and underlines the offending span, with the hint below; a form field's error
+//! shows under the field; engine errors and
 //! refusals use the error colour on the status line. The status line's middle text is set
 //! apart from the settings, and a tall formula fits inside its highlighted row.
 

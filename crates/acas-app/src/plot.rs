@@ -403,7 +403,7 @@ fn compile_all(session: &Session, curves: &[Curve], angle: Angle) -> CompiledCac
         .enumerate()
         .filter_map(|(index, curve)| {
             let mut compiled = compile_curve(&classify(&curve.expr).ok()?, angle).ok()?;
-            // A discrete curve (Derive's Discrete mode) is drawn as its dots.
+            // A discrete curve (discrete mode) is drawn as its dots.
             if let Some(n) = curve.discrete {
                 compiled = compiled.discrete(n);
             }

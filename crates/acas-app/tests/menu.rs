@@ -282,7 +282,7 @@ fn a_session_value_by_arrows_and_enter() {
 
 #[test]
 fn esc_in_a_submenu_goes_back_one_level() {
-    // Derive: Esc closes the submenu only; a second Esc closes the menu.
+    // Esc closes the submenu only; a second Esc closes the menu.
     let mut h = app();
     alt_letter(&mut h, 's');
     letter(&mut h, 'a');

@@ -1,5 +1,5 @@
-//! *Exploring Derive* scenarios: the book's
-//! recipes that v1 can do, typed key by key into the whole app with the real symplex engine —
+//! Scenarios: recipes that v1 can do, typed key by key into the whole app with the real
+//! symplex engine —
 //! guess and check, storing a value with a trailing `=`, simplifying or factoring only a part,
 //! a non-default option letter, solving two ways, integrating with Ctrl+Enter, substituting in
 //! slow motion, and editing an old entry instead of retyping it. No `VECTOR`, no Build and no
@@ -49,7 +49,7 @@ fn letters(h: &mut App, keys: &str) {
 
 #[test]
 fn guess_and_check() {
-    // `38*42 = 1596`, then Check: Derive answers `true`.
+    // `38*42 = 1596`, then Check: the app answers `true`.
     let mut h = app();
     author(&mut h, "38*42 = 1596");
     letter(&mut h, 'k');
@@ -78,11 +78,7 @@ fn simplify_only_a_part() {
     letter(&mut h, 's');
     press(&mut h, Key::Enter);
     assert_eq!(entries(&h), 2);
-    assert_eq!(
-        last(&h),
-        "2 + 3 + (x + 1)",
-        "the part stays nested (derive-reference §2a)"
-    );
+    assert_eq!(last(&h), "2 + 3 + (x + 1)", "the part stays nested");
     assert_eq!(h.state().status_text(), "Simplify(#1')");
 }
 
@@ -90,7 +86,7 @@ fn simplify_only_a_part() {
 fn expand_then_factor_a_part() {
     // Expand `(a+b)^2` inside `(a+b)^2 + (c+d)^2` leaves the expanded part nested; Factor
     // on that nested sum gives the entry back. (A typed `(a^2+2a b+b^2) + (c+d)^2` is one
-    // flat sum, as Derive's whole-entry Factor shows, so the part must come from a command.)
+    // flat sum, so the part must come from a command.)
     let mut h = app();
     author(&mut h, "(a+b)^2 + (c+d)^2");
     press(&mut h, Key::ArrowRight);

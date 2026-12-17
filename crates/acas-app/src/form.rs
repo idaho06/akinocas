@@ -30,7 +30,7 @@ pub(crate) fn is_choice(kind: &FieldKind) -> bool {
 
 /// The form panel's per-frame state: the last (command, focused index) seen, so a
 /// field that just became focused gets its whole text selected once — typing then replaces
-/// the default, as Derive's prompts overwrite.
+/// the default.
 pub(crate) struct Form {
     /// The last (command, focused field) seen; `None` while no form is open.
     last: Option<(CommandId, usize)>,
@@ -118,7 +118,7 @@ impl Form {
     /// lost, so it is repeated every frame until it holds. When the focused field changes —
     /// another index, or a new form opens — its whole text is selected once, so typing
     /// replaces the default. When the focused field is a choice, no widget has focus: the
-    /// previously focused field's focus is surrendered. Outside Form mode nothing is focused
+    /// old field's focus is surrendered. Outside Form mode nothing is focused
     /// here (the key adapter clears the focus move).
     pub(crate) fn focus(&mut self, state: &AppState, ctx: &egui::Context) {
         let Some(form) = &state.form else {
@@ -187,7 +187,7 @@ fn caret_range(ctx: &egui::Context, id: egui::Id) -> Option<CCursorRange> {
 }
 
 /// Selects the whole text of the text widget `id` (whose current text is `text`): a field that
-/// just became focused is overwritten by typing, as Derive's prompts are.
+/// just became focused is overwritten by typing.
 fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
     let len = text.chars().count();
     set_caret(

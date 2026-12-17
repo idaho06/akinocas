@@ -1,4 +1,4 @@
-//! The welcome screen, in Derive's spirit: when the app starts without a session
+//! The welcome screen: when the app starts without a session
 //! file, the entry list's space shows a welcome text — the app name and version big and
 //! centered, the copyright, the license, the main libraries with their licenses (symplex, the
 //! CAS engine, first) and a dedication — set in the configured math font. Any first user

@@ -1,4 +1,4 @@
-//! The welcome screen: starting the app without a session file shows a Derive-style
+//! The welcome screen: starting the app without a session file shows a
 //! welcome text in the entry list's space — app name and version big and centered, copyright,
 //! license, the main libraries with their licenses (symplex first) and a dedication — in the
 //! configured math font. Any first user action (a key, a click, a wheel step) dismisses it and
