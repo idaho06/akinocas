@@ -30,7 +30,7 @@
 //! `Exported <name>` and changes neither the file, the dirty flag nor the recent list;
 //! `FileFailed` says `Export LaTeX: <message>`.
 //!
-//! The dialog is asked for through [`crate::files::choose`], so only one file dialog is open at
+//! The dialog is asked for through `crate::files::choose`, so only one file dialog is open at
 //! a time: a second request while one is open is refused with
 //! `A file dialog is already open`.
 

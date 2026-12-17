@@ -1,5 +1,5 @@
-//! The menu bar's data: one table, [`MENUS`], holds every menu in bar order with each item's
-//! command, so the registry's menu paths ([`menu_path`]) and the bar itself
+//! The menu bar's data: one table, `MENUS`, holds every menu in bar order with each item's
+//! command, so the registry's menu paths (`menu_path`) and the bar itself
 //! ([`Registry::menus`]) read the same source. Items whose command is not available yet are
 //! greyed through the command's `available` flag. The Session submenus list each setting's
 //! values; `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar was

@@ -81,7 +81,7 @@ impl Mode {
 
     /// The mode's upper-case name: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`,
     /// `PALETTE`, `HELP` — the status line's mode ([`crate::StatusLine`]), the mode gating's
-    /// refusal message in [`crate::update`] and
+    /// refusal message in [`crate::update()`] and
     /// the help pages' titles and headings.
     pub fn name(self) -> &'static str {
         match self {

@@ -111,7 +111,7 @@ fn a_transcendental_end_is_an_exact_expression() {
 }
 
 #[test]
-fn the_boundary_at_a_pole_is_open_where_derive_closes_it() {
+fn the_boundary_at_a_pole_is_open() {
     assert_eq!(solve("(x - 1)/(x + 1) <= 0"), "-1 < x <= 1");
 }
 

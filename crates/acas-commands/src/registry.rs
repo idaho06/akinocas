@@ -42,7 +42,7 @@ impl Registry {
     }
 
     /// Whether the command `id` can run now: `false`
-    /// for a command of a later phase ([`LATER_PHASES`]) and for an unknown id.
+    /// for a command of a later phase (`LATER_PHASES`) and for an unknown id.
     pub fn is_available(&self, id: &str) -> bool {
         self.get(id).is_some_and(|c| c.available)
     }
@@ -54,7 +54,7 @@ impl Registry {
             .is_some_and(|spec| spec.available && spec.runs_in(mode))
     }
 
-    /// This registry with the commands `ids` not available ([`LATER_PHASES`]): greyed in the
+    /// This registry with the commands `ids` not available (`LATER_PHASES`): greyed in the
     /// menus and the palette, and refused with `<Name>: not available yet`.
     pub fn with_unavailable(self, ids: &[&str]) -> Self {
         Self {

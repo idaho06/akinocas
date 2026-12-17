@@ -40,9 +40,9 @@
 //!   recent list, removes it and emits `SaveRecent`. A cancelled dialog (`FileChosen(_, None)`)
 //!   changes nothing but drops a waiting continuation.
 //! - **Recent list** ([`remember`]): newest first, no duplicates, at most [`RECENT_LIMIT`].
-//! - **One dialog at a time**: every `ChooseFile` goes through [`choose_file`],
-//!   which refuses a second request while a dialog is open ([`AppState::choosing`]) with
-//!   `A file dialog is already open`; the dialog's answer clears it ([`chosen`]), whatever the
+//! - **One dialog at a time**: every `ChooseFile` goes through `choose_file`,
+//!   which refuses a second request while a dialog is open (`AppState::choosing`) with
+//!   `A file dialog is already open`; the dialog's answer clears it (`chosen`), whatever the
 //!   answer, so a refused command never leaves a continuation behind.
 
 use std::path::{Path, PathBuf};

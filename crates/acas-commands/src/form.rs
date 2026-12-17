@@ -3,11 +3,11 @@
 //! argument with its default. `Tab`/`Shift+Tab` move the focus (wrapping around), a choice
 //! field's option letter picks it and moves on — on the last field the letter submits the form at
 //! once, `Esc` closes the form back to the mode it was
-//! opened from, and `Enter` submits it (see [`submit`](crate::update)). A `Bindings` argument
+//! opened from, and `Enter` submits it (see [`submit`](fn@crate::update)). A `Bindings` argument
 //! (Substitute) is expanded when the form opens into one field per free variable of the target,
 //! or one `value` field for a selected part. This module holds the form's state
 //! and its pure rules; the opening and submitting live with the other commands in
-//! [`crate::update`].
+//! [`crate::update()`].
 
 use std::collections::BTreeMap;
 

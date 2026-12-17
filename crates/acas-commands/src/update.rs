@@ -65,18 +65,18 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///
 /// Dispatch:
 /// - `EngineDone(job, response)` and `EngineUnavailable(job, reason)` go to
-///   [`run::engine_done`] and [`run::engine_unavailable`];
-/// - `Run(id)` clears the message, then [`run_id`] applies the command: an unknown id or a
-///   failed applicability ([`applicability_refusal`]) only sets a message, a math command
+///   `run::engine_done` and `run::engine_unavailable`;
+/// - `Run(id)` clears the message, then `run_id` applies the command: an unknown id or a
+///   failed applicability (`applicability_refusal`) only sets a message, a math command
 ///   opens its form — busy and applicability are checked at
 ///   submit — and an App command goes to its helper below (the author line, navigation,
 ///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands:
 ///   the Session settings, zoom, the theme, Quit, About, the copies);
-/// - `SetSetting(setting)` clears the message, then [`set_setting`] sets the session's
+/// - `SetSetting(setting)` clears the message, then `set_setting` sets the session's
 ///   setting;
-/// - `FormEdit(field, text)` edits the open form's field `field` (see [`form::edit_field`]);
+/// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
-/// - `PaletteEdit(text)` edits the open palette's query (see [`palette::edit_query`]);
+/// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
 /// - `OpenMenu` — a click on the menu bar — enters Menu mode exactly as the `menu.open`
 ///   command does (remembering the current mode as `return_mode`, the selection kept), but
 ///   without a mode check: a mouse action, like the plot pane's, so the bar opens from Plot

@@ -1,8 +1,8 @@
 //! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot as
 //! written, with the session's definitions expanded and without the engine; the first `P`
 //! opens the pane at its last visible place and enters Plot mode. Plot mode's keys and the
-//! pane's mouse actions live in [`mode`]; the forms of `plot.options` and of a parametric
-//! `plot.add` live in [`forms`].
+//! pane's mouse actions live in `mode`; the forms of `plot.options` and of a parametric
+//! `plot.add` live in `forms`.
 
 mod forms;
 mod mode;

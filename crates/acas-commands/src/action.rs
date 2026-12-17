@@ -10,7 +10,7 @@ use crate::effect::JobId;
 use crate::menu::Setting;
 use crate::spec::CommandId;
 
-/// One input to [`crate::update`].
+/// One input to [`crate::update()`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Run a command: an App command runs at once; a math command opens its form, which
@@ -98,6 +98,6 @@ pub enum Action {
     /// a no-op in any other mode.
     AuthorEdit(String),
     /// A request from the MCP server (`akinocas --mcp` with a window): applied by
-    /// [`crate::mcp::apply`], which answers on the request's reply channel.
+    /// `crate::mcp::apply`, which answers on the request's reply channel.
     Mcp(crate::mcp::McpRequest),
 }

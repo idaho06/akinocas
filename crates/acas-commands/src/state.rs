@@ -171,7 +171,7 @@ impl AppState {
     }
 
     /// The status line's text: the message if there is one, else in Plot mode the cross (see
-    /// [`Self::plot_status`]), else the highlighted entry's origin with the registry's display
+    /// `Self::plot_status`), else the highlighted entry's origin with the registry's display
     /// names (`typed`, `Simplify(#3)`), else empty.
     pub fn status_text(&self, registry: &Registry) -> String {
         if let Some(message) = &self.message {
