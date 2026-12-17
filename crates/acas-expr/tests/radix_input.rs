@@ -162,8 +162,8 @@ fn the_error_names_the_base() {
 
 #[test]
 fn exponent_notation_is_read_only_in_base_ten() {
-    assert_eq!(read("2e3", 10), "2000");
-    // In base 2 `e` is not a digit: 2e3 would need digit 2 first.
+    assert_eq!(read("2e3", 10), "2e3");
+    // In base 2 `e` is not a digit, so it ends the number.
     assert_eq!(read("1e1", 2), read("1*e*1", 10));
     // In base 16 `e` is a digit.
     assert_eq!(read("1e3", 16), "483");

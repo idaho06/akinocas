@@ -7,8 +7,8 @@ use acas_expr::parser::{InputMode, ParseContext, parse};
 use acas_expr::{Expr, Name, free_variables, is_valid_name, print_canonical, print_latex};
 
 fn kinds(input: &str) -> Vec<TokenKind> {
-    lex(input)
-        .unwrap_or_else(|e| panic!("lex({input:?}) failed: {e}"))
+    lex(input, 10)
+        .unwrap_or_else(|e| panic!("lex({input:?}, 10) failed: {e}"))
         .into_iter()
         .map(|t| t.kind)
         .collect()
@@ -48,7 +48,7 @@ fn the_name_stops_after_the_digits() {
     assert_eq!(kinds("@1x"), vec![name("@1"), name("x")]);
     // A `_` cannot continue the name or start another one.
     assert_eq!(
-        lex("@1_2").expect_err("@1_2").kind,
+        lex("@1_2", 10).expect_err("@1_2").kind,
         LexErrorKind::UnexpectedChar('_')
     );
 }
@@ -66,13 +66,13 @@ fn an_at_sign_next_to_other_tokens() {
 #[test]
 fn an_at_sign_without_digits_is_an_error() {
     assert_eq!(
-        lex("@").expect_err("a lone @").kind,
+        lex("@", 10).expect_err("a lone @").kind,
         LexErrorKind::UnexpectedChar('@')
     );
-    let e = lex("@x").expect_err("@ before a letter");
+    let e = lex("@x", 10).expect_err("@ before a letter");
     assert_eq!(e.kind, LexErrorKind::UnexpectedChar('@'));
     assert_eq!(e.span, 0..1);
-    assert!(lex("x@").is_err());
+    assert!(lex("x@", 10).is_err());
 }
 
 // ---- Valid names ----

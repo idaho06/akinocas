@@ -6,8 +6,8 @@ use num_bigint::BigInt;
 use TokenKind::*;
 
 fn kinds(input: &str) -> Vec<TokenKind> {
-    lex(input)
-        .unwrap_or_else(|e| panic!("lex({input:?}) failed: {e}"))
+    lex(input, 10)
+        .unwrap_or_else(|e| panic!("lex({input:?}, 10) failed: {e}"))
         .into_iter()
         .map(|t| t.kind)
         .collect()
@@ -29,8 +29,8 @@ fn name(s: &str) -> TokenKind {
 }
 
 fn err(input: &str) -> LexError {
-    match lex(input) {
-        Ok(tokens) => panic!("lex({input:?}) should fail, got {tokens:?}"),
+    match lex(input, 10) {
+        Ok(tokens) => panic!("lex({input:?}, 10) should fail, got {tokens:?}"),
         Err(e) => e,
     }
 }
@@ -51,7 +51,7 @@ fn l1_whitespace_separates_tokens() {
 
 #[test]
 fn l1_space_before_flag() {
-    let tokens = lex(" 2x  y*z").expect("lexes");
+    let tokens = lex(" 2x  y*z", 10).expect("lexes");
     let flags: Vec<bool> = tokens.iter().map(|t| t.space_before).collect();
     // first token: always false; "x" follows "2" directly; "y" after spaces; "*" and "z" tight
     assert_eq!(flags, vec![false, false, true, false, false]);
@@ -274,7 +274,7 @@ fn l5_hash_without_digits_is_an_error() {
 
 #[test]
 fn spans_are_byte_ranges() {
-    let tokens = lex("12 + α·x2 <= #3").expect("lexes");
+    let tokens = lex("12 + α·x2 <= #3", 10).expect("lexes");
     let spans: Vec<_> = tokens.iter().map(|t| t.span.clone()).collect();
     // "12" 0..2, "+" 3..4, "α" 5..7 (2 bytes), "·" 7..9 (2 bytes), "x2" 9..11,
     // "<=" 12..14, "#3" 15..17
@@ -283,7 +283,7 @@ fn spans_are_byte_ranges() {
 
 #[test]
 fn spans_of_numbers_include_the_exponent() {
-    let tokens = lex("1.5e-3x").expect("lexes");
+    let tokens = lex("1.5e-3x", 10).expect("lexes");
     assert_eq!(tokens[0].span, 0..6);
     assert_eq!(tokens[1].span, 6..7);
 }
@@ -291,7 +291,7 @@ fn spans_of_numbers_include_the_exponent() {
 #[test]
 fn whole_token_value() {
     assert_eq!(
-        lex("x").expect("lexes"),
+        lex("x", 10).expect("lexes"),
         vec![Token {
             kind: name("x"),
             span: 0..1,

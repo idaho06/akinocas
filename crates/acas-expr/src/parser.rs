@@ -65,6 +65,8 @@ pub struct ParseContext<'a> {
     pub input_mode: InputMode,
     /// Precedence of implicit multiplication.
     pub implicit_mul: ImplicitMul,
+    /// The base numbers are typed in, 2..=36 (10: decimal literals, with exponent notation).
+    pub radix_in: u32,
     /// The names the session's definitions introduce (known names in character mode).
     pub user_names: &'a UserNames,
     /// The entries, for `#n` references.
@@ -72,14 +74,15 @@ pub struct ParseContext<'a> {
 }
 
 impl Default for ParseContext<'_> {
-    /// The default context: character mode, normal implicit multiplication, no user names and
-    /// no entries.
+    /// The default context: character mode, normal implicit multiplication, base 10, no user
+    /// names and no entries.
     fn default() -> Self {
         static NO_USER_NAMES: UserNames = UserNames::new();
         static NO_ENTRIES: Entries = Entries::new();
         Self {
             input_mode: InputMode::default(),
             implicit_mul: ImplicitMul::default(),
+            radix_in: 10,
             user_names: &NO_USER_NAMES,
             entries: &NO_ENTRIES,
         }
@@ -138,7 +141,7 @@ pub enum Input {
 /// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
 /// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
-    let tokens = match lex(input) {
+    let tokens = match lex(input, ctx.radix_in) {
         Ok(tokens) => tokens,
         // `parse` reports the lex error — as a `BadDeclaration` over the whole input when a
         // `:∈` makes the input a declaration.
@@ -175,10 +178,11 @@ pub fn parse(input: &str, ctx: &ParseContext) -> Result<Expr, ParseError> {
     parse_inner(input, ctx, false)
 }
 
-/// Parses `input` in the fixed canonical context: word mode, no implicit multiplication
-/// (juxtaposition is `UnexpectedToken`), every `name(` an application — a built-in function with
-/// its normal argument checks, otherwise a user function call of any arity — and no user names
-/// or entries. Nothing is spliced flat, so a parenthesised same-head group stays nested.
+/// Parses `input` in the fixed canonical context: word mode, base 10, no implicit
+/// multiplication (juxtaposition is `UnexpectedToken`), every `name(` an application — a
+/// built-in function with its normal argument checks, otherwise a user function call of any
+/// arity — and no user names or entries. Nothing is spliced flat, so a parenthesised
+/// same-head group stays nested.
 pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
     let ctx = ParseContext {
         input_mode: InputMode::Word,
@@ -189,7 +193,7 @@ pub(crate) fn parse_canonical_text(input: &str) -> Result<Expr, ParseError> {
 
 /// The body of [`parse`]; `canonical` switches on the fixed canonical context.
 fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr, ParseError> {
-    let tokens = match lex(input) {
+    let tokens = match lex(input, ctx.radix_in) {
         Ok(tokens) => tokens,
         Err(err) => {
             // A `:∈` anywhere makes the whole input a declaration, and a declaration's every

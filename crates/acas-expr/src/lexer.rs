@@ -5,12 +5,22 @@
 //! digits (`@1`, `@007`) — is also one name token, and never split. A `.` followed by a digit
 //! starts a decimal literal; a `.` that directly follows a name, `)` or `]` is the product
 //! operator, exactly as `*`; any other `.` is a malformed number.
+//!
+//! Numbers are read in the base `radix` (2..=36): a token that starts with an ASCII digit is a
+//! number and continues over every ASCII alphanumeric digit of the base and one `.` followed by
+//! digits of the base; a letter that is not a digit of the base ends the number (`1g` in base
+//! 16 is `1·g`), and an ASCII digit the base does not have, anywhere in the number, is
+//! [`LexErrorKind::InvalidDigit`]. Exponent notation (`2e3`) is read only in base 10.
 
 use crate::ast::Decimal;
-use num_bigint::BigInt;
+use num_bigint::{BigInt, Sign};
+use num_rational::BigRational;
 use std::iter::Peekable;
 use std::ops::Range;
 use std::str::CharIndices;
+
+/// The base-10 radix: decimal literals, with exponent notation.
+const RADIX_TEN: u32 = 10;
 
 /// One token of the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +109,13 @@ pub enum LexErrorKind {
     /// `i64` (or whose power of ten does not fit an `i32`).
     #[error("malformed number")]
     BadNumber,
+    /// A decimal digit the base does not have, anywhere in a number (`2` in base 2, also after
+    /// the point). Span: the whole number token.
+    #[error("digit not valid in base {base}")]
+    InvalidDigit {
+        /// The base the number is read in.
+        base: u32,
+    },
     /// `#` not followed by digits.
     #[error("`#` must be followed by an entry number")]
     MissingEntryNumber,
@@ -118,8 +135,9 @@ pub enum LexErrorKind {
 /// name's subscripts (`a_b_c`) for the printers and the layout.
 pub const MAX_NAME_LEN: usize = 255;
 
-/// Splits `input` into tokens.
-pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
+/// Splits `input` into tokens, reading numbers in the base `radix` (2..=36; base 10 reads the
+/// decimal literals `123`, `1.5`, `.5`, `2e3`).
+pub fn lex(input: &str, radix: u32) -> Result<Vec<Token>, LexError> {
     let mut lexer = Lexer::new(input);
     let mut tokens = Vec::new();
     // Whether whitespace directly precedes the next token.
@@ -146,12 +164,27 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
                 span,
                 space_before: false,
             });
+        } else if c.is_ascii_digit()
+            || (c == '.'
+                && lexer
+                    .peek_nth(1)
+                    .is_some_and(|d| digit_value(d, radix).is_some()))
+        {
+            // A number: in base 10 one literal token; in another base one token too, except a
+            // fraction that is not a finite decimal, which lexes as the exact quotient
+            // `Int / Int`.
+            if radix == RADIX_TEN {
+                let kind = lexer.number(start, c)?;
+                tokens.push(Token {
+                    kind,
+                    span: start..lexer.pos(),
+                    space_before,
+                });
+            } else {
+                lexer.number_radix(start, c, radix, &mut tokens, space_before)?;
+            }
         } else {
             let kind = match c {
-                '0'..='9' => lexer.number(start, c)?,
-                '.' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
-                    lexer.number(start, c)?
-                }
                 // A `.` that cannot start a number and directly follows a token that can end
                 // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
                 '.' if dot_is_product(tokens.last(), space_before) => lexer.dot_product(),
@@ -173,6 +206,22 @@ pub fn lex(input: &str) -> Result<Vec<Token>, LexError> {
         space = false;
     }
     Ok(tokens)
+}
+
+/// The value of `c` as a digit of `base` (2..=36): `0`-`9`, then `a`-`z` in either case with
+/// `a` = 10. `None` when `c` is not a digit of the base.
+fn digit_value(c: char, base: u32) -> Option<u32> {
+    let value = c.to_digit(36)?;
+    (value < base).then_some(value)
+}
+
+/// The value of `digits` read in `base`: every char must be a digit of the base.
+fn bigint_in_base(digits: &str, base: u32) -> Option<BigInt> {
+    let mut value = BigInt::from(0u32);
+    for c in digits.chars() {
+        value = value * base + digit_value(c, base)?;
+    }
+    Some(value)
 }
 
 /// The power a superscript char stands for: `²` → 2, `³` → 3, anything else `None`.
@@ -357,8 +406,8 @@ impl<'a> Lexer<'a> {
     }
 
     /// Lexes the number starting at byte `start` with first char `first` (`0`-`9`, or `.`
-    /// followed by a digit): integer, decimal or scientific literal. A decimal's power of ten
-    /// is capped at ±[`Decimal::MAX_EXP10`]: past it the literal is
+    /// followed by a digit): integer, decimal or scientific literal in base 10. A decimal's
+    /// power of ten is capped at ±[`Decimal::MAX_EXP10`]: past it the literal is
     /// [`LexErrorKind::NumberTooLarge`], spanning the whole literal.
     fn number(&mut self, start: usize, first: char) -> Result<TokenKind, LexError> {
         // All digits of the literal (integer part + fraction) as one integer.
@@ -422,6 +471,145 @@ impl<'a> Lexer<'a> {
             return Err(self.error(start, LexErrorKind::NumberTooLarge));
         }
         Ok(TokenKind::Decimal(Decimal { mantissa, exp10 }))
+    }
+
+    /// Lexes the number starting at byte `start` with first char `first` (an ASCII digit, or
+    /// `.` followed by a digit of `base`) in a base other than 10, and pushes its token(s): one
+    /// `Int` or `Decimal` token, or — when the fraction's value is not a finite decimal — the
+    /// exact quotient as the three tokens `Int / Int`, all spanning the whole number. A decimal
+    /// digit the base does not have, anywhere in the number, is
+    /// [`LexErrorKind::InvalidDigit`] spanning the whole number; exponent notation does not
+    /// exist here (`e` is an ordinary digit or letter).
+    fn number_radix(
+        &mut self,
+        start: usize,
+        first: char,
+        base: u32,
+        tokens: &mut Vec<Token>,
+        space_before: bool,
+    ) -> Result<(), LexError> {
+        let mut int_digits = String::new();
+        let mut frac_digits = String::new();
+        // Set when an ASCII digit the base does not have was consumed: it stays part of the
+        // number token (so the error spans all of it), but the number is refused.
+        let mut invalid = false;
+        if first != '.' {
+            self.take_radix_digits(&mut int_digits, base, &mut invalid);
+        }
+        if self.peek_char() == Some('.') {
+            self.bump();
+            let count = self.take_radix_digits(&mut frac_digits, base, &mut invalid);
+            if count == 0 && !invalid {
+                // A `.` with no digit of the base after it (`1.`, `1.x`): the span includes
+                // the dot, exactly as in base 10.
+                return Err(self.error(start, LexErrorKind::BadNumber));
+            }
+        }
+        if invalid {
+            return Err(self.error(start, LexErrorKind::InvalidDigit { base }));
+        }
+        let span = start..self.pos();
+        let Some(numerator) = bigint_in_base(&format!("{int_digits}{frac_digits}"), base) else {
+            return Err(self.error(start, LexErrorKind::BadNumber));
+        };
+        if frac_digits.is_empty() {
+            tokens.push(Token {
+                kind: TokenKind::Int(numerator),
+                span,
+                space_before,
+            });
+            return Ok(());
+        }
+        let denominator = BigInt::from(base).pow(frac_digits.len() as u32);
+        // `base = 2^a · 5^b · rest`: the fraction is a finite decimal exactly when `rest` is 1.
+        let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
+        while rest % 2 == 0 {
+            rest /= 2;
+            twos += 1;
+        }
+        while rest % 5 == 0 {
+            rest /= 5;
+            fives += 1;
+        }
+        if rest == 1 {
+            // Finite decimal: the value is `numerator / denominator = mantissa · 10^-k`, with
+            // `k = max(a, b) · (fraction digits)`; past ±MAX_EXP10 it is NumberTooLarge.
+            let k = twos.max(fives) * frac_digits.len() as u32;
+            if k > Decimal::MAX_EXP10.unsigned_abs() {
+                return Err(self.error(start, LexErrorKind::NumberTooLarge));
+            }
+            let ten = BigInt::from(10u32);
+            let mut mantissa = numerator * ten.pow(k) / &denominator;
+            let mut exp10 = -(k as i32);
+            // Normalize: no trailing zero under a negative power of ten, and an integral
+            // value is an `Int`, not a decimal.
+            while exp10 < 0 && (&mantissa % &ten).sign() == Sign::NoSign {
+                mantissa /= &ten;
+                exp10 += 1;
+            }
+            let kind = if exp10 == 0 {
+                TokenKind::Int(mantissa)
+            } else {
+                TokenKind::Decimal(Decimal { mantissa, exp10 })
+            };
+            tokens.push(Token {
+                kind,
+                span,
+                space_before,
+            });
+        } else {
+            // Not a finite decimal: the exact quotient in normal form, as `Int / Int` tokens.
+            let value = BigRational::new(numerator, denominator);
+            let num = value.numer().clone();
+            let den = value.denom().clone();
+            if den == BigInt::from(1u32) {
+                tokens.push(Token {
+                    kind: TokenKind::Int(num),
+                    span,
+                    space_before,
+                });
+            } else {
+                tokens.push(Token {
+                    kind: TokenKind::Int(num),
+                    span: span.clone(),
+                    space_before,
+                });
+                tokens.push(Token {
+                    kind: TokenKind::Slash,
+                    span: span.clone(),
+                    space_before: false,
+                });
+                tokens.push(Token {
+                    kind: TokenKind::Int(den),
+                    span,
+                    space_before: false,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Consumes the run of digits of `base` at the cursor, appending them to `out` and returning
+    /// the count. An ASCII digit that is not a digit of `base` is consumed as well and sets
+    /// `invalid`; any other char ends the run (a letter that is not a digit of the base ends
+    /// the number and lexes as a name).
+    fn take_radix_digits(&mut self, out: &mut String, base: u32, invalid: &mut bool) -> usize {
+        let mut count = 0;
+        while let Some((_, c)) = self.peek() {
+            match digit_value(c, base) {
+                Some(_) => {
+                    out.push(c);
+                    self.bump();
+                    count += 1;
+                }
+                None if c.is_ascii_digit() => {
+                    *invalid = true;
+                    self.bump();
+                }
+                None => break,
+            }
+        }
+        count
     }
 
     /// Lexes a name: a maximal run of name characters (the first char is a name start).

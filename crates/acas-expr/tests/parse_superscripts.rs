@@ -26,7 +26,7 @@ fn sin(arg: Expr) -> Expr {
 
 #[test]
 fn l3a_lexer_expands_a_superscript_into_caret_and_digit() {
-    let tokens = lex("x²").expect("lexes");
+    let tokens = lex("x²", 10).expect("lexes");
     let kinds: Vec<&TokenKind> = tokens.iter().map(|t| &t.kind).collect();
     assert_eq!(
         kinds,
@@ -43,7 +43,7 @@ fn l3a_lexer_expands_a_superscript_into_caret_and_digit() {
 
 #[test]
 fn l3a_cube_lexes_as_three() {
-    let tokens = lex("y³").expect("lexes");
+    let tokens = lex("y³", 10).expect("lexes");
     assert_eq!(tokens[2].kind, TokenKind::Int(3u32.into()));
     assert_eq!(tokens[2].span, 1..3);
 }

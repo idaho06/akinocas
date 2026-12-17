@@ -419,12 +419,14 @@ impl Session {
         self.doc.entries.iter().position(|e| e.id == id)
     }
 
-    /// The context to parse author-line input in: the settings' modes, the names the
-    /// definitions introduce and the entries for `#n`, all borrowed from the session.
+    /// The context to parse author-line input in: the settings' modes and input radix, the
+    /// names the definitions introduce and the entries for `#n`, all borrowed from the
+    /// session.
     pub fn parse_context(&self) -> ParseContext<'_> {
         ParseContext {
             input_mode: self.doc.settings.input_mode,
             implicit_mul: self.doc.settings.implicit_mul,
+            radix_in: self.doc.settings.radix_in,
             user_names: self.definitions.user_names(),
             entries: self,
         }

@@ -1656,7 +1656,7 @@ fn command_tool(text: &str) -> Option<(&'static str, &'static str)> {
 /// provenance inputs, so `steps` can name them. A text that does not lex gives none (`apply`
 /// parses the same text first, so that does not happen there).
 fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
-    let Ok(tokens) = lex(text) else {
+    let Ok(tokens) = lex(text, 10) else {
         return Vec::new();
     };
     let mut refs = Vec::new();
