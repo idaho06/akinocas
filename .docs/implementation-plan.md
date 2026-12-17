@@ -4012,7 +4012,7 @@ Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `sc
 - **P21.2** `acas-symplex` numeric inequalities: new `ops/inequality.rs`, `ops/solve.rs` routes `<`, `≤`, `>`, `≥` (the unknown real); the chain maps over its parts in Simplify, Expand, Factor and Approximate; tests `tests/solve_inequality.rs` and the rewritten refusals — done.
 - **P21.3** commands, MCP and help text; `exploring_derive.rs` `solve_inequalities_give_the_books_answers`, `scenarios.rs` — done.
 - **P21.4** symbolic linear coefficients (`k*x<12` → `x*sign(k) < 12/abs(k)`, `2x+3y<6` for `x`); non-linear symbolic echoes — done.
-- **P21.5** replay `r12-inequalities.txt` (the 63 older scenario files change only in their inequality lines), `just test`, `just lint`, `just fmt-check`, `just test-slow`, `just mcp-smoke` — done; open: the owner's window check (Solve on `abs(x)<3` and `x^2>4` shows a chain entry and two entries, and a chain survives save and open) and the Windows VM `just ci`.
+- **P21.5** replay `r12-inequalities.txt` (the 63 older scenario files change only in their inequality lines), `just test`, `just lint`, `just fmt-check`, `just test-slow`, `just mcp-smoke` — done; the owner confirmed in the window on 2026-12-17 that Solve on `abs(x)<3` gives the chain entry `−3 < x < 3` and on `x^2>4` the two entries `x < −2` and `x > 2` (status `Solve(#3)`); a save and open through the MCP server keeps the chain (`kind: equation`, text `-3 < x < 3`) and it simplifies; open: the Windows VM `just ci`.
 
 - **Known limits:** `and`/`or`, `≠`, systems of inequalities and periodic solutions are out; ascending order (Derive's varies).
 
