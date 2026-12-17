@@ -18,6 +18,8 @@ pub enum HelpKind {
     Keys,
     /// Help ▸ Input syntax: the syntax reference.
     Syntax,
+    /// Help ▸ Functions: the built-in functions.
+    Functions,
 }
 
 /// A scroll step of the help pane ([`crate::Effect::ScrollHelp`]).
@@ -184,6 +186,15 @@ pub fn syntax_page() -> HelpPage {
                     .collect(),
             })
             .collect(),
+    }
+}
+
+/// The functions page: every built-in function and constant with its signature, what it does
+/// and an example.
+pub fn functions_page() -> HelpPage {
+    HelpPage {
+        title: "Functions".to_string(),
+        sections: Vec::new(),
     }
 }
 

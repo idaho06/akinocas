@@ -124,7 +124,7 @@ fn a_menu_opened_from_select_returns_to_select() {
 fn letters_do_not_run_commands_while_the_menu_is_open() {
     let mut h = app();
     author(&mut h, "x");
-    alt_letter(&mut h, 'h'); // Help: Key reference, Input syntax, About
+    alt_letter(&mut h, 'h'); // Help: Key reference, Input syntax, Functions, About
     letter(&mut h, 'z');
     assert_eq!(
         h.state().mode(),

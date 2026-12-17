@@ -39,7 +39,8 @@ pub use env::env_from;
 pub use files::{FilePurpose, FileRequest, RECENT_LIMIT, remember};
 pub use form::{FieldKind, FormField, FormState};
 pub use help::{
-    HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, syntax_page,
+    HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, functions_page,
+    syntax_page,
 };
 pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};
 pub use menu::{Menu, MenuItem, Setting};

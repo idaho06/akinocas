@@ -138,6 +138,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("declare.vector", App, &["D R"], &[Home, Select]),
     ("declare.matrix", App, &["D M"], &[Home, Select]),
     ("help.syntax", App, &[], &[Home, Select, Plot]),
+    ("help.functions", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
     // Esc in the menu bar closes it.
     ("menu.close", App, &["Esc"], &[Menu]),

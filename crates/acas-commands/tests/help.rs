@@ -7,9 +7,12 @@ use std::collections::BTreeSet;
 
 use acas_commands::{
     Action, AppState, CommandId, Effect, HelpKind, HelpRow, HelpScroll, Mode, Registry,
-    author_sections, syntax_page, update,
+    author_sections, functions_page, syntax_page, update,
 };
-use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
+use acas_expr::names::{
+    BUILTIN_FUNCTIONS, COMMAND_FUNCTIONS, CONSTANTS, IF_FUNCTION, LIST_GENERATORS,
+    MATRIX_FUNCTIONS, PIECEWISE_FUNCTION,
+};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -93,6 +96,7 @@ fn the_help_commands_are_available() {
         "help.context",
         "help.keys",
         "help.syntax",
+        "help.functions",
         "help.close",
         "help.line_up",
         "help.line_down",
@@ -102,6 +106,15 @@ fn the_help_commands_are_available() {
         assert!(registry.is_available(id), "{id}");
     }
     assert!(registry.is_enabled("help.syntax", Mode::Plot));
+    assert!(registry.is_enabled("help.functions", Mode::Plot));
+}
+
+#[test]
+fn help_functions_opens_the_functions_page() {
+    let mut state = in_mode(Mode::Home);
+    assert!(run(&mut state, "help.functions").is_empty());
+    assert_eq!(state.mode, Mode::Help);
+    assert_eq!(state.help, Some(HelpKind::Functions));
 }
 
 #[test]
@@ -346,4 +359,74 @@ fn the_author_sections_do_not_mention_derive() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------- the functions page
+
+/// Every row of the functions page.
+fn function_rows() -> Vec<HelpRow> {
+    functions_page()
+        .sections
+        .into_iter()
+        .flat_map(|section| section.rows)
+        .collect()
+}
+
+/// The name a row documents: its signature up to the first `(`.
+fn row_name(row: &HelpRow) -> &str {
+    row.keys.split('(').next().unwrap_or_default().trim()
+}
+
+#[test]
+fn the_functions_page_documents_every_function_and_constant() {
+    let documented: BTreeSet<String> = function_rows()
+        .iter()
+        .map(|row| row_name(row).to_string())
+        .collect();
+    let names = BUILTIN_FUNCTIONS
+        .iter()
+        .chain(MATRIX_FUNCTIONS)
+        .chain(LIST_GENERATORS)
+        .chain(COMMAND_FUNCTIONS)
+        .chain(CONSTANTS)
+        .chain(&[PIECEWISE_FUNCTION, IF_FUNCTION]);
+    let missing: Vec<&str> = names
+        .filter(|name| !documented.contains(**name))
+        .copied()
+        .collect();
+    assert!(missing.is_empty(), "no entry for {missing:?}");
+}
+
+#[test]
+fn a_function_row_has_a_signature_a_description_and_an_example_with_its_result() {
+    let page = functions_page();
+    assert_eq!(page.title, "Functions");
+    assert!(page.sections.len() >= 6, "{:?}", page.sections.len());
+    for section in &page.sections {
+        assert!(!section.heading.is_empty());
+        assert!(!section.rows.is_empty(), "{}", section.heading);
+    }
+    for row in function_rows() {
+        assert!(!row.keys.is_empty(), "{row:?}");
+        assert!(row.label.ends_with('.'), "a sentence: {row:?}");
+        let (example, result) = row
+            .detail
+            .split_once(" → ")
+            .unwrap_or_else(|| panic!("`example → result` expected: {row:?}"));
+        assert!(
+            !example.trim().is_empty() && !result.trim().is_empty(),
+            "{row:?}"
+        );
+        for text in [&row.keys, &row.label, &row.detail] {
+            assert!(!text.contains("Derive"), "{text} mentions Derive: {row:?}");
+        }
+    }
+}
+
+#[test]
+fn a_function_is_documented_once() {
+    let rows = function_rows();
+    let names: Vec<&str> = rows.iter().map(row_name).collect();
+    let unique: BTreeSet<&&str> = names.iter().collect();
+    assert_eq!(names.len(), unique.len(), "a name has two rows: {names:?}");
 }

@@ -2,7 +2,8 @@
 //! rebind shows.
 
 use acas_commands::{
-    HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, syntax_page,
+    HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, functions_page,
+    syntax_page,
 };
 
 use crate::keymap::KeyMap;
@@ -14,6 +15,7 @@ use crate::keymap::KeyMap;
 pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
     match kind {
         HelpKind::Syntax => syntax_page(),
+        HelpKind::Functions => functions_page(),
         HelpKind::Context(mode) => {
             let mut sections = vec![mode_section(mode, registry, keymap)];
             if mode == Mode::Author {

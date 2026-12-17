@@ -117,6 +117,17 @@ fn the_help_menu_shows_the_syntax_page() {
 }
 
 #[test]
+fn the_help_menu_shows_the_functions_page() {
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'f');
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Help);
+    assert!(h.query_by_label("Functions").is_some());
+    assert!(h.query_by_label("sin(x)").is_some());
+}
+
+#[test]
 fn a_rebind_shows_on_the_key_page() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(KEYMAP), r#""algebra.simplify" = "Y""#).unwrap();

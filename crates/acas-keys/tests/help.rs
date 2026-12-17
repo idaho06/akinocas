@@ -6,7 +6,9 @@
 //! context page (`F1` on the author line) follows its key rows with the reserved names and
 //! the define/declare examples.
 
-use acas_commands::{HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, syntax_page};
+use acas_commands::{
+    HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, functions_page, syntax_page,
+};
 use acas_keys::KeyMap;
 use acas_keys::help::page;
 
@@ -99,6 +101,14 @@ fn the_keys_page_has_a_section_per_mode_in_order() {
         .find(|r| r.label == "Close help")
         .expect("close");
     assert_eq!(close.keys, "Esc, F1");
+}
+
+#[test]
+fn the_functions_kind_is_the_functions_page() {
+    assert_eq!(
+        page(HelpKind::Functions, &registry(), &defaults()),
+        functions_page()
+    );
 }
 
 #[test]

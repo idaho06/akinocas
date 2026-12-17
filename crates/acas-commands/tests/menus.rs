@@ -139,6 +139,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("Key reference", "help.keys"),
             ("Input syntax", "help.syntax"),
+            ("Functions", "help.functions"),
             ("About", "help.about"),
         ],
     ),
