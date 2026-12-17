@@ -128,7 +128,7 @@ fn a_runaway_job_hits_the_per_call_time_limit() {
         &mut s,
         2,
         "simplify",
-        json!({"expr": "9^9^9", "time_limit_ms": 1500}),
+        json!({"expr": "9^9^9", "time_limit_ms": 1500, "evaluation_order": "whole"}),
     );
     assert_eq!(res["result"]["isError"], json!(true), "{res}");
     let (code, _err) = s.finish();

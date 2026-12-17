@@ -133,7 +133,7 @@ impl Default for Preferences {
             math_size: 22,
             theme: Theme::System,
             time_limit_seconds: 30,
-            evaluation_order: EvalOrder::Whole,
+            evaluation_order: EvalOrder::InnermostFirst,
             simplify_first: false,
         }
     }

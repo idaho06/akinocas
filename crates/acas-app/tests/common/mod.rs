@@ -11,6 +11,19 @@ use egui_kittest::Harness;
 use skrifa::MetadataProvider;
 
 /// The headless app.
+/// A config directory whose preferences send every expression to the engine whole, for a scripted
+/// engine that answers one request per call. The preferences are read when the config is
+/// attached, so the directory can go away afterwards.
+pub fn whole_order_config() -> acas_app::config::ConfigDir {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(
+        dir.path().join(acas_app::config::PREFERENCES),
+        "[engine]\nevaluation_order = \"whole\"\n",
+    )
+    .expect("the preferences file");
+    acas_app::config::ConfigDir::at(dir.keep())
+}
+
 pub type App<E = acas_symplex::SymplexEngine> = Harness<'static, AkinoApp<E>>;
 
 /// A 900×600 harness over `app`, with the app's fonts.

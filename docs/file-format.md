@@ -140,7 +140,7 @@ math_size = 22
 
 [engine]
 time_limit_seconds = 30
-evaluation_order = "whole"   # or "innermost_first"
+evaluation_order = "innermost_first"   # or "whole"
 
 [plot]
 simplify_first = false

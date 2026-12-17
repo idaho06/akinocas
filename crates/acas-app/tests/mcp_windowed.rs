@@ -26,6 +26,19 @@ fn app_with_channel(responses: Vec<EngineResponse>) -> (App<FakeEngine>, mpsc::S
     (harness(app), tx)
 }
 
+/// [`app_with_channel`] with the preference that sends each expression whole, for a script that
+/// has one answer per request.
+fn app_with_channel_whole(
+    responses: Vec<EngineResponse>,
+) -> (App<FakeEngine>, mpsc::Sender<McpRequest>) {
+    let (tx, rx) = mpsc::channel();
+    let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
+        .expect("app")
+        .with_config(whole_order_config())
+        .with_mcp_requests(rx);
+    (harness(app), tx)
+}
+
 /// An app with the scripted engine and both windowed MCP channels: the app end of the request
 /// channel, the request sender, and the notify (session-change ping) receiver.
 fn app_with_channels(
@@ -113,7 +126,7 @@ fn a_session_change_pings_the_notify_channel_and_a_quiet_frame_does_not() {
 
 #[test]
 fn a_run_op_request_runs_on_the_app_engine_and_answers() {
-    let (mut h, tx) = app_with_channel(vec![Ok(EngineOutput {
+    let (mut h, tx) = app_with_channel_whole(vec![Ok(EngineOutput {
         results: vec![typed("5*x")],
         note: None,
         warning: None,

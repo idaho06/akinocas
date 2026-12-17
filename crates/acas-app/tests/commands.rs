@@ -153,7 +153,15 @@ fn an_engine_error_appends_nothing_and_shows_in_the_status_line() {
 
 #[test]
 fn an_empty_answer_says_so() {
-    let mut h = app(vec![Ok(vec![])]);
+    let mut h = harness(
+        AkinoApp::with_engine(FakeEngine::with_responses([Ok(EngineOutput {
+            results: vec![],
+            note: None,
+            warning: None,
+        })]))
+        .expect("app")
+        .with_config(whole_order_config()),
+    );
     author(&mut h, "x+x");
     letter(&mut h, 's');
     press(&mut h, Key::Enter); // the form's defaults

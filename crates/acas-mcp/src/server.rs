@@ -350,6 +350,10 @@ fn unknown_name(kind: &str, name: &str) -> ErrorData {
 /// fails fast without touching stdio. Engine jobs run on `source`.
 pub(crate) fn run(file: Option<PathBuf>, source: EngineSource) -> i32 {
     let mut state = AppState::new();
+    if matches!(source, EngineSource::Fake { .. }) {
+        // A scripted engine answers one request per call, so the whole expression goes at once.
+        state.prefs.evaluation_order = acas_engine::EvalOrder::Whole;
+    }
     if let Some(path) = &file {
         // the session is validated up front so a bad file exits 1 before any protocol bytes are
         // written; diagnostics stay on stderr because stdout is the protocol channel

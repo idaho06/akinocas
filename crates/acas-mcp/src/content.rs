@@ -44,9 +44,10 @@ setting when set, else 10), `solve`, `check`, and the calculus wrappers `derivat
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
 both required). Each takes `expr` in the input syntax and an
 optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
-running job. `simplify` and `expand` also take `evaluation_order`: `whole` (the preference's default) or
-`innermost_first`, which reduces sub-expressions before their parents and, when the time limit or an
-error stops it, replies with the tree so far and a `partial result` note. `simplify` also takes
+running job. `simplify` and `expand` also take `evaluation_order`: `innermost_first` (the preference's default),
+which reduces sub-expressions before their parents and, when the time limit or an error stops it,
+replies with the tree so far and a `partial result` note, or `whole`, which sends the expression at
+once. With angles in degrees the expression always goes whole. `simplify` also takes
 `trig` (`auto`, `expand` or `collect`): `expand` turns `sin(x+y)` and `sin(2x)` into sines and
 cosines of the single variables. `simplify` also takes `log` (`auto`, `expand` or `collect`)
 and `branch` (`principal`, `real` or `any`), and the calculus tools `derivative`, `integrate`,
