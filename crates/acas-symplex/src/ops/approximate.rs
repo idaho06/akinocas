@@ -7,7 +7,7 @@ use acas_engine::{
 };
 use acas_expr::lexer::LexErrorKind;
 use acas_expr::{Decimal, Expr, Head, ParseErrorKind, parse_canonical, print_canonical};
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 use num_rational::BigRational;
 use symplex::prelude::Ex;
 
@@ -56,50 +56,15 @@ pub(crate) fn apply_precision(output: EngineOutput, settings: &EvalSettings) -> 
     })
 }
 
-/// One result of the precision pass. A result that is one number as a whole (see
-/// [`is_whole_number`]) is valued as that one number, its decimal cut to the leading
-/// `digits` significant digits of the value (see [`whole_number_value`]); any other result
-/// is walked subterm by subterm like [`run`] walks its expression (see [`walk`]), a
-/// relation side by side, see [`super::per_side`].
+/// One result of the precision pass, walked subterm by subterm like [`run`] walks its
+/// expression (see [`walk`]), a relation side by side, see [`super::per_side`].
 fn precision_result(
     result: &Expr,
     value: Value,
     digits: u32,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
-    if is_whole_number(result) {
-        whole_number_value(result, value, digits, settings)
-    } else {
-        super::per_side(result, |expr| walk(expr, value, digits, settings))
-    }
-}
-
-/// Whether `expr` is one number as a whole — no free variable, not an integer, and not a
-/// relation or a collection, which the pass maps over part by part instead: the Simplify
-/// result of `sin(1)` is one number, the result of a count-less `iterates` is a vector of
-/// them.
-fn is_whole_number(expr: &Expr) -> bool {
-    if is_integer(expr) || !is_numeric(expr) {
-        return false;
-    }
-    !matches!(
-        expr,
-        Expr::Node(head, _)
-            if head.is_relation()
-                || matches!(head, Head::Chain(_) | Head::Vector | Head::Matrix)
-    )
-}
-
-/// The value of a result that is one number as a whole: like [`subterm_value`], but the
-/// decimal is cut to the leading digits of the value (see [`Rounding::Truncate`]), so
-/// `sin(1)` at 6 digits is `0.84147` where rounding gives `0.841471`.
-fn whole_number_value(
-    expr: &Expr,
-    value: Value,
-    digits: u32,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    subterm_value(expr, value, Rounding::Truncate, digits, settings)
+    super::per_side(result, |expr| walk(expr, value, digits, settings))
 }
 
 /// How the walk values one maximal numeric subterm: as one decimal (the Approximate command and
@@ -123,7 +88,7 @@ fn walk(
 ) -> Result<Expr, EngineError> {
     match walk_node(expr, value, digits, settings)? {
         Walked::Integer(expr) | Walked::Rewritten(expr) => Ok(expr),
-        Walked::Numeric => subterm_value(expr, value, Rounding::Round, digits, settings),
+        Walked::Numeric => subterm_value(expr, value, digits, settings),
     }
 }
 
@@ -131,13 +96,12 @@ fn walk(
 fn subterm_value(
     expr: &Expr,
     value: Value,
-    rounding: Rounding,
     digits: u32,
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     match value {
-        Value::Decimal => decimal_value(expr, digits, settings, rounding),
-        Value::Mixed => mixed_value(expr, digits, settings, rounding),
+        Value::Decimal => decimal_value(expr, digits, settings),
+        Value::Mixed => mixed_value(expr, digits, settings),
     }
 }
 
@@ -148,12 +112,7 @@ fn subterm_value(
 /// rational operand stays exact beside a decimal one (`3*sqrt(2)` → `3*1.41421`). Any other
 /// number is approximated as a whole (see [`decimal_value`]), so a sum of a rational and a real
 /// irrational (`1/3 + sqrt(2)`) becomes `1.74755`.
-fn mixed_value(
-    expr: &Expr,
-    digits: u32,
-    settings: &EvalSettings,
-    rounding: Rounding,
-) -> Result<Expr, EngineError> {
+fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let value = to_ex(&ctx, expr, settings)?.eval();
     if value.as_rational().is_some() || value.is_rational() == Some(true) {
@@ -171,11 +130,11 @@ fn mixed_value(
         Expr::Node(head @ (Head::Mul | Head::Div | Head::Neg), children) => {
             let children = children
                 .iter()
-                .map(|child| mixed_value(child, digits, settings, rounding))
+                .map(|child| mixed_value(child, digits, settings))
                 .collect::<Result<Vec<_>, EngineError>>()?;
             Ok(Expr::Node(head.clone(), children))
         }
-        _ => decimal_value(expr, digits, settings, rounding),
+        _ => decimal_value(expr, digits, settings),
     }
 }
 
@@ -243,9 +202,7 @@ fn walk_node(
                     .zip(walked)
                     .map(|(child, child_walked)| match child_walked {
                         Walked::Integer(expr) | Walked::Rewritten(expr) => Ok(expr),
-                        Walked::Numeric => {
-                            subterm_value(child, value, Rounding::Round, digits, settings)
-                        }
+                        Walked::Numeric => subterm_value(child, value, digits, settings),
                     })
                     .collect::<Result<Vec<_>, EngineError>>()?;
                 Ok(Walked::Rewritten(Expr::Node(head.clone(), children)))
@@ -278,91 +235,22 @@ fn is_numeric(expr: &Expr) -> bool {
     !has_free_variable(expr)
 }
 
-/// How the decimal of one numeric subterm is read: rounded to `digits` significant digits,
-/// or read a few digits beyond them and then cut back to the leading digits of the value.
-#[derive(Clone, Copy)]
-enum Rounding {
-    Round,
-    Truncate,
-}
-
-/// The digits beyond `digits` a [`Rounding::Truncate`] read goes before the cut, so the
-/// kept digits are the leading digits of the value itself, not of a shorter rounding of it.
-const TRUNCATION_GUARD: u32 = 10;
-
 /// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
 /// free variables declared (see [`declared_context`]): the subterm alone is converted with
 /// trig arguments in radians (see [`to_ex`]), then evaluated to `digits` significant
-/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`) — or, under
-/// [`Rounding::Truncate`], read past `digits` and cut back to them (see [`truncate_decimal`]).
-/// An infinite or undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form, so
-/// `eval_decimal` fails on it: the subterm is then simplified exactly (see [`exact_value`])
-/// and kept as that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a
-/// math error. The printed text is parsed back (see [`parse_printed`]).
-fn decimal_value(
-    expr: &Expr,
-    digits: u32,
-    settings: &EvalSettings,
-    rounding: Rounding,
-) -> Result<Expr, EngineError> {
+/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). An infinite or
+/// undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form, so `eval_decimal`
+/// fails on it: the subterm is then simplified exactly (see [`exact_value`]) and kept as
+/// that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a math error.
+/// The printed text is parsed back (see [`parse_printed`]).
+fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let ex = to_ex(&ctx, expr, settings)?;
-    let read = match rounding {
-        Rounding::Round => digits,
-        Rounding::Truncate => digits + TRUNCATION_GUARD,
-    };
-    let text = match ex.eval_decimal(read) {
+    let text = match ex.eval_decimal(digits) {
         Ok(text) => text,
         Err(e) => return exact_value(expr, settings).ok_or_else(|| math(e)),
     };
-    let value = parse_printed(&text)?;
-    Ok(match rounding {
-        Rounding::Round => value,
-        Rounding::Truncate => truncate_decimal(&value, digits),
-    })
-}
-
-/// Cuts a parsed decimal literal to `digits` significant digits, dropping the trailing zeros
-/// the cut can leave (`0.841470` at 6 digits becomes `0.84147`): the leading digits of the
-/// value, where rounding would carry into the last kept one (`0.841471`). A literal that is
-/// not a decimal — an integer — stays as it is.
-fn truncate_decimal(expr: &Expr, digits: u32) -> Expr {
-    match expr {
-        Expr::Decimal(d) => {
-            let d = cut_decimal(d, digits);
-            if d.exp10 >= 0 {
-                Expr::Int(d.mantissa * BigInt::from(10).pow(d.exp10 as u32))
-            } else {
-                Expr::Decimal(d)
-            }
-        }
-        Expr::Node(Head::Neg, children) => Expr::Node(
-            Head::Neg,
-            children
-                .iter()
-                .map(|child| truncate_decimal(child, digits))
-                .collect(),
-        ),
-        other => other.clone(),
-    }
-}
-
-/// `d` cut to `digits` significant digits with its trailing zeros dropped.
-fn cut_decimal(d: &Decimal, digits: u32) -> Decimal {
-    let ten = BigInt::from(10);
-    let mut mantissa = d.mantissa.clone();
-    let mut exp10 = d.exp10;
-    let digits_of = mantissa.magnitude().to_string().len() as i64;
-    let excess = digits_of - i64::from(digits.max(1));
-    if excess > 0 {
-        mantissa /= ten.pow(excess as u32);
-        exp10 += excess as i32;
-    }
-    while exp10 < 0 && mantissa.sign() != Sign::NoSign && &mantissa % &ten == BigInt::from(0) {
-        mantissa /= &ten;
-        exp10 += 1;
-    }
-    Decimal { mantissa, exp10 }
+    parse_printed(&text)
 }
 
 /// Parses the canonical text of a value symplex printed as a decimal. A result whose power of
