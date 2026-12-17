@@ -1,0 +1,56 @@
+# Roadmap to 2.0
+
+AkinoCAS 1.0 covers algebra, calculus, matrices, lists, definitions, 2D plots, files and the MCP
+server. This is what is missing and where the project could go for 2.0. It is a list of directions,
+not a schedule or a promise; the order inside a group is not a priority.
+
+Versions 1.x stay compatible: session files keep opening and the [MCP interface](docs/mcp.md) is
+frozen. Anything that would break either of them waits for 2.0.
+
+## Plots
+
+- **3D plots**: surfaces `z = f(x, y)` and space curves, with a rotating view. This needs a custom
+  renderer next to the 2D plot pane.
+- **Plots in the complex plane**: a complex function drawn as its domain colouring or as the image
+  of a grid, and complex values drawn as points of the plane.
+- **Polar plots** and tangent lines drawn from the plot cross.
+- **Data plots**: a table of points as a scatter plot, with the fit of a curve through it.
+
+## The expression view
+
+- **Comments**: text between the entries, to explain a session.
+- **Selecting a part with the mouse**, as the arrows do today.
+- **A docking layout**: entries, plots and help as panes you can rearrange.
+- **A queue of engine jobs**: start a second command while one runs, instead of waiting.
+- **Run a command at once**, without its form, as a preference.
+
+## Algebra and calculus
+
+- **Step-by-step solutions**: how a result was reached, one rule at a time.
+- **Differential equations**: first-order and linear ones, symbolic and numeric.
+- **Vector calculus**: `grad`, `div`, `curl`, `laplacian`, potentials.
+- **Statistics and finance**: means, deviations, distributions, fits, present and future value.
+- **Number theory and randomness**: `prime`, `next_prime`, `random`, `mods`.
+- **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
+  `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
+- **More matrix functions**: `charpoly`.
+- **Better solving**: the roots of a trigonometric equation counted and ordered, and more closed
+  forms.
+- **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
+- **Boolean operators** in conditions.
+
+## Files and sharing
+
+- **Importing** plain-text expression files from other computer algebra systems, and data files.
+- **Export** of a whole session to a document with the plots in place.
+
+## Platforms and distribution
+
+- **macOS**.
+- **Signed Windows installers** and Linux packages beyond the AppImage (Flatpak, `.deb`).
+- **Translations** of the interface, and a review of the keyboard shortcuts for non-US layouts.
+
+## Extensibility
+
+- **User scripts and plugins**: new commands registered through the command registry.
+- **More MCP tools**, added in minor releases as optional additions to the frozen interface.
