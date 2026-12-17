@@ -17,10 +17,10 @@
 //! variable; a generator whose bounds or count do not reduce to exact numbers is left
 //! unchanged; and a range's element count is computed exactly before anything is built, so a
 //! range of more than [`MAX_ELEMENTS`] elements is refused without looping.
-//! [`EvalMode::Approx`] changes only the repeat test of a count-less `iterates` (see
-//! [`super::iterates`]): under Approximate the terms are compared rounded past the request's
-//! digits, while every command's own value stays exact and the operation maps over it
-//! afterwards.
+//! [`EvalMode::Approx`] and [`EvalMode::DeferFactorApprox`] change only the repeat test of a
+//! count-less `iterates` (see [`super::iterates`]): under an approximate mode the terms are
+//! compared rounded past the given digits, while every command's own value stays exact and the
+//! operation maps over it afterwards.
 
 use acas_engine::{EngineError, EvalSettings, SimplifyOptions};
 use acas_expr::names::{is_command_function, is_list_generator};
@@ -47,6 +47,10 @@ pub(crate) enum EvalMode {
     /// the Simplify that follows keeps its value; the second phase ([`EvalMode::Exact`])
     /// evaluates it, and that value is final.
     DeferFactor,
+    /// Simplify's first phase under `Precision::Approximate`: like [`EvalMode::DeferFactor`],
+    /// but a count-less `iterates` compares its terms rounded one digit beyond these many
+    /// significant digits (see [`super::iterates`]).
+    DeferFactorApprox(u32),
 }
 
 /// Replaces every evaluable command node of `expr` by its value, walking bottom-up (children
@@ -102,7 +106,10 @@ fn walk(
     let value = if let Expr::Node(Head::Fn(name), children) = &node {
         // Simplify's first phase keeps a `factor` call outside every command argument, so
         // the Simplify that follows sees an unknown function of its evaluated argument.
-        if !inside_command && matches!(mode, EvalMode::DeferFactor) && name.as_str() == "factor" {
+        if !inside_command
+            && matches!(mode, EvalMode::DeferFactor | EvalMode::DeferFactorApprox(_))
+            && name.as_str() == "factor"
+        {
             None
         } else {
             match name.as_str() {

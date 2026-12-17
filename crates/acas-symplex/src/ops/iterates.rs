@@ -9,10 +9,10 @@
 //! small; and a binder inside the body that binds the variable is evaluated once before the
 //! loop (see [`super::lists::evaluate_inner_binders`]). A count-less `iterates` runs until a
 //! term repeats an earlier one, the repeating term included as the last element: the terms
-//! compare structurally, or under Approximate as values rounded one digit beyond the
-//! request's digits (see [`term_key`]), so the repeat test is decided past what the request
-//! displays — two terms that merely print the same at the request's digits are still
-//! distinct values.
+//! compare structurally, or under an approximate mode ([`EvalMode::Approx`],
+//! [`EvalMode::DeferFactorApprox`]) as values rounded one digit beyond the given digits (see
+//! [`term_key`]), so the repeat test is decided past what the request displays — two terms
+//! that merely print the same at the request's digits are still distinct values.
 
 use acas_engine::{EngineError, EvalSettings};
 use acas_expr::{Expr, Name, substitute};
@@ -93,9 +93,9 @@ fn iter_args(children: &[Expr]) -> Option<(&Expr, &Name, &Expr, Option<&Expr>)> 
 
 /// `iterates(f, x, x0)` without a count: the terms from `x0` until one equals an earlier term,
 /// the repeating term included as the last element, so `iterates(5-6/x, x, 2)` is `[2, 2]`.
-/// Terms compare as simplified (see [`iterate_terms`]) — structurally, or under Approximate
-/// as values rounded one digit beyond the request's digits (see [`term_key`]). No repeat within
-/// [`MAX_ELEMENTS`] terms is an error that asks for a count.
+/// Terms compare as simplified (see [`iterate_terms`]) — structurally, or under an approximate
+/// mode as values rounded one digit beyond the mode's digits (see [`term_key`]). No repeat
+/// within [`MAX_ELEMENTS`] terms is an error that asks for a count.
 fn eval_iterates_open(
     body: &Expr,
     var: &Name,
@@ -192,13 +192,14 @@ fn same_term(
     }
 }
 
-/// The comparison key of one term under `mode`: under Approximate the term's value rounded to
-/// one more significant decimal digit than the request's `digits` (see [`rounded_sig`]), a
-/// reduced fraction, so the repeat test is decided past the displayed precision; `None` under
-/// Exact and for a non-numeric term, so those compare structurally.
+/// The comparison key of one term under `mode`: under an approximate mode the term's value
+/// rounded to one more significant decimal digit than the mode's `digits` (see
+/// [`rounded_sig`]), a reduced fraction, so the repeat test is decided past the displayed
+/// precision; `None` under the exact modes and for a non-numeric term, so those compare
+/// structurally.
 fn term_key(term: &Expr, mode: EvalMode) -> Option<BigRational> {
     match mode {
-        EvalMode::Approx(digits) => {
+        EvalMode::Approx(digits) | EvalMode::DeferFactorApprox(digits) => {
             numeric_value(term).map(|value| rounded_sig(&value, digits + 1))
         }
         _ => None,

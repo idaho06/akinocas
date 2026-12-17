@@ -2,7 +2,7 @@
 
 use acas_engine::{
     CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, Env, EvalSettings, SimplifyOptions,
+    EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head};
@@ -43,8 +43,9 @@ impl Engine for SymplexEngine {
     /// gets the request's settings; the cancel token is not used yet (the worker enforces the
     /// time limit). After a successful operation the definitions are expanded again in each
     /// result, the units resolve again, and a result that changed is simplified once more.
-    /// Conversion errors map to `Unsupported` (the engine cannot hold the input) and `Internal`
-    /// (a malformed tree).
+    /// Finally, unless the operation is Check or Approximate, the session's precision is applied
+    /// to every result (see `ops::approximate::apply_precision`). Conversion errors map to
+    /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
@@ -70,7 +71,20 @@ impl Engine for SymplexEngine {
             EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
-        expand_results(output, &req.env, settings)
+        let output = expand_results(output, &req.env, settings)?;
+        // The precision pass of a successful Simplify, Expand, Factor or Solve; Check and the
+        // Approximate command (which approximates to its own digits) are not touched.
+        if matches!(
+            op,
+            EngineOp::Simplify { .. }
+                | EngineOp::Expand { .. }
+                | EngineOp::Factor { .. }
+                | EngineOp::Solve { .. }
+        ) {
+            ops::approximate::apply_precision(output, settings)
+        } else {
+            Ok(output)
+        }
     }
 
     /// The union of all eight operation modules' capabilities.
@@ -104,13 +118,18 @@ impl From<ConvertError> for EngineError {
 /// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve and
 /// Check keep their expression as expanded. An Approximate request passes its digits down (see
 /// [`EvalMode::Approx`]), so a count-less `iterates` compares its terms at that precision. A
-/// Simplify request passes [`EvalMode::DeferFactor`], so its first phase keeps a `factor` call
+/// Simplify request passes [`EvalMode::DeferFactor`] — or, under `Precision::Approximate`,
+/// [`EvalMode::DeferFactorApprox`] with the request's `precision_digits`, so a count-less
+/// `iterates` compares its terms at that precision — so its first phase keeps a `factor` call
 /// outside every command argument as a call and the Simplify that follows keeps its value (see
 /// [`evaluate_deferred`]).
 fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
     let mode = match &op {
         EngineOp::Approximate { digits, .. } => Some(EvalMode::Approx(*digits)),
-        EngineOp::Simplify { .. } => Some(EvalMode::DeferFactor),
+        EngineOp::Simplify { .. } => Some(match settings.precision {
+            Precision::Approximate => EvalMode::DeferFactorApprox(settings.precision_digits),
+            Precision::Exact | Precision::Mixed => EvalMode::DeferFactor,
+        }),
         EngineOp::Expand { .. } | EngineOp::Factor { .. } => Some(EvalMode::Exact),
         _ => None,
     };
