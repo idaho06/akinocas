@@ -4,8 +4,8 @@
 mod common;
 
 use acas_engine::{
-    CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, EvalOrder, FactorAmount,
-    FakeEngine, SimplifyOptions, run_ordered,
+    AngleUnit, CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, EvalOrder,
+    FactorAmount, FakeEngine, SimplifyOptions, run_ordered,
 };
 use acas_expr::build::*;
 use acas_expr::{Expr, Name};
@@ -111,6 +111,18 @@ fn innermost_first_sends_the_nodes_in_post_order_and_returns_the_roots_answer() 
     );
     assert_eq!(result.results, vec![int(10)]);
     assert_eq!(result.note.as_deref(), Some("root note"));
+}
+
+#[test]
+fn degree_mode_sends_the_request_once_because_every_request_converts_angles() {
+    // Each request turns a trig argument `a` into `a*pi/180`, so a parent that received a child's
+    // converted result would convert it again.
+    let mut req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    req.settings.angle_unit = AngleUnit::Degree;
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(10)]))]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.results, vec![int(10)]);
+    assert_eq!(sent(&engine), vec![product_of_sums()]);
 }
 
 #[test]

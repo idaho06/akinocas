@@ -442,6 +442,28 @@ fn a_trigonometric_table_has_its_poles() {
 }
 
 #[test]
+fn degree_mode_gives_the_same_answers_in_either_evaluation_order() {
+    let mut chat = Chat::new();
+    chat.ok(
+        "set_setting",
+        json!({"name": "angle_unit", "value": "degree"}),
+    );
+    for (expr, expected) in [
+        ("lim(sin(x)/x, x, 0)", "pi/180"),
+        ("taylor(sin(x), x, 0, 3)", "pi*x/180 - pi^3*x^3/34992000"),
+        ("sin(30)", "1/2"),
+    ] {
+        for order in ["whole", "innermost_first"] {
+            let text = chat.ok(
+                "simplify",
+                json!({"expr": expr, "evaluation_order": order, "transient": true}),
+            );
+            assert_eq!(text, expected, "{expr} with {order}");
+        }
+    }
+}
+
+#[test]
 fn degrees_and_radians_are_units_in_both_angle_modes() {
     let mut chat = Chat::new();
     for (expr, expected) in [
