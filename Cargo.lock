@@ -106,6 +106,7 @@ dependencies = [
  "acas-plot",
  "acas-session",
  "base64",
+ "insta",
  "rmcp",
  "serde_json",
  "tempfile",

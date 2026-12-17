@@ -1,0 +1,1481 @@
+---
+source: crates/acas-mcp/tests/mcp.rs
+expression: "serde_json::to_string_pretty(&contract).expect(\"json\")"
+---
+{
+  "prompts": [
+    {
+      "arguments": null,
+      "name": "start_session"
+    }
+  ],
+  "resources": [
+    {
+      "mimeType": "application/json",
+      "uri": "acas://entries"
+    },
+    {
+      "mimeType": "text/markdown",
+      "uri": "acas://syntax"
+    }
+  ],
+  "tools": [
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "append"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "digits": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "approximate"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "check"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "interval": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "domain"
+        ],
+        "type": "object"
+      },
+      "name": "declare"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "params": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "params",
+          "body"
+        ],
+        "type": "object"
+      },
+      "name": "declare_function"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "name": "declare_matrix"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "type": "object"
+      },
+      "name": "declare_vector"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "lhs": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "rhs": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "lhs",
+          "rhs"
+        ],
+        "type": "object"
+      },
+      "name": "define"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "order": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var"
+        ],
+        "type": "object"
+      },
+      "name": "derivative"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "name": "entries"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "n": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n"
+        ],
+        "type": "object"
+      },
+      "name": "entry"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "EvaluationOrderArg": {
+            "oneOf": [
+              {
+                "const": "whole",
+                "type": "string"
+              },
+              {
+                "const": "innermost_first",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "evaluation_order": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/EvaluationOrderArg"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "vars": {
+            "default": null,
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "expand"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "amount": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "vars": {
+            "default": null,
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "factor"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "lower": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "upper": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var"
+        ],
+        "type": "object"
+      },
+      "name": "integrate"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "side": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var",
+          "at"
+        ],
+        "type": "object"
+      },
+      "name": "limit"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "open"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "parse"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "exprs": {
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "height": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "points": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "set_view": {
+            "default": null,
+            "type": "boolean"
+          },
+          "t_max": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "t_min": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "width": {
+            "default": null,
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "xmax": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "xmin": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ymax": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "ymin": {
+            "default": null,
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "plot"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "lower": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "upper": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var",
+          "lower",
+          "upper"
+        ],
+        "type": "object"
+      },
+      "name": "prod"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "name": "redo"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "name": "reset"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "save"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "name": "screenshot"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "set_setting"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "name": "settings"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "EvaluationOrderArg": {
+            "oneOf": [
+              {
+                "const": "whole",
+                "type": "string"
+              },
+              {
+                "const": "innermost_first",
+                "type": "string"
+              }
+            ]
+          },
+          "LogArg": {
+            "oneOf": [
+              {
+                "const": "auto",
+                "type": "string"
+              },
+              {
+                "const": "expand",
+                "type": "string"
+              },
+              {
+                "const": "collect",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          },
+          "TrigArg": {
+            "oneOf": [
+              {
+                "const": "auto",
+                "type": "string"
+              },
+              {
+                "const": "collect",
+                "type": "string"
+              },
+              {
+                "const": "expand",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "evaluation_order": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/EvaluationOrderArg"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "log": {
+            "$ref": "#/$defs/LogArg"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "trig": {
+            "$ref": "#/$defs/TrigArg"
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "simplify"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "vars": {
+            "default": null,
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "solve"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "n": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n"
+        ],
+        "type": "object"
+      },
+      "name": "steps"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "pairs": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expr",
+          "pairs"
+        ],
+        "type": "object"
+      },
+      "name": "substitute"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "lower": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "upper": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var",
+          "lower",
+          "upper"
+        ],
+        "type": "object"
+      },
+      "name": "sum"
+    },
+    {
+      "inputSchema": {
+        "$defs": {
+          "BranchArg": {
+            "oneOf": [
+              {
+                "const": "principal",
+                "type": "string"
+              },
+              {
+                "const": "real",
+                "type": "string"
+              },
+              {
+                "const": "any",
+                "type": "string"
+              }
+            ]
+          },
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "branch": {
+            "$ref": "#/$defs/BranchArg"
+          },
+          "degree": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "var": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr",
+          "var",
+          "at",
+          "degree"
+        ],
+        "type": "object"
+      },
+      "name": "taylor"
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object"
+      },
+      "name": "undo"
+    }
+  ]
+}

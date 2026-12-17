@@ -1115,3 +1115,54 @@ fn only_simplify_advertises_the_trig_argument() {
         .expect("a description");
     assert!(expand.contains("trig"), "{expand}");
 }
+
+/// `value` without its prose: every string `description` and `title` removed at any depth (an
+/// argument that is itself named so is an object and stays), so a snapshot freezes names, types, required arguments and enums but not the wording.
+fn without_prose(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(key, value)| {
+                    !(matches!(key.as_str(), "description" | "title") && value.is_string())
+                })
+                .map(|(key, value)| (key.clone(), without_prose(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_prose).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The server's contract: tool names with their input schemas, the resources and the prompts
+/// with their arguments. A change to this snapshot is a change of the public interface.
+#[test]
+fn the_tool_resource_and_prompt_contract_is_frozen() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let tools = s.request(2, "tools/list", json!({}));
+    let resources = s.request(3, "resources/list", json!({}));
+    let prompts = s.request(4, "prompts/list", json!({}));
+    let mut tools: Vec<Value> = tools["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .map(|tool| json!({"name": tool["name"], "inputSchema": without_prose(&tool["inputSchema"])}))
+        .collect();
+    tools.sort_by_key(|tool| tool["name"].as_str().unwrap_or_default().to_owned());
+    let mut resources: Vec<Value> = resources["result"]["resources"]
+        .as_array()
+        .expect("a resources array")
+        .iter()
+        .map(|r| json!({"uri": r["uri"], "mimeType": r["mimeType"]}))
+        .collect();
+    resources.sort_by_key(|r| r["uri"].as_str().unwrap_or_default().to_owned());
+    let mut prompts: Vec<Value> = prompts["result"]["prompts"]
+        .as_array()
+        .expect("a prompts array")
+        .iter()
+        .map(|p| json!({"name": p["name"], "arguments": without_prose(&p["arguments"])}))
+        .collect();
+    prompts.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_owned());
+    let contract = json!({"tools": tools, "resources": resources, "prompts": prompts});
+    insta::assert_snapshot!(serde_json::to_string_pretty(&contract).expect("json"));
+}
