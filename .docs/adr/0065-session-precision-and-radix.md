@@ -52,3 +52,18 @@ The MCP already has the `settings` and `set_setting` tools; ADR 0044 named them 
 
 `acas-session`: round trip, absence of defaults in the file, an old file; `acas-symplex`: the golden rows of checks 149–151 in each mode; `acas-expr`: radix round trips against `BigInt::to_str_radix` for 2, 8, 16, 36 and the printed forms of checks 152–153, the lexer rules of check 154, canonical text unchanged;
 `acas-commands` and `acas-mcp`: forms, `set_setting` and `settings` with good and bad values, undo, digits resolution, the `base N:` line; `just mcp-smoke`; a replay scenario for the book's P23.
+
+## As built
+
+- **Settings and file:** `acas_session::Precision`, `SessionSettings::{precision, digits, radix_in, radix_out}`, the consts `MIN_DIGITS`/`MAX_DIGITS`/`MIN_RADIX`/`MAX_RADIX`; a file reads the four with defaults and an out-of-range value is `FileError::Invalid`; a default session writes none of them, so older files and the sample snapshot did not move. `EvalSettings` carries `precision` and `precision_digits` (default 6) with serde defaults.
+- **Digits:** `eval_settings(settings, default_digits)`; the surface default is the window's preference for a window job and `MCP_DEFAULT_DIGITS` (10) for an MCP job. The Approximate form starts at the session digits.
+- **Precision pass** (`acas-symplex` `ops/approximate.rs`, `apply_precision`): after Simplify, Expand, Factor and Solve, on the result after the engine's own last step. A numeric subterm is valued by correct rounding, as the Approximate command does (Derive truncates: `sin(1)` is `0.841470` there, `0.841471` here). Mixed keeps an exact rational; a complex number with a rational real part keeps it
+  (`5/2 - 0.866025*i`); a product or sum with an irrational is one decimal (`x*(x + 4.24264)/3`, where Derive prints `x^2/3+1.41421*x`: the pass runs on the exact result AkinoCAS gives, which is factored differently). Under Approximate, Simplify of a count-less `iterates` compares its terms at the working precision.
+- **Output radix:** `acas_expr::radix` (`integer_in_base`, `written_integer`, `decimal_in_base`, `working_digits`), `NumberStyle`, `print_latex_in`, `print_mathml_in`, `print_canonical_in`. A decimal is written in the base by truncation (Derive's `0.0101010` for 1/3), an integer part is never cut. `acas_render::render` takes the style; the layout caches key on it. `display_style(settings, default_digits)` builds the style.
+  Copy as LaTeX/MathML and Export LaTeX follow `radix_out`; Copy as text and Copy session as text do not.
+- **MCP:** `set_setting` and `settings` carry the four new names; an engine reply in base N adds one `base N: …` line per result (also a transient `substitute`); `json` has `radix: {base, text}` and its `canonical` stays base 10; `settings` ends with `note: typed numbers are read in base N` when `radix_in` is not 10. The engine request gets `working_digits` for `approximate` and for the precision pass.
+  The `entries` and `entry` listings do not show the base.
+- **Window:** Session ▸ Precision… (`session.precision`) and Radix… (`session.radix`); the forms are `precision_form.rs` and `radix_form.rs`; the status line adds `mixed 12`, `approx 6`, `base 16`, `base 10→2`.
+- **Input radix:** `lex(input, radix)`, `ParseContext::radix_in`, `LexErrorKind::InvalidDigit`; the base-10 lexer path is untouched. Exponent notation is read only in base 10.
+
+**Known differences from Derive:** rounding in the precision pass (above); `Mixed` on a sum such as `1/3 + sqrt(2)` gives one decimal; settings are not worksheet entries; an old entry follows the current base; no `Notation` setting.

@@ -35,7 +35,7 @@ word mode. The live window mirrored every call.
 
 | Tag | Item | What I saw |
 |---|---|---|
-| P (P11.10), K | **Session `digits`/precision and radix** | `set_setting radix` → "unknown setting"; settings are `input_mode`, `implicit_mul`, `domain`, `angle_unit` only. ADR 0044 decided a session `digits` and `set_option`/`get_options`; the MCP has `set_setting` and no `digits`. Ch1 #23 (radix) and ch4 (Precision Mixed/Approximate + Factor) cannot be done. |
+| P (P11.10), K | **Session `digits`/precision and radix** | **Done in Phase 24** (see the section at the end). Was: `set_setting radix` → "unknown setting"; ch1 #23 (radix) and ch4 (Precision Mixed/Approximate + Factor) could not be done. |
 | D | Trig `solve` roots | Derive (checks 72, 82; confirmed again) gives 3 roots for `sin x=1/2` and `sin x=cos x`, and 5 for `2cos²x+cos x-1=0` (`pi, -pi, pi/3, -pi/3, 5pi/3`); AkinoCAS gives 2, 2 and 4 (it lacks `5pi/3`). Decided difference, but ch11's whole story is the extra root. |
 | K | `solve` root order | AkinoCAS: `x=12, x=11`, `x=3, x=2`, cubic `3, 2, 1`. Derive (new data): `11, 12`; `2, 3`; `1, 2, 3` for factorable polynomials, but `x²=25` → `5, -5`, which AkinoCAS matches. A cheap rule "real roots of a polynomial ascending" would fix the first three without touching `x²=25`. |
 | K | `factor` of an equation | `factor(7x+21z-35y = 7(x+3z-5y))` factors both sides; the inline workaround does not help: `simplify "factor(lhs) = rhs"` returns `7x-35y+21z = 7x-35y+21z` (the whole relation is simplified). Ch4's "record a guess" needs a part/`path` argument or work on the left side as its own entry (which works). |
@@ -153,4 +153,16 @@ same results as before the phase, apart from the lines that used a name of the l
 **Differences from Derive:** `asec(x)` prints `acos(1/x)` (Derive `pi/2-asin(1/x)`); `acoth(2)`, `asech(1/2)`, `acsch(1)` print `atanh(1/2)`, `acosh(2)`, `asinh(1)` where Derive gives `ln(3)/2` (the engine does not fold
 `atanh(1/2)`); `step(0)` is `1/2` (Derive leaves it undefined); `if` of an undecidable condition prints as the `piecewise` it is.
 
-**Still open from the list above:** the session `digits`/radix (P11.10), polar plots, `tangent`, `?` as a list element, the `.mth` loader, 3D plots, trig root counts and order, the numeric `iterates` stop on repeat.
+**Still open from the list above:** polar plots, `tangent`, `?` as a list element, the `.mth` loader, 3D plots, trig root counts and order, the numeric `iterates` stop on repeat.
+
+## After Phase 24 (2026-12-17): session precision and radix
+
+[ADR 0065](../adr/0065-session-precision-and-radix.md); Derive checks 149–154; replay `r14-precision-radix.txt`.
+
+**Now possible:** the session `digits` (`Options Precision 33`, `80`, `12`, back to the default) in the window (Session ▸ Precision…) and over MCP (`set_setting digits`); the precision modes Exact, Mixed and Approximate for Simplify, Expand, Factor and Solve (ch4: Factor of `x^2-5x+7` with Approximate gives
+`(x - 2.5 + 0.866025*i)*(x - 2.5 - 0.866025*i)`); the output base 2–36 (ch1 #23: `32` is `100000`, `x^4-1` factors as `(x + 1)*(x - 1)*(x^10 + 1)`, `1/3` approximated is `0.0101010`) in the window, in Copy as LaTeX/MathML, in the LaTeX export and as a `base N:` line in every MCP reply; the input base (`0ff` is 255 in hex, `10.8` is 16.5).
+
+**Differences from Derive:** a precision mode rounds where Derive truncates (`sin(1)` is `0.841471`, Derive `0.841470`) and works on AkinoCAS's exact result, so a sum is shown as AkinoCAS factors it (`x*(x + 4.24264)/3`, Derive `0.333333*x^2+1.41421*x` in Approximate); `step`-style hangs of Derive aside, Factor under Mixed is unverified;
+settings are not worksheet entries (Derive inserts `OutputBase := Binary`); an old entry is shown in the current base, Derive keeps the base an entry was shown in; no `Notation` (scientific/engineering) setting.
+
+**Still open:** polar plots, `tangent`, `?` as a list element, the `.mth` loader, 3D plots, trig root counts and order, `derivative` on a relation.
