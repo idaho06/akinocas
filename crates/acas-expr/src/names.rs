@@ -282,8 +282,8 @@ pub const CHARACTER_MODE_GREEK: &[&str] = &[
 
 /// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
 /// [`MATRIX_FUNCTIONS`], the special functions [`SPECIAL_FUNCTIONS`], a list generator
-/// [`LIST_GENERATORS`], a command function [`COMMAND_FUNCTIONS`], or the piecewise function
-/// [`PIECEWISE_FUNCTION`].
+/// [`LIST_GENERATORS`], a command function [`COMMAND_FUNCTIONS`], the piecewise function
+/// [`PIECEWISE_FUNCTION`], or the conditional [`IF_FUNCTION`].
 pub fn is_builtin_function(name: &str) -> bool {
     BUILTIN_FUNCTIONS.contains(&name)
         || MATRIX_FUNCTIONS.contains(&name)

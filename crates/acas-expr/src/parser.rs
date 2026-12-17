@@ -12,11 +12,11 @@ use crate::ast::{
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, GREEK_NAMES, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION,
-    TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
-    canonical_function, constant_meaning, greek_letter_name, is_binder_function,
-    is_builtin_function, is_if_function, is_piecewise_function, is_solve_function,
-    is_unimplemented_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION,
+    UserName, UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
+    greek_letter_name, is_binder_function, is_builtin_function, is_if_function,
+    is_piecewise_function, is_solve_function, is_unimplemented_function, needs_parentheses,
+    split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -225,7 +225,6 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
         tokens,
         input,
         is_tight(ctx),
-        is_word(ctx),
         ctx.user_names,
         ctx.entries,
         canonical,
@@ -237,11 +236,6 @@ fn parse_inner(input: &str, ctx: &ParseContext, canonical: bool) -> Result<Expr,
 /// Whether implicit multiplication binds tighter than `*` and `/` (level 4b).
 fn is_tight(ctx: &ParseContext) -> bool {
     ctx.implicit_mul == ImplicitMul::Tight
-}
-
-/// Whether names are read whole (word mode) rather than split into character-mode parts.
-fn is_word(ctx: &ParseContext) -> bool {
-    ctx.input_mode == InputMode::Word
 }
 
 /// In character mode (and outside the canonical context) every `Name` token is split into
@@ -323,15 +317,7 @@ fn parse_definition(
         &names,
         canonical,
     );
-    let mut parser = Parser::from_tokens(
-        rhs,
-        input,
-        is_tight(ctx),
-        is_word(ctx),
-        &names,
-        ctx.entries,
-        canonical,
-    );
+    let mut parser = Parser::from_tokens(rhs, input, is_tight(ctx), &names, ctx.entries, canonical);
     let rhs = parse_relation(&mut parser)?;
     let target = if params.is_empty() {
         Expr::Sym(Name::new(name))
@@ -547,7 +533,6 @@ fn parse_bound(
         tokens.to_vec(),
         input,
         is_tight(ctx),
-        is_word(ctx),
         ctx.user_names,
         ctx.entries,
         canonical,
@@ -653,23 +638,16 @@ fn normalize_name(name: impl Into<String>) -> String {
 }
 
 /// A reserved Derive function name ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS))
-/// — `step`, `trace`, … — may not be defined, used as a parameter or declared either:
-/// `step := 3`, `f(trace) := 1`, `step :∈ Real` are the `NotImplemented` error spanning that
-/// name's token. The check runs on the name as typed, before [`normalize_name`] maps the Greek
-/// letter `χ` to `chi`. A built-in function or a reserved constant ([`CONSTANTS`]: `pi`, `e`,
-/// `i`, `inf`, `zoo`, `nan`, `deg`, `rad`) is `ReservedName` on the normalized name, so an
-/// alias is refused on its own token's span: `sin := 3`, `conjugate := 3`, `π := 3`. `i` is
-/// reserved too, though it is an ordinary variable in the real domain — Derive refuses to
-/// redefine its constants `pi` and `î`.
+/// — `curl`, `trace`, … — may not be defined, used as a parameter or declared:
+/// `curl := 3`, `f(trace) := 1`, `curl :∈ Real` are the `NotImplemented` error spanning that
+/// name's token, naming it as typed. A built-in function or a reserved constant
+/// ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`) is `ReservedName` on
+/// the normalized name, so an alias is refused on its own token's span: `sin := 3`,
+/// `conjugate := 3`, `π := 3`. `i` is reserved too, though it is an ordinary variable in
+/// the real domain — Derive refuses to redefine its constants `pi` and `î`.
 fn check_reserved(raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_unimplemented_function(raw) {
-        return Err(ParseError {
-            kind: ParseErrorKind::NotImplemented {
-                name: raw.to_string(),
-            },
-            span: span.clone(),
-            hint: None,
-        });
+        return Err(not_implemented(raw, span));
     }
     let name = normalize_name(raw);
     if is_builtin_function(&name) || CONSTANTS.contains(&name.as_str()) {
@@ -680,6 +658,17 @@ fn check_reserved(raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
         });
     }
     Ok(())
+}
+
+/// A `NotImplemented` error naming the reserved Derive function `raw`, spanning `span`.
+fn not_implemented(raw: &str, span: &Range<usize>) -> ParseError {
+    ParseError {
+        kind: ParseErrorKind::NotImplemented {
+            name: raw.to_string(),
+        },
+        span: span.clone(),
+        hint: None,
+    }
 }
 
 /// A recursive-descent parser over the token stream.
@@ -695,10 +684,6 @@ struct Parser<'a> {
     depth: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
-    /// Word mode: every `Name` token is one whole name, not split into character-mode parts.
-    /// A reserved name that is also a Greek letter name (`chi`) is the Greek variable there
-    /// when no `(` follows.
-    word_mode: bool,
     /// The session's user-defined names: which names are user functions.
     user_names: &'a UserNames,
     /// The entries, for `#n` references.
@@ -711,8 +696,7 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     /// Builds a parser over an already prepared token list: `input` is the whole input text
     /// (its length gives the `UnexpectedEnd` spans and its slices the hints; token spans index
-    /// it), `tight` the implicit-multiplication mode, `word_mode` whether name tokens are whole
-    /// names (word mode) or character-mode parts, `user_names` the known user-defined names
+    /// it), `tight` the implicit-multiplication mode, `user_names` the known user-defined names
     ///, `entries` the targets of `#n`, `canonical` the fixed canonical context
     /// Splitting `Name` tokens in character mode happens before, in
     /// [`split_name_tokens`].
@@ -720,7 +704,6 @@ impl<'a> Parser<'a> {
         tokens: Vec<Token>,
         input: &'a str,
         tight: bool,
-        word_mode: bool,
         user_names: &'a UserNames,
         entries: &'a dyn EntryLookup,
         canonical: bool,
@@ -731,7 +714,6 @@ impl<'a> Parser<'a> {
             input,
             depth: 0,
             tight,
-            word_mode,
             user_names,
             entries,
             canonical,
@@ -1212,30 +1194,12 @@ impl<'a> Parser<'a> {
 
     /// Whether the name token `raw` at `span` is a reserved Derive function name
     /// ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS)): the
-    /// `NotImplemented` error naming it, spanning its token. In word mode a reserved name
-    /// that is also a Greek letter name (`chi`) is the Greek variable when `next` is not `(`,
-    /// as `gamma` is. The check runs on the name as typed, before [`normalize_name`] maps the
-    /// letter `χ` to `chi`. The canonical context accepts every name, so a saved session that
-    /// uses a reserved name as a variable or function still opens.
-    fn check_unimplemented(
-        &self,
-        raw: &str,
-        span: &Range<usize>,
-        next: Option<&TokenKind>,
-    ) -> Result<(), ParseError> {
-        if !self.canonical
-            && is_unimplemented_function(raw)
-            && !(self.word_mode
-                && GREEK_NAMES.contains(&raw)
-                && !matches!(next, Some(TokenKind::LParen)))
-        {
-            return Err(ParseError {
-                kind: ParseErrorKind::NotImplemented {
-                    name: raw.to_string(),
-                },
-                span: span.clone(),
-                hint: None,
-            });
+    /// `NotImplemented` error naming it, spanning its token. The check runs on the name as
+    /// typed, before [`normalize_name`]. The canonical context accepts every name, so a
+    /// saved session that uses a reserved name as a variable or function still opens.
+    fn check_unimplemented(&self, raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
+        if !self.canonical && is_unimplemented_function(raw) {
+            return Err(not_implemented(raw, span));
         }
         Ok(())
     }
@@ -1245,17 +1209,16 @@ impl<'a> Parser<'a> {
     /// with `(` a parenthesized call, without one a simple argument — and anything else a
     /// plain `Sym`. The conditional `if` is a call only with its parentheses.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        self.check_unimplemented(&name, &span, self.peek_kind())?;
+        self.check_unimplemented(&name, &span)?;
         let name = normalize_name(name);
         let paren = self.peek_kind() == Some(&TokenKind::LParen);
-        // In canonical text a built-in function is only an application with parentheses;
-        // `gamma` without `(` is the Greek variable, as in ordinary input.
-        if self.canonical && is_builtin_function(&name) && !needs_parentheses(&name) && !paren {
-            return Err(missing_argument(&span));
-        }
-        // `if` without its `(` is the `MissingArgument` error a built-in function without its
-        // argument gives (bare `sin`), never a simple call and never a variable named `if`.
-        if is_if_function(&name) && !paren {
+        // Without its `(` a built-in function is the `MissingArgument` error (bare `sin`):
+        // in canonical text every built-in but a Greek-letter name — `gamma` alone is the
+        // Greek variable — and `if` in every mode, never a simple call or a variable named `if`.
+        if !paren
+            && (is_if_function(&name)
+                || (self.canonical && is_builtin_function(&name) && !needs_parentheses(&name)))
+        {
             return Err(missing_argument(&span));
         }
         if !self.is_function(&name, self.peek_kind()) {
@@ -1414,7 +1377,7 @@ impl<'a> Parser<'a> {
                 Expr::Decimal(d)
             }
             TokenKind::Name(raw) => {
-                self.check_unimplemented(&raw, &tok.span, self.peek_kind_at(self.pos + 1))?;
+                self.check_unimplemented(&raw, &tok.span)?;
                 let arg_name = normalize_name(raw);
                 if self.is_function(&arg_name, self.peek_kind_at(self.pos + 1)) {
                     return Err(missing_argument(&span));

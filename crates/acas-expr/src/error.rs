@@ -5,7 +5,6 @@ use std::ops::Range;
 
 /// A parse error: what went wrong and where (a byte range of the input).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{}", display_text(kind, span))]
 pub struct ParseError {
     /// What went wrong.
     pub kind: ParseErrorKind,
@@ -15,13 +14,18 @@ pub struct ParseError {
     pub hint: Option<Hint>,
 }
 
-/// The `Display` text of a parse error: the kind's message with the byte span appended. A
-/// [`ParseErrorKind::NotImplemented`] message names the function and stands on its own, so it
-/// is printed without the span.
-fn display_text(kind: &ParseErrorKind, span: &Range<usize>) -> String {
-    match kind {
-        ParseErrorKind::NotImplemented { .. } => kind.to_string(),
-        _ => format!("{kind} at bytes {}..{}", span.start, span.end),
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.kind {
+            // The message names the function and stands on its own, so it is printed
+            // without the span.
+            ParseErrorKind::NotImplemented { .. } => write!(f, "{}", self.kind),
+            _ => write!(
+                f,
+                "{} at bytes {}..{}",
+                self.kind, self.span.start, self.span.end
+            ),
+        }
     }
 }
 
@@ -162,7 +166,7 @@ pub enum ParseErrorKind {
     #[error("the conditions of piecewise must be relations")]
     ConditionNotRelation,
     /// A name of Derive's built-in function list that AkinoCAS does not implement, used in any
-    /// position: `step(2)`, `trace(m)`, `step := 1`. Span: that name.
+    /// position: `curl(2)`, `trace(m)`, `curl := 1`. Span: that name.
     #[error("`{name}` is a Derive function that AkinoCAS does not implement")]
     NotImplemented {
         /// The function name.
