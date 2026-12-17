@@ -4016,5 +4016,21 @@ Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `sc
 
 - **Known limits:** `and`/`or`, `≠`, systems of inequalities and periodic solutions are out; ascending order (Derive's varies).
 
+## Phase 22 — `branch` and `log` arguments on the MCP tools
+
+Branch Principal/Real/Any and Logarithm Auto/Expand/Collect are command options of Simplify (ADR 0019) that the engine and the GUI form already have, but the MCP tools
+always ran the defaults: `McpOp::Simplify` carried only `trig` and the calculus wrappers built their node with `SimplifyOptions::default()`. *Exploring Derive* chapters 12 and 16 need
+`Manage ▸ Branch ▸ Real` (`(-8)^(1/3)` → `-2`; `int(1/(x-1)^(2/3),x,0,3)` → `3*2^(1/3) + 3`, not `3*2^(1/3) - 3/2 - 3*sqrt(3)*i/2`). ADR 0051 §1 deferred `log` and `branch` to "the options work".
+Derive checks 142–143; the engine already gives the same values, so the phase is plumbing, tests and docs. Owner decisions 2026-12-17: `branch` on `simplify` and on every calculus tool (`derivative`, `integrate`,
+`limit`, `sum`, `prod`, `taylor`); `log` on `simplify`. `expand`, `factor`, `approximate`, `solve` get neither (Branch changes Simplify only).
+Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass.
+
+- **P22.0** Derive checks 142–143, this section — done (docs only).
+- **P22.1** tests: `acas-commands/tests/mcp.rs` (`McpOp::Simplify { options }`, `branch` on the calculus ops), `acas-mcp/tests/tools.rs` (arguments reach the engine options, unknown values are `invalid params`), `acas-app/tests/exploring_derive.rs` (the chapter 12 and 16 values on the real engine).
+- **P22.2** feat: `acas-mcp/src/tools.rs` (`BranchArg`, `LogArg`, the argument structs), `acas-commands/src/mcp.rs` (`McpOp`, `engine_op`, `node_op`), `acas-mcp/src/content.rs` (the manual).
+- **P22.3** a vibe simplify pass. **P22.4** docs (ADR 0051 note, gap report), `just mcp-smoke`, replay.
+
+- **Known limits:** Branch changes Simplify only, so `approximate` of a complex result stays principal; the calculus tools take `branch` but not `log`.
+
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).

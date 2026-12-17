@@ -971,6 +971,8 @@ that printed nothing is not a result.
 139. **A symbolic coefficient and a second variable:** `k*x<12` (unknown `x`, `k` free) → `x*SIGN(k)<12/ABS(k)`; `2*x+3*y<6` (unknown `x`) → `x<3*(2-y)/2`.
 140. **`AND` and `OR` are not simplified:** `x>1 AND x<5` → `x>1 AND x<5`; `x>1 OR x<-1` → `x>1 OR x<-1`; `x^2>4 AND x>0` (soLve) → `(x>2 OR x<-2) AND x>0`. AkinoCAS has no `and`/`or` heads (ADR 0063).
 141. **Derive's boundary can be wrong:** `(x-1)/(x+1)<=0` → `-1<=x<=1`, which includes the pole at `x = -1`. The right answer is `-1<x<=1`, which symplex gives and AkinoCAS keeps (a decided difference, ADR 0063).
+142. **Branch Real on the chapter 12 and 16 examples** (`Branch:=Real` as the first entry, then `s n enter`, 2026-12-17): `(-8)^(1/3)` → `-2`; `INT(1/(x-1)^(2/3),x,0,3)` → `3*2^(1/3)+3`; `INT(x^(1/3),x,-8,0)` → `-12`. The calculus result is real because the branch applies to the whole Simplify, the integral's evaluation included. AkinoCAS's engine gives the same three values with `SimplifyOptions { branch: Branch::Real }`.
+143. **The same entries under the default Branch (Principal):** `INT(1/(x-1)^(2/3),x,0,3)` → `3*2^(1/3)-3/2-3*SQRT(3)*#i/2`; `(-8)^(1/3)` → `1+SQRT(3)*#i`. AkinoCAS gives both forms unchanged.
 
 ## 3. Provenance: annotations (M 3.12)
 
