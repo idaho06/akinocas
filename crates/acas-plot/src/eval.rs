@@ -614,6 +614,11 @@ fn sign(x: f64) -> f64 {
     if x == 0.0 { 0.0 } else { x.signum() }
 }
 
+/// `step(x)`: 0 for x < 0, 1/2 at 0, 1 for x > 0; `NaN` stays `NaN`.
+fn step(x: f64) -> f64 {
+    sign(x) / 2.0 + 0.5
+}
+
 /// The larger of `a` and `b`, or `NaN` when either is `NaN` (`f64::max` skips NaN).
 fn max_nan(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
@@ -658,10 +663,14 @@ fn fn_kind(name: &str, arity: usize) -> Option<FnKind> {
         "cot" => Some(FnKind::Unary(|x| 1.0 / x.tan())),
         "sec" => Some(FnKind::Unary(|x| 1.0 / x.cos())),
         "csc" => Some(FnKind::Unary(|x| 1.0 / x.sin())),
+        "sech" => Some(FnKind::Unary(|x| 1.0 / x.cosh())),
+        "csch" => Some(FnKind::Unary(|x| 1.0 / x.sinh())),
         "asin" => Some(FnKind::Unary(f64::asin)),
         "acos" => Some(FnKind::Unary(f64::acos)),
         "atan" => Some(FnKind::Unary(f64::atan)),
         "acot" => Some(FnKind::Unary(|x| (1.0 / x).atan())),
+        "asec" => Some(FnKind::Unary(|x| (1.0 / x).acos())),
+        "acsc" => Some(FnKind::Unary(|x| (1.0 / x).asin())),
         "sinh" => Some(FnKind::Unary(f64::sinh)),
         "cosh" => Some(FnKind::Unary(f64::cosh)),
         "tanh" => Some(FnKind::Unary(f64::tanh)),
@@ -669,9 +678,14 @@ fn fn_kind(name: &str, arity: usize) -> Option<FnKind> {
         "asinh" => Some(FnKind::Unary(f64::asinh)),
         "acosh" => Some(FnKind::Unary(f64::acosh)),
         "atanh" => Some(FnKind::Unary(f64::atanh)),
+        "acoth" => Some(FnKind::Unary(|x| (1.0 / x).atanh())),
+        "asech" => Some(FnKind::Unary(|x| (1.0 / x).acosh())),
+        "acsch" => Some(FnKind::Unary(|x| (1.0 / x).asinh())),
+        "step" => Some(FnKind::Unary(step)),
         "max" => Some(FnKind::Max),
         "min" => Some(FnKind::Min),
         "mod" => Some(FnKind::Mod),
+        "chi" => Some(FnKind::Chi),
         _ => None,
     }
 }
@@ -689,6 +703,8 @@ pub(crate) enum FnKind {
     Min,
     /// `mod(a, b) = a − b·floor(a/b)`.
     Mod,
+    /// `chi(a, x, b) = step(x − a) − step(x − b)`; `NaN` when any argument is `NaN`.
+    Chi,
 }
 
 impl FnKind {
@@ -716,6 +732,13 @@ impl FnKind {
                 [a, b] => {
                     let (a, b) = (a.eval(args), b.eval(args));
                     a - b * (a / b).floor()
+                }
+                _ => f64::NAN,
+            },
+            FnKind::Chi => match ops {
+                [a, x, b] => {
+                    let (a, x, b) = (a.eval(args), x.eval(args), b.eval(args));
+                    step(x - a) - step(x - b)
                 }
                 _ => f64::NAN,
             },

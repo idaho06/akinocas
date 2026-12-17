@@ -129,10 +129,16 @@ impl<'a> ComplexCompiler<'a> {
             "cot" => Some(CFnKind::Unary(|z| ONE / z.tan())),
             "sec" => Some(CFnKind::Unary(|z| ONE / z.cos())),
             "csc" => Some(CFnKind::Unary(|z| ONE / z.sin())),
+            "sech" => Some(CFnKind::Unary(|z| ONE / z.cosh())),
+            "csch" => Some(CFnKind::Unary(|z| ONE / z.sinh())),
             "asin" => Some(CFnKind::Unary(casin)),
             "acos" => Some(CFnKind::Unary(|z| Complex::new(FRAC_PI_2, 0.0) - casin(z))),
             "atan" => Some(CFnKind::Unary(|z| z.atan())),
             "acot" => Some(CFnKind::Unary(|z| (ONE / z).atan())),
+            "asec" => Some(CFnKind::Unary(|z| {
+                Complex::new(FRAC_PI_2, 0.0) - casin(ONE / z)
+            })),
+            "acsc" => Some(CFnKind::Unary(|z| casin(ONE / z))),
             "sinh" => Some(CFnKind::Unary(|z| z.sinh())),
             "cosh" => Some(CFnKind::Unary(|z| z.cosh())),
             "tanh" => Some(CFnKind::Unary(|z| z.tanh())),
@@ -140,12 +146,15 @@ impl<'a> ComplexCompiler<'a> {
             "asinh" => Some(CFnKind::Unary(|z| z.asinh())),
             "acosh" => Some(CFnKind::Unary(|z| z.acosh())),
             "atanh" => Some(CFnKind::Unary(|z| z.atanh())),
+            "acoth" => Some(CFnKind::Unary(|z| (ONE / z).atanh())),
+            "asech" => Some(CFnKind::Unary(|z| (ONE / z).acosh())),
+            "acsch" => Some(CFnKind::Unary(|z| (ONE / z).asinh())),
             _ => None,
         };
         let Some(kind) = kind else {
             // A function with no complex meaning (`sign`, `floor`, `ceil`, `max`, `min`,
-            // `mod`): the real compiler's tree, which also refuses an unsupported name as it
-            // does.
+            // `mod`, `step`, `chi`): the real compiler's tree, which also refuses an
+            // unsupported name as it does.
             return Ok(COp::FromReal(Box::new(
                 self.real().fn_call(name, children)?,
             )));
