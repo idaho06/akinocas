@@ -156,6 +156,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
 - **F6b (D)** `piecewise(v1, c1, v2, c2, …)` (ADR 0057): the value of the first pair whose condition `c` (a relation) holds; an odd argument count adds a final `else` value. The conditions are read at relation
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
+- **F7 (D)** Reserved names (ADR 0064): a name of Derive's built-in function list that is not implemented (`asec`, `step`, `trace`, `if`, …) is a function name in every position, like `sin`, and any use of it
+  is the error "`name` is a Derive function that AkinoCAS does not implement"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
+  in word mode (it is also the Greek letter). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
+  F1 still reads `name(` of an unknown name as a product.
 - **F5 (D)** Built-in function names in v1 (decided by the owner on 2026-12-02):
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
   - trigonometric: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `asin`, `acos`, `atan`, `acot`;
