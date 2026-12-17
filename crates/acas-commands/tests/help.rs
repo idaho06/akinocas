@@ -130,7 +130,7 @@ fn a_math_command_is_refused_in_help_mode() {
 
 /// The rule ids of the input-syntax reference: every `**<id> (` that starts a rule.
 fn syntax_rule_ids() -> BTreeSet<String> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.docs/input-syntax.md");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/input-syntax.md");
     let text = std::fs::read_to_string(path).expect("input-syntax.md");
     text.split("**")
         .filter_map(|part| part.split_once(" (").map(|(id, _)| id))
