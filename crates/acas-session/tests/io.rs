@@ -234,11 +234,7 @@ fn undoing_back_to_a_saved_state_still_differs_from_its_revision() {
     let saved = s.revision();
     s.append(int(3), None, Provenance::Authored);
     assert!(s.undo());
-    assert_ne!(
-        s.revision(),
-        saved,
-        "undo back counts as a change (ADR 0029 §6)"
-    );
+    assert_ne!(s.revision(), saved, "undo back counts as a change");
 }
 
 #[test]

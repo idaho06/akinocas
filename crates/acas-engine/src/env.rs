@@ -44,7 +44,7 @@ impl Env {
     ///   it is reached through a defined value (`x := 3`, `a := x`, so `Integral(a, x)`
     ///   becomes `Integral(x, x)`) or through a function body (`f(t) := t^2 + x`, so
     ///   `Integral(f(2), x)` becomes `Integral(2^2 + x, x)`): a free name in a function body
-    ///   is captured by an enclosing binder (dynamic scope, as in Derive). Bounds, points and
+    ///   is captured by an enclosing binder (dynamic scope). Bounds, points and
     ///   orders are outside the binding and expand normally.
     /// - A name met again while its own expansion is in progress (`a := a + 1`, or `a := b`,
     ///   `b := a`), or more than [`Env::MAX_DEPTH`] nested expansions, is

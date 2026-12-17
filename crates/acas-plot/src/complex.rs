@@ -320,12 +320,12 @@ pub(crate) fn upper(z: Complex<f64>) -> Complex<f64> {
     }
 }
 
-/// The principal arccosine on Derive's branch: `acos(z) = π/2 − asin(z)` (see [`casin`]).
+/// The principal arccosine: `acos(z) = π/2 − asin(z)` (see [`casin`]).
 fn cacos(z: Complex<f64>) -> Complex<f64> {
     Complex::new(FRAC_PI_2, 0.0) - casin(z)
 }
 
-/// The principal arcsine on Derive's branch: a real argument x with |x| > 1 gives
+/// The principal arcsine: a real argument x with |x| > 1 gives
 /// `sign(x)·π/2 − i·sign(x)·ln(|x| + √(x²−1))`, so `asin(2) = π/2 − 1.3169578969i` and
 /// `asin(-2) = −π/2 + 1.3169578969i`; |x| ≤ 1 gives the real arcsine; a non-real argument uses
 /// num-complex's `asin`.

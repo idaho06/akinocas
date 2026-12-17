@@ -42,8 +42,8 @@ pub struct PlotView {
 
 impl PlotView {
     /// Whether the view can be drawn and moved: on each axis both bounds and the span are
-    /// finite, `min < max`, and the span is at least [`MIN_ABSOLUTE_SPAN`] and at least
-    /// [`MIN_RELATIVE_SPAN`] times the larger bound's size, so a pixel step is still a
+    /// finite, `min < max`, and the span is at least `MIN_ABSOLUTE_SPAN` and at least
+    /// `MIN_RELATIVE_SPAN` times the larger bound's size, so a pixel step is still a
     /// change in `f64` however small the bounds are.
     pub fn is_usable(&self) -> bool {
         usable_range(self.x) && usable_range(self.y)
@@ -52,7 +52,7 @@ impl PlotView {
 
 /// A span below this is a collapsed pane: no pan or zoom can move it.
 const MIN_ABSOLUTE_SPAN: f64 = 1e-12;
-/// Below this fraction of the larger bound, a pixel step is no longer a change in `f64`.
+/// Below this fraction of the larger bound, a pixel step is not a change in `f64`.
 const MIN_RELATIVE_SPAN: f64 = 1e-12;
 
 /// One axis of [`PlotView::is_usable`].

@@ -248,7 +248,7 @@ fn bounds_are_outside_the_binding() {
 
 #[test]
 fn a_defined_value_does_not_expand_the_bound_variable() {
-    // x := 3, a := x: ∫ a dx → ∫ x dx (Derive gives 9/2 after its second pass).
+    // x := 3, a := x: ∫ a dx → ∫ x dx.
     let defs = [(sym("x"), int(3)), (sym("a"), sym("x"))];
     let e = node(Head::Integral, vec![sym("a"), sym("x")]);
     assert_eq!(
@@ -309,7 +309,7 @@ fn outside_a_binder_a_function_body_still_expands_every_name() {
 
 // ---------------------------------------------------------------- binders in a function body
 // A call's argument replaces the parameter everywhere in the body, the variable of a binder
-// included (Derive pastes the argument as text); the result is not evaluated.
+// included; the result is not evaluated.
 
 fn derivative_of_cube(var: &str) -> Expr {
     node(Head::Diff, vec![pow(sym(var), int(3)), sym(var), int(1)])

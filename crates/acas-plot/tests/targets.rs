@@ -1,4 +1,4 @@
-//! `plot_targets`: one typed expression is split into the things Derive draws — a list of
+//! `plot_targets`: one typed expression is split into the things it draws — a list of
 //! curves, a point set, a parametric curve. Targets are checked by the kind they classify as and
 //! by their values, not by their shape.
 

@@ -7,7 +7,7 @@ use acas_expr::radix::RADIX_TEN;
 
 pub use acas_expr::radix::{MAX_RADIX, MIN_RADIX};
 
-/// The variables' domain. Results may still be complex in the real domain, as in Derive.
+/// The variables' domain. Results may still be complex in the real domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Domain {
     /// Variables are real.
@@ -20,7 +20,7 @@ pub enum Domain {
 /// The unit of trigonometric arguments.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AngleUnit {
-    /// Radians, the default as in Derive 3.14.
+    /// Radians, the default.
     #[default]
     Radian,
     /// Degrees.

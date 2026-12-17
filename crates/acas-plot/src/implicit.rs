@@ -43,7 +43,7 @@ pub fn sample_implicit(f: &Compiled, view: &View, px: (u32, u32)) -> Vec<Polylin
 type Edge = (usize, usize, bool);
 
 /// Marching squares over `view`: the evaluator, the grid sizes, the point of every crossed
-/// fine-grid edge and the segments collected so far as pairs of crossed edges.
+/// fine-grid edge and the segments collected as pairs of crossed edges.
 struct Contourer<'a> {
     f: &'a Compiled,
     view: &'a View,

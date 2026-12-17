@@ -2,8 +2,8 @@
 //! post-order and sends one request per node that is not a leaf, with the children's results
 //! already in place. Invariants: every node request carries only the time left of the job's
 //! limit, a node's single result replaces the node, and a failure after the tree has changed
-//! returns the tree so far with a partial-result note — `Cancelled` always propagates as an
-//! error.
+//! returns the partially evaluated tree with a partial-result note — `Cancelled` always
+//! propagates as an error.
 
 use std::time::Instant;
 
@@ -20,8 +20,8 @@ use crate::{
 /// each node that is not a leaf is sent as its own request (children already replaced by their
 /// results, `time_limit_ms` cut to the time left of one deadline), and the root's own response
 /// is returned once it succeeds with exactly one result. When a node fails after at least one
-/// result changed the tree, the tree so far is returned with a `…; partial result` note; before
-/// any progress the error itself is returned.
+/// result changed the tree, the partially evaluated tree is returned with a `…; partial
+/// result` note; with no progress the error itself is returned.
 pub fn run_ordered(
     engine: &mut impl Engine,
     req: &EngineRequest,

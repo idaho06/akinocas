@@ -120,8 +120,7 @@ fn an_unknown_id_has_no_origin() {
 
 #[test]
 fn a_command_on_a_typed_expression_reads_typed() {
-    // A command run on an expression typed into its form, as Derive's `Simp(User)`, records
-    // no input entry.
+    // A command run on an expression typed into its form records no input entry.
     let (mut s, ..) = two();
     let id = s.append(sym("c"), None, command("algebra.simplify", vec![], None));
     assert_eq!(s.origin_text(id, name).as_deref(), Some("Simplify(typed)"));
@@ -142,7 +141,7 @@ fn then_simplify(command_id: &str, inputs: Vec<EntryId>, selection: Option<Path>
 
 #[test]
 fn run_and_simplify_wraps_the_command_in_simplify() {
-    // As Derive's `Simp(Int(#1,x))`.
+    // The origin wraps the command in the outer command's name.
     let (mut s, a, b) = two();
     let id = s.append(
         sym("c"),

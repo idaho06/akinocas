@@ -21,7 +21,7 @@ fn defaults_follow_document_model() {
     assert_eq!(s.input_mode, InputMode::Character);
     assert_eq!(s.implicit_mul, ImplicitMul::Normal);
     assert_eq!(s.domain, Domain::Real);
-    // Radians, as in Derive 3.14
+    // Radians is the default
     assert_eq!(s.angle_unit, AngleUnit::Radian);
     assert!(s.assumptions.is_empty());
 }

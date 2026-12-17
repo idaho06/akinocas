@@ -18,8 +18,8 @@ pub(crate) struct UndoStack {
 }
 
 impl UndoStack {
-    /// Records the document as it was before a change; a new change makes the redo steps
-    /// unreachable, so they are dropped.
+    /// Records the document state preceding a change; a new change makes the redo steps
+    /// unreachable, and they are dropped.
     pub(crate) fn record(&mut self, before: Document) {
         self.push_undo(before);
         self.redo.clear();

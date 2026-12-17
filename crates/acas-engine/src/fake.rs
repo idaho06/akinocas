@@ -31,7 +31,7 @@ impl FakeEngine {
         self.responses.push_back(response);
     }
 
-    /// The requests received so far, oldest first.
+    /// The requests received, oldest first.
     pub fn requests(&self) -> &[EngineRequest] {
         &self.requests
     }

@@ -124,7 +124,7 @@ fn jump_is_pole(a: f64, b: f64, range: (f64, f64)) -> bool {
 type End = (f64, [f64; 2]);
 
 /// The sampler's state: the point function, the pixel scales, the point budget and the
-/// polylines built so far.
+/// polylines built up to that point.
 struct Sampler<'a> {
     /// The curve as a point function of the parameter.
     point: &'a dyn Fn(f64) -> [f64; 2],
@@ -136,7 +136,7 @@ struct Sampler<'a> {
     view: View,
     /// The total number of points allowed.
     budget: usize,
-    /// The number of points used so far.
+    /// The number of points used.
     used: usize,
     /// The finished polylines.
     lines: Vec<Polyline>,

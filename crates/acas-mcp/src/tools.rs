@@ -87,7 +87,7 @@ enum EvaluationOrderArg {
     /// The whole expression goes to the engine at once.
     Whole,
     /// Every sub-expression is reduced before its parent; a time limit or an error returns the
-    /// tree so far with a partial-result note.
+    /// partially evaluated tree with a partial-result note.
     InnermostFirst,
 }
 

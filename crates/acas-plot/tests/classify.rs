@@ -136,7 +136,7 @@ fn a_two_vector_in_one_variable_is_parametric() {
 
 #[test]
 fn an_expression_in_two_variables_is_a_surface_and_refused() {
-    // Derive plots it in 3D.
+    // Two variables make it a surface, which the plot refuses.
     assert_refused("a^2 + b", "a surface");
     assert_refused("x*y", "a surface");
 }

@@ -131,7 +131,7 @@ fn every_pole_of_tan_cuts_the_curve() {
 
 #[test]
 fn one_over_sin_has_no_vertical_lines() {
-    // The book praises Derive for this.
+    // The poles at multiples of π are skipped.
     let lines = sample("1/sin(x)", square(10.0));
     assert_on_curve("1/sin(x)", &lines);
     let pi = std::f64::consts::PI;

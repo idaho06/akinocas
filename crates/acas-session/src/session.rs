@@ -323,7 +323,7 @@ impl Session {
     /// The per-variable assumptions the engine gets, in the session settings' spelling
     /// (`x > 0`, `n integer`): the settings' own `assumptions` first, unchanged, then those
     /// of each name's latest declaration entry, in the order of those entries. A later
-    /// declaration of a name wins; a deleted entry no longer exists, so an earlier
+    /// declaration of a name wins; a deleted entry does not exist, so an earlier
     /// declaration of the name counts again. Reading the current entries makes undo and
     /// redo come out right. Each declaration spells its domain first — `n integer`,
     /// `z complex`, and `x real` for Real with All — and then, when its interval is not
@@ -364,7 +364,7 @@ impl Session {
 
     /// The latest declaration of `name` among the entries, if any: the first declaration of
     /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry no longer exists, so an earlier
+    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
     /// declaration of the name counts again. The `(domain, interval)` as stored, lowercase.
     pub fn declaration_of(&self, name: &str) -> Option<(&str, &str)> {
         self.declaration_expr(name)
@@ -374,7 +374,7 @@ impl Session {
 
     /// The latest declaration entry's expression of `name`, if any: the first declaration of
     /// `name` walking the entries backwards (as `declarations_rev` does) — a later
-    /// declaration of the name wins, and a deleted entry no longer exists, so an earlier
+    /// declaration of the name wins, and a deleted entry does not exist, so an earlier
     /// declaration of the name counts again.
     pub fn declaration_expr(&self, name: &str) -> Option<&Expr> {
         self.declarations_rev()
@@ -435,13 +435,13 @@ impl Session {
     /// The status-line origin text of the entry with this id, or `None` if the id is not in
     /// the session. `name` maps a command id to its display name. An authored entry (a typed
     /// expression or a comment) reads `typed`; a command reads its name followed by its
-    /// inputs' current positions, `#n` joined by `", "` — `#?` for an input no longer in the
+    /// inputs' current positions, `#n` joined by `", "` — `#?` for an input not in the
     /// session, and the first input primed when the command ran on a selection, for example
     /// `Simplify(#2')`. A command with no input entries ran on an expression typed into its
-    /// form and reads `Name(typed)`, for example `Simplify(typed)`, as Derive's `Simp(User)`.
+    /// form and reads `Name(typed)`, for example `Simplify(typed)`.
     /// When the command was run and then simplified, the `then` argument holds the outer
     /// command's id as text and the origin wraps the command's text in the outer command's
-    /// name, for example `Simplify(Differentiate(#1))`, as Derive's `Simp(Int(#1,x))`; any
+    /// name, for example `Simplify(Differentiate(#1))`; any
     /// other `then` value is ignored.
     pub fn origin_text(&self, id: EntryId, name: impl Fn(&str) -> String) -> Option<String> {
         let entry = self.get(id)?;
@@ -476,7 +476,7 @@ impl Session {
     }
 
     /// One entry's position label in the status line: `#n` for the entry at position `n`, or
-    /// `#?` when the id is no longer in the session (unprimed; [`Session::input_text`] adds
+    /// `#?` when the id is not in the session (unprimed; [`Session::input_text`] adds
     /// the `'` of a selection).
     pub fn position_label(&self, id: EntryId) -> String {
         match self.position_of(id) {
@@ -487,7 +487,7 @@ impl Session {
 
     /// One entry's label in the status line: its current position (see
     /// [`Session::position_label`]) — `#n` for the entry at position `n`, `#?` when the id is
-    /// no longer in the session — primed with `'` when `primed` (a command ran on a selected
+    /// not in the session — primed with `'` when `primed` (a command ran on a selected
     /// part of it). Used by [`Session::origin_text`] and by the commands crate's error
     /// messages (`Simplify(#2')`).
     pub fn input_text(&self, id: EntryId, primed: bool) -> String {

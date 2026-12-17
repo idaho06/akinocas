@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Simplify's Trigonometry choice, as in Derive.
+/// Simplify's Trigonometry choice.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -17,7 +17,7 @@ pub enum TrigMode {
     Expand,
 }
 
-/// Simplify's Logarithm choice, as in Derive.
+/// Simplify's Logarithm choice.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -31,7 +31,7 @@ pub enum LogMode {
     Expand,
 }
 
-/// Which branch of multi-valued functions to use, as Derive's Branch setting.
+/// Which branch of multi-valued functions to use.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -45,7 +45,7 @@ pub enum Branch {
     Any,
 }
 
-/// How far Factor goes, as Derive's amounts.
+/// How far Factor goes.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]

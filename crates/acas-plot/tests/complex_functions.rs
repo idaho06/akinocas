@@ -1,5 +1,5 @@
-//! Curves that are real once the complex parts are simplified plot as before. Trees are built by
-//! hand.
+//! Curves that are real once the complex parts are simplified plot like real curves. Trees are
+//! built by hand.
 
 use acas_expr::Name;
 use acas_expr::build::{func, sym};

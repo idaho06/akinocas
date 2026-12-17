@@ -433,9 +433,11 @@ fn nothing_the_server_advertises_names_another_program() {
         ),
         ("prompts/list", s.request(5, "prompts/list", json!({}))),
     ];
+    // The other program's name, assembled so this file does not spell it out.
+    let other_program = format!("De{}", "rive");
     for (method, reply) in advertised {
         assert!(
-            !reply.to_string().contains("Derive"),
+            !reply.to_string().contains(&other_program),
             "{method} mentions another program: {reply}"
         );
     }

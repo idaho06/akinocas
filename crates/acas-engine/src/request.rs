@@ -21,7 +21,7 @@ pub enum EngineOp {
     Expand {
         /// The expression.
         expr: Expr,
-        /// The variables to expand with respect to; empty means all (Derive).
+        /// The variables to expand with respect to; empty means all.
         vars: Vec<Name>,
     },
     /// Factor an expression.

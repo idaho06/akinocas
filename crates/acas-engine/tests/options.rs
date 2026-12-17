@@ -1,4 +1,4 @@
-//! Command options: defaults as in Derive and serde round trips.
+//! Command options: their defaults and serde round trips.
 
 use acas_engine::{Branch, FactorAmount, LogMode, SimplifyOptions, TrigMode};
 use serde::Serialize;
@@ -12,7 +12,7 @@ fn round_trip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
 }
 
 #[test]
-fn defaults_are_derives() {
+fn defaults_are_the_documented_ones() {
     assert_eq!(TrigMode::default(), TrigMode::Auto);
     assert_eq!(LogMode::default(), LogMode::Auto);
     assert_eq!(Branch::default(), Branch::Principal);
