@@ -54,7 +54,7 @@ fn approximate_turns_every_number_that_is_not_an_integer_into_a_decimal() {
     for (input, expected) in [
         ("sqrt(2)", "1.41421"),
         ("1/3", "0.333333"),
-        ("sin(1)", "0.84147"),
+        ("sin(1)", "0.841471"),
         ("pi", "3.14159"),
         ("-1/4", "-0.25"),
     ] {
@@ -128,7 +128,7 @@ fn mixed_keeps_a_rational_and_approximates_the_rest() {
     assert_eq!(simplify_with(Precision::Mixed, "1/3"), "1/3");
     assert_eq!(simplify_with(Precision::Mixed, "x/2"), "x/2");
     assert_eq!(simplify_with(Precision::Mixed, "sqrt(2)"), "1.41421");
-    assert_eq!(simplify_with(Precision::Mixed, "sin(1)"), "0.84147");
+    assert_eq!(simplify_with(Precision::Mixed, "sin(1)"), "0.841471");
     assert_eq!(
         simplify_with(Precision::Mixed, "2^100"),
         simplify_with(Precision::Exact, "2^100")
