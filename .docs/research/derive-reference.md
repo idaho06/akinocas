@@ -978,6 +978,19 @@ that printed nothing is not a result.
 146. **`STEP` and `CHI`:** `STEP(x)` → `SIGN(x)/2+1/2`; `STEP(0)` → `"+-"1/2+1/2`; `CHI(1,x,3)` → `SIGN(x-1)/2-SIGN(x-3)/2`; `CHI(1,2,3)` → `1`. `STEP(2)` printed nothing within 60 s (a hang, not an answer). AkinoCAS gives `1/2` for `STEP(0)` (`sign(0)` is `0`), a decided difference.
 147. **`IF`:** `IF(x>0,x,0)` → `IF(x>0,x,0)` (an undecidable condition stays); `IF(1>0,5,6)` → `5`.
 148. **Matrix and integer built-ins:** `TRACE([[1,2],[3,4]])` → `5`; `DIMENSION([1,2,3])` → `3`; `DIMENSION([[1,2],[3,4],[5,6]])` → `3` (the row count); `PERM(5,2)` → `20`; `IDENTITY_MATRIX(3)` → `[[1,0,0],[0,1,0],[0,0,1]]`; `ELEMENT([7,8,9],2)` → `8`; `ELEMENT([[1,2],[3,4]],2,1)` → `3`; `CROSS([1,2,3],[4,5,6])` → `[-3,6,-3]`; `ATAN(1,1)` → `pi/4`.
+149. **Precision modes** (2026-12-17; the entry `Precision:=Mixed` or `Precision:=Approximate` first in the file, then Simplify, digits 6): Mixed keeps a rational and approximates the rest: `1/3` → `1/3`; `SQRT(2)` → `1.41421`;
+   `x^2/3+SQRT(2)*x` → `x^2/3+1.41421*x`; `SIN(1)` → `0.841470` (the trailing zero shows). Approximate approximates every non-integer number: `SQRT(2)` → `1.41421`; `x^2/3+SQRT(2)*x` → `0.333333*x^2+1.41421*x`; `SIN(1)` → `0.841470`.
+   `Approximate` with `1/3` printed nothing within 60 s (a hang, not an answer).
+150. **Precision digits:** `PrecisionDigits:=12` and `Precision:=Approximate`, then Simplify of `SQRT(2)` → `1.41421356237` (12 significant digits). Both settings are plain assignment entries, in a loaded file or typed.
+151. **Factor and Solve under the modes:** Approximate, Factor with the Complex amount, `x^2-5x+7` → `(x-2.5+0.866025*#i)*(x-2.5-0.866025*#i)` (the book's ch4 form). Mixed, soLve `x^2-5x+7=0` → `x=5/2-0.866025*#i` is the first line (the rational part stays exact, the irrational part is a decimal).
+   Factor under Mixed, and soLve under Approximate, printed nothing within 60 s (unverified; the book says Mixed gives "almost exactly the same result" as Approximate).
+152. **Output radix** (`Options Radix`, keys `o r tab b enter`: the form lists Input and Output, each Binary / Octal / Decimal / Hexadecimal / Other; Tab moves to Output). The command inserts the assignment entry `OutputBase := Binary` into the worksheet.
+   The assignment typed in a file (`OutputBase:=2`) does nothing: it is an ordinary variable. After the form, Simplify of an entry shows the result in base 2 on the screen: `32` → `100000`; `1/3` → `1/11` (numerator and denominator); `x^4-1` simplified → `x^100-1` (the exponent is in base 2 too);
+   Factor (Rational) of `x^4-1` → `(x+1)(x-1)(x^10+1)` (the book's exercise: `x^2` shows as `x^10`); `[x^10,2^100]` → `[x^1010, 1000…0]`. Entries made before the change keep the base they were shown in (`#3: 1/3`, `#4: [x^10, 2^100]` unchanged). `Transfer Save Derive` still writes decimal: a saved file reads back in base 10.
+   approX in base 2 counts the digits in the output base: `1/3` → `0.0101010`, `1.5` → `1.1`, `-5` → `-101`, `SQRT(2)` → `1.01101`.
+153. **Hexadecimal output:** `255` → `0FF`: digits are upper case, and a number whose first digit is a letter gets a leading `0` (so it reads back under check 154).
+154. **Input radix** (`o r h enter`, Input Hexadecimal; the command inserts `InputBase := Hexadecimal`; keys `a … enter` author the text): `10` → `16`; `10.8` → `16.5` (a point is allowed, the fraction is in the base); `0ff` → `255`; `1a` → `26`; `ff` stays the product `f·f`, `a` stays the name `a`;
+   `1g` stops at the prompt (an error). A token that starts with a digit is a number and continues with the letters that are digits; a token that starts with a letter is a name. The `+` key name did not type in the harness; use one operand per entry.
 
 ## 3. Provenance: annotations (M 3.12)
 

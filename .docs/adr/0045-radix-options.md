@@ -1,7 +1,7 @@
 # ADR 0045 — Number base (`Options Radix`) for input and output
 
-- **Status:** Proposed (Claude, 2026-12-13; confirm before relying on it). **Deferred** on 2026-12-13:
-  not part of Phase 11's scope (the owner chose tiers 2 and 1); kept as a backlog design.
+- **Status:** **Superseded by [ADR 0065](0065-session-precision-and-radix.md)** (2026-12-17), which decides radix with Derive's checked behaviour (output of exponents, fractions and decimals; input of `0ff` and `10.8`).
+  Was: Proposed (Claude, 2026-12-13), deferred out of Phase 11's scope.
 - **Date:** 2026-12-13
 
 ## Context

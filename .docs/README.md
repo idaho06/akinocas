@@ -69,7 +69,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0042](adr/0042-code-review-follow-ups.md) | Code-review follow-ups (2026-12-10): session replacement closes overlays, request-line cap, `fold_diff` within the derivative cap, tracing with `RUST_LOG`, insta snapshots | Proposed |
 | [0043](adr/0043-list-generators-and-elementwise-commands.md) | `vector`/`iterates` list generators and commands applied to each list element (supersedes the ADR 0012 deferral) | Decided |
 | [0044](adr/0044-word-input-mode-and-session-options.md) | `set_option`/`get_options` for MCP, a session `digits`, the `deg` unit | Decided |
-| [0045](adr/0045-radix-options.md) | `Options Radix` for integer input and output, no literal base syntax (deferred) | Proposed |
+| [0045](adr/0045-radix-options.md) | `Options Radix` for integer input and output, no literal base syntax (superseded by 0065) | Superseded |
 | [0049](adr/0049-plot-points-lists-and-complex-values.md) | Plot: points, lists and `vector` families, Discrete mode, `t` range over MCP, complex values inside `re`/`im`/`conj`/`phase` (supersedes ADR 0048 §5 and ADR 0028 §6 for `i`) | Proposed |
 | [0050](adr/0050-rational-cancellation-and-symbolic-linear-systems.md) | Rational pass in Simplify (cancel over all variables, sum fractions with one denominator, keep different ones apart), `solve` of symbolic and dependent linear systems with `linsolve` and `@n` arbitrary constants | Proposed |
 | [0051](adr/0051-trigonometry-expand-to-a-fixed-point.md) | Trigonometry Expand to a fixed point (`trig` on MCP `simplify`, `tan`/`cot`, parity and constants folded), reduction of `pi` shifts in Auto, forms differ from Derive's by decision | Decided |
@@ -86,6 +86,7 @@ Output of the founding brainstorm session on **2026-12-02** (owner + Claude). No
 | [0062](adr/0062-complex-argument-evaluation.md) | Simplify splits a function of a complex constant (`sin(3+4i)`, `ln(1+i)`, `i^i`, `asin(2)`) into `re + im*i`, hyperbolic parts as `cosh`/`sinh`; one post-pass in the adapter | Decided |
 | [0063](adr/0063-solve-inequalities.md) | Solve inequalities: one entry per piece, a chained relation `a < x < b` (`Head::Chain`) for a bounded piece, the correct boundary where Derive is wrong, a symbolic linear step | Decided |
 | [0064](adr/0064-reserved-derive-built-ins.md) | Derive built-ins AkinoCAS lacks are reserved names with a "not implemented" error; the cheap ones (reciprocal functions, `trace`, `if`, `step`, …) are implemented | Decided |
+| [0065](adr/0065-session-precision-and-radix.md) | Session precision (digits, Exact/Mixed/Approximate) and radix (output, then input) in the window and over MCP; amends 0044, supersedes 0045 | Decided |
 
 Research: [`research/2026-12-02-crate-evaluation.md`](research/2026-12-02-crate-evaluation.md)
 (engines, layout libraries, egui ecosystem, with versions and dates);

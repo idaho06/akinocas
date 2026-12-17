@@ -12,9 +12,10 @@
 |---|---|---|---|---|
 | `input_mode` | `character`, `word` | `character` | per session (stored in file); default in preferences | D |
 | `implicit_mul` | `normal`, `tight` | `normal` | per session (stored in file); default in preferences | D |
+| `radix_in` | 2–36 | 10 | per session (stored in file when not 10) | D |
 
-MCP clients read the session's settings (these two plus `domain` and `angle_unit`) with the
-`settings` tool and change one with `set_setting`.
+MCP clients read the session's settings (these two plus `domain`, `angle_unit`, `precision`, `digits`, `radix_in` and
+`radix_out`) with the `settings` tool and change one with `set_setting`. The canonical parse (`.acas` files) ignores `radix_in`.
 
 The parser receives a `ParseContext { input_mode, implicit_mul, known_names }`, where `known_names`
 gives the built-in function names, constants, Greek names and the session's **user-defined names**
@@ -32,6 +33,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `1e100000` and `1e-100000` are numbers, while `1e100001` and `0.` followed by 100000 zeros and a
   `1` are the error `NumberTooLarge` ("number too large"). Derive 3.14 has no exponent literal to
   compare with (derive-reference check 42). Decided by the owner on 2026-12-07 (ADR 0030 §3).
+- **L2c (D)** Input radix (ADR 0065): with `radix_in = b` ≠ 10 a token that starts with an ASCII digit valid in `b` is a number: it continues over the characters that are digits in `b` (`0`–`9`, then `a`–`z` in either
+  case) and one `.` followed by digits of the base. A token that starts with a letter is a name (`ff` is `f·f` in hex, `0ff` is 255, `1a` is 26, `10.8` is 16.5). A digit not valid in the base is the error `InvalidDigit`
+  (`12` in base 2, `1g` in hex). Exponent notation (L2) is read only in base 10. A fraction is a decimal when its value is a finite decimal, else the exact quotient. In a base of 11 or more a number glued to letters that are digits is one
+  number (`2a` in hex is 42). With `radix_in` 10 nothing changes. Derive check 154. (Implemented in the last stage of Phase 24.)
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
   Unicode synonyms (D): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
 - **L3a (D)** Superscript powers: `²` and `³` are the powers `^2` and `^3`, exactly as if typed

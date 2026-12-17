@@ -4,6 +4,7 @@
   64–65 of [research/derive-reference.md](../research/derive-reference.md) §2j).
   **Amends** [ADR 0019](0019-command-options-not-global-settings.md) and the `digits` sentence of
   [ADR 0009](0009-file-formats.md) for `digits` only, on the owner's decision of 2026-12-13.
+- **Amended by [ADR 0065](0065-session-precision-and-radix.md)** (2026-12-17): the precision modes, the tools as built (`settings`/`set_setting`, not `get_options`/`set_option`) and the digits resolution.
 - **Date:** 2026-12-13
 
 ## Context
