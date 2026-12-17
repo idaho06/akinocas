@@ -165,9 +165,9 @@ pub enum ParseErrorKind {
     /// is not a relation: `piecewise(1, x, 2)`. Span: the offending argument.
     #[error("the conditions of piecewise must be relations")]
     ConditionNotRelation,
-    /// A name of Derive's built-in function list that AkinoCAS does not implement, used in any
+    /// A function name AkinoCAS reserves but does not implement, used in any
     /// position: `curl(2)`, `trace(m)`, `curl := 1`. Span: that name.
-    #[error("`{name}` is a Derive function that AkinoCAS does not implement")]
+    #[error("`{name}` is not implemented in AkinoCAS")]
     NotImplemented {
         /// The function name.
         name: String,

@@ -50,7 +50,7 @@ error stops it, replies with the tree so far and a `partial result` note. `simpl
 `trig` (`auto`, `expand` or `collect`): `expand` turns `sin(x+y)` and `sin(2x)` into sines and
 cosines of the single variables. `simplify` also takes `log` (`auto`, `expand` or `collect`)
 and `branch` (`principal`, `real` or `any`), and the calculus tools `derivative`, `integrate`,
-`limit`, `taylor`, `sum` and `prod` take `branch`: Derive's Manage Branch Real is
+`limit`, `taylor`, `sum` and `prod` take `branch`: the real branch is
 `branch: \"real\"`, so `integrate` of `1/(x-1)^(2/3)` from 0 to 3 gives `3*2^(1/3) + 3`
 instead of a complex value. Each also takes `format`: `compact` (the default: the
 canonical text block only), `text` (adds the LaTeX block) or `json` (adds a
@@ -71,7 +71,7 @@ entry and a curve unless `transient` is set, and `set_view` points the window's 
 the same region. One expression may give several curves: a `vector(..)` family or any list of
 three or more expressions is one curve per element. A 2-element list in one variable is a
 parametric curve, drawn over `t_min..t_max` (default -pi..pi), and `points` draws it as that
-many dots (Derive's Discrete mode). A numeric pair, or a list of pairs, is drawn as dots.
+many dots. A numeric pair, or a list of pairs, is drawn as dots.
 `screenshot` takes `target` (`window`, `entries` or `plot`) and replies a
 PNG image of it — headless only `plot` works (the session's curves at 1200x800); windowed the
 app captures its own pixels.
@@ -89,8 +89,7 @@ no solution gives the empty list `[]`. `factor(u)` and `expand(u)` give the fact
 `x < 0` — holds, and an odd argument count adds a final `else` value used when no condition holds; `sum` and
 `integrate` answer it when the parameter has a special case — `sum(r^n, n, 1, m)` is
 `piecewise(m, r = 1, (r - r^(m+1))/(1 - r), r /= 1)` — and `plot` draws it case by case. A definite integral the engine
-cannot decide, because the sign of a symbol is unknown, is answered as the antiderivative at the bounds (like
-Derive); the reply then has a last line `warning: …`, and `declare` of the symbols (for example positive) gives
+cannot decide, because the sign of a symbol is unknown, is answered as the antiderivative at the bounds; the reply then has a last line `warning: …`, and `declare` of the symbols (for example positive) gives
 the checked answer without it. So
 `simplify solve(sin(x) = 1/2, x)` gives `[x = pi/6, x = 5*pi/6]`, and `approximate #n` of a stored `solve(…)` entry
 gives its decimals.
@@ -109,10 +108,10 @@ results never contain them. `re`, `im`, `conj` and `phase` take the real part, t
 conjugate and the argument of a complex expression (also typed `conjugate` and `arg`); `simplify` and
 `expand` give a quotient with a complex denominator as `re + im*i`.
 
-Derive's reciprocal functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech` and `acsch`, the vector and
+The reciprocal functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech` and `acsch`, the vector and
 matrix functions `trace`, `dimension` (a matrix's row count), `element`, `identity_matrix` and `cross`, `perm`,
 the unit step `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (1 between `a` and `b`, 0 outside) and the conditional
-`if(r, t, f)` (`piecewise(t, r, f)`; `if(r)` is 1 or 0) are built in. The other functions of Derive's own list that
+`if(r, t, f)` (`piecewise(t, r, f)`; `if(r)` is 1 or 0) are built in. Other common functions that
 the engine lacks (`charpoly`, `grad`, `div`, `curl`, `random`, `prime`, `numerator`, `lhs`, `append`, `select`, …) are
 reserved: using one is an error that names it, never a product of letters. `dif`, `product` and `erfc` are accepted
 spellings of `diff`, `prod` and `Erfc`.
@@ -130,7 +129,7 @@ referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then 
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
 2. `append` the governing equation or relation.
-3. Derive with `solve`, `simplify`, `expand`, …, referencing earlier entries as `#n`.
+3. Work with `solve`, `simplify`, `expand`, …, referencing earlier entries as `#n`.
 4. For calculus, write the setup as its own entry before evaluating: `int(f, x, a, b)`,
    `diff(f, x, n)`, `lim(f, x, p)`, `sum(f, x, a, b)`.
 5. Evaluate (`simplify`, `integrate`, `derivative`, …), then `check` the result against a known
