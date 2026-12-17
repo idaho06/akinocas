@@ -200,9 +200,16 @@ pub fn canonical_constant(name: &str) -> Option<&'static str> {
 }
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
-/// `conjugate` is `conj`, `arg` is `phase`. The AST never holds an alias: the parser
-/// normalizes it to the canonical name.
-pub const FUNCTION_ALIASES: &[(&str, &str)] = &[("conjugate", "conj"), ("arg", "phase")];
+/// `conjugate` is `conj`, `arg` is `phase`, and Derive's spellings `dif`, `product` and `erfc`
+/// are `diff`, `prod` and `Erfc`. The AST never holds an alias: the parser normalizes it to
+/// the canonical name.
+pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
+    ("conjugate", "conj"),
+    ("arg", "phase"),
+    ("dif", "diff"),
+    ("product", "prod"),
+    ("erfc", "Erfc"),
+];
 
 /// The canonical function for the alias `name` (`conjugate` → `conj`), or `None` when
 /// `name` is not an alias.
@@ -398,11 +405,13 @@ impl UserNames {
     }
 }
 
-/// Whether `name` is a known name in character mode: a built-in function, a constant or
-/// constant alias ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of
-/// the 12 character-mode Greek names, or a user-defined name.
+/// Whether `name` is a known name in character mode: a built-in function, an unimplemented
+/// Derive function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
+/// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 12
+/// character-mode Greek names, or a user-defined name.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
     is_builtin_function(name)
+        || is_unimplemented_function(name)
         || CONSTANTS.contains(&name)
         || canonical_constant(name).is_some()
         || canonical_function(name).is_some()
@@ -464,8 +473,8 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 
 /// The byte length of the longest known name in character mode: the longest built-in
 /// function (the matrix functions, list generators, command functions and the piecewise
-/// function included), constant, constant alias, function alias, character-mode Greek
-/// name, or user-defined name.
+/// function included), unimplemented Derive function, constant, constant alias, function
+/// alias, character-mode Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
@@ -474,6 +483,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
         .chain(LIST_GENERATORS.iter())
         .chain(COMMAND_FUNCTIONS.iter())
         .chain([PIECEWISE_FUNCTION].iter())
+        .chain(UNIMPLEMENTED_FUNCTIONS.iter())
         .chain(CONSTANTS.iter())
         .chain(
             CONSTANT_ALIASES

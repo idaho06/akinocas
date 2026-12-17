@@ -80,8 +80,12 @@ fn a_wrong_argument_count_is_refused() {
 }
 
 #[test]
-fn the_names_have_no_lower_case_alias() {
+fn the_names_have_no_lower_case_alias_except_erfc() {
     for (name, n) in SPECIAL {
+        // Derive spells the complementary error function `erfc`.
+        if name == "Erfc" {
+            continue;
+        }
         let lower = call_text(&name.to_lowercase(), n);
         let expected = parse_ok(&call_text(name, n), &word_ctx());
         assert_ne!(parse(&lower, &word_ctx()).ok(), Some(expected), "{lower}");

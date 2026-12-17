@@ -5,7 +5,7 @@ use std::ops::Range;
 
 /// A parse error: what went wrong and where (a byte range of the input).
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{kind} at bytes {}..{}", span.start, span.end)]
+#[error("{}", display_text(kind, span))]
 pub struct ParseError {
     /// What went wrong.
     pub kind: ParseErrorKind,
@@ -13,6 +13,16 @@ pub struct ParseError {
     pub span: Range<usize>,
     /// A suggestion for fixing a common mistake, if there is one.
     pub hint: Option<Hint>,
+}
+
+/// The `Display` text of a parse error: the kind's message with the byte span appended. A
+/// [`ParseErrorKind::NotImplemented`] message names the function and stands on its own, so it
+/// is printed without the span.
+fn display_text(kind: &ParseErrorKind, span: &Range<usize>) -> String {
+    match kind {
+        ParseErrorKind::NotImplemented { .. } => kind.to_string(),
+        _ => format!("{kind} at bytes {}..{}", span.start, span.end),
+    }
 }
 
 /// A suggestion attached to a parse error. Data, not text, so the app can translate it;
