@@ -73,10 +73,7 @@ fn a_reserved_name_inside_an_expression_keeps_its_own_span() {
 #[test]
 fn the_message_names_the_function() {
     let err = parse_err("grad(2)", &char_ctx());
-    assert_eq!(
-        err.to_string(),
-        "`grad` is a Derive function that AkinoCAS does not implement"
-    );
+    assert_eq!(err.to_string(), "`grad` is not implemented in AkinoCAS");
 }
 
 // ---- a bare name ----

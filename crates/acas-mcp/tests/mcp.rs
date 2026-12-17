@@ -419,6 +419,29 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
 }
 
 #[test]
+fn nothing_the_server_advertises_names_another_program() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    s.notify("notifications/initialized", json!({}));
+    let advertised = [
+        ("initialize", init),
+        ("tools/list", s.request(2, "tools/list", json!({}))),
+        ("resources/list", s.request(3, "resources/list", json!({}))),
+        (
+            "resources/read",
+            s.request(4, "resources/read", json!({"uri": "acas://syntax"})),
+        ),
+        ("prompts/list", s.request(5, "prompts/list", json!({}))),
+    ];
+    for (method, reply) in advertised {
+        assert!(
+            !reply.to_string().contains("Derive"),
+            "{method} mentions another program: {reply}"
+        );
+    }
+}
+
+#[test]
 fn resources_list_has_the_syntax_and_entries_resources() {
     let mut s = Server::spawn();
     s.handshake();

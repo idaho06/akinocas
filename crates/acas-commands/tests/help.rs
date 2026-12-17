@@ -322,6 +322,20 @@ fn no_rule_id_shows_in_the_author_sections_only_plain_explanations() {
 }
 
 #[test]
+fn the_syntax_page_does_not_mention_derive() {
+    let page = syntax_page();
+    assert!(!page.title.contains("Derive"), "{}", page.title);
+    for section in &page.sections {
+        assert!(!section.heading.contains("Derive"), "{}", section.heading);
+        for row in &section.rows {
+            for text in [&row.keys, &row.label, &row.detail] {
+                assert!(!text.contains("Derive"), "{text} mentions Derive: {row:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_author_sections_do_not_mention_derive() {
     // User-facing help names the app's own behaviour, not the inspiration.
     for section in author_sections() {
