@@ -24,7 +24,10 @@ The first stable release. Session files (`*.acas`) keep opening in every 1.x ver
 - **Precision and radix**: session digits, the Exact, Mixed and Approximate modes, and numbers typed
   and shown in another base.
 - **Plots** of lists, families of curves, point sets and parametric curves drawn as dots.
-- **Help ▸ Functions**: every built-in function and constant with a checked example.
+- **Help ▸ Functions**: every built-in function and constant with a checked example, and the same
+  functions, in alphabetical order with all their argument forms, on the Author mode help page.
+- **Innermost first** is the default evaluation order: sub-expressions are reduced before their
+  parents. With angles in degrees the expression is sent whole.
 - **The MCP server** (`akinocas --mcp`): one session driven by an LLM, with a window that mirrors it.
 - **Linux AppImage**, next to the Windows installer.
 
