@@ -3,6 +3,8 @@
 //! the effective key map, so a keymap rebind shows; the syntax page is static text,
 //! [`syntax_page`], with a rule id per example. The `Keys in AUTHOR mode`
 //! page appends [`author_sections`]: the reserved names and how to define and declare.
+//! The functions page, [`functions_page`], lists every built-in function and constant, one row
+//! each with a signature, a sentence and an example.
 
 use acas_expr::names::{BUILTIN_FUNCTIONS, CONSTANTS, MATRIX_FUNCTIONS};
 
@@ -189,12 +191,134 @@ pub fn syntax_page() -> HelpPage {
     }
 }
 
-/// The functions page: every built-in function and constant with its signature, what it does
-/// and an example.
+/// One row of the functions table: `(signature as typed, what it does, `example → result`)`.
+type FunctionRow = (&'static str, &'static str, &'static str);
+
+/// One section of the functions table: `(heading, rows)`.
+type FunctionSection = (&'static str, &'static [FunctionRow]);
+
+/// The functions page: every built-in function and constant, one row each with its signature
+/// as typed, a one-sentence description and an `example → result` pair that Simplify gives
+/// exactly.
 pub fn functions_page() -> HelpPage {
+    #[rustfmt::skip]
+    const SECTIONS: &[FunctionSection] = &[
+        ("Elementary", &[
+            ("sqrt(x)", "The square root of x.", "sqrt(8) → 2*sqrt(2)"),
+            ("exp(x)", "The exponential of x, e^x.", "exp(1) → e"),
+            ("ln(x)", "The natural logarithm of x.", "ln(e) → 1"),
+            ("log(x, b)", "The logarithm of x to base b; log(x) is the natural logarithm.", "log(8, 2) → 3"),
+            ("abs(x)", "The absolute value of x.", "abs(-3) → 3"),
+            ("sign(x)", "The sign of x: 1, -1 or 0.", "sign(-4) → -1"),
+            ("floor(x)", "The greatest integer not above x.", "floor(7/2) → 3"),
+            ("ceil(x)", "The least integer not below x.", "ceil(7/2) → 4"),
+        ]),
+        ("Trigonometric", &[
+            ("sin(x)", "The sine of x, in the current angle unit.", "sin(pi/6) → 1/2"),
+            ("cos(x)", "The cosine of x, in the current angle unit.", "cos(pi/3) → 1/2"),
+            ("tan(x)", "The tangent of x, in the current angle unit.", "tan(pi/4) → 1"),
+            ("cot(x)", "The cotangent of x, in the current angle unit.", "cot(pi/4) → 1"),
+            ("sec(x)", "The secant of x, in the current angle unit.", "sec(0) → 1"),
+            ("csc(x)", "The cosecant of x, in the current angle unit.", "csc(pi/2) → 1"),
+            ("asin(x)", "The arcsine of x, in the current angle unit.", "asin(1/2) → pi/6"),
+            ("acos(x)", "The arccosine of x, in the current angle unit.", "acos(1/2) → pi/3"),
+            ("atan(x)", "The arctangent of x, in the current angle unit.", "atan(1) → pi/4"),
+            ("acot(x)", "The arccotangent of x, in the current angle unit.", "acot(1) → pi/4"),
+            ("asec(x)", "The arcsecant of x, in the current angle unit.", "asec(2) → pi/3"),
+            ("acsc(x)", "The arccosecant of x, in the current angle unit.", "acsc(2) → pi/6"),
+        ]),
+        ("Hyperbolic", &[
+            ("sinh(x)", "The hyperbolic sine of x.", "sinh(0) → 0"),
+            ("cosh(x)", "The hyperbolic cosine of x.", "cosh(0) → 1"),
+            ("tanh(x)", "The hyperbolic tangent of x.", "tanh(0) → 0"),
+            ("coth(x)", "The hyperbolic cotangent of x.", "coth(2) → 1/tanh(2)"),
+            ("sech(x)", "The hyperbolic secant of x.", "sech(0) → 1"),
+            ("csch(x)", "The hyperbolic cosecant of x.", "csch(1) → 1/sinh(1)"),
+            ("asinh(x)", "The inverse hyperbolic sine of x.", "asinh(0) → 0"),
+            ("acosh(x)", "The inverse hyperbolic cosine of x.", "acosh(1) → 0"),
+            ("atanh(x)", "The inverse hyperbolic tangent of x.", "atanh(0) → 0"),
+            ("acoth(x)", "The inverse hyperbolic cotangent of x.", "acoth(2) → atanh(1/2)"),
+            ("asech(x)", "The inverse hyperbolic secant of x.", "asech(1/2) → acosh(2)"),
+            ("acsch(x)", "The inverse hyperbolic cosecant of x.", "acsch(1) → asinh(1)"),
+        ]),
+        ("Integers and special functions", &[
+            ("erf(x)", "The error function of x.", "erf(0) → 0"),
+            ("gamma(x)", "The gamma function of x.", "gamma(5) → 24"),
+            ("comb(n, k)", "The binomial coefficient, n choose k.", "comb(5, 2) → 10"),
+            ("perm(n, k)", "The number of permutations, n!/(n-k)!.", "perm(5, 2) → 20"),
+            ("max(x, y, …)", "The largest of its arguments.", "max(3, 7, 2) → 7"),
+            ("min(x, y, …)", "The smallest of its arguments.", "min(3, 7, 2) → 2"),
+            ("mod(a, b)", "The floor modulo of a by b.", "mod(17, 5) → 2"),
+            ("gcd(a, b, …)", "The greatest common divisor of its arguments.", "gcd(12, 18) → 6"),
+            ("lcm(a, b, …)", "The least common multiple of its arguments.", "lcm(4, 6) → 12"),
+        ]),
+        ("Piecewise and conditions", &[
+            ("step(x)", "The unit step: 1 above 0, 1/2 at 0, 0 below.", "step(2) → 1"),
+            ("chi(a, x, b)", "1 for x between a and b, 0 outside.", "chi(1, 2, 3) → 1"),
+            ("piecewise(v, c, …)", "The value of the first case whose condition holds.", "piecewise(1, 2 = 1, 3) → 3"),
+            ("if(r, t, f)", "t when the relation r holds, else f; if(r) is 1 or 0.", "if(2 > 1, 5, 0) → 5"),
+        ]),
+        ("Calculus", &[
+            ("diff(f, x)", "The derivative of f with respect to x.", "diff(x^2, x) → 2*x"),
+            ("int(f, x, a, b)", "The integral of f: indefinite with two arguments, definite from a to b.", "int(x^2, x, 0, 1) → 1/3"),
+            ("lim(f, x, p)", "The limit of f as x approaches p.", "lim(sin(x)/x, x, 0) → 1"),
+            ("sum(f, k, a, b)", "The sum of f over k from a to b.", "sum(k, k, 1, 100) → 5050"),
+            ("prod(f, k, a, b)", "The product of f over k from a to b.", "prod(k, k, 1, 5) → 120"),
+            ("taylor(f, x, p, n)", "The Taylor polynomial of f at p, degree n.", "taylor(sin(x), x, 0, 5) → x^5/120 - x^3/6 + x"),
+        ]),
+        ("Complex numbers", &[
+            ("re(z)", "The real part of z.", "re(3 + 4*i) → 3"),
+            ("im(z)", "The imaginary part of z.", "im(3 + 4*i) → 4"),
+            ("conj(z)", "The complex conjugate of z; conjugate(z) is accepted too.", "conj(1 + i) → 1 - i"),
+            ("phase(z)", "The argument of z in radians; arg(z) is accepted too.", "phase(1 + i) → pi/4"),
+        ]),
+        ("Vectors and matrices", &[
+            ("det(A)", "The determinant of the matrix A.", "det([[1, 2], [3, 4]]) → -2"),
+            ("row_reduce(A)", "The row-reduced form of the matrix A.", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
+            ("eigenvalues(A)", "The eigenvalues of A, as equations in w.", "eigenvalues([[2, 0], [0, 3]]) → [w = 3, w = 2]"),
+            ("transpose(A)", "The transpose of A, also typed with a postfix backquote.", "transpose([[1, 2], [3, 4]]) → [[1, 3], [2, 4]]"),
+            ("trace(A)", "The trace of the matrix A.", "trace([[1, 2], [3, 4]]) → 5"),
+            ("dimension(v)", "The row count of a matrix or the length of a vector.", "dimension([1, 2, 3]) → 3"),
+            ("identity_matrix(n)", "The n by n identity matrix.", "identity_matrix(2) → [[1, 0], [0, 1]]"),
+            ("element(v, i, j)", "The element at row i, column j, or index i of a vector.", "element([7, 8, 9], 2) → 8"),
+            ("cross(u, v)", "The cross product of the 3-vectors u and v.", "cross([1, 0, 0], [0, 1, 0]) → [0, 0, 1]"),
+        ]),
+        ("Lists and solving", &[
+            ("vector(expr, k, a, b)", "The list of expr for k from a to b.", "vector(k^2, k, 1, 5) → [1, 4, 9, 16, 25]"),
+            ("iterates(f, x, x0)", "The iterates of f starting at x0.", "iterates(1 + 1/x, x, 1, 4) → [1, 2, 3/2, 5/3, 8/5]"),
+            ("iterate(f, x, x0, n)", "The n-th iterate of f starting at x0.", "iterate(2*x, x, 1, 10) → 1024"),
+            ("solve(eq, x)", "The solutions of an equation or a system.", "solve(sin(x) = 1/2, x) → [x = pi/6, x = 5*pi/6]"),
+            ("factor(u)", "The factored form of u.", "factor(x^2 - 1) → (x + 1)*(x - 1)"),
+            ("expand(u)", "The expanded form of u.", "expand((x + 1)^3) → x^3 + 3*x^2 + 3*x + 1"),
+        ]),
+        ("Constants", &[
+            ("pi", "The ratio of a circle's circumference to its diameter.", "cos(pi) → -1"),
+            ("e", "Euler's number.", "exp(1) → e"),
+            ("i", "The imaginary unit.", "i^2 → -1"),
+            ("inf", "Positive infinity.", "1/inf → 0"),
+            ("zoo", "The undirected infinity, what 1/0 gives.", "1/0 → zoo"),
+            ("nan", "Undefined, what 0/0 gives.", "0/0 → nan"),
+            ("deg", "The angle unit degrees: pi/180 in radian mode.", "deg → pi/180"),
+            ("rad", "The angle unit radians.", "rad → 1"),
+        ]),
+    ];
+
     HelpPage {
         title: "Functions".to_string(),
-        sections: Vec::new(),
+        sections: SECTIONS
+            .iter()
+            .map(|(heading, rows)| HelpSection {
+                heading: heading.to_string(),
+                rows: rows
+                    .iter()
+                    .map(|(keys, label, detail)| HelpRow {
+                        keys: keys.to_string(),
+                        label: label.to_string(),
+                        detail: detail.to_string(),
+                    })
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
