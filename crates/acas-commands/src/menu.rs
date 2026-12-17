@@ -240,6 +240,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
     ("Help", &[
         ("Key reference", "help.keys", &[]),
         ("Input syntax", "help.syntax", &[]),
+        ("Functions", "help.functions", &[]),
         ("About", "help.about", &[]),
     ]),
 ];

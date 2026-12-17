@@ -315,6 +315,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "help.context" => help::open(state, HelpKind::Context(state.mode)),
         "help.keys" => help::open(state, HelpKind::Keys),
         "help.syntax" => help::open(state, HelpKind::Syntax),
+        "help.functions" => help::open(state, HelpKind::Functions),
         "help.close" => help::close(state),
         "help.line_up" => return vec![Effect::ScrollHelp(HelpScroll::LineUp)],
         "help.line_down" => return vec![Effect::ScrollHelp(HelpScroll::LineDown)],

@@ -384,6 +384,8 @@ const COMMANDS: &[Row] = &[
         App, &["D M"], HOME_SELECT, Always, no_args),
     ("help.syntax", "Input syntax", "Show the input syntax reference.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
+    ("help.functions", "Functions", "Show the built-in functions and constants.",
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
     // Esc in the menu bar closes it.
