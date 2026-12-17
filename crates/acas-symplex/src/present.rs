@@ -518,6 +518,19 @@ pub(crate) fn is_number_literal(term: &Expr) -> bool {
     }
 }
 
+/// Which infinity `expr` reads as: `Some(Sign::Plus)` for `inf`, `Some(Sign::Minus)` for
+/// `-inf`, `None` for anything finite.
+pub(crate) fn infinity(expr: &Expr) -> Option<Sign> {
+    match expr {
+        Expr::Sym(name) if name.as_str() == "inf" => Some(Sign::Plus),
+        Expr::Node(Head::Neg, children) => match children.as_slice() {
+            [Expr::Sym(name)] if name.as_str() == "inf" => Some(Sign::Minus),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// The final pass of [`present`]: `Neg(p/q)` becomes `Div(Neg(p), q)`, as the parser reads
 /// `-p/q`, everywhere except as a power's exponent and as a sum's later term (`first` is
 /// whether `expr` may be rewritten at this position).

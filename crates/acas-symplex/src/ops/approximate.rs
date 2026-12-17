@@ -7,6 +7,7 @@ use acas_expr::lexer::LexErrorKind;
 use acas_expr::{Decimal, Expr, Head, ParseErrorKind, parse_canonical};
 
 use crate::context::{declared_context, has_free_variable, math, to_ex};
+use crate::present::infinity;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -143,12 +144,8 @@ fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Ex
 fn exact_value(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
     let [only]: [Expr; 1] = output.results.try_into().ok()?;
-    let infinite_or_undefined = match &only {
-        Expr::Sym(name) => matches!(name.as_str(), "zoo" | "nan" | "inf"),
-        Expr::Node(Head::Neg, children) => {
-            matches!(children.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf")
-        }
-        _ => false,
-    };
+    // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
+    let infinite_or_undefined = matches!(&only, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
+        || infinity(&only).is_some();
     infinite_or_undefined.then_some(only)
 }

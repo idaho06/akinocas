@@ -12,8 +12,8 @@ use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::{Interval, IntervalKind};
 
-use crate::context::{declare, declare_forced, from_ex, new_context, to_ex};
-use crate::present;
+use crate::context::{declare, declare_forced, declared_in_request, from_ex, new_context, to_ex};
+use crate::present::{infinity, present};
 
 use super::solve::{no_solutions, solution_entry, unknown_of};
 
@@ -49,11 +49,7 @@ pub(crate) fn solve_inequality(
     let ctx = new_context();
     // The unknown is real whatever the domain setting says, unless the request declares it
     // itself; every other name keeps its request declaration (default per domain).
-    if settings
-        .assumptions
-        .iter()
-        .any(|a| a.var.as_str() == unknown)
-    {
+    if declared_in_request(unknown, settings) {
         declare(&ctx, expr, settings)?;
     } else {
         declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
@@ -73,10 +69,12 @@ pub(crate) fn solve_inequality(
     };
     // A set symplex leaves unevaluated, or that is not a union of intervals (a periodic
     // ImageSet), gets the symbolic linear attempt before the echo as typed.
-    if set.has_unevaluated() {
-        return linear_or_echo(expr, &f, &var, unknown, head.clone());
-    }
-    let Some(pieces) = set.as_intervals() else {
+    let pieces = if set.has_unevaluated() {
+        None
+    } else {
+        set.as_intervals()
+    };
+    let Some(pieces) = pieces else {
         return linear_or_echo(expr, &f, &var, unknown, head.clone());
     };
     if pieces.is_empty() {
@@ -105,8 +103,10 @@ fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Exp
     let upper_closed = matches!(piece.kind, IntervalKind::Closed | IntervalKind::LeftOpen);
     let lo = end(&piece.lower)?;
     let hi = end(&piece.upper)?;
-    if is_negative_infinity(&lo) {
-        if is_infinity(&hi) {
+    let lo_inf = infinity(&lo);
+    let hi_inf = infinity(&hi);
+    if matches!(lo_inf, Some(Sign::Minus)) {
+        if matches!(hi_inf, Some(Sign::Plus)) {
             return solution_entry(unknown, &ctx.symbol("@1"));
         }
         return Ok(node(
@@ -114,7 +114,7 @@ fn piece_entry(unknown: &str, piece: &Interval<Ex>, ctx: &Context) -> Result<Exp
             vec![x, hi],
         ));
     }
-    if is_infinity(&hi) {
+    if matches!(hi_inf, Some(Sign::Plus)) {
         return Ok(node(
             if lower_closed { Head::Ge } else { Head::Gt },
             vec![x, lo],
@@ -134,16 +134,6 @@ fn end(e: &Ex) -> Result<Expr, EngineError> {
     Ok(present(from_ex(e)?))
 }
 
-/// Whether the converted end is `inf`.
-fn is_infinity(end: &Expr) -> bool {
-    matches!(end, Expr::Sym(name) if name.as_str() == "inf")
-}
-
-/// Whether the converted end is `-inf`.
-fn is_negative_infinity(end: &Expr) -> bool {
-    matches!(end, Expr::Node(Head::Neg, children) if matches!(children.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf"))
-}
-
 /// The inequality echoed as typed: one result, no rewriting, no note.
 fn echo(expr: &Expr) -> EngineResponse {
     Ok(EngineOutput {
@@ -157,15 +147,14 @@ fn echo(expr: &Expr) -> EngineResponse {
 /// `f rel 0` linear in the unknown answers one relation (see [`linear_entry`]), anything else
 /// echoes the inequality as typed (see [`echo`]).
 fn linear_or_echo(expr: &Expr, f: &Ex, var: &Ex, unknown: &str, head: Head) -> EngineResponse {
-    match linear_entry(f, var, unknown, head) {
-        Ok(Some(entry)) => Ok(EngineOutput {
-            results: vec![entry],
-            note: None,
-            warning: None,
-        }),
-        Ok(None) => echo(expr),
-        Err(e) => Err(e),
-    }
+    let Some(entry) = linear_entry(f, var, unknown, head)? else {
+        return echo(expr);
+    };
+    Ok(EngineOutput {
+        results: vec![entry],
+        note: None,
+        warning: None,
+    })
 }
 
 /// One relation entry of the symbolic linear solution of `f rel 0` in `var`: when `f` is a

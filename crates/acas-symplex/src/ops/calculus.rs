@@ -31,7 +31,7 @@ use super::simplify::{numeric_value, rational_literal};
 use crate::context::{
     all_names, declare_forced, declared_context, free_names, from_ex, new_context, to_ex,
 };
-use crate::present::{contains_sym, is_zero};
+use crate::present::{contains_sym, infinity, is_zero};
 use crate::to_tree::{MAX_DIFF_ORDER, order_above_cap_message};
 
 /// Evaluates the calculus nodes of `expr` in a fresh symplex context (the children are
@@ -308,11 +308,9 @@ enum BoundValue {
 /// finite rational constant — a symbolic bound, and constants like `pi`, `zoo` or `nan`, give
 /// `None` (see [`numeric_value`]).
 fn bound_value(expr: &Expr) -> Option<BoundValue> {
-    match expr {
-        Expr::Sym(name) if name.as_str() == "inf" => Some(BoundValue::Inf),
-        Expr::Node(Head::Neg, args) if matches!(args.as_slice(), [Expr::Sym(name)] if name.as_str() == "inf") => {
-            Some(BoundValue::NegInf)
-        }
+    match infinity(expr) {
+        Some(Sign::Plus) => Some(BoundValue::Inf),
+        Some(Sign::Minus) => Some(BoundValue::NegInf),
         _ => numeric_value(expr).map(BoundValue::Finite),
     }
 }

@@ -45,23 +45,17 @@ fn map_per_side(
     expr: &Expr,
     f: &dyn Fn(&Expr) -> Result<Expr, EngineError>,
 ) -> Result<Expr, EngineError> {
+    // A relation keeps the head the user typed and maps over its parts: the two sides of a
+    // binary relation, the three parts of a chained one.
     if let Expr::Node(head, children) = expr
-        && head.is_relation()
-        && let [lhs, rhs] = children.as_slice()
+        && (head.is_relation() && children.len() == 2
+            || matches!(head, Head::Chain(_)) && children.len() == 3)
     {
-        return Ok(Expr::Node(
-            head.clone(),
-            vec![whole(lhs, f)?, whole(rhs, f)?],
-        ));
-    }
-    // A chained relation maps over its three parts and keeps its head, like a binary relation.
-    if let Expr::Node(head @ Head::Chain(_), children) = expr
-        && let [lo, mid, hi] = children.as_slice()
-    {
-        return Ok(Expr::Node(
-            head.clone(),
-            vec![whole(lo, f)?, whole(mid, f)?, whole(hi, f)?],
-        ));
+        let children = children
+            .iter()
+            .map(|part| whole(part, f))
+            .collect::<Result<Vec<_>, EngineError>>()?;
+        return Ok(Expr::Node(head.clone(), children));
     }
     if let Expr::Node(head @ (Head::Vector | Head::Matrix), children) = expr {
         let children = children

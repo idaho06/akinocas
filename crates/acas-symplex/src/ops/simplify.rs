@@ -15,7 +15,8 @@ use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
 use crate::context::{
-    all_names, declare, declared_context, free_names, from_ex, math, new_context, single_var, to_ex,
+    all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
+    new_context, single_var, to_ex,
 };
 use crate::{present, to_tree};
 
@@ -198,7 +199,7 @@ fn contains_matrix(expr: &Expr) -> bool {
 fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context();
     for name in all_names(expr) {
-        if settings.assumptions.iter().any(|a| a.var.as_str() == name) {
+        if declared_in_request(name, settings) {
             declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
         }
     }

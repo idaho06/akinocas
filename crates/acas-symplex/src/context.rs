@@ -252,6 +252,11 @@ pub(crate) fn single_var<'a>(vars: &BTreeSet<&'a str>) -> Option<&'a str> {
     }
 }
 
+/// Whether the request declares `name` itself: one of its assumption entries is for `name`.
+pub(crate) fn declared_in_request(name: &str, settings: &EvalSettings) -> bool {
+    settings.assumptions.iter().any(|a| a.var.as_str() == name)
+}
+
 /// The symplex assumptions for `name`: the request's declarations for it in order, or the
 /// domain's default when it has none. When any of its declarations gives the name a sign
 /// (a `Positive` or `Negative` class from a bound), the plain `Real` entries of its other
