@@ -36,7 +36,7 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **L2c (D)** Input radix (ADR 0065): with `radix_in = b` ≠ 10 a token that starts with an ASCII digit valid in `b` is a number: it continues over the characters that are digits in `b` (`0`–`9`, then `a`–`z` in either
   case) and one `.` followed by digits of the base. A token that starts with a letter is a name (`ff` is `f·f` in hex, `0ff` is 255, `1a` is 26, `10.8` is 16.5). A decimal digit the base does not have is the error `InvalidDigit`
   (`12` in base 2); a letter that is not a digit of the base ends the number (`1g` in hex is `1·g`). Exponent notation (L2) is read only in base 10. A fraction is a decimal when its value is a finite decimal, else the exact quotient. In a base of 11 or more a number glued to letters that are digits is one
-  number (`2a` in hex is 42). With `radix_in` 10 nothing changes. Derive check 154. (Implemented in the last stage of Phase 24.)
+  number (`2a` in hex is 42). With `radix_in` 10 nothing changes. Derive check 154. (Phase 24.)
 - **L3 (D)** Operators and punctuation: `+ - * · / ^ ( ) [ ] , = := < > <= >= /= !`.
   Unicode synonyms (D): `−` (minus) = `-`, `×` = `*`, `≤` = `<=`, `≥` = `>=`, `≠` = `/=`.
 - **L3a (D)** Superscript powers: `²` and `³` are the powers `^2` and `^3`, exactly as if typed

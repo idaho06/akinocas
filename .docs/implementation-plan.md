@@ -4063,16 +4063,24 @@ Derive's `Options Precision` (digits, Exact/Mixed/Approximate) and `Options Radi
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass. Vibe's specs carry the comment rules of `CLAUDE.md` and the ADR's rules for the step.
 Commits follow the project rule (`git add`, one-line message, stop) unless the owner allows otherwise for the session.
 
-- **P24.0** ADR 0065 (amends 0044, supersedes 0045), Derive checks 149–154, input-syntax L2c, this section — done (docs only; the help rows come with the steps that make them true).
-- **P24.1** `acas-session` (`settings.rs`, `file.rs` mirror: new fields read with defaults, written only when not default) and `acas-engine` (`settings.rs` `EvalSettings.precision`/`precision_digits`, serde defaults). Tests: round trip, old file and old request text, undo.
-- **P24.2** `acas-symplex` (`engine.rs`, `ops/approximate.rs`): the precision pass after Simplify, Expand, Factor and Solve (Approximate: every non-integer numeric subterm; Mixed: not exact rationals); `evaluate_lists` uses `EvalMode::Approx(digits)` for Simplify under
+- **P24.0** (done) ADR 0065 (amends 0044, supersedes 0045), Derive checks 149–154, input-syntax L2c, this section — done (docs only; the help rows come with the steps that make them true).
+- **P24.1** (done) `acas-session` (`settings.rs`, `file.rs` mirror: new fields read with defaults, written only when not default) and `acas-engine` (`settings.rs` `EvalSettings.precision`/`precision_digits`, serde defaults). Tests: round trip, old file and old request text, undo.
+- **P24.2** (done) `acas-symplex` (`engine.rs`, `ops/approximate.rs`): the precision pass after Simplify, Expand, Factor and Solve (Approximate: every non-integer numeric subterm; Mixed: not exact rationals); `evaluate_lists` uses `EvalMode::Approx(digits)` for Simplify under
   Approximate. Tests: the rows of checks 149–151, integers stay, the `approximate` command ignores the mode.
-- **P24.3** `acas-commands` (`settings.rs` `eval_settings`, `mcp.rs`, `run.rs`) and `acas-mcp` (`tools.rs`, `content.rs`): digits resolution, `set_setting`/`settings` with `precision` and `digits`, optional `approximate.digits`; `just mcp-smoke` cases. Parallel with P24.2.
-- **P24.4** window: forms Session ▸ Precision… and Radix… (`precision_form.rs`, `radix_form.rs`, registry, menu), status-line text and status-bar indicator, the Approximate form's default digits. **Window check by the owner.**
-- **P24.5** `acas-expr` (`print/radix.rs`, `latex.rs`, `mathml.rs`, `NumberStyle`), `acas-render` (`render` takes the radix), `acas-app` (`entries.rs`, `layout_cache.rs` key), `acas-commands` (`update.rs`, `export.rs`): the output radix as ADR 0065 item 4. Independent of P24.2–P24.4.
-- **P24.6** `radix_out` over MCP: `set_setting`, the `base N:` reply line, the `json` `radix` object, the `approximate` digits scaling; the book's P23 end to end.
-- **P24.7** `radix_in`: `lex(input, radix)`, `ParseContext.radix_in`, `Session::parse_context` (`acas-expr` `lexer.rs`, `parser.rs`, `error.rs`); the base-10 behaviour is byte-identical.
-- **P24.8** replay scenario `r14-precision-radix.txt` (old binary against new on all scenarios), gap report, ADR "as built", help rows (`radix`, `precision`), this section marked done, `just ci`, `just mcp-smoke`, `just doc`, the owner's window check of P24.4–P24.7.
+- **P24.3** (done) `acas-commands` (`settings.rs` `eval_settings`, `mcp.rs`, `run.rs`) and `acas-mcp` (`tools.rs`, `content.rs`): digits resolution, `set_setting`/`settings` with `precision` and `digits`, optional `approximate.digits`; `just mcp-smoke` cases. Parallel with P24.2.
+- **P24.4** (done) window: forms Session ▸ Precision… and Radix… (`precision_form.rs`, `radix_form.rs`, registry, menu), status-line text and status-bar indicator, the Approximate form's default digits. **Window check by the owner.**
+- **P24.5** (done) `acas-expr` (`print/radix.rs`, `latex.rs`, `mathml.rs`, `NumberStyle`), `acas-render` (`render` takes the radix), `acas-app` (`entries.rs`, `layout_cache.rs` key), `acas-commands` (`update.rs`, `export.rs`): the output radix as ADR 0065 item 4. Independent of P24.2–P24.4.
+- **P24.6** (done) `radix_out` over MCP: `set_setting`, the `base N:` reply line, the `json` `radix` object, the `approximate` digits scaling; the book's P23 end to end.
+- **P24.7** (done) `radix_in`: `lex(input, radix)`, `ParseContext.radix_in`, `Session::parse_context` (`acas-expr` `lexer.rs`, `parser.rs`, `error.rs`); the base-10 behaviour is byte-identical.
+- **P24.8** (replay, docs, CI done; the owner's window check is open) replay scenario `r14-precision-radix.txt` (old binary against new on all scenarios), gap report, ADR "as built", help rows (`radix`, `precision`), this section marked done, `just ci`, `just mcp-smoke`, `just doc`, the owner's window check of P24.4–P24.7.
+
+Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
+(Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
+
+- **As built (2026-12-17):** tests first for each step (`precision_radix_settings`, `precision_settings`, `precision_modes`, `precision_digits`, `radix_output`, `radix_display`, `radix_text`, `radix_input`, `precision_radix_forms`, MCP `precision_settings` and `radix_settings`), then vibe jobs — P24.2 (symplex), P24.3 (commands and MCP) and P24.5 (printers) in parallel, then P24.4, P24.6 and P24.7 in parallel — and one vibe `simplify` pass over all of it
+  (shared form helpers, one settings commit path, one base-10 constant). Two vibe changes were refused and fixed by hand: a rule that a run on the same expression supersedes a pending MCP job (the test now answers its jobs) and reading `2e3` as the integer 2000 in character mode (the test was wrong). The precision pass rounds like the Approximate command (an earlier
+  truncation was removed), Mixed approximates an irrational product whole, and a negative imaginary decimal prints as a subtraction (this also fixes the Approximate command). `just ci` is green; the 63 older replay scenarios differ from the Phase 23 binary only in the `settings` listing and in the settings that were errors (`digits`, `precision`, `radix`).
+- **Known limits:** see "As built" in ADR 0065 (rounding where Derive truncates, no `Notation`, settings are not worksheet entries, an old entry follows the current base, Mixed and Approximate work on AkinoCAS's exact result).
 
 Milestones: **M0** spikes done (G0) · **M1** first light (P2.9) · **M2** v1 feature-complete
 (Phase 8) · **M3** release 0.1.0 · **M4** LLM access (Phase 10).
