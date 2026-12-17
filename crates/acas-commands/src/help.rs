@@ -68,19 +68,40 @@ pub struct HelpRow {
     pub detail: String,
 }
 
-/// One row of the syntax table: `(example as typed, what it means, the rule id or an empty
-/// string)`.
-type SyntaxRow = (&'static str, &'static str, &'static str);
+/// One row of a help table: `(the keys or typed example, the label or meaning, the detail)`.
+type TableRow = (&'static str, &'static str, &'static str);
 
-/// One section of the syntax table: `(heading, rows)`.
-type SyntaxSection = (&'static str, &'static [SyntaxRow]);
+/// One section of a help table: `(heading, rows)`.
+type TableSection = (&'static str, &'static [TableRow]);
+
+/// The page a `(heading, rows)` table builds: each row's three strings become the owned
+/// fields of a [`HelpRow`].
+fn table_page(title: &str, sections: &[TableSection]) -> HelpPage {
+    HelpPage {
+        title: title.to_string(),
+        sections: sections
+            .iter()
+            .map(|(heading, rows)| HelpSection {
+                heading: heading.to_string(),
+                rows: rows
+                    .iter()
+                    .map(|&(keys, label, detail)| HelpRow {
+                        keys: keys.to_string(),
+                        label: label.to_string(),
+                        detail: detail.to_string(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
 
 /// The syntax reference page: each row is `(example as typed, what it means, the rule id)`,
 /// the rule id empty when no rule names the example. Every example parses in the default
 /// (character mode) context, a trailing `=` through `parse_input`.
 pub fn syntax_page() -> HelpPage {
     #[rustfmt::skip]
-    const SECTIONS: &[SyntaxSection] = &[
+    const SECTIONS: &[TableSection] = &[
         ("Numbers and names", &[
             ("123", "An integer.", "L2"),
             ("1.5", "A decimal is exact: 3/2.", "L2a"),
@@ -172,37 +193,15 @@ pub fn syntax_page() -> HelpPage {
         ]),
     ];
 
-    HelpPage {
-        title: "Input syntax".to_string(),
-        sections: SECTIONS
-            .iter()
-            .map(|(heading, rows)| HelpSection {
-                heading: heading.to_string(),
-                rows: rows
-                    .iter()
-                    .map(|(keys, label, detail)| HelpRow {
-                        keys: keys.to_string(),
-                        label: label.to_string(),
-                        detail: detail.to_string(),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }
+    table_page("Input syntax", SECTIONS)
 }
-
-/// One row of the functions table: `(signature as typed, what it does, `example → result`)`.
-type FunctionRow = (&'static str, &'static str, &'static str);
-
-/// One section of the functions table: `(heading, rows)`.
-type FunctionSection = (&'static str, &'static [FunctionRow]);
 
 /// The functions page: every built-in function and constant, one row each with its signature
 /// as typed, a one-sentence description and an `example → result` pair that Simplify gives
 /// exactly.
 pub fn functions_page() -> HelpPage {
     #[rustfmt::skip]
-    const SECTIONS: &[FunctionSection] = &[
+    const SECTIONS: &[TableSection] = &[
         ("Elementary", &[
             ("sqrt(x)", "The square root of x.", "sqrt(8) → 2*sqrt(2)"),
             ("exp(x)", "The exponential of x, e^x.", "exp(1) → e"),
@@ -303,23 +302,7 @@ pub fn functions_page() -> HelpPage {
         ]),
     ];
 
-    HelpPage {
-        title: "Functions".to_string(),
-        sections: SECTIONS
-            .iter()
-            .map(|(heading, rows)| HelpSection {
-                heading: heading.to_string(),
-                rows: rows
-                    .iter()
-                    .map(|(keys, label, detail)| HelpRow {
-                        keys: keys.to_string(),
-                        label: label.to_string(),
-                        detail: detail.to_string(),
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }
+    table_page("Functions", SECTIONS)
 }
 
 /// The extra sections of the `Keys in AUTHOR mode` page, after the mode's key rows: the reserved
