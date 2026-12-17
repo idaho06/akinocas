@@ -1945,14 +1945,23 @@ fn reply_kind(reply: &McpReply) -> &'static str {
     }
 }
 
-/// The server process's working directory, canonicalized once: the process CWD never changes, so
-/// the two syscalls run a single time, not per `save`/`open` call.
-static CWD: LazyLock<Result<PathBuf, String>> = LazyLock::new(|| {
-    std::env::current_dir()
-        .map_err(|err| format!("cannot read the working directory: {err}"))
-        // `current_dir` is already absolute and canonical on a normal setup; canonicalizing
-        // again keeps the prefix check right if the CWD is reached through a symlink.
-        .map(|cwd| std::fs::canonicalize(&cwd).unwrap_or(cwd))
+/// The server process's working directory in the two spellings the path checks compare against:
+/// as `current_dir` reports it, which is what `std::path::absolute` joins a relative path onto,
+/// and canonicalized, which is what a symlink-resolved path looks like (on Windows a verbatim
+/// `\\?\C:\…` path, which never has the same prefix as the plain `C:\…` one). Computed once:
+/// the process CWD never changes.
+struct Cwd {
+    /// The directory as `current_dir` spells it.
+    lexical: PathBuf,
+    /// The same directory with every link resolved.
+    real: PathBuf,
+}
+
+static CWD: LazyLock<Result<Cwd, String>> = LazyLock::new(|| {
+    let lexical = std::env::current_dir()
+        .map_err(|err| format!("cannot read the working directory: {err}"))?;
+    let real = std::fs::canonicalize(&lexical).unwrap_or_else(|_| lexical.clone());
+    Ok(Cwd { lexical, real })
 });
 
 /// The `*.acas` path a `save`/`open` argument resolves to: the file must carry the `acas`
@@ -1972,13 +1981,13 @@ fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
         .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?;
     let normalized = normalize_lexically(&absolute);
     let cwd = match CWD.as_ref() {
-        Ok(cwd) => cwd.clone(),
+        Ok(cwd) => cwd,
         Err(message) => return Err(tool_error(message.clone())),
     };
-    if !normalized.starts_with(&cwd) {
+    if !normalized.starts_with(&cwd.lexical) {
         return Err(tool_error(format!(
             "\"{path}\" is outside the working directory {}",
-            cwd.display()
+            cwd.lexical.display()
         )));
     }
     // A lexical prefix says nothing about symlinks: a link under the CWD can lead outside it,
@@ -2001,10 +2010,10 @@ fn session_path(path: &str) -> Result<PathBuf, CallToolResult> {
             .map_err(|err| tool_error(format!("cannot resolve \"{path}\": {err}")))?
             .join(name)
     };
-    if !resolved.starts_with(&cwd) {
+    if !resolved.starts_with(&cwd.real) {
         return Err(tool_error(format!(
             "\"{path}\" is outside the working directory {}",
-            cwd.display()
+            cwd.lexical.display()
         )));
     }
     // A `.acas` link can still name a target without the extension.
