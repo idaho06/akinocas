@@ -23,7 +23,7 @@ Chapters 1 (P24), 9 and 11 of *Exploring Derive* use Trigonometry Expand: `sin(x
 ## Decision
 
 1. **MCP `simplify` gets `trig`** (`auto` | `collect` | `expand`, default `auto`), read by the commands layer as the existing `trig`
-   argument. `log` and `branch` follow with the options work (plan P11.10). `expand` stays trig-free; its description points to
+   argument. `log` and `branch` followed in Phase 22 (done 2026-12-17: `simplify` takes `log` and `branch`, the calculus tools take `branch`). `expand` stays trig-free; its description points to
    `simplify` with `trig: "expand"`.
 2. **Trigonometry Expand runs to a fixed point** (`acas-symplex`, `ops/trig.rs`, replacing the bare `expand_trig()` call): `tan` and
    `cot` of a sum or an integer multiple become `sin/cos` and `cos/sin`; `expand_trig()`; parity (`sin(-a)`, `cos(-a)`) and the

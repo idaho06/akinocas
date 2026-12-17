@@ -3707,7 +3707,7 @@ the forms are 61–70 of [research/derive-reference.md](research/derive-referenc
   (`acas-symplex` `ops/trig.rs`, hooked into `simplify_one`: `tan`/`cot` to `sin/cos`, `expand_trig()` repeated, parity and constants
   folded, round and size caps); S3 `pi` shifts reduce in Auto (`sin(x+pi)` → `-sin(x)`); S4 replay tests in
   `acas-app/tests/exploring_derive.rs`. Trigonometry is a command option (ADR 0019) and the GUI form already has it: no menu entry and
-  no `set_option`; `log` and `branch` on MCP `simplify` come with P11.10.
+  no `set_option`; `log` and `branch` on MCP `simplify` came with Phase 22.
 - **Acceptance:** Derive's forms are not reproduced (checks 97–99; owner 2026-12-15): `sin(x+y)`, `sin(x-y)`, `sin(x+pi/6)`,
   `sin(2*x+y)`, `tan(x+y)`, `sin(2x)`, `cos(3x)`, `sin(6x)` expand to an expression equal to the input at fixed numeric points, with golden
   forms pinned; `sin(n*x)` and `tan(x)` stay; `sin(x+180deg)` → `-sin(x)`, `cos(x+pi)` → `-cos(x)`, `cot(x+pi)` → `cot(x)`.
@@ -4026,9 +4026,9 @@ Derive checks 142–143; the engine already gives the same values, so the phase 
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass.
 
 - **P22.0** Derive checks 142–143, this section — done (docs only).
-- **P22.1** tests: `acas-commands/tests/mcp.rs` (`McpOp::Simplify { options }`, `branch` on the calculus ops), `acas-mcp/tests/tools.rs` (arguments reach the engine options, unknown values are `invalid params`), `acas-app/tests/exploring_derive.rs` (the chapter 12 and 16 values on the real engine).
-- **P22.2** feat: `acas-mcp/src/tools.rs` (`BranchArg`, `LogArg`, the argument structs), `acas-commands/src/mcp.rs` (`McpOp`, `engine_op`, `node_op`), `acas-mcp/src/content.rs` (the manual).
-- **P22.3** a vibe simplify pass. **P22.4** docs (ADR 0051 note, gap report), `just mcp-smoke`, replay.
+- **P22.1** (done) tests: `acas-commands/tests/mcp.rs` (`McpOp::Simplify { options }`, `branch` on the calculus ops), `acas-mcp/tests/tools.rs` (arguments reach the engine options, unknown values are `invalid params`), `acas-app/tests/exploring_derive.rs` (the chapter 12 and 16 values on the real engine).
+- **P22.2** (done) feat: `acas-mcp/src/tools.rs` (`BranchArg`, `LogArg`, the argument structs), `acas-commands/src/mcp.rs` (`McpOp`, `engine_op`, `node_op`), `acas-mcp/src/content.rs` (the manual).
+- **P22.3** (done) a vibe simplify pass (the shared `branch` description and sentence, `bounded_children`). **P22.4** (done 2026-12-17) docs (ADR 0051 note, gap report), `just ci`, `just doc`, `just mcp-smoke` green; a live windowed session gives `-2` and `3*2^(1/3) + 3` under `branch: real`, the complex forms without it, and `invalid params` naming `principal, real, any` for a bad value.
 
 - **Known limits:** Branch changes Simplify only, so `approximate` of a complex result stays principal; the calculus tools take `branch` but not `log`.
 
