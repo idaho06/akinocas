@@ -62,7 +62,7 @@ doc:
 
 # ------------------------------------------------------------------- release
 
-# The workspace version, from Cargo (`akinocas 0.1.0` → `0.1.0`)
+# The workspace version, from Cargo (`akinocas 1.0.0` → `1.0.0`)
 app_version := replace_regex(`cargo pkgid -p acas-app`, '^.*[#@]', '')
 
 # Inno Setup 7's compiler; winget installs it per user (`winget install JRSoftware.InnoSetup.7`)

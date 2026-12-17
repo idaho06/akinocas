@@ -7,7 +7,7 @@ use std::ops::Range;
 use crate::ast::{Expr, Name};
 use crate::lexer::is_arbitrary_constant;
 
-/// Built-in function names in v1.
+/// Built-in function names.
 #[rustfmt::skip]
 pub const BUILTIN_FUNCTIONS: &[&str] = &[
     // elementary

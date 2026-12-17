@@ -35,6 +35,9 @@ const BANNED_IN_COMMENTS: &[&str] = &[
     "fixme",
     "today only",
     "ported from",
+    "later phase",
+    "in v1",
+    "v1 can",
 ];
 
 /// A decision-record or phase reference: the word, a space and a digit (`ADR 0030`, `Phase 7`).

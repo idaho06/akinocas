@@ -42,7 +42,7 @@ impl Registry {
     }
 
     /// Whether the command `id` can run now: `false`
-    /// for a command of a later phase (`LATER_PHASES`) and for an unknown id.
+    /// for an unavailable command (`UNAVAILABLE_COMMANDS`) and for an unknown id.
     pub fn is_available(&self, id: &str) -> bool {
         self.get(id).is_some_and(|c| c.available)
     }
@@ -54,7 +54,7 @@ impl Registry {
             .is_some_and(|spec| spec.available && spec.runs_in(mode))
     }
 
-    /// This registry with the commands `ids` not available (`LATER_PHASES`): greyed in the
+    /// This registry with the commands `ids` not available (`UNAVAILABLE_COMMANDS`): greyed in the
     /// menus and the palette, and refused with `<Name>: not available yet`.
     pub fn with_unavailable(self, ids: &[&str]) -> Self {
         Self {
@@ -130,10 +130,9 @@ const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 /// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
 
-/// The commands of later phases, not available yet: none in 0.1.0. The mechanism is
-/// kept for later features: the tests grey a command with
+/// The registered commands that are not available: none. The tests grey a command with
 /// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
-const LATER_PHASES: &[&str] = &[];
+const UNAVAILABLE_COMMANDS: &[&str] = &[];
 
 /// One row of [`COMMANDS`]: `(id, name, description, kind, default keys, modes, applies to,
 /// form fields)`.
@@ -417,7 +416,7 @@ const COMMANDS: &[Row] = &[
 
 /// One row of the command table as a spec: the menu path comes from the menu table, so a
 /// command with a menu item reads `<menu title>/<item label>` and one without has none; the
-/// availability comes from [`LATER_PHASES`].
+/// availability comes from [`UNAVAILABLE_COMMANDS`].
 fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> CommandSpec {
     CommandSpec {
         id: CommandId::new(id),
@@ -427,7 +426,7 @@ fn spec((id, name, description, kind, keys, modes, applies_to, args): Row) -> Co
         modes: modes.to_vec(),
         default_keys: keys.iter().map(|k| k.to_string()).collect(),
         menu: menu_path(id),
-        available: !LATER_PHASES.contains(&id),
+        available: !UNAVAILABLE_COMMANDS.contains(&id),
         args: args(),
         applies_to,
     }

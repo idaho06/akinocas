@@ -192,7 +192,7 @@ pub struct CommandSpec {
     pub default_keys: Vec<String>,
     /// The menu path, `Algebra/Simplify`, if the command has a menu item.
     pub menu: Option<String>,
-    /// Whether the command can run now: a command of a later phase is greyed in the menus and
+    /// Whether the command can run now: an unavailable command is greyed in the menus and
     /// says "not available yet" when run. Defaults to
     /// `true`, so data written before the flag existed reads as it was.
     #[serde(default = "default_available")]

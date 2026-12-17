@@ -1,9 +1,7 @@
-//! Scenarios: recipes that v1 can do, typed key by key into the whole app with the real
-//! symplex engine —
-//! guess and check, storing a value with a trailing `=`, simplifying or factoring only a part,
-//! a non-default option letter, solving two ways, integrating with Ctrl+Enter, substituting in
-//! slow motion, and editing an old entry instead of retyping it. No `VECTOR`, no Build and no
-//! plots: they are not in v1.
+//! Scenarios typed key by key into the whole app with the real symplex engine: guess and check,
+//! storing a value with a trailing `=`, simplifying or factoring only a part, a non-default
+//! option letter, solving two ways, integrating with Ctrl+Enter, substituting in slow motion, and
+//! editing an old entry instead of retyping it.
 
 mod common;
 use common::*;

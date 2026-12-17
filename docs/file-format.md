@@ -68,7 +68,7 @@ recorded in the result's `provenance.args`.
 {
   "format": "akinocas-session",
   "format_version": 1,
-  "app_version": "0.1.0",
+  "app_version": "1.0.0",
   "settings": {
     "input_mode": "character",
     "implicit_mul": "normal",

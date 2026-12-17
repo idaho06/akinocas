@@ -297,9 +297,8 @@ fn entry_max_id(entry: &Entry) -> u64 {
     entry.id.0.max(inputs_max)
 }
 
-/// The `plots` field as written and read: one plot in v1, an array so later
-/// versions can hold more. Written only when the plot is not the default, so old files stay
-/// unchanged. On read, unknown fields are ignored and a missing `pane` reads as
+/// The `plots` field as written and read: an array that holds one plot. Written only when the
+/// plot is not the default, so files without a plot stay unchanged. On read, unknown fields are ignored and a missing `pane` reads as
 /// hidden; the expression texts are parsed afterwards by [`CurveV1::into_curve`].
 #[derive(Serialize, Deserialize)]
 struct PlotV1 {

@@ -55,8 +55,7 @@ pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     }
 }
 
-/// Sets the message `<name>: not available yet` — the refusal for a command of a later phase
-/// or one with no implementation yet.
+/// Sets the message `<name>: not available yet` — the refusal for an unavailable command.
 pub(crate) fn not_available(state: &mut AppState, name: &str) {
     state.error(format!("{name}: not available yet"));
 }
@@ -180,7 +179,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
-/// already. An unknown id sets `unknown command <id>`. A command of a later phase
+/// already. An unknown id sets `unknown command <id>`. An unavailable command
 /// is refused with
 /// [`not_available`] and nothing else happens — before any other check. A command whose
 /// registered modes do not include the current one is refused next with

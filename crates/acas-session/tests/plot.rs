@@ -313,7 +313,7 @@ fn a_file_without_plots_loads_the_default_plot() {
 
 #[test]
 fn only_the_first_plot_is_read() {
-    // One plot per session in v1; the array is kept for later.
+    // A session holds one plot; the file keeps the plots as an array.
     let mut v = saved(&plotted());
     let mut second = v["plots"][0].clone();
     second["curves"] = json!([{ "expr": "x^5" }]);
