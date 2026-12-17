@@ -26,10 +26,6 @@ test crate="":
 test-slow:
     cargo test --all-features --workspace -- --ignored
 
-# Run one integration test file of a crate (`just test-file acas-symplex simplify`)
-test-file crate file:
-    cargo test --all-features -p {{ crate }} --test {{ file }}
-
 # Format all code
 fmt:
     cargo fmt --all
@@ -50,17 +46,9 @@ deny:
 snap:
     cargo insta review
 
-# Run the tests and accept every changed insta snapshot (review the diff before committing)
-snap-accept:
-    cargo insta test --workspace --all-features --accept
-
 # Run the app
 run:
     cargo run -p acas-app
-
-# Smoke the MCP server: a scripted stdio session against the built server binary
-mcp-smoke:
-    cargo test --all-features -p acas-mcp --test mcp -- --nocapture
 
 # Everything CI runs
 ci: fmt-check lint test deny
@@ -68,36 +56,6 @@ ci: fmt-check lint test deny
 # Build API docs
 doc:
     cargo doc --workspace --no-deps
-
-# Run a spike under spikes/<name> (release build, so timings mean something); extra args go to it
-spike name *args:
-    cargo run --release --manifest-path spikes/{{ name }}/Cargo.toml -- {{ args }}
-
-# Run a spike's tests (`just spike-test s5-egui-keys`)
-spike-test name:
-    cargo test --manifest-path spikes/{{ name }}/Cargo.toml
-
-# Build a spike without running it; extra args go to cargo (`just spike-build s3-render --release --timings`)
-spike-build name *args:
-    cargo build --manifest-path spikes/{{ name }}/Cargo.toml {{ args }}
-
-# Clippy on a spike, warnings as errors
-spike-lint name:
-    cargo clippy --manifest-path spikes/{{ name }}/Cargo.toml --all-targets -- -D warnings
-
-# Type-check a spike for Windows from Linux (needs `rustup target add x86_64-pc-windows-msvc`)
-spike-check-win name:
-    cargo check --manifest-path spikes/{{ name }}/Cargo.toml --target x86_64-pc-windows-msvc
-
-# Remove a spike's build output
-spike-clean name:
-    cargo clean --manifest-path spikes/{{ name }}/Cargo.toml
-
-# Run Derive 3.14 headless on an .MTH file and print its algebra window (`just derive -k "s enter" -s shot.png in.mth`)
-[linux]
-[positional-arguments]
-derive *args:
-    tools/derive/derive.sh "$@"
 
 # ------------------------------------------------------------------- release
 

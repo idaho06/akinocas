@@ -1,7 +1,5 @@
 # Rust build output
 /target
-/spikes/*/target
-/spikes/*/events-*.log
 
 # GUI screenshots shared during live testing
 .screenshots/
