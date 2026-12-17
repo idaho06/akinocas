@@ -45,7 +45,7 @@ fn golden_results() {
         ("cross([1, 0, 0], [0, 1, 0])", "[0, 0, 1]"),
         (
             "cross([a, b, c], [d, e, f])",
-            "[b*f - c*e, c*d - a*f, a*e - b*d]",
+            "[b*f - e*c, c*d - a*f, e*a - b*d]",
         ),
         // perm: permutations of n things taken k at a time
         ("perm(5, 2)", "20"),

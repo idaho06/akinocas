@@ -36,7 +36,7 @@ impl Engine for SymplexEngine {
     /// every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
     /// follows treats it as an unknown function and keeps its value, and a second phase after
     /// the Simplify evaluates what is left (see `evaluate_deferred`). Then — except Simplify,
-    /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`
+    /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm`
     /// call in the expression is replaced by its value (see `ops::integers`). The
     /// operation is dispatched to its module in `ops`. `Simplify` gives one result; a
     /// relation is simplified side by side and keeps the head the user typed. Every operation
@@ -136,7 +136,7 @@ fn evaluate_deferred(
     Ok(output)
 }
 
-/// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb` call in its expression replaced
+/// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expression replaced
 /// by its value (see `ops::integers`), for every operation except Simplify — whose walk
 /// already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve and
 /// Check see the calls as numbers. An expression with no evaluable call is left as it is.

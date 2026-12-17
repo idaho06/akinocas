@@ -1,4 +1,5 @@
-//! Evaluation of the integer function calls `mod`, `gcd`, `lcm` and `comb` on exact numbers.
+//! Evaluation of the integer function calls `mod`, `gcd`, `lcm`, `comb` and `perm` on exact
+//! numbers.
 //!
 //! [`eval`] rewrites one call whose children are already evaluated, and [`evaluate`] walks a
 //! whole tree bottom-up with it: Simplify's walk calls [`eval`] on every node (see
@@ -8,9 +9,11 @@
 //! an argument that does not reduce to an exact number, a non-integer where an integer is
 //! required and a wrong argument count leave the call unchanged; the pass is infallible. `mod`
 //! is the floor modulo (the sign of the divisor, `mod(a, 0) = a`), `gcd` and `lcm` are never
-//! negative, and `comb` is the generalised binomial coefficient: `0` for a negative `k`, `0`
+//! negative, `comb` is the generalised binomial coefficient: `0` for a negative `k`, `0`
 //! for `k > n` when `n` is a non-negative integer whatever the size of `k`, and unevaluated
-//! beyond [`MAX_COMB_K`].
+//! beyond [`MAX_COMB_K`], and `perm(n, k)` is the number of permutations `n!/(n-k)!`: `0` for
+//! `k > n` when `n ≥ 0` without computing anything, unevaluated beyond [`MAX_COMB_K`] and for
+//! a negative argument.
 
 use std::borrow::Cow;
 
@@ -57,7 +60,7 @@ fn walk<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     }
 }
 
-/// Evaluates one `mod`, `gcd`, `lcm` or `comb` node of `expr` — its children are already
+/// Evaluates one `mod`, `gcd`, `lcm`, `comb` or `perm` node of `expr` — its children are already
 /// evaluated — to its exact value; `None` for every other node and every call whose arguments
 /// do not fit its function's form. Infallible: a call that cannot be evaluated is not an error.
 pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
@@ -69,7 +72,7 @@ pub(crate) fn eval(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
     }
 }
 
-/// An integer call evaluator: the value of a `mod`/`gcd`/`lcm`/`comb` call of already
+/// An integer call evaluator: the value of a `mod`/`gcd`/`lcm`/`comb`/`perm` call of already
 /// evaluated children, or `None` when the arguments do not fit.
 type EvalCall = fn(&[Expr], &EvalSettings) -> Option<Expr>;
 
@@ -80,6 +83,7 @@ fn evaluator(name: &str) -> Option<EvalCall> {
         "gcd" => eval_gcd,
         "lcm" => eval_lcm,
         "comb" => eval_comb,
+        "perm" => eval_perm,
         _ => return None,
     })
 }
@@ -178,6 +182,35 @@ fn binomial(n: &BigRational, k: u64) -> BigRational {
         denom *= term.denom() * BigInt::from(i);
     }
     BigRational::new(numer, denom)
+}
+
+// ---------------------------------------------------------------- perm
+
+/// `perm(n, k)` with two integer arguments: the number of permutations of `n` things taken `k`
+/// at a time, `n·(n-1)…(n-k+1)`. For a non-negative `n` with `k > n` the value is `0`, computed
+/// without anything; a negative `n` or `k` and a `k` beyond [`MAX_COMB_K`] give `None`, so the
+/// call stays as typed. `None` for any other shape as well.
+fn eval_perm(children: &[Expr], settings: &EvalSettings) -> Option<Expr> {
+    let numbers = integers(children, settings)?;
+    let [n, k] = numbers.as_slice() else {
+        return None;
+    };
+    if n.sign() == Sign::Minus || k.sign() == Sign::Minus {
+        return None;
+    }
+    if k > n {
+        return Some(int_literal(BigInt::ZERO));
+    }
+    let k = u64::try_from(k).ok()?;
+    if k > MAX_COMB_K {
+        return None;
+    }
+    // One factor per step: n·(n-1)…(n-k+1), exactly k factors.
+    let mut acc = BigInt::ONE;
+    for i in 0..k {
+        acc *= n - BigInt::from(i);
+    }
+    Some(int_literal(acc))
 }
 
 // ---------------------------------------------------------------- helpers

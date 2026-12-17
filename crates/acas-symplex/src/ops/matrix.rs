@@ -5,13 +5,17 @@
 //! factor, the matrix operands multiply left to right in the typed order), `Div` (a scalar over
 //! a matrix is the scalar times the inverse, so `1/M` is `M^(-1)`), `Pow` (a positive
 //! integer exponent is `powi`, `-1` the inverse, a negative integer the inverse to a power)
-//! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, and the
-//! transpose ``M` `` (`Head::Transpose`, Derive's postfix backquote). Everything else is
-//! returned unchanged. A vector is one row by default, but as the right operand of a matrix
-//! product it is a column, and `vector * vector` is the dot product, a scalar.
+//! and the one-argument matrix functions `det`, `row_reduce` and `eigenvalues`, the transpose
+//! ``M` `` (`Head::Transpose`, Derive's postfix backquote), and the vector and matrix calls
+//! `trace`, `dimension`, `element`, `identity_matrix` and `cross` (see [`eval_call`]).
+//! Everything else is returned unchanged. A vector is one row by default, but as the right
+//! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
+//! scalar.
 
 use acas_engine::{Capability, EngineError, EvalSettings};
-use acas_expr::build::{eq, matrix as matrix_node, pow, sym, vector as vector_node};
+use acas_expr::build::{
+    add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
+};
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
@@ -20,6 +24,12 @@ use symplex::matrix::Matrix;
 
 use crate::context::{declared_context, from_ex, math, to_ex};
 use crate::ops::contains_empty_list;
+use crate::ops::lists::reduce_number;
+use crate::ops::simplify::has_symbol;
+
+/// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
+/// keeps the built matrix modest; a larger `n` stays as typed.
+const MAX_IDENTITY_SIZE: u64 = 100;
 
 /// Evaluates the vector and matrix arithmetic of `expr` in a fresh symplex context (the
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
@@ -27,7 +37,8 @@ use crate::ops::contains_empty_list;
 /// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
 /// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
 /// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
-/// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]).
+/// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
+/// matrix calls that fit their form are evaluated by [`eval_call`].
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     if contains_empty_list(&expr) {
         return Ok(expr);
@@ -55,9 +66,7 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_transpose(&children[0], settings)
         }
-        Expr::Node(Head::Fn(name), children) if children.len() == 1 && is_matrix(&children[0]) => {
-            eval_fn(&expr, name, &children[0], settings)
-        }
+        Expr::Node(Head::Fn(name), children) => eval_call(&expr, name, children, settings),
         _ => Ok(expr),
     }
 }
@@ -269,10 +278,34 @@ fn eval_div(
 
 // ---------------------------------------------------------------- matrix functions
 
+/// A `Fn` call of the matrix and vector functions, with its children already evaluated:
+/// `det`, `row_reduce` and `eigenvalues` go to [`eval_fn`] when their argument is a vector or
+/// matrix, and `trace`, `dimension`, `element`, `identity_matrix` and `cross` are evaluated
+/// when their arguments fit their form (see the evaluators below). Every other call — another
+/// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged.
+fn eval_call(
+    node: &Expr,
+    name: &Name,
+    children: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    match (name.as_str(), children) {
+        ("det" | "row_reduce" | "eigenvalues", [arg]) if is_matrix(arg) => {
+            eval_fn(node, name, arg, settings)
+        }
+        ("trace", [arg]) if is_matrix(arg) => eval_trace(arg, settings),
+        ("dimension", [arg]) if is_matrix(arg) => eval_dimension(node, arg),
+        ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
+        ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
+        ("cross", [u, v]) => eval_cross(node, u, v),
+        _ => Ok(node.clone()),
+    }
+}
+
 /// A one-argument `Fn` whose argument is a vector or matrix node: `det`, `row_reduce` and
 /// `eigenvalues` are evaluated; any other function of a vector or matrix, and any of these
 /// with a non-matrix argument (a symbol: `det(A)`), stays unchanged. (The transpose has its own
-/// head and is dispatched in [`eval`].)
+/// head and is dispatched in [`eval`], the other vector and matrix calls in [`eval_call`].)
 fn eval_fn(
     node: &Expr,
     name: &Name,
@@ -335,6 +368,123 @@ fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix
         )));
     }
     Ok(m)
+}
+
+// ---------------------------------------------------------------- trace, dimension, element
+
+/// `trace(M)`: the sum of the diagonal of a square matrix, a scalar, symbolic cells included.
+/// A vector or a non-square matrix is a math error (see [`square_matrix`]).
+fn eval_trace(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let m = square_matrix(arg, settings, "trace")?;
+    from_ex(&m.trace().map_err(math)?)
+}
+
+/// `dimension(v)`: the number of elements of a vector, the number of rows of a matrix, a
+/// scalar. Any other argument never reaches this function (see [`eval_call`]).
+fn eval_dimension(node: &Expr, arg: &Expr) -> Result<Expr, EngineError> {
+    let count = match arg {
+        Expr::Node(Head::Vector, items) => items.len(),
+        Expr::Node(Head::Matrix, rows) => rows.len(),
+        _ => return Ok(node.clone()),
+    };
+    let count = u64::try_from(count)
+        .map_err(|_| EngineError::Internal("a list length that does not fit a u64".to_owned()))?;
+    Ok(int(count))
+}
+
+/// `element(v, k)`: the `k`-th element (1-based) of a vector; `element(M, j)`: the `j`-th row
+/// of a matrix, a vector; `element(M, j, k)`: the cell at row `j`, column `k`. A non-list first
+/// argument, a non-integer index and an out-of-range index stay as typed.
+fn eval_element(
+    node: &Expr,
+    first: &Expr,
+    index: &[Expr],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    match (first, index) {
+        (Expr::Node(Head::Vector, items), [k]) => {
+            Ok(element_at(items, k, settings).unwrap_or_else(|| node.clone()))
+        }
+        (Expr::Node(Head::Matrix, rows), [j]) => {
+            Ok(element_at(rows, j, settings).unwrap_or_else(|| node.clone()))
+        }
+        (Expr::Node(Head::Matrix, rows), [j, k]) => {
+            let Some(row) = element_at(rows, j, settings) else {
+                return Ok(node.clone());
+            };
+            let Expr::Node(Head::Vector, items) = &row else {
+                return Ok(node.clone());
+            };
+            Ok(element_at(items, k, settings).unwrap_or_else(|| node.clone()))
+        }
+        _ => Ok(node.clone()),
+    }
+}
+
+/// The `at`-th entry (1-based) of `items`, when `at` reduces to an integer in `1..=items.len()`;
+/// `None` for anything else, so the caller keeps the call as typed.
+fn element_at(items: &[Expr], at: &Expr, settings: &EvalSettings) -> Option<Expr> {
+    let at = integer_arg(at, settings)?;
+    let at = usize::try_from(&at).ok()?;
+    (at >= 1 && at <= items.len()).then(|| items[at - 1].clone())
+}
+
+// ---------------------------------------------------------------- identity_matrix, cross
+
+/// `identity_matrix(n)`: the `n` × `n` identity matrix, for an integer `n` from 1 up to
+/// [`MAX_IDENTITY_SIZE`]. A non-integer `n`, an `n` ≤ 0 and an `n` above the cap stay as typed.
+fn eval_identity_matrix(
+    node: &Expr,
+    n: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let Some(n) = integer_arg(n, settings) else {
+        return Ok(node.clone());
+    };
+    if n.sign() != Sign::Plus {
+        return Ok(node.clone());
+    }
+    let Ok(n) = u64::try_from(&n) else {
+        return Ok(node.clone());
+    };
+    if n > MAX_IDENTITY_SIZE {
+        return Ok(node.clone());
+    }
+    let Ok(n) = usize::try_from(n) else {
+        return Ok(node.clone());
+    };
+    let rows = (0..n)
+        .map(|i| (0..n).map(|j| int(u64::from(i == j))).collect())
+        .collect();
+    Ok(matrix_node(rows))
+}
+
+/// `cross(u, v)`: the cross product of two 3-vectors, a 3-vector, symbolic components
+/// included. Two vectors of another length are a math error; a non-vector argument stays as
+/// typed.
+fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, EngineError> {
+    let (Expr::Node(Head::Vector, u), Expr::Node(Head::Vector, v)) = (u, v) else {
+        return Ok(node.clone());
+    };
+    let ([a, b, c], [d, e, f]) = (u.as_slice(), v.as_slice()) else {
+        return Err(EngineError::Math(format!(
+            "cross: requires two 3-vectors, got lengths {} and {}",
+            u.len(),
+            v.len()
+        )));
+    };
+    // [a, b, c] × [d, e, f] = [b*f - c*e, c*d - a*f, a*e - b*d].
+    let difference = |p: &Expr, q: &Expr, r: &Expr, s: &Expr| {
+        add(vec![
+            mul(vec![p.clone(), q.clone()]),
+            neg(mul(vec![r.clone(), s.clone()])),
+        ])
+    };
+    Ok(vector_node(vec![
+        difference(b, f, c, e),
+        difference(c, d, a, f),
+        difference(a, e, b, d),
+    ]))
 }
 
 // ---------------------------------------------------------------- helpers
@@ -466,4 +616,17 @@ fn integer_value(expr: &Expr) -> Option<BigInt> {
         },
         _ => None,
     }
+}
+
+/// The integer value of an index or size argument of a vector or matrix call (`element`'s
+/// indices, `identity_matrix`'s `n`): no `Sym` leaf anywhere (a constant such as `pi`
+/// included, see [`has_symbol`]), and the argument reduces to an exact integer (see
+/// [`reduce_number`], which reads a literal and otherwise simplifies, so `2^10` reads as
+/// 1024). `None` for anything else, so the call stays as typed.
+fn integer_arg(expr: &Expr, settings: &EvalSettings) -> Option<BigInt> {
+    if has_symbol(expr) {
+        return None;
+    }
+    let value = reduce_number(expr, settings)?;
+    value.is_integer().then(|| value.numer().clone())
 }

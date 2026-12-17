@@ -215,9 +215,12 @@ fn relation(head: &Head, children: &[Expr]) -> Result<ExprTree, ConvertError> {
     })
 }
 
-/// A built-in function: the piecewise pairs, named one- and two-argument variants, n-ary min/max,
-/// else `Apply`.
+/// A built-in function: the piecewise pairs, `step`/`chi` as their sign expressions (see
+/// [`step_or_chi`]), the named one- and two-argument variants, n-ary min/max, else `Apply`.
 fn fn_node(name: &Name, children: &[Expr]) -> Result<ExprTree, ConvertError> {
+    if let Some(tree) = step_or_chi(name.as_str(), children)? {
+        return Ok(tree);
+    }
     if is_piecewise_function(name.as_str()) {
         return piecewise(name, children);
     }
@@ -291,6 +294,47 @@ fn two_arg_builtin(name: &str) -> Option<TwoArgVariant> {
         "KroneckerDelta" => |i, j| ExprTree::KroneckerDelta { i, j },
         _ => return None,
     })
+}
+
+/// `step(u)` as `sign(u)/2 + 1/2` and `chi(a, x, b)` as `sign(x - a)/2 - sign(x - b)/2`, so the
+/// engine evaluates the call as that expression — a numeric argument folds to its value, a
+/// symbol keeps the sign expression, and a symbol with a declared sign folds to a number — and
+/// no `step`/`chi` call reaches symplex. `Ok(None)` for any other name or argument count, which
+/// keeps the generic conversion of [`fn_node`] below.
+fn step_or_chi(name: &str, children: &[Expr]) -> Result<Option<ExprTree>, ConvertError> {
+    match (name, children) {
+        ("step", [u]) => Ok(Some(ExprTree::Add {
+            terms: vec![sign_half(to_tree(u)?), num(1, 2)],
+        })),
+        ("chi", [a, x, b]) => {
+            let a = to_tree(a)?;
+            let x = to_tree(x)?;
+            let b = to_tree(b)?;
+            Ok(Some(ExprTree::Add {
+                terms: vec![
+                    sign_half(sub(x.clone(), a)),
+                    ExprTree::Neg {
+                        inner: bx(sign_half(sub(x, b))),
+                    },
+                ],
+            }))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// `sign(arg)/2` as a tree.
+fn sign_half(arg: ExprTree) -> ExprTree {
+    ExprTree::Mul {
+        factors: vec![ExprTree::Sign { arg: bx(arg) }, num(1, 2)],
+    }
+}
+
+/// `x - a` as a tree: a sum with a negated second term.
+fn sub(x: ExprTree, a: ExprTree) -> ExprTree {
+    ExprTree::Add {
+        terms: vec![x, ExprTree::Neg { inner: bx(a) }],
+    }
 }
 
 /// The named one-argument variant constructor for `name`, if there is one.
