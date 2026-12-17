@@ -61,7 +61,7 @@ fn the_defaults_are_the_documented_ones_and_the_apps() {
     assert_eq!(p.math_size, 22);
     assert_eq!(p.theme, Theme::System);
     assert_eq!(p.time_limit_seconds, 30);
-    assert_eq!(p.evaluation_order, EvalOrder::Whole);
+    assert_eq!(p.evaluation_order, EvalOrder::InnermostFirst);
     assert!(!p.simplify_first);
 }
 
@@ -285,6 +285,15 @@ fn engine_jobs_take_the_preferred_evaluation_order() {
     assert_eq!(request.order, EvalOrder::InnermostFirst);
 
     let mut state = with_entry(Preferences::default(), "x + x");
+    run(&mut state, "algebra.simplify");
+    let request = job(run(&mut state, "form.submit"));
+    assert_eq!(request.order, EvalOrder::InnermostFirst);
+
+    let whole = Preferences {
+        evaluation_order: EvalOrder::Whole,
+        ..Preferences::default()
+    };
+    let mut state = with_entry(whole, "x + x");
     run(&mut state, "algebra.simplify");
     let request = job(run(&mut state, "form.submit"));
     assert_eq!(request.order, EvalOrder::Whole);

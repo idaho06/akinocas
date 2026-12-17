@@ -77,7 +77,7 @@ fn the_form_shows_the_current_preferences() {
             s("math_font", "Math font", "STIX Two Math"),
             s("theme", "Theme", "System"),
             s("simplify_first", "Simplify before plotting", "Yes"),
-            s("evaluation_order", "Evaluation order", "Whole"),
+            s("evaluation_order", "Evaluation order", "Innermost first"),
             s("approximate_digits", "Digits", "9"),
             s("math_size", "Math size", "22"),
             s("time_limit_seconds", "Time limit (s)", "30"),
@@ -141,7 +141,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
     edit(&mut state, "approximate_digits", "12");
     edit(&mut state, "math_size", "30");
     edit(&mut state, "time_limit_seconds", "5");
-    edit(&mut state, "evaluation_order", "i");
+    edit(&mut state, "evaluation_order", "w");
     let effects = run(&mut state, "form.submit");
     let want = Preferences {
         session_defaults: acas_session::SessionSettings {
@@ -154,7 +154,7 @@ fn submitting_replaces_the_preferences_and_asks_to_save_them() {
         math_size: 30,
         theme: Theme::Dark,
         time_limit_seconds: 5,
-        evaluation_order: EvalOrder::InnermostFirst,
+        evaluation_order: EvalOrder::Whole,
         simplify_first: true,
     };
     assert_eq!(effects, [Effect::SavePreferences(want.clone())]);
