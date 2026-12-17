@@ -4040,13 +4040,13 @@ not implement", then implements the cheap ones, each leaving the table in its ow
 Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `scope` set), then a vibe `simplify` pass. Vibe's specs carry the comment rules of `CLAUDE.md`.
 
 - **P23.0** ADR 0064, input-syntax F7, Derive checks 144–148, this section — done (docs only).
-- **P23.1** reservation. Tests `crates/acas-expr/tests/reserved_names.rs` in both input modes (error, no silent product, no variable or definition, `chi` only before `(` in word mode, the three aliases, character-mode longest
+- **P23.1** (done) reservation. Tests `crates/acas-expr/tests/reserved_names.rs` in both input modes (error, no silent product, no variable or definition, `chi` only before `(` in word mode, the three aliases, character-mode longest
   match), the guard test (table and built-ins disjoint; every Derive name is implemented, reserved or out of scope). Feat: `ParseErrorKind::NotImplemented`, `UNIMPLEMENTED_FUNCTIONS` and `is_unimplemented_function` in
   `acas-expr/src/names.rs`, `is_character_mode_name`, `name_operand`, the definition checks, `FUNCTION_ALIASES`. Then the replay of the 63 scenario files: only inputs that used a reserved name change.
-- **P23.2** `sech csch asec acsc acoth asech acsch`: register as built-ins (one argument), evaluate through symplex or a rewrite, plot evaluators (`acas-plot` `eval.rs`, `complex.rs`), the LaTeX and MathML names.
+- **P23.2** (done) `sech csch asec acsc acoth asech acsch`: register as built-ins (one argument), evaluate through symplex or a rewrite, plot evaluators (`acas-plot` `eval.rs`, `complex.rs`), the LaTeX and MathML names.
   Tests `acas-symplex/tests/` (Derive check 145 values) and `acas-expr/tests/`.
-- **P23.3** `trace dimension perm element identity_matrix cross`: `acas-symplex/src/ops/matrix.rs` and `ops/integers.rs`, `builtin_accepts` arities (`element` 2 or 3, `perm` 2, `cross` 2, `identity_matrix` 1). Check 148.
-- **P23.4** `if step chi`: `if(r,t,f)` → `piecewise(t, r, f)` with relation-level argument parsing, `step`, `chi` as `sign` rewrites, `chi` Greek rule, plots. Checks 146–147.
+- **P23.3** (done) `trace dimension perm element identity_matrix cross`: `acas-symplex/src/ops/matrix.rs` and `ops/integers.rs`, `builtin_accepts` arities (`element` 2 or 3, `perm` 2, `cross` 2, `identity_matrix` 1). Check 148.
+- **P23.4** (done) `if step chi`: `if(r,t,f)` → `piecewise(t, r, f)` with relation-level argument parsing, `step`, `chi` as `sign` rewrites, `chi` Greek rule, plots. Checks 146–147.
 - **P23.5** replay scenario `r13-reserved-builtins.txt`, `just ci`, `just mcp-smoke`, help text and MCP manual, a gap-report note, the table of reserved names reduced to what is still open.
 
 - **Known limits:** `step(0)` is `1/2` where Derive leaves it undefined; the statistics, finance and Boolean names stay silent products; `charpoly`, the vector calculus names, `random`, `prime`, `next_prime`, the
