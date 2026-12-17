@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::Sender};
 
-use acas_engine::{EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
+use acas_engine::{EngineOp, EngineResponse, FactorAmount};
 use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
@@ -49,10 +49,10 @@ pub struct ReplyTx(pub Arc<Sender<McpReply>>);
 /// parses them with the session's context and builds the [`acas_engine::EngineOp`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum McpOp {
-    /// Simplify with Trigonometry `trig` and the default Logarithm and Branch options.
+    /// Simplify with these Trigonometry, Logarithm and Branch options.
     Simplify {
-        /// The Trigonometry option.
-        trig: acas_engine::TrigMode,
+        /// The options.
+        options: acas_engine::SimplifyOptions,
     },
     /// Expand in `vars` (empty means all).
     Expand {
@@ -84,6 +84,8 @@ pub enum McpOp {
         var: String,
         /// The order.
         order: u32,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
     /// The integral in `var`, definite when both bounds are given, simplified.
     Integrate {
@@ -93,6 +95,8 @@ pub enum McpOp {
         lower: Option<String>,
         /// The upper bound, in input syntax.
         upper: Option<String>,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
     /// The sum of `expr` in `var` from `lower` to `upper`, simplified.
     Sum {
@@ -102,6 +106,8 @@ pub enum McpOp {
         lower: Option<String>,
         /// The upper bound, in input syntax.
         upper: Option<String>,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
     /// The product of `expr` in `var` from `lower` to `upper`, simplified.
     Product {
@@ -111,6 +117,8 @@ pub enum McpOp {
         lower: Option<String>,
         /// The upper bound, in input syntax.
         upper: Option<String>,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
     /// The limit in `var` at `at`, one-sided when `side` is `left`/`right`, simplified.
     Limit {
@@ -120,6 +128,8 @@ pub enum McpOp {
         at: String,
         /// The side: `left` or `right`.
         side: Option<String>,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
     /// The Taylor polynomial in `var` at `at` to `degree`, simplified.
     Taylor {
@@ -129,6 +139,8 @@ pub enum McpOp {
         at: String,
         /// The degree.
         degree: u32,
+        /// The Branch option of the final Simplify.
+        branch: acas_engine::Branch,
     },
 }
 
@@ -433,12 +445,9 @@ pub(crate) fn apply(state: &mut AppState, registry: &Registry, request: McpReque
 fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, String> {
     let expr = parse_expr(state, expr)?;
     let op = match op {
-        McpOp::Simplify { trig } => EngineOp::Simplify {
+        McpOp::Simplify { options } => EngineOp::Simplify {
             expr,
-            options: SimplifyOptions {
-                trig: *trig,
-                ..SimplifyOptions::default()
-            },
+            options: *options,
         },
         McpOp::Expand { vars } => EngineOp::Expand {
             expr,
@@ -458,10 +467,12 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             vars: names(vars),
         },
         McpOp::Check => EngineOp::Check(expr),
-        McpOp::Diff { var, order } => {
+        McpOp::Diff { var, order, .. } => {
             node_op(Head::Diff, vec![expr, sym(var), int(u64::from(*order))])
         }
-        McpOp::Integrate { var, lower, upper } => {
+        McpOp::Integrate {
+            var, lower, upper, ..
+        } => {
             let children = match (lower, upper) {
                 (Some(lower), Some(upper)) => vec![
                     expr,
@@ -474,13 +485,13 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             };
             node_op(Head::Integral, children)
         }
-        McpOp::Sum { var, lower, upper } => {
-            bounded_node_op(state, Head::Sum, expr, var, lower, upper)?
-        }
-        McpOp::Product { var, lower, upper } => {
-            bounded_node_op(state, Head::Product, expr, var, lower, upper)?
-        }
-        McpOp::Limit { var, at, side } => {
+        McpOp::Sum {
+            var, lower, upper, ..
+        } => bounded_node_op(state, Head::Sum, expr, var, lower, upper)?,
+        McpOp::Product {
+            var, lower, upper, ..
+        } => bounded_node_op(state, Head::Product, expr, var, lower, upper)?,
+        McpOp::Limit { var, at, side, .. } => {
             let mut children = vec![expr, sym(var), parse_expr(state, at)?];
             if let Some(side) = side {
                 match side.to_lowercase().as_str() {
@@ -493,7 +504,9 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             }
             node_op(Head::Limit, children)
         }
-        McpOp::Taylor { var, at, degree } => node_op(
+        McpOp::Taylor {
+            var, at, degree, ..
+        } => node_op(
             Head::Taylor,
             vec![
                 expr,

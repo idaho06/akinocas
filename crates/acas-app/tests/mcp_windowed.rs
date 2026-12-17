@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use acas_app::app::AkinoApp;
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::{EngineOp, EngineOutput, EngineResponse, FakeEngine, TrigMode};
+use acas_engine::{EngineOp, EngineOutput, EngineResponse, FakeEngine, SimplifyOptions};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, print_canonical};
 
@@ -123,7 +123,7 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
         McpRequestKind::RunOp {
             expr: "2x+3x".to_owned(),
             op: McpOp::Simplify {
-                trig: TrigMode::Auto,
+                options: SimplifyOptions::default(),
             },
             command: "simplify".to_owned(),
             time_limit_ms: 60_000,

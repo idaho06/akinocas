@@ -34,7 +34,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
-use acas_engine::{CancelToken, EngineOutput, EvalOrder, TrigMode};
+use acas_engine::{Branch, CancelToken, EngineOutput, EvalOrder, SimplifyOptions, TrigMode};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -716,7 +716,10 @@ impl AkinoServer {
             &context,
             args.expr.into_string(),
             McpOp::Simplify {
-                trig: args.trig.into(),
+                options: SimplifyOptions {
+                    trig: args.trig.into(),
+                    ..SimplifyOptions::default()
+                },
             },
             "simplify",
             CallOptions {
@@ -850,6 +853,7 @@ impl AkinoServer {
         let op = McpOp::Diff {
             var: args.var,
             order: args.order.unwrap_or(1),
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,
@@ -875,6 +879,7 @@ impl AkinoServer {
             var: args.var,
             lower: args.lower.map(InputText::into_string),
             upper: args.upper.map(InputText::into_string),
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,
@@ -899,6 +904,7 @@ impl AkinoServer {
             var: args.var,
             lower: Some(args.lower.into_string()),
             upper: Some(args.upper.into_string()),
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,
@@ -923,6 +929,7 @@ impl AkinoServer {
             var: args.var,
             lower: Some(args.lower.into_string()),
             upper: Some(args.upper.into_string()),
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,
@@ -948,6 +955,7 @@ impl AkinoServer {
             var: args.var,
             at: args.at.into_string(),
             side: args.side,
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,
@@ -972,6 +980,7 @@ impl AkinoServer {
             var: args.var,
             at: args.at.into_string(),
             degree: args.degree,
+            branch: Branch::Principal,
         };
         self.run_op(
             &context,

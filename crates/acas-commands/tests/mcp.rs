@@ -8,7 +8,9 @@ use acas_commands::{
     Action, AppState, Effect, McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms,
     Preferences, Registry, ReplyTx, update,
 };
-use acas_engine::{EngineError, EngineOp, EngineOutput, EvalOrder, SimplifyOptions, TrigMode};
+use acas_engine::{
+    Branch, EngineError, EngineOp, EngineOutput, EvalOrder, LogMode, SimplifyOptions, TrigMode,
+};
 use acas_expr::build::*;
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, MathTheme, print_canonical, print_latex, print_mathml};
@@ -56,7 +58,7 @@ fn run_op_takes_the_given_order_over_the_preference() {
         let (req, _rx) = request(McpRequestKind::RunOp {
             expr: "2x+3x".to_owned(),
             op: McpOp::Simplify {
-                trig: TrigMode::Auto,
+                options: SimplifyOptions::default(),
             },
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
@@ -90,7 +92,7 @@ fn run_op_starts_a_job_with_the_given_limit_and_replies_on_engine_done() {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "2x+3x".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
@@ -147,7 +149,7 @@ fn run_op_replies_the_engine_error_too_and_appends_nothing() {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "x".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
@@ -367,7 +369,7 @@ fn steps_of_a_command_result_names_the_tool() {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "2x+3x".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
@@ -410,7 +412,7 @@ fn run_op_records_the_referenced_entries_as_the_results_inputs() {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "#1 + #1 + 1".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
@@ -834,6 +836,7 @@ fn run_op_builds_the_calculus_node_and_parses_with_the_session() {
         op: McpOp::Diff {
             var: "x".to_owned(),
             order: 2,
+            branch: Branch::Principal,
         },
         command: "derivative".to_owned(),
         time_limit_ms: 60_000,
@@ -862,7 +865,7 @@ fn cancel_run_cancels_the_pending_job() {
     let (req, _rx) = request(McpRequestKind::RunOp {
         expr: "x".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
@@ -909,7 +912,7 @@ fn simplify_request(expr: &str) -> (McpRequest, Receiver<McpReply>) {
     request(McpRequestKind::RunOp {
         expr: expr.to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 60_000,
@@ -1643,7 +1646,12 @@ fn run_op_simplify_carries_the_trigonometry_choice_into_the_engine_options() {
         let mut state = AppState::new();
         let (req, _rx) = request(McpRequestKind::RunOp {
             expr: "sin(2x)".to_owned(),
-            op: McpOp::Simplify { trig },
+            op: McpOp::Simplify {
+                options: SimplifyOptions {
+                    trig,
+                    ..SimplifyOptions::default()
+                },
+            },
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
             order: None,
@@ -1670,12 +1678,136 @@ fn run_op_simplify_carries_the_trigonometry_choice_into_the_engine_options() {
     }
 }
 
+/// The engine operation that `op` on `expr` starts in a fresh session.
+fn engine_op_of(expr: &str, op: McpOp) -> EngineOp {
+    let mut state = AppState::new();
+    let (req, _rx) = request(McpRequestKind::RunOp {
+        expr: expr.to_owned(),
+        op,
+        command: "run".to_owned(),
+        time_limit_ms: 5000,
+        order: None,
+        transient: false,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(_, engine_req)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    engine_req.op.clone()
+}
+
+#[test]
+fn run_op_simplify_carries_the_whole_options_value_into_the_engine() {
+    for trig in [TrigMode::Auto, TrigMode::Expand] {
+        for log in [LogMode::Auto, LogMode::Expand, LogMode::Collect] {
+            for branch in [Branch::Principal, Branch::Real, Branch::Any] {
+                let options = SimplifyOptions { trig, log, branch };
+                assert_eq!(
+                    engine_op_of("(-8)^(1/3)", McpOp::Simplify { options }),
+                    EngineOp::Simplify {
+                        expr: typed("(-8)^(1/3)"),
+                        options,
+                    },
+                    "{options:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A calculus operation as a function of its branch.
+type CalculusOp = Box<dyn Fn(Branch) -> McpOp>;
+
+#[test]
+fn run_op_calculus_ops_simplify_the_built_node_with_the_given_branch() {
+    // Each calculus operation as (expression, the op for a branch).
+    let ops: Vec<(&str, CalculusOp)> = vec![
+        (
+            "x^3",
+            Box::new(|branch| McpOp::Diff {
+                var: "x".to_owned(),
+                order: 1,
+                branch,
+            }),
+        ),
+        (
+            "x^2",
+            Box::new(|branch| McpOp::Integrate {
+                var: "x".to_owned(),
+                lower: None,
+                upper: None,
+                branch,
+            }),
+        ),
+        (
+            "x^2",
+            Box::new(|branch| McpOp::Integrate {
+                var: "x".to_owned(),
+                lower: Some("0".to_owned()),
+                upper: Some("1".to_owned()),
+                branch,
+            }),
+        ),
+        (
+            "k",
+            Box::new(|branch| McpOp::Sum {
+                var: "k".to_owned(),
+                lower: Some("1".to_owned()),
+                upper: Some("3".to_owned()),
+                branch,
+            }),
+        ),
+        (
+            "k",
+            Box::new(|branch| McpOp::Product {
+                var: "k".to_owned(),
+                lower: Some("1".to_owned()),
+                upper: Some("3".to_owned()),
+                branch,
+            }),
+        ),
+        (
+            "sin(x)/x",
+            Box::new(|branch| McpOp::Limit {
+                var: "x".to_owned(),
+                at: "0".to_owned(),
+                side: None,
+                branch,
+            }),
+        ),
+        (
+            "sin(x)",
+            Box::new(|branch| McpOp::Taylor {
+                var: "x".to_owned(),
+                at: "0".to_owned(),
+                degree: 3,
+                branch,
+            }),
+        ),
+    ];
+    for (expr, op) in &ops {
+        for branch in [Branch::Principal, Branch::Real, Branch::Any] {
+            let EngineOp::Simplify { options, .. } = engine_op_of(expr, op(branch)) else {
+                panic!("a calculus op runs as a Simplify: {expr}");
+            };
+            assert_eq!(
+                options,
+                SimplifyOptions {
+                    branch,
+                    ..SimplifyOptions::default()
+                },
+                "{expr} with {branch:?}"
+            );
+        }
+    }
+}
+
 /// Starts a transient (or not) Simplify of `expr` and answers the job with the result `5`.
 fn answered_simplify(state: &mut AppState, expr: &str, transient: bool) -> (EngineOp, McpReply) {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: expr.to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,
@@ -1757,7 +1889,7 @@ fn a_transient_run_that_fails_replies_the_error_and_appends_nothing() {
     let (req, rx) = request(McpRequestKind::RunOp {
         expr: "x".to_owned(),
         op: McpOp::Simplify {
-            trig: TrigMode::Auto,
+            options: SimplifyOptions::default(),
         },
         command: "simplify".to_owned(),
         time_limit_ms: 5000,

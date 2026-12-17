@@ -930,3 +930,80 @@ fn a_symbolic_coefficient_in_an_inequality_gives_sign_and_abs() {
         "x < 12/k"
     );
 }
+
+#[test]
+fn branch_real_gives_the_real_cube_root_and_the_real_chapter_sixteen_integral() {
+    let mut chat = Chat::new();
+    // Chapter 12: Derive's principal cube root of -8, then `Manage Branch Real`.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "(-8)^(1/3)"})),
+        "1 + sqrt(3)*i"
+    );
+    for branch in ["real", "any"] {
+        assert_eq!(
+            chat.ok("simplify", json!({"expr": "(-8)^(1/3)", "branch": branch})),
+            "-2",
+            "{branch}"
+        );
+    }
+    // Chapter 16: the integral across the blow-up at x = 1 is complex under the principal
+    // branch and real under Branch Real.
+    let integral = json!({"expr": "1/(x-1)^(2/3)", "var": "x", "lower": "0", "upper": "3"});
+    assert_eq!(
+        chat.ok("integrate", integral.clone()),
+        "3*2^(1/3) - 3/2 - 3*sqrt(3)*i/2"
+    );
+    let mut real = integral;
+    real["branch"] = json!("real");
+    assert_eq!(chat.ok("integrate", real), "3*2^(1/3) + 3");
+    // The branch reaches the other calculus tools too: ∫ of the real cube root over [-8, 0].
+    let cube_root = json!({"expr": "x^(1/3)", "var": "x", "lower": "-8", "upper": "0"});
+    assert_eq!(chat.ok("integrate", cube_root.clone()), "6 + 6*sqrt(3)*i");
+    let mut real = cube_root;
+    real["branch"] = json!("real");
+    assert_eq!(chat.ok("integrate", real), "-12");
+}
+
+#[test]
+fn branch_real_holds_in_the_innermost_first_order_and_a_declared_domain_still_applies() {
+    let mut chat = Chat::new();
+    assert_eq!(
+        chat.ok(
+            "simplify",
+            json!({
+                "expr": "2*(-8)^(1/3) + x",
+                "branch": "real",
+                "evaluation_order": "innermost_first"
+            })
+        ),
+        "x - 4"
+    );
+    // An even root has no real value: the principal value stays under Branch Real.
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "(-4)^(1/2)", "branch": "real"})),
+        "2*i"
+    );
+}
+
+#[test]
+fn log_expand_splits_a_product_only_for_the_declared_positive_symbols() {
+    let mut chat = Chat::new();
+    assert_eq!(
+        chat.ok("simplify", json!({"expr": "ln(a*b)", "log": "expand"})),
+        "ln(a*b)"
+    );
+    chat.ok("declare", json!({"name": "a", "domain": "positive"}));
+    chat.ok("declare", json!({"name": "b", "domain": "positive"}));
+    let text = chat.ok("simplify", json!({"expr": "ln(a*b)", "log": "expand"}));
+    assert!(
+        text.contains("ln(a)") && text.contains("ln(b)") && !text.contains("ln(a*b)"),
+        "{text}"
+    );
+    assert_eq!(
+        chat.ok(
+            "simplify",
+            json!({"expr": "ln(a) + ln(b)", "log": "collect"})
+        ),
+        "ln(a*b)"
+    );
+}

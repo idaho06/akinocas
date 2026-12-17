@@ -1315,6 +1315,174 @@ fn an_unknown_trig_value_is_invalid_params_naming_the_choices() {
     assert_eq!(record, json!([]), "no engine request was made");
 }
 
+// ---------------------------------------------------------------- the branch and log arguments
+
+#[test]
+fn simplify_passes_the_branch_and_log_arguments_to_the_engine_options() {
+    for (arguments, branch, log) in [
+        (json!({"expr": "(-8)^(1/3)"}), "Principal", "Auto"),
+        (
+            json!({"expr": "(-8)^(1/3)", "branch": "principal"}),
+            "Principal",
+            "Auto",
+        ),
+        (
+            json!({"expr": "(-8)^(1/3)", "branch": "real"}),
+            "Real",
+            "Auto",
+        ),
+        (
+            json!({"expr": "(-8)^(1/3)", "branch": "any"}),
+            "Any",
+            "Auto",
+        ),
+        (
+            json!({"expr": "ln(a*b)", "log": "auto"}),
+            "Principal",
+            "Auto",
+        ),
+        (
+            json!({"expr": "ln(a*b)", "log": "expand"}),
+            "Principal",
+            "Expand",
+        ),
+        (
+            json!({"expr": "ln(a*b)", "log": "collect"}),
+            "Principal",
+            "Collect",
+        ),
+        (
+            json!({"expr": "x", "trig": "expand", "log": "expand", "branch": "real"}),
+            "Real",
+            "Expand",
+        ),
+    ] {
+        let mut s = Server::spawn(ok_script(&["x"]));
+        s.handshake();
+        let res = s.call(2, "simplify", arguments.clone());
+        assert_ne!(res["result"]["isError"], json!(true), "{res}");
+        let (_, record) = s.finish();
+        let options = &record[0]["op"]["Simplify"]["options"];
+        assert_eq!(options["branch"], json!(branch), "{arguments}: {record}");
+        assert_eq!(options["log"], json!(log), "{arguments}: {record}");
+    }
+}
+
+#[test]
+fn the_calculus_tools_pass_the_branch_argument_to_the_engine_options() {
+    let calls = [
+        ("derivative", json!({"expr": "x^3", "var": "x"})),
+        ("integrate", json!({"expr": "2x", "var": "x"})),
+        (
+            "integrate",
+            json!({"expr": "2x", "var": "x", "lower": "0", "upper": "1"}),
+        ),
+        (
+            "sum",
+            json!({"expr": "k", "var": "k", "lower": "1", "upper": "3"}),
+        ),
+        (
+            "prod",
+            json!({"expr": "k", "var": "k", "lower": "1", "upper": "3"}),
+        ),
+        ("limit", json!({"expr": "sin(x)/x", "var": "x", "at": "0"})),
+        (
+            "taylor",
+            json!({"expr": "sin(x)", "var": "x", "at": "0", "degree": 3}),
+        ),
+    ];
+    for (tool, arguments) in calls {
+        for (branch, expected) in [
+            (None, "Principal"),
+            (Some("real"), "Real"),
+            (Some("any"), "Any"),
+        ] {
+            let mut arguments = arguments.clone();
+            if let Some(branch) = branch {
+                arguments["branch"] = json!(branch);
+            }
+            let mut s = Server::spawn(ok_script(&["0"]));
+            s.handshake();
+            let res = s.call(2, tool, arguments.clone());
+            assert_ne!(res["result"]["isError"], json!(true), "{tool} {res}");
+            let (_, record) = s.finish();
+            let options = &record[0]["op"]["Simplify"]["options"];
+            assert_eq!(
+                options["branch"],
+                json!(expected),
+                "{tool} {arguments}: {record}"
+            );
+            assert_eq!(options["trig"], json!("Auto"), "{tool}: {record}");
+            assert_eq!(options["log"], json!("Auto"), "{tool}: {record}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_branch_or_log_value_is_invalid_params_naming_the_choices() {
+    for (tool, arguments, key, choices) in [
+        (
+            "simplify",
+            json!({"expr": "x", "branch": "sideways"}),
+            "branch",
+            ["principal", "real", "any"],
+        ),
+        (
+            "simplify",
+            json!({"expr": "x", "log": "sideways"}),
+            "log",
+            ["auto", "expand", "collect"],
+        ),
+        (
+            "integrate",
+            json!({"expr": "x", "var": "x", "branch": "sideways"}),
+            "branch",
+            ["principal", "real", "any"],
+        ),
+        (
+            "derivative",
+            json!({"expr": "x", "var": "x", "branch": "sideways"}),
+            "branch",
+            ["principal", "real", "any"],
+        ),
+    ] {
+        let mut s = Server::spawn(json!([]));
+        s.handshake();
+        let res = s.call(2, tool, arguments.clone());
+        assert_eq!(res["error"]["code"], json!(-32602), "{tool} {key}: {res}");
+        let message = res["error"]["message"].as_str().expect("a message");
+        for choice in choices {
+            assert!(message.contains(choice), "{tool} {key}: {message}");
+        }
+        let (_, record) = s.finish();
+        assert_eq!(record, json!([]), "no engine request was made");
+    }
+}
+
+#[test]
+fn only_the_simplify_and_calculus_tools_list_the_branch_argument() {
+    let mut s = Server::spawn(json!([]));
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tool list");
+    for tool in tools {
+        let name = tool["name"].as_str().expect("a name");
+        let has_branch = tool["inputSchema"]["properties"]
+            .as_object()
+            .is_some_and(|properties| properties.contains_key("branch"));
+        let expected = matches!(
+            name,
+            "simplify" | "derivative" | "integrate" | "limit" | "sum" | "prod" | "taylor"
+        );
+        assert_eq!(has_branch, expected, "{name}");
+        let has_log = tool["inputSchema"]["properties"]
+            .as_object()
+            .is_some_and(|properties| properties.contains_key("log"));
+        assert_eq!(has_log, name == "simplify", "{name}");
+    }
+    s.finish();
+}
+
 #[test]
 fn an_integer_is_an_expression_wherever_input_syntax_is_expected() {
     let mut s = Server::spawn(json!([

@@ -8,7 +8,7 @@ use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
 use acas_commands::{
     Action, AppState, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
 };
-use acas_engine::TrigMode;
+use acas_engine::SimplifyOptions;
 
 /// Applies `kind` to `state` and returns the reply.
 fn reply_to(state: &mut AppState, kind: McpRequestKind) -> McpReply {
@@ -38,7 +38,7 @@ fn simplify_error(expr: &str) -> String {
         McpRequestKind::RunOp {
             expr: expr.to_owned(),
             op: McpOp::Simplify {
-                trig: TrigMode::Auto,
+                options: SimplifyOptions::default(),
             },
             command: "simplify".to_owned(),
             time_limit_ms: 5000,
