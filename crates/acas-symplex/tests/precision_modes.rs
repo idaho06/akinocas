@@ -1,0 +1,239 @@
+//! The session precision mode: Exact leaves results alone, Mixed turns the irrational numbers
+//! of a Simplify, Expand, Factor or Solve result into decimals and keeps the exact rationals,
+//! Approximate turns every non-integer number into a decimal. Integers stay exact in both. The
+//! Approximate command ignores the mode. Results are compared as canonical text.
+
+mod common;
+use common::*;
+
+use acas_engine::{EngineOp, EvalSettings, FactorAmount, Precision, SimplifyOptions};
+
+fn settings(precision: Precision, digits: u32) -> EvalSettings {
+    EvalSettings {
+        precision,
+        precision_digits: digits,
+        ..EvalSettings::default()
+    }
+}
+
+fn simplify_in(precision: Precision, digits: u32, text: &str) -> String {
+    canonical_one(run(
+        EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        settings(precision, digits),
+    ))
+}
+
+fn simplify_with(precision: Precision, text: &str) -> String {
+    simplify_in(precision, 6, text)
+}
+
+/// The Approximate command on `text`, in the Exact mode.
+fn approximate(text: &str, digits: u32) -> String {
+    canonical_one(run_default(EngineOp::Approximate {
+        expr: typed(text),
+        digits,
+    }))
+}
+
+// ---- Exact ----
+
+#[test]
+fn exact_leaves_results_alone() {
+    assert_eq!(simplify_with(Precision::Exact, "sqrt(2)"), "sqrt(2)");
+    assert_eq!(simplify_with(Precision::Exact, "1/3"), "1/3");
+    assert_eq!(simplify_with(Precision::Exact, "x/2"), "x/2");
+}
+
+// ---- Approximate ----
+
+#[test]
+fn approximate_turns_every_number_that_is_not_an_integer_into_a_decimal() {
+    for (input, expected) in [
+        ("sqrt(2)", "1.41421"),
+        ("1/3", "0.333333"),
+        ("sin(1)", "0.84147"),
+        ("pi", "3.14159"),
+        ("-1/4", "-0.25"),
+    ] {
+        assert_eq!(
+            simplify_with(Precision::Approximate, input),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn approximate_keeps_integers_exact() {
+    assert_eq!(
+        simplify_with(Precision::Approximate, "2^100"),
+        "1267650600228229401496703205376"
+    );
+    assert_eq!(simplify_with(Precision::Approximate, "x + 3"), "x + 3");
+    assert_eq!(simplify_with(Precision::Approximate, "3*x"), "3*x");
+}
+
+#[test]
+fn approximate_with_symbols_is_the_approximation_of_the_exact_result() {
+    for input in [
+        "x/2",
+        "x^2/3 + sqrt(2)*x",
+        "sin(1)*x + 1/7",
+        "x^(1/2)",
+        "2*sqrt(3)*y",
+    ] {
+        let exact = simplify_with(Precision::Exact, input);
+        assert_eq!(
+            simplify_with(Precision::Approximate, input),
+            approximate(&exact, 6),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn approximate_uses_the_digits_of_the_settings() {
+    assert_eq!(
+        simplify_in(Precision::Approximate, 12, "sqrt(2)"),
+        "1.41421356237"
+    );
+    assert_eq!(simplify_in(Precision::Approximate, 3, "sqrt(2)"), "1.41");
+}
+
+#[test]
+fn approximate_works_on_each_side_of_a_relation() {
+    assert_eq!(
+        simplify_with(Precision::Approximate, "x = 1/3"),
+        "x = 0.333333"
+    );
+}
+
+#[test]
+fn approximate_simplify_of_iterates_compares_the_terms_at_the_precision() {
+    let got = simplify_in(Precision::Approximate, 10, "iterates(5-6/x, x, 1.8)");
+    assert!(
+        got.starts_with("[1.8, 1.666666667, 1.4, 0.7142857143, -3.4, 6.764705882"),
+        "{got}"
+    );
+    assert!(got.ends_with(", 3, 3]"), "{got}");
+}
+
+// ---- Mixed ----
+
+#[test]
+fn mixed_keeps_a_rational_and_approximates_the_rest() {
+    assert_eq!(simplify_with(Precision::Mixed, "1/3"), "1/3");
+    assert_eq!(simplify_with(Precision::Mixed, "x/2"), "x/2");
+    assert_eq!(simplify_with(Precision::Mixed, "sqrt(2)"), "1.41421");
+    assert_eq!(simplify_with(Precision::Mixed, "sin(1)"), "0.84147");
+    assert_eq!(
+        simplify_with(Precision::Mixed, "2^100"),
+        simplify_with(Precision::Exact, "2^100")
+    );
+}
+
+#[test]
+fn mixed_keeps_the_rational_coefficient_beside_a_decimal_one() {
+    let got = simplify_with(Precision::Mixed, "x^2/3 + sqrt(2)*x");
+    assert!(got.contains("1.41421"), "{got}");
+    assert!(
+        got.contains("/3"),
+        "a rational coefficient stays exact: {got}"
+    );
+    assert!(!got.contains("sqrt"), "{got}");
+    assert!(!got.contains("0.33"), "{got}");
+}
+
+#[test]
+fn mixed_with_digits() {
+    assert_eq!(
+        simplify_in(Precision::Mixed, 12, "sqrt(2)"),
+        "1.41421356237"
+    );
+}
+
+// ---- the other operations ----
+
+#[test]
+fn expand_follows_the_mode() {
+    let expand = |precision, text: &str| {
+        canonical_one(run(
+            EngineOp::Expand {
+                expr: typed(text),
+                vars: vec![],
+            },
+            settings(precision, 6),
+        ))
+    };
+    assert!(expand(Precision::Approximate, "(x + 1/3)^2").contains("0.111111"));
+    let mixed = expand(Precision::Mixed, "(x + 1/3)^2");
+    assert!(mixed.contains("1/9"), "{mixed}");
+    assert!(expand(Precision::Exact, "(x + 1/3)^2").contains("1/9"));
+}
+
+#[test]
+fn factor_with_complex_roots_follows_the_mode() {
+    let factor = |precision| {
+        canonical_one(run(
+            EngineOp::Factor {
+                expr: typed("x^2 - 5x + 7"),
+                amount: FactorAmount::Complex,
+                vars: vec![],
+            },
+            settings(precision, 6),
+        ))
+    };
+    let approximate = factor(Precision::Approximate);
+    assert!(approximate.contains("0.866025"), "{approximate}");
+    assert!(approximate.contains("2.5"), "{approximate}");
+    assert!(!approximate.contains("sqrt"), "{approximate}");
+    let exact = factor(Precision::Exact);
+    assert!(exact.contains("sqrt(3)"), "{exact}");
+}
+
+#[test]
+fn solve_follows_the_mode() {
+    // Two roots come back, so the results are read one by one.
+    let roots = |precision| match run(
+        EngineOp::Solve {
+            expr: typed("x^2 - 5x + 7 = 0"),
+            vars: vec![],
+        },
+        settings(precision, 6),
+    ) {
+        Ok(output) => output
+            .results
+            .iter()
+            .map(acas_expr::print_canonical)
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Err(error) => panic!("{error:?}"),
+    };
+    let mixed = roots(Precision::Mixed);
+    assert!(mixed.contains("5/2"), "the rational part stays: {mixed}");
+    assert!(mixed.contains("0.866025"), "{mixed}");
+    let approximate = roots(Precision::Approximate);
+    assert!(approximate.contains("2.5"), "{approximate}");
+    assert!(approximate.contains("0.866025"), "{approximate}");
+    let exact = roots(Precision::Exact);
+    assert!(exact.contains("sqrt(3)"), "{exact}");
+}
+
+// ---- the Approximate command ----
+
+#[test]
+fn the_approximate_command_ignores_the_mode() {
+    for precision in [Precision::Exact, Precision::Mixed, Precision::Approximate] {
+        let got = canonical_one(run(
+            EngineOp::Approximate {
+                expr: typed("1/3"),
+                digits: 4,
+            },
+            settings(precision, 20),
+        ));
+        assert_eq!(got, "0.3333", "{precision:?}");
+    }
+}
