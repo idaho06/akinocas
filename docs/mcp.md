@@ -1,0 +1,72 @@
+# The MCP server
+
+`akinocas --mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) on stdio, so
+an LLM client can use AkinoCAS as a calculator and algebra tool. There is one stateful session per
+server process: the tools work on its entries, like the keys of the window do.
+
+With a display, the window opens too and mirrors the session as the tools work. `--mcp --headless`,
+or no display, serves without a window. `akinocas --mcp FILE.acas` starts from a session file.
+
+## Interface stability
+
+The interface is frozen for the 1.x releases: no tool, argument, resource or prompt is renamed or
+removed, and results keep their shape. A new tool or a new optional argument arrives only in a
+minor release. The wording of the descriptions can improve at any time. The test
+`the_tool_resource_and_prompt_contract_is_frozen` in `crates/acas-mcp` holds the contract.
+
+## Connecting a client
+
+Any client that launches a stdio server works, with the command `akinocas` and the arguments
+`["--mcp"]`:
+
+- **Claude Code:** `claude mcp add akinocas -- akinocas --mcp`
+- **VS Code:** in `.vscode/mcp.json`:
+
+  ```json
+  {"mcpServers": {"akinocas": {"command": "akinocas", "args": ["--mcp"]}}}
+  ```
+
+- **Other clients:** the same `command` and `args` pair in their MCP server configuration.
+
+The server sends its usage manual in the `initialize` instructions.
+
+## Tools
+
+| Group | Tools |
+|---|---|
+| Algebra | `simplify`, `expand`, `factor`, `approximate`, `solve`, `check`, `substitute` |
+| Calculus | `derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod` |
+| Entries | `append`, `entry`, `entries`, `define`, `steps`, `undo`, `redo`, `reset` |
+| Declarations | `declare`, `declare_function`, `declare_vector`, `declare_matrix` |
+| Settings | `settings`, `set_setting` |
+| Files | `save`, `open` |
+| Output | `parse`, `plot`, `screenshot` |
+
+- **`parse`** validates an expression and returns its canonical, LaTeX and MathML forms without
+  changing the session.
+- **`plot`** draws the `exprs` list into one SVG. `transient` adds the curves without entries;
+  `set_view` points the window's plot pane at the same region.
+- **`screenshot`** returns a PNG of the `window`, the `entries` pane or the `plot` pane. Without a
+  window only `plot` works: the session's curves, rasterized.
+- **`steps(n)`** shows how entry `#n` was obtained: its `#n` line and a `from: …` line naming the
+  tool and the `#k` entries it used, or `from: typed` for a typed entry.
+
+### Conventions
+
+- The engine tools and `plot` take an optional `format`: `"compact"` (the default) replies the
+  canonical text, and for `plot` the `curves #n: …` line only; `"text"` adds the LaTeX block, and
+  for `plot` the SVG; `"json"` adds a `structuredContent` object next to the compact text:
+  `{entry, canonical, latex, mathml, note}` for an engine result, `{curves, exprs, svg}` for `plot`.
+- The engine tools and `substitute` take `transient`: the reply is the same, but no entry is
+  appended, so a scratch question leaves the session as it was.
+- An argument that holds an expression (`expr`, `lower`, `upper`, `at`, `t_min`, …) accepts a JSON
+  number as well as a string.
+- A trailing `=` (`38*42=`, a guess to check) works in `append` only.
+
+## Resources and prompt
+
+- `acas://syntax`: the input syntax.
+- `acas://entries`: the session's entries as a JSON array of `#n` lines. `resources/subscribe` to it
+  sends `notifications/resources/updated` on every change, including typing in the mirrored
+  window.
+- The `start_session` prompt starts a working session.

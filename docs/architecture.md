@@ -1,21 +1,14 @@
 # AkinoCAS — Architecture
 
-> Status labels: **Decided**, **Proposed**, **Unverified** (see [README](README.md)). The crate layout
-> and the five rules are Decided (ADR 0010); type sketches are **Proposed** and will be refined test
-> by test.
-
 ## 1. Five rules
 
 1. **We own the core data.** Our AST (`acas-expr`) is the lingua franca. The engine is an adapter.
-   (ADR 0003)
-2. **We own the input syntax.** Our parser, our error messages, our canonical text format. (ADR 0003,
-   ADR 0008)
+2. **We own the input syntax.** Our parser, our error messages, our canonical text format.
 3. **One-way data flow.** egui only renders `AppState` and emits `Action`s;
    `update(&mut state, action) -> Vec<Effect>` lives in egui-free crates and is unit-tested. Effects
    (run an engine job, read a file, …) are executed by a thin runtime in `acas-app`, and their results
    come back as actions.
 4. **Everything is a command.** One registry drives keys, menus, palette, which-key and help.
-   (ADR 0006)
 5. **No upward dependencies.** Only `acas-app` knows egui; only `acas-symplex` knows symplex.
 
 ## 2. Crates and dependency graph
@@ -48,12 +41,10 @@ An arrow means "depends on"; `acas-app` also depends on every crate directly.
 | `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 20 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing` | acas-app |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
-that crate's dependencies change. Spike S4 measured it: a one-line edit rebuilds `acas-expr` in
-0.4 s, and symplex costs about 40 s on a clean build only ([research/spike-s4-build.md](research/spike-s4-build.md)).
+that crate's dependencies change: a one-line edit rebuilds `acas-expr` in
+0.4 s, and symplex costs about 40 s on a clean build only.
 
-The table was checked against the Cargo.toml files on 2026-12-13 (ADR 0042). Test-only crates (`insta`, `proptest`, `skrifa` in `acas-render`) are listed in §6.
-
-Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-session` → `acas-expr`.
+Test-only crates (`insta`, `proptest`, `skrifa` in `acas-render`) are listed in §6.
 
 ## 3. Data flow
 
@@ -73,16 +64,14 @@ Merge plan if nine crates feel heavy: `acas-keys` → `acas-commands`; `acas-ses
   state S' and effects [E]".
 - Keys go through `acas-keys`: `KeyChord` sequence → `KeyOutcome::{Command(id), Pending(prefix),
   Unbound, Swallowed}` → `Action::Run(command_id)`. `AppState` owns the mode; `acas-keys` reads it
-  before each event and keeps only the pending prefix, the text swallow and Alt-alone (ADR 0026).
-- Phase 6 (ADR 0027): `AppState` gains `selection: Option<Path>`, `form: Option<FormState>`,
-  `return_mode` and a busy state derived from the pending job. The runtime runs engine jobs on a
+  before each event and keeps only the pending prefix, the text swallow and Alt-alone.
+- `AppState` gains `selection: Option<Path>`, `form: Option<FormState>`,
+  `return_mode` and a busy state based on the pending job. The runtime runs engine jobs on a
   thread and drains the replies each frame; `Esc` cancels through `Effect::CancelEngine`.
 
-## 4. Core types (Proposed sketches)
+## 4. Core types
 
 ### 4.1 `acas-expr`
-
-Decided 2026-12-02 by the owner (subtraction, decimals); the rest follows spike S1 §6.
 
 ```rust
 pub enum Expr {
@@ -141,8 +130,6 @@ checks it, and the canonical round-trip property holds only for it:
 6. **Parser output never contains** `Rational` or `Opaque`. These appear only in engine results.
    They are valid trees, but not normal form.
 
-Still open: how R1's pending right side (`expr =`) is represented is decided in P1.7b.
-
 Calculus commands build unevaluated nodes (`Node(Diff, [f, x, 1])`) and then ask the engine to
 evaluate them; the same nodes can be typed as functions (`diff(x^2, x)`). If the engine cannot
 evaluate, the unevaluated node is the honest result.
@@ -161,11 +148,9 @@ pub struct Provenance { command: CommandId, inputs: Vec<EntryId>, selection: Opt
                         settings: SessionSettings }
 ```
 
-Details: [`document-model.md`](document-model.md).
+Details: `document-model.md`.
 
 ### 4.3 `acas-engine`
-
-Phase 4 types (ADR 0024; full field lists in implementation-plan P4.1a–P4.1b):
 
 ```rust
 pub trait Engine: Send {
@@ -176,7 +161,7 @@ pub trait Engine: Send {
 pub struct EngineRequest { op: EngineOp, env: Env, settings: EvalSettings, time_limit_ms: u64 }
 #[derive(Serialize, Deserialize)]
 pub enum EngineOp {
-    Simplify { expr: Expr, options: SimplifyOptions },   // trig, log, branch (Derive's settings)
+    Simplify { expr: Expr, options: SimplifyOptions },   // trig, log, branch
     Expand { expr: Expr, vars: Vec<Name> },              // empty = all; rational → partial fractions
     Factor { expr: Expr, amount: FactorAmount, vars: Vec<Name> },
     Approximate { expr: Expr, digits: u32 },
@@ -188,15 +173,15 @@ pub struct EngineOutput { results: Vec<Expr>, note: Option<String> }
 pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), TooLarge(String), Internal(String) }
 ```
 
-- Simplify, Expand, Factor and Approximate work side by side on a relation (ADR 0018).
+- Simplify, Expand, Factor and Approximate work side by side on a relation.
 - Calculus nodes (`Diff`, `Integral`, `Limit`, `Sum`, `Product`, `Taylor`) and matrix
-  expressions are evaluated by Simplify, as in Derive (D20).
-- Substitute is a tree substitution in `acas-expr`, not an engine operation (ADR 0018 item 5).
+  expressions are evaluated by Simplify.
+- Substitute is a tree substitution in `acas-expr`, not an engine operation.
 - `Env` holds the session's definitions. The engine expands them in our AST before converting.
 - `EvalSettings` holds the domain, the angle unit and the assumptions. They are acas-engine's own
   serde types, and the caller converts the session's.
 
-Job runner: `ProcessRunner` (ADR 0011, ADR 0024):
+Job runner: `ProcessRunner`:
 - one warm child-process worker, `acas-app --engine-worker`;
 - one JSON line per message, with expressions as canonical text;
 - job ids;
@@ -208,10 +193,10 @@ Job runner: `ProcessRunner` (ADR 0011, ADR 0024):
 
 ### 4.4 `acas-commands`
 
-ADR 0026 amends this sketch: `CommandSpec` is owned, serializable data with `kind: Rewrite | Build |
-App` and `modes`; implementation-plan P5.2 has the current shape. ADR 0027 adds
-`Action::FormEdit(field, text)`, `Effect::CancelEngine(job)` and `Effect::InsertText(text)`, and
-`ArgKind::Bindings` (Substitute's one field per variable).
+`CommandSpec` is owned, serializable data with `kind: Rewrite | Build |
+App` and `modes`. `Action` also has `FormEdit(field, text)`; `Effect` also has
+`CancelEngine(job)` and `InsertText(text)`; `ArgSpec` includes `ArgKind::Bindings` (Substitute's
+one field per variable).
 
 ```rust
 pub struct CommandSpec {
@@ -252,21 +237,21 @@ pub enum CurveSpec { Explicit { expr: Expr, var: Name },
 pub fn sample(curve: &CurveSpec, view: &View, px_size: (u32, u32)) -> Vec<Polyline>;
 ```
 
-Details: [`plotting.md`](plotting.md).
+Details: `plotting.md`.
 
 ## 5. Cross-cutting conventions
 
 - **Errors:** `thiserror` enums in libraries; `anyhow` only in `acas-app`. No `unwrap()` in library
-  code outside tests (clippy `unwrap_used` = warn in libs, Proposed).
+  code outside tests (clippy `unwrap_used` = warn in libs).
 - **Logging:** `tracing`. `acas_app::logging::init` installs the one subscriber first in `main`, before
   the worker and MCP branches; it writes to stderr only (stdout is the protocol of the worker and
   of MCP), honours `RUST_LOG` and defaults to `warn`. The `log` records of eframe and wgpu are
   bridged. The worker inherits stderr and `RUST_LOG`. Events carry ids, kinds and durations,
   never expressions or file contents.
 - **Numbers:** `num-bigint` / `num-rational` (already in symplex's tree → no duplicate dependency).
-- **Serialization:** `serde` derives on session, settings, engine requests; `serde_json`, `toml`.
+- **Serialization:** `serde` on session, settings and engine requests; `serde_json`, `toml`.
 - **Config paths:** `directories` crate.
-- **Unicode:** input accepts `·`, `−` and `×` (Decided, ADR 0021), Greek letters typed
+- **Unicode:** input accepts `·`, `−` and `×`, Greek letters typed
   directly.
 - **Lints:** `cargo clippy --all-targets -- -D warnings`; `rustfmt` default config.
 - **Licenses:** `cargo deny check licenses` with a GPL-3-compatible allow list.
@@ -285,9 +270,9 @@ Details: [`plotting.md`](plotting.md).
 | `acas-plot` | sampling on known functions (poles, oscillation, implicit circles) | std |
 | `acas-app` | a few smoke tests; live screenshots by the owner on request | `egui_kittest` |
 
-CI is local (ADR 0015): `just ci` (fmt check, clippy, tests, deny) on Linux before pushing; Windows checked manually.
+CI is local: `just ci` (fmt check, clippy, tests, deny) on Linux before pushing; Windows checked manually.
 
-## 7. Extension points (designed now, built later)
+## 7. Extension points
 
 - **Second engine:** another `Engine` impl (alkahest, child-process wrapper).
 - **Scripting/plugins:** commands are data (`CommandSpec`); a script host can register commands that
