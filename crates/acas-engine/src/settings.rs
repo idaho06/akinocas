@@ -26,6 +26,18 @@ pub enum AngleUnit {
     Degree,
 }
 
+/// The precision of results (same variants as `acas_session::Precision`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Precision {
+    /// Results stay exact.
+    #[default]
+    Exact,
+    /// Exact rationals stay exact; every other non-integer number is a decimal.
+    Mixed,
+    /// Every non-integer number is a decimal with `precision_digits` significant digits.
+    Approximate,
+}
+
 /// What one variable is declared to be.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VarDomain {
@@ -131,12 +143,35 @@ impl Assumption {
 }
 
 /// The settings every engine request carries.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvalSettings {
     /// The variables' domain.
     pub domain: Domain,
     /// The unit of trigonometric arguments.
     pub angle_unit: AngleUnit,
+    /// The precision of results.
+    #[serde(default)]
+    pub precision: Precision,
+    /// The significant digits of an approximate result.
+    #[serde(default = "default_precision_digits")]
+    pub precision_digits: u32,
     /// Per-variable declarations.
     pub assumptions: Vec<Assumption>,
+}
+
+impl Default for EvalSettings {
+    fn default() -> Self {
+        Self {
+            domain: Domain::default(),
+            angle_unit: AngleUnit::default(),
+            precision: Precision::default(),
+            precision_digits: default_precision_digits(),
+            assumptions: Vec::new(),
+        }
+    }
+}
+
+/// The `precision_digits` a request without the field reads as: 6.
+fn default_precision_digits() -> u32 {
+    6
 }

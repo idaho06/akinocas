@@ -21,6 +21,7 @@ fn settings_default_to_real_radian_and_no_assumptions() {
             domain: Domain::Real,
             angle_unit: AngleUnit::Radian,
             assumptions: vec![],
+            ..Default::default()
         }
     );
 }
@@ -34,6 +35,7 @@ fn settings_round_trip() {
             assume("x", VarDomain::Positive),
             assume("n", VarDomain::Integer),
         ],
+        ..Default::default()
     };
     let text = serde_json::to_string(&settings).expect("serializes");
     let back: EvalSettings = serde_json::from_str(&text).expect("deserializes");
@@ -115,6 +117,7 @@ fn a_bound_round_trips_through_json() {
             Assumption::parse("b > 1").expect("parses"),
             Assumption::parse("b < -1/2").expect("parses"),
         ],
+        ..Default::default()
     };
     let text = serde_json::to_string(&settings).expect("serializes");
     let back: EvalSettings = serde_json::from_str(&text).expect("deserializes");

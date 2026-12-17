@@ -24,5 +24,7 @@ pub use io::write_atomic;
 pub use plot::{Curve, MAX_DISCRETE, MIN_DISCRETE, PanePlace, PlotView};
 pub use provenance::{ArgValue, Provenance};
 pub use session::Session;
-pub use settings::{AngleUnit, Domain, SessionSettings};
+pub use settings::{
+    AngleUnit, Domain, MAX_DIGITS, MAX_RADIX, MIN_DIGITS, MIN_RADIX, Precision, SessionSettings,
+};
 pub use undo::UNDO_LIMIT;

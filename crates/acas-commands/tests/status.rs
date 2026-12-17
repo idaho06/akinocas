@@ -97,6 +97,7 @@ fn the_settings_show_as_they_change() {
         domain: Domain::Complex,
         angle_unit: AngleUnit::Degree,
         assumptions: Vec::new(),
+        ..Default::default()
     });
     assert_eq!(line(&state).settings, "word · tight · complex · deg");
 }

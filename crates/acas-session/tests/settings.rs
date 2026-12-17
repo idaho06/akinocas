@@ -11,6 +11,7 @@ fn non_default() -> SessionSettings {
         domain: Domain::Complex,
         angle_unit: AngleUnit::Degree,
         assumptions: vec!["x > 0".into()],
+        ..Default::default()
     }
 }
 

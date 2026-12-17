@@ -8,14 +8,16 @@ use std::sync::Arc;
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_expr::{Expr, Path, parse_canonical, print_canonical};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::entry::{Body, Entry, EntryId, EntryKind};
 use crate::plot::{Curve, MAX_DISCRETE, MIN_DISCRETE, PanePlace, PlotView};
 use crate::provenance::{ArgValue, Provenance};
 use crate::session::{Document, Session};
-use crate::settings::{AngleUnit, Domain, SessionSettings};
+use crate::settings::{
+    AngleUnit, Domain, MAX_DIGITS, MAX_RADIX, MIN_DIGITS, MIN_RADIX, Precision, SessionSettings,
+};
 
 /// The `format` field's value: this file is an AkinoCAS session.
 const FORMAT: &str = "akinocas-session";
@@ -596,6 +598,9 @@ impl ArgV1 {
 
 /// The settings as the file spells them: a serde remote mirror of [`SessionSettings`], so the
 /// public type carries no serde derives. The enum fields go through their own remote mirrors.
+/// The precision, digits and radix fields are read with their defaults when a file written
+/// before them existed does not carry them, and are written only when they differ from the
+/// default, so a default session's settings block is unchanged.
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "SessionSettings")]
 struct SessionSettingsDef {
@@ -607,7 +612,83 @@ struct SessionSettingsDef {
     domain: Domain,
     #[serde(with = "AngleUnitDef")]
     angle_unit: AngleUnit,
+    #[serde(with = "PrecisionDef", default, skip_serializing_if = "is_exact")]
+    precision: Precision,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_digits",
+        skip_serializing_if = "Option::is_none"
+    )]
+    digits: Option<u32>,
+    #[serde(
+        default = "default_radix",
+        deserialize_with = "deserialize_radix",
+        skip_serializing_if = "is_ten"
+    )]
+    radix_in: u32,
+    #[serde(
+        default = "default_radix",
+        deserialize_with = "deserialize_radix",
+        skip_serializing_if = "is_ten"
+    )]
+    radix_out: u32,
     assumptions: Vec<String>,
+}
+
+/// Serde remote mirror of [`Precision`]: the file spells the variants in snake_case.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Precision", rename_all = "snake_case")]
+enum PrecisionDef {
+    Exact,
+    Mixed,
+    Approximate,
+}
+
+/// The radix a file without a radix field reads as: 10.
+fn default_radix() -> u32 {
+    10
+}
+
+/// Whether `precision` is the default Exact, which the file leaves out.
+fn is_exact(precision: &Precision) -> bool {
+    *precision == Precision::Exact
+}
+
+/// Whether `radix` is the default 10, which the file leaves out.
+fn is_ten(radix: &u32) -> bool {
+    *radix == 10
+}
+
+/// Reads `digits`: `None`, or a whole number within [`MIN_DIGITS`]..=[`MAX_DIGITS`]. Any other
+/// value is a serde error, which [`Session::from_json`] reports as [`FileError::Invalid`].
+fn deserialize_digits<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Option::<u32>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(digits) if (MIN_DIGITS..=MAX_DIGITS).contains(&digits) => Ok(Some(digits)),
+        Some(digits) => Err(serde::de::Error::custom(format!(
+            "digits {digits} is outside {MIN_DIGITS}..={MAX_DIGITS}"
+        ))),
+    }
+}
+
+/// Reads a radix (`radix_in` or `radix_out`): a whole number within
+/// [`MIN_RADIX`]..=[`MAX_RADIX`]. Any other value is a serde error, which
+/// [`Session::from_json`] reports as [`FileError::Invalid`].
+fn deserialize_radix<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let radix = u32::deserialize(deserializer)?;
+    if (MIN_RADIX..=MAX_RADIX).contains(&radix) {
+        Ok(radix)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "a radix of {radix} is outside {MIN_RADIX}..={MAX_RADIX}"
+        )))
+    }
 }
 
 /// Serde remote mirror of [`InputMode`]: the file spells the variants in snake_case.

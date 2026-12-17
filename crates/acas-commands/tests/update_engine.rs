@@ -228,6 +228,7 @@ fn the_session_s_settings_go_with_the_request() {
             domain: Domain::Complex,
             angle_unit: AngleUnit::Degree,
             assumptions: vec![Assumption::parse("x > 0").expect("parses")],
+            ..Default::default()
         }
     );
 }

@@ -38,6 +38,7 @@ fn full() -> Preferences {
             domain: Domain::Complex,
             angle_unit: AngleUnit::Degree,
             assumptions: vec![],
+            ..Default::default()
         },
         approximate_digits: 10,
         math_font: "Latin Modern Math".into(),

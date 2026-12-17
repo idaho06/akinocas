@@ -39,6 +39,7 @@ fn domain_angle_unit_and_assumptions_convert() {
                     domain: VarDomain::Integer,
                 },
             ],
+            ..Default::default()
         })
     );
 }

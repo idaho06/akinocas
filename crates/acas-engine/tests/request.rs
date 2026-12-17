@@ -98,6 +98,7 @@ fn a_full_request_round_trips() {
                 var: Name::new("a"),
                 domain: VarDomain::Positive,
             }],
+            ..Default::default()
         },
         time_limit_ms: 30_000,
         order: EvalOrder::Whole,
