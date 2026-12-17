@@ -407,7 +407,7 @@ fn parse_declaration(
         },
         None => return Err(bad_declaration(whole())),
     };
-    // The interval: nothing (all), one of Derive's four zero-bounded words, or any other
+    // The interval: nothing (all), one of the four zero-bounded words, or any other
     // interval of exact bounds as a range. Complex takes no interval.
     let interval = declaration_interval(&rest[1..], input, ctx, canonical)
         .ok_or_else(|| bad_declaration(whole()))?;
@@ -607,7 +607,7 @@ fn target_shape(lhs: &[&Token]) -> Option<DefinitionTarget> {
 }
 
 /// Normalizes the left-side names (a Greek letter is stored by its name, a constant alias
-/// by its canonical constant) and checks them left to right: a reserved Derive function
+/// by its canonical constant) and checks them left to right: a reserved unimplemented function
 /// gives `NotImplemented`, a built-in or reserved constant `ReservedName`, a parameter
 /// equal to an earlier parameter `DuplicateParameter`. The parameters come back with their
 /// token spans.
@@ -641,14 +641,14 @@ fn normalize_name(name: impl Into<String>) -> String {
         .map_or(name, str::to_string)
 }
 
-/// A reserved Derive function name ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS))
+/// A reserved unimplemented function name ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS))
 /// — `curl`, `trace`, … — may not be defined, used as a parameter or declared:
 /// `curl := 3`, `f(trace) := 1`, `curl :∈ Real` are the `NotImplemented` error spanning that
 /// name's token, naming it as typed. A built-in function or a reserved constant
 /// ([`CONSTANTS`]: `pi`, `e`, `i`, `inf`, `zoo`, `nan`, `deg`, `rad`) is `ReservedName` on
 /// the normalized name, so an alias is refused on its own token's span: `sin := 3`,
 /// `conjugate := 3`, `π := 3`. `i` is reserved too, though it is an ordinary variable in
-/// the real domain — Derive refuses to redefine its constants `pi` and `î`.
+/// the real domain — the constants `pi` and `î` are reserved there too.
 fn check_reserved(raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
     if is_unimplemented_function(raw) {
         return Err(not_implemented(raw, span));
@@ -664,7 +664,7 @@ fn check_reserved(raw: &str, span: &Range<usize>) -> Result<(), ParseError> {
     Ok(())
 }
 
-/// A `NotImplemented` error naming the reserved Derive function `raw`, spanning `span`.
+/// A `NotImplemented` error naming the reserved unimplemented function `raw`, spanning `span`.
 fn not_implemented(raw: &str, span: &Range<usize>) -> ParseError {
     ParseError {
         kind: ParseErrorKind::NotImplemented {
@@ -987,7 +987,7 @@ impl<'a> Parser<'a> {
     /// multiplication (M1–M3) with the same precedence as `*`; in tight mode `factor` has
     /// already taken it.
     fn product(&mut self) -> Result<Expr, ParseError> {
-        // The span of the product accumulated so far starts at its first factor; it is the left
+        // The span of the product starts at its first factor; it is the left
         // operand of a `/`.
         let start = self.pos;
         let first = self.factor()?;
@@ -1089,7 +1089,7 @@ impl<'a> Parser<'a> {
     }
 
     /// postfix := primary (('!' | '`')*) — each '!' wraps `Factorial`, each '`' wraps
-    /// `Head::Transpose` (Derive's postfix transpose; a typed `transpose(A)` is the same node).
+    /// `Head::Transpose` (the postfix transpose; a typed `transpose(A)` is the same node).
     fn postfix(&mut self) -> Result<Expr, ParseError> {
         let start = self.pos;
         let expr = self.primary()?;
@@ -1196,7 +1196,7 @@ impl<'a> Parser<'a> {
             && matches!(next, Some(TokenKind::LParen))
     }
 
-    /// Whether the name token `raw` at `span` is a reserved Derive function name
+    /// Whether the name token `raw` at `span` is a reserved unimplemented function name
     /// ([`UNIMPLEMENTED_FUNCTIONS`](crate::names::UNIMPLEMENTED_FUNCTIONS)): the
     /// `NotImplemented` error naming it, spanning its token. The check runs on the name as
     /// typed, before [`normalize_name`]. The canonical context accepts every name, so a

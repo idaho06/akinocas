@@ -144,7 +144,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, in_exp: bool, out: &mut String) 
                 write_loose(style, b, Level::Relation, true, out);
                 out.push('}');
             }),
-            // Derive's postfix transpose: a superscript sans-serif T, the operand parenthesised
+            // The postfix transpose: a superscript sans-serif T, the operand parenthesised
             // like a power's base.
             Head::Transpose => write_unary(style, children, in_exp, out, |style, a, out| {
                 write_power_base(style, a, in_exp, out);

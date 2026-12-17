@@ -244,8 +244,8 @@ fn a_binder_with_another_variable_does_not_shield_x() {
 }
 
 // ---------------------------------------------------------------- textual substitution
-// `substitute_text` replaces everywhere, a binder's variable included: the way Derive pastes a
-// function call's argument into the function's body.
+// `substitute_text` replaces everywhere, a binder's variable included: a function call's
+// argument is pasted into the function's body.
 
 fn text(expr: &Expr, list: &[(Expr, Expr)]) -> Expr {
     substitute_text(expr, &pairs(list))

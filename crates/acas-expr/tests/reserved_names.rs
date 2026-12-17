@@ -1,4 +1,4 @@
-//! Derive built-ins that are not implemented are reserved names: any use is the error
+//! Built-ins that are not implemented are reserved names: any use is the error
 //! `NotImplemented`, in both input modes, never a product of letters or a variable.
 
 use acas_expr::build::*;
@@ -186,9 +186,9 @@ fn the_table_has_no_duplicates_and_no_implemented_name() {
     assert!(!is_unimplemented_function("average"));
 }
 
-/// The names of Derive 3.14's function list (`DERIVE.HLP`), lowercase.
+/// The engine's full function list, lowercase.
 #[rustfmt::skip]
-const DERIVE_FUNCTIONS: &[&str] = &[
+const ENGINE_FUNCTIONS: &[&str] = &[
     "sqrt", "exp", "ln", "log", "sin", "cos", "tan", "cot", "sec", "csc", "atan", "acot",
     "asin", "acos", "asec", "acsc", "sinh", "cosh", "tanh", "coth", "sech", "csch", "asinh",
     "acosh", "atanh", "acoth", "asech", "acsch", "abs", "sign", "max", "min", "step", "chi",
@@ -204,7 +204,7 @@ const DERIVE_FUNCTIONS: &[&str] = &[
     "xor", "imp", "truth_table",
 ];
 
-/// The Derive functions left out on purpose: statistics, finance, the Boolean operators and
+/// The functions left out on purpose: statistics, finance, the Boolean operators and
 /// functions, and `zeta` (a Greek letter here; the function is `Zeta`).
 const OUT_OF_SCOPE: &[&str] = &[
     "average",
@@ -228,8 +228,8 @@ const OUT_OF_SCOPE: &[&str] = &[
 ];
 
 #[test]
-fn every_derive_function_is_implemented_reserved_or_out_of_scope() {
-    for name in DERIVE_FUNCTIONS {
+fn every_function_name_is_implemented_reserved_or_out_of_scope() {
+    for name in ENGINE_FUNCTIONS {
         let known = is_builtin_function(name)
             || canonical_function(name).is_some()
             || is_unimplemented_function(name)

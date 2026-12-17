@@ -56,7 +56,7 @@ pub enum TokenKind {
     Caret,
     /// `!`
     Bang,
-    /// `` ` `` — Derive's postfix transpose.
+    /// `` ` `` — the postfix transpose.
     Backquote,
     /// `(`
     LParen,
@@ -82,7 +82,7 @@ pub enum TokenKind {
     Ge,
     /// `:=`
     Define,
-    /// `:∈` — or Derive's ASCII spelling `:epsilon`, which consumes exactly the 7 letters
+    /// `:∈` — or the ASCII spelling `:epsilon`, which consumes exactly the 7 letters
     /// `epsilon`
     Declare,
 }
@@ -292,7 +292,7 @@ pub fn is_valid_name(text: &str) -> bool {
     is_name_start(first) && text.chars().count() <= MAX_NAME_LEN && chars.all(is_name_char)
 }
 
-/// Whether the raw input contains a declare operator — `:∈` or Derive's ASCII `:epsilon`
+/// Whether the raw input contains a declare operator — `:∈` or the ASCII `:epsilon`
 /// spelling — which [`lex`] reads as a [`TokenKind::Declare`] when it reaches it.
 pub fn contains_declare_operator(input: &str) -> bool {
     input.contains(":\u{2208}") || input.contains(":epsilon")
@@ -722,10 +722,10 @@ impl<'a> Lexer<'a> {
                 if self.eat('=') {
                     TokenKind::Define
                 } else if self.eat('\u{2208}') {
-                    // `:∈` — Derive's Declare Variable operator.
+                    // `:∈` — the declare-variable operator.
                     TokenKind::Declare
                 } else if self.eat_word("epsilon") {
-                    // Derive's ASCII spelling `:epsilon`: exactly
+                    // The ASCII spelling `:epsilon`: exactly
                     // the 7 letters `epsilon` are consumed, whatever follows, so `Real` after
                     // `:epsilonReal` lexes as its own name token.
                     TokenKind::Declare

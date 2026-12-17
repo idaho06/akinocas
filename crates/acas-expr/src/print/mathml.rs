@@ -97,7 +97,7 @@ fn base_is_bare(expr: &Expr) -> bool {
 /// The MathML printer: output text, the selection path, the path being printed and the
 /// highlight attribute.
 struct Printer<'a> {
-    /// The text printed so far.
+    /// The output text accumulated up to the current node.
     out: String,
     /// The selected path, if any.
     selection: Option<&'a [usize]>,
@@ -285,7 +285,7 @@ impl Printer<'_> {
                         }
                         _ => self.write_list(children, in_exp),
                     },
-                    // Derive's postfix transpose: the operand with a superscript sans-serif T.
+                    // The postfix transpose: the operand with a superscript sans-serif T.
                     Head::Transpose => match children {
                         [a] => {
                             self.out.push_str("<mrow><msup>");
@@ -403,7 +403,7 @@ impl Printer<'_> {
                 self.out.push_str("</mi>");
                 match printed {
                     IntervalPrint::Shape(shape) => {
-                        // A space before the interval, as Derive shows it (`Real (0, ∞)`) and in
+                        // A space before the interval, as the canonical text shows it (`Real (0, ∞)`) and as
                         // LaTeX (`\ `).
                         self.out.push_str("<mspace width=\"0.333em\"/>");
                         self.out.push_str("<mo>");

@@ -216,7 +216,7 @@ pub(crate) fn word_product_dot(prev: &Expr, next: &Expr) -> bool {
     }
 }
 
-/// One of Derive's four declaration intervals as printed: the left and right delimiters, and
+/// One of the four declaration intervals as printed: the left and right delimiters, and
 /// whether the infinite bound is
 /// the negative one (`(-inf, 0…)`) or the positive one (`(0…, inf)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,5 +1,5 @@
 //! `iterate`, `iterates` without a count, `solve`, `factor`, `expand` and the empty list: built-in
-//! function names in every input mode, with the arities Derive gives them. `iterate`, `iterates`
+//! function names in every input mode, with the arities the engine gives them. `iterate`, `iterates`
 //! and `solve` bind their second argument, so free variables, substitution and canonical text
 //! treat them like `sum`.
 

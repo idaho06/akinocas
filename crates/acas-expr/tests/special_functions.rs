@@ -82,7 +82,7 @@ fn a_wrong_argument_count_is_refused() {
 #[test]
 fn the_names_have_no_lower_case_alias_except_erfc() {
     for (name, n) in SPECIAL {
-        // Derive spells the complementary error function `erfc`.
+        // The complementary error function is spelled `erfc`.
         if name == "Erfc" {
             continue;
         }

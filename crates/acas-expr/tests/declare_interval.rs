@@ -85,7 +85,7 @@ fn a_bounded_interval_is_a_range() {
 fn a_range_parses_with_either_spelling_and_any_domain_case() {
     let expected = range("b", "real", end(false, "1"), end(false, "inf"));
     assert_eq!(p("b :epsilon Real (1, inf)"), expected);
-    // Derive's own saved form, with no spaces.
+    // The compact saved form, with no spaces.
     assert_eq!(p("b:epsilonReal (1,inf)"), expected);
     assert_eq!(p("b :∈ REAL(1,inf)"), expected);
     assert_eq!(

@@ -84,7 +84,7 @@ fn write_bare(style: &NumberStyle, expr: &Expr, out: &mut String) {
                 out.push('^');
                 write_expr(style, b, Level::Neg, out);
             }),
-            // Derive's postfix transpose: the operand at postfix level followed by a
+            // The postfix transpose: the operand at postfix level followed by a
             // backquote (`A``), parenthesised like the operand of `!`.
             Head::Transpose => write_unary(style, children, out, |style, a, out| {
                 write_expr(style, a, Level::Postfix, out);

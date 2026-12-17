@@ -27,7 +27,7 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     "re", "im", "conj", "phase",
 ];
 
-/// Derive built-in function names that are not implemented: a name here is a function name in
+/// Built-in function names that are not implemented: a name here is a function name in
 /// every position and any use of it is an error, so it never reads as a product of letters or as
 /// a variable.
 #[rustfmt::skip]
@@ -64,13 +64,13 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
     "LambertW", "Li", "LogGamma", "Polygamma", "Si", "Zeta",
 ];
 
-/// The name of the transpose function: Derive's postfix backquote ``A` ``, also accepted
+/// The name of the transpose function: the postfix backquote ``A` ``, also accepted
 /// typed as a one-argument `transpose(A)`. Both parse to [`Head::Transpose`](crate::Head), not
 /// to an `Fn` of this name; the engine carries the node as an application of this name (see
 /// acas-symplex's `to_tree`/`from_tree`).
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
-/// The matrix function names: Derive's `det`, `row_reduce`,
+/// The matrix function names: `det`, `row_reduce`,
 /// `eigenvalues` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
 /// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
@@ -93,7 +93,7 @@ pub const SOLVE_FUNCTION: &str = "solve";
 /// distributed (see `crate::relation::distribute_node`).
 pub const PIECEWISE_FUNCTION: &str = "piecewise";
 
-/// The name of Derive's conditional: `if(r, t, f)` is `piecewise(t, r, f)` and `if(r)` is
+/// The name of the conditional function: `if(r, t, f)` is `piecewise(t, r, f)` and `if(r)` is
 /// `piecewise(1, r, 0)`. The parser rewrites it, so the AST never holds an `if` node; its
 /// arguments are read at the relation level like the piecewise function's.
 pub const IF_FUNCTION: &str = "if";
@@ -207,7 +207,7 @@ pub fn canonical_constant(name: &str) -> Option<&'static str> {
 }
 
 /// The input aliases of the built-in functions and the canonical function each stands for:
-/// `conjugate` is `conj`, `arg` is `phase`, and Derive's spellings `dif`, `product` and `erfc`
+/// `conjugate` is `conj`, `arg` is `phase`, and the spellings `dif`, `product` and `erfc`
 /// are `diff`, `prod` and `Erfc`. The AST never holds an alias: the parser normalizes it to
 /// the canonical name.
 pub const FUNCTION_ALIASES: &[(&str, &str)] = &[
@@ -274,7 +274,7 @@ pub const GREEK_NAMES: &[&str] = &[
     "psi", "omega",
 ];
 
-/// The Greek names that are known names in character mode: Derive's 12.
+/// The Greek names that are known names in character mode: 12 of them.
 pub const CHARACTER_MODE_GREEK: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "theta", "mu", "pi", "sigma", "tau", "phi",
     "omega",
@@ -424,7 +424,7 @@ impl UserNames {
 }
 
 /// Whether `name` is a known name in character mode: a built-in function, an unimplemented
-/// Derive function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
+/// function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
 /// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 12
 /// character-mode Greek names, or a user-defined name.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
@@ -491,7 +491,7 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 
 /// The byte length of the longest known name in character mode: the longest built-in
 /// function (the matrix functions, list generators, command functions and the piecewise
-/// function included), unimplemented Derive function, constant, constant alias, function
+/// function included), unimplemented function, constant, constant alias, function
 /// alias, character-mode Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS

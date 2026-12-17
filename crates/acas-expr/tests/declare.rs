@@ -1,10 +1,10 @@
 //! Declarations:
-//! Derive's Declare Variable entry `x :∈ Real (0, ∞)` is its own head,
-//! `Declare[Sym(name), Sym(domain), Sym(interval)]`, typed with `:∈` or Derive's ASCII
+//! The Declare Variable entry `x :∈ Real (0, ∞)` is its own head,
+//! `Declare[Sym(name), Sym(domain), Sym(interval)]`, typed with `:∈` or the ASCII
 //! `:epsilon`, only as the whole input. The domain is Real, Integer or Complex (any case); the
-//! interval is one of Derive's four, `(0, ∞)`, `[0, ∞)`, `(-∞, 0)`, `(-∞, 0]`, with `inf` for
+//! interval is one of the four, `(0, ∞)`, `[0, ∞)`, `(-∞, 0)`, `(-∞, 0]`, with `inf` for
 //! `∞`, or absent (All); an interval of other exact bounds is its own file. Complex takes no
-//! interval. Canonical text writes `x :∈ Real (0, inf)` (P).
+//! interval. Canonical text writes `x :∈ Real (0, inf)`.
 
 use acas_expr::build::*;
 use acas_expr::parser::ParseContext;
@@ -31,7 +31,7 @@ fn a_declaration_parses_with_either_spelling() {
     let positive = declare("x", "real", "positive");
     assert_eq!(p("x :∈ Real (0, ∞)"), positive);
     assert_eq!(p("x :epsilon Real (0, inf)"), positive);
-    // Derive's own saved form, with no spaces.
+    // The compact saved form, with no spaces.
     assert_eq!(p("x:epsilonReal (0, inf)"), positive);
 }
 
@@ -103,8 +103,8 @@ fn a_reserved_name_cannot_be_declared() {
 
 #[test]
 fn every_constant_is_reserved() {
-    // All four constants are reserved — as in Derive, which refuses to redefine `pi` and
-    // `î` even though `i` is an ordinary variable in the real domain.
+    // All four constants are reserved, even though `i` is an ordinary variable in the
+    // real domain.
     for name in ["pi", "e", "i", "inf"] {
         assert_eq!(
             err(&format!("{name} :∈ Real")),
@@ -155,7 +155,7 @@ fn only_the_declared_name_is_free() {
 // ---------------------------------------------------------------- printing
 
 #[test]
-fn canonical_text_is_derives_form_with_inf() {
+fn canonical_text_writes_inf_as_a_bound() {
     for (e, text) in [
         (declare("x", "real", "positive"), "x :∈ Real (0, inf)"),
         (declare("x", "real", "nonnegative"), "x :∈ Real [0, inf)"),
@@ -196,7 +196,7 @@ fn mathml_shows_the_name_the_domain_and_the_interval() {
     for part in ["<mi>x</mi>", ":∈", ">ℝ<", "[", "∞", ")"] {
         assert!(ml.contains(part), "{part} in {ml}");
     }
-    // A space between the domain and the interval, as Derive shows `Real (0, ∞)`.
+    // A space between the domain and the interval, as in `Real (0, ∞)`.
     assert!(
         ml.contains("ℝ</mi><mspace width=\"0.333em\"/><mo>[</mo>"),
         "{ml}"

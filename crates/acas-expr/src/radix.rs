@@ -1,4 +1,4 @@
-//! Numbers written in another base 2..=36, as Derive's `Options Radix` output does: digits
+//! Numbers written in another base 2..=36: digits
 //! `0-9A-Z` in upper case, a leading `0` before a number that would start with a letter so it
 //! still reads back as a number, and decimals written positionally — exactly when the fraction
 //! terminates in the base, truncated to a digit count when it does not. Canonical text has no

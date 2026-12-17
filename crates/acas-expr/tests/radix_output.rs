@@ -111,7 +111,7 @@ fn a_decimal_is_written_in_the_base() {
 
 #[test]
 fn a_decimal_keeps_the_digits_counted_in_the_base_and_truncates() {
-    // Derive's `approX` of 1/3, √2 and -5 with the output base 2 and 6 digits.
+    // 1/3, √2 and -5 rounded in the output base 2 with 6 digits.
     assert_eq!(decimal_in_base(&decimal(333_333, -6), 2, 6), "0.0101010");
     assert_eq!(decimal_in_base(&decimal(141_421, -5), 2, 6), "1.01101");
     // A longer request shows more of the same value.

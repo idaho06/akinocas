@@ -174,7 +174,7 @@ fn last_sibling_goes_to_the_last_operand() {
 
 #[test]
 fn first_and_last_sibling_stay_put_at_the_ends() {
-    // Derive's Home/End at the first/last operand keeps the highlight where it is.
+    // Moving to the first/last operand keeps the highlight where it is.
     let e = tree();
     assert_eq!(p(&[0]).first_sibling(&e), Some(p(&[0])));
     assert_eq!(p(&[2]).last_sibling(&e), Some(p(&[2])));

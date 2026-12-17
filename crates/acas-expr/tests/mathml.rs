@@ -136,7 +136,7 @@ fn ml2_select_negative_term_covers_the_sign() {
 
 #[test]
 fn ml2_parentheses_stay_outside_the_selection() {
-    // Derive: selecting the base of (x - 4)^3 highlights x - 4 only
+    // Selecting the base of (x - 4)^3 highlights x - 4 only
     assert_eq!(
         selected("(x - 4)^3", &[0]),
         r##"<mrow><msup><mrow><mo>(</mo><mrow mathbackground="#3a5f9f55"><mi>x</mi><mrow><mo form="infix">−</mo><mn>4</mn></mrow></mrow><mo>)</mo></mrow><mn>3</mn></msup></mrow>"##

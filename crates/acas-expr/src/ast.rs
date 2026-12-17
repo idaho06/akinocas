@@ -173,7 +173,7 @@ pub enum Head {
     Pow,
     /// Factorial `n!`, unary.
     Factorial,
-    /// Transpose ``A` ``, unary: Derive's postfix backquote; a typed one-argument
+    /// Transpose ``A` ``, unary: the postfix backquote; a typed one-argument
     /// `transpose(A)` parses to the same node.
     Transpose,
     /// Equation `a = b`.
@@ -194,7 +194,7 @@ pub enum Head {
     Chain(ChainKind),
     /// Definition `a := b` or `f(x) := b`.
     Define,
-    /// Declaration `x :∈ Real (0, ∞)` (Derive's Declare Variable):
+    /// Declaration `x :∈ Real (0, ∞)`:
     /// `[Sym(name), Sym(domain), Sym(interval)]`, the domain
     /// `real`, `integer` or `complex` and the interval `all`, `positive`, `negative`,
     /// `nonnegative` or `nonpositive` — or, for an interval of other exact bounds such as

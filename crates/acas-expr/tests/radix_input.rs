@@ -40,7 +40,7 @@ fn the_default_context_reads_base_ten() {
     );
 }
 
-// ---- hexadecimal, from Derive's check ----
+// ---- hexadecimal ----
 
 #[test]
 fn hexadecimal_integers() {

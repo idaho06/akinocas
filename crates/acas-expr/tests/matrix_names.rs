@@ -25,7 +25,7 @@ fn m() -> Expr {
 
 #[test]
 fn matrix_functions_are_built_in_names() {
-    // Derive's names (check 3), lowercase as our other built-ins; known in character mode, so
+    // The matrix names, lowercase as the other built-ins; known in character mode, so
     // `det` is not d·e·t.
     for name in ["det", "row_reduce", "eigenvalues"] {
         assert_eq!(p(&format!("{name}(A)")), func(name, vec![a()]), "{name}");
@@ -34,7 +34,7 @@ fn matrix_functions_are_built_in_names() {
 
 #[test]
 fn the_backquote_is_postfix_transpose() {
-    // Check 3: Derive's transpose is a postfix backquote, stored as `Head::Transpose`; a typed
+    // The transpose is a postfix backquote, stored as `Head::Transpose`; a typed
     // one-argument `transpose(A)` is the same node.
     assert_eq!(p("A`"), transpose(a()));
     assert_eq!(p("[[1, 2], [3, 4]]`"), transpose(m()));
