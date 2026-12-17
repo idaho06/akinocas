@@ -379,17 +379,25 @@ fn reserved_names_section() -> HelpSection {
     }
 }
 
-/// Every built-in function, one row each with all its forms: the rows of [`functions_page`]
-/// without its constants.
+/// Every built-in function, one row each with all its forms, in alphabetical order so a name is
+/// quick to find: the rows of [`functions_page`] without its constants.
 fn built_in_functions_section() -> HelpSection {
+    let mut rows: Vec<HelpRow> = functions_page()
+        .sections
+        .into_iter()
+        .filter(|section| section.heading != CONSTANTS_HEADING)
+        .flat_map(|section| section.rows)
+        .collect();
+    rows.sort_by_cached_key(|row| {
+        row.keys
+            .split('(')
+            .next()
+            .unwrap_or_default()
+            .to_lowercase()
+    });
     HelpSection {
         heading: "Built-in functions".to_string(),
-        rows: functions_page()
-            .sections
-            .into_iter()
-            .filter(|section| section.heading != CONSTANTS_HEADING)
-            .flat_map(|section| section.rows)
-            .collect(),
+        rows,
     }
 }
 
