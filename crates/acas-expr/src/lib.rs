@@ -9,6 +9,7 @@ pub mod normal;
 pub mod parser;
 pub mod path;
 pub mod print;
+pub mod radix;
 pub mod relation;
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -21,6 +22,7 @@ pub use lexer::is_valid_name;
 pub use normal::is_normal_form;
 pub use path::PathError;
 pub use print::canonical::{parse_canonical, print_canonical};
-pub use print::latex::print_latex;
-pub use print::mathml::{MathTheme, print_mathml};
+pub use print::latex::{print_latex, print_latex_in};
+pub use print::mathml::{MathTheme, print_mathml, print_mathml_in};
+pub use radix::NumberStyle;
 pub use substitute::{substitute, substitute_text};

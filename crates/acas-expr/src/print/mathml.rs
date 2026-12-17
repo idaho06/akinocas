@@ -8,6 +8,7 @@ use super::{
 };
 use crate::ast::{Decimal, Expr, Head, Path};
 use crate::names::{GREEK_LETTERS, is_piecewise_function, is_solve_function};
+use crate::radix::{NumberStyle, decimal_in_base, written_integer};
 
 /// Colours of printed math. Kept free of any GUI type so this crate stays egui-free.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,16 +26,30 @@ impl Default for MathTheme {
     }
 }
 
-/// Prints `expr` as a whole `<math display="block">` document. The node at
+/// Prints `expr` as a whole `<math display="block">` document in base 10. The node at
 /// `selection`, if it is in the tree, gets ` mathbackground="#rrggbbaa"` on its element;
 /// nothing else depends on the selection.
 pub fn print_mathml(expr: &Expr, selection: Option<&Path>, theme: &MathTheme) -> String {
+    print_mathml_in(expr, selection, theme, &NumberStyle::default())
+}
+
+/// Prints `expr` as a whole `<math display="block">` document, writing every number — integers,
+/// the parts of a fraction, exponents, decimals — in the base of `style` (see
+/// [`NumberStyle`]). The node at `selection`, if it is in the tree, gets
+/// ` mathbackground="#rrggbbaa"` on its element; nothing else depends on the selection.
+pub fn print_mathml_in(
+    expr: &Expr,
+    selection: Option<&Path>,
+    theme: &MathTheme,
+    style: &NumberStyle,
+) -> String {
     let mut printer = Printer {
         out: String::from(r#"<math display="block">"#),
         selection: selection.map(|path| path.0.as_slice()),
         attr: highlight_attr(theme),
         path: Vec::new(),
         force: false,
+        style: *style,
     };
     printer.write_expr(expr, Level::Relation, false);
     printer.out.push_str("</math>");
@@ -93,6 +108,8 @@ struct Printer<'a> {
     /// Set while printing the cells of a selected matrix row: the next element gets the
     /// attribute even though its own path is not the selection.
     force: bool,
+    /// The number style every number of the printed expression is written in.
+    style: NumberStyle,
 }
 
 impl Printer<'_> {
@@ -209,21 +226,21 @@ impl Printer<'_> {
             return;
         }
         match expr {
-            Expr::Int(n) => self.token("mn", &n.to_string()),
+            Expr::Int(n) => self.write_number(&written_integer(n, self.style.radix)),
             Expr::Decimal(d) => self.write_decimal(d),
             Expr::Sym(name) => self.write_name(name.as_str()),
             Expr::Rational(r) => {
                 if in_exp {
                     // Inline inside an exponent.
                     self.out.push_str("<mrow>");
-                    self.token("mn", &r.numer().to_string());
+                    self.token("mn", &written_integer(r.numer(), self.style.radix));
                     self.out.push_str("<mo>/</mo>");
-                    self.token("mn", &r.denom().to_string());
+                    self.token("mn", &written_integer(r.denom(), self.style.radix));
                     self.out.push_str("</mrow>");
                 } else {
                     self.out.push_str("<mrow><mfrac>");
-                    self.token("mn", &r.numer().to_string());
-                    self.token("mn", &r.denom().to_string());
+                    self.token("mn", &written_integer(r.numer(), self.style.radix));
+                    self.token("mn", &written_integer(r.denom(), self.style.radix));
                     self.out.push_str("</mfrac></mrow>");
                 }
             }
@@ -557,20 +574,39 @@ impl Printer<'_> {
         }
     }
 
-    /// Appends a decimal: `<mn>1.50</mn>` for a negative `exp10`, otherwise
-    /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`.
+    /// Appends a decimal in the base of the style: in base 10 `<mn>1.50</mn>` for a negative
+    /// `exp10`, otherwise
+    /// `<mrow><mn>25</mn><mo>·</mo><msup><mn>10</mn><mn>2</mn></msup></mrow>`; in another base
+    /// the value written positionally as one number token (see [`decimal_in_base`]).
     fn write_decimal(&mut self, d: &Decimal) {
-        if d.exp10 >= 0 {
-            self.out.push_str("<mrow>");
-            self.token("mn", &d.mantissa.to_string());
-            self.out.push_str("<mo>·</mo><msup>");
-            self.token("mn", "10");
-            self.token("mn", &d.exp10.to_string());
-            self.out.push_str("</msup></mrow>");
+        if self.style.radix == 10 {
+            if d.exp10 >= 0 {
+                self.out.push_str("<mrow>");
+                self.token("mn", &d.mantissa.to_string());
+                self.out.push_str("<mo>·</mo><msup>");
+                self.token("mn", "10");
+                self.token("mn", &d.exp10.to_string());
+                self.out.push_str("</msup></mrow>");
+            } else {
+                let mut text = String::new();
+                write_decimal_point(&mut text, &d.mantissa, d.exp10);
+                self.token("mn", &text);
+            }
         } else {
-            let mut text = String::new();
-            write_decimal_point(&mut text, &d.mantissa, d.exp10);
-            self.token("mn", &text);
+            self.write_number(&decimal_in_base(d, self.style.radix, self.style.digits));
+        }
+    }
+
+    /// Appends a number written in another base as `<mrow><mn>text</mn></mrow>`: the row keeps
+    /// the selection highlight on the number as a whole, outside its token. In base 10 the
+    /// number is the bare `<mn>` token (see [`Printer::write_decimal`]).
+    fn write_number(&mut self, text: &str) {
+        if self.style.radix == 10 {
+            self.token("mn", text);
+        } else {
+            self.out.push_str("<mrow>");
+            self.token("mn", text);
+            self.out.push_str("</mrow>");
         }
     }
 

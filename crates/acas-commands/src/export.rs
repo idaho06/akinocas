@@ -37,15 +37,18 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use acas_expr::print_latex;
+use acas_expr::print_latex_in;
 use acas_session::{Body, PanePlace, Session};
 
+use crate::display::display_style;
 use crate::effect::Effect;
 use crate::files::{self, FilePurpose, with_default_extension};
 use crate::state::AppState;
 
-/// The session as a LaTeX document (see the module docs).
+/// The session as a LaTeX document (see the module docs), every expression written in the
+/// session's output base (see [`display_style`]).
 pub fn latex_document(session: &Session) -> String {
+    let style = display_style(session.settings(), 6);
     let mut document =
         String::from("\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\n");
     for (index, entry) in session.entries().iter().enumerate() {
@@ -55,7 +58,7 @@ pub fn latex_document(session: &Session) -> String {
             Body::Expr(expr) => write!(
                 document,
                 "\\begin{{equation*}}\n{} \\tag*{{\\#{position}}}\n\\end{{equation*}}\n\n",
-                print_latex(expr)
+                print_latex_in(expr, &style)
             ),
             Body::Comment(text) => write!(document, "{}\n\n", escape_comment(text)),
         };

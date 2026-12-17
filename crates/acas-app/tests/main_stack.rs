@@ -5,6 +5,7 @@
 
 use acas_app::MAIN_STACK_BYTES;
 use acas_engine::{CancelToken, Engine, EngineOp, EngineRequest};
+use acas_expr::NumberStyle;
 use acas_expr::parser::{MAX_DEPTH, ParseContext, parse};
 use acas_render::{LoadedFont, MathFont, render};
 use acas_symplex::SymplexEngine;
@@ -27,7 +28,7 @@ fn deepest_inputs() -> Vec<String> {
 fn pipeline(text: &str) {
     let expr = parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{e:?}"));
     let font = LoadedFont::new(MathFont::default()).expect("bundled font");
-    render(&expr, None, &font, 22.0).expect("layout");
+    render(&expr, None, &font, 22.0, &NumberStyle::default()).expect("layout");
     let request = EngineRequest {
         op: EngineOp::Simplify {
             expr,

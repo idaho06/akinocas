@@ -1,6 +1,7 @@
 //! A math font is loaded once and reused for every layout; the app re-lays out on every
 //! keystroke.
 
+use acas_expr::NumberStyle;
 use acas_expr::build::*;
 use acas_render::{LoadedFont, MathFont, RenderError, render};
 
@@ -30,9 +31,16 @@ fn bytes_that_are_not_a_math_font_are_an_error() {
 fn one_loaded_font_lays_out_many_formulas_the_same_way() {
     let loaded = LoadedFont::new(MathFont::default()).expect("loads");
     let expr = add(vec![pow(sym("x"), int(2)), int(1)]);
-    let first = render(&expr, None, &loaded, 20.0).expect("lays out");
-    let _other = render(&div(sym("a"), sym("b")), None, &loaded, 20.0).expect("lays out");
-    let again = render(&expr, None, &loaded, 20.0).expect("lays out");
+    let first = render(&expr, None, &loaded, 20.0, &NumberStyle::default()).expect("lays out");
+    let _other = render(
+        &div(sym("a"), sym("b")),
+        None,
+        &loaded,
+        20.0,
+        &NumberStyle::default(),
+    )
+    .expect("lays out");
+    let again = render(&expr, None, &loaded, 20.0, &NumberStyle::default()).expect("lays out");
     assert_eq!(first, again);
 }
 

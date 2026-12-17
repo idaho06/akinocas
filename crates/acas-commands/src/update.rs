@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
-use acas_expr::{Expr, Head, ParseError, Path, print_canonical, print_latex, print_mathml};
+use acas_expr::{
+    Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
+};
 use acas_session::{ArgValue, EntryId, Provenance};
 
 use crate::action::Action;
@@ -12,6 +14,7 @@ use crate::args::default_args;
 use crate::build;
 use crate::clipboard;
 use crate::declare_form;
+use crate::display::display_style;
 use crate::effect::Effect;
 use crate::export;
 use crate::files;
@@ -265,10 +268,14 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.delete" => delete_highlighted(state),
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical),
-        "entry.copy_latex" => return copy_entry(state, print_latex),
+        "entry.copy_latex" => {
+            let style = copy_style(state);
+            return copy_entry(state, |expr| print_latex_in(expr, &style));
+        }
         "entry.copy_mathml" => {
+            let style = copy_style(state);
             return copy_entry(state, |expr| {
-                print_mathml(expr, None, &MathTheme::default())
+                print_mathml_in(expr, None, &MathTheme::default(), &style)
             });
         }
         "session.copy_text" => return clipboard::copy_session(state),
@@ -952,6 +959,16 @@ fn about(state: &mut AppState) {
         "AkinoCAS {} · GPL-3.0-or-later",
         env!("CARGO_PKG_VERSION")
     ));
+}
+
+/// The [`NumberStyle`] `entry.copy_latex` and `entry.copy_mathml` write numbers in: the
+/// session's output base and digits, with the Approximate form's default digits (clamped to
+/// 1..=100) when the session does not say.
+fn copy_style(state: &AppState) -> NumberStyle {
+    display_style(
+        state.session.settings(),
+        state.prefs.approximate_digits.clamp(1, 100) as u32,
+    )
 }
 
 /// `entry.copy_text` / `entry.copy_latex` (Edit menu): the highlighted entry's expression —

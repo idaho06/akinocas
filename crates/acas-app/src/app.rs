@@ -18,7 +18,7 @@ use acas_commands::{
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
 use acas_expr::parser::parse_input;
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, NumberStyle, Path};
 use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
 use acas_session::{Entry, Session};
@@ -443,8 +443,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let status = self.state.status_line(&self.registry);
         let time = self.host.time_text();
         let math_size = self.math_size();
-        let mut painter =
-            FormulaPainter::new(&self.font, &mut self.glyphs, &mut self.cache, math_size);
+        let style = acas_commands::display_style(
+            self.state.session.settings(),
+            self.state.prefs.approximate_digits as u32,
+        );
+        let mut painter = FormulaPainter::new(
+            &self.font,
+            &mut self.glyphs,
+            &mut self.cache,
+            math_size,
+            style,
+        );
         // Declared before the author panel so the status line is the lowest panel.
         let status_panel = egui::Panel::bottom("status")
             .show(ui, |ui| crate::status::show(&status, time.as_deref(), ui));
@@ -1167,21 +1176,26 @@ pub(crate) struct FormulaPainter<'a> {
     cache: &'a mut LayoutCache,
     /// The em size the formulas are typeset at.
     size: f32,
+    /// The number style the formulas are written in.
+    style: NumberStyle,
 }
 
 impl<'a> FormulaPainter<'a> {
-    /// A painter over the app's `font`, `glyphs` and layout `cache`, typesetting at em `size`.
+    /// A painter over the app's `font`, `glyphs` and layout `cache`, typesetting at em `size`
+    /// and writing numbers in `style`.
     fn new(
         font: &'a LoadedFont,
         glyphs: &'a mut AtlasTextures,
         cache: &'a mut LayoutCache,
         size: f32,
+        style: NumberStyle,
     ) -> Self {
         Self {
             font,
             glyphs,
             cache,
             size,
+            style,
         }
     }
 
@@ -1189,6 +1203,11 @@ impl<'a> FormulaPainter<'a> {
     /// of the cache keys (the zoom step's, [`AkinoApp::math_size`]).
     pub(crate) fn size_bits(&self) -> u32 {
         self.size.to_bits()
+    }
+
+    /// The number style this painter writes numbers in.
+    pub(crate) fn style(&self) -> NumberStyle {
+        self.style
     }
 
     /// The cached laid-out form of `entry`'s formula at `selection` (`None` = no selection, a
@@ -1201,13 +1220,14 @@ impl<'a> FormulaPainter<'a> {
         selection: Option<&Path>,
     ) -> Option<Arc<DisplayList>> {
         self.cache
-            .entry_list(entry, selection, self.font, self.size)
+            .entry_list(entry, selection, self.font, self.size, self.style)
     }
 
     /// Lays out `expr` at this painter's size now — the author preview — counting it in the
     /// cache; `None` when the layout fails.
     pub(crate) fn layout_preview(&mut self, expr: &Expr) -> Option<Arc<DisplayList>> {
-        self.cache.layout(expr, None, self.font, self.size)
+        self.cache
+            .layout(expr, None, self.font, self.size, self.style)
     }
 
     /// Paints `list` inline at the cursor in `colors`, sized and placed by its effective box

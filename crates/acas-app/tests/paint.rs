@@ -8,7 +8,7 @@ use acas_app::fonts::install_fonts;
 use acas_app::paint::{AtlasTextures, PaintColors, paint_list};
 use acas_app::raster::rasterize;
 use acas_expr::build::*;
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, NumberStyle, Path};
 use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
 use eframe::egui::{self, Shape};
 use egui_kittest::Harness;
@@ -28,7 +28,8 @@ impl Canvas {
         let loaded = LoadedFont::new(font).expect("font");
         Self {
             glyphs: AtlasTextures::new(page_size),
-            list: render(expr, selection, &loaded, SIZE).expect("lays out"),
+            list: render(expr, selection, &loaded, SIZE, &NumberStyle::default())
+                .expect("lays out"),
             font,
         }
     }

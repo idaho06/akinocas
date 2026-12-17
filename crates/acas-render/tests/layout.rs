@@ -1,7 +1,7 @@
 //! Formula layout with formulary.
 
 use acas_expr::build::*;
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, NumberStyle, Path};
 use acas_render::{DisplayItem, DisplayList, LoadedFont, MathFont, render};
 use insta::assert_snapshot;
 use skrifa::raw::{FontRef, TableProvider};
@@ -13,7 +13,7 @@ fn load(font: &MathFont) -> LoadedFont {
 }
 
 fn lay(expr: &Expr, selection: Option<&Path>, font: &MathFont) -> DisplayList {
-    render(expr, selection, &load(font), SIZE).expect("lays out")
+    render(expr, selection, &load(font), SIZE, &NumberStyle::default()).expect("lays out")
 }
 
 /// A small corpus that exercises the main MathML shapes.
@@ -122,8 +122,8 @@ fn an_exponent_is_smaller() {
 fn layout_scales_with_size() {
     let font = load(&MathFont::default());
     let expr = add(vec![pow(sym("x"), int(2)), int(1)]);
-    let small = render(&expr, None, &font, 10.0).expect("lays out");
-    let large = render(&expr, None, &font, 40.0).expect("lays out");
+    let small = render(&expr, None, &font, 10.0, &NumberStyle::default()).expect("lays out");
+    let large = render(&expr, None, &font, 40.0, &NumberStyle::default()).expect("lays out");
     let ratio = large.width / small.width;
     assert!((ratio - 4.0).abs() < 0.05, "width ratio {ratio}");
 }

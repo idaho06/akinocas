@@ -45,8 +45,8 @@ pub(crate) struct EntryRows {
 }
 
 /// The cache key of a row's formula box: the entry, the selection its formula is laid out
-/// with, and the pixels per point and em size it was measured at (another zoom measures
-/// another box).
+/// with, the number style it was written in, and the pixels per point and em size it was
+/// measured at (another zoom measures another box).
 #[derive(PartialEq, Eq, Hash)]
 struct BoxKey {
     /// The entry whose formula is measured.
@@ -57,6 +57,9 @@ struct BoxKey {
     ppp: u32,
     /// The em size the formula was laid out at, as bits (another zoom measures another box).
     size: u32,
+    /// The number style the formula was written in, as `(radix, digits)` — another output
+    /// base measures another box.
+    style: (u32, u32),
 }
 
 /// The metrics of a `#n:` label galley: the baseline's distance from the galley's top, the
@@ -171,11 +174,13 @@ impl EntryRows {
     ) -> Option<(Arc<DisplayList>, FormulaBox)> {
         let list = painter.entry_list(entry, selection)?;
         let ppp = ui.ctx().pixels_per_point();
+        let style = painter.style();
         let key = BoxKey {
             entry: entry.id,
             selection: selection.cloned(),
             ppp: ppp.to_bits(),
             size: painter.size_bits(),
+            style: (style.radix, style.digits),
         };
         let fm = match self.boxes.get(&key) {
             Some(fm) => *fm,

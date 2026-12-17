@@ -4,7 +4,7 @@
 //! edge. Lengths are in the unit of the `size` passed to [`render`] (the em size).
 
 use crate::LoadedFont;
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, NumberStyle, Path};
 
 /// One drawable, in painter's order.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,14 +76,17 @@ pub enum RenderError {
     MathMl(String),
 }
 
-/// Lays out `expr` with `font` at em size `size`, highlighting `selection` if given.
+/// Lays out `expr` with `font` at em size `size`, writing numbers in the base of `style`,
+/// highlighting `selection` if given.
 pub fn render(
     expr: &Expr,
     selection: Option<&Path>,
     font: &LoadedFont,
     size: f32,
+    style: &NumberStyle,
 ) -> Result<DisplayList, RenderError> {
-    let mathml = acas_expr::print_mathml(expr, selection, &acas_expr::MathTheme::default());
+    let mathml =
+        acas_expr::print_mathml_in(expr, selection, &acas_expr::MathTheme::default(), style);
     let root = formulary::parse(&mathml).map_err(|e| RenderError::MathMl(e.to_string()))?;
     let laid = formulary::layout(
         &root,
