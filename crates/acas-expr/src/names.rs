@@ -13,11 +13,14 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
     // elementary
     "sqrt", "exp", "ln", "log", "abs", "sign", "floor", "ceil",
     // trigonometric
-    "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos", "atan", "acot",
+    "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos", "atan", "acot", "asec", "acsc",
     // hyperbolic
-    "sinh", "cosh", "tanh", "coth", "asinh", "acosh", "atanh",
+    "sinh", "cosh", "tanh", "coth", "sech", "csch", "asinh", "acosh", "atanh", "acoth", "asech",
+    "acsch",
     // special
-    "erf", "gamma", "comb", "max", "min", "mod", "gcd", "lcm",
+    "erf", "gamma", "comb", "perm", "max", "min", "mod", "gcd", "lcm",
+    // piecewise
+    "step", "chi",
     // calculus
     "diff", "int", "lim", "sum", "prod", "taylor",
     // complex
@@ -29,18 +32,16 @@ pub const BUILTIN_FUNCTIONS: &[&str] = &[
 /// a variable.
 #[rustfmt::skip]
 pub const UNIMPLEMENTED_FUNCTIONS: &[&str] = &[
-    // reciprocal and inverse trigonometric and hyperbolic
-    "asec", "acsc", "acoth", "asech", "acsch", "sech", "csch",
-    // piecewise
-    "step", "chi", "if", "mods",
+    // integers
+    "mods",
     // probability and number theory
-    "perm", "random", "prime", "next_prime",
+    "random", "prime", "next_prime",
     // expression decomposition
     "numerator", "denominator", "quotient", "remainder", "poly_gcd", "terms", "factors",
     "variables", "lhs", "rhs",
     // vectors and matrices
-    "identity_matrix", "dimension", "element", "append", "delete_element", "insert_element",
-    "replace_element", "reverse_vector", "select", "cross", "trace", "charpoly",
+    "append", "delete_element", "insert_element", "replace_element", "reverse_vector",
+    "select", "charpoly",
     // vector calculus
     "grad", "div", "laplacian", "curl", "potential", "vector_potential",
     // programming
@@ -77,6 +78,7 @@ pub const TRANSPOSE_FUNCTION: &str = "transpose";
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
     "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
+    "trace", "dimension", "identity_matrix", "element", "cross",
 ];
 
 /// The name of the solve function: `solve(eq, x)` and `solve(eq, [x, y])` solve an equation
@@ -90,6 +92,11 @@ pub const SOLVE_FUNCTION: &str = "solve";
 /// (the 2nd, 4th, … argument) are relations, which stay arguments instead of being
 /// distributed (see `crate::relation::distribute_node`).
 pub const PIECEWISE_FUNCTION: &str = "piecewise";
+
+/// The name of Derive's conditional: `if(r, t, f)` is `piecewise(t, r, f)` and `if(r)` is
+/// `piecewise(1, r, 0)`. The parser rewrites it, so the AST never holds an `if` node; its
+/// arguments are read at the relation level like the piecewise function's.
+pub const IF_FUNCTION: &str = "if";
 
 /// The list-generating and solving built-in functions: `vector(expr, k, …)` builds the list
 /// of `expr` over `k`, `iterate(f, x, x0, n)` the `n`-th iterate of `f` starting at `x0`,
@@ -284,6 +291,7 @@ pub fn is_builtin_function(name: &str) -> bool {
         || is_list_generator(name)
         || is_command_function(name)
         || is_piecewise_function(name)
+        || is_if_function(name)
 }
 
 /// Whether `name` is a list generator ([`LIST_GENERATORS`]): a built-in function whose first
@@ -302,6 +310,11 @@ pub fn is_command_function(name: &str) -> bool {
 /// `solve(eq, [x, y])`.
 pub fn is_solve_function(name: &str) -> bool {
     name == SOLVE_FUNCTION
+}
+
+/// Whether `name` is the conditional function ([`IF_FUNCTION`]).
+pub fn is_if_function(name: &str) -> bool {
+    name == IF_FUNCTION
 }
 
 /// Whether `name` is the piecewise function ([`PIECEWISE_FUNCTION`]):
@@ -334,7 +347,10 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),
-        "comb" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
+        "comb" | "perm" | "cross" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
+        "chi" => n == 3,
+        "element" => (2..=3).contains(&n),
+        IF_FUNCTION => n == 1 || n == 3,
         "max" | "min" | "gcd" | "lcm" => n >= 2,
         "diff" => (2..=3).contains(&n),
         "int" => n == 2 || n == 4,
@@ -482,7 +498,7 @@ fn longest_known_name_len(user: &UserNames) -> usize {
         .chain(SPECIAL_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())
         .chain(COMMAND_FUNCTIONS.iter())
-        .chain([PIECEWISE_FUNCTION].iter())
+        .chain([PIECEWISE_FUNCTION, IF_FUNCTION].iter())
         .chain(UNIMPLEMENTED_FUNCTIONS.iter())
         .chain(CONSTANTS.iter())
         .chain(

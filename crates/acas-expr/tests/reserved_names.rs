@@ -3,7 +3,7 @@
 
 use acas_expr::build::*;
 use acas_expr::names::{
-    GREEK_NAMES, UNIMPLEMENTED_FUNCTIONS, UserNames, canonical_function, is_builtin_function,
+    UNIMPLEMENTED_FUNCTIONS, UserNames, canonical_function, is_builtin_function,
     is_unimplemented_function, split_character_mode,
 };
 use acas_expr::parser::ParseContext;
@@ -32,19 +32,16 @@ fn not_implemented(err: &ParseError, name: &str, span: std::ops::Range<usize>) {
 #[test]
 fn a_call_of_a_reserved_name_is_an_error_in_both_modes() {
     for name in [
-        "asec",
-        "step",
-        "trace",
-        "if",
-        "sech",
-        "perm",
-        "cross",
-        "dimension",
-        "identity_matrix",
-        "element",
-        "charpoly",
         "grad",
+        "curl",
+        "prime",
+        "div",
+        "lhs",
+        "rhs",
+        "terms",
         "numerator",
+        "vector_potential",
+        "charpoly",
         "append",
     ] {
         let input = format!("{name}(2)");
@@ -55,30 +52,30 @@ fn a_call_of_a_reserved_name_is_an_error_in_both_modes() {
 
 #[test]
 fn a_call_with_several_arguments_is_the_same_error() {
-    not_implemented(&parse_err("perm(5,2)", &char_ctx()), "perm", 0..4);
-    not_implemented(&parse_err("if(x>0,x,0)", &char_ctx()), "if", 0..2);
+    not_implemented(&parse_err("rhs(5,2)", &char_ctx()), "rhs", 0..3);
+    not_implemented(&parse_err("div(x>0,x,0)", &char_ctx()), "div", 0..3);
     not_implemented(
-        &parse_err("cross([1,2,3],[4,5,6])", &word_ctx()),
-        "cross",
+        &parse_err("terms([1,2,3],[4,5,6])", &word_ctx()),
+        "terms",
         0..5,
     );
-    not_implemented(&parse_err("step(x)+1", &word_ctx()), "step", 0..4);
+    not_implemented(&parse_err("curl(x)+1", &word_ctx()), "curl", 0..4);
 }
 
 #[test]
 fn a_reserved_name_inside_an_expression_keeps_its_own_span() {
-    not_implemented(&parse_err("a*step(2)", &char_ctx()), "step", 2..6);
-    not_implemented(&parse_err("2step(x)", &char_ctx()), "step", 1..5);
-    not_implemented(&parse_err("1+sech(x)", &word_ctx()), "sech", 2..6);
-    not_implemented(&parse_err("sin(trace(m))", &word_ctx()), "trace", 4..9);
+    not_implemented(&parse_err("a*curl(2)", &char_ctx()), "curl", 2..6);
+    not_implemented(&parse_err("2curl(x)", &char_ctx()), "curl", 1..5);
+    not_implemented(&parse_err("1+lhs(x)", &word_ctx()), "lhs", 2..5);
+    not_implemented(&parse_err("sin(prime(m))", &word_ctx()), "prime", 4..9);
 }
 
 #[test]
 fn the_message_names_the_function() {
-    let err = parse_err("asec(2)", &char_ctx());
+    let err = parse_err("grad(2)", &char_ctx());
     assert_eq!(
         err.to_string(),
-        "`asec` is a Derive function that AkinoCAS does not implement"
+        "`grad` is a Derive function that AkinoCAS does not implement"
     );
 }
 
@@ -86,16 +83,16 @@ fn the_message_names_the_function() {
 
 #[test]
 fn a_bare_reserved_name_is_an_error() {
-    not_implemented(&parse_err("trace", &word_ctx()), "trace", 0..5);
-    not_implemented(&parse_err("2+step", &word_ctx()), "step", 2..6);
-    not_implemented(&parse_err("step", &char_ctx()), "step", 0..4);
+    not_implemented(&parse_err("prime", &word_ctx()), "prime", 0..5);
+    not_implemented(&parse_err("2+curl", &word_ctx()), "curl", 2..6);
+    not_implemented(&parse_err("curl", &char_ctx()), "curl", 0..4);
 }
 
 #[test]
 fn in_word_mode_a_longer_name_is_a_variable() {
-    assert_eq!(parse_ok("stepx", &word_ctx()), sym("stepx"));
-    assert_eq!(parse_ok("traces", &word_ctx()), sym("traces"));
-    assert_eq!(parse_ok("my_step", &word_ctx()), sym("my_step"));
+    assert_eq!(parse_ok("curlx", &word_ctx()), sym("curlx"));
+    assert_eq!(parse_ok("primes", &word_ctx()), sym("primes"));
+    assert_eq!(parse_ok("my_curl", &word_ctx()), sym("my_curl"));
 }
 
 // ---- character mode splits the letters at the longest match ----
@@ -103,35 +100,18 @@ fn in_word_mode_a_longer_name_is_a_variable() {
 #[test]
 fn character_mode_splits_a_reserved_name_as_one_part() {
     let user = UserNames::new();
-    assert_eq!(split_character_mode("step", &user), vec![0..4]);
-    assert_eq!(split_character_mode("stepx", &user), vec![0..4, 4..5]);
-    assert_eq!(split_character_mode("xasec", &user), vec![0..1, 1..5]);
-    assert_eq!(split_character_mode("ifx", &user), vec![0..2, 2..3]);
-    assert_eq!(split_character_mode("dimension", &user), vec![0..9]);
+    assert_eq!(split_character_mode("curl", &user), vec![0..4]);
+    assert_eq!(split_character_mode("curlx", &user), vec![0..4, 4..5]);
+    assert_eq!(split_character_mode("xgrad", &user), vec![0..1, 1..5]);
+    assert_eq!(split_character_mode("divx", &user), vec![0..3, 3..4]);
+    assert_eq!(split_character_mode("numerator", &user), vec![0..9]);
 }
 
 #[test]
 fn character_mode_letters_of_a_reserved_name_are_no_longer_a_product() {
-    not_implemented(&parse_err("stepx", &char_ctx()), "step", 0..4);
-    not_implemented(&parse_err("asecx", &char_ctx()), "asec", 0..4);
+    not_implemented(&parse_err("curlx", &char_ctx()), "curl", 0..4);
+    not_implemented(&parse_err("gradx", &char_ctx()), "grad", 0..4);
     not_implemented(&parse_err("xdiv", &char_ctx()), "div", 1..4);
-}
-
-// ---- chi is also a Greek letter ----
-
-#[test]
-fn chi_is_the_greek_variable_in_word_mode_until_a_parenthesis_follows() {
-    assert_eq!(parse_ok("chi", &word_ctx()), sym("chi"));
-    assert_eq!(parse_ok("χ", &word_ctx()), sym("chi"));
-    assert_eq!(parse_ok("2chi", &word_ctx()), mul(vec![int(2), sym("chi")]));
-    not_implemented(&parse_err("chi(1,x,3)", &word_ctx()), "chi", 0..3);
-}
-
-#[test]
-fn chi_is_the_function_name_in_character_mode() {
-    not_implemented(&parse_err("chi(1,x,3)", &char_ctx()), "chi", 0..3);
-    not_implemented(&parse_err("chi", &char_ctx()), "chi", 0..3);
-    assert_eq!(parse_ok("χ", &char_ctx()), sym("chi"));
 }
 
 // ---- no definition or declaration of a reserved name ----
@@ -139,10 +119,10 @@ fn chi_is_the_function_name_in_character_mode() {
 #[test]
 fn a_reserved_name_cannot_be_defined_or_declared() {
     for ctx in [char_ctx(), word_ctx()] {
-        not_implemented(&parse_err("step := 3", &ctx), "step", 0..4);
-        not_implemented(&parse_err("step(x) := x", &ctx), "step", 0..4);
-        not_implemented(&parse_err("f(trace) := 1", &ctx), "trace", 2..7);
-        not_implemented(&parse_err("step :∈ Real", &ctx), "step", 0..4);
+        not_implemented(&parse_err("curl := 3", &ctx), "curl", 0..4);
+        not_implemented(&parse_err("curl(x) := x", &ctx), "curl", 0..4);
+        not_implemented(&parse_err("f(prime) := 1", &ctx), "prime", 2..7);
+        not_implemented(&parse_err("curl :∈ Real", &ctx), "curl", 0..4);
     }
 }
 
@@ -207,15 +187,6 @@ fn the_table_has_no_duplicates_and_no_implemented_name() {
     }
     assert!(!is_unimplemented_function("sin"));
     assert!(!is_unimplemented_function("average"));
-}
-
-#[test]
-fn the_only_greek_name_in_the_table_is_chi() {
-    for name in UNIMPLEMENTED_FUNCTIONS {
-        if GREEK_NAMES.contains(name) {
-            assert_eq!(*name, "chi");
-        }
-    }
 }
 
 /// The names of Derive 3.14's function list (`DERIVE.HLP`), lowercase.
