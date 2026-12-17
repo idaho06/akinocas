@@ -12,10 +12,11 @@ use crate::ast::{
 use crate::error::{Hint, ParseError, ParseErrorKind};
 use crate::lexer::{Token, TokenKind, contains_declare_operator, lex};
 use crate::names::{
-    CONSTANTS, DECLARATION_DOMAINS, GREEK_NAMES, LIMIT_DIRECTIONS, TRANSPOSE_FUNCTION, UserName,
-    UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
-    greek_letter_name, is_binder_function, is_builtin_function, is_piecewise_function,
-    is_solve_function, is_unimplemented_function, needs_parentheses, split_character_mode,
+    CONSTANTS, DECLARATION_DOMAINS, GREEK_NAMES, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION,
+    TRANSPOSE_FUNCTION, UserName, UserNames, builtin_accepts, canonical_constant,
+    canonical_function, constant_meaning, greek_letter_name, is_binder_function,
+    is_builtin_function, is_if_function, is_piecewise_function, is_solve_function,
+    is_unimplemented_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation};
@@ -1242,7 +1243,7 @@ impl<'a> Parser<'a> {
     /// Handles a consumed `Name` token at `span`: a Greek letter is stored by its name, a
     /// constant alias by its canonical constant; a function name becomes an application —
     /// with `(` a parenthesized call, without one a simple argument — and anything else a
-    /// plain `Sym`.
+    /// plain `Sym`. The conditional `if` is a call only with its parentheses.
     fn name_operand(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
         self.check_unimplemented(&name, &span, self.peek_kind())?;
         let name = normalize_name(name);
@@ -1250,6 +1251,11 @@ impl<'a> Parser<'a> {
         // In canonical text a built-in function is only an application with parentheses;
         // `gamma` without `(` is the Greek variable, as in ordinary input.
         if self.canonical && is_builtin_function(&name) && !needs_parentheses(&name) && !paren {
+            return Err(missing_argument(&span));
+        }
+        // `if` without its `(` is the `MissingArgument` error a built-in function without its
+        // argument gives (bare `sin`), never a simple call and never a variable named `if`.
+        if is_if_function(&name) && !paren {
             return Err(missing_argument(&span));
         }
         if !self.is_function(&name, self.peek_kind()) {
@@ -1274,15 +1280,16 @@ impl<'a> Parser<'a> {
 
     /// Parses the `args…)` of a parenthesized call whose `(` is already consumed:
     /// comma-separated arguments, the argument count checked, then the node built. The
-    /// arguments parse at the `sum` level, except `solve`'s and `piecewise`'s, which parse at
-    /// the `relation` level because their arguments include relations (`solve(sin(x) = 1/2, x)`
-    /// and `piecewise(m, r = 1, f)`).
-    fn call_args(&mut self, span: Range<usize>, name: String) -> Result<Expr, ParseError> {
-        let parse_arg = if is_solve_function(&name) || is_piecewise_function(&name) {
-            Self::relation
-        } else {
-            Self::sum
-        };
+    /// arguments parse at the `sum` level, except `solve`'s, `piecewise`'s and `if`'s, which
+    /// parse at the `relation` level because their arguments include relations
+    /// (`solve(sin(x) = 1/2, x)`, `piecewise(m, r = 1, f)` and `if(r, t, f)`).
+    fn call_args(&mut self, span: Range<usize>, mut name: String) -> Result<Expr, ParseError> {
+        let parse_arg =
+            if is_solve_function(&name) || is_piecewise_function(&name) || is_if_function(&name) {
+                Self::relation
+            } else {
+                Self::sum
+            };
         let mut args = self.comma_list(parse_arg)?;
         let close = self.expect(TokenKind::RParen)?;
         let accepts = if is_builtin_function(&name) {
@@ -1306,7 +1313,24 @@ impl<'a> Parser<'a> {
                 hint: None,
             });
         }
-        // Every condition of `piecewise` (the 2nd, 4th, … argument) must be a relation.
+        // `if(r, t, f)` reads as `piecewise(t, r, f)` and `if(r)` as `piecewise(1, r, 0)`: the
+        // arguments are rearranged (the one-argument form gains the values 1 and 0 at the `)`)
+        // and the call continues under the piecewise name, so the condition check below and
+        // the built node are exactly the piecewise ones. The AST never holds an `if` node.
+        if is_if_function(&name) {
+            let value_span = close.span.clone();
+            if args.len() == 1 {
+                let condition =
+                    std::mem::replace(&mut args[0], (build::int(1), value_span.clone()));
+                args.push(condition);
+                args.push((build::int(0), value_span));
+            } else {
+                args.swap(0, 1);
+            }
+            name = PIECEWISE_FUNCTION.to_string();
+        }
+        // Every condition of a `piecewise` call (the 2nd, 4th, … argument) must be a
+        // relation — for an `if` call that is its rearranged first argument.
         if is_piecewise_function(&name)
             && let Some((_, arg_span)) = args
                 .iter()

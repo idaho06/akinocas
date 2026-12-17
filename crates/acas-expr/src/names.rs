@@ -343,7 +343,9 @@ pub(crate) fn needs_parentheses(name: &str) -> bool {
 /// (`iterates(f, x, x0)`, `iterates(f, x, x0, n)`); `iterate` exactly 4
 /// (`iterate(f, x, x0, n)`); `solve` exactly 2 (`solve(eq, x)`, `solve(eq, [x, y])`);
 /// `piecewise` at least 2 (`piecewise(v1, c1, …)`, an odd count adding a final `else`
-/// value); `factor` and `expand` exactly 1, like every built-in not listed above.
+/// value); `if` takes 1 or 3 (`if(r)` is `piecewise(1, r, 0)`, `if(r, t, f)` is
+/// `piecewise(t, r, f)`); `factor` and `expand` exactly 1, like every built-in not listed
+/// above.
 pub fn builtin_accepts(name: &str, n: usize) -> bool {
     match name {
         "log" => (1..=2).contains(&n),

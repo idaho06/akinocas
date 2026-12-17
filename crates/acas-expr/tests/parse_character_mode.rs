@@ -75,7 +75,7 @@ fn greek_tables() {
     assert_eq!(GREEK_NAMES.len(), 24);
     assert_eq!(CHARACTER_MODE_GREEK.len(), 12);
     assert!(CHARACTER_MODE_GREEK.iter().all(|g| GREEK_NAMES.contains(g)));
-    assert_eq!(BUILTIN_FUNCTIONS.len(), 43);
+    assert_eq!(BUILTIN_FUNCTIONS.len(), 53);
 }
 
 // ---- Longest match against known names ----
