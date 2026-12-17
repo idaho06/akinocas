@@ -134,3 +134,23 @@ by tool reply and two screenshots, not picture by picture. Tags as above.
 3. ~~Add a `branch` argument to the MCP `simplify` and calculus tools~~ — done in Phase 22 (with `log` on `simplify`).
 4. 3D plots stay after v1; vector calculus (`grad`, `div`, `curl`, …) and the `.mth` loader need an
    owner decision on scope.
+
+## After Phase 23 (2026-12-17, HEAD `2a89029`): the Appendix A silent products
+
+[ADR 0064](../adr/0064-reserved-derive-built-ins.md). The source of the list is `DERIVE.HLP` of Derive 3.14 (checks 144–148), not the probes above. Replay `r13-reserved-builtins.txt`; the other 62 scenario files give the
+same results as before the phase, apart from the lines that used a name of the list.
+
+**Now evaluated** (were silent products or errors): `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`, `step`, `chi`, `if`, `perm`, `trace`, `dimension`, `element`, `identity_matrix`, `cross`, and the spellings
+`dif`, `product`, `erfc` (`erfc(0)` is `1`). In character mode `step(2)` is `1` (it was `2*e*p*s*t`) and `asec(2)` is `pi/3` (it was `a·sec(2)`).
+
+**Now an error that names the function** (`` `charpoly` is a Derive function that AkinoCAS does not implement ``): `charpoly`, `grad`, `div`, `laplacian`, `curl`, `potential`, `vector_potential`, `random`, `prime`,
+`next_prime`, `mods`, `numerator`, `denominator`, `quotient`, `remainder`, `poly_gcd`, `terms`, `factors`, `variables`, `lhs`, `rhs`, `append`, `delete_element`, `insert_element`, `replace_element`,
+`reverse_vector`, `select`, `approx`. A reserved name is also refused as a variable or a definition target, and in character mode it takes part in the longest match (`curlx` is `curl` then `x`).
+
+**Still a silent product** (out of scope by the owner's decision): statistics (`average rms var stdev fit normal`), finance (`pval fval pmt nper rate`), the Boolean operators and the utility-file functions
+(`tangent`, `outer`, `jacobian`). `average([1,2,3])` is `[e^2*a^2*g*r*v, …]` in character mode.
+
+**Differences from Derive:** `asec(x)` prints `acos(1/x)` (Derive `pi/2-asin(1/x)`); `acoth(2)`, `asech(1/2)`, `acsch(1)` print `atanh(1/2)`, `acosh(2)`, `asinh(1)` where Derive gives `ln(3)/2` (the engine does not fold
+`atanh(1/2)`); `step(0)` is `1/2` (Derive leaves it undefined); `if` of an undecidable condition prints as the `piecewise` it is.
+
+**Still open from the list above:** the session `digits`/radix (P11.10), polar plots, `tangent`, `?` as a list element, the `.mth` loader, 3D plots, trig root counts and order, the numeric `iterates` stop on repeat.

@@ -1,0 +1,53 @@
+# Phase 23: reserved Derive built-ins and the cheap ones (Derive checks 144-148)
+# character mode (the default)
+simplify asec(2)
+simplify asec(x)
+simplify acsc(2)
+simplify acoth(2)
+simplify asech(1/2)
+simplify acsch(1)
+simplify sech(0)
+simplify sech(x)
+simplify csch(x)
+approximate sech(1)
+simplify step(2)
+simplify step(0)
+simplify step(x)
+simplify chi(1,x,3)
+simplify chi(1,2,3)
+simplify if(x>0,x,0)
+simplify if(1>0,5,6)
+simplify if(x>0)
+simplify trace([[1,2],[3,4]])
+simplify dimension([1,2,3])
+simplify dimension([[1,2],[3,4],[5,6]])
+simplify perm(5,2)
+simplify identity_matrix(3)
+simplify element([7,8,9],2)
+simplify element([[1,2],[3,4]],2,1)
+simplify cross([1,2,3],[4,5,6])
+# reserved, not implemented: an error naming the function
+simplify charpoly([[1,2],[3,4]],x)
+simplify grad(x^2 y,[x,y])
+simplify random(10)
+simplify numerator(x/y)
+simplify curl(x)
+simplify stepx
+simplify prime
+# a name outside the list stays a product
+simplify average([1,2,3])
+simplify foo(3)
+# spellings
+simplify dif(x^2,x)
+simplify product(n,n,1,5)
+simplify erfc(1)
+# plots
+plot {"exprs":["step(x)","chi(1,x,3)","sech(x)","if(x>0,x,0)"],"xmin":-2,"xmax":4,"ymin":-1,"ymax":2,"transient":true}
+set_setting {"name":"input_mode","value":"word"}
+simplify step
+simplify chi
+simplify chi(1,x,3)
+simplify {"expr":"step := 1"}
+simplify asec(2)
+simplify stepx
+simplify trace(m)

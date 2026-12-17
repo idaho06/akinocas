@@ -4047,8 +4047,11 @@ Each step: test commit (Claude), feat commit (vibe, `time_limit` ≥ 2400 s, `sc
   Tests `acas-symplex/tests/` (Derive check 145 values) and `acas-expr/tests/`.
 - **P23.3** (done) `trace dimension perm element identity_matrix cross`: `acas-symplex/src/ops/matrix.rs` and `ops/integers.rs`, `builtin_accepts` arities (`element` 2 or 3, `perm` 2, `cross` 2, `identity_matrix` 1). Check 148.
 - **P23.4** (done) `if step chi`: `if(r,t,f)` → `piecewise(t, r, f)` with relation-level argument parsing, `step`, `chi` as `sign` rewrites, `chi` Greek rule, plots. Checks 146–147.
-- **P23.5** replay scenario `r13-reserved-builtins.txt`, `just ci`, `just mcp-smoke`, help text and MCP manual, a gap-report note, the table of reserved names reduced to what is still open.
+- **P23.5** (done 2026-12-17) replay scenario `r13-reserved-builtins.txt`, `just ci`, `just mcp-smoke`, help text and MCP manual, a gap-report note, the table of reserved names reduced to what is still open.
 
+- **As built:** the reservation and the parser (P23.1) took one vibe job; the names were registered in `acas-expr/src/names.rs` by hand and the plot evaluators (`acas-plot`), the engine functions (`acas-symplex`) and
+  `if` (`acas-expr` parser) were three parallel vibe jobs, each followed by a simplify pass; `just ci`, `just doc` and `just mcp-smoke` are green, the 63 scenario files replayed against the pre-phase binary differ only on the
+  lines that used a reserved or new name.
 - **Known limits:** `step(0)` is `1/2` where Derive leaves it undefined; the statistics, finance and Boolean names stay silent products; `charpoly`, the vector calculus names, `random`, `prime`, `next_prime`, the
   expression-decomposition group, the vector-editing group, `mods` and `approx` stay reserved, not implemented.
 
