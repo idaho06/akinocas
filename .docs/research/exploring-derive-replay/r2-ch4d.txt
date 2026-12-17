@@ -1,7 +1,0 @@
-approximate (x+sqrt(29)/2-7/2)*(x-sqrt(29)/2-7/2)
-approximate {"expr":"(x+sqrt(29)/2-7/2)*(x-sqrt(29)/2-7/2)","digits":6}
-factor {"expr":"x^2-7x+5","amount":"bogus"}
-# sums chapter 4 -> 5 teaser
-simplify 1+2+3+4
-simplify 1+2+3+4+5+6+7
-sum {"expr":"n","var":"n","lower":"1","upper":"100"}
