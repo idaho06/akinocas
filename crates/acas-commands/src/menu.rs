@@ -214,7 +214,8 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Clear plot", "plot.clear", &[]),
     ]),
     // Session: the four settings' submenus list their values
-    // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees).
+    // (Character/Word, Normal/Tight, Real/Complex, Radians/Degrees); Precision… and Radix…
+    // open forms instead.
     ("Session", &[
         ("Input mode", "session.input_mode", &[
             ("Character", Setting::InputMode(InputMode::Character)),
@@ -232,6 +233,8 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Radians", Setting::Angles(AngleUnit::Radian)),
             ("Degrees", Setting::Angles(AngleUnit::Degree)),
         ]),
+        ("Precision…", "session.precision", &[]),
+        ("Radix…", "session.radix", &[]),
     ]),
     // Help: the help pages.
     ("Help", &[

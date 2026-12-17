@@ -24,7 +24,9 @@ use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
 use crate::plot;
+use crate::precision_form;
 use crate::prefs_form;
+use crate::radix_form;
 use crate::registry::Registry;
 use crate::run;
 use crate::select;
@@ -192,7 +194,8 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
 /// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
 /// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands — the
-/// Session settings and their cycling, Declare variable, zoom, the theme, Quit, About, the
+/// Session settings and their cycling, the Session forms (Precision…, Radix…), Declare variable,
+/// zoom, the theme, Quit, About, the
 /// copies, Insert entry from Home — and the plot commands), or is refused with
 /// [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
@@ -323,6 +326,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "session.input_mode" | "session.multiplication" | "session.domain" | "session.angles" => {
             cycle_setting(state, id.as_str())
         }
+        "session.precision" => precision_form::open(state),
+        "session.radix" => radix_form::open(state),
         // Declare ▸ ….
         "declare.variable" | "declare.function" | "declare.vector" | "declare.matrix" => {
             declare_form::open(state, id.as_str())
@@ -514,13 +519,15 @@ fn keep_form_open(state: &mut AppState, form: form::FormState) -> Vec<Effect> {
 }
 
 /// `form.submit` of an App command's form: a plot form goes to its handler in
-/// [`plot`], which either finishes — closing the form back to the mode it was opened from
-/// (`return_mode`) — or puts it back open with the errors on the fields. A command with no such
-/// handler is refused with [`not_available`].
+/// [`plot`], a Session form (Precision…, Radix…) to its module, which either finishes — closing
+/// the form back to the mode it was opened from (`return_mode`) — or puts it back open with the
+/// errors on the fields. A command with no such handler is refused with [`not_available`].
 fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -> Vec<Effect> {
     match spec.id.as_str() {
         "app.preferences" => prefs_form::submit(state, spec, form),
         "app.reset_preferences" => prefs_form::submit_reset(state, &form),
+        "session.precision" => precision_form::submit(state, spec, form),
+        "session.radix" => radix_form::submit(state, spec, form),
         "declare.variable" | "declare.function" | "declare.vector" | "declare.matrix" => {
             declare_form::submit(state, spec, form)
         }

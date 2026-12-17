@@ -262,6 +262,23 @@ pub(crate) fn parse_int(text: &str, min: i64, max: i64) -> Result<i64, String> {
     }
 }
 
+/// The trimmed `text` parsed as a whole number in `min..=max` written in ASCII digits only — no
+/// sign, no decimal point: `Ok(value)`, else the error `a whole number from <min> to <max>`.
+/// Stricter than [`parse_int`], which accepts a sign: a count or a base a form asks for is
+/// digits only.
+pub(crate) fn parse_whole(text: &str, min: i64, max: i64) -> Result<i64, String> {
+    let trimmed = text.trim();
+    if !trimmed.is_empty()
+        && trimmed.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(value) = trimmed.parse::<i64>()
+        && (min..=max).contains(&value)
+    {
+        Ok(value)
+    } else {
+        Err(format!("a whole number from {min} to {max}"))
+    }
+}
+
 /// The fields an [`ArgKind::Bindings`] argument expands into when the form opens: when the
 /// selection `selection` is a non-root path
 /// inside the highlighted entry, `target` is the selected part and there is ONE `value` field

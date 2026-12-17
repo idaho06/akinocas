@@ -369,6 +369,10 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT, Always, no_args),
     ("session.angles", "Angles", "Switch between radians and degrees.",
         App, &[], HOME_SELECT, Always, no_args),
+    ("session.precision", "Precision", "Set the precision of results and the digits of approximations.",
+        App, &[], HOME_SELECT, Always, no_args),
+    ("session.radix", "Radix", "Set the base numbers are typed in and written in.",
+        App, &[], HOME_SELECT, Always, no_args),
     // The Declare menu, on the D prefix (Derive's letters: V variable, F function, R vector, M matrix).
     ("declare.variable", "Declare variable", "Declare the properties of a variable.",
         App, &["D V"], HOME_SELECT, Always, no_args),

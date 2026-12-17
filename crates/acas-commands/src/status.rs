@@ -3,7 +3,7 @@
 //! that text is an error or a warning. The status message ([`Message`]) lives here too.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_session::{AngleUnit, Domain, SessionSettings};
+use acas_session::{AngleUnit, Domain, MAX_DIGITS, MIN_DIGITS, Precision, SessionSettings};
 
 use crate::registry::Registry;
 use crate::state::AppState;
@@ -58,7 +58,12 @@ impl AppState {
     pub fn status_line(&self, registry: &Registry) -> StatusLine {
         StatusLine {
             mode: self.mode.name().into(),
-            settings: settings_text(self.session.settings()),
+            settings: settings_text(
+                self.session.settings(),
+                self.prefs
+                    .approximate_digits
+                    .clamp(i64::from(MIN_DIGITS), i64::from(MAX_DIGITS)) as u32,
+            ),
             text: self.status_text(registry),
             error: self
                 .message
@@ -73,8 +78,11 @@ impl AppState {
 }
 
 /// The status line's settings part: the session's parse-relevant settings (see
-/// [`StatusLine::settings`]).
-fn settings_text(settings: &SessionSettings) -> String {
+/// [`StatusLine::settings`]), with the precision and the bases appended when they are not the
+/// defaults: `mixed 12` / `approx 6` for a non-exact precision — its `digits`, else
+/// `default_digits`, the surface's own — and `base 16` / `base 10→2` for a base pair that is not
+/// 10/10 (input→output when they differ).
+fn settings_text(settings: &SessionSettings, default_digits: u32) -> String {
     let input_mode = match settings.input_mode {
         InputMode::Character => "char",
         InputMode::Word => "word",
@@ -91,7 +99,34 @@ fn settings_text(settings: &SessionSettings) -> String {
         AngleUnit::Radian => "rad",
         AngleUnit::Degree => "deg",
     };
-    [input_mode, implicit_mul, domain, angle_unit].join(" · ")
+    let mut parts: Vec<String> = vec![
+        input_mode.into(),
+        implicit_mul.into(),
+        domain.into(),
+        angle_unit.into(),
+    ];
+    // Digits alone, in Exact, are not shown: nothing is approximated by them.
+    if let Some(word) = match settings.precision {
+        Precision::Exact => None,
+        Precision::Mixed => Some("mixed"),
+        Precision::Approximate => Some("approx"),
+    } {
+        parts.push(format!(
+            "{} {}",
+            word,
+            settings.digits.unwrap_or(default_digits)
+        ));
+    }
+    // The decimal pair shows nothing.
+    const DECIMAL: u32 = 10;
+    if settings.radix_in == settings.radix_out {
+        if settings.radix_in != DECIMAL {
+            parts.push(format!("base {}", settings.radix_in));
+        }
+    } else {
+        parts.push(format!("base {}→{}", settings.radix_in, settings.radix_out));
+    }
+    parts.join(" · ")
 }
 
 /// What the status line shows, apart from the app's own time part.
@@ -100,7 +135,9 @@ pub struct StatusLine {
     /// The mode, upper case (see [`crate::Mode::name`]): `HOME`, `AUTHOR`, `SELECT`, `PLOT`,
     /// `FORM`, `MENU`, `PALETTE`, `HELP`.
     pub mode: String,
-    /// The parse-relevant settings: `char · normal · real · rad`.
+    /// The parse-relevant settings: `char · normal · real · rad`, plus ` · mixed 12` /
+    /// ` · approx 6` when the precision is not Exact and ` · base 16` / ` · base 10→2` when
+    /// the bases are not 10/10.
     pub settings: String,
     /// The message, or else the highlighted entry's origin (see [`AppState::status_text`]).
     pub text: String,

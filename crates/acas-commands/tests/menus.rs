@@ -130,6 +130,8 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Implicit multiplication", "session.multiplication"),
             ("Domain", "session.domain"),
             ("Angles", "session.angles"),
+            ("Precision…", "session.precision"),
+            ("Radix…", "session.radix"),
         ],
     ),
     (
@@ -503,6 +505,6 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     assert_eq!(letters("File"), "nopsaexrftq");
     // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");
-    assert_eq!(letters("Session"), "imda");
+    assert_eq!(letters("Session"), "imdapr");
     assert_eq!(letters("Help"), "kia");
 }

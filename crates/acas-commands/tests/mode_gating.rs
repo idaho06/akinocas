@@ -106,6 +106,8 @@ fn math_author_entry_and_select_commands_do_not_run_in_plot() {
         "nav.next",
         "select.start",
         "session.input_mode",
+        "session.precision",
+        "session.radix",
     ] {
         assert!(!spec_runs_in(id, Mode::Plot), "{id} does not run in Plot");
     }
