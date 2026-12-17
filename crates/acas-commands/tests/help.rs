@@ -483,7 +483,7 @@ fn function_section_rows() -> Vec<HelpRow> {
 }
 
 /// The forms of a row: one signature per line of its keys.
-fn forms(row: &HelpRow) -> Vec<&str> {
+fn row_forms(row: &HelpRow) -> Vec<&str> {
     row.keys.lines().map(str::trim).collect()
 }
 
@@ -517,8 +517,8 @@ fn forms_accept(forms: &[&str], n: usize) -> bool {
 /// The documented forms of `name` in `rows`: the forms of its row.
 fn forms_of<'a>(rows: &'a [HelpRow], name: &str) -> Vec<&'a str> {
     rows.iter()
-        .find(|row| row.keys.split('(').next().is_some_and(|n| n.trim() == name))
-        .map(forms)
+        .find(|row| row_name(row) == name)
+        .map(row_forms)
         .unwrap_or_else(|| panic!("no row for {name}"))
 }
 
@@ -528,7 +528,7 @@ fn every_function_has_a_row_with_a_description_in_the_built_in_functions_section
     for name in function_names() {
         let row = rows
             .iter()
-            .find(|r| r.keys.split('(').next().is_some_and(|n| n.trim() == name))
+            .find(|r| row_name(r) == name)
             .unwrap_or_else(|| panic!("no row for {name}"));
         assert!(row.label.ends_with('.') && row.label.len() > 8, "{row:?}");
         assert!(!row.detail.is_empty(), "{row:?}");
@@ -566,10 +566,7 @@ fn the_forms_of_a_function_are_together_in_its_one_row() {
             assert!(forms.contains(form), "{name}: {form} not in {forms:?}");
         }
     }
-    let names: Vec<&str> = rows
-        .iter()
-        .map(|r| r.keys.split('(').next().unwrap_or(""))
-        .collect();
+    let names: Vec<&str> = rows.iter().map(row_name).collect();
     let unique: BTreeSet<&&str> = names.iter().collect();
     assert_eq!(
         names.len(),
@@ -580,11 +577,7 @@ fn the_forms_of_a_function_are_together_in_its_one_row() {
 
 #[test]
 fn the_functions_page_shows_the_same_forms() {
-    let page_rows: Vec<HelpRow> = functions_page()
-        .sections
-        .into_iter()
-        .flat_map(|s| s.rows)
-        .collect();
+    let page_rows = function_rows();
     for name in function_names() {
         let forms = forms_of(&page_rows, name);
         for n in 0..=6 {

@@ -75,6 +75,10 @@ type TableRow = (&'static str, &'static str, &'static str);
 /// One section of a help table: `(heading, rows)`.
 type TableSection = (&'static str, &'static [TableRow]);
 
+/// The heading of the functions page's constants section; [`built_in_functions_section`]
+/// skips that section, so the heading lives in one place.
+const CONSTANTS_HEADING: &str = "Constants";
+
 /// The page a `(heading, rows)` table builds: each row's three strings become the owned
 /// fields of a [`HelpRow`].
 fn table_page(title: &str, sections: &[TableSection]) -> HelpPage {
@@ -291,7 +295,7 @@ pub fn functions_page() -> HelpPage {
             ("factor(u)", "The factored form of u.", "factor(x^2 - 1) → (x + 1)*(x - 1)"),
             ("expand(u)", "The expanded form of u.", "expand((x + 1)^3) → x^3 + 3*x^2 + 3*x + 1"),
         ]),
-        ("Constants", &[
+        (CONSTANTS_HEADING, &[
             ("pi", "The ratio of a circle's circumference to its diameter.", "cos(pi) → -1"),
             ("e", "Euler's number.", "exp(1) → e"),
             ("i", "The imaginary unit.", "i^2 → -1"),
@@ -383,7 +387,7 @@ fn built_in_functions_section() -> HelpSection {
         rows: functions_page()
             .sections
             .into_iter()
-            .filter(|section| section.heading != "Constants")
+            .filter(|section| section.heading != CONSTANTS_HEADING)
             .flat_map(|section| section.rows)
             .collect(),
     }
