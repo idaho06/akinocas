@@ -108,10 +108,9 @@ fn subterm_value(
 /// The value of one maximal numeric subterm under `Precision::Mixed`. An exact rational is
 /// left as it is (`1/3` stays `1/3`). A complex number whose real part is rational keeps that
 /// part exact and approximates the imaginary one, so a root of `x^2 - 5x + 7 = 0` becomes
-/// `5/2 - 0.866025*i`. A product, quotient or negation is rebuilt operand by operand, so a
-/// rational operand stays exact beside a decimal one (`3*sqrt(2)` → `3*1.41421`). Any other
-/// number is approximated as a whole (see [`decimal_value`]), so a sum of a rational and a real
-/// irrational (`1/3 + sqrt(2)`) becomes `1.74755`.
+/// `5/2 - 0.866025*i`. Any other number is approximated as a whole (see [`decimal_value`]), so
+/// `3*sqrt(2)` becomes `4.24264` and a sum of a rational and a real irrational
+/// (`1/3 + sqrt(2)`) becomes `1.74755`.
 fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
     let value = to_ex(&ctx, expr, settings)?.eval();
@@ -126,16 +125,7 @@ fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr
     {
         return rational_and_decimal_imag(&re_value, &im, digits);
     }
-    match expr {
-        Expr::Node(head @ (Head::Mul | Head::Div | Head::Neg), children) => {
-            let children = children
-                .iter()
-                .map(|child| mixed_value(child, digits, settings))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            Ok(Expr::Node(head.clone(), children))
-        }
-        _ => decimal_value(expr, digits, settings),
-    }
+    decimal_value(expr, digits, settings)
 }
 
 /// The expression `re + im*i` with the rational `re_value` kept exact and `im` approximated to
@@ -258,13 +248,34 @@ fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Ex
 /// which the lexer refuses with [`LexErrorKind::NumberTooLarge`]) is too large, not an internal
 /// error; any other parse failure is.
 fn parse_printed(text: &str) -> Result<Expr, EngineError> {
-    parse_canonical(text).map_err(|e| match e.kind {
-        ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => EngineError::TooLarge(format!(
-            "the result needs a power of ten beyond ±{}",
-            Decimal::MAX_EXP10
-        )),
-        _ => EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}")),
-    })
+    parse_canonical(text)
+        .map(hoist_sign)
+        .map_err(|e| match e.kind {
+            ParseErrorKind::Lex(LexErrorKind::NumberTooLarge) => EngineError::TooLarge(format!(
+                "the result needs a power of ten beyond ±{}",
+                Decimal::MAX_EXP10
+            )),
+            _ => EngineError::Internal(format!("symplex's decimal {text:?} does not parse: {e:?}")),
+        })
+}
+
+/// A product whose first factor is a negation becomes the negation of the product: the
+/// canonical parse reads the printed `-0.866025*i` as `(-0.866025)*i`, which a sum would print
+/// as `x + (-0.866025*i)`; as `-(0.866025*i)` it prints as `x - 0.866025*i`.
+fn hoist_sign(expr: Expr) -> Expr {
+    match expr {
+        Expr::Node(Head::Mul, mut factors) => match factors.first() {
+            Some(Expr::Node(Head::Neg, inner)) if inner.len() == 1 => {
+                let Expr::Node(_, mut inner) = factors.remove(0) else {
+                    unreachable!("the first factor is a negation");
+                };
+                factors.insert(0, inner.remove(0));
+                Expr::Node(Head::Neg, vec![Expr::Node(Head::Mul, factors)])
+            }
+            _ => Expr::Node(Head::Mul, factors),
+        },
+        other => other,
+    }
 }
 
 /// The exact value of a numeric subterm that has no finite decimal form, when that value is
