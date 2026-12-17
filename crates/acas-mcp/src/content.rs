@@ -100,6 +100,14 @@ results never contain them. `re`, `im`, `conj` and `phase` take the real part, t
 conjugate and the argument of a complex expression (also typed `conjugate` and `arg`); `simplify` and
 `expand` give a quotient with a complex denominator as `re + im*i`.
 
+Derive's reciprocal functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech` and `acsch`, the vector and
+matrix functions `trace`, `dimension` (a matrix's row count), `element`, `identity_matrix` and `cross`, `perm`,
+the unit step `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (1 between `a` and `b`, 0 outside) and the conditional
+`if(r, t, f)` (`piecewise(t, r, f)`; `if(r)` is 1 or 0) are built in. The other functions of Derive's own list that
+the engine lacks (`charpoly`, `grad`, `div`, `curl`, `random`, `prime`, `numerator`, `lhs`, `append`, `select`, …) are
+reserved: using one is an error that names it, never a product of letters. `dif`, `product` and `erfc` are accepted
+spellings of `diff`, `prod` and `Erfc`.
+
 Read the `acas://syntax` resource for the input syntax (implicit multiplication `2x`, `sin x`,
 `x^2`, `#n` for entry n, `:=` to define), and fetch the `start_session` prompt for a guided
 start. The session entries are also served as the subscribable resource `acas://entries` — a

@@ -105,6 +105,10 @@ pub fn syntax_page() -> HelpPage {
             ("sqrt(x)", "The square root.", "F5"),
             ("ln(x)", "The natural logarithm; log(x) is the same.", "F5"),
             ("abs(x)", "The absolute value.", "F5"),
+            ("step(x)", "The unit step, sign(x)/2 + 1/2; chi(a, x, b) is 1 between a and b and 0 outside.", "F5"),
+            ("if(x > 0, x, 0)", "Derive's conditional, a piecewise with the condition first; if(r) is 1 when r holds and 0 otherwise.", "F6b"),
+            ("sech(x)", "Also csch, asec, acsc, acoth, asech and acsch; trace, dimension, element, identity_matrix, cross and perm.", "F5"),
+            ("grad(f)", "A Derive function AkinoCAS lacks (grad, charpoly, random, …) is an error that names it.", "F7"),
             ("f(x) := x^2", "Define a user function.", "S3"),
         ]),
         ("Operators", &[

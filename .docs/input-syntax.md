@@ -166,6 +166,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   - hyperbolic: `sinh`, `cosh`, `tanh`, `coth`, `asinh`, `acosh`, `atanh`;
   - special: `erf`, `gamma`, `comb` (binomial coefficient), `max`, `min`, `mod`, `gcd`, `lcm`;
   - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`;
+  - Derive's reciprocal and inverse functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (`chi` is also the Greek letter: a function only before `(` in word mode)
+    and `perm(n, k)`; the conditional `if(r, t, f)` / `if(r)`, which the parser reads as `piecewise(t, r, f)` / `piecewise(1, r, 0)` (ADR 0064);
+  - vectors and matrices: `trace(m)`, `dimension(v)` (a matrix's row count), `element(v, k)` / `element(m, j, k)`, `identity_matrix(n)`, `cross(u, v)`;
   - complex parts ([ADR 0048](adr/0048-complex-part-functions-and-rectangular-form.md)): `re`, `im`, `conj`, `phase`,
     also typed `conjugate` and `arg`; replies and files spell only `conj` and `phase`.
 
