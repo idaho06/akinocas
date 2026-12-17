@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AkinoCAS
+GenericName=Computer algebra system
+Comment=A keyboard-first computer algebra system
+Exec=akinocas %F
+Icon=akinocas
+Terminal=false
+Categories=Education;Math;
+MimeType=application/x-akinocas;
+Keywords=algebra;calculus;math;plot;

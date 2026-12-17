@@ -65,10 +65,11 @@ app_version := replace_regex(`cargo pkgid -p acas-app`, '^.*[#@]', '')
 # Inno Setup 7's compiler; winget installs it per user (`winget install JRSoftware.InnoSetup.7`)
 iscc := env_var_or_default("ISCC", env_var_or_default("LOCALAPPDATA", "") + '\Programs\Inno Setup 7\ISCC.exe')
 
-# Regenerate the icon's .ico and the window icon from packaging/icon/akinocas.svg (needs ImageMagick)
+# Regenerate the icon's .ico, the AppImage icon and the window icon from packaging/icon/akinocas.svg (needs ImageMagick)
 icon:
     magick -background none packaging/icon/akinocas.svg -define icon:auto-resize=256,64,48,32,24,16 packaging/windows/akinocas.ico
     magick -background none packaging/icon/akinocas.svg -resize 64x64 -depth 8 rgba:crates/acas-app/assets/icon/akinocas-64.rgba
+    magick -background none packaging/icon/akinocas.svg -resize 256x256 -depth 8 packaging/linux/akinocas.png
 
 # Third-party notices of the shipped crates (needs cargo-about: `cargo install cargo-about --locked --features cli`)
 notices:
@@ -82,6 +83,11 @@ release:
 [windows]
 package: release notices
     & "{{iscc}}" /Q "/DAppVersion={{app_version}}" "/DSrc={{justfile_directory()}}" packaging/windows/akinocas.iss
+
+# The Linux AppImage, target/package/akinocas-<version>-x86_64.AppImage (Linux; needs Docker and cargo-about; builds on Debian 11 so it runs on older distributions)
+[linux]
+appimage: notices
+    docker run --rm -v "{{justfile_directory()}}:/src" -v akinocas-cargo:/usr/local/cargo/registry -v akinocas-rustup:/usr/local/rustup -e VERSION={{app_version}} -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -w /src rust:1-bullseye packaging/linux/appimage.sh
 
 # Remove build output
 clean:
