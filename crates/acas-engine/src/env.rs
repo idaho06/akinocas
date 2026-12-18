@@ -82,12 +82,13 @@ impl Env {
                 }
             }
             Expr::Node(head, children) => {
-                if let Some(bound) = expr.bound_variable() {
-                    // A binder: its body (child 0) does not expand the bound variable; the
-                    // bound variable itself (child 1) and a limit's direction (child 3) are
-                    // kept; the other children are outside the binding.
+                let bound = expr.bound_variables();
+                if !bound.is_empty() {
+                    // A binder: its body (child 0) does not expand the bound variables; the
+                    // bound variables themselves (child 1) and a limit's direction (child 3)
+                    // are kept; the other children are outside the binding.
                     let mut inner = shadowed.to_vec();
-                    inner.push(bound.clone());
+                    inner.extend(bound.iter().map(|name| (*name).clone()));
                     let walked = children
                         .iter()
                         .enumerate()
