@@ -222,6 +222,22 @@ fn bigint_in_base(digits: &str, base: u32) -> Option<BigInt> {
     Some(value)
 }
 
+/// `base` factored as `2^twos · 5^fives · rest`, in u32 arithmetic: a fraction in `base` is a
+/// finite decimal exactly when `rest` is 1, and its power of ten is then
+/// `max(twos, fives) · (fraction digits)`.
+fn factor_two_five(base: u32) -> (u32, u32, u32) {
+    let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
+    while rest % 2 == 0 {
+        rest /= 2;
+        twos += 1;
+    }
+    while rest % 5 == 0 {
+        rest /= 5;
+        fives += 1;
+    }
+    (twos, fives, rest)
+}
+
 /// The power a superscript char stands for: `²` → 2, `³` → 3, anything else `None`.
 fn superscript_power(c: char) -> Option<u32> {
     match c {
@@ -518,15 +534,7 @@ impl<'a> Lexer<'a> {
         // power of ten is `max(a, b) · frac_len` — computable from `frac_len` alone, so an
         // absurd fraction is refused here, before the digit accumulation and the
         // denominator power whose cost grows with it.
-        let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
-        while rest % 2 == 0 {
-            rest /= 2;
-            twos += 1;
-        }
-        while rest % 5 == 0 {
-            rest /= 5;
-            fives += 1;
-        }
+        let (twos, fives, rest) = factor_two_five(base);
         // A fraction length that does not fit a u32 is too large to power, and a finite
         // decimal whose `k = max(a, b) · frac_len` is past ±MAX_EXP10 is NumberTooLarge.
         let Ok(frac32) = u32::try_from(frac_len) else {
@@ -578,22 +586,17 @@ impl<'a> Lexer<'a> {
                 space_before,
             });
         } else {
-            // Not a finite decimal: the exact quotient in normal form, as `Int / Int` tokens.
+            // Not a finite decimal: the exact quotient in normal form, as `Int / Int` tokens
+            // when the denominator is not 1.
             let value = BigRational::new(numerator, denominator);
             let num = value.numer().clone();
             let den = value.denom().clone();
-            if den == BigInt::from(1u32) {
-                tokens.push(Token {
-                    kind: TokenKind::Int(num),
-                    span,
-                    space_before,
-                });
-            } else {
-                tokens.push(Token {
-                    kind: TokenKind::Int(num),
-                    span: span.clone(),
-                    space_before,
-                });
+            tokens.push(Token {
+                kind: TokenKind::Int(num),
+                span: span.clone(),
+                space_before,
+            });
+            if den != BigInt::from(1u32) {
                 tokens.push(Token {
                     kind: TokenKind::Slash,
                     span: span.clone(),
