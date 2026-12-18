@@ -362,3 +362,59 @@ fn a_defined_argument_is_expanded_before_it_replaces_the_parameter() {
         Ok(node(Head::Diff, vec![pow(int(3), int(3)), int(3), int(1)]))
     );
 }
+
+// ---------------------------------------------------------------- list generators
+// A solve with a vector of unknowns binds every name in the vector, so definitions do not
+// expand inside the equation body or the unknowns vector.
+
+#[test]
+fn a_solve_vector_keeps_its_unknowns_symbolic() {
+    // x := 3: solve(x + y = 5, [x, y]) stays solve(x + y = 5, [x, y]).
+    let defs = [(sym("x"), int(3))];
+    let body = eq(add(vec![sym("x"), sym("y")]), int(5));
+    let unknowns = vector(vec![sym("x"), sym("y")]);
+    let e = func("solve", vec![body.clone(), unknowns.clone()]);
+    assert_eq!(expand(&defs, &e), Ok(e));
+}
+
+#[test]
+fn a_solve_vector_expands_names_outside_its_unknowns() {
+    // x := 3, a := 2: solve(a·x + y = 5, [x, y]) → solve(2·x + y = 5, [x, y]).
+    let defs = [(sym("x"), int(3)), (sym("a"), int(2))];
+    let body = eq(add(vec![mul(vec![sym("a"), sym("x")]), sym("y")]), int(5));
+    let unknowns = vector(vec![sym("x"), sym("y")]);
+    let e = func("solve", vec![body, unknowns.clone()]);
+    let expected_body = eq(add(vec![mul(vec![int(2), sym("x")]), sym("y")]), int(5));
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(func("solve", vec![expected_body, unknowns]))
+    );
+}
+
+// ---------------------------------------------------------------- expansion size cap
+// Diamond definitions (each one twice the previous) grow the expanded tree exponentially.
+// A work cap refuses the expansion before it exhausts memory.
+
+#[test]
+fn a_diamond_definition_chain_over_the_work_cap_is_too_large() {
+    // a1 := x + x, a2 := a1 + a1, …: each level doubles the expanded tree.
+    let mut defs: Vec<(Expr, Expr)> = vec![(sym("a1"), add(vec![sym("x"), sym("x")]))];
+    for i in 2..=30 {
+        let prev = sym(&format!("a{}", i - 1));
+        defs.push((sym(&format!("a{i}")), add(vec![prev.clone(), prev])));
+    }
+    let result = expand(&defs, &sym("a30"));
+    assert!(matches!(result, Err(EngineError::TooLarge(_))));
+}
+
+#[test]
+fn a_shallow_diamond_chain_within_the_work_cap_expands() {
+    // A small chain stays under the cap and expands normally.
+    let defs = [
+        (sym("a1"), add(vec![sym("x"), sym("x")])),
+        (sym("a2"), add(vec![sym("a1"), sym("a1")])),
+        (sym("a3"), add(vec![sym("a2"), sym("a2")])),
+    ];
+    let result = expand(&defs, &sym("a3"));
+    assert!(result.is_ok());
+}

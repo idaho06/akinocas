@@ -1,12 +1,14 @@
 //! The innermost-first evaluation order. [`run_ordered`] walks a request's expression in
 //! post-order and sends one request per node that is not a leaf, with the children's results
 //! already in place. Invariants: every node request carries only the time left of the job's
-//! limit, a node's single result replaces the node, and a failure after the tree has changed
-//! returns the partially evaluated tree with a partial-result note — `Cancelled` always
-//! propagates as an error.
+//! limit, a node's single result replaces the node, a binder node is sent as one request with
+//! only its outside children (bounds, point, order) reduced first, and a failure after the
+//! tree has changed returns the partially evaluated tree with a partial-result note —
+//! `Cancelled` always propagates as an error.
 
 use std::time::Instant;
 
+use acas_expr::ast::BinderRole;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 
 use crate::{
@@ -19,9 +21,11 @@ use crate::{
 /// non-leaf expression whose root is not a definition: the expression is walked in post-order,
 /// each node that is not a leaf is sent as its own request (children already replaced by their
 /// results, `time_limit_ms` cut to the time left of one deadline), and the root's own response
-/// is returned once it succeeds with exactly one result. When a node fails after at least one
-/// result changed the tree, the partially evaluated tree is returned with a `…; partial
-/// result` note; with no progress the error itself is returned.
+/// is returned once it succeeds with exactly one result. A binder node goes as one request
+/// with its body and bound variable; only its outside children are reduced first, because a
+/// standalone body request has the definitions but not the binder. When a node fails after at
+/// least one result changed the tree, the partially evaluated tree is returned with a
+/// `…; partial result` note; with no progress the error itself is returned.
 pub fn run_ordered(
     engine: &mut impl Engine,
     req: &EngineRequest,
@@ -38,10 +42,11 @@ pub fn run_ordered(
         start: Instant::now(),
         expand_with: expand_vars(req),
         cancel,
+        warnings: Vec::new(),
     };
     let walked = walker.walk(&mut tree);
     match walked {
-        Ok(response) => response,
+        Ok(response) => walker.merge_warnings(response),
         Err(failure) => {
             if matches!(&failure, WalkError::Error(EngineError::Cancelled)) {
                 return Err(EngineError::Cancelled);
@@ -50,11 +55,11 @@ pub fn run_ordered(
                 return Err(failure.into_error());
             }
             let reason = failure.reason();
-            Ok(EngineOutput {
+            walker.merge_warnings(Ok(EngineOutput {
                 results: vec![tree],
                 note: Some(format!("{reason}; partial result")),
                 warning: None,
-            })
+            }))
         }
     }
 }
@@ -96,38 +101,59 @@ fn expand_vars(req: &EngineRequest) -> Option<Vec<Name>> {
 
 /// The pieces every node request shares: the engine to send to, the request each node request
 /// is cloned from, the deadline every sub-request's time limit is cut to, the variables an
-/// Expand fills in, and the cancellation token.
+/// Expand fills in, the cancellation token, and the warnings every sub-response carried.
 struct Walker<'a, E: Engine> {
     engine: &'a mut E,
     req: &'a EngineRequest,
     start: Instant,
     expand_with: Option<Vec<Name>>,
     cancel: &'a CancelToken,
+    warnings: Vec<String>,
 }
 
 impl<E: Engine> Walker<'_, E> {
     /// Walks `root` in post-order, reducing its children and then sending the root itself;
     /// returns the root's own response when it succeeds with exactly one result.
     fn walk(&mut self, root: &mut Expr) -> Result<EngineResponse, WalkError> {
-        if let Expr::Node(_, children) = root {
-            for child in children.iter_mut() {
-                self.reduce(child)?;
-            }
-        }
+        self.reduce_children(root)?;
         let response = self.send(root.clone());
         single(&response)?;
         Ok(response)
     }
 
     /// Replaces `node` by the engine's result for it, after reducing its children. A leaf is
-    /// left alone and never sent.
+    /// left alone and never sent. A warning the sub-response carried is collected so the final
+    /// output keeps it.
     fn reduce(&mut self, node: &mut Expr) -> Result<(), WalkError> {
-        if let Expr::Node(_, children) = node {
-            for child in children.iter_mut() {
-                self.reduce(child)?;
-            }
+        self.reduce_children(node)?;
+        if matches!(node, Expr::Node(..)) {
             let response = self.send(node.clone());
+            if let Ok(EngineOutput {
+                warning: Some(warning),
+                ..
+            }) = &response
+            {
+                self.warnings.push(warning.clone());
+            }
             *node = single(&response)?;
+        }
+        Ok(())
+    }
+
+    /// Reduces the children of `node` that lie outside any binding: every child of a
+    /// non-binder, and a binder's [`BinderRole::Outside`] children. A binder's body, bound
+    /// variable and limit direction stay untouched.
+    fn reduce_children(&mut self, node: &mut Expr) -> Result<(), WalkError> {
+        let roles: Vec<Option<BinderRole>> = match node {
+            Expr::Node(_, children) => (0..children.len()).map(|i| node.binder_role(i)).collect(),
+            _ => Vec::new(),
+        };
+        if let Expr::Node(_, children) = node {
+            for (i, child) in children.iter_mut().enumerate() {
+                if matches!(roles[i], None | Some(BinderRole::Outside)) {
+                    self.reduce(child)?;
+                }
+            }
         }
         Ok(())
     }
@@ -144,6 +170,25 @@ impl<E: Engine> Walker<'_, E> {
         }
         sub.time_limit_ms = remaining_ms(self.req.time_limit_ms, self.start);
         self.engine.run(&sub, self.cancel)
+    }
+
+    /// Attaches the collected sub-response warnings to an `Ok` output, combined with any
+    /// warning the output already carries. An `Err` passes through unchanged.
+    fn merge_warnings(&self, response: EngineResponse) -> EngineResponse {
+        if self.warnings.is_empty() {
+            return response;
+        }
+        match response {
+            Ok(mut output) => {
+                let mut all = self.warnings.clone();
+                if let Some(warning) = output.warning.take() {
+                    all.push(warning);
+                }
+                output.warning = Some(all.join("; "));
+                Ok(output)
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

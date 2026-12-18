@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.1 — 2026-12-18
+
+Bug fixes in the engine's definition expansion and innermost-first evaluation order.
+
+### Fixed
+
+- **Innermost first** no longer sends a binder body (derivative, integral, sum, …) as a
+  standalone sub-request: the sub-request carried the definitions but not the enclosing binder,
+  so a definition of the bound variable expanded inside the body and silently changed the
+  answer. A binder is now sent as one request with its body; the parts around it, and its
+  bounds, still reduce first.
+- **Definitions** no longer expand inside a `solve` with a vector of unknowns: the binder walk
+  now recognizes every bound name, not just a single symbol.
+- **Innermost first** keeps the warnings a sub-expression raised (for example the singularity
+  caveat of a definite integral) instead of dropping them when the sub-result replaces the node.
+- **Definitions** refuse an expansion that visits too many nodes (`TooLarge`), so diamond
+  definitions (`a1 := x + x`, `a2 := a1 + a1`, …) can no longer exhaust memory.
+
 ## 1.0.0 — 2026-12-17
 
 The first stable release. Session files (`*.acas`) keep opening in every 1.x version, and the
