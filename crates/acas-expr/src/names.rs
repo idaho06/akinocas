@@ -437,15 +437,25 @@ impl UserNames {
 /// Whether `name` is a known name in character mode: a built-in function, an unimplemented
 /// function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
 /// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 12
-/// character-mode Greek names, or a user-defined name.
+/// character-mode Greek names ([`CHARACTER_MODE_GREEK`]), or a user-defined name. A built-in
+/// function that is also a Greek name outside those 12 (`chi`) is not one: in character mode
+/// `2chi` is `2·c·h·i`, and `chi` is a function only before `(` in word mode.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
-    is_builtin_function(name)
+    (is_builtin_function(name) && !is_non_character_mode_greek(name))
         || is_unimplemented_function(name)
         || CONSTANTS.contains(&name)
         || canonical_constant(name).is_some()
         || canonical_function(name).is_some()
         || CHARACTER_MODE_GREEK.contains(&name)
         || user.get(name).is_some()
+}
+
+/// Whether `name` is a Greek letter name outside the 12 [`CHARACTER_MODE_GREEK`] names: those
+/// are never split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`), so a built-in
+/// function among them (`chi`) is not a character-mode name either; in word mode every Greek
+/// name is recognised.
+fn is_non_character_mode_greek(name: &str) -> bool {
+    GREEK_NAMES.contains(&name) && !CHARACTER_MODE_GREEK.contains(&name)
 }
 
 /// The directions of a one-sided limit, `lim(f, x, p, left)`; in character mode these
@@ -502,11 +512,13 @@ pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
 
 /// The byte length of the longest known name in character mode: the longest built-in
 /// function (the matrix functions, list generators, command functions and the piecewise
-/// function included), unimplemented function, constant, constant alias, function
+/// function included, but not one that is a Greek name outside [`CHARACTER_MODE_GREEK`], see
+/// [`is_character_mode_name`]), unimplemented function, constant, constant alias, function
 /// alias, character-mode Greek name, or user-defined name.
 fn longest_known_name_len(user: &UserNames) -> usize {
     BUILTIN_FUNCTIONS
         .iter()
+        .filter(|name| !is_non_character_mode_greek(name))
         .chain(MATRIX_FUNCTIONS.iter())
         .chain(SPECIAL_FUNCTIONS.iter())
         .chain(LIST_GENERATORS.iter())

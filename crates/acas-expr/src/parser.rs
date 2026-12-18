@@ -1501,8 +1501,10 @@ impl<'a> Parser<'a> {
                 // `name_operand` when the product loop reaches it, not here.
                 TokenKind::Name(raw) if is_unimplemented_function(raw) => false,
                 TokenKind::Name(raw) => {
-                    let after = greek_letter_name(raw).unwrap_or(raw.as_str());
-                    !self.is_function(after, self.peek_kind_at(self.pos + 1))
+                    // Normalized like the argument parse above, so a following function
+                    // alias (`conjugate`) is a function here, not an ambiguous factor.
+                    let after = normalize_name(raw.as_str());
+                    !self.is_function(&after, self.peek_kind_at(self.pos + 1))
                 }
                 _ => false,
             };
