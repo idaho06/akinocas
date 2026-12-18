@@ -14,10 +14,10 @@ pub const MIN_RADIX: u32 = 2;
 /// The largest base numbers are written in.
 pub const MAX_RADIX: u32 = 36;
 
-/// The largest `|exp10|` a decimal is written positionally in another base; past it the
-/// decimal's own base-10 text is written instead, so a huge exponent never builds a huge
-/// positional string.
-const MAX_POSITIONAL_EXP10: u32 = 1_000;
+/// The largest `|exp10|` a decimal is written out digit by digit — positionally in another
+/// base, or in decimal-point form in base 10; past it the compact `{mantissa}e{exp10}` text
+/// is written instead, so a huge exponent never builds a huge string.
+pub(crate) const MAX_POSITIONAL_EXP10: u32 = 1_000;
 
 /// The base-10 radix: the base canonical text writes numbers in, and the one a session or a
 /// context reads them in when it does not say otherwise.
@@ -48,16 +48,18 @@ pub fn written_integer(n: &BigInt, radix: u32) -> String {
 }
 
 /// Writes the exact value `mantissa · 10^exp10` of `d` positionally in `radix` (clamped into
-/// 2..=36), keeping `digits` significant digits when the fraction does not terminate in the
-/// base. The integer part is written like [`written_integer`] and never truncated; a
-/// terminating fraction is written exactly, with no trailing zeros (`1.5` is `1.1` in base
-/// 2, `0.25` is `0.01`); a non-terminating one is written by repeated multiplication,
-/// truncated toward zero, counting `digits` from the first non-zero digit of the whole value
-/// (leading zeros after the point of a value below 1 do not count). When the value cannot be
-/// written positionally — [`Decimal::value`] is `None` or `|exp10|` is above 1000 — the
+/// 2..=36), keeping `digits` significant digits — at least 1, clamped like
+/// [`NumberStyle::new`] — when the fraction does not terminate in the base. The integer part
+/// is written like [`written_integer`] and never truncated; a terminating fraction is
+/// written exactly, with no trailing zeros (`1.5` is `1.1` in base 2, `0.25` is `0.01`); a
+/// non-terminating one is written by repeated multiplication, truncated toward zero,
+/// counting `digits` from the first non-zero digit of the whole value (leading zeros after
+/// the point of a value below 1 do not count). When the value cannot be written positionally
+/// — [`Decimal::value`] is `None` or `|exp10|` is above [`MAX_POSITIONAL_EXP10`] — the
 /// decimal's own base-10 text is written instead.
 pub fn decimal_in_base(d: &Decimal, radix: u32, digits: u32) -> String {
     let radix = radix.clamp(MIN_RADIX, MAX_RADIX);
+    let digits = digits.max(1);
     if d.exp10.unsigned_abs() > MAX_POSITIONAL_EXP10 {
         return base_ten_text(d);
     }
@@ -140,12 +142,13 @@ pub fn decimal_in_base(d: &Decimal, radix: u32, digits: u32) -> String {
 
 /// The decimal digits an approximation needs so that `digits` digits written in `radix` are
 /// right: `digits` itself in base 10, else `ceil(digits · log10(radix)) + 2` — two guard digits
-/// on top of the exact conversion.
+/// on top of the exact conversion, saturating at `u32::MAX`.
 pub fn working_digits(digits: u32, radix: u32) -> u32 {
     if radix == RADIX_TEN {
         return digits;
     }
-    (f64::from(digits) * f64::from(radix).log10()).ceil() as u32 + 2
+    // The float-to-u32 cast saturates at u32::MAX, and the guard digits saturate with it.
+    ((f64::from(digits) * f64::from(radix).log10()).ceil() as u32).saturating_add(2)
 }
 
 /// How the typeset forms (LaTeX, MathML, the window's formulas) write numbers: the base they
@@ -179,9 +182,9 @@ impl NumberStyle {
     }
 }
 
-/// The decimal's own base-10 text — `{mantissa}e{exp10}` for a non-negative exponent,
-/// decimal-point form for a negative one (`1.50`, `0.0015`) — written when the value is not
-/// written positionally in another base.
+/// The decimal's own base-10 text — `{mantissa}e{exp10}` for a non-negative exponent or one
+/// past [`MAX_POSITIONAL_EXP10`], decimal-point form for a negative one within the cap
+/// (`1.50`, `0.0015`) — written when the value is not written positionally in another base.
 pub(crate) fn base_ten_text(d: &Decimal) -> String {
     let mut out = String::new();
     if d.exp10 >= 0 {

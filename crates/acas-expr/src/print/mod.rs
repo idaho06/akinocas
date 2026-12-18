@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use crate::ast::{Decimal, Expr, Head};
 use crate::names::{CONSTANTS, DECLARATION_RANGE, GREEK_NAMES, is_angle_unit};
+use crate::radix::MAX_POSITIONAL_EXP10;
 use num_bigint::{BigInt, Sign};
 
 pub mod canonical;
@@ -363,10 +364,18 @@ pub(crate) fn piecewise_cases(
         .chain(rest.iter().map(move |value| (else_index, value, None)))
 }
 
-/// Appends `mantissa · 10^exp10` in decimal-point form for a negative `exp10`: a
-/// decimal point inserted `|exp10|` digits from the right — zero-padded so at least one digit
-/// stays before the point (`1.50`, `0.0015`, `0.0`).
+/// Appends `mantissa · 10^exp10` for a negative `exp10`: a decimal point inserted `|exp10|`
+/// digits from the right — zero-padded so at least one digit stays before the point (`1.50`,
+/// `0.0015`, `0.0`). Past [`MAX_POSITIONAL_EXP10`] the padding would build a huge string, so
+/// the compact `{mantissa}e{exp10}` text is appended instead, the same form a non-negative
+/// exponent gets.
 pub(crate) fn write_decimal_point(out: &mut String, mantissa: &BigInt, exp10: i32) {
+    if exp10.unsigned_abs() > MAX_POSITIONAL_EXP10 {
+        out.push_str(&mantissa.to_string());
+        out.push('e');
+        out.push_str(&exp10.to_string());
+        return;
+    }
     let digits = mantissa.to_string();
     let frac = exp10.unsigned_abs() as usize;
     let (sign, digits) = match digits.strip_prefix('-') {

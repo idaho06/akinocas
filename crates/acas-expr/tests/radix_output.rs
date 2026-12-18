@@ -151,7 +151,10 @@ fn a_huge_exponent_writes_the_compact_base_ten_text_in_any_base() {
     // A directly built decimal with a billion-digit exponent stays short everywhere.
     let huge = Expr::Decimal(decimal(1, -1_000_000_000));
     assert_eq!(print_canonical(&huge), "1e-1000000000");
-    assert_eq!(decimal_in_base(&decimal(1, -1_000_000_000), 2, 6), "1e-1000000000");
+    assert_eq!(
+        decimal_in_base(&decimal(1, -1_000_000_000), 2, 6),
+        "1e-1000000000"
+    );
     assert_eq!(
         print_latex_in(&huge, &NumberStyle::default()),
         "1e-1000000000"
