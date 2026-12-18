@@ -1,12 +1,16 @@
 //! The innermost-first evaluation order. [`run_ordered`] walks a request's expression in
 //! post-order and sends one request per node that is not a leaf, with the children's results
 //! already in place. Invariants: every node request carries only the time left of the job's
-//! limit, a node's single result replaces the node, and a failure after the tree has changed
-//! returns the partially evaluated tree with a partial-result note — `Cancelled` always
-//! propagates as an error.
+//! limit, a node's single result replaces the node, a binder node is sent as one request
+//! holding its whole body and bound variable with only its outside children (bounds, point,
+//! order) reduced first — a standalone body request carries the definitions but not the
+//! enclosing binder, so a definition of the bound variable would expand inside the body —
+//! and a failure after the tree has changed returns the partially evaluated tree with a
+//! partial-result note; `Cancelled` always propagates as an error.
 
 use std::time::Instant;
 
+use acas_expr::ast::BinderRole;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 
 use crate::{
@@ -19,9 +23,11 @@ use crate::{
 /// non-leaf expression whose root is not a definition: the expression is walked in post-order,
 /// each node that is not a leaf is sent as its own request (children already replaced by their
 /// results, `time_limit_ms` cut to the time left of one deadline), and the root's own response
-/// is returned once it succeeds with exactly one result. When a node fails after at least one
-/// result changed the tree, the partially evaluated tree is returned with a `…; partial
-/// result` note; with no progress the error itself is returned.
+/// is returned once it succeeds with exactly one result. A binder node goes as one request
+/// with its body and bound variable; only its outside children are reduced first, because a
+/// standalone body request has the definitions but not the binder. When a node fails after at
+/// least one result changed the tree, the partially evaluated tree is returned with a
+/// `…; partial result` note; with no progress the error itself is returned.
 pub fn run_ordered(
     engine: &mut impl Engine,
     req: &EngineRequest,
@@ -61,12 +67,9 @@ pub fn run_ordered(
 }
 
 /// Whether the request goes to the engine as one piece: the whole order, angles in degrees, an
-/// operation that does not compose, a leaf expression, a definition at the root, or an expression
-/// with a binder anywhere. In degree mode every request converts the argument of each trig call
-/// from degrees to radians, so a parent that received a child's already converted result would
-/// convert it a second time. A binder body sent as a standalone request carries the env but no
-/// enclosing binder, so a definition of the bound variable would expand inside what should be
-/// the binder's body.
+/// operation that does not compose, a leaf expression, or a definition at the root. In degree
+/// mode every request converts the argument of each trig call from degrees to radians, so a
+/// parent that received a child's already converted result would convert it a second time.
 fn sends_whole(req: &EngineRequest) -> bool {
     if req.order == EvalOrder::Whole || req.settings.angle_unit == AngleUnit::Degree {
         return true;
@@ -76,20 +79,8 @@ fn sends_whole(req: &EngineRequest) -> bool {
     }
     match req.op.expr() {
         Expr::Node(Head::Define, _) => true,
-        Expr::Node(_, _) => has_binder(req.op.expr()),
+        Expr::Node(_, _) => false,
         _ => true,
-    }
-}
-
-/// Whether `expr` contains a binder node anywhere in its tree: a calculus binder or a list
-/// generator application, detected by a non-empty [`Expr::bound_variables`].
-fn has_binder(expr: &Expr) -> bool {
-    if !expr.bound_variables().is_empty() {
-        return true;
-    }
-    match expr {
-        Expr::Node(_, children) => children.iter().any(has_binder),
-        _ => false,
     }
 }
 
@@ -126,11 +117,7 @@ impl<E: Engine> Walker<'_, E> {
     /// Walks `root` in post-order, reducing its children and then sending the root itself;
     /// returns the root's own response when it succeeds with exactly one result.
     fn walk(&mut self, root: &mut Expr) -> Result<EngineResponse, WalkError> {
-        if let Expr::Node(_, children) = root {
-            for child in children.iter_mut() {
-                self.reduce(child)?;
-            }
-        }
+        self.reduce_children(root)?;
         let response = self.send(root.clone());
         single(&response)?;
         Ok(response)
@@ -140,10 +127,8 @@ impl<E: Engine> Walker<'_, E> {
     /// left alone and never sent. A warning the sub-response carried is collected so the final
     /// output keeps it.
     fn reduce(&mut self, node: &mut Expr) -> Result<(), WalkError> {
-        if let Expr::Node(_, children) = node {
-            for child in children.iter_mut() {
-                self.reduce(child)?;
-            }
+        self.reduce_children(node)?;
+        if let Expr::Node(_, _) = node {
             let response = self.send(node.clone());
             if let Ok(EngineOutput {
                 warning: Some(warning),
@@ -153,6 +138,27 @@ impl<E: Engine> Walker<'_, E> {
                 self.warnings.push(warning.clone());
             }
             *node = single(&response)?;
+        }
+        Ok(())
+    }
+
+    /// Reduces each child of `node` whose role is outside a binding: a child is reduced only
+    /// when [`Expr::binder_role`] gives it no role (the node is not a binder) or
+    /// [`BinderRole::Outside`]. A binder's body, bound variable and limit direction stay
+    /// untouched, so a binder node is sent as one request holding its whole body and bound
+    /// variable — a standalone body request carries the definitions but not the enclosing
+    /// binder, so a definition of the bound variable would expand inside the body.
+    fn reduce_children(&mut self, node: &mut Expr) -> Result<(), WalkError> {
+        let roles: Vec<Option<BinderRole>> = match node {
+            Expr::Node(_, children) => (0..children.len()).map(|i| node.binder_role(i)).collect(),
+            _ => Vec::new(),
+        };
+        if let Expr::Node(_, children) = node {
+            for (i, child) in children.iter_mut().enumerate() {
+                if matches!(roles[i], None | Some(BinderRole::Outside)) {
+                    self.reduce(child)?;
+                }
+            }
         }
         Ok(())
     }
