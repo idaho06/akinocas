@@ -121,10 +121,12 @@ impl EntryLookup for Entries {
     }
 }
 
-/// The deepest nesting the parser accepts; deeper input is `TooDeep`. It protects the stack:
-/// one level costs a few KiB in release and over 20 KiB in Windows debug builds, so 100 levels
-/// overflow a 2 MiB thread there. The app's main thread and the test threads get 8 MiB
-/// (see `acas_app::MAIN_STACK_BYTES`).
+/// The nesting limit: [`MAX_DEPTH`] levels are allowed and the 101st is
+/// [`ParseErrorKind::TooDeep`]. Every nesting construct counts — parentheses, brackets and each
+/// `/` in a quotient chain, which folds into one more level of the left-deep `Div` tree. The
+/// guard exists because one level costs stack (a few KiB in release, over 20 KiB in a Windows
+/// debug build), yet on a 2 MiB-stack thread a debug build can still overflow before the guard
+/// fires; callers that parse on small-stack threads keep inputs shallow or use a larger stack.
 pub const MAX_DEPTH: usize = 100;
 
 /// The most expression nodes one parse may build, entry-reference copies included; past it

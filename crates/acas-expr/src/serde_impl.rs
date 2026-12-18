@@ -1,6 +1,12 @@
 //! `serde` support (feature `serde`): an [`Expr`] is stored as its canonical text, so
 //! saved files stay readable and independent of the tree's internal layout. A [`Name`] is stored
 //! as its text.
+//!
+//! The round trip goes through the canonical text in both directions: serializing writes
+//! [`print_canonical`] of the tree, deserializing re-parses the stored text with
+//! [`parse_canonical`]. A value therefore reloads as its canonical text reads, so an
+//! engine-only node comes back in normal form — `Rational(3/4)` as the text `3/4` re-read as a
+//! `Div`, an `Opaque` as a call — and saving a reloaded value writes the same text again.
 
 use crate::{Expr, Name, is_valid_name, parse_canonical, print_canonical};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
