@@ -249,7 +249,7 @@ fn is_chain(expr: &Expr) -> bool {
 
 /// Whether `expr` is a relation or a chained relation: arithmetic never applies to either, so
 /// both may only sit where a relation may sit.
-fn is_relation_or_chain(expr: &Expr) -> bool {
+pub(crate) fn is_relation_or_chain(expr: &Expr) -> bool {
     is_relation(expr) || is_chain(expr)
 }
 

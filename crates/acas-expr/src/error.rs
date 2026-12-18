@@ -145,10 +145,15 @@ pub enum ParseErrorKind {
     #[error("these relations cannot be combined")]
     MixedRelations,
     /// The input nests deeper than [`crate::parser::MAX_DEPTH`] levels: `(`, `[`, a
-    /// function's parentheses, a sign, the operand of `^` and each `!` add a level. Span: the
-    /// token that adds the level past the limit.
+    /// function's parentheses, a sign, the operand of `^`, each `!` and each `/` of a
+    /// quotient chain add a level. Span: the token that adds the level past the limit.
     #[error("the input is nested too deeply")]
     TooDeep,
+    /// The parse would build more than [`crate::parser::MAX_NODES`] expression nodes: a `#n`
+    /// reference copies the entry's whole tree, so chained references grow exponentially.
+    /// Span: the `#n` (or the operand) whose construction crosses the cap.
+    #[error("the expression is too large to build")]
+    ExpressionTooLarge,
     /// The fourth argument of `lim` is not `left` or `right`: `lim(f, x, 0, up)`. Span: the
     /// whole call.
     #[error("the direction of a limit must be left or right")]

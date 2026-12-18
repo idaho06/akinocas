@@ -19,7 +19,7 @@ use crate::names::{
     split_character_mode,
 };
 use crate::normal::vector_len;
-use crate::relation::{self, is_relation};
+use crate::relation::{self, is_relation, is_relation_or_chain};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use std::collections::BTreeMap;
@@ -127,19 +127,26 @@ impl EntryLookup for Entries {
 /// (see `acas_app::MAIN_STACK_BYTES`).
 pub const MAX_DEPTH: usize = 100;
 
+/// The most expression nodes one parse may build, entry-reference copies included; past it
+/// the parse is [`ParseErrorKind::ExpressionTooLarge`]. A `#n` copies the entry's whole tree,
+/// so chained references would otherwise double on every step and exhaust the memory, and a
+/// huge flat input would build a tree no printer can walk. 100 000 nodes are a few MiB.
+pub const MAX_NODES: usize = 100_000;
+
 /// What the author line asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     /// An ordinary entry: an expression, relation or definition.
     Expr(Expr),
     /// `expr =` with nothing after the `=`: store `expr = Simplify(expr)`. `expr` is not a
-    /// relation or a definition.
+    /// relation, a chained relation or a definition.
     Guess(Expr),
 }
 
 /// Parses an author-line input: like [`parse`], but a trailing `=` with nothing after it
-/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation is
-/// `ChainedRelation` and after a definition `UnexpectedEnd`, both as in [`parse`].
+/// gives [`Input::Guess`] of the expression before it. A trailing `=` after a relation or a
+/// chained relation is `ChainedRelation` and after a definition `UnexpectedEnd`, both as in
+/// [`parse`].
 pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError> {
     let tokens = match lex(input, ctx.radix_in) {
         Ok(tokens) => tokens,
@@ -159,7 +166,7 @@ pub fn parse_input(input: &str, ctx: &ParseContext) -> Result<Input, ParseError>
     }
     let before = &input[..trailing_eq.start];
     match parse(before, ctx) {
-        Ok(expr) if is_relation(&expr) => Err(ParseError {
+        Ok(expr) if is_relation_or_chain(&expr) => Err(ParseError {
             kind: ParseErrorKind::ChainedRelation,
             span: trailing_eq,
             hint: None,
@@ -323,18 +330,17 @@ fn parse_definition(
     );
     let mut parser = Parser::from_tokens(rhs, input, is_tight(ctx), &names, ctx.entries, canonical);
     let rhs = parse_relation(&mut parser)?;
-    let target = if params.is_empty() {
-        Expr::Sym(Name::new(name))
-    } else {
-        parser.build(
-            Head::Call(Name::new(name)),
-            params
-                .into_iter()
-                .map(|(p, span)| (Expr::Sym(Name::new(p)), span))
-                .collect(),
-        )?
-    };
     let rhs_span = parser.operand_span(0);
+    let target = if params.is_empty() {
+        parser.leaf(Expr::Sym(Name::new(name)), &target_span)?
+    } else {
+        let mut args = Vec::with_capacity(params.len());
+        for (p, span) in params {
+            let param = parser.leaf(Expr::Sym(Name::new(p)), &span)?;
+            args.push((param, span));
+        }
+        parser.build(Head::Call(Name::new(name)), args)?
+    };
     parser.build(Head::Define, vec![(target, target_span), (rhs, rhs_span)])
 }
 
@@ -686,6 +692,9 @@ struct Parser<'a> {
     input: &'a str,
     /// The current nesting depth; [`MAX_DEPTH`] is the limit.
     depth: usize,
+    /// How many expression nodes the parse has built, copies included; [`MAX_NODES`] is the
+    /// limit.
+    nodes: usize,
     /// Tight mode: implicit multiplication binds tighter than `*` and `/` (level 4b).
     tight: bool,
     /// The session's user-defined names: which names are user functions.
@@ -717,6 +726,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             input,
             depth: 0,
+            nodes: 0,
             tight,
             user_names,
             entries,
@@ -807,7 +817,13 @@ impl<'a> Parser<'a> {
     /// operands are spliced flat first, each spliced child keeping the span of the operand it
     /// came from. The canonical context splices nothing: there a same-head
     /// operand can only come from parentheses, so it is a nested group. A relation error is reported on the span of the child at fault.
-    fn build(&self, head: Head, operands: Vec<(Expr, Range<usize>)>) -> Result<Expr, ParseError> {
+    /// The node counts toward the node budget; the last operand's span is where an
+    /// `ExpressionTooLarge` is reported.
+    fn build(
+        &mut self,
+        head: Head,
+        operands: Vec<(Expr, Range<usize>)>,
+    ) -> Result<Expr, ParseError> {
         let mut flat = operands;
         if matches!(head, Head::Add | Head::Mul) {
             if flat.len() == 1
@@ -826,6 +842,8 @@ impl<'a> Parser<'a> {
             }
             flat = spliced;
         }
+        let span = flat.last().map_or(0..0, |(_, s)| s.clone());
+        self.charge(1, span)?;
         let mut children = Vec::with_capacity(flat.len());
         let mut spans = Vec::with_capacity(flat.len());
         for (expr, span) in flat {
@@ -915,6 +933,27 @@ impl<'a> Parser<'a> {
         result
     }
 
+    /// Adds `count` to the parse's node count, returning `ExpressionTooLarge` spanning `span`
+    /// when the total passes [`MAX_NODES`]: one input must not build an unbounded tree.
+    fn charge(&mut self, count: usize, span: Range<usize>) -> Result<(), ParseError> {
+        self.nodes = self.nodes.saturating_add(count);
+        if self.nodes > MAX_NODES {
+            return Err(ParseError {
+                kind: ParseErrorKind::ExpressionTooLarge,
+                span,
+                hint: None,
+            });
+        }
+        Ok(())
+    }
+
+    /// A leaf the parser just created, at `span`: it counts toward the node budget like a
+    /// built node.
+    fn leaf(&mut self, expr: Expr, span: &Range<usize>) -> Result<Expr, ParseError> {
+        self.charge(1, span.clone())?;
+        Ok(expr)
+    }
+
     /// relation := sum [relop sum] — an ascending second relop (`<`/`≤` after `<`/`≤`) reads a
     /// chain `sum relop sum relop sum`; every other second relop is `ChainedRelation` on its own
     /// token, and so is a third relop after a chain.
@@ -991,16 +1030,46 @@ impl<'a> Parser<'a> {
         // operand of a `/`.
         let start = self.pos;
         let first = self.factor()?;
-        let mut factors = vec![(first, self.operand_span(start))];
-        loop {
-            match self.peek_kind() {
-                Some(TokenKind::Star) => {
+        let factors = vec![(first, self.operand_span(start))];
+        self.product_rest(start, factors)
+    }
+
+    /// The operator loop of [`Parser::product`] after its first factor: `start` is the token
+    /// index the product began at, `factors` the factors parsed already. Each `/` folds them
+    /// into one more level of a left-deep `Div` chain, and that level encloses the rest of
+    /// the product, so a slash chain counts toward [`MAX_DEPTH`] like any other nesting:
+    /// `1/2/2/…` is as deep as it looks, and the `/` past the limit is `TooDeep` on its span.
+    fn product_rest(
+        &mut self,
+        start: usize,
+        mut factors: Vec<(Expr, Range<usize>)>,
+    ) -> Result<Expr, ParseError> {
+        while let Some(kind) = self.peek_kind().cloned() {
+            match kind {
+                TokenKind::Star => {
                     self.bump();
                     let factor_start = self.pos;
                     let factor = self.factor()?;
                     factors.push((factor, self.operand_span(factor_start)));
                 }
-                Some(kind) if starts_operand(kind) => {
+                TokenKind::Slash => {
+                    let slash_span = self.peek().map_or(start..start, |tok| tok.span.clone());
+                    let lhs_span = self.operand_span(start);
+                    self.bump();
+                    let rhs_start = self.pos;
+                    // The `/` adds a nesting level covering the divisor and the rest of
+                    // the product.
+                    return self.nested(slash_span, |p| {
+                        let rhs = p.factor()?;
+                        let rhs_span = p.operand_span(rhs_start);
+                        // The accumulated product is built (and distributed) before the `Div`.
+                        let lhs = p.build(Head::Mul, std::mem::take(&mut factors))?;
+                        let div = p.build(Head::Div, vec![(lhs, lhs_span), (rhs, rhs_span)])?;
+                        let div_span = p.operand_span(start);
+                        p.product_rest(start, vec![(div, div_span)])
+                    });
+                }
+                _ if starts_operand(&kind) => {
                     // Canonical text has an explicit `*` everywhere; a juxtaposed factor is
                     // an `UnexpectedToken` at that token.
                     if self.canonical {
@@ -1012,17 +1081,6 @@ impl<'a> Parser<'a> {
                     let factor_start = self.pos;
                     let factor = self.power()?;
                     factors.push((factor, self.operand_span(factor_start)));
-                }
-                Some(TokenKind::Slash) => {
-                    let lhs_span = self.operand_span(start);
-                    self.bump();
-                    let rhs_start = self.pos;
-                    let rhs = self.factor()?;
-                    let rhs_span = self.operand_span(rhs_start);
-                    // The accumulated product is built (and distributed) before the `Div`.
-                    let lhs = self.build(Head::Mul, std::mem::take(&mut factors))?;
-                    let div = self.build(Head::Div, vec![(lhs, lhs_span), (rhs, rhs_span)])?;
-                    factors.push((div, self.operand_span(start)));
                 }
                 _ => break,
             }
@@ -1138,11 +1196,11 @@ impl<'a> Parser<'a> {
         match tok.kind {
             TokenKind::Int(n) => {
                 self.bump();
-                Ok(Expr::Int(n))
+                self.leaf(Expr::Int(n), &tok.span)
             }
             TokenKind::Decimal(d) => {
                 self.bump();
-                Ok(Expr::Decimal(d))
+                self.leaf(Expr::Decimal(d), &tok.span)
             }
             TokenKind::Name(name) => {
                 self.bump();
@@ -1165,12 +1223,19 @@ impl<'a> Parser<'a> {
             }
             TokenKind::EntryRef(n) => {
                 self.bump();
-                // A copy of the entry's expression, like a parenthesised expression.
-                self.entries.entry(n).cloned().ok_or(ParseError {
-                    kind: ParseErrorKind::UnknownEntry(n),
-                    span: tok.span,
-                    hint: Some(self.entry_hint()),
-                })
+                // A copy of the entry's expression, like a parenthesised expression. The
+                // copy is charged whole before it is made: chained references double each
+                // time, and the budget is what stops them.
+                let span = tok.span;
+                let Some(entry) = self.entries.entry(n) else {
+                    return Err(ParseError {
+                        kind: ParseErrorKind::UnknownEntry(n),
+                        span,
+                        hint: Some(self.entry_hint()),
+                    });
+                };
+                self.charge(node_count(entry), span.clone())?;
+                Ok(entry.clone())
             }
             _ => Err(unexpected_token(tok.span)),
         }
@@ -1226,7 +1291,7 @@ impl<'a> Parser<'a> {
             return Err(missing_argument(&span));
         }
         if !self.is_function(&name, self.peek_kind()) {
-            return Ok(Expr::Sym(Name::new(name)));
+            return self.leaf(Expr::Sym(Name::new(name)), &span);
         }
         if paren {
             self.paren_call(span, name)
@@ -1289,6 +1354,7 @@ impl<'a> Parser<'a> {
             if args.len() == 1 {
                 let condition =
                     std::mem::replace(&mut args[0], (build::int(1), value_span.clone()));
+                self.charge(2, value_span.clone())?;
                 args.push(condition);
                 args.push((build::int(0), value_span));
             } else {
@@ -1344,6 +1410,7 @@ impl<'a> Parser<'a> {
                 if args.len() == 2 {
                     // The default order 1; its span is never an error span (an `Int` is not a
                     // relation).
+                    self.charge(1, close.span.clone())?;
                     args.push((build::int(1), close.span.clone()));
                 }
                 Head::Diff
@@ -1405,6 +1472,7 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(missing_argument(&span)),
         };
+        self.charge(1, arg_span.clone())?;
         if !builtin_accepts(name, 1) {
             return Err(ParseError {
                 kind: ParseErrorKind::ArgumentCount {
@@ -1562,6 +1630,21 @@ fn starts_operand(kind: &TokenKind) -> bool {
             | TokenKind::LBracket
             | TokenKind::EntryRef(_)
     )
+}
+
+/// The number of expressions in `expr`, leaves included, counted with an explicit stack so
+/// that a deep tree cannot overflow it here either. It charges an entry-reference copy to
+/// the node budget before the copy is made.
+fn node_count(expr: &Expr) -> usize {
+    let mut count = 0;
+    let mut stack = vec![expr];
+    while let Some(e) = stack.pop() {
+        count += 1;
+        if let Expr::Node(_, children) = e {
+            stack.extend(children.iter());
+        }
+    }
+    count
 }
 
 /// In character mode, replaces every `Name` token by one token per part of

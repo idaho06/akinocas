@@ -477,7 +477,9 @@ impl<'a> Lexer<'a> {
     /// exact quotient as the three tokens `Int / Int`, all spanning the whole number. A decimal
     /// digit the base does not have, anywhere in the number, is
     /// [`LexErrorKind::InvalidDigit`] spanning the whole number; exponent notation does not
-    /// exist here (`e` is an ordinary digit or letter).
+    /// exist here (`e` is an ordinary digit or letter). A finite-decimal fraction whose power
+    /// of ten would pass ±[`Decimal::MAX_EXP10`] is [`LexErrorKind::NumberTooLarge`], refused
+    /// from the fraction's digit count alone, before any big integer is built.
     fn number_radix(
         &mut self,
         start: usize,
@@ -511,6 +513,33 @@ impl<'a> Lexer<'a> {
             return Err(self.error(start, LexErrorKind::InvalidDigit { base }));
         }
         let span = start..self.pos();
+        // `base = 2^a · 5^b · rest`, factored in u32 arithmetic before any big integer is
+        // built: the fraction is a finite decimal exactly when `rest` is 1, and then its
+        // power of ten is `max(a, b) · frac_len` — computable from `frac_len` alone, so an
+        // absurd fraction is refused here, before the digit accumulation and the
+        // denominator power whose cost grows with it.
+        let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
+        while rest % 2 == 0 {
+            rest /= 2;
+            twos += 1;
+        }
+        while rest % 5 == 0 {
+            rest /= 5;
+            fives += 1;
+        }
+        // A fraction length that does not fit a u32 is too large to power, and a finite
+        // decimal whose `k = max(a, b) · frac_len` is past ±MAX_EXP10 is NumberTooLarge.
+        let Ok(frac32) = u32::try_from(frac_len) else {
+            return Err(self.error(start, LexErrorKind::NumberTooLarge));
+        };
+        if rest == 1
+            && !matches!(
+                twos.max(fives).checked_mul(frac32),
+                Some(k) if k <= Decimal::MAX_EXP10.unsigned_abs()
+            )
+        {
+            return Err(self.error(start, LexErrorKind::NumberTooLarge));
+        }
         let Some(numerator) = bigint_in_base(&digits, base) else {
             return Err(self.error(start, LexErrorKind::BadNumber));
         };
@@ -522,24 +551,13 @@ impl<'a> Lexer<'a> {
             });
             return Ok(());
         }
-        let denominator = BigInt::from(base).pow(frac_len as u32);
-        // `base = 2^a · 5^b · rest`: the fraction is a finite decimal exactly when `rest` is 1.
-        let (mut twos, mut fives, mut rest) = (0u32, 0u32, base);
-        while rest % 2 == 0 {
-            rest /= 2;
-            twos += 1;
-        }
-        while rest % 5 == 0 {
-            rest /= 5;
-            fives += 1;
-        }
+        let denominator = BigInt::from(base).pow(frac32);
         if rest == 1 {
             // Finite decimal: the value is `numerator / denominator = mantissa · 10^-k`, with
-            // `k = max(a, b) · (fraction digits)`; past ±MAX_EXP10 it is NumberTooLarge.
-            let k = twos.max(fives) * frac_len as u32;
-            if k > Decimal::MAX_EXP10.unsigned_abs() {
-                return Err(self.error(start, LexErrorKind::NumberTooLarge));
-            }
+            // `k = max(a, b) · (fraction digits)`. `k` was checked above, so it fits a u32
+            // within ±MAX_EXP10: the multiplication, the `as i32` and the powers below
+            // cannot overflow.
+            let k = twos.max(fives) * frac32;
             let ten = BigInt::from(10u32);
             let mut mantissa = numerator * ten.pow(k) / &denominator;
             let mut exp10 = -(k as i32);

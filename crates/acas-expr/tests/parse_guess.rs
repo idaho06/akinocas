@@ -105,7 +105,9 @@ fn r1_guess_of_a_chained_relation_is_an_error() {
     assert_eq!(e.kind, ParseErrorKind::ChainedRelation);
     assert_eq!(e.span, 10..11);
     assert_eq!(
-        parse("1 < x < 5 =", &ctx()).expect_err("parse rejects it too").kind,
+        parse("1 < x < 5 =", &ctx())
+            .expect_err("parse rejects it too")
+            .kind,
         ParseErrorKind::ChainedRelation
     );
     // without the trailing `=` the chain is an ordinary input

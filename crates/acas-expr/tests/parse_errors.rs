@@ -222,8 +222,8 @@ fn e3_long_flat_input_is_fine() {
 
 #[test]
 fn e3_slash_chains() {
-    // `1/2/2/…`: each `/` folds the product so far into one more level of a left-deep `Div`,
-    // so the chain counts toward the limit like any other nesting. The k-th `/` of
+    // `1/2/2/…`: each `/` folds the accumulated product into one more level of a left-deep
+    // `Div`, so the chain counts toward the limit like any other nesting. The k-th `/` of
     // `1/2/2/…` sits at byte 2k - 1.
     let chain = |n: usize| format!("1{}", "/2".repeat(n));
     assert!(parse(&chain(MAX_DEPTH), &ParseContext::default()).is_ok());
@@ -242,8 +242,7 @@ fn e3_slash_chain_inside_parentheses() {
 fn e3_slash_chain_prints_the_same() {
     // a chain within the limit parses to the same left-deep `Div` tree and prints back flat
     let chain = format!("1{}", "/2".repeat(20));
-    let expr = parse(&chain, &ParseContext::default())
-        .unwrap_or_else(|e| panic!("{chain}: {e}"));
+    let expr = parse(&chain, &ParseContext::default()).unwrap_or_else(|e| panic!("{chain}: {e}"));
     assert_eq!(print_canonical(&expr), chain);
     assert_eq!(expr.depth(), 21);
 }
