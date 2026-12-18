@@ -7,8 +7,8 @@
 
 use acas_expr::radix::{decimal_in_base, integer_in_base, working_digits, written_integer};
 use acas_expr::{
-    Decimal, Expr, MathTheme, NumberStyle, parse_canonical, print_canonical, print_latex,
-    print_latex_in, print_mathml, print_mathml_in,
+    Decimal, Expr, MathTheme, NumberStyle, parse_canonical, print_canonical, print_canonical_in,
+    print_latex, print_latex_in, print_mathml, print_mathml_in,
 };
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -127,6 +127,39 @@ fn a_decimal_that_is_a_whole_number_is_an_integer_in_the_base() {
     assert_eq!(decimal_in_base(&decimal(3, 1), 2, 6), "11110");
 }
 
+#[test]
+fn zero_digits_still_keeps_one_significant_digit() {
+    // The public fn clamps `digits` to at least 1 like NumberStyle::new does, so a
+    // non-terminating fraction is not silently dropped to the bare integer part.
+    assert_eq!(decimal_in_base(&decimal(5, -1), 10, 0), "0.5");
+    assert_eq!(decimal_in_base(&decimal(1, -1), 2, 0), "0.0001");
+    assert_eq!(decimal_in_base(&decimal(333_333, -6), 2, 0), "0.01");
+}
+
+#[test]
+fn a_huge_exponent_writes_the_compact_base_ten_text_in_any_base() {
+    // Past the positional cap both signs take the `{mantissa}e{exp10}` text a positive
+    // exponent already got, in canonical text in another base and in the typeset forms.
+    assert_eq!(decimal_in_base(&decimal(1, 2_000), 2, 6), "1e2000");
+    assert_eq!(decimal_in_base(&decimal(1, -2_000), 2, 6), "1e-2000");
+    assert_eq!(decimal_in_base(&decimal(1, -2_000), 16, 6), "1e-2000");
+    let in_base_two = Expr::Decimal(decimal(1, -2_000));
+    assert_eq!(
+        print_canonical_in(&in_base_two, &NumberStyle::new(2, 6)),
+        "1e-2000"
+    );
+    // A directly built decimal with a billion-digit exponent stays short everywhere.
+    let huge = Expr::Decimal(decimal(1, -1_000_000_000));
+    assert_eq!(print_canonical(&huge), "1e-1000000000");
+    assert_eq!(decimal_in_base(&decimal(1, -1_000_000_000), 2, 6), "1e-1000000000");
+    assert_eq!(
+        print_latex_in(&huge, &NumberStyle::default()),
+        "1e-1000000000"
+    );
+    let m = print_mathml_in(&huge, None, &MathTheme::default(), &NumberStyle::default());
+    assert!(m.contains("<mn>1e-1000000000</mn>"), "{m}");
+}
+
 // ---- the digits the engine works with ----
 
 #[test]
@@ -147,6 +180,16 @@ fn the_working_digits_cover_the_digits_in_the_base() {
             );
         }
     }
+}
+
+#[test]
+fn the_working_digits_saturate_at_the_max_instead_of_overflowing() {
+    assert_eq!(working_digits(u32::MAX, 36), u32::MAX);
+    assert_eq!(working_digits(u32::MAX, 10), u32::MAX);
+    // Ordinary counts are unchanged.
+    assert_eq!(working_digits(6, 10), 6);
+    assert_eq!(working_digits(10, 2), 6);
+    assert_eq!(working_digits(30, 16), 39);
 }
 
 // ---- LaTeX ----

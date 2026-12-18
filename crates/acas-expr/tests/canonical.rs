@@ -175,6 +175,27 @@ fn c5_numbers_and_names() {
     check(mul(vec![int(2), sym("pi")]), "2*pi");
 }
 
+#[test]
+fn a_huge_exponent_prints_compactly_on_both_signs() {
+    // Past the positional cap a decimal-point form would pad |exp10| zeros into a huge
+    // string, so both signs print as `{mantissa}e{exp10}` — the form a positive exponent
+    // already had. These decimals cannot come from the lexer, only from a built tree.
+    assert_eq!(print_canonical(&dec(1, -1_001)), "1e-1001");
+    assert_eq!(print_canonical(&dec(1, 1_000_000_000)), "1e1000000000");
+    assert_eq!(print_canonical(&dec(1, -1_000_000_000)), "1e-1000000000");
+    assert_eq!(print_canonical(&dec(150, -1_000_000_000)), "150e-1000000000");
+    assert_eq!(print_canonical(&dec(-1, i32::MIN)), "-1e-2147483648");
+    // At the cap the decimal-point form is still written; ordinary decimals never move.
+    let at_cap = print_canonical(&dec(1, -1_000));
+    assert_eq!(
+        (at_cap.len(), at_cap.starts_with("0."), at_cap.ends_with('1')),
+        (1_002, true, true)
+    );
+    assert_eq!(print_canonical(&dec(5, -1)), "0.5");
+    assert_eq!(print_canonical(&dec(125, -2)), "1.25");
+    assert_eq!(print_canonical(&dec(25, -4)), "0.0025");
+}
+
 // ---- The canonical context ----
 
 #[test]
