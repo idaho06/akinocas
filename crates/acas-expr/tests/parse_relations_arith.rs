@@ -345,7 +345,11 @@ fn r4_relation_or_chain_in_a_power_exponent_is_an_error() {
     // text that does not reparse; the exponent is at fault.
     assert_err("(a = b)^(c = d)", ParseErrorKind::RelationOperand, 8..15);
     assert_err("(a = b)^(c < d)", ParseErrorKind::RelationOperand, 8..15);
-    assert_err("(a = b)^(c < d < e)", ParseErrorKind::RelationOperand, 8..19);
+    assert_err(
+        "(a = b)^(c < d < e)",
+        ParseErrorKind::RelationOperand,
+        8..19,
+    );
     // A non-relation base was already refused with a relation exponent.
     assert_err("x^(c = d)", ParseErrorKind::RelationOperand, 2..9);
 }

@@ -183,7 +183,16 @@ fn r4_functions_take_any_number_of_arguments() {
 fn r4_fn_names_with_a_head_of_their_own_are_not_normal() {
     // The parser maps these built-ins to a calculus head, the transpose head or piecewise,
     // so the printed text reparses to a different node.
-    for name in ["diff", "int", "lim", "sum", "prod", "taylor", "transpose", "if"] {
+    for name in [
+        "diff",
+        "int",
+        "lim",
+        "sum",
+        "prod",
+        "taylor",
+        "transpose",
+        "if",
+    ] {
         assert_not_normal(func(name, vec![x(), x(), int(1), int(2)]));
     }
 }

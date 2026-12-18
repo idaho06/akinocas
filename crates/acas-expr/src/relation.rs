@@ -30,15 +30,16 @@ pub(crate) struct RelationError {
 /// - `·` and `/` (relation on the left of `/`): both sides multiplied or divided. For `=` any
 ///   factor. For an inequality or `≠` the factor must be a non-zero number (a numeric literal,
 ///   its negation, or products and quotients of those); a negative number flips an inequality.
-/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`.
+/// - `expr / relation`: only for `=`. `relation ^ expr`: only for `=`; a relation or
+///   chain as the exponent is `RelationOperand`.
 /// - A one-argument function of a relation, and the transpose of one: only for `=`.
 /// - `solve(eq, unknowns)`: the equation (or system) stays an argument; a relation among
 ///   the unknowns is `RelationOperand`.
 /// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
 ///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
 /// - A chained relation is not a relation, but like one it stays only on its own, in a
-///   vector, on the right of `:=` or as `solve`'s equation argument; anywhere else it is
-///   `RelationOperand`.
+///   vector (a matrix row is not such a vector), on the right of `:=` or as `solve`'s
+///   equation argument; anywhere else it is `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///
 /// On error, the child at fault is reported in the [`RelationError`].
@@ -146,29 +147,31 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         },
         Head::Pow => match <[Expr; 2]>::try_from(children) {
             Err(children) => Ok(Expr::Node(Head::Pow, children)),
-            Ok([base, exp]) => match into_relation_parts(base) {
-                // `relation ^ expr`: only for `=`. The base is at fault.
-                Ok((h, l, r)) => {
-                    if h == Head::Eq {
-                        Ok(build::eq(build::pow(l, exp.clone()), build::pow(r, exp)))
-                    } else {
-                        Err(RelationError {
-                            kind: ParseErrorKind::RelationOperand,
-                            child: 0,
-                        })
-                    }
+            Ok([base, exp]) => {
+                // A relation or chain as the exponent is refused whichever side the base
+                // is: spliced into `l^exp = r^exp` it would sit inside a `Pow` operand,
+                // which prints as text that does not reparse. The exponent is at fault.
+                if is_relation_or_chain(&exp) {
+                    return Err(RelationError {
+                        kind: ParseErrorKind::RelationOperand,
+                        child: 1,
+                    });
                 }
-                Err(base) => {
-                    if relation_parts(&exp).is_some() {
-                        Err(RelationError {
-                            kind: ParseErrorKind::RelationOperand,
-                            child: 1,
-                        })
-                    } else {
-                        Ok(build::pow(base, exp))
+                match into_relation_parts(base) {
+                    // `relation ^ expr`: only for `=`. The base is at fault.
+                    Ok((h, l, r)) => {
+                        if h == Head::Eq {
+                            Ok(build::eq(build::pow(l, exp.clone()), build::pow(r, exp)))
+                        } else {
+                            Err(RelationError {
+                                kind: ParseErrorKind::RelationOperand,
+                                child: 0,
+                            })
+                        }
                     }
+                    Err(base) => Ok(build::pow(base, exp)),
                 }
-            },
+            }
         },
         // `solve(eq, unknowns)`: the equation (child 0) is an argument, so it stays as it is
         // — a relation or a vector of relations; a relation among the unknowns (child 1) is
@@ -223,9 +226,10 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         Head::Define => Ok(Expr::Node(Head::Define, children)),
         // A vector may hold relations: a system, an `EIGENVALUES` result.
         Head::Vector => Ok(Expr::Node(Head::Vector, children)),
-        // A matrix row may not: the first row holding a relation is at fault.
+        // A matrix row may hold neither a relation nor a chain: the first such row is at
+        // fault.
         Head::Matrix => match children.iter().position(
-            |row| matches!(row, Expr::Node(Head::Vector, items) if items.iter().any(is_relation)),
+            |row| matches!(row, Expr::Node(Head::Vector, items) if items.iter().any(is_relation_or_chain)),
         ) {
             Some(i) => Err(RelationError {
                 kind: ParseErrorKind::RelationOperand,
