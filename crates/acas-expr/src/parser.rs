@@ -1046,8 +1046,8 @@ impl<'a> Parser<'a> {
         start: usize,
         mut factors: Vec<(Expr, Range<usize>)>,
     ) -> Result<Expr, ParseError> {
-        while let Some(kind) = self.peek_kind().cloned() {
-            match kind {
+        while let Some(tok) = self.peek().cloned() {
+            match tok.kind {
                 TokenKind::Star => {
                     self.bump();
                     let factor_start = self.pos;
@@ -1055,7 +1055,7 @@ impl<'a> Parser<'a> {
                     factors.push((factor, self.operand_span(factor_start)));
                 }
                 TokenKind::Slash => {
-                    let slash_span = self.peek().map_or(start..start, |tok| tok.span.clone());
+                    let slash_span = tok.span.clone();
                     let lhs_span = self.operand_span(start);
                     self.bump();
                     let rhs_start = self.pos;
@@ -1071,12 +1071,12 @@ impl<'a> Parser<'a> {
                         p.product_rest(start, vec![(div, div_span)])
                     });
                 }
-                _ if starts_operand(&kind) => {
+                _ if starts_operand(&tok.kind) => {
                     // Canonical text has an explicit `*` everywhere; a juxtaposed factor is
                     // an `UnexpectedToken` at that token.
                     if self.canonical {
                         return Err(match self.peek() {
-                            Some(tok) => unexpected_token(tok.span.clone()),
+                            Some(next) => unexpected_token(next.span.clone()),
                             None => self.end_error(),
                         });
                     }
@@ -1383,20 +1383,23 @@ impl<'a> Parser<'a> {
         // would bind the imaginary unit, not a variable. The unknowns of `solve(eq, [x, y])` are
         // a vector in child 1; each of them is checked like a single variable, with the vector's
         // span. Canonical text keeps accepting it, so a saved file still opens.
-        if !self.canonical && is_binder_function(&name) {
-            let bound: Vec<(&Expr, &Range<usize>)> = match args.get(1) {
-                Some((Expr::Node(Head::Vector, items), span)) => {
-                    items.iter().map(|item| (item, span)).collect()
-                }
-                Some((expr, span)) => vec![(expr, span)],
-                None => Vec::new(),
+        if !self.canonical
+            && is_binder_function(&name)
+            && let Some((bound, bound_span)) = args.get(1)
+        {
+            // The unknowns of `solve(eq, [x, y])` are a vector in child 1; each of them is
+            // checked like a single variable, with the vector's span.
+            let unknowns = match bound {
+                Expr::Node(Head::Vector, items) => items.as_slice(),
+                other => std::slice::from_ref(other),
             };
-            if let Some((Expr::Sym(var), var_span)) = bound.into_iter().find(
-                |(expr, _)| matches!(expr, Expr::Sym(name) if CONSTANTS.contains(&name.as_str())),
-            ) {
+            if let Some(Expr::Sym(var)) = unknowns
+                .iter()
+                .find(|expr| matches!(expr, Expr::Sym(name) if CONSTANTS.contains(&name.as_str())))
+            {
                 return Err(ParseError {
                     kind: ParseErrorKind::ReservedName,
-                    span: var_span.clone(),
+                    span: bound_span.clone(),
                     hint: Some(Hint::ReservedConstant {
                         name: var.as_str().to_owned(),
                         meaning: constant_meaning(var.as_str()),
@@ -1493,31 +1496,15 @@ impl<'a> Parser<'a> {
                 hint: None,
             });
         }
-        if let Some(next) = self.peek() {
-            let ambiguous = match &next.kind {
-                TokenKind::Int(_)
-                | TokenKind::Decimal(_)
-                | TokenKind::LParen
-                | TokenKind::Caret => true,
-                // A reserved name after the argument is refused on its own token by
-                // `name_operand` when the product loop reaches it, not here.
-                TokenKind::Name(raw) if is_unimplemented_function(raw) => false,
-                TokenKind::Name(raw) => {
-                    // Normalized like the argument parse above, so a following function
-                    // alias (`conjugate`) is a function here, not an ambiguous factor.
-                    let after = normalize_name(raw.as_str());
-                    !self.is_function(&after, self.peek_kind_at(self.pos + 1))
-                }
-                _ => false,
-            };
-            if ambiguous {
-                let hint = self.ambiguous_hint(&span, &arg_span, next);
-                return Err(ParseError {
-                    kind: ParseErrorKind::AmbiguousArgument,
-                    span: span.start..next.span.end,
-                    hint,
-                });
-            }
+        if let Some(next) = self.peek()
+            && self.ambiguous_after_simple_arg(next)
+        {
+            let hint = self.ambiguous_hint(&span, &arg_span, next);
+            return Err(ParseError {
+                kind: ParseErrorKind::AmbiguousArgument,
+                span: span.start..next.span.end,
+                hint,
+            });
         }
         // A simple `transpose A` is the postfix transpose's own head, like `transpose(A)`.
         let head = if name == TRANSPOSE_FUNCTION {
@@ -1526,6 +1513,28 @@ impl<'a> Parser<'a> {
             Head::Fn(Name::new(name))
         };
         self.build(head, vec![(arg, arg_span)])
+    }
+
+    /// Whether the token `next` right after a simple call's argument makes that argument
+    /// ambiguous: a number, `(`, `^` or a non-function name follows it, so the input reads
+    /// either with everything up to the end of the next factor inside the parentheses or
+    /// with the simple argument and the rest as a following factor. A reserved unimplemented
+    /// name is not one: `name_operand` refuses it on its own token when the product loop
+    /// reaches it, not here.
+    fn ambiguous_after_simple_arg(&self, next: &Token) -> bool {
+        match &next.kind {
+            TokenKind::Int(_) | TokenKind::Decimal(_) | TokenKind::LParen | TokenKind::Caret => {
+                true
+            }
+            TokenKind::Name(raw) if is_unimplemented_function(raw) => false,
+            TokenKind::Name(raw) => {
+                // Normalized like the argument parse, so a following function alias
+                // (`conjugate`) is a function here, not an ambiguous factor.
+                let after = normalize_name(raw.as_str());
+                !self.is_function(&after, self.peek_kind_at(self.pos + 1))
+            }
+            _ => false,
+        }
     }
 
     /// The hint for an `AmbiguousArgument` error after the simple argument `arg_span` of the
