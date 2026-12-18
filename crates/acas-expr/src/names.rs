@@ -454,7 +454,8 @@ impl UserNames {
 /// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 12
 /// character-mode Greek names ([`CHARACTER_MODE_GREEK`]), or a user-defined name. A built-in
 /// function that is also a Greek name outside those 12 (`chi`) is not one: in character mode
-/// `2chi` is `2·c·h·i`, and `chi` is a function only before `(` in word mode.
+/// `2chi` is `2·c·h·i`; directly before `(` the parser keeps the name whole, so `chi(1, 2, 3)`
+/// is the call in character mode too.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
     (is_builtin_function(name) && !is_non_character_mode_greek(name))
         || is_unimplemented_function(name)
@@ -468,8 +469,9 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
 /// Whether `name` is a Greek letter name outside the 12 [`CHARACTER_MODE_GREEK`] names: those
 /// are never split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`), so a built-in
 /// function among them (`chi`) is not a character-mode name either; in word mode every Greek
-/// name is recognised.
-fn is_non_character_mode_greek(name: &str) -> bool {
+/// name is recognised. Directly before `(` the parser keeps such a name whole, so
+/// `chi(1, 2, 3)` is still the function call in character mode.
+pub(crate) fn is_non_character_mode_greek(name: &str) -> bool {
     GREEK_NAMES.contains(&name) && !CHARACTER_MODE_GREEK.contains(&name)
 }
 

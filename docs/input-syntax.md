@@ -75,8 +75,10 @@ gives the built-in function names, constants, Greek names and the session's **us
   `beta`, `gamma`, `delta`, `epsilon`, `theta`, `mu`, `pi`, `sigma`, `tau`, `phi`, `omega`. So `mu`
   = μ and `2tau` = 2τ; write `m u` or `m*u` for the product. The other Greek names (`xi`, `nu`,
   `eta`, `chi`, `psi`, `rho`, `lambda`, `kappa`, `iota`, `zeta`, `omicron`, `upsilon`) are **not**
-  split out in character mode (`2xi` = `2·x·i`). Use them in word mode or type the Unicode letter
-  (`ξ`, `λ`). In word mode every Greek name is recognised.
+  split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`). Use them in word mode or type
+  the Unicode letter (`ξ`, `λ`). In word mode every Greek name is recognised.
+  One exception: a built-in function among them, `chi`, directly before `(` is still the function
+  call in character mode too, exactly as in word mode: `chi(1, 2, 3)` is `call chi(1, 2, 3)`.
   Uppercase Greek is not in v1.
 - **N6a** A typed lowercase Greek letter is the same name as its spelling: the parser stores
   `α` as `alpha` and `π` as `pi` (the constant, N5); the display shows the letter.
@@ -152,7 +154,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
 - **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `charpoly`, `random`, …) is a function name in every position, like `sin`, and any use of it
   is the error "`name` is not implemented in AkinoCAS"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
-  in word mode (it is also the Greek letter). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
+  in both modes (it is also the Greek letter, N6). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
   F1 still reads `name(` of an unknown name as a product.
 - **F5** Built-in function names in v1:
   - elementary: `sqrt`, `exp`, `ln`, `log`, `abs`, `sign`, `floor`, `ceil`;
@@ -160,7 +162,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   - hyperbolic: `sinh`, `cosh`, `tanh`, `coth`, `asinh`, `acosh`, `atanh`;
   - special: `erf`, `gamma`, `comb` (binomial coefficient), `max`, `min`, `mod`, `gcd`, `lcm`;
   - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`;
-  - the reciprocal and inverse functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (`chi` is also the Greek letter: a function only before `(` in word mode)
+  - the reciprocal and inverse functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (`chi` is also the Greek letter: a function only before `(` in both modes, N6)
     and `perm(n, k)`; the conditional `if(r, t, f)` / `if(r)`, which the parser reads as `piecewise(t, r, f)` / `piecewise(1, r, 0)`;
   - vectors and matrices: `trace(m)`, `dimension(v)` (a matrix's row count), `element(v, k)` / `element(m, j, k)`, `identity_matrix(n)`, `cross(u, v)`;
   - complex parts: `re`, `im`, `conj`, `phase`,

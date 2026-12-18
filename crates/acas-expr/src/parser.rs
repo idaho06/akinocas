@@ -15,8 +15,8 @@ use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, LIMIT_DIRECTIONS, PIECEWISE_FUNCTION, TRANSPOSE_FUNCTION,
     UserName, UserNames, builtin_accepts, canonical_constant, canonical_function, constant_meaning,
     greek_letter_name, is_binder_function, is_builtin_function, is_if_function,
-    is_piecewise_function, is_solve_function, is_unimplemented_function, needs_parentheses,
-    split_character_mode,
+    is_non_character_mode_greek, is_piecewise_function, is_solve_function,
+    is_unimplemented_function, needs_parentheses, split_character_mode,
 };
 use crate::normal::vector_len;
 use crate::relation::{self, is_relation, is_relation_or_chain};
@@ -1671,11 +1671,29 @@ fn node_count(expr: &Expr) -> usize {
 /// In character mode, replaces every `Name` token by one token per part of
 /// [`split_character_mode`]. A part's span is its range shifted by the original token's
 /// span start, so spans index the original input; only the first part keeps the original token's
-/// `space_before`.
+/// `space_before`. One name stays whole: a built-in function that is also a Greek name outside
+/// the character-mode set (`chi`, see [`is_non_character_mode_greek`]) directly before `(`, so
+/// the parser reads `chi(1, 2, 3)` as the call, exactly as in word mode; anywhere else `chi`
+/// splits into the letters c·h·i (`2chi` = 2·c·h·i).
 fn split_name_tokens(tokens: Vec<Token>, user: &UserNames) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
-    for tok in tokens {
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(tok) = tokens.next() {
         match tok.kind {
+            TokenKind::Name(word)
+                if is_builtin_function(&word)
+                    && is_non_character_mode_greek(&word)
+                    && matches!(
+                        tokens.peek().map(|next| &next.kind),
+                        Some(TokenKind::LParen)
+                    ) =>
+            {
+                out.push(Token {
+                    kind: TokenKind::Name(word),
+                    span: tok.span,
+                    space_before: tok.space_before,
+                });
+            }
             TokenKind::Name(word) => {
                 for (i, range) in split_character_mode(&word, user).into_iter().enumerate() {
                     let part = &word[range.clone()];
