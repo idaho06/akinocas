@@ -125,17 +125,103 @@ fn degree_mode_sends_the_request_once_because_every_request_converts_angles() {
     assert_eq!(sent(&engine), vec![product_of_sums()]);
 }
 
+/// `diff(x^2, x)`.
+fn diff_of_square() -> Expr {
+    node(Head::Diff, vec![pow(sym("x"), int(2)), sym("x")])
+}
+
 #[test]
-fn an_expression_with_a_binder_is_sent_whole_because_sub_requests_lose_the_binding() {
+fn a_binder_is_sent_whole_and_its_body_is_never_sent_alone() {
     // A binder body sent as a standalone request carries the env but no enclosing binder, so a
     // definition of the bound variable would expand inside what should be the binder's body.
-    let diff = node(Head::Diff, vec![pow(sym("x"), int(2)), sym("x")]);
-    let expr = mul(vec![int(2), diff]);
-    let req = request(simplify(expr.clone()), EvalOrder::InnermostFirst);
-    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(10)]))]);
+    let req = request(
+        simplify(mul(vec![int(2), diff_of_square()])),
+        EvalOrder::InnermostFirst,
+    );
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(7)])), Ok(out(vec![int(14)]))]);
     let result = run(&mut engine, &req).expect("runs");
-    assert_eq!(result.results, vec![int(10)]);
-    assert_eq!(sent(&engine), vec![expr]);
+    assert_eq!(result.results, vec![int(14)]);
+    assert_eq!(
+        sent(&engine),
+        vec![diff_of_square(), mul(vec![int(2), int(7)])]
+    );
+}
+
+#[test]
+fn the_parts_around_a_binder_still_reduce_first() {
+    let req = request(
+        simplify(mul(vec![add(vec![int(1), int(1)]), diff_of_square()])),
+        EvalOrder::InnermostFirst,
+    );
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![int(2)])),
+        Ok(out(vec![int(7)])),
+        Ok(out(vec![int(14)])),
+    ]);
+    run(&mut engine, &req).expect("runs");
+    assert_eq!(
+        sent(&engine),
+        vec![
+            add(vec![int(1), int(1)]),
+            diff_of_square(),
+            mul(vec![int(2), int(7)]),
+        ]
+    );
+}
+
+#[test]
+fn a_binders_outside_children_reduce_and_its_body_does_not() {
+    // `integral(x, x, 1 + 1, 2 + 3)`: the bounds are outside the binding, the body is not.
+    let integral =
+        |lower: Expr, upper: Expr| node(Head::Integral, vec![sym("x"), sym("x"), lower, upper]);
+    let req = request(
+        simplify(integral(
+            add(vec![int(1), int(1)]),
+            add(vec![int(2), int(3)]),
+        )),
+        EvalOrder::InnermostFirst,
+    );
+    let mut engine = FakeEngine::with_responses([
+        Ok(out(vec![int(2)])),
+        Ok(out(vec![int(5)])),
+        Ok(out(vec![int(9)])),
+    ]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.results, vec![int(9)]);
+    assert_eq!(
+        sent(&engine),
+        vec![
+            add(vec![int(1), int(1)]),
+            add(vec![int(2), int(3)]),
+            integral(int(2), int(5)),
+        ]
+    );
+}
+
+#[test]
+fn a_binder_inside_a_binder_body_is_not_sent_on_its_own() {
+    // `sum(diff(x^2, x), k, 1, 3)`: only the outer binder is sent.
+    let sum = node(Head::Sum, vec![diff_of_square(), sym("k"), int(1), int(3)]);
+    let req = request(simplify(sum.clone()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(6)]))]);
+    run(&mut engine, &req).expect("runs");
+    assert_eq!(sent(&engine), vec![sum]);
+}
+
+#[test]
+fn a_solve_with_a_vector_of_unknowns_is_sent_whole() {
+    // The equation is the body and the vector holds the bound unknowns: neither goes alone.
+    let solve = func(
+        "solve",
+        vec![
+            eq(add(vec![sym("x"), sym("y")]), int(5)),
+            vector(vec![sym("x"), sym("y")]),
+        ],
+    );
+    let req = request(simplify(solve.clone()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(6)]))]);
+    run(&mut engine, &req).expect("runs");
+    assert_eq!(sent(&engine), vec![solve]);
 }
 
 #[test]
