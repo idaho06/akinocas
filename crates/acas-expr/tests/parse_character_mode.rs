@@ -64,7 +64,7 @@ fn known_names_in_character_mode() {
         assert!(is_character_mode_name(name, &u), "{name}");
     }
     for name in [
-        "xi", "nu", "eta", "lambda", "rho", "x", "abc", "arcsin", "Sx", "si",
+        "xi", "nu", "eta", "chi", "psi", "zeta", "lambda", "rho", "x", "abc", "arcsin", "Sx", "si",
     ] {
         assert!(!is_character_mode_name(name, &u), "{name}");
     }
@@ -182,6 +182,35 @@ fn greek_names_in_character_mode() {
     assert_eq!(c("2tau"), mul(vec![int(2), sym("tau")]));
     assert_eq!(c("mu"), sym("mu"));
     assert_eq!(c("2xi"), mul(vec![int(2), x(), sym("i")]));
+}
+
+#[test]
+fn n6_greek_names_outside_the_twelve_are_not_split_out() {
+    // `chi` is one of them (and also a built-in function): not a known name in character
+    // mode, so `2chi` = 2·c·h·i.
+    assert!(!is_character_mode_name("chi", &none()));
+    assert_eq!(split("chi", &none()), ["c", "h", "i"]);
+    assert_eq!(split("2chi", &none()), ["2", "c", "h", "i"]);
+    assert_eq!(c("2chi"), mul(vec![int(2), sym("c"), sym("h"), sym("i")]));
+    assert_eq!(c("2chi"), c("2*c*h*i"));
+    // Before `(` it is not a call in character mode either: `chi(x)` reads as c·h·i·(x),
+    // and a comma list in the group fails the same way as in the spelled-out product.
+    assert_eq!(c("chi(x)"), c("c*h*i*(x)"));
+    let ctx = char_ctx(none());
+    let chi = parse("chi(1,2,3)", &ctx).unwrap_err();
+    let spelled = parse("c*h*i*(1,2,3)", &ctx).unwrap_err();
+    assert_eq!(chi.kind, ParseErrorKind::UnexpectedToken);
+    assert_eq!(chi.kind, spelled.kind);
+    // `step` is not a Greek name: it stays a known name in character mode.
+    assert!(is_character_mode_name("step", &none()));
+    assert_eq!(split("stepx", &none()), ["step", "x"]);
+}
+
+#[test]
+fn word_mode_keeps_chi_whole() {
+    assert_eq!(w("chi"), sym("chi"));
+    assert_eq!(w("2chi"), mul(vec![int(2), sym("chi")]));
+    assert_eq!(w("chi(1,2,3)"), func("chi", vec![int(1), int(2), int(3)]));
 }
 
 #[test]

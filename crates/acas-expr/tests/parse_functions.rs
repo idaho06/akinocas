@@ -210,6 +210,23 @@ fn f2b_function_after_simple_argument() {
     assert_eq!(c("sinxcosx"), mul(vec![sin(x()), cos(x())]));
 }
 
+#[test]
+fn f2b_a_function_alias_after_the_simple_argument_is_a_new_factor() {
+    // The name after the argument is normalized like the argument itself, so an alias
+    // (`conjugate`, `arg`, `erfc`) is a function here, not an ambiguous factor.
+    assert_eq!(c("sin x conjugate y"), c("sin x conj y"));
+    assert_eq!(
+        c("sin x conjugate y"),
+        mul(vec![sin(x()), func("conj", vec![y()])])
+    );
+    assert_eq!(c("sin x arg y"), c("sin x phase y"));
+    assert_eq!(c("sin x erfc y"), c("sin x Erfc y"));
+    assert_eq!(w("sin x conjugate y"), w("sin x conj y"));
+    assert_eq!(c("sin x sin y"), mul(vec![sin(x()), sin(y())]));
+    // A plain factor after the argument is still ambiguous.
+    assert_eq!(err("sin 2x").kind, ParseErrorKind::AmbiguousArgument);
+}
+
 // ---- Comma-separated arguments ----
 
 #[test]

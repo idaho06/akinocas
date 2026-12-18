@@ -98,11 +98,17 @@ fn a_wrong_argument_count_of_if_is_an_error() {
 fn step_and_chi_calls_parse_in_both_modes() {
     for ctx in modes() {
         assert_eq!(parse_ok("step(x)", &ctx), func("step", vec![x()]));
-        assert_eq!(
-            parse_ok("chi(1,x,3)", &ctx),
-            func("chi", vec![int(1), x(), int(3)])
-        );
     }
+    // `chi` is a function call only before `(` in word mode; in character mode it is not a
+    // known name at all, so `chi(x)` there reads as the letters c·h·i times the group.
+    assert_eq!(
+        parse_ok("chi(a,x,b)", &word_ctx()),
+        func("chi", vec![sym("a"), x(), sym("b")])
+    );
+    assert_eq!(
+        parse_ok("chi(x)", &ParseContext::default()),
+        parse_ok("c*h*i*(x)", &ParseContext::default())
+    );
 }
 
 #[test]
