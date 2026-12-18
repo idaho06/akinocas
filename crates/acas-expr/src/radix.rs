@@ -55,7 +55,7 @@ pub fn written_integer(n: &BigInt, radix: u32) -> String {
 /// non-terminating one is written by repeated multiplication, truncated toward zero,
 /// counting `digits` from the first non-zero digit of the whole value (leading zeros after
 /// the point of a value below 1 do not count). When the value cannot be written positionally
-/// — [`Decimal::value`] is `None` or `|exp10|` is above [`MAX_POSITIONAL_EXP10`] — the
+/// — [`Decimal::value`] is `None` or `|exp10|` is above `MAX_POSITIONAL_EXP10` — the
 /// decimal's own base-10 text is written instead.
 pub fn decimal_in_base(d: &Decimal, radix: u32, digits: u32) -> String {
     let radix = radix.clamp(MIN_RADIX, MAX_RADIX);
