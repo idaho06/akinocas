@@ -362,3 +362,31 @@ fn a_defined_argument_is_expanded_before_it_replaces_the_parameter() {
         Ok(node(Head::Diff, vec![pow(int(3), int(3)), int(3), int(1)]))
     );
 }
+
+// ---------------------------------------------------------------- list generators
+// A solve with a vector of unknowns binds every name in the vector, so definitions do not
+// expand inside the equation body or the unknowns vector.
+
+#[test]
+fn a_solve_vector_keeps_its_unknowns_symbolic() {
+    // x := 3: solve(x + y = 5, [x, y]) stays solve(x + y = 5, [x, y]).
+    let defs = [(sym("x"), int(3))];
+    let body = eq(add(vec![sym("x"), sym("y")]), int(5));
+    let unknowns = vector(vec![sym("x"), sym("y")]);
+    let e = func("solve", vec![body.clone(), unknowns.clone()]);
+    assert_eq!(expand(&defs, &e), Ok(e));
+}
+
+#[test]
+fn a_solve_vector_expands_names_outside_its_unknowns() {
+    // x := 3, a := 2: solve(a·x + y = 5, [x, y]) → solve(2·x + y = 5, [x, y]).
+    let defs = [(sym("x"), int(3)), (sym("a"), int(2))];
+    let body = eq(add(vec![mul(vec![sym("a"), sym("x")]), sym("y")]), int(5));
+    let unknowns = vector(vec![sym("x"), sym("y")]);
+    let e = func("solve", vec![body, unknowns.clone()]);
+    let expected_body = eq(add(vec![mul(vec![int(2), sym("x")]), sym("y")]), int(5));
+    assert_eq!(
+        expand(&defs, &e),
+        Ok(func("solve", vec![expected_body, unknowns]))
+    );
+}
