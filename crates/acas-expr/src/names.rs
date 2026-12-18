@@ -146,7 +146,8 @@ pub fn constant_meaning(name: &str) -> &'static str {
 /// The first binder variable in `expr`'s whole tree whose name is a reserved constant
 /// ([`CONSTANTS`]): every node is visited, not just the root, so a reserved variable nested
 /// anywhere — `1 + sum(i, i, 1, 3)` — is found. A binder node is one whose
-/// [`Expr::bound_variable`] is `Some`, and the check runs on that variable's name.
+/// [`Expr::bound_variables`] is non-empty, and the check runs on each bound variable's name —
+/// every unknown of a `solve(eq, [i, y])` vector included.
 ///
 /// ```
 /// use acas_expr::names::reserved_bound_variable;
@@ -160,12 +161,22 @@ pub fn constant_meaning(name: &str) -> &'static str {
 /// let nested = build::add(vec![build::int(1), sum]);
 /// assert_eq!(reserved_bound_variable(&nested).map(Name::as_str), Some("i"));
 /// assert_eq!(reserved_bound_variable(&Expr::Sym(Name::new("i"))), None);
+/// let solve = build::func(
+///     "solve",
+///     vec![
+///         build::eq(build::sym("x"), build::int(1)),
+///         build::vector(vec![build::sym("i"), build::sym("y")]),
+///     ],
+/// );
+/// assert_eq!(reserved_bound_variable(&solve).map(Name::as_str), Some("i"));
 /// ```
 pub fn reserved_bound_variable(expr: &Expr) -> Option<&Name> {
     let mut stack = vec![expr];
     while let Some(expr) = stack.pop() {
-        if let Some(name) = expr.bound_variable()
-            && CONSTANTS.contains(&name.as_str())
+        if let Some(name) = expr
+            .bound_variables()
+            .into_iter()
+            .find(|name| CONSTANTS.contains(&name.as_str()))
         {
             return Some(name);
         }

@@ -129,17 +129,29 @@ fn a_reserved_name_cannot_be_defined_or_declared() {
 fn a_reserved_unknown_in_a_solve_vector_is_found() {
     // `solve(eq, [i, y])` binds every unknown in the vector, so the reserved constant is found
     // even though the binder has no single bound variable — also when nested in a larger tree.
-    let solve = func("solve", vec![eq(x(), int(1)), vector(vec![sym("i"), sym("y")])]);
+    let solve = func(
+        "solve",
+        vec![eq(x(), int(1)), vector(vec![sym("i"), sym("y")])],
+    );
     assert_eq!(reserved_bound_variable(&solve).map(Name::as_str), Some("i"));
     let nested = add(vec![int(1), solve]);
-    assert_eq!(reserved_bound_variable(&nested).map(Name::as_str), Some("i"));
-    let solve = func("solve", vec![eq(x(), int(1)), vector(vec![sym("y"), sym("e")])]);
+    assert_eq!(
+        reserved_bound_variable(&nested).map(Name::as_str),
+        Some("i")
+    );
+    let solve = func(
+        "solve",
+        vec![eq(x(), int(1)), vector(vec![sym("y"), sym("e")])],
+    );
     assert_eq!(reserved_bound_variable(&solve).map(Name::as_str), Some("e"));
     // Ordinary unknowns are fine.
     let solve = func("solve", vec![eq(x(), int(1)), vector(vec![x(), sym("y")])]);
     assert_eq!(reserved_bound_variable(&solve), None);
     // A binder other than `solve` binds nothing in a vector child 1.
-    let sum = node(Head::Sum, vec![sym("i"), vector(vec![sym("i")]), int(1), int(3)]);
+    let sum = node(
+        Head::Sum,
+        vec![sym("i"), vector(vec![sym("i")]), int(1), int(3)],
+    );
     assert_eq!(reserved_bound_variable(&sum), None);
 }
 

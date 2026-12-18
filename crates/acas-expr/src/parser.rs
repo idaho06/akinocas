@@ -1378,21 +1378,29 @@ impl<'a> Parser<'a> {
             });
         }
         // The variable a binder binds is refused when it is a reserved constant: `sum(i, i, 1, 3)`
-        // would bind the imaginary unit, not a variable. Canonical text keeps accepting it, so a
-        // saved file still opens.
-        if !self.canonical
-            && is_binder_function(&name)
-            && let Some((Expr::Sym(var), var_span)) = args.get(1)
-            && CONSTANTS.contains(&var.as_str())
-        {
-            return Err(ParseError {
-                kind: ParseErrorKind::ReservedName,
-                span: var_span.clone(),
-                hint: Some(Hint::ReservedConstant {
-                    name: var.as_str().to_owned(),
-                    meaning: constant_meaning(var.as_str()),
-                }),
-            });
+        // would bind the imaginary unit, not a variable. The unknowns of `solve(eq, [x, y])` are
+        // a vector in child 1; each of them is checked like a single variable, with the vector's
+        // span. Canonical text keeps accepting it, so a saved file still opens.
+        if !self.canonical && is_binder_function(&name) {
+            let bound: Vec<(&Expr, &Range<usize>)> = match args.get(1) {
+                Some((Expr::Node(Head::Vector, items), span)) => {
+                    items.iter().map(|item| (item, span)).collect()
+                }
+                Some((expr, span)) => vec![(expr, span)],
+                None => Vec::new(),
+            };
+            if let Some((Expr::Sym(var), var_span)) = bound.into_iter().find(
+                |(expr, _)| matches!(expr, Expr::Sym(name) if CONSTANTS.contains(&name.as_str())),
+            ) {
+                return Err(ParseError {
+                    kind: ParseErrorKind::ReservedName,
+                    span: var_span.clone(),
+                    hint: Some(Hint::ReservedConstant {
+                        name: var.as_str().to_owned(),
+                        meaning: constant_meaning(var.as_str()),
+                    }),
+                });
+            }
         }
         // The direction of a one-sided limit is `left` or `right`.
         if name == "lim"

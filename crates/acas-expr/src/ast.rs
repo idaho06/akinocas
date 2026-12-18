@@ -16,7 +16,7 @@
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
-use crate::names::{DECLARATION_DOMAINS, DECLARATION_RANGE, is_list_generator};
+use crate::names::{DECLARATION_DOMAINS, DECLARATION_RANGE, is_binder_function, is_solve_function};
 
 /// One end of a declared interval: an exact number, or an infinite end.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,11 +202,13 @@ pub enum Head {
     /// with each end `open(v)` / `closed(v)` over the bound `v` as the parser reads it. Only at
     /// the top level.
     Declare,
-    /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity. The list
-    /// generators ([`is_list_generator`]: `vector`, `iterates`, `iterate`, `solve`) are `Fn`
-    /// nodes too, and they bind child 1 in child 0 like the calculus heads (see
-    /// [`Expr::binder_role`]); `solve`'s child 1 may also be a vector of unknowns, all bound
-    /// (see [`Expr::bound_variables`]).
+    /// A built-in or engine function (`sin`, `erf`, `RootOf`, …), any arity. The binder
+    /// functions ([`is_binder_function`]: the list generators
+    /// [`LIST_GENERATORS`](crate::names::LIST_GENERATORS) — `vector`, `iterates`, `iterate`,
+    /// `solve` — plus `diff`, `int`, `lim`, `sum`, `prod`, `taylor`) are `Fn` nodes too, and
+    /// they bind child 1 in child 0 like the calculus heads (see [`Expr::binder_role`]);
+    /// `solve`'s child 1 may also be a vector of unknowns, all bound (see
+    /// [`Expr::bound_variables`]).
     Fn(Name),
     /// A user-defined function application `f(x)`.
     Call(Name),
@@ -256,8 +258,8 @@ impl Head {
     }
 }
 
-/// The role a child of a binder node plays — a calculus binder ([`Head::is_binder`]) or a list
-/// generator application ([`is_list_generator`]): child 0 is the body the bound variable
+/// The role a child of a binder node plays — a calculus binder ([`Head::is_binder`]) or a
+/// binder function application ([`is_binder_function`]): child 0 is the body the bound variable
 /// (child 1) is bound in, a `Limit`'s child 3 is the direction, and every other child (bounds,
 /// point, order, step) is outside the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,11 +275,11 @@ pub enum BinderRole {
 }
 
 /// Whether a node with this head binds child 1 as a variable in its body (child 0): one of the
-/// calculus binders ([`Head::is_binder`]) or a list generator application
-/// ([`is_list_generator`]), whose first argument is a body and whose second is the variable
+/// calculus binders ([`Head::is_binder`]) or a binder function application
+/// ([`is_binder_function`]), whose first argument is a body and whose second is the variable
 /// bound in it.
 fn binds_variable(head: &Head) -> bool {
-    head.is_binder() || matches!(head, Head::Fn(name) if is_list_generator(name.as_str()))
+    head.is_binder() || matches!(head, Head::Fn(name) if is_binder_function(name.as_str()))
 }
 
 impl Expr {
@@ -296,7 +298,7 @@ impl Expr {
     }
 
     /// The variable this node binds, if it is a binder — a calculus head ([`Head::is_binder`])
-    /// or a list generator application ([`is_list_generator`]) — with a `Sym` in child 1: in
+    /// or a binder function application ([`is_binder_function`]) — with a `Sym` in child 1: in
     /// `Diff [f, x, n]` that is `x`, in `Sum [f, k, a, b]` and in `vector(f, k, a, b)` that is
     /// `k`, and the body (child 0) treats it as bound. When child 1 is a vector of unknowns
     /// (`solve(eq, [x, y])`) there is no single bound variable; see
@@ -312,13 +314,13 @@ impl Expr {
     }
 
     /// Every variable this node binds, when it is a binder — a calculus head
-    /// ([`Head::is_binder`]) or a list generator application ([`is_list_generator`]): the one
-    /// `Sym` in child 1 or, when child 1 is a `Vector` whose items are all `Sym`s (the unknowns
-    /// of `solve(eq, [x, y])`), every one of them. Empty when it is not a binder or child 1
-    /// is neither a `Sym` nor such a vector.
+    /// ([`Head::is_binder`]) or a binder function application ([`is_binder_function`]): the one
+    /// `Sym` in child 1 or, only for `solve` ([`is_solve_function`]), when child 1 is a
+    /// `Vector` whose items are all `Sym`s (the unknowns of `solve(eq, [x, y])`), every one of
+    /// them. Empty when it is not a binder or child 1 is neither a `Sym` nor such a vector.
     ///
     /// ```
-    /// use acas_expr::{Expr, Name, build};
+    /// use acas_expr::{Expr, Head, Name, build};
     ///
     /// let solve = build::func(
     ///     "solve",
@@ -336,6 +338,17 @@ impl Expr {
     ///     vec![build::sym("x"), build::sym("x"), build::int(1)],
     /// );
     /// assert_eq!(iterates.bound_variables(), vec![&Name::new("x")]);
+    /// // Only `solve` binds a vector of unknowns; another binder binds nothing in one.
+    /// let sum = build::node(
+    ///     Head::Sum,
+    ///     vec![
+    ///         build::sym("k"),
+    ///         build::vector(vec![build::sym("k")]),
+    ///         build::int(1),
+    ///         build::int(3),
+    ///     ],
+    /// );
+    /// assert!(sum.bound_variables().is_empty());
     /// assert!(Expr::Sym(Name::new("x")).bound_variables().is_empty());
     /// ```
     pub fn bound_variables(&self) -> Vec<&Name> {
@@ -346,7 +359,9 @@ impl Expr {
         let Expr::Node(head, children) = self else {
             return Vec::new();
         };
-        if !binds_variable(head) {
+        // Only `solve` takes a vector of unknowns in child 1; for any other binder a vector
+        // there binds nothing.
+        if !matches!(head, Head::Fn(name) if is_solve_function(name.as_str())) {
             return Vec::new();
         }
         match children.get(1) {
@@ -363,7 +378,7 @@ impl Expr {
     }
 
     /// The role of child `child` of this node, when it is a binder — a calculus head
-    /// ([`Head::is_binder`]) or a list generator application ([`is_list_generator`]);
+    /// ([`Head::is_binder`]) or a binder function application ([`is_binder_function`]);
     /// `None` when it is not a binder. Child 0 is [`BinderRole::Body`], child 1
     /// [`BinderRole::BoundVariable`], child 3 of a `Limit` [`BinderRole::Direction`], and any
     /// other child [`BinderRole::Outside`].

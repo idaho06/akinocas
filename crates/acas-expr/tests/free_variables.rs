@@ -102,11 +102,7 @@ fn a_vector_in_a_non_solve_binders_variable_child_binds_nothing() {
 #[test]
 fn solve_binds_every_unknown_in_its_vector() {
     let e = typed("solve(x + y = 0, [x, y])");
-    let bound: Vec<&str> = e
-        .bound_variables()
-        .iter()
-        .map(|n| n.as_str())
-        .collect();
+    let bound: Vec<&str> = e.bound_variables().iter().map(|n| n.as_str()).collect();
     assert_eq!(bound, ["x", "y"]);
     assert_eq!(free("solve(x + y = 0, [x, y])"), Vec::<String>::new());
     assert_eq!(free("solve(x + y = a, [x, y])"), ["a"]);
@@ -118,10 +114,7 @@ fn a_binder_function_application_binds_like_the_parsed_head() {
     // text parses to, so the free-variable set survives a print/parse round trip.
     for (built, text) in [
         (
-            build::func(
-                "diff",
-                vec![build::pow(sym("x"), int(2)), sym("x"), int(1)],
-            ),
+            build::func("diff", vec![build::pow(sym("x"), int(2)), sym("x"), int(1)]),
             "diff(x^2, x, 1)",
         ),
         (
@@ -147,9 +140,6 @@ fn a_binder_function_application_binds_like_the_parsed_head() {
             "{text}"
         );
     }
-    let built = build::func(
-        "diff",
-        vec![build::pow(sym("x"), int(2)), sym("x"), int(1)],
-    );
+    let built = build::func("diff", vec![build::pow(sym("x"), int(2)), sym("x"), int(1)]);
     assert!(free_variables(&built).is_empty());
 }

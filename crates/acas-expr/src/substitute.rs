@@ -88,9 +88,10 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
                 Some(BinderRole::Body) if !bound_vars.is_empty() => {
                     subst(child, &without_symbols(pairs, &bound_vars), mode)
                 }
-                // The bound variable(s) are kept as is in scoped mode; a limit's direction, a
+                // The bound-variable child is kept as is in scoped mode, even when it is not a
+                // plain `Sym` and binds nothing — it is never replaced; a limit's direction, a
                 // word, is kept in both modes.
-                Some(BinderRole::BoundVariable) if !bound_vars.is_empty() => child.clone(),
+                Some(BinderRole::BoundVariable) if matches!(mode, Mode::Scoped) => child.clone(),
                 Some(BinderRole::Direction) => child.clone(),
                 // Bounds, point and order are outside the binding; in textual mode the body
                 // and the bound variable are substituted like any other child.
