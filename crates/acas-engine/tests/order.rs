@@ -8,7 +8,7 @@ use acas_engine::{
     FactorAmount, FakeEngine, SimplifyOptions, run_ordered,
 };
 use acas_expr::build::*;
-use acas_expr::{Expr, Name};
+use acas_expr::{Expr, Head, Name};
 use common::out;
 
 fn request(op: EngineOp, order: EvalOrder) -> EngineRequest {
@@ -123,6 +123,19 @@ fn degree_mode_sends_the_request_once_because_every_request_converts_angles() {
     let result = run(&mut engine, &req).expect("runs");
     assert_eq!(result.results, vec![int(10)]);
     assert_eq!(sent(&engine), vec![product_of_sums()]);
+}
+
+#[test]
+fn an_expression_with_a_binder_is_sent_whole_because_sub_requests_lose_the_binding() {
+    // A binder body sent as a standalone request carries the env but no enclosing binder, so a
+    // definition of the bound variable would expand inside what should be the binder's body.
+    let diff = node(Head::Diff, vec![pow(sym("x"), int(2)), sym("x")]);
+    let expr = mul(vec![int(2), diff]);
+    let req = request(simplify(expr.clone()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([Ok(out(vec![int(10)]))]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.results, vec![int(10)]);
+    assert_eq!(sent(&engine), vec![expr]);
 }
 
 #[test]
