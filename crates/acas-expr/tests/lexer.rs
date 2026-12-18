@@ -153,6 +153,57 @@ fn l2_many_fraction_digits_count_against_the_cap() {
     assert_eq!(err(&past_cap).kind, LexErrorKind::NumberTooLarge);
 }
 
+// ---- Radix fraction caps ----
+// In a base `2^a·5^b·rest` with `rest == 1` a fraction is a finite decimal whose power of ten
+// is `max(a, b) · (fraction digits)`; the cap is checked from the digit count alone, before
+// any big integer is built.
+
+/// The error of lexing `input` in base `radix`, panicking if it lexes.
+fn err_in(input: &str, radix: u32) -> LexError {
+    match lex(input, radix) {
+        Ok(tokens) => panic!("lex({input:?}, {radix}) should fail, got {tokens:?}"),
+        Err(e) => e,
+    }
+}
+
+#[test]
+fn l2_radix_fraction_at_and_past_the_cap() {
+    // base 16 = 2^4: 25_000 fraction digits give a power of ten of exactly 100_000 (at the
+    // cap, so it lexes), 25_001 give 100_004 (past it).
+    let at_cap = format!("0.{}", "1".repeat(25_000));
+    let tokens = lex(&at_cap, 16).unwrap_or_else(|e| panic!("at the cap: {e}"));
+    assert_eq!(tokens.len(), 1);
+    assert!(
+        matches!(&tokens[0].kind, Decimal(d) if d.exp10 == -100_000),
+        "{:?}",
+        tokens[0].kind
+    );
+    let past_cap = format!("0.{}", "1".repeat(25_001));
+    let e = err_in(&past_cap, 16);
+    assert_eq!(e.kind, LexErrorKind::NumberTooLarge);
+    assert_eq!(e.span, 0..past_cap.len());
+}
+
+#[test]
+fn l2_a_long_radix_fraction_is_refused_without_building_big_integers() {
+    // 100_000 fraction digits in base 16 would mean a power of ten of 400_000: the number is
+    // refused from the digit count alone, before the digit accumulation and the
+    // denominator power run.
+    let input = format!("0.{}", "1".repeat(100_000));
+    let e = err_in(&input, 16);
+    assert_eq!(e.kind, LexErrorKind::NumberTooLarge);
+    assert_eq!(e.span, 0..input.len());
+}
+
+#[test]
+fn l2_binary_fraction_cap() {
+    // base 2 = 2^1: 100_000 fraction digits are at the cap, 100_001 past it
+    let at_cap = format!("0.{}", "1".repeat(100_000));
+    assert!(lex(&at_cap, 2).is_ok());
+    let past_cap = format!("0.{}", "1".repeat(100_001));
+    assert_eq!(err_in(&past_cap, 2).kind, LexErrorKind::NumberTooLarge);
+}
+
 // ---- Operators and punctuation ----
 
 #[test]

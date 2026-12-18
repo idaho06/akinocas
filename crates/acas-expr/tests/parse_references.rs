@@ -2,8 +2,8 @@
 //! an equation) are tested here too.
 
 use acas_expr::build::*;
-use acas_expr::parser::{Entries, EntryLookup, ParseContext, parse};
-use acas_expr::{Expr, Hint, ParseErrorKind};
+use acas_expr::parser::{Entries, EntryLookup, MAX_NODES, ParseContext, parse};
+use acas_expr::{Expr, Head, Hint, ParseErrorKind};
 
 mod common;
 use common::{leak, parse_ok};
@@ -118,4 +118,71 @@ fn entries_report_their_range() {
     entries.insert(5, sym("b"));
     assert_eq!(entries.entry_range(), Some((2, 5)));
     assert_eq!(EntryLookup::entry(&entries, 5), Some(&sym("b")));
+}
+
+// ---- The node budget of a parse ----
+// A `#n` copies the entry's whole tree, so chained references double each time; the parse
+// counts every node it builds (copies included) and refuses past MAX_NODES.
+
+#[test]
+fn the_node_budget_is_100_000() {
+    assert_eq!(MAX_NODES, 100_000);
+}
+
+#[test]
+fn a_doubling_reference_chain_is_refused() {
+    // e1 = x and e_k = "#(k-1) #(k-1)": the tree of e_k has 2^k - 1 nodes, so the chain
+    // reaches e16 within the budget and the next doubling is ExpressionTooLarge on the `#n`
+    // that crosses it.
+    let mut entries = Entries::new();
+    entries.insert(1, sym("x"));
+    let mut last = 1;
+    for k in 2..40 {
+        let ctx = ParseContext {
+            entries: &entries,
+            ..Default::default()
+        };
+        let input = format!("#{} #{}", k - 1, k - 1);
+        match parse(&input, &ctx) {
+            Ok(expr) => {
+                entries.insert(k, expr);
+                last = k;
+            }
+            Err(e) => {
+                assert_eq!(e.kind, ParseErrorKind::ExpressionTooLarge, "{input}");
+                let hash = input.rfind('#').expect("two references");
+                assert_eq!(e.span, hash..input.len(), "{input}");
+                assert!(last >= 16, "the chain stopped too early at e{last}");
+                return;
+            }
+        }
+    }
+    panic!("the doubling chain never crossed the node budget");
+}
+
+#[test]
+fn one_reference_to_a_large_entry_fits_the_budget() {
+    // an entry of 50_001 nodes: one reference fits, two references do not
+    let big = node(Head::Vector, (0..50_000).map(|_| int(1)).collect());
+    let mut entries = Entries::new();
+    entries.insert(1, big);
+    let ctx = ParseContext {
+        entries: leak(entries),
+        ..Default::default()
+    };
+    assert!(parse("#1", &ctx).is_ok());
+    assert!(parse("#1 + #1", &ctx).is_err());
+    let e = parse("#1 #1", &ctx).expect_err("past the budget");
+    assert_eq!(e.kind, ParseErrorKind::ExpressionTooLarge);
+    assert_eq!(e.span, 3..5);
+}
+
+#[test]
+fn a_huge_flat_input_is_refused_too() {
+    // MAX_NODES + 1 terms of `1`: the leaves alone cross the budget mid-sum; the term at
+    // index k (0-based) sits at byte 2k
+    let input = vec!["1"; MAX_NODES + 1].join("+");
+    let e = parse(&input, &ParseContext::default()).expect_err("past the budget");
+    assert_eq!(e.kind, ParseErrorKind::ExpressionTooLarge);
+    assert_eq!(e.span, 2 * MAX_NODES..2 * MAX_NODES + 1);
 }

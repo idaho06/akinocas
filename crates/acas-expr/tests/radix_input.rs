@@ -197,3 +197,22 @@ fn base_ten_is_unchanged_whatever_the_digits() {
         assert_eq!(in_ten, explicit, "{text}");
     }
 }
+
+// ---- the fraction cap in another base ----
+
+#[test]
+fn a_radix_fraction_at_the_cap_parses() {
+    // base 16 = 2^4: 25_000 fraction digits give a power of ten of exactly 100_000
+    let input = format!("0.{}", "1".repeat(25_000));
+    assert!(parse(&input, &ctx(16)).is_ok());
+}
+
+#[test]
+fn a_radix_fraction_past_the_cap_is_too_large() {
+    // 100_000 fraction digits in base 16 would give a power of ten of 400_000
+    let input = format!("0.{}", "1".repeat(100_000));
+    assert_eq!(
+        error_kind(&input, 16),
+        ParseErrorKind::Lex(LexErrorKind::NumberTooLarge)
+    );
+}

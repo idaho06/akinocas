@@ -3,7 +3,9 @@
 //! file tests the `hint` field and `TooDeep`.
 
 use acas_expr::parser::{Entries, MAX_DEPTH, ParseContext, parse, parse_input};
-use acas_expr::{Hint, ParseError, ParseErrorKind, build::int, is_normal_form, parse_canonical};
+use acas_expr::{
+    Hint, ParseError, ParseErrorKind, build::int, is_normal_form, parse_canonical, print_canonical,
+};
 
 mod common;
 use common::parse_err;
@@ -216,6 +218,34 @@ fn e3_long_flat_input_is_fine() {
     assert!(parse(&sum, &ParseContext::default()).is_ok());
     let product = vec!["x"; 5000].join("*");
     assert!(parse(&product, &ParseContext::default()).is_ok());
+}
+
+#[test]
+fn e3_slash_chains() {
+    // `1/2/2/…`: each `/` folds the product so far into one more level of a left-deep `Div`,
+    // so the chain counts toward the limit like any other nesting. The k-th `/` of
+    // `1/2/2/…` sits at byte 2k - 1.
+    let chain = |n: usize| format!("1{}", "/2".repeat(n));
+    assert!(parse(&chain(MAX_DEPTH), &ParseContext::default()).is_ok());
+    assert_too_deep(&chain(MAX_DEPTH + 1), 201..202);
+    assert_too_deep(&format!("1/2{}", "/2".repeat(200)), 201..202);
+}
+
+#[test]
+fn e3_slash_chain_inside_parentheses() {
+    // the `(` already took one level, so the 100th `/` is the one past the limit
+    let input = format!("(1{})", "/2".repeat(MAX_DEPTH));
+    assert_too_deep(&input, 200..201);
+}
+
+#[test]
+fn e3_slash_chain_prints_the_same() {
+    // a chain within the limit parses to the same left-deep `Div` tree and prints back flat
+    let chain = format!("1{}", "/2".repeat(20));
+    let expr = parse(&chain, &ParseContext::default())
+        .unwrap_or_else(|e| panic!("{chain}: {e}"));
+    assert_eq!(print_canonical(&expr), chain);
+    assert_eq!(expr.depth(), 21);
 }
 
 // ---- A reserved name as the variable of a binder ----

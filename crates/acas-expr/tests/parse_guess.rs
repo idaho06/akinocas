@@ -98,6 +98,25 @@ fn r1_guess_of_a_relation_is_an_error() {
 }
 
 #[test]
+fn r1_guess_of_a_chained_relation_is_an_error() {
+    // `1 < x < 5` is a chain, not a relation: a trailing `=` after it is ChainedRelation
+    // on that `=`, exactly as `parse` reports on the whole input.
+    let e = input_err("1 < x < 5 =");
+    assert_eq!(e.kind, ParseErrorKind::ChainedRelation);
+    assert_eq!(e.span, 10..11);
+    assert_eq!(
+        parse("1 < x < 5 =", &ctx()).expect_err("parse rejects it too").kind,
+        ParseErrorKind::ChainedRelation
+    );
+    // without the trailing `=` the chain is an ordinary input
+    assert!(matches!(input("1 < x < 5"), Input::Expr(_)));
+    // `x = 3 =` keeps its behaviour: ChainedRelation on the trailing `=`
+    let e = input_err("x = 3 =");
+    assert_eq!(e.kind, ParseErrorKind::ChainedRelation);
+    assert_eq!(e.span, 6..7);
+}
+
+#[test]
 fn r1_guess_of_a_definition_is_an_error() {
     let e = input_err("a := 3 =");
     assert_eq!(e.kind, ParseErrorKind::UnexpectedEnd);
