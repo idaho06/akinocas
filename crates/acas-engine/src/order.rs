@@ -1,12 +1,10 @@
 //! The innermost-first evaluation order. [`run_ordered`] walks a request's expression in
 //! post-order and sends one request per node that is not a leaf, with the children's results
 //! already in place. Invariants: every node request carries only the time left of the job's
-//! limit, a node's single result replaces the node, a binder node is sent as one request
-//! holding its whole body and bound variable with only its outside children (bounds, point,
-//! order) reduced first — a standalone body request carries the definitions but not the
-//! enclosing binder, so a definition of the bound variable would expand inside the body —
-//! and a failure after the tree has changed returns the partially evaluated tree with a
-//! partial-result note; `Cancelled` always propagates as an error.
+//! limit, a node's single result replaces the node, a binder node is sent as one request with
+//! only its outside children (bounds, point, order) reduced first, and a failure after the
+//! tree has changed returns the partially evaluated tree with a partial-result note —
+//! `Cancelled` always propagates as an error.
 
 use std::time::Instant;
 
@@ -128,7 +126,7 @@ impl<E: Engine> Walker<'_, E> {
     /// output keeps it.
     fn reduce(&mut self, node: &mut Expr) -> Result<(), WalkError> {
         self.reduce_children(node)?;
-        if let Expr::Node(_, _) = node {
+        if matches!(node, Expr::Node(..)) {
             let response = self.send(node.clone());
             if let Ok(EngineOutput {
                 warning: Some(warning),
@@ -142,12 +140,9 @@ impl<E: Engine> Walker<'_, E> {
         Ok(())
     }
 
-    /// Reduces each child of `node` whose role is outside a binding: a child is reduced only
-    /// when [`Expr::binder_role`] gives it no role (the node is not a binder) or
-    /// [`BinderRole::Outside`]. A binder's body, bound variable and limit direction stay
-    /// untouched, so a binder node is sent as one request holding its whole body and bound
-    /// variable — a standalone body request carries the definitions but not the enclosing
-    /// binder, so a definition of the bound variable would expand inside the body.
+    /// Reduces the children of `node` that lie outside any binding: every child of a
+    /// non-binder, and a binder's [`BinderRole::Outside`] children. A binder's body, bound
+    /// variable and limit direction stay untouched.
     fn reduce_children(&mut self, node: &mut Expr) -> Result<(), WalkError> {
         let roles: Vec<Option<BinderRole>> = match node {
             Expr::Node(_, children) => (0..children.len()).map(|i| node.binder_role(i)).collect(),
