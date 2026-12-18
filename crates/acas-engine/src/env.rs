@@ -27,6 +27,11 @@ impl Env {
     /// The most nested expansions [`Env::expand`] follows before it gives up.
     pub const MAX_DEPTH: usize = 64;
 
+    /// The most nodes [`Env::expand`] visits before it gives up. Diamond definitions (each one
+    /// twice the previous) grow the expanded tree exponentially; without a work cap the
+    /// expansion would exhaust memory before any result exists to cap.
+    pub const MAX_EXPAND_STEPS: usize = 1_000_000;
+
     /// `expr` with every definition expanded. The result is not simplified.
     ///
     /// - A defined variable is replaced by its value, again and again until no defined name is
@@ -49,23 +54,34 @@ impl Env {
     /// - A name met again while its own expansion is in progress (`a := a + 1`, or `a := b`,
     ///   `b := a`), or more than [`Env::MAX_DEPTH`] nested expansions, is
     ///   `EngineError::Math("recursive definition of <name>")`.
+    /// - More than [`Env::MAX_EXPAND_STEPS`] nodes visited is `EngineError::TooLarge`.
     pub fn expand(&self, expr: &Expr) -> Result<Expr, EngineError> {
         let lookup = Lookup::new(self);
         let mut stack = Vec::new();
-        self.walk(expr, &lookup, &mut stack, &[])
+        let mut steps = 0;
+        self.walk(expr, &lookup, &mut stack, &[], &mut steps)
     }
 
     /// The recursive walk behind [`Env::expand`]: `lookup` holds the indexed definitions,
     /// `stack` the names whose expansion is in progress, `shadowed` the bound variables of the
-    /// enclosing binders. A defined value and a substituted function body are walked with the
-    /// current `shadowed` list, so a bound variable stays symbolic through both.
+    /// enclosing binders, and `steps` the node-visit budget. A defined value and a substituted
+    /// function body are walked with the current `shadowed` list, so a bound variable stays
+    /// symbolic through both.
     fn walk(
         &self,
         expr: &Expr,
         lookup: &Lookup<'_>,
         stack: &mut Vec<Name>,
         shadowed: &[Name],
+        steps: &mut usize,
     ) -> Result<Expr, EngineError> {
+        *steps += 1;
+        if *steps > Self::MAX_EXPAND_STEPS {
+            return Err(EngineError::TooLarge(format!(
+                "expansion visited more than {} nodes",
+                Self::MAX_EXPAND_STEPS
+            )));
+        }
         match expr {
             Expr::Sym(name) => {
                 if shadowed.contains(name) {
@@ -74,7 +90,7 @@ impl Env {
                 match lookup.variable(name) {
                     Some(value) => {
                         enter(stack, name)?;
-                        let expanded = self.walk(value, lookup, stack, shadowed)?;
+                        let expanded = self.walk(value, lookup, stack, shadowed, steps)?;
                         stack.pop();
                         Ok(expanded)
                     }
@@ -93,12 +109,14 @@ impl Env {
                         .iter()
                         .enumerate()
                         .map(|(i, child)| match expr.binder_role(i) {
-                            Some(BinderRole::Body) => self.walk(child, lookup, stack, &inner),
+                            Some(BinderRole::Body) => {
+                                self.walk(child, lookup, stack, &inner, steps)
+                            }
                             Some(BinderRole::BoundVariable | BinderRole::Direction) => {
                                 Ok(child.clone())
                             }
                             Some(BinderRole::Outside) | None => {
-                                self.walk(child, lookup, stack, shadowed)
+                                self.walk(child, lookup, stack, shadowed, steps)
                             }
                         })
                         .collect::<Result<Vec<_>, _>>()?;
@@ -110,7 +128,7 @@ impl Env {
                     // included.
                     let mut walked = Vec::with_capacity(children.len());
                     for child in children {
-                        walked.push(self.walk(child, lookup, stack, shadowed)?);
+                        walked.push(self.walk(child, lookup, stack, shadowed, steps)?);
                     }
                     if let Head::Call(name) = head
                         && let Some((params, value)) = lookup.function(name, children.len())
@@ -118,7 +136,7 @@ impl Env {
                         enter(stack, name)?;
                         let pairs: Vec<(Expr, Expr)> = params.iter().cloned().zip(walked).collect();
                         let body = acas_expr::substitute_text(value, &pairs);
-                        let expanded = self.walk(&body, lookup, stack, shadowed)?;
+                        let expanded = self.walk(&body, lookup, stack, shadowed, steps)?;
                         stack.pop();
                         Ok(expanded)
                     } else {
