@@ -11,17 +11,9 @@ use serde_json::json;
 fn every_example_of_the_functions_page_gives_its_stated_result() {
     let mut server = Server::spawn(&[]);
     server.handshake();
-    // The functions page shows word-mode signatures, and chi(...) is a function call only in
-    // word mode, so the examples run with input_mode = word.
-    let reply = server.request(
-        2,
-        "tools/call",
-        json!({"name": "set_setting", "arguments": {"name": "input_mode", "value": "word"}}),
-    );
-    assert_ne!(reply["result"]["isError"], json!(true), "{reply}");
     let mut wrong = Vec::new();
     let mut count = 0;
-    for (id, row) in (3_i64..).zip(functions_page().sections.iter().flat_map(|s| &s.rows)) {
+    for (id, row) in (2_i64..).zip(functions_page().sections.iter().flat_map(|s| &s.rows)) {
         let (example, expected) = row
             .detail
             .split_once(" → ")

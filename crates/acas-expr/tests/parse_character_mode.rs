@@ -187,23 +187,44 @@ fn greek_names_in_character_mode() {
 #[test]
 fn n6_greek_names_outside_the_twelve_are_not_split_out() {
     // `chi` is one of them (and also a built-in function): not a known name in character
-    // mode, so `2chi` = 2·c·h·i.
+    // mode, so `2chi` = 2·c·h·i and `chix` = c·h·i·x.
     assert!(!is_character_mode_name("chi", &none()));
     assert_eq!(split("chi", &none()), ["c", "h", "i"]);
     assert_eq!(split("2chi", &none()), ["2", "c", "h", "i"]);
+    assert_eq!(split("chix", &none()), ["c", "h", "i", "x"]);
     assert_eq!(c("2chi"), mul(vec![int(2), sym("c"), sym("h"), sym("i")]));
     assert_eq!(c("2chi"), c("2*c*h*i"));
-    // Before `(` it is not a call in character mode either: `chi(x)` reads as c·h·i·(x),
-    // and a comma list in the group fails the same way as in the spelled-out product.
-    assert_eq!(c("chi(x)"), c("c*h*i*(x)"));
-    let ctx = char_ctx(none());
-    let chi = parse("chi(1,2,3)", &ctx).unwrap_err();
-    let spelled = parse("c*h*i*(1,2,3)", &ctx).unwrap_err();
-    assert_eq!(chi.kind, ParseErrorKind::UnexpectedToken);
-    assert_eq!(chi.kind, spelled.kind);
+    assert_eq!(c("chix"), c("c*h*i*x"));
     // `step` is not a Greek name: it stays a known name in character mode.
     assert!(is_character_mode_name("step", &none()));
     assert_eq!(split("stepx", &none()), ["step", "x"]);
+}
+
+#[test]
+fn n6_chi_before_a_paren_is_the_call_in_character_mode_too() {
+    // Before `(` the name stays whole, so `chi(1, x, 3)` is the function call in character
+    // mode exactly as in word mode, with or without a space before `(` (as `sin (2)`).
+    assert_eq!(c("chi(1,x,3)"), func("chi", vec![int(1), x(), int(3)]));
+    assert_eq!(c("chi(1,x,3)"), w("chi(1,x,3)"));
+    assert_eq!(c("chi (1,x,3)"), func("chi", vec![int(1), x(), int(3)]));
+    assert_eq!(c("chi(1,2,3)"), func("chi", vec![int(1), int(2), int(3)]));
+    // A wrong argument count is the ArgumentCount error in both modes.
+    let ctx = char_ctx(none());
+    for input in ["chi(x)", "chi(1,x)"] {
+        let err = parse(input, &ctx).unwrap_err();
+        assert!(
+            matches!(err.kind, ParseErrorKind::ArgumentCount { .. }),
+            "{input}: {err:?}"
+        );
+        assert_eq!(err.kind, parse(input, &word_ctx()).unwrap_err().kind);
+    }
+    // Anywhere else the letters split: `chi` alone, `2chi` and `chix` are products.
+    assert_eq!(c("chi"), mul(vec![sym("c"), sym("h"), sym("i")]));
+    assert_eq!(c("2chi"), mul(vec![int(2), sym("c"), sym("h"), sym("i")]));
+    assert_eq!(c("chix"), mul(vec![sym("c"), sym("h"), sym("i"), x()]));
+    // Word mode is unchanged.
+    assert_eq!(w("chi"), sym("chi"));
+    assert_eq!(w("2chi"), mul(vec![int(2), sym("chi")]));
 }
 
 #[test]

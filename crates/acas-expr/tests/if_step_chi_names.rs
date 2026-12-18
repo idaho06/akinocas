@@ -98,17 +98,19 @@ fn a_wrong_argument_count_of_if_is_an_error() {
 fn step_and_chi_calls_parse_in_both_modes() {
     for ctx in modes() {
         assert_eq!(parse_ok("step(x)", &ctx), func("step", vec![x()]));
+        // Before `(` `chi` stays one name in character mode too, so the call parses the
+        // same way in both modes.
+        assert_eq!(
+            parse_ok("chi(a,x,b)", &ctx),
+            func("chi", vec![sym("a"), x(), sym("b")])
+        );
+        // `chi` takes three arguments, so `chi(x)` is an ArgumentCount error in both modes.
+        let err = parse_err("chi(x)", &ctx);
+        assert!(
+            matches!(err.kind, ParseErrorKind::ArgumentCount { .. }),
+            "{err:?}"
+        );
     }
-    // `chi` is a function call only before `(` in word mode; in character mode it is not a
-    // known name at all, so `chi(x)` there reads as the letters c·h·i times the group.
-    assert_eq!(
-        parse_ok("chi(a,x,b)", &word_ctx()),
-        func("chi", vec![sym("a"), x(), sym("b")])
-    );
-    assert_eq!(
-        parse_ok("chi(x)", &ParseContext::default()),
-        parse_ok("c*h*i*(x)", &ParseContext::default())
-    );
 }
 
 #[test]
@@ -130,19 +132,28 @@ fn chi_alone_is_the_greek_variable_in_word_mode() {
 
 #[test]
 fn chi_before_a_parenthesis_is_the_function() {
-    assert_eq!(
-        parse_ok("chi(a,x,b)", &word_ctx()),
-        func("chi", vec![sym("a"), x(), sym("b")])
-    );
+    for ctx in modes() {
+        assert_eq!(
+            parse_ok("chi(a,x,b)", &ctx),
+            func("chi", vec![sym("a"), x(), sym("b")])
+        );
+        // A space before `(` changes nothing, as for `sin (x)`.
+        assert_eq!(
+            parse_ok("chi (a,x,b)", &ctx),
+            func("chi", vec![sym("a"), x(), sym("b")])
+        );
+    }
 }
 
 #[test]
 fn a_wrong_argument_count_of_chi_or_step_is_an_error() {
-    for input in ["chi(1,x)", "chi(x)", "step(1,2)"] {
-        let err = parse_err(input, &word_ctx());
-        assert!(
-            matches!(err.kind, ParseErrorKind::ArgumentCount { .. }),
-            "{input}: {err:?}"
-        );
+    for ctx in modes() {
+        for input in ["chi(1,x)", "chi(x)", "step(1,2)"] {
+            let err = parse_err(input, &ctx);
+            assert!(
+                matches!(err.kind, ParseErrorKind::ArgumentCount { .. }),
+                "{input}: {err:?}"
+            );
+        }
     }
 }
