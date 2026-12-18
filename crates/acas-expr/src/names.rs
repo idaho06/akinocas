@@ -123,6 +123,15 @@ pub const COMMAND_FUNCTIONS: &[&str] = &[
     "factor", "expand",
 ];
 
+/// The calculus function names: `diff`, `int`, `lim`, `sum`, `prod`, `taylor`. Each parses to
+/// a head of its own (not to an `Fn` node) and, like a list generator ([`LIST_GENERATORS`]),
+/// binds its second argument as a variable in its first.
+#[rustfmt::skip]
+pub const CALCULUS_FUNCTIONS: &[&str] = &[
+    // calculus
+    "diff", "int", "lim", "sum", "prod", "taylor",
+];
+
 /// Reserved constant names, the angle units ([`ANGLE_UNITS`]) included.
 pub const CONSTANTS: &[&str] = &["pi", "e", "i", "inf", "zoo", "nan", "deg", "rad"];
 
@@ -334,11 +343,17 @@ pub fn is_piecewise_function(name: &str) -> bool {
     name == PIECEWISE_FUNCTION
 }
 
+/// Whether `name` is a calculus function ([`CALCULUS_FUNCTIONS`]): one that parses to a head
+/// of its own and binds a variable.
+pub fn is_calculus_function(name: &str) -> bool {
+    CALCULUS_FUNCTIONS.contains(&name)
+}
+
 /// Whether the built-in function `name` binds a variable: its second argument is the variable
-/// bound in its first argument, as in a calculus operation (`diff`, `int`, `lim`, `sum`, `prod`,
-/// `taylor`) or a list generator ([`is_list_generator`]).
+/// bound in its first argument, as in a calculus function ([`is_calculus_function`]) or a list
+/// generator ([`is_list_generator`]).
 pub fn is_binder_function(name: &str) -> bool {
-    is_list_generator(name) || matches!(name, "diff" | "int" | "lim" | "sum" | "prod" | "taylor")
+    is_calculus_function(name) || is_list_generator(name)
 }
 
 /// Whether the built-in function `name` is a function only when `(` follows it, because it is

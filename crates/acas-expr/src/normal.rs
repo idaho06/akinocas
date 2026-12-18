@@ -4,7 +4,7 @@ use crate::ast::{Expr, Head, declare_parts, range_interval};
 use crate::names::{
     CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, LIMIT_DIRECTIONS,
     TRANSPOSE_FUNCTION, canonical_constant, canonical_function, greek_letter_name,
-    is_builtin_function, is_if_function,
+    is_builtin_function, is_calculus_function, is_if_function,
 };
 use num_bigint::Sign;
 
@@ -51,10 +51,18 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         // Rule 4: unary heads.
         Head::Neg | Head::Factorial | Head::Transpose => children.len() == 1,
         // Rule 4: functions take any number of arguments, and their name must be one the
-        // parser maps back to the same head (see [`fn_name_is_fixed_point`] and
-        // [`call_name_is_fixed_point`]).
-        Head::Fn(name) => fn_name_is_fixed_point(name.as_str()),
-        Head::Call(name) => call_name_is_fixed_point(name.as_str()),
+        // parser maps back to the same head, so the printed text reparses to the same node:
+        // an `Fn` name is a built-in that parses to `Fn` itself, a `Call` name one the parser
+        // does not know as a built-in — and neither an alias or a Greek letter, which
+        // normalize to another name (see [`normalizes_to_itself`]).
+        Head::Fn(name) => {
+            is_builtin_function(name.as_str())
+                && !parses_to_own_head(name.as_str())
+                && normalizes_to_itself(name.as_str())
+        }
+        Head::Call(name) => {
+            !is_builtin_function(name.as_str()) && normalizes_to_itself(name.as_str())
+        }
         // Rule 4: a vector has any number of children — `[]` is the empty list.
         Head::Vector => true,
         Head::Matrix => matrix_ok(children),
@@ -68,23 +76,12 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
     }
 }
 
-/// Whether the parser reads `name(…)` back as `Head::Fn(name)`: the name is a built-in
-/// function other than the ones with a head of their own (`diff`, `int`, `lim`, `sum`,
-/// `prod`, `taylor`, `transpose`) and other than the conditional `if`, which the parser
-/// rewrites to `piecewise`; an alias would reparse under its canonical name.
-fn fn_name_is_fixed_point(name: &str) -> bool {
-    is_builtin_function(name)
-        && !matches!(name, "diff" | "int" | "lim" | "sum" | "prod" | "taylor")
-        && name != TRANSPOSE_FUNCTION
-        && !is_if_function(name)
-        && normalizes_to_itself(name)
-}
-
-/// Whether the parser reads `name(…)` back as `Head::Call(name)`: the name is unknown to the
-/// parser — not a built-in function, which would read as `Fn` or a head of its own — and not
-/// an alias, which the parser normalizes to its canonical name.
-fn call_name_is_fixed_point(name: &str) -> bool {
-    !is_builtin_function(name) && normalizes_to_itself(name)
+/// Whether the parser maps `name(…)` to a head of its own, or rewrites it to another function,
+/// instead of reading it back as `Head::Fn(name)`: a calculus function
+/// ([`is_calculus_function`]), `transpose`, or the conditional `if`, which reads as
+/// `piecewise`.
+fn parses_to_own_head(name: &str) -> bool {
+    is_calculus_function(name) || name == TRANSPOSE_FUNCTION || is_if_function(name)
 }
 
 /// Whether the parser's name normalization — a Greek letter, a constant alias or a function
