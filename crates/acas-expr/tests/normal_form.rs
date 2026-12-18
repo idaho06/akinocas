@@ -170,9 +170,53 @@ fn r4_matrix_shape_violations_are_not_normal() {
 #[test]
 fn r4_functions_take_any_number_of_arguments() {
     assert_normal(func("sin", vec![x()]));
-    assert_normal(func("RootOf", vec![x(), int(1)]));
+    // `RootOf` is an engine function name, not a built-in: its printed text reads back as a
+    // call, so the `Fn` node is not a print/parse fixed point
+    assert_not_normal(func("RootOf", vec![x(), int(1)]));
     assert_normal(call("f", vec![]));
     assert_normal(call("g", vec![x(), sym("y"), int(3)]));
+}
+
+// ---- rule 4: a function or call name must read back as the same head ----
+
+#[test]
+fn r4_fn_names_with_a_head_of_their_own_are_not_normal() {
+    // The parser maps these built-ins to a calculus head, the transpose head or piecewise,
+    // so the printed text reparses to a different node.
+    for name in ["diff", "int", "lim", "sum", "prod", "taylor", "transpose", "if"] {
+        assert_not_normal(func(name, vec![x(), x(), int(1), int(2)]));
+    }
+}
+
+#[test]
+fn r4_fn_names_unknown_to_the_parser_are_not_normal() {
+    // An unknown name reads back as a call, an alias under its canonical name.
+    assert_not_normal(func("myfun", vec![x()]));
+    assert_not_normal(func("conjugate", vec![x()]));
+}
+
+#[test]
+fn r4_fn_names_that_stay_fn_are_normal() {
+    assert_normal(func("sin", vec![x()]));
+    // The list generators and piecewise are built-ins the parser keeps as `Fn`.
+    assert_normal(func("solve", vec![eq(x(), int(1)), x()]));
+    assert_normal(func("vector", vec![x(), sym("k"), int(3)]));
+    assert_normal(func(
+        "piecewise",
+        vec![int(1), node(Head::Lt, vec![x(), int(0)]), int(0)],
+    ));
+}
+
+#[test]
+fn r4_call_names_known_to_the_parser_are_not_normal() {
+    // A built-in name reads back as `Fn` or a calculus head …
+    assert_not_normal(call("sin", vec![x()]));
+    assert_not_normal(call("sum", vec![x(), x(), int(1), int(2)]));
+    // … and an alias normalizes to its canonical name on reparse.
+    assert_not_normal(call("conjugate", vec![x()]));
+    assert_not_normal(call("uinf", vec![x()]));
+    assert_normal(call("myfun", vec![x()]));
+    assert_normal(call("h_2", vec![x(), int(1)]));
 }
 
 // ---- rule 5: calculus nodes ----

@@ -4,7 +4,7 @@
 
 use acas_expr::build::*;
 use acas_expr::parser::{Entries, ImplicitMul, ParseContext, parse};
-use acas_expr::{Expr, Head, ParseErrorKind};
+use acas_expr::{Expr, Head, ParseErrorKind, parse_canonical, print_canonical};
 
 mod common;
 use common::{leak, parse_ok, x};
@@ -335,4 +335,62 @@ fn e4_implicit_group_in_tight_mode_is_one_operand() {
     };
     // `2k` is one factor in tight mode, so the whole group is underlined
     assert_err_in("#5 / 2k", &tight, ParseErrorKind::UnknownSign, 5..7);
+}
+
+// ---- A relation or chain as a power exponent, and in a matrix row ----
+
+#[test]
+fn r4_relation_or_chain_in_a_power_exponent_is_an_error() {
+    // Spliced into `l^exp = r^exp` it would sit inside a `Pow` operand, which prints as
+    // text that does not reparse; the exponent is at fault.
+    assert_err("(a = b)^(c = d)", ParseErrorKind::RelationOperand, 8..15);
+    assert_err("(a = b)^(c < d)", ParseErrorKind::RelationOperand, 8..15);
+    assert_err("(a = b)^(c < d < e)", ParseErrorKind::RelationOperand, 8..19);
+    // A non-relation base was already refused with a relation exponent.
+    assert_err("x^(c = d)", ParseErrorKind::RelationOperand, 2..9);
+}
+
+#[test]
+fn r4_power_of_an_equation_still_distributes() {
+    assert_eq!(
+        p("(a = b)^2"),
+        eq(pow(sym("a"), int(2)), pow(sym("b"), int(2)))
+    );
+}
+
+#[test]
+fn r4_chain_in_a_matrix_row_is_an_error() {
+    // A row may hold neither a relation nor a chain; the row is at fault.
+    assert_err("[[1 < x < 2]]", ParseErrorKind::RelationOperand, 1..12);
+    assert_err("[[1 < 2]]", ParseErrorKind::RelationOperand, 1..8);
+    assert_eq!(
+        p("[[1, 2], [3, 4]]"),
+        matrix(vec![vec![int(1), int(2)], vec![int(3), int(4)]])
+    );
+}
+
+// ---- Every relation input the parser accepts round-trips through canonical text ----
+
+#[test]
+fn accepted_relation_inputs_round_trip_through_canonical_text() {
+    for input in [
+        "a = b",
+        "(a = b)^2",
+        "(a = b) + 1",
+        "2 * (x = 3)",
+        "12/(x = 3)",
+        "-(a < b)",
+        "a < b",
+        "1 < x < 2",
+        "[x = 1, y = 2]",
+        "[1 < x < 2]",
+        "solve(x = 1, x)",
+        "piecewise(1, x < 0, 0)",
+        "[[1, 2], [3, 4]]",
+        "e2 := x = 3",
+    ] {
+        let e = p(input);
+        let text = print_canonical(&e);
+        assert_eq!(parse_canonical(&text), Ok(e), "{input} -> {text}");
+    }
 }
