@@ -148,10 +148,11 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         Head::Pow => match <[Expr; 2]>::try_from(children) {
             Err(children) => Ok(Expr::Node(Head::Pow, children)),
             Ok([base, exp]) => {
-                // A relation or chain as the exponent is refused whichever side the base
-                // is: spliced into `l^exp = r^exp` it would sit inside a `Pow` operand,
-                // which prints as text that does not reparse. The exponent is at fault.
-                if is_relation_or_chain(&exp) {
+                // A relation as the exponent is refused: spliced into `l^exp = r^exp` it
+                // would sit inside a `Pow` operand, which prints as text that does not
+                // reparse. A chain never reaches this arm — the chain check at the top of
+                // `distribute_node` refuses it first. The exponent is at fault.
+                if is_relation(&exp) {
                     return Err(RelationError {
                         kind: ParseErrorKind::RelationOperand,
                         child: 1,
