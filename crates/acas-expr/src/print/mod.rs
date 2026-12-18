@@ -364,6 +364,14 @@ pub(crate) fn piecewise_cases(
         .chain(rest.iter().map(move |value| (else_index, value, None)))
 }
 
+/// Appends the compact `{mantissa}e{exp10}` text of `mantissa · 10^exp10`, the form a
+/// non-negative exponent always gets and a huge one gets instead of a positional string.
+pub(crate) fn write_exp10_text(out: &mut String, mantissa: &BigInt, exp10: i32) {
+    out.push_str(&mantissa.to_string());
+    out.push('e');
+    out.push_str(&exp10.to_string());
+}
+
 /// Appends `mantissa · 10^exp10` for a negative `exp10`: a decimal point inserted `|exp10|`
 /// digits from the right — zero-padded so at least one digit stays before the point (`1.50`,
 /// `0.0015`, `0.0`). Past [`MAX_POSITIONAL_EXP10`] the padding would build a huge string, so
@@ -371,9 +379,7 @@ pub(crate) fn piecewise_cases(
 /// exponent gets.
 pub(crate) fn write_decimal_point(out: &mut String, mantissa: &BigInt, exp10: i32) {
     if exp10.unsigned_abs() > MAX_POSITIONAL_EXP10 {
-        out.push_str(&mantissa.to_string());
-        out.push('e');
-        out.push_str(&exp10.to_string());
+        write_exp10_text(out, mantissa, exp10);
         return;
     }
     let digits = mantissa.to_string();

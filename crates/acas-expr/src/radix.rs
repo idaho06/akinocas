@@ -7,7 +7,7 @@
 use num_bigint::{BigInt, Sign};
 
 use crate::ast::Decimal;
-use crate::print::write_decimal_point;
+use crate::print::{write_decimal_point, write_exp10_text};
 
 /// The smallest base numbers are written in.
 pub const MIN_RADIX: u32 = 2;
@@ -40,6 +40,7 @@ pub fn integer_in_base(n: &BigInt, radix: u32) -> String {
 /// base is above 10 and the first character is a letter, so the text still reads back as a
 /// number: `255` in base 16 is `0FF`, while `16` stays `10` and base 10 never changes.
 pub fn written_integer(n: &BigInt, radix: u32) -> String {
+    let radix = radix.clamp(MIN_RADIX, MAX_RADIX);
     let mut text = integer_in_base(n, radix);
     if radix > RADIX_TEN && text.starts_with(|c: char| c.is_ascii_alphabetic()) {
         text.insert(0, '0');
@@ -188,9 +189,7 @@ impl NumberStyle {
 pub(crate) fn base_ten_text(d: &Decimal) -> String {
     let mut out = String::new();
     if d.exp10 >= 0 {
-        out.push_str(&d.mantissa.to_string());
-        out.push('e');
-        out.push_str(&d.exp10.to_string());
+        write_exp10_text(&mut out, &d.mantissa, d.exp10);
     } else {
         write_decimal_point(&mut out, &d.mantissa, d.exp10);
     }
