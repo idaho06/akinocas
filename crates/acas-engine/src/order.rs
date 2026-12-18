@@ -60,9 +60,12 @@ pub fn run_ordered(
 }
 
 /// Whether the request goes to the engine as one piece: the whole order, angles in degrees, an
-/// operation that does not compose, a leaf expression, or a definition at the root. In degree
-/// mode every request converts the argument of each trig call from degrees to radians, so a
-/// parent that received a child's already converted result would convert it a second time.
+/// operation that does not compose, a leaf expression, a definition at the root, or an expression
+/// with a binder anywhere. In degree mode every request converts the argument of each trig call
+/// from degrees to radians, so a parent that received a child's already converted result would
+/// convert it a second time. A binder body sent as a standalone request carries the env but no
+/// enclosing binder, so a definition of the bound variable would expand inside what should be
+/// the binder's body.
 fn sends_whole(req: &EngineRequest) -> bool {
     if req.order == EvalOrder::Whole || req.settings.angle_unit == AngleUnit::Degree {
         return true;
@@ -72,8 +75,20 @@ fn sends_whole(req: &EngineRequest) -> bool {
     }
     match req.op.expr() {
         Expr::Node(Head::Define, _) => true,
-        Expr::Node(_, _) => false,
+        Expr::Node(_, _) => has_binder(req.op.expr()),
         _ => true,
+    }
+}
+
+/// Whether `expr` contains a binder node anywhere in its tree: a calculus binder or a list
+/// generator application, detected by a non-empty [`Expr::bound_variables`].
+fn has_binder(expr: &Expr) -> bool {
+    if !expr.bound_variables().is_empty() {
+        return true;
+    }
+    match expr {
+        Expr::Node(_, children) => children.iter().any(has_binder),
+        _ => false,
     }
 }
 
