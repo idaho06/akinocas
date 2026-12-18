@@ -269,11 +269,28 @@ fn a_reserved_variable_of_a_binder_is_refused_at_its_span() {
         ("int(x,e)", 6..7, "e", "Euler's number"),
         ("lim(x,i,0)", 6..7, "i", "the imaginary unit"),
         ("taylor(x,e,0,3)", 9..10, "e", "Euler's number"),
+        ("solve(x = 1, i)", 13..14, "i", "the imaginary unit"),
     ] {
         let error = err(input);
         assert_eq!(error.kind, ParseErrorKind::ReservedName, "{input}");
         assert_eq!(error.span, span, "{input}");
         assert_eq!(error.hint, reserved(name, meaning), "{input}");
+    }
+}
+
+#[test]
+fn a_reserved_unknown_inside_a_solve_vector_is_refused() {
+    // `solve(eq, [x, y])` binds every unknown in the vector, so each one is checked like a
+    // single bound variable; the error spans the whole unknowns vector.
+    for (input, span) in [
+        ("solve(x = 1, [i, y])", 13..19),
+        ("solve(x = 1, [y, i])", 13..19),
+        ("solve([x = 1, y = 2], [x, i])", 22..28),
+    ] {
+        let error = err(input);
+        assert_eq!(error.kind, ParseErrorKind::ReservedName, "{input}");
+        assert_eq!(error.span, span, "{input}");
+        assert_eq!(error.hint, reserved("i", "the imaginary unit"), "{input}");
     }
 }
 
@@ -299,6 +316,8 @@ fn an_ordinary_variable_of_a_binder_parses() {
         "diff(x,x)",
         "vector(k,k,3)",
         "iterates(x,x,1,2)",
+        "solve(x = 1, x)",
+        "solve(x = 1, [x, y])",
     ] {
         assert!(parse(input, &ParseContext::default()).is_ok(), "{input}");
     }
@@ -312,6 +331,8 @@ fn canonical_text_may_hold_a_reserved_variable() {
         "diff(x, e)",
         "vector(pi, pi, 3)",
         "iterates(i, i, 1, 2)",
+        "solve(x = 1, i)",
+        "solve(x = 1, [i, y])",
     ] {
         assert!(parse_canonical(input).is_ok(), "{input}");
     }

@@ -243,6 +243,57 @@ fn a_binder_with_another_variable_does_not_shield_x() {
     );
 }
 
+#[test]
+fn a_bound_variable_child_that_is_not_a_symbol_is_still_never_replaced() {
+    // `diff(x, x+1, 2)` binds no plain symbol (child 1 is not a `Sym`), yet child 1 is the
+    // bound-variable child and is never replaced; the body and the outside children are
+    // substituted.
+    let e = node(
+        Head::Diff,
+        vec![sym("x"), add(vec![sym("x"), int(1)]), int(2)],
+    );
+    assert_eq!(
+        sub(&e, &[(sym("x"), int(9))]),
+        node(
+            Head::Diff,
+            vec![int(9), add(vec![sym("x"), int(1)]), int(2)]
+        )
+    );
+}
+
+#[test]
+fn a_vector_in_a_non_solve_binders_variable_child_is_kept_but_binds_nothing() {
+    // Only `solve` binds a vector of unknowns; `sum(k, [k], 1, 3)` binds nothing, so the body's
+    // `k` is replaced — while child 1 is still the bound-variable child and is kept as is.
+    let e = node(
+        Head::Sum,
+        vec![sym("k"), vector(vec![sym("k")]), int(1), int(3)],
+    );
+    assert_eq!(
+        sub(&e, &[(sym("k"), int(9))]),
+        node(
+            Head::Sum,
+            vec![int(9), vector(vec![sym("k")]), int(1), int(3)]
+        )
+    );
+}
+
+#[test]
+fn a_binder_function_application_protects_its_variable_like_the_parsed_head() {
+    // A `Fn("diff")` node binds child 1 in child 0 exactly like the `Head::Diff` node the same
+    // text parses to, so substitution is stable across a print/parse round trip.
+    let built = func("diff", vec![pow(sym("x"), int(2)), sym("x"), int(1)]);
+    assert_eq!(sub(&built, &[(sym("x"), int(9))]), built);
+    let parsed = node(Head::Diff, vec![pow(sym("x"), int(2)), sym("x"), int(1)]);
+    assert_eq!(sub(&parsed, &[(sym("x"), int(9))]), parsed);
+    // The children outside the binding are still substituted.
+    let built = func("diff", vec![sym("n"), sym("x"), sym("n")]);
+    assert_eq!(
+        sub(&built, &[(sym("n"), int(3))]),
+        func("diff", vec![int(3), sym("x"), int(3)])
+    );
+}
+
 // ---------------------------------------------------------------- textual substitution
 // `substitute_text` replaces everywhere, a binder's variable included: a function call's
 // argument is pasted into the function's body.

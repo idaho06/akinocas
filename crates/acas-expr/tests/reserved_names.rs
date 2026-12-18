@@ -4,10 +4,10 @@
 use acas_expr::build::*;
 use acas_expr::names::{
     UNIMPLEMENTED_FUNCTIONS, UserNames, canonical_function, is_builtin_function,
-    is_unimplemented_function, split_character_mode,
+    is_unimplemented_function, reserved_bound_variable, split_character_mode,
 };
 use acas_expr::parser::ParseContext;
-use acas_expr::{ParseError, ParseErrorKind};
+use acas_expr::{Head, Name, ParseError, ParseErrorKind};
 
 mod common;
 use common::{parse_err, parse_ok, word_ctx, x};
@@ -121,6 +121,26 @@ fn a_reserved_name_cannot_be_defined_or_declared() {
         not_implemented(&parse_err("f(prime) := 1", &ctx), "prime", 2..7);
         not_implemented(&parse_err("curl :∈ Real", &ctx), "curl", 0..4);
     }
+}
+
+// ---- a reserved constant bound by a solve unknowns vector ----
+
+#[test]
+fn a_reserved_unknown_in_a_solve_vector_is_found() {
+    // `solve(eq, [i, y])` binds every unknown in the vector, so the reserved constant is found
+    // even though the binder has no single bound variable — also when nested in a larger tree.
+    let solve = func("solve", vec![eq(x(), int(1)), vector(vec![sym("i"), sym("y")])]);
+    assert_eq!(reserved_bound_variable(&solve).map(Name::as_str), Some("i"));
+    let nested = add(vec![int(1), solve]);
+    assert_eq!(reserved_bound_variable(&nested).map(Name::as_str), Some("i"));
+    let solve = func("solve", vec![eq(x(), int(1)), vector(vec![sym("y"), sym("e")])]);
+    assert_eq!(reserved_bound_variable(&solve).map(Name::as_str), Some("e"));
+    // Ordinary unknowns are fine.
+    let solve = func("solve", vec![eq(x(), int(1)), vector(vec![x(), sym("y")])]);
+    assert_eq!(reserved_bound_variable(&solve), None);
+    // A binder other than `solve` binds nothing in a vector child 1.
+    let sum = node(Head::Sum, vec![sym("i"), vector(vec![sym("i")]), int(1), int(3)]);
+    assert_eq!(reserved_bound_variable(&sum), None);
 }
 
 // ---- what is not reserved ----
