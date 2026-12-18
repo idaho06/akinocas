@@ -9,7 +9,8 @@ Bug fixes in the engine's definition expansion and innermost-first evaluation or
 - **Innermost first** no longer sends a binder body (derivative, integral, sum, …) as a
   standalone sub-request: the sub-request carried the definitions but not the enclosing binder,
   so a definition of the bound variable expanded inside the body and silently changed the
-  answer. An expression with a binder anywhere now goes whole.
+  answer. A binder is now sent as one request with its body; the parts around it, and its
+  bounds, still reduce first.
 - **Definitions** no longer expand inside a `solve` with a vector of unknowns: the binder walk
   now recognizes every bound name, not just a single symbol.
 - **Innermost first** keeps the warnings a sub-expression raised (for example the singularity
