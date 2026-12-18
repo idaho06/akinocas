@@ -139,6 +139,46 @@ fn an_expression_with_a_binder_is_sent_whole_because_sub_requests_lose_the_bindi
 }
 
 #[test]
+fn innermost_first_keeps_sub_response_warnings_in_the_final_output() {
+    // A sub-request that answers with a warning (for example a definite integral taken as
+    // F(b) - F(a) with no singularity check) must not lose that warning when its result is
+    // substituted into the tree.
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(EngineOutput {
+            results: vec![int(2)],
+            note: None,
+            warning: Some("singularity not checked".into()),
+        }),
+        Ok(out(vec![int(5)])),
+        Ok(out(vec![int(10)])),
+    ]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.results, vec![int(10)]);
+    assert_eq!(result.warning.as_deref(), Some("singularity not checked"));
+}
+
+#[test]
+fn innermost_first_combines_the_roots_warning_with_sub_response_warnings() {
+    let req = request(simplify(product_of_sums()), EvalOrder::InnermostFirst);
+    let mut engine = FakeEngine::with_responses([
+        Ok(EngineOutput {
+            results: vec![int(2)],
+            note: None,
+            warning: Some("sub warning".into()),
+        }),
+        Ok(out(vec![int(5)])),
+        Ok(EngineOutput {
+            results: vec![int(10)],
+            note: None,
+            warning: Some("root warning".into()),
+        }),
+    ]);
+    let result = run(&mut engine, &req).expect("runs");
+    assert_eq!(result.warning.as_deref(), Some("sub warning; root warning"));
+}
+
+#[test]
 fn a_leaf_root_is_sent_once() {
     let req = request(simplify(sym("x")), EvalOrder::InnermostFirst);
     let mut engine = FakeEngine::with_responses([Ok(out(vec![sym("x")]))]);
