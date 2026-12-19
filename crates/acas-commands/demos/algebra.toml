@@ -2,7 +2,7 @@
 format = 1
 id = "algebra"
 title = "Algebra"
-description = "A definition, like terms combined, and a square expanded."
+description = "Definitions, simplification, expansion, factoring, radicals and solving equations."
 
 [[demo.steps]]
 input = "f(x) := x^2 + 1"
@@ -19,3 +19,46 @@ input = "(a + b)^2"
 action = "algebra.expand"
 explanation = "Expand distributes the square into a sum of products."
 expected = "a^2 + 2*a*b + b^2"
+
+[[demo.steps]]
+input = "(x + 1)*(x - 1)"
+action = "algebra.expand"
+explanation = "Expand distributes the product; the middle terms cancel in a difference of squares."
+expected = "x^2 - 1"
+
+[[demo.steps]]
+input = "x^2 - 9"
+action = "algebra.factor"
+explanation = "Factor reverses an expansion: a difference of squares splits into two binomials."
+expected = "(x + 3)*(x - 3)"
+
+[[demo.steps]]
+input = "x^2 + 2*x + 1"
+action = "algebra.factor"
+explanation = "A perfect-square trinomial factors into a squared binomial."
+expected = "(x + 1)^2"
+
+[[demo.steps]]
+input = "sqrt(12) + sqrt(3)"
+explanation = "Simplify extracts the square factors and combines the like radicals."
+expected = "3*sqrt(3)"
+
+[[demo.steps]]
+input = "(x + 1)/2 + (x - 1)/2"
+explanation = "Fractions with a common denominator add directly, and the constants cancel."
+expected = "x"
+
+[[demo.steps]]
+input = "solve(2*x + 3 = 7, x)"
+explanation = "solve(eq, x) lists an equation's solutions as relations in the unknown."
+expected = "[x = 2]"
+
+[[demo.steps]]
+input = "solve(x^2 - 4, x)"
+explanation = "A quadratic can have two solutions; solve lists both."
+expected = "[x = 2, x = -2]"
+
+[[demo.steps]]
+input = "solve([x + y = 3, x - y = 1], [x, y])"
+explanation = "A system of equations solves for every unknown at once."
+expected = "[x = 2, y = 1]"
