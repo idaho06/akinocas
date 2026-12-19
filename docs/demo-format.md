@@ -17,13 +17,15 @@
 - A demo runs in the current session's context: existing entries, definitions and settings apply,
   and there is no snapshot, reset or rollback. Replacing the session (New, Open) ends the demo.
   While a demo is active, the Demos submenu is greyed and a second start is refused.
+  What the format cannot represent yet is registered in [demo-gaps.md](demo-gaps.md).
 
 ## 2. Embedding
 
 - Demo sources are versioned TOML files in `crates/acas-commands/demos/`, **one file per demo,
   named `<id>.toml`**, embedded with `include_str!` in the command layer's catalog module
   (`crates/acas-commands/src/demo.rs`). The compiled application reads no demo files at runtime
-  and needs no demo assets in the installer or AppImage.
+  and needs no demo assets in the installer or AppImage. The shipped catalog is `algebra`,
+  `arithmetic`, `calculus`, `functions`, `matrix` and `trigonometry`.
 - Every file in the directory must be embedded, and the demo's `id` equals its file name; a test
   (`crates/acas-commands/tests/demo_catalog.rs`) compares the directory with the catalog.
 - `cargo package` picks the embedded sources up automatically; no include list to maintain.
@@ -76,7 +78,8 @@ the ordinary parse error.
   rule, and that every `demos/*.toml` file is embedded.
 - `crates/acas-app/tests/demo_catalog.rs` runs every shipped step in a clean default session
   through the playback controller with the real engine: a command step must declare `expected`
-  and match it as parsed expression structure, an expected-error step must error, and any
-  unexpected error fails the test. A preservation case checks that a demo appends to a session
-  that already holds entries and settings.
+  and match it as canonical text — a rational comes only from the engine, so its quotient text
+  is the comparison form — an expected-error step must error, and any unexpected error fails
+  the test. A preservation case checks that a demo appends to a session that already holds
+  entries and settings.
 - Ship a demo only when both test files pass.

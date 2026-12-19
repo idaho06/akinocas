@@ -4,12 +4,14 @@
 
 ### New
 
-- **Guided demos**: Help ▸ Demos lists the demos bundled in the binary and plays the chosen one
-  into the current session — `Enter` for the next step, `A` for all of them, `Esc` to stop. Demo
+- **Guided demos**: Help ▸ Demos lists the six demos bundled in the binary — Algebra,
+  Arithmetic, Calculus, Functions, Matrix, Trigonometry — and plays the chosen one into the
+  current session — `Enter` for the next step, `A` for all of them, `Esc` to stop. Demo
   steps enter ordinary entries and run ordinary commands on them, and what they create stays in
   the session, undoable and saveable. While a demo plays, the Demos submenu is greyed and the
   menu stays usable. The authoring format is described in
-  [docs/demo-format.md](docs/demo-format.md).
+  [docs/demo-format.md](docs/demo-format.md), the remaining capability gaps in
+  [docs/demo-gaps.md](docs/demo-gaps.md).
 
 ## 1.0.1 — 2026-12-18
 

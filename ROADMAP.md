@@ -52,8 +52,9 @@ frozen. Anything that would break either of them waits for 2.0.
 
 ## Teaching
 
-- **More guided demos**: further topics bundled like the Algebra demo (Help ▸ Demos), as the
-  capabilities they show land; eventually user-authored demo files.
+- **More guided demos**: further topics beyond the six bundled ones (Help ▸ Demos), as the
+  capabilities they show land — [docs/demo-gaps.md](docs/demo-gaps.md) registers what blocks
+  them; eventually user-authored demo files.
 
 ## Extensibility
 
