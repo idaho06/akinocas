@@ -20,6 +20,9 @@ pub enum Action {
     /// the arrows would; from Select or Plot the app goes back to Home first. Ignored in the
     /// other modes and for a position with no entry.
     Highlight(usize),
+    /// A click on the demo chooser's row `n` (0-based): it becomes the selected row. A no-op
+    /// outside the chooser and for a row without a demo.
+    DemoPick(usize),
     /// Set one of the session's settings to a value picked in a Session submenu: one undo
     /// step, unless the value is already the current one.
     SetSetting(Setting),

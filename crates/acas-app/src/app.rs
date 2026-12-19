@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpReply, McpRequest,
+    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, McpReply, McpRequest,
     McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
@@ -27,6 +27,7 @@ use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
 
 use crate::author::{ErrorMark, Preview, is_accept_command};
+use crate::demo::Demo;
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
@@ -100,6 +101,8 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The form panel's state: the last (command, focused field)
     /// seen, for the focus and the whole-text selection of a newly focused field.
     form: Form,
+    /// The demo panel's state: see [`crate::demo`].
+    demo: Demo,
     /// The menu bar's state: the per-menu ids
     /// recorded while drawing, the menu to open on the next draw, the focus requests —
     /// see [`crate::menu`].
@@ -234,6 +237,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
             form: Form::new(),
+            demo: Demo::new(),
             menu: MenuBar::new(),
             plot: PlotPane::new(),
             help: HelpPane::new(),
@@ -485,6 +489,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else {
             Vec::new()
         };
+        // The demo panel: declared after the form panel, so it sits above it — a bottom panel
+        // like the form's, shown while a chooser or a playback is active. Its actions are
+        // collected while drawing and dispatched after the panels, as the form panel's are.
+        let demo_actions = if !matches!(self.state.demo, DemoStatus::Inactive) {
+            egui::Panel::bottom("demo")
+                .show(ui, |ui| self.demo.show(&self.state, ui))
+                .inner
+        } else {
+            Vec::new()
+        };
         // The plot pane: declared before
         // the CentralPanel, so the entry list takes what is left — right of it when the pane is
         // Beside, below it when Under, nothing when Hidden. While the help pane is open
@@ -542,6 +556,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             .into_iter()
             .chain(plot_actions)
             .chain(form_actions)
+            .chain(demo_actions)
         {
             self.dispatch(&ctx, action);
         }
@@ -1130,6 +1145,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// its query field takes the keyboard.
     pub fn palette(&self) -> Option<&acas_commands::PaletteState> {
         self.state.palette.as_ref()
+    }
+
+    /// The demo state — the open chooser or the active playback the panel draws (for tests).
+    pub fn demo(&self) -> &DemoStatus {
+        &self.state.demo
     }
 
     /// The status line's text: the pending message (an engine error) if there is one, else the

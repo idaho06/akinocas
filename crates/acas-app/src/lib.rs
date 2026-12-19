@@ -19,6 +19,7 @@ pub mod welcome;
 pub mod worker;
 
 mod author;
+mod demo;
 mod engine_host;
 mod entries;
 mod form;

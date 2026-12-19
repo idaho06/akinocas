@@ -104,6 +104,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             highlight_entry(state, n);
             Vec::new()
         }
+        Action::DemoPick(n) => {
+            demo::pick(state, n);
+            Vec::new()
+        }
         Action::Run(id) => {
             state.message = None;
             run_id(state, registry, &id)

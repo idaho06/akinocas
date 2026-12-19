@@ -174,7 +174,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     ) -> bool {
         if !matches!(
             self.state.mode,
-            Mode::Home | Mode::Select | Mode::Author | Mode::Menu
+            Mode::Home | Mode::Select | Mode::Author | Mode::Menu | Mode::Demo
         ) {
             return false;
         }
@@ -183,7 +183,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else if std::mem::replace(&mut self.menu.alt_alone, false) {
             match self.state.mode {
                 Mode::Menu => self.close_menus(ctx),
-                Mode::Home | Mode::Select => self.open_menu_at(ctx, 0),
+                Mode::Home | Mode::Select | Mode::Demo => self.open_menu_at(ctx, 0),
                 _ => {}
             }
         }
@@ -192,8 +192,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// One press of a real (non-modifier) key, in the mode current at that point: whether the
     /// menu layer took it. In Menu mode its own keys ([`Self::menu_key`]); in Home/Select/
-    /// Author `Alt+letter` opens a menu. The bar's open key is not here: it is the key map's
-    /// `menu.open` command (`F10` by default), which passes to the key machine so
+    /// Author/Demo `Alt+letter` opens a menu. The bar's open key is not here: it is the key
+    /// map's `menu.open` command (`F10` by default), which passes to the key machine so
     /// the key map can move it; everything else also passes to the key
     /// machine.
     fn mode_key(
@@ -205,7 +205,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     ) -> bool {
         match self.state.mode {
             Mode::Menu => self.menu_key(ctx, key, modifiers, menus),
-            Mode::Home | Mode::Select | Mode::Author => {
+            Mode::Home | Mode::Select | Mode::Author | Mode::Demo => {
                 if is_alt(modifiers)
                     && let Some(c) = letter_of(key)
                     && let Some(i) = menus.iter().position(|m| m.mnemonic == c)
@@ -498,7 +498,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
     pub(crate) fn menu_after_draw(&mut self, ctx: &egui::Context) {
         let open = self.open_menu(ctx);
         if self.state.mode == Mode::Menu
-            && matches!(self.menu.mode_at_keys, Mode::Home | Mode::Select)
+            && matches!(
+                self.menu.mode_at_keys,
+                Mode::Home | Mode::Select | Mode::Demo
+            )
             && open.is_none()
             && self.menu.open_request.is_none()
         {

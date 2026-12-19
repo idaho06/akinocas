@@ -102,7 +102,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("edit.undo", App, &["Ctrl+Z"], &[Home, Select, Plot]),
     ("edit.redo", App, &["Ctrl+Y"], &[Home, Select, Plot]),
     ("palette.open", App, &["Ctrl+P"], &[Home, Select, Plot]),
-    ("menu.open", App, &["F10"], &[Home, Select]),
+    ("menu.open", App, &["F10"], &[Home, Select, Demo]),
     // F1 also works in Plot; `?` too, as there it is unbound.
     ("help.context", App, &["F1"], &[Home, Select, Author, Plot]),
     ("help.keys", App, &["?"], &[Home, Select, Plot]),

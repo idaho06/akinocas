@@ -271,7 +271,8 @@ const COMMANDS: &[Row] = &[
         App, &["Ctrl+Y"], HOME_SELECT_PLOT, Always, no_args),
     ("palette.open", "Command palette", "Open the command palette.",
         App, &["Ctrl+P"], HOME_SELECT_PLOT, Always, no_args),
-    ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
+    ("menu.open", "Menu bar", "Open the menu bar.",
+        App, &["F10"], &[Home, Select, Demo], Always, no_args),
     // F1 works in Plot too, as in the plot window.
     ("help.context", "Context help", "Help for the current mode.",
         App, &["F1"], HOME_SELECT_AUTHOR_PLOT, Always, no_args),

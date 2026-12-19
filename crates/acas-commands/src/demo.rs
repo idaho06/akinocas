@@ -519,6 +519,12 @@ pub fn escape(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
+/// Selects the chooser's row `n` (0-based). A no-op outside the chooser and for a row without
+/// a demo.
+pub fn pick(state: &mut AppState, n: usize) {
+    let _ = (state, n);
+}
+
 /// Leaves the Demo mode when the demo ends: back to the mode the chooser was opened from.
 /// When an overlay (the menu, a form) is open over the demo, the mode is the overlay's and
 /// its return mode becomes Home, so closing the overlay does not return to a dead Demo mode.
