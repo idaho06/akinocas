@@ -6,7 +6,7 @@
 mod common;
 use common::*;
 
-use acas_commands::{DemoStatus, Mode};
+use acas_commands::{Catalog, DemoStatus, Mode, StepAction};
 use eframe::egui::{Key, Shape};
 use egui_kittest::kittest::Queryable;
 
@@ -28,6 +28,23 @@ fn start_algebra(h: &mut App) {
     letter(h, 'd');
     press(h, Key::ArrowRight);
     letter(h, 'a');
+}
+
+/// The bundled Algebra demo's step count and its entries after a full run: one input per step
+/// plus one result per command step.
+fn algebra_shape() -> (usize, usize) {
+    let catalog = Catalog::embedded().expect("the embedded catalog decodes");
+    let demo = catalog
+        .demos()
+        .iter()
+        .find(|demo| demo.id == "algebra")
+        .expect("the algebra demo");
+    let commands = demo
+        .steps
+        .iter()
+        .filter(|step| matches!(step.action, StepAction::Command(_)))
+        .count();
+    (demo.steps.len(), demo.steps.len() + commands)
 }
 
 #[test]
@@ -73,7 +90,8 @@ fn the_playback_panel_shows_the_step_and_its_explanation() {
     let mut h = app();
     start_algebra(&mut h);
     let text = all_text(&h);
-    assert!(text.contains("Step 1 of 3"), "{text}");
+    let (steps, _) = algebra_shape();
+    assert!(text.contains(&format!("Step 1 of {steps}")), "{text}");
     assert!(text.contains("Entering a definition alone"), "{text}");
 }
 
@@ -84,7 +102,8 @@ fn the_next_key_advances_and_the_panel_follows() {
     press(&mut h, Key::Enter);
     assert_eq!(h.state().session().entries().len(), 3);
     let text = all_text(&h);
-    assert!(text.contains("Step 2 of 3"), "{text}");
+    let (steps, _) = algebra_shape();
+    assert!(text.contains(&format!("Step 2 of {steps}")), "{text}");
 }
 
 #[test]
@@ -92,10 +111,12 @@ fn the_all_key_runs_the_demo_to_the_end() {
     let mut h = app();
     start_algebra(&mut h);
     letter(&mut h, 'a');
+    settle(&mut h);
     assert!(matches!(h.state().demo(), DemoStatus::Inactive));
     assert_eq!(h.state().mode(), Mode::Home);
     assert_eq!(h.state().status_text(), "Demo finished");
-    assert_eq!(h.state().session().entries().len(), 5);
+    let (_, entries) = algebra_shape();
+    assert_eq!(h.state().session().entries().len(), entries);
 }
 
 #[test]

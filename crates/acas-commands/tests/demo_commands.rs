@@ -4,11 +4,10 @@
 use std::path::PathBuf;
 
 use acas_commands::{
-    Action, AppState, CommandId, DemoPhase, DemoPlayback, DemoStatus, Effect, JobId, Mode,
-    Registry, update,
+    Action, AppState, Catalog, CommandId, DemoPhase, DemoPlayback, DemoStatus, Effect, JobId, Mode,
+    Registry, StepAction, update,
 };
 use acas_engine::{EngineOutput, EngineResponse};
-use acas_expr::parse_canonical;
 use acas_expr::parser::parse;
 use acas_session::{Provenance, Session};
 
@@ -35,30 +34,55 @@ fn playing(state: &AppState) -> &DemoPlayback {
     playback
 }
 
-fn results(texts: &[&str]) -> EngineResponse {
-    Ok(EngineOutput {
-        results: texts
-            .iter()
-            .map(|text| parse_canonical(text).expect("canonical"))
-            .collect(),
-        note: None,
-        warning: None,
-    })
-}
-
 fn done(state: &mut AppState, job: JobId, response: EngineResponse) -> Vec<Effect> {
     update(state, &registry(), Action::EngineDone(job, response))
 }
 
 /// The one `RunEngine` job in `effects`.
 fn job(effects: &[Effect]) -> JobId {
-    effects
+    job_opt(effects).expect("a RunEngine effect")
+}
+
+/// The one `RunEngine` job in `effects`, if any.
+fn job_opt(effects: &[Effect]) -> Option<JobId> {
+    effects.iter().find_map(|effect| match effect {
+        Effect::RunEngine(job, _) => Some(*job),
+        _ => None,
+    })
+}
+
+/// The current step's declared expected result as an engine response — shipped command steps
+/// declare one, and the app's catalog test enforces it.
+fn expected_result(state: &AppState) -> EngineResponse {
+    let DemoStatus::Playing(playback) = &state.demo else {
+        panic!("no demo is playing");
+    };
+    let expected = playback.demo.steps[playback.step]
+        .expected
+        .clone()
+        .expect("a shipped command step declares expected");
+    Ok(EngineOutput {
+        results: vec![expected],
+        note: None,
+        warning: None,
+    })
+}
+
+/// The bundled Algebra demo's step count and its entries after a full run: one input per step
+/// plus one result per command step.
+fn algebra_shape() -> (usize, usize) {
+    let catalog = Catalog::embedded().expect("the embedded catalog decodes");
+    let demo = catalog
+        .demos()
         .iter()
-        .find_map(|effect| match effect {
-            Effect::RunEngine(job, _) => Some(*job),
-            _ => None,
-        })
-        .expect("a RunEngine effect")
+        .find(|demo| demo.id == "algebra")
+        .expect("the algebra demo");
+    let commands = demo
+        .steps
+        .iter()
+        .filter(|step| matches!(step.action, StepAction::Command(_)))
+        .count();
+    (demo.steps.len(), demo.steps.len() + commands)
 }
 
 /// A session file's text, as the Open command's read answer carries it.
@@ -132,22 +156,28 @@ fn demo_start_is_refused_while_a_demo_is_playing() {
 fn the_enter_key_advances_and_finishes_the_playback() {
     let mut state = AppState::new();
     start_demo(&mut state, "algebra");
-    // Step 2, Simplify, starts an engine job.
+    // The first Enter starts step 2's engine job.
     let effects = run(&mut state, "demo.enter");
     let first = job(&effects);
     assert_eq!(playing(&state).phase, DemoPhase::Running);
-    done(&mut state, first, results(&["5*x"]));
-    // Step 3, Expand, starts another job.
-    let effects = run(&mut state, "demo.enter");
-    let second = job(&effects);
-    done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
-    // Next on the last step finishes the demo.
-    let effects = run(&mut state, "demo.enter");
-    assert!(effects.is_empty());
-    assert!(matches!(state.demo, DemoStatus::Inactive));
+    let response = expected_result(&state);
+    done(&mut state, first, response);
+    // Each further Enter advances one step, answering its job with the declared result, until
+    // Enter on the last step finishes the demo.
+    loop {
+        let effects = run(&mut state, "demo.enter");
+        if matches!(state.demo, DemoStatus::Inactive) {
+            break;
+        }
+        if let Some(job) = job_opt(&effects) {
+            let response = expected_result(&state);
+            done(&mut state, job, response);
+        }
+    }
     assert_eq!(status(&state), "Demo finished");
     assert_eq!(state.mode, Mode::Home, "finishing leaves the Demo mode");
-    assert_eq!(state.session.entries().len(), 5);
+    let (steps, entries) = algebra_shape();
+    assert_eq!(state.session.entries().len(), entries, "{steps} steps");
 }
 
 #[test]
@@ -167,18 +197,18 @@ fn the_escape_key_stops_the_playback_and_cancels_the_job() {
 fn the_all_command_runs_the_remaining_steps() {
     let mut state = AppState::new();
     start_demo(&mut state, "algebra");
-    let effects = run(&mut state, "demo.all");
-    let first = job(&effects);
+    let mut effects = run(&mut state, "demo.all");
     assert!(playing(&state).all);
-    // All advances on each answer: Expand's job starts, then the demo finishes.
-    let effects = done(&mut state, first, results(&["5*x"]));
-    let second = job(&effects);
-    let effects = done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
-    assert!(effects.is_empty(), "the last step starts no job");
+    // All chains the jobs: each answer starts the next step's job until the demo finishes.
+    while let Some(job) = job_opt(&effects) {
+        let response = expected_result(&state);
+        effects = done(&mut state, job, response);
+    }
     assert!(matches!(state.demo, DemoStatus::Inactive));
     assert_eq!(status(&state), "Demo finished");
     assert_eq!(state.mode, Mode::Home);
-    assert_eq!(state.session.entries().len(), 5);
+    let (_, entries) = algebra_shape();
+    assert_eq!(state.session.entries().len(), entries);
 }
 
 #[test]
@@ -255,9 +285,13 @@ fn finishing_while_a_menu_is_open_returns_home() {
     run(&mut state, "demo.all");
     update(&mut state, &registry(), Action::OpenMenu);
     assert_eq!(state.return_mode, Mode::Demo);
-    let effects = done(&mut state, first, results(&["5*x"]));
-    let second = job(&effects);
-    done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
+    // Answer every job with the menu open until the demo finishes.
+    let response = expected_result(&state);
+    let mut effects = done(&mut state, first, response);
+    while let Some(job) = job_opt(&effects) {
+        let response = expected_result(&state);
+        effects = done(&mut state, job, response);
+    }
     assert!(matches!(state.demo, DemoStatus::Inactive));
     assert_eq!(
         state.return_mode,
