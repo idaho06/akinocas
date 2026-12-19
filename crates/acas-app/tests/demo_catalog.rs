@@ -91,9 +91,15 @@ fn every_shipped_step_gives_its_declared_result() {
                         "{where_}: no expected result declared; the engine gave {actual:?}"
                     )),
                     Some(expected) => {
+                        // Results compare as canonical text, as the engine's own golden tests
+                        // do: a rational comes only from the engine, so its quotient text
+                        // reparses to a division node and a structural comparison could never
+                        // match it.
                         if results.len() != 1 {
                             wrong.push(format!("{where_}: expected one result, got {actual:?}"));
-                        } else if results[0].expr() != Some(expected) {
+                        } else if print_canonical(results[0].expr().expect("an expression"))
+                            != print_canonical(expected)
+                        {
                             wrong.push(format!(
                                 "{where_}: expected {}, the engine gave {}",
                                 print_canonical(expected),
