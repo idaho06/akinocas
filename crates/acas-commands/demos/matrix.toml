@@ -1,0 +1,30 @@
+[demo]
+format = 1
+id = "matrix"
+title = "Matrix"
+description = "Determinants, transposes, inverses, row reduction and eigenvalues."
+
+[[demo.steps]]
+input = "det([[1, 2], [3, 4]])"
+explanation = "det(m) is the determinant form, the same form the Determinant command builds; Simplify evaluates it."
+expected = "-2"
+
+[[demo.steps]]
+input = "transpose([[1, 2], [3, 4]])"
+explanation = "transpose(m) swaps the rows and columns of m."
+expected = "[[1, 3], [2, 4]]"
+
+[[demo.steps]]
+input = "[[1, 2], [3, 4]]^-1"
+explanation = "m^-1 is the inverse form; Simplify computes the inverse matrix."
+expected = "[[-2, 1], [3/2, -1/2]]"
+
+[[demo.steps]]
+input = "row_reduce([[1, 2], [2, 4]])"
+explanation = "row_reduce(m) brings m to row-echelon form; here the second row is a multiple of the first."
+expected = "[[1, 2], [0, 0]]"
+
+[[demo.steps]]
+input = "eigenvalues([[2, 0], [0, 3]])"
+explanation = "eigenvalues(m) lists the eigenvalues as relations in w; a diagonal matrix's are its diagonal entries."
+expected = "[w = 3, w = 2]"
