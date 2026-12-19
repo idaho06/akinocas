@@ -52,7 +52,7 @@ frozen. Anything that would break either of them waits for 2.0.
 
 ## Teaching
 
-- **More guided demos**: further topics bundled like the Algebra demo (Help ▸ Demos…), as the
+- **More guided demos**: further topics bundled like the Algebra demo (Help ▸ Demos), as the
   capabilities they show land; eventually user-authored demo files.
 
 ## Extensibility

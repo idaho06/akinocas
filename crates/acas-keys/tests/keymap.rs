@@ -263,8 +263,6 @@ fn palette_keys_work_in_palette_mode() {
 fn the_demo_keys_run_their_commands_in_demo_mode_only() {
     let map = map();
     for (keys, id) in [
-        ("Up", "demo.up"),
-        ("Down", "demo.down"),
         ("Enter", "demo.enter"),
         ("Space", "demo.enter"),
         ("A", "demo.all"),

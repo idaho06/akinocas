@@ -63,8 +63,8 @@ pub enum Mode {
     /// The help pane: `F1`, `?` or Help ▸ Input
     /// syntax open it, `Esc` or `F1` closes it, back to the mode it was opened from.
     Help,
-    /// The demo chooser and playback: Help ▸ Demos… opens the chooser, and the demo's
-    /// controls own the keys until the demo finishes or is stopped.
+    /// The demo playback: Help ▸ Demos starts a demo, and its controls own the keys until the
+    /// demo finishes or is stopped.
     Demo,
 }
 
@@ -209,23 +209,15 @@ pub struct CommandSpec {
     pub applies_to: Applicability,
 }
 
-/// The demo-start command's id (`demo.open`): excluded from the Demo mode's inheritance of
-/// the Home commands — a demo is already active in Demo mode, so a second chooser is refused
-/// there (the registry also leaves the command unregistered for Demo mode).
-const DEMO_OPEN_ID: &str = "demo.open";
-
 impl CommandSpec {
     /// Whether the command can run in `mode`: its registered modes include `mode`; or `mode`
     /// is Select and they include Home — a Home command run from Select leaves Select first,
     /// as any command does; or `mode` is Demo and they include Home — the demo controls leave
-    /// the Home commands available — except `DEMO_OPEN_ID`, the demo-start command, which
-    /// Demo mode refuses because a demo is already active there.
+    /// the Home commands available.
     pub fn runs_in(&self, mode: Mode) -> bool {
         self.modes.contains(&mode)
             || (mode == Mode::Select && self.modes.contains(&Mode::Home))
-            || (mode == Mode::Demo
-                && self.id.as_str() != DEMO_OPEN_ID
-                && self.modes.contains(&Mode::Home))
+            || (mode == Mode::Demo && self.modes.contains(&Mode::Home))
     }
 }
 

@@ -74,6 +74,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   the Session settings, zoom, the theme, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then `set_setting` sets the session's
 ///   setting;
+/// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
+///   Help ▸ Demos submenu;
 /// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
 /// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
@@ -104,9 +106,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             highlight_entry(state, n);
             Vec::new()
         }
-        Action::DemoPick(n) => {
-            demo::pick(state, n);
-            Vec::new()
+        Action::DemoStart(id) => {
+            state.message = None;
+            demo::start_by_id(state, registry, &id)
         }
         Action::Run(id) => {
             state.message = None;
@@ -324,10 +326,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.save"
         | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
-        // The demo commands.
-        "demo.open" => return demo::open(state),
-        "demo.up" => demo::up(state),
-        "demo.down" => demo::down(state),
+        // The demo playback commands.
         "demo.enter" => return demo::enter(state, registry),
         "demo.all" => return demo::all(state, registry),
         "demo.escape" => return demo::escape(state),

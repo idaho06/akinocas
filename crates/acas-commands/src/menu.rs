@@ -2,12 +2,14 @@
 //! command, so the registry's menu paths (`menu_path`) and the bar itself
 //! ([`Registry::menus`]) read the same source. Items whose command is not available yet are
 //! greyed through the command's `available` flag. The Session submenus list each setting's
-//! values; `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar was
-//! opened from.
+//! values and Help ▸ Demos lists the catalog's demos; a submenu parent with no command of its
+//! own (Demos) carries an empty command id. `menu.open` and `menu.close` enter and leave Menu
+//! mode, back to where the bar was opened from.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
 
+use crate::action::Action;
 use crate::form;
 use crate::registry::Registry;
 use crate::spec::CommandId;
@@ -47,12 +49,16 @@ impl Setting {
 
     /// The setting the command `id` acts on, at its current value in `settings`, when the
     /// command has a Session submenu in [`MENUS`] (`session.input_mode`, …): the variant comes
-    /// from the submenu's first value, the value from `settings`. `None` for any other command.
+    /// from the submenu's first value, the value from `settings`. `None` for any other command,
+    /// including the Demos submenu's.
     pub(crate) fn of_command(id: &str, settings: &SessionSettings) -> Option<Setting> {
         items()
             .find(|&(_, _, command, _)| command == id)
             .and_then(|(_, _, _, values)| values.first())
-            .map(|(_, setting)| setting.current(settings))
+            .and_then(|(_, value)| match value {
+                MenuValue::Setting(setting) => Some(setting.current(settings)),
+                MenuValue::Demo(_) => None,
+            })
     }
 
     /// The same setting at its current value in `settings` — the same variant carrying the
@@ -78,6 +84,25 @@ impl Setting {
     }
 }
 
+/// One value a submenu offers: a Session setting or a demo to start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuValue {
+    /// A Session setting value; picking it applies the setting.
+    Setting(Setting),
+    /// A demo's id; picking it starts that demo.
+    Demo(&'static str),
+}
+
+impl MenuValue {
+    /// The action picking this value dispatches.
+    pub fn action(&self) -> Action {
+        match self {
+            MenuValue::Setting(setting) => Action::SetSetting(*setting),
+            MenuValue::Demo(id) => Action::DemoStart((*id).to_string()),
+        }
+    }
+}
+
 /// One menu of the menu bar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Menu {
@@ -91,7 +116,8 @@ pub struct Menu {
 }
 
 /// One item of a [`Menu`]: its command, with the label the menu shows (its `…` when it opens a
-/// form or a submenu) and, for a Session setting's submenu, the values it lists.
+/// form or a submenu) and, for a submenu, the values it lists. A pure submenu parent — Help ▸
+/// Demos — has no command of its own and carries an empty command id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
@@ -101,17 +127,17 @@ pub struct MenuItem {
     /// first letter of the label no earlier item of the menu took. Unique within the menu and
     /// contained in the label, case-insensitively.
     pub mnemonic: char,
-    /// The item's command.
+    /// The item's command; empty for a pure submenu parent.
     pub command: CommandId,
-    /// The values a Session submenu lists, in order; empty for every other item.
-    pub values: Vec<(String, Setting)>,
+    /// The values a submenu lists, in order; empty for every other item.
+    pub values: Vec<(String, MenuValue)>,
 }
 
 /// One row of [`MENUS`]: `(label, command id, values)`.
 type ItemRow = (
     &'static str,
     &'static str,
-    &'static [(&'static str, Setting)],
+    &'static [(&'static str, MenuValue)],
 );
 
 /// One item of [`MENUS`] with its menu's title: `(title, label, command id, values)`.
@@ -119,7 +145,7 @@ type FlatItem = (
     &'static str,
     &'static str,
     &'static str,
-    &'static [(&'static str, Setting)],
+    &'static [(&'static str, MenuValue)],
 );
 
 /// Every item of [`MENUS`] as a [`FlatItem`], in table order.
@@ -218,27 +244,31 @@ const MENUS: &[(&str, &[ItemRow])] = &[
     // open forms instead.
     ("Session", &[
         ("Input mode", "session.input_mode", &[
-            ("Character", Setting::InputMode(InputMode::Character)),
-            ("Word", Setting::InputMode(InputMode::Word)),
+            ("Character", MenuValue::Setting(Setting::InputMode(InputMode::Character))),
+            ("Word", MenuValue::Setting(Setting::InputMode(InputMode::Word))),
         ]),
         ("Implicit multiplication", "session.multiplication", &[
-            ("Normal", Setting::Multiplication(ImplicitMul::Normal)),
-            ("Tight", Setting::Multiplication(ImplicitMul::Tight)),
+            ("Normal", MenuValue::Setting(Setting::Multiplication(ImplicitMul::Normal))),
+            ("Tight", MenuValue::Setting(Setting::Multiplication(ImplicitMul::Tight))),
         ]),
         ("Domain", "session.domain", &[
-            ("Real", Setting::Domain(Domain::Real)),
-            ("Complex", Setting::Domain(Domain::Complex)),
+            ("Real", MenuValue::Setting(Setting::Domain(Domain::Real))),
+            ("Complex", MenuValue::Setting(Setting::Domain(Domain::Complex))),
         ]),
         ("Angles", "session.angles", &[
-            ("Radians", Setting::Angles(AngleUnit::Radian)),
-            ("Degrees", Setting::Angles(AngleUnit::Degree)),
+            ("Radians", MenuValue::Setting(Setting::Angles(AngleUnit::Radian))),
+            ("Degrees", MenuValue::Setting(Setting::Angles(AngleUnit::Degree))),
         ]),
         ("Precision…", "session.precision", &[]),
         ("Radix…", "session.radix", &[]),
     ]),
-    // Help: the demo chooser and the help pages.
+    // Help: the demos submenu and the help pages. The Demos parent has no command of its
+    // own — it only opens the submenu; a test keeps these rows equal to the embedded
+    // catalog's ids and titles.
     ("Help", &[
-        ("Demos…", "demo.open", &[]),
+        ("Demos", "", &[
+            ("Algebra", MenuValue::Demo("algebra")),
+        ]),
         ("Key reference", "help.keys", &[]),
         ("Input syntax", "help.syntax", &[]),
         ("Functions", "help.functions", &[]),
@@ -248,8 +278,8 @@ const MENUS: &[(&str, &[ItemRow])] = &[
 
 impl Registry {
     /// The menu bar's data: every menu in bar order, each item with its command and, for the
-    /// Session submenus, the values it offers, and each menu and item with its mnemonic. The
-    /// caller greys the items whose command is not available yet ([`Registry::is_available`]).
+    /// submenus, the values they offer, and each menu and item with its mnemonic. The caller
+    /// greys the items whose command is not available yet ([`Registry::is_available`]).
     pub fn menus(&self) -> Vec<Menu> {
         MENUS
             .iter()
@@ -267,7 +297,7 @@ impl Registry {
                             command: CommandId::new(*command),
                             values: values
                                 .iter()
-                                .map(|(label, setting)| ((*label).to_string(), *setting))
+                                .map(|(label, value)| ((*label).to_string(), *value))
                                 .collect(),
                         })
                         .collect(),

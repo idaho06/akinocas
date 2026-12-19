@@ -17,7 +17,7 @@ inspired by Derive, the MS-DOS CAS of the 1990s.
   trace; export as SVG or PNG.
 - **Parts:** select a piece of an expression with the arrows and a command rewrites only that piece.
 - **Files:** sessions as `.acas` files, a LaTeX export, and copy as text, LaTeX, MathML or an image.
-- **Guided demos:** Help ▸ Demos… plays a bundled demo into the current session — `Enter` for the
+- **Guided demos:** Help ▸ Demos plays a bundled demo into the current session — `Enter` for the
   next step, `A` for all of them, `Esc` to stop; what it enters stays in the session.
 
 The mouse works, but everything has a key. `Ctrl+P` opens the command palette, `F1` shows the keys of

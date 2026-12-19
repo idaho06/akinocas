@@ -140,11 +140,8 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.functions", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
-    // The demo commands: Help ▸ Demos… opens the chooser; the chooser and the playback own
-    // the Demo mode's keys.
-    ("demo.open", App, &[], &[Home, Select, Plot]),
-    ("demo.up", App, &["Up"], &[Demo]),
-    ("demo.down", App, &["Down"], &[Demo]),
+    // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
+    // command); the playback owns the Demo mode's keys.
     ("demo.enter", App, &["Enter", "Space"], &[Demo]),
     ("demo.all", App, &["A"], &[Demo]),
     ("demo.escape", App, &["Esc"], &[Demo]),

@@ -6,9 +6,10 @@
 //! which is a command of the key machine and so can be rebound in the key map;
 //! the mode follows the popup both ways (a click on a title enters Menu mode through
 //! `Action::OpenMenu`, a click outside leaves it). Items are greyed when their command is not
-//! available yet or cannot run in the mode the menu returns to.
+//! available yet or cannot run in the mode the menu returns to; a submenu parent is greyed
+//! when all its values are, and a demo value while a demo plays.
 
-use acas_commands::{Action, CommandId, Menu, Mode};
+use acas_commands::{Action, CommandId, DemoStatus, Menu, MenuValue, Mode};
 use acas_engine::Engine;
 use acas_keys::{ChordClass, KeyMap};
 use eframe::egui;
@@ -306,22 +307,34 @@ impl<E: Engine + 'static> AkinoApp<E> {
         ctx.request_repaint();
     }
 
+    /// Whether a submenu value can be picked: a Session setting always; a demo only while no
+    /// demo is active — the playback refuses a second start.
+    fn value_enabled(&self, value: &MenuValue) -> bool {
+        match value {
+            MenuValue::Setting(_) => true,
+            MenuValue::Demo(_) => matches!(self.state.demo, DemoStatus::Inactive),
+        }
+    }
+
     /// A plain letter in Menu mode: the mnemonic of the open menu — or of the open submenu's
-    /// values, by their first letter. An item enabled in the mode the menu returns to
+    /// values, by their mnemonic letters. An item enabled in the mode the menu returns to
     /// ([`Registry::is_enabled`]: the item runs after `menu.close`, in the return mode)
     /// runs it (and closes the menus); a greyed one or an unknown letter does nothing.
     fn menu_mnemonic(&mut self, ctx: &egui::Context, c: char, menus: &[Menu], open: Option<usize>) {
         let Some(i) = open else { return };
         let menu = &menus[i];
-        // An open submenu takes the letters: its values, by their first letter.
+        // An open submenu takes the letters: its values, by their mnemonic letters.
         if let Some(item) = self.open_submenu_item(ctx, i) {
-            if let Some((_, setting)) = menu.items[item]
+            let mut used = Vec::new();
+            let value = menu.items[item]
                 .values
                 .iter()
-                .find(|(label, _)| first_letter(label) == c)
+                .find(|(label, _)| value_letter(label, &mut used) == c)
+                .map(|(_, value)| *value);
+            if let Some(value) = value
+                && self.value_enabled(&value)
             {
-                let setting = *setting;
-                self.run_picked(ctx, Action::SetSetting(setting));
+                self.run_picked(ctx, value.action());
             }
             return;
         }
@@ -334,12 +347,17 @@ impl<E: Engine + 'static> AkinoApp<E> {
             return;
         };
         if !item.values.is_empty() {
-            // A submenu item's letter focuses its button; → or Enter opens the submenu.
-            if let Some((_, button)) = self
-                .menu
-                .ids
-                .get(i)
-                .and_then(|ids| ids.submenu_buttons.iter().find(|(ii, _)| *ii == index))
+            // A submenu item's letter focuses its button; → or Enter opens the submenu. A
+            // greyed parent — every value greyed — does nothing.
+            if item
+                .values
+                .iter()
+                .any(|(_, value)| self.value_enabled(value))
+                && let Some((_, button)) = self
+                    .menu
+                    .ids
+                    .get(i)
+                    .and_then(|ids| ids.submenu_buttons.iter().find(|(ii, _)| *ii == index))
             {
                 self.menu.focus_request = Some(*button);
                 ctx.request_repaint();
@@ -445,17 +463,33 @@ impl<E: Engine + 'static> AkinoApp<E> {
                                 picked = Some(Action::Run(item.command.clone()));
                             }
                         } else {
-                            let (response, _) =
-                                SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui))
-                                    .ui(ui, |ui| {
-                                        for (label, setting) in &item.values {
-                                            let letter = first_letter(label);
-                                            if ui.button(mnemonic_job(label, letter, ui)).clicked()
-                                            {
-                                                picked = Some(Action::SetSetting(*setting));
+                            // A submenu parent is enabled when any of its values is.
+                            let enabled = item
+                                .values
+                                .iter()
+                                .any(|(_, value)| self.value_enabled(value));
+                            let inner =
+                                ui.add_enabled_ui(enabled, |ui| {
+                                    SubMenuButton::new(mnemonic_job(&item.label, item.mnemonic, ui))
+                                        .ui(ui, |ui| {
+                                            let mut used = Vec::new();
+                                            for (label, value) in &item.values {
+                                                let letter = value_letter(label, &mut used);
+                                                if ui
+                                                    .add_enabled(
+                                                        self.value_enabled(value),
+                                                        egui::Button::new(mnemonic_job(
+                                                            label, letter, ui,
+                                                        )),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    picked = Some(value.action());
+                                                }
                                             }
-                                        }
-                                    });
+                                        })
+                                });
+                            let (response, _) = inner.inner;
                             first.get_or_insert(response.id);
                             buttons.push((ii, response.id));
                         }
@@ -539,10 +573,20 @@ pub(crate) fn mnemonic_job(label: &str, key: char, ui: &egui::Ui) -> LayoutJob {
     job
 }
 
-/// The label's first letter, lowercased (`_` for an empty label) — the mnemonic of a Session
-/// submenu's value.
-fn first_letter(label: &str) -> char {
-    label.chars().next().map_or('_', |c| c.to_ascii_lowercase())
+/// The mnemonic letter of a submenu value's `label`: its first letter no earlier value of the
+/// same submenu took (`used`), so two labels with the same first letter — Algebra and
+/// Arithmetic — both stay reachable by keyboard; the label's first letter when all its
+/// letters are taken, `_` for a label without letters.
+fn value_letter(label: &str, used: &mut Vec<char>) -> char {
+    let lower: Vec<char> = label.to_lowercase().chars().collect();
+    let letter = lower
+        .iter()
+        .find(|c| c.is_ascii_alphabetic() && !used.contains(c))
+        .or_else(|| lower.iter().find(|c| c.is_ascii_alphabetic()))
+        .copied()
+        .unwrap_or('_');
+    used.push(letter);
+    letter
 }
 
 /// The text of the command's active key sequence in Home mode, shown next to the command's

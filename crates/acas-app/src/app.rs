@@ -1147,7 +1147,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.palette.as_ref()
     }
 
-    /// The demo state — the open chooser or the active playback the panel draws (for tests).
+    /// The demo state — the active playback the panel draws (for tests).
     pub fn demo(&self) -> &DemoStatus {
         &self.state.demo
     }

@@ -1,12 +1,11 @@
-//! The demo mode and its commands: the chooser, the playback keys, mode gating, menu
-//! enablement during playback, and the mode transitions.
+//! The demo mode and its commands: starting a demo from the Help ▸ Demos submenu, the
+//! playback keys, mode gating, and the mode transitions.
 
 use std::path::PathBuf;
 
-use acas_commands::demo;
 use acas_commands::{
-    Action, AppState, Catalog, CommandId, DemoChooser, DemoPlayback, DemoStatus, Effect, JobId,
-    Mode, Registry, update,
+    Action, AppState, CommandId, DemoPhase, DemoPlayback, DemoStatus, Effect, JobId, Mode,
+    Registry, update,
 };
 use acas_engine::{EngineOutput, EngineResponse};
 use acas_expr::parse_canonical;
@@ -21,51 +20,12 @@ fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     update(state, &registry(), Action::Run(CommandId::new(id)))
 }
 
+fn start_demo(state: &mut AppState, id: &str) -> Vec<Effect> {
+    update(state, &registry(), Action::DemoStart(id.to_string()))
+}
+
 fn status(state: &AppState) -> String {
     state.status_text(&Registry::builtin())
-}
-
-/// One input-only step.
-const APPEND_STEP: &str = r#"
-input = "a + b"
-action = "append"
-explanation = "An entry on its own."
-"#;
-
-/// One Simplify step: an engine job.
-const SIMPLIFY_STEP: &str = r#"
-input = "2*x + 3*x"
-explanation = "Like terms combine."
-"#;
-
-/// A demo source with the given id and steps' fields.
-fn source(id: &str, steps: &[&str]) -> String {
-    let mut text = format!(
-        "\n[demo]\nformat = 1\nid = \"{id}\"\ntitle = \"{id}\"\ndescription = \"A demo.\"\n"
-    );
-    for step in steps {
-        text.push_str("\n[[demo.steps]]\n");
-        text.push_str(step);
-    }
-    text
-}
-
-/// A catalog of the given `(id, steps)` demos.
-fn catalog(demos: &[(&str, &[&str])]) -> Catalog {
-    let sources: Vec<String> = demos.iter().map(|(id, steps)| source(id, steps)).collect();
-    let refs: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
-    Catalog::decode(&refs, &registry()).expect("the catalog decodes")
-}
-
-fn open(state: &mut AppState, catalog: &Catalog) -> Vec<Effect> {
-    demo::open_catalog(state, catalog)
-}
-
-fn chooser(state: &AppState) -> &DemoChooser {
-    let DemoStatus::Choosing(chooser) = &state.demo else {
-        panic!("no chooser is open");
-    };
-    chooser
 }
 
 fn playing(state: &AppState) -> &DemoPlayback {
@@ -110,21 +70,33 @@ fn file_text() -> String {
 }
 
 #[test]
-fn demo_open_opens_the_chooser_in_demo_mode() {
+fn demo_start_starts_the_demo_in_demo_mode() {
     let mut state = AppState::new();
-    let effects = run(&mut state, "demo.open");
-    assert!(effects.is_empty());
+    let effects = start_demo(&mut state, "algebra");
+    assert!(effects.is_empty(), "the first step is input-only");
     assert_eq!(state.mode, Mode::Demo);
-    let chooser = chooser(&state);
-    assert_eq!(chooser.selected, 0);
-    assert!(
-        chooser.demos.iter().any(|demo| demo.id == "algebra"),
-        "the embedded catalog"
+    let playback = playing(&state);
+    assert_eq!(playback.demo.id, "algebra");
+    assert_eq!(playback.step, 0);
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "the definition step appended"
     );
 }
 
 #[test]
-fn demo_open_is_refused_while_an_engine_job_runs() {
+fn demo_start_with_an_unknown_id_sets_an_error() {
+    let mut state = AppState::new();
+    let effects = start_demo(&mut state, "no.such");
+    assert!(effects.is_empty());
+    assert!(matches!(state.demo, DemoStatus::Inactive));
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(status(&state), "unknown demo no.such");
+}
+
+#[test]
+fn demo_start_is_refused_while_an_engine_job_runs() {
     let mut state = AppState::new();
     let expr = parse("x + x", &state.session.parse_context()).expect("parses");
     let id = state
@@ -134,7 +106,7 @@ fn demo_open_is_refused_while_an_engine_job_runs() {
     run(&mut state, "algebra.simplify");
     let effects = run(&mut state, "form.submit");
     job(&effects);
-    let effects = run(&mut state, "demo.open");
+    let effects = start_demo(&mut state, "algebra");
     assert!(effects.is_empty());
     assert_eq!(status(&state), "computing… (Esc cancels)");
     assert_eq!(state.mode, Mode::Home);
@@ -142,84 +114,46 @@ fn demo_open_is_refused_while_an_engine_job_runs() {
 }
 
 #[test]
-fn demo_open_is_refused_in_demo_mode() {
+fn demo_start_is_refused_while_a_demo_is_playing() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
-    assert_eq!(state.mode, Mode::Demo);
-    let effects = run(&mut state, "demo.open");
+    start_demo(&mut state, "algebra");
+    let effects = start_demo(&mut state, "algebra");
     assert!(effects.is_empty());
-    assert_eq!(status(&state), "Demos: not in DEMO mode");
-    assert!(matches!(state.demo, DemoStatus::Choosing(_)));
-}
-
-#[test]
-fn the_chooser_navigation_clamps() {
-    let mut state = AppState::new();
-    let catalog = catalog(&[
-        ("one", &[APPEND_STEP]),
-        ("two", &[APPEND_STEP]),
-        ("three", &[APPEND_STEP]),
-    ]);
-    open(&mut state, &catalog);
-    assert_eq!(chooser(&state).selected, 0);
-    run(&mut state, "demo.up");
-    assert_eq!(chooser(&state).selected, 0, "clamped at the first row");
-    run(&mut state, "demo.down");
-    assert_eq!(chooser(&state).selected, 1);
-    run(&mut state, "demo.down");
-    run(&mut state, "demo.down");
-    assert_eq!(chooser(&state).selected, 2, "clamped at the last row");
-    run(&mut state, "demo.up");
-    assert_eq!(chooser(&state).selected, 1);
-}
-
-#[test]
-fn the_chooser_enter_starts_the_selected_demo() {
-    let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP]), ("two", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
-    run(&mut state, "demo.down");
-    let effects = run(&mut state, "demo.enter");
-    assert!(effects.is_empty(), "an input-only first step starts no job");
-    let playback = playing(&state);
-    assert_eq!(playback.demo.id, "two");
-    assert_eq!(playback.step, 0);
-    assert_eq!(state.mode, Mode::Demo, "playback keeps the Demo mode");
-    assert_eq!(state.session.entries().len(), 1);
-}
-
-#[test]
-fn the_chooser_escape_cancels_back_to_the_prior_mode() {
-    let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
-    let effects = run(&mut state, "demo.escape");
-    assert!(effects.is_empty());
-    assert!(matches!(state.demo, DemoStatus::Inactive));
-    assert_eq!(state.mode, Mode::Home);
-    assert!(state.message.is_none());
+    assert_eq!(status(&state), "a demo is already playing");
+    assert!(matches!(state.demo, DemoStatus::Playing(_)));
+    assert_eq!(
+        state.session.entries().len(),
+        1,
+        "the refused start appended nothing"
+    );
 }
 
 #[test]
 fn the_enter_key_advances_and_finishes_the_playback() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
-    run(&mut state, "demo.enter");
-    assert!(matches!(state.demo, DemoStatus::Playing(_)));
+    start_demo(&mut state, "algebra");
+    // Step 2, Simplify, starts an engine job.
+    let effects = run(&mut state, "demo.enter");
+    let first = job(&effects);
+    assert_eq!(playing(&state).phase, DemoPhase::Running);
+    done(&mut state, first, results(&["5*x"]));
+    // Step 3, Expand, starts another job.
+    let effects = run(&mut state, "demo.enter");
+    let second = job(&effects);
+    done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
+    // Next on the last step finishes the demo.
     let effects = run(&mut state, "demo.enter");
     assert!(effects.is_empty());
     assert!(matches!(state.demo, DemoStatus::Inactive));
     assert_eq!(status(&state), "Demo finished");
     assert_eq!(state.mode, Mode::Home, "finishing leaves the Demo mode");
+    assert_eq!(state.session.entries().len(), 5);
 }
 
 #[test]
 fn the_escape_key_stops_the_playback_and_cancels_the_job() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[SIMPLIFY_STEP])]);
-    open(&mut state, &catalog);
+    start_demo(&mut state, "algebra");
     let effects = run(&mut state, "demo.enter");
     let job = job(&effects);
     let effects = run(&mut state, "demo.escape");
@@ -232,30 +166,25 @@ fn the_escape_key_stops_the_playback_and_cancels_the_job() {
 #[test]
 fn the_all_command_runs_the_remaining_steps() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP, SIMPLIFY_STEP, APPEND_STEP])]);
-    open(&mut state, &catalog);
-    run(&mut state, "demo.enter");
+    start_demo(&mut state, "algebra");
     let effects = run(&mut state, "demo.all");
-    let job = job(&effects);
-    let playback = playing(&state);
-    assert!(playback.all);
-    assert_eq!(playback.step, 1);
-    done(&mut state, job, results(&["5*x"]));
+    let first = job(&effects);
+    assert!(playing(&state).all);
+    // All advances on each answer: Expand's job starts, then the demo finishes.
+    let effects = done(&mut state, first, results(&["5*x"]));
+    let second = job(&effects);
+    let effects = done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
+    assert!(effects.is_empty(), "the last step starts no job");
     assert!(matches!(state.demo, DemoStatus::Inactive));
     assert_eq!(status(&state), "Demo finished");
     assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.session.entries().len(), 5);
 }
 
 #[test]
 fn the_demo_commands_are_refused_outside_demo_mode() {
     let mut state = AppState::new();
-    for id in [
-        "demo.up",
-        "demo.down",
-        "demo.enter",
-        "demo.all",
-        "demo.escape",
-    ] {
+    for id in ["demo.enter", "demo.all", "demo.escape"] {
         let effects = run(&mut state, id);
         assert!(effects.is_empty(), "{id}");
         assert!(
@@ -270,8 +199,7 @@ fn the_demo_commands_are_refused_outside_demo_mode() {
 #[test]
 fn home_commands_run_in_demo_mode() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
+    start_demo(&mut state, "algebra");
     assert_eq!(state.mode, Mode::Demo);
     let effects = run(&mut state, "view.zoom_in");
     assert!(effects.is_empty());
@@ -282,29 +210,21 @@ fn home_commands_run_in_demo_mode() {
 #[test]
 fn the_menu_enablement_during_playback() {
     let registry = registry();
-    assert!(
-        !registry.is_enabled("demo.open", Mode::Demo),
-        "Demos… is greyed while a demo is active"
-    );
+    // The Demos submenu's greying is the app's — its values are not commands; the playback
+    // commands and the Home commands keep their mode rules.
+    assert!(registry.is_enabled("demo.enter", Mode::Demo));
+    assert!(!registry.is_enabled("demo.enter", Mode::Home));
     assert!(
         registry.is_enabled("view.zoom_in", Mode::Demo),
         "Home commands stay enabled"
     );
     assert!(registry.is_enabled("session.save", Mode::Demo));
-    assert!(registry.is_enabled("demo.enter", Mode::Demo));
-    assert!(!registry.is_enabled("demo.enter", Mode::Home));
-    assert!(registry.is_enabled("demo.open", Mode::Home));
 }
 
 #[test]
 fn the_demo_mode_gating() {
     let registry = registry();
     let runs = |id: &str, mode: Mode| registry.get(id).expect("known command").runs_in(mode);
-    assert!(runs("demo.open", Mode::Home));
-    assert!(
-        !runs("demo.open", Mode::Demo),
-        "a second demo is refused in Demo mode"
-    );
     assert!(runs("demo.enter", Mode::Demo));
     assert!(!runs("demo.enter", Mode::Home));
     assert!(runs("view.zoom_in", Mode::Demo), "Demo inherits Home");
@@ -314,8 +234,7 @@ fn the_demo_mode_gating() {
 #[test]
 fn a_menu_overlay_keeps_the_playback() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[SIMPLIFY_STEP, APPEND_STEP])]);
-    open(&mut state, &catalog);
+    start_demo(&mut state, "algebra");
     let effects = run(&mut state, "demo.enter");
     job(&effects);
     update(&mut state, &registry(), Action::OpenMenu);
@@ -330,14 +249,15 @@ fn a_menu_overlay_keeps_the_playback() {
 #[test]
 fn finishing_while_a_menu_is_open_returns_home() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[SIMPLIFY_STEP, APPEND_STEP])]);
-    open(&mut state, &catalog);
+    start_demo(&mut state, "algebra");
     let effects = run(&mut state, "demo.enter");
-    let job = job(&effects);
+    let first = job(&effects);
     run(&mut state, "demo.all");
     update(&mut state, &registry(), Action::OpenMenu);
     assert_eq!(state.return_mode, Mode::Demo);
-    done(&mut state, job, results(&["5*x"]));
+    let effects = done(&mut state, first, results(&["5*x"]));
+    let second = job(&effects);
+    done(&mut state, second, results(&["a^2 + 2*a*b + b^2"]));
     assert!(matches!(state.demo, DemoStatus::Inactive));
     assert_eq!(
         state.return_mode,
@@ -351,9 +271,7 @@ fn finishing_while_a_menu_is_open_returns_home() {
 #[test]
 fn replacing_the_session_stops_the_demo() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
-    run(&mut state, "demo.enter");
+    start_demo(&mut state, "algebra");
     assert!(matches!(state.demo, DemoStatus::Playing(_)));
     update(
         &mut state,
@@ -367,8 +285,7 @@ fn replacing_the_session_stops_the_demo() {
 #[test]
 fn the_status_line_shows_demo() {
     let mut state = AppState::new();
-    let catalog = catalog(&[("one", &[APPEND_STEP])]);
-    open(&mut state, &catalog);
+    start_demo(&mut state, "algebra");
     assert_eq!(state.mode, Mode::Demo);
     assert_eq!(state.status_line(&registry()).mode, "DEMO");
 }

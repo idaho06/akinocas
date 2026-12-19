@@ -12,7 +12,7 @@
 //! engine command's job marks the step Running until its answer arrives, a building command
 //! finishes synchronously. Next advances one step, All loops through the synchronous steps
 //! until a job starts, a step fails — which pauses All — or the demo finishes, and Stop keeps
-//! the entries created so far.
+//! the entries already created.
 
 use std::collections::BTreeMap;
 
@@ -50,9 +50,9 @@ pub struct Catalog {
 pub struct Demo {
     /// The stable id, also the source file's name.
     pub id: String,
-    /// The title the chooser shows.
+    /// The title the Help ▸ Demos submenu shows.
     pub title: String,
-    /// The one-line description the chooser shows.
+    /// The one-line description of the demo's topic.
     pub description: String,
     /// The steps, in playback order.
     pub steps: Vec<Step>,
@@ -333,19 +333,8 @@ pub enum DemoStatus {
     /// No demo is active.
     #[default]
     Inactive,
-    /// The chooser is open.
-    Choosing(DemoChooser),
     /// A demo is playing.
     Playing(DemoPlayback),
-}
-
-/// The open chooser: the demos to pick from and the selected row.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DemoChooser {
-    /// The demos, in catalog order.
-    pub demos: Vec<Demo>,
-    /// The selected row's index.
-    pub selected: usize,
 }
 
 /// The playback of one demo.
@@ -391,6 +380,33 @@ pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effec
         job: None,
     });
     run_current_step(state, registry)
+}
+
+/// Starts the demo with `id` from the embedded catalog — a pick in the Help ▸ Demos submenu:
+/// enters the Demo mode and runs the first step. Refused while an engine job runs — the busy
+/// message — and while a demo is already playing, in that order; an unknown id or a catalog
+/// that does not decode sets its error.
+pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<Effect> {
+    if refuse_if_busy(state) {
+        return Vec::new();
+    }
+    if matches!(state.demo, DemoStatus::Playing(_)) {
+        state.error("a demo is already playing");
+        return Vec::new();
+    }
+    let demo = match Catalog::embedded() {
+        Ok(catalog) => catalog.demos().iter().find(|demo| demo.id == id).cloned(),
+        Err(error) => {
+            state.error(error);
+            return Vec::new();
+        }
+    };
+    let Some(demo) = demo else {
+        state.error(format!("unknown demo {id}"));
+        return Vec::new();
+    };
+    enter_mode(state, Mode::Demo);
+    start(state, registry, demo)
 }
 
 /// Advances to the following step, or finishes the demo on the last one. Refused while an
@@ -442,97 +458,26 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-/// Opens the chooser with the embedded catalog, entering the Demo mode. Refused while an
-/// engine job runs or a demo is already active; a catalog that does not decode sets its error.
-pub fn open(state: &mut AppState) -> Vec<Effect> {
-    match Catalog::embedded() {
-        Ok(catalog) => open_catalog(state, &catalog),
-        Err(error) => {
-            state.error(error);
-            Vec::new()
-        }
-    }
-}
-
-/// Opens the chooser with `catalog`, entering the Demo mode. Refused while an engine job runs
-/// — the busy message — and while a demo is already active (the mode gating refuses `demo.open`
-/// in Demo mode already; the check stays as a backstop).
-pub fn open_catalog(state: &mut AppState, catalog: &Catalog) -> Vec<Effect> {
-    if refuse_if_busy(state) {
-        return Vec::new();
-    }
-    if !matches!(state.demo, DemoStatus::Inactive) {
-        state.error("a demo is already playing");
-        return Vec::new();
-    }
-    state.demo = DemoStatus::Choosing(DemoChooser {
-        demos: catalog.demos().to_vec(),
-        selected: 0,
-    });
-    enter_mode(state, Mode::Demo);
-    Vec::new()
-}
-
-/// Moves the chooser's selection up, clamped at the first row. A no-op outside the chooser.
-pub fn up(state: &mut AppState) {
-    if let DemoStatus::Choosing(chooser) = &mut state.demo {
-        chooser.selected = chooser.selected.saturating_sub(1);
-    }
-}
-
-/// Moves the chooser's selection down, clamped at the last row. A no-op outside the chooser.
-pub fn down(state: &mut AppState) {
-    if let DemoStatus::Choosing(chooser) = &mut state.demo
-        && !chooser.demos.is_empty()
-    {
-        chooser.selected = (chooser.selected + 1).min(chooser.demos.len() - 1);
-    }
-}
-
-/// In the chooser, starts the selected demo — the playback keeps the Demo mode; in playback,
-/// advances one step (or finishes on the last). A no-op while no demo is active.
+/// In playback, advances one step (or finishes on the last). A no-op while no demo is playing.
 pub fn enter(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     match &state.demo {
-        DemoStatus::Choosing(chooser) => {
-            // A decoded catalog can be empty; there is nothing to start then.
-            let Some(demo) = chooser.demos.get(chooser.selected).cloned() else {
-                return Vec::new();
-            };
-            start(state, registry, demo)
-        }
         DemoStatus::Playing(_) => next(state, registry),
         DemoStatus::Inactive => Vec::new(),
     }
 }
 
-/// In the chooser, closes it back to the mode it was opened from; in playback, stops the demo.
-/// A no-op while no demo is active.
+/// In playback, stops the demo. A no-op while no demo is playing.
 pub fn escape(state: &mut AppState) -> Vec<Effect> {
     match &state.demo {
-        DemoStatus::Choosing(_) => {
-            state.demo = DemoStatus::Inactive;
-            leave_demo_mode(state);
-            Vec::new()
-        }
         DemoStatus::Playing(_) => stop(state),
         DemoStatus::Inactive => Vec::new(),
     }
 }
 
-/// Selects the chooser's row `n` (0-based): the row becomes the selected one. A no-op outside
-/// the chooser and for a row without a demo.
-pub fn pick(state: &mut AppState, n: usize) {
-    if let DemoStatus::Choosing(chooser) = &mut state.demo
-        && n < chooser.demos.len()
-    {
-        chooser.selected = n;
-    }
-}
-
-/// Leaves the Demo mode when the demo ends: back to the mode the chooser was opened from.
+/// Leaves the Demo mode when the demo ends: back to the mode the demo was started from.
 /// When an overlay (the menu, a form) is open over the demo, the mode is the overlay's and
 /// its return mode becomes Home, so closing the overlay does not return to a dead Demo mode.
-/// A playback started without the chooser runs in another mode and is left alone.
+/// A playback that never entered the Demo mode — tests start demos directly — is left alone.
 fn leave_demo_mode(state: &mut AppState) {
     if state.mode == Mode::Demo {
         leave_mode(state);
@@ -586,8 +531,8 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             let step = &playback.demo.steps[playback.step];
             (step.input.clone(), step.action.clone(), step.args.clone())
         }
-        // A step runs only in playback; the chooser and inactivity run nothing.
-        DemoStatus::Choosing(_) | DemoStatus::Inactive => return Vec::new(),
+        // A step runs only in playback; inactivity runs nothing.
+        DemoStatus::Inactive => return Vec::new(),
     };
     let expr = match parse_input(&input, &state.session.parse_context()) {
         Ok(Input::Expr(expr)) => expr,

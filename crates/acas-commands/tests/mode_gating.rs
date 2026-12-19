@@ -119,6 +119,10 @@ fn every_menu_item_runs_in_home_and_select() {
     let registry = Registry::builtin();
     for menu in registry.menus() {
         for item in menu.items {
+            // A pure submenu parent — Help ▸ Demos — has no command to run.
+            if item.command.as_str().is_empty() {
+                continue;
+            }
             let spec = registry.get(item.command.as_str()).expect("registered");
             assert!(
                 spec.runs_in(Mode::Home),

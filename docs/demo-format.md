@@ -2,21 +2,21 @@
 
 ## 1. What a demo is
 
-- A **demo** is a bundled, keyboard-first guided tour. Help ▸ Demos… opens a chooser of the demos
-  compiled into the binary; choosing one plays its steps into the **current session**.
+- A **demo** is a bundled, keyboard-first guided tour. Help ▸ Demos lists the demos compiled into
+  the binary; choosing one plays its steps into the **current session**.
 - A step enters its `input` as an ordinary authored entry (input text kept, provenance authored,
   the new entry highlighted) and then runs its `action` — an ordinary command — on that entry
   through the shared command path: the same parsing, argument defaults, applicability checks,
   engine jobs, result append, provenance and error presentation as typed input and command forms.
   An `append` step stops after entering its input.
-- The controls are commands like any other: `Enter`/`Space` starts the chosen demo or advances one
-  step, `A` runs the remaining steps automatically (All), `Esc` closes the chooser or stops the
-  playback. All hides the explanations and pauses at an error; Stop cancels a running engine job
-  through the ordinary cancel path and keeps every entry already created — they remain undoable
-  and saveable. Finishing or stopping returns to the mode the chooser was opened from.
+- The controls are commands like any other: `Enter`/`Space` advances one step, `A` runs the
+  remaining steps automatically (All), `Esc` stops the playback. All hides the explanations and
+  pauses at an error; Stop cancels a running engine job through the ordinary cancel path and
+  keeps every entry already created — they remain undoable and saveable. Finishing or stopping
+  returns to the mode the demo was started from.
 - A demo runs in the current session's context: existing entries, definitions and settings apply,
   and there is no snapshot, reset or rollback. Replacing the session (New, Open) ends the demo.
-  While a demo is active, Help ▸ Demos… is greyed and a second start is refused.
+  While a demo is active, the Demos submenu is greyed and a second start is refused.
 
 ## 2. Embedding
 
@@ -34,8 +34,8 @@
 [demo]
 format = 1                  # the only version the decoder reads
 id = "algebra"              # stable, unique across the catalog, nonempty; the file name
-title = "Algebra"           # nonempty; shown in the chooser and the playback panel
-description = "…"           # nonempty; one line under the title in the chooser
+title = "Algebra"           # nonempty; shown in the Demos submenu and the playback panel
+description = "…"           # nonempty; one line describing the demo's topic
 
 [[demo.steps]]
 input = "2*x + 3*x"         # required, nonempty: the AkinoCAS input text
@@ -61,7 +61,7 @@ trig = "Expand"
 
 ## 4. Validation
 
-The catalog is decoded and validated when the chooser opens, and in tests: the format version,
+The catalog is decoded and validated when a demo starts, and in tests: the format version,
 unique nonempty ids, nonempty title, description and steps, known actions, argument names and
 kinds, `expected` parseable as canonical text. Every `input` must parse in the **default parse
 context** — except a step that declares `expected_error`. Trailing-`=` guess inputs are rejected.

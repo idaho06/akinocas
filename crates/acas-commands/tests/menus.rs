@@ -3,7 +3,9 @@
 //! menus and the palette all read; the Session submenus list each setting's values; `menu.open`
 //! and `menu.close` enter and leave Menu mode, back to where it was opened from.
 
-use acas_commands::{Action, AppState, CommandId, Effect, Mode, Registry, Setting, update};
+use acas_commands::{
+    Action, AppState, Catalog, CommandId, Effect, MenuValue, Mode, Registry, Setting, update,
+};
 use acas_expr::Path;
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
 use acas_session::{AngleUnit, Domain, Provenance};
@@ -137,7 +139,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
     (
         "Help",
         &[
-            ("Demos…", "demo.open"),
+            ("Demos", ""),
             ("Key reference", "help.keys"),
             ("Input syntax", "help.syntax"),
             ("Functions", "help.functions"),
@@ -167,6 +169,11 @@ fn every_menu_item_s_command_is_registered() {
     let registry = registry();
     for menu in registry.menus() {
         for item in &menu.items {
+            // A pure submenu parent — Help ▸ Demos — has no command of its own.
+            if item.command.as_str().is_empty() {
+                assert!(!item.values.is_empty(), "{}", item.label);
+                continue;
+            }
             assert!(
                 registry.get(item.command.as_str()).is_some(),
                 "{}",
@@ -181,6 +188,9 @@ fn a_command_s_menu_path_is_its_menu_and_label() {
     let registry = registry();
     for menu in registry.menus() {
         for item in &menu.items {
+            if item.command.as_str().is_empty() {
+                continue;
+            }
             let spec = registry.get(item.command.as_str()).expect("registered");
             assert_eq!(
                 spec.menu.as_deref(),
@@ -206,7 +216,14 @@ fn the_session_submenus_list_each_setting_s_values() {
             .find(|i| i.command.as_str() == command)
             .expect("an item")
             .values
-            .clone()
+            .iter()
+            .map(|(label, value)| {
+                let MenuValue::Setting(setting) = value else {
+                    panic!("a setting value");
+                };
+                (label.clone(), *setting)
+            })
+            .collect()
     };
     assert_eq!(
         values("session.input_mode"),
@@ -254,7 +271,7 @@ fn the_session_submenus_list_each_setting_s_values() {
 }
 
 #[test]
-fn only_the_session_settings_have_values() {
+fn only_the_session_settings_and_the_demos_have_values() {
     for menu in registry().menus() {
         for item in &menu.items {
             let setting = matches!(
@@ -264,9 +281,60 @@ fn only_the_session_settings_have_values() {
                     | "session.domain"
                     | "session.angles"
             );
-            assert_eq!(!item.values.is_empty(), setting, "{}", item.command);
+            // The pure submenu parent — Help ▸ Demos — carries the empty command id.
+            let demos = item.command.as_str().is_empty();
+            assert_eq!(!item.values.is_empty(), setting || demos, "{}", item.label);
+            if setting {
+                assert!(
+                    item.values
+                        .iter()
+                        .all(|(_, value)| matches!(value, MenuValue::Setting(_))),
+                    "{}",
+                    item.label
+                );
+            }
+            if demos {
+                assert!(
+                    item.values
+                        .iter()
+                        .all(|(_, value)| matches!(value, MenuValue::Demo(_))),
+                    "{}",
+                    item.label
+                );
+            }
         }
     }
+}
+
+#[test]
+fn the_demos_submenu_lists_the_catalog() {
+    let menus = registry().menus();
+    let help = menus.iter().find(|m| m.title == "Help").expect("Help");
+    let item = help
+        .items
+        .iter()
+        .find(|i| i.label == "Demos")
+        .expect("Demos");
+    let listed: Vec<(&str, &str)> = item
+        .values
+        .iter()
+        .map(|(label, value)| {
+            let MenuValue::Demo(id) = value else {
+                panic!("a demo value");
+            };
+            (label.as_str(), *id)
+        })
+        .collect();
+    let catalog = Catalog::embedded().expect("the embedded catalog decodes");
+    let expected: Vec<(&str, &str)> = catalog
+        .demos()
+        .iter()
+        .map(|demo| (demo.title.as_str(), demo.id.as_str()))
+        .collect();
+    assert_eq!(
+        listed, expected,
+        "the submenu rows match the catalog's titles and ids"
+    );
 }
 
 // ---------------------------------------------------------------- availability
