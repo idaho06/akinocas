@@ -1,0 +1,20 @@
+[demo]
+format = 1
+id = "algebra"
+title = "Algebra"
+description = "A definition, like terms combined, and a square expanded."
+
+[[demo.steps]]
+input = "f(x) := x^2 + 1"
+action = "append"
+explanation = "Entering a definition alone adds it to the session without running a command."
+
+[[demo.steps]]
+input = "2*x + 3*x"
+expected = "5*x"
+explanation = "Simplify collects the x terms into one, giving the expected result."
+
+[[demo.steps]]
+input = "(a + b)^2"
+action = "algebra.expand"
+explanation = "Expand distributes the square into a sum of products."
