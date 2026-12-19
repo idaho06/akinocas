@@ -1,5 +1,5 @@
-//! The guided-demo catalog: versioned TOML sources embedded at compile time, decoded and
-//! validated against the command registry.
+//! The guided demos: versioned TOML sources embedded at compile time, decoded and validated
+//! against the command registry, and the playback that runs a demo's steps against the session.
 //!
 //! One source decodes to one demo, and the source file is named after the demo's id; ids are
 //! unique across the catalog. A source carries `format = 1`, a non-empty id, title and
@@ -7,6 +7,12 @@
 //! (a step that demonstrates an error may hold an input that does not parse), its action is
 //! `append` or a math command of the registry, and its explicit arguments decode against that
 //! command's spec — the command's defaults fill the rest at playback.
+//!
+//! Playback appends each step's input as an authored entry and runs its action on it: an
+//! engine command's job marks the step Running until its answer arrives, a building command
+//! finishes synchronously. Next advances one step, All loops through the synchronous steps
+//! until a job starts, a step fails — which pauses All — or the demo finishes, and Stop keeps
+//! the entries created so far.
 
 use std::collections::BTreeMap;
 
@@ -15,11 +21,15 @@ use acas_expr::{Expr, parse_canonical};
 use acas_session::ArgValue;
 use serde::Deserialize;
 
+use crate::args::default_args;
 use crate::effect::{Effect, JobId};
 use crate::registry::Registry;
-use crate::run::SIMPLIFY_ID;
+use crate::run::{self, SIMPLIFY_ID};
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec};
 use crate::state::AppState;
+use crate::update::{
+    append_authored, apply_command, not_available, refusal_message, refuse_if_busy,
+};
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
 /// demo's id.
@@ -351,42 +361,234 @@ pub enum DemoPhase {
 }
 
 /// Starts playing `demo` from its first step: the input is appended as an authored entry and
-/// the step's action runs on it. Refused while a demo is already playing or an engine job runs.
+/// the step's action runs on it. Refused while an engine job runs — the busy message — and
+/// while a demo is already playing, in that order.
 pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
-    let _ = (state, registry, demo);
-    todo!()
+    if refuse_if_busy(state) {
+        return Vec::new();
+    }
+    if matches!(state.demo, DemoStatus::Playing(_)) {
+        state.error("a demo is already playing");
+        return Vec::new();
+    }
+    state.demo = DemoStatus::Playing(DemoPlayback {
+        demo,
+        step: 0,
+        phase: DemoPhase::Waiting,
+        all: false,
+        job: None,
+    });
+    run_current_step(state, registry)
 }
 
 /// Advances to the following step, or finishes the demo on the last one. Refused while an
 /// engine job runs; a no-op while no demo is playing.
 pub fn next(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    let _ = (state, registry);
-    todo!()
+    if !matches!(state.demo, DemoStatus::Playing(_)) {
+        return Vec::new();
+    }
+    if refuse_if_busy(state) {
+        return Vec::new();
+    }
+    advance(state, registry, false)
 }
 
 /// Requests automatic advancement through the remaining steps: at once while waiting, on the
-/// running job's completion while running. A no-op while no demo is playing.
+/// running job's completion while running. A step that fails pauses All. A no-op while no demo
+/// is playing.
 pub fn all(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    let _ = (state, registry);
-    todo!()
+    let DemoStatus::Playing(playback) = &mut state.demo else {
+        return Vec::new();
+    };
+    if playback.phase == DemoPhase::Running {
+        playback.all = true;
+        return Vec::new();
+    }
+    if refuse_if_busy(state) {
+        return Vec::new();
+    }
+    if let DemoStatus::Playing(playback) = &mut state.demo {
+        playback.all = true;
+    }
+    advance(state, registry, true)
 }
 
 /// Stops playback: the entries already created remain; a running job is cancelled. A no-op
 /// while no demo is playing.
 pub fn stop(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    todo!()
+    let DemoStatus::Playing(playback) = &state.demo else {
+        return Vec::new();
+    };
+    let running = playback.phase == DemoPhase::Running;
+    state.demo = DemoStatus::Inactive;
+    state.info("Demo stopped");
+    if running {
+        run::cancel(state)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The engine job `job` answered, after the ordinary result or error handling ran. Advances
 /// the playback only when `job` is the playing demo's current job; `success` says whether the
-/// answer was a result.
+/// answer was a result. A failure pauses All and keeps the ordinary path's message; a success
+/// advances when All was requested and waits for the user otherwise.
 pub(crate) fn engine_done(
     state: &mut AppState,
     registry: &Registry,
     job: JobId,
     success: bool,
 ) -> Vec<Effect> {
-    let _ = (state, registry, job, success);
-    Vec::new()
+    let all = {
+        let DemoStatus::Playing(playback) = &mut state.demo else {
+            return Vec::new();
+        };
+        if playback.job != Some(job) {
+            return Vec::new();
+        }
+        playback.phase = DemoPhase::Waiting;
+        playback.job = None;
+        if !success {
+            playback.all = false;
+            return Vec::new();
+        }
+        playback.all
+    };
+    if all {
+        advance(state, registry, true)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Runs the current step: parses its input with the session's parse context, appends it as an
+/// authored entry and runs its action on the new entry — `append` stops there, a command runs
+/// through [`apply_command`] with the command's defaults overridden by the step's explicit
+/// arguments. A step that fails pauses All; its message is set here or by the ordinary path,
+/// never overwritten. A failure before the append leaves no entry, a failure after it leaves
+/// the input entry. An engine command whose job starts marks the step Running with the job's id.
+fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    // The step's data is cloned out of the playback first, so the run can change the state.
+    let (input, action, explicit) = match &state.demo {
+        DemoStatus::Playing(playback) => {
+            let step = &playback.demo.steps[playback.step];
+            (step.input.clone(), step.action.clone(), step.args.clone())
+        }
+        DemoStatus::Inactive => return Vec::new(),
+    };
+    let expr = match parse_input(&input, &state.session.parse_context()) {
+        Ok(Input::Expr(expr)) => expr,
+        Ok(Input::Guess(_)) => {
+            // The catalog rejects guesses; the check stays as a defense.
+            state.error("input must be an expression");
+            step_failed(state);
+            return Vec::new();
+        }
+        Err(error) => {
+            state.error(error.to_string());
+            step_failed(state);
+            return Vec::new();
+        }
+    };
+    let id = match action {
+        StepAction::Append => {
+            append_authored(state, expr, Some(input));
+            step_succeeded(state);
+            return Vec::new();
+        }
+        StepAction::Command(id) => id,
+    };
+    let Some(spec) = registry.get(id.as_str()) else {
+        // The catalog validates the id; the check stays as a defense.
+        state.error(format!("unknown command {id}"));
+        step_failed(state);
+        return Vec::new();
+    };
+    if let Some(refusal) = refusal_message(&spec.name, spec.applies_to, true, Some(&expr)) {
+        state.error(refusal);
+        step_failed(state);
+        return Vec::new();
+    }
+    // Before appending, so a retry never duplicates the input.
+    if run::is_engine_command(id.as_str()) && refuse_if_busy(state) {
+        step_failed(state);
+        return Vec::new();
+    }
+    let entry = append_authored(state, expr.clone(), Some(input));
+    let mut args = default_args(spec, &expr);
+    args.extend(explicit);
+    let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args) else {
+        not_available(state, &spec.name);
+        step_failed(state);
+        return Vec::new();
+    };
+    let job = effects.iter().find_map(|effect| match effect {
+        Effect::RunEngine(job, _) => Some(*job),
+        _ => None,
+    });
+    match job {
+        Some(job) => {
+            if let DemoStatus::Playing(playback) = &mut state.demo {
+                playback.phase = DemoPhase::Running;
+                playback.job = Some(job);
+            }
+        }
+        // An engine command whose job did not start failed synchronously — the ordinary path
+        // set the message; a building command finished synchronously.
+        None if run::is_engine_command(id.as_str()) => step_failed(state),
+        None => step_succeeded(state),
+    }
+    effects
+}
+
+/// Advances the playback: finishes the demo when the current step is the last, otherwise runs
+/// the next step. Manual advancement runs exactly one step; automatic advancement loops through
+/// the synchronous steps until a job starts, a step fails — which pauses All — or the demo
+/// finishes.
+fn advance(state: &mut AppState, registry: &Registry, automatic: bool) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    loop {
+        let DemoStatus::Playing(playback) = &state.demo else {
+            return effects;
+        };
+        if playback.step + 1 >= playback.demo.steps.len() {
+            finish(state);
+            break;
+        }
+        if let DemoStatus::Playing(playback) = &mut state.demo {
+            playback.step += 1;
+        }
+        effects.extend(run_current_step(state, registry));
+        let DemoStatus::Playing(playback) = &state.demo else {
+            return effects;
+        };
+        if playback.phase == DemoPhase::Running || !automatic || !playback.all {
+            break;
+        }
+    }
+    effects
+}
+
+/// Finishes the demo: no demo is playing and the status line says so; the entries remain.
+fn finish(state: &mut AppState) {
+    state.demo = DemoStatus::Inactive;
+    state.info("Demo finished");
+}
+
+/// The playback after a step failed: waiting again with no job, and All paused. The message is
+/// the caller's — set before this runs or by the ordinary path.
+fn step_failed(state: &mut AppState) {
+    if let DemoStatus::Playing(playback) = &mut state.demo {
+        playback.phase = DemoPhase::Waiting;
+        playback.job = None;
+        playback.all = false;
+    }
+}
+
+/// The playback after a step ran: waiting again with no job; All stays as it is.
+fn step_succeeded(state: &mut AppState) {
+    if let DemoStatus::Playing(playback) = &mut state.demo {
+        playback.phase = DemoPhase::Waiting;
+        playback.job = None;
+    }
 }

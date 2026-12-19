@@ -377,7 +377,7 @@ pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
 /// (`run::run_op` with `then`); a re-evaluate replays the recorded `then` for free. A command run
 /// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
-fn apply_command(
+pub(crate) fn apply_command(
     state: &mut AppState,
     spec: &CommandSpec,
     target: Expr,
@@ -590,7 +590,7 @@ fn target_refusal(
 /// value` when the expression's root is a `Head::Declare`, and `<Name>: not a relation` when
 /// a relation is needed but `expr` is not an
 /// `Expr::Node(head, _)` with `head.is_relation()`.
-fn refusal_message(
+pub(crate) fn refusal_message(
     name: &str,
     applies_to: Applicability,
     has_entry: bool,
