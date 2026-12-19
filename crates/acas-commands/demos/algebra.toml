@@ -12,9 +12,10 @@ explanation = "Entering a definition alone adds it to the session without runnin
 [[demo.steps]]
 input = "2*x + 3*x"
 expected = "5*x"
-explanation = "Simplify collects the x terms into one, giving the expected result."
+explanation = "Simplify combines the like terms into a single term."
 
 [[demo.steps]]
 input = "(a + b)^2"
 action = "algebra.expand"
 explanation = "Expand distributes the square into a sum of products."
+expected = "a^2 + 2*a*b + b^2"
