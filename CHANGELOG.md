@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 — unreleased
+
+### New
+
+- **Guided demos**: Help ▸ Demos… opens a chooser of the demos bundled in the binary and plays one
+  into the current session — `Enter` for the next step, `A` for all of them, `Esc` to stop. Demo
+  steps enter ordinary entries and run ordinary commands on them, and what they create stays in
+  the session, undoable and saveable. While a demo plays, Demos… is greyed and the menu stays
+  usable. The authoring format is described in [docs/demo-format.md](docs/demo-format.md).
+
 ## 1.0.1 — 2026-12-18
 
 Bug fixes in the engine's definition expansion and innermost-first evaluation order.
