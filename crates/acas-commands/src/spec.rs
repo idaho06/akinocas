@@ -209,12 +209,23 @@ pub struct CommandSpec {
     pub applies_to: Applicability,
 }
 
+/// The demo-start command's id (`demo.open`): excluded from the Demo mode's inheritance of
+/// the Home commands — a demo is already active in Demo mode, so a second chooser is refused
+/// there (the registry also leaves the command unregistered for Demo mode).
+const DEMO_OPEN_ID: &str = "demo.open";
+
 impl CommandSpec {
-    /// Whether the command can run in `mode`: its registered modes include
-    /// `mode`, or `mode` is Select and they include Home — a Home command run from Select
-    /// leaves Select first, as any command does.
+    /// Whether the command can run in `mode`: its registered modes include `mode`; or `mode`
+    /// is Select and they include Home — a Home command run from Select leaves Select first,
+    /// as any command does; or `mode` is Demo and they include Home — the demo controls leave
+    /// the Home commands available — except `DEMO_OPEN_ID`, the demo-start command, which
+    /// Demo mode refuses because a demo is already active there.
     pub fn runs_in(&self, mode: Mode) -> bool {
-        self.modes.contains(&mode) || (mode == Mode::Select && self.modes.contains(&Mode::Home))
+        self.modes.contains(&mode)
+            || (mode == Mode::Select && self.modes.contains(&Mode::Home))
+            || (mode == Mode::Demo
+                && self.id.as_str() != DEMO_OPEN_ID
+                && self.modes.contains(&Mode::Home))
     }
 }
 

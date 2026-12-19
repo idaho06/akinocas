@@ -49,6 +49,7 @@ use std::path::{Path, PathBuf};
 
 use acas_session::{PlotView, Session};
 
+use crate::demo::DemoStatus;
 use crate::effect::Effect;
 use crate::export;
 use crate::form::{self, FormState};
@@ -375,10 +376,16 @@ pub(crate) fn new_session(state: &mut AppState) {
     reset_view(state);
 }
 
-/// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), then
-/// resets the highlight, the selection and the plot state, keeping the pane's size.
+/// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), ends an
+/// active demo or chooser with `Demo stopped`, then resets the highlight, the selection and
+/// the plot state, keeping the pane's size. The caller's own message (Open's `Opened <name>`)
+/// overwrites the demo's afterwards.
 fn reset_view(state: &mut AppState) {
     leave_overlays(state);
+    if !matches!(state.demo, DemoStatus::Inactive) {
+        state.demo = DemoStatus::Inactive;
+        state.info("Demo stopped");
+    }
     state.highlight = None;
     state.selection = None;
     state.plot = PlotState {

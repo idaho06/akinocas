@@ -25,10 +25,11 @@ use crate::args::default_args;
 use crate::effect::{Effect, JobId};
 use crate::registry::Registry;
 use crate::run::{self, SIMPLIFY_ID};
-use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec};
+use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{
-    append_authored, apply_command, not_available, refusal_message, refuse_if_busy,
+    append_authored, apply_command, enter_mode, leave_mode, not_available, refusal_message,
+    refuse_if_busy,
 };
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
@@ -424,8 +425,8 @@ pub fn all(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     advance(state, registry, true)
 }
 
-/// Stops playback: the entries already created remain; a running job is cancelled. A no-op
-/// while no demo is playing.
+/// Stops playback: the entries already created remain; a running job is cancelled; the Demo
+/// mode is left (`leave_demo_mode`). A no-op while no demo is playing.
 pub fn stop(state: &mut AppState) -> Vec<Effect> {
     let DemoStatus::Playing(playback) = &state.demo else {
         return Vec::new();
@@ -433,6 +434,7 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     let running = playback.phase == DemoPhase::Running;
     state.demo = DemoStatus::Inactive;
     state.info("Demo stopped");
+    leave_demo_mode(state);
     if running {
         run::cancel(state)
     } else {
@@ -441,41 +443,92 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// Opens the chooser with the embedded catalog, entering the Demo mode. Refused while an
-/// engine job runs or a demo is already active.
+/// engine job runs or a demo is already active; a catalog that does not decode sets its error.
 pub fn open(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    Vec::new()
+    match Catalog::embedded() {
+        Ok(catalog) => open_catalog(state, &catalog),
+        Err(error) => {
+            state.error(error);
+            Vec::new()
+        }
+    }
 }
 
 /// Opens the chooser with `catalog`, entering the Demo mode. Refused while an engine job runs
-/// or a demo is already active.
+/// — the busy message — and while a demo is already active (the mode gating refuses `demo.open`
+/// in Demo mode already; the check stays as a backstop).
 pub fn open_catalog(state: &mut AppState, catalog: &Catalog) -> Vec<Effect> {
-    let _ = (state, catalog);
+    if refuse_if_busy(state) {
+        return Vec::new();
+    }
+    if !matches!(state.demo, DemoStatus::Inactive) {
+        state.error("a demo is already playing");
+        return Vec::new();
+    }
+    state.demo = DemoStatus::Choosing(DemoChooser {
+        demos: catalog.demos().to_vec(),
+        selected: 0,
+    });
+    enter_mode(state, Mode::Demo);
     Vec::new()
 }
 
 /// Moves the chooser's selection up, clamped at the first row. A no-op outside the chooser.
 pub fn up(state: &mut AppState) {
-    let _ = state;
+    if let DemoStatus::Choosing(chooser) = &mut state.demo {
+        chooser.selected = chooser.selected.saturating_sub(1);
+    }
 }
 
 /// Moves the chooser's selection down, clamped at the last row. A no-op outside the chooser.
 pub fn down(state: &mut AppState) {
-    let _ = state;
+    if let DemoStatus::Choosing(chooser) = &mut state.demo
+        && !chooser.demos.is_empty()
+    {
+        chooser.selected = (chooser.selected + 1).min(chooser.demos.len() - 1);
+    }
 }
 
-/// In the chooser, starts the selected demo; in playback, advances one step (or finishes on
-/// the last). A no-op while no demo is active.
+/// In the chooser, starts the selected demo — the playback keeps the Demo mode; in playback,
+/// advances one step (or finishes on the last). A no-op while no demo is active.
 pub fn enter(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    let _ = (state, registry);
-    Vec::new()
+    match &state.demo {
+        DemoStatus::Choosing(chooser) => {
+            // A decoded catalog can be empty; there is nothing to start then.
+            let Some(demo) = chooser.demos.get(chooser.selected).cloned() else {
+                return Vec::new();
+            };
+            start(state, registry, demo)
+        }
+        DemoStatus::Playing(_) => next(state, registry),
+        DemoStatus::Inactive => Vec::new(),
+    }
 }
 
 /// In the chooser, closes it back to the mode it was opened from; in playback, stops the demo.
 /// A no-op while no demo is active.
 pub fn escape(state: &mut AppState) -> Vec<Effect> {
-    let _ = state;
-    Vec::new()
+    match &state.demo {
+        DemoStatus::Choosing(_) => {
+            state.demo = DemoStatus::Inactive;
+            leave_demo_mode(state);
+            Vec::new()
+        }
+        DemoStatus::Playing(_) => stop(state),
+        DemoStatus::Inactive => Vec::new(),
+    }
+}
+
+/// Leaves the Demo mode when the demo ends: back to the mode the chooser was opened from.
+/// When an overlay (the menu, a form) is open over the demo, the mode is the overlay's and
+/// its return mode becomes Home, so closing the overlay does not return to a dead Demo mode.
+/// A playback started without the chooser runs in another mode and is left alone.
+fn leave_demo_mode(state: &mut AppState) {
+    if state.mode == Mode::Demo {
+        leave_mode(state);
+    } else if state.return_mode == Mode::Demo {
+        state.return_mode = Mode::Home;
+    }
 }
 
 /// The engine job `job` answered, after the ordinary result or error handling ran. Advances
@@ -619,10 +672,12 @@ fn advance(state: &mut AppState, registry: &Registry, automatic: bool) -> Vec<Ef
     effects
 }
 
-/// Finishes the demo: no demo is playing and the status line says so; the entries remain.
+/// Finishes the demo: no demo is playing, the status line says so and the Demo mode is left
+/// (`leave_demo_mode`); the entries remain.
 fn finish(state: &mut AppState) {
     state.demo = DemoStatus::Inactive;
     state.info("Demo finished");
+    leave_demo_mode(state);
 }
 
 /// The playback after a step failed: waiting again with no job, and All paused. The message is
