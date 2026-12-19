@@ -37,6 +37,7 @@ use crate::update::{
 const SOURCES: &[&str] = &[
     include_str!("../demos/algebra.toml"),
     include_str!("../demos/arithmetic.toml"),
+    include_str!("../demos/calculus.toml"),
 ];
 
 /// The only source format the decoder accepts.
