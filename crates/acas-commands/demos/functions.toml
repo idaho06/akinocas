@@ -1,0 +1,35 @@
+[demo]
+format = 1
+id = "functions"
+title = "Functions"
+description = "Definitions entered alone, then called, composed and differentiated."
+
+[[demo.steps]]
+input = "f(x) := x^2 + 1"
+action = "append"
+explanation = "A definition enters alone: f of x is x squared plus one, stored for the later steps."
+
+[[demo.steps]]
+input = "f(3)"
+explanation = "Calling f substitutes the argument, and Simplify evaluates the call."
+expected = "10"
+
+[[demo.steps]]
+input = "f(y)"
+explanation = "The definition applies to a symbol too: f of y is y squared plus one."
+expected = "y^2 + 1"
+
+[[demo.steps]]
+input = "g(x) := x + 1"
+action = "append"
+explanation = "A second definition enters alone: g of x is x plus one."
+
+[[demo.steps]]
+input = "g(f(2))"
+explanation = "Calls compose from the inside out: f(2) is 5, and g(5) is 6."
+expected = "6"
+
+[[demo.steps]]
+input = "diff(f(x), x)"
+explanation = "The derivative form sees through the definition; Simplify differentiates f(x)."
+expected = "2*x"

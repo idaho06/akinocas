@@ -38,6 +38,7 @@ const SOURCES: &[&str] = &[
     include_str!("../demos/algebra.toml"),
     include_str!("../demos/arithmetic.toml"),
     include_str!("../demos/calculus.toml"),
+    include_str!("../demos/functions.toml"),
 ];
 
 /// The only source format the decoder accepts.
