@@ -1,0 +1,40 @@
+[demo]
+format = 1
+id = "trigonometry"
+title = "Trigonometry"
+description = "The Pythagorean identity, double angles and numeric values."
+
+[[demo.steps]]
+input = "sin(x)^2 + cos(x)^2"
+explanation = "The Pythagorean identity: sin squared plus cos squared simplifies to one."
+expected = "1"
+
+[[demo.steps]]
+input = "sin(2*x)"
+explanation = "With the Trigonometry argument set to Expand, Simplify expands the double angle."
+expected = "2*sin(x)*cos(x)"
+
+[demo.steps.args]
+trig = "Expand"
+
+[[demo.steps]]
+input = "cos(x)^2 - sin(x)^2"
+explanation = "With Trigonometry set to Collect, Simplify combines the squares into a double angle."
+expected = "cos(2*x)"
+
+[demo.steps.args]
+trig = "Collect"
+
+[[demo.steps]]
+input = "diff(sin(x), x)"
+explanation = "The derivative form differentiates sin(x) to cos(x)."
+expected = "cos(x)"
+
+[[demo.steps]]
+input = "sin(1)"
+action = "algebra.approximate"
+explanation = "Approximate evaluates sin(1) numerically, here to six digits."
+expected = "0.841471"
+
+[demo.steps.args]
+digits = 6

@@ -272,6 +272,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Calculus", MenuValue::Demo("calculus")),
             ("Functions", MenuValue::Demo("functions")),
             ("Matrix", MenuValue::Demo("matrix")),
+            ("Trigonometry", MenuValue::Demo("trigonometry")),
         ]),
         ("Key reference", "help.keys", &[]),
         ("Input syntax", "help.syntax", &[]),
