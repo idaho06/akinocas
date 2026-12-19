@@ -15,9 +15,11 @@ use acas_expr::{Expr, parse_canonical};
 use acas_session::ArgValue;
 use serde::Deserialize;
 
+use crate::effect::{Effect, JobId};
 use crate::registry::Registry;
 use crate::run::SIMPLIFY_ID;
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec};
+use crate::state::AppState;
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
 /// demo's id.
@@ -33,7 +35,7 @@ pub struct Catalog {
 }
 
 /// One guided demo.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Demo {
     /// The stable id, also the source file's name.
     pub id: String,
@@ -46,7 +48,7 @@ pub struct Demo {
 }
 
 /// One step: an input, the action run on it, and the explanation shown with its result.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     /// The input text, kept as authored.
     pub input: String,
@@ -310,4 +312,81 @@ fn decode_arg(
         }
         ArgKind::Bindings => Err(format!("{argument}: not supported in demos")),
     }
+}
+
+// ---------------------------------------------------------------- playback
+
+/// The demo playback state, independent of the mode and of [`AppState::busy`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum DemoStatus {
+    /// No demo is playing.
+    #[default]
+    Inactive,
+    /// A demo is playing.
+    Playing(DemoPlayback),
+}
+
+/// The playback of one demo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DemoPlayback {
+    /// The demo being played.
+    pub demo: Demo,
+    /// The current step's index.
+    pub step: usize,
+    /// Whether the current step's action is still running or its outcome is displayed.
+    pub phase: DemoPhase,
+    /// Whether automatic advancement (All) was requested.
+    pub all: bool,
+    /// The engine job the current step started, while one runs.
+    pub job: Option<JobId>,
+}
+
+/// Whether a step's action is still running or its outcome is displayed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoPhase {
+    /// The step's engine job is running.
+    Running,
+    /// The step's outcome — result, explanation or error — is displayed.
+    Waiting,
+}
+
+/// Starts playing `demo` from its first step: the input is appended as an authored entry and
+/// the step's action runs on it. Refused while a demo is already playing or an engine job runs.
+pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
+    let _ = (state, registry, demo);
+    todo!()
+}
+
+/// Advances to the following step, or finishes the demo on the last one. Refused while an
+/// engine job runs; a no-op while no demo is playing.
+pub fn next(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let _ = (state, registry);
+    todo!()
+}
+
+/// Requests automatic advancement through the remaining steps: at once while waiting, on the
+/// running job's completion while running. A no-op while no demo is playing.
+pub fn all(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let _ = (state, registry);
+    todo!()
+}
+
+/// Stops playback: the entries already created remain; a running job is cancelled. A no-op
+/// while no demo is playing.
+pub fn stop(state: &mut AppState) -> Vec<Effect> {
+    let _ = state;
+    todo!()
+}
+
+/// The engine job `job` answered, after the ordinary result or error handling ran. Advances
+/// the playback only when `job` is the playing demo's current job; `success` says whether the
+/// answer was a result.
+pub(crate) fn engine_done(
+    state: &mut AppState,
+    registry: &Registry,
+    job: JobId,
+    success: bool,
+) -> Vec<Effect> {
+    let _ = (state, registry, job, success);
+    Vec::new()
 }

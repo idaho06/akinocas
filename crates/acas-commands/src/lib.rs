@@ -34,7 +34,7 @@ pub mod update;
 
 pub use action::Action;
 pub use defaults::preferred_variable;
-pub use demo::{Catalog, Demo, Step, StepAction};
+pub use demo::{Catalog, Demo, DemoPhase, DemoPlayback, DemoStatus, Step, StepAction};
 pub use display::display_style;
 pub use effect::{Effect, JobId};
 pub use env::env_from;

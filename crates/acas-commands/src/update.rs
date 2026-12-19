@@ -14,6 +14,7 @@ use crate::args::default_args;
 use crate::build;
 use crate::clipboard;
 use crate::declare_form;
+use crate::demo;
 use crate::display::display_style;
 use crate::effect::Effect;
 use crate::export;
@@ -86,9 +87,18 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
     match action {
-        Action::EngineDone(job, response) => run::engine_done(state, registry, job, response),
+        Action::EngineDone(job, response) => {
+            // The demo controller reads only whether the answer was a result; the ordinary
+            // handling above already appended it or set the error message.
+            let success = matches!(&response, Ok(output) if !output.results.is_empty() || output.note.is_some());
+            let mut effects = run::engine_done(state, registry, job, response);
+            effects.extend(demo::engine_done(state, registry, job, success));
+            effects
+        }
         Action::EngineUnavailable(job, reason) => {
-            run::engine_unavailable(state, registry, job, &reason)
+            let mut effects = run::engine_unavailable(state, registry, job, &reason);
+            effects.extend(demo::engine_done(state, registry, job, false));
+            effects
         }
         Action::Highlight(n) => {
             highlight_entry(state, n);
