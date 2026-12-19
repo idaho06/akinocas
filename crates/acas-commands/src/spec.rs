@@ -63,12 +63,15 @@ pub enum Mode {
     /// The help pane: `F1`, `?` or Help ▸ Input
     /// syntax open it, `Esc` or `F1` closes it, back to the mode it was opened from.
     Help,
+    /// The demo chooser and playback: Help ▸ Demos… opens the chooser, and the demo's
+    /// controls own the keys until the demo finishes or is stopped.
+    Demo,
 }
 
 impl Mode {
     /// Every mode, in the order the key pages list them: Home, Select, Author, Plot, Form,
-    /// Menu, Palette, Help.
-    pub const ALL: [Mode; 8] = [
+    /// Menu, Palette, Help, Demo.
+    pub const ALL: [Mode; 9] = [
         Mode::Home,
         Mode::Select,
         Mode::Author,
@@ -77,11 +80,12 @@ impl Mode {
         Mode::Menu,
         Mode::Palette,
         Mode::Help,
+        Mode::Demo,
     ];
 
     /// The mode's upper-case name: `HOME`, `AUTHOR`, `SELECT`, `PLOT`, `FORM`, `MENU`,
-    /// `PALETTE`, `HELP` — the status line's mode ([`crate::StatusLine`]), the mode gating's
-    /// refusal message in [`crate::update()`] and
+    /// `PALETTE`, `HELP`, `DEMO` — the status line's mode ([`crate::StatusLine`]), the mode
+    /// gating's refusal message in [`crate::update()`] and
     /// the help pages' titles and headings.
     pub fn name(self) -> &'static str {
         match self {
@@ -93,13 +97,15 @@ impl Mode {
             Mode::Menu => "MENU",
             Mode::Palette => "PALETTE",
             Mode::Help => "HELP",
+            Mode::Demo => "DEMO",
         }
     }
 
-    /// Whether the mode is an overlay on the algebra window — a form, the menu bar or the
-    /// palette — whose text field or list takes the keys and clicks the base modes keep.
+    /// Whether the mode is an overlay on the algebra window — a form, the menu bar, the
+    /// palette or the demo controls — whose text field or list takes the keys and clicks the
+    /// base modes keep.
     pub fn is_overlay(self) -> bool {
-        matches!(self, Mode::Form | Mode::Menu | Mode::Palette)
+        matches!(self, Mode::Form | Mode::Menu | Mode::Palette | Mode::Demo)
     }
 }
 

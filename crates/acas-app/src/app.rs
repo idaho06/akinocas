@@ -1351,11 +1351,11 @@ fn sync_theme(prefs: &Preferences, ctx: &egui::Context) {
 
 /// The commands a click on the author line runs to enter Author mode from `mode`: from Home or
 /// Select `author.start` runs at once; from Plot `plot.exit` runs first, then `author.start`;
-/// in any other mode (Author, Form, Menu, Palette, Help) a click does nothing.
+/// in any other mode (Author, Form, Menu, Palette, Help, Demo) a click does nothing.
 fn author_click_commands(mode: Mode) -> &'static [&'static str] {
     match mode {
         Mode::Home | Mode::Select => &["author.start"],
         Mode::Plot => &["plot.exit", "author.start"],
-        Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help => &[],
+        Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help | Mode::Demo => &[],
     }
 }

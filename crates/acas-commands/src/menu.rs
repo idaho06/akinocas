@@ -236,8 +236,9 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Precision…", "session.precision", &[]),
         ("Radix…", "session.radix", &[]),
     ]),
-    // Help: the help pages.
+    // Help: the demo chooser and the help pages.
     ("Help", &[
+        ("Demos…", "demo.open", &[]),
         ("Key reference", "help.keys", &[]),
         ("Input syntax", "help.syntax", &[]),
         ("Functions", "help.functions", &[]),

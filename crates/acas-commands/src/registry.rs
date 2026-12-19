@@ -10,7 +10,7 @@ use crate::spec::{
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Help, Home, Menu, Palette, Plot, Select},
+    Mode::{self, Author, Demo, Form, Help, Home, Menu, Palette, Plot, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -129,6 +129,8 @@ const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 /// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
+/// Keys that work in the demo chooser and playback.
+const DEMO: &[Mode] = &[Demo];
 
 /// The registered commands that are not available: none. The tests grey a command with
 /// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
@@ -387,6 +389,21 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
+    // The demo commands: Help ▸ Demos… opens the chooser; the chooser and the playback own
+    // the Demo mode's keys. `demo.open` is deliberately not registered for Demo mode, so a
+    // second demo is greyed and refused while one is active.
+    ("demo.open", "Demos", "Choose a guided demo.",
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
+    ("demo.up", "Previous demo", "Choose the previous demo in the chooser.",
+        App, &["Up"], DEMO, Always, no_args),
+    ("demo.down", "Next demo", "Choose the next demo in the chooser.",
+        App, &["Down"], DEMO, Always, no_args),
+    ("demo.enter", "Continue", "Start the chosen demo, or advance to the next step.",
+        App, &["Enter", "Space"], DEMO, Always, no_args),
+    ("demo.all", "All", "Run the remaining steps automatically.",
+        App, &["A"], DEMO, Always, no_args),
+    ("demo.escape", "Stop", "Stop the demo, or close the chooser.",
+        App, &["Esc"], DEMO, Always, no_args),
     // Esc in the menu bar closes it.
     ("menu.close", "Close menu", "Close the menu bar.",
         App, &["Esc"], MENU, Always, no_args),

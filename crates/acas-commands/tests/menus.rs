@@ -137,6 +137,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
     (
         "Help",
         &[
+            ("Demos…", "demo.open"),
             ("Key reference", "help.keys"),
             ("Input syntax", "help.syntax"),
             ("Functions", "help.functions"),
@@ -507,5 +508,5 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
     // Plot pane location takes the free `p` after Show/hide's `s`.
     assert_eq!(letters("View"), "spzot");
     assert_eq!(letters("Session"), "imdapr");
-    assert_eq!(letters("Help"), "kifa");
+    assert_eq!(letters("Help"), "dkifa");
 }

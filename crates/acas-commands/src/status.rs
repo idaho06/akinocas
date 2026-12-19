@@ -128,7 +128,7 @@ fn settings_text(settings: &SessionSettings, default_digits: u32) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusLine {
     /// The mode, upper case (see [`crate::Mode::name`]): `HOME`, `AUTHOR`, `SELECT`, `PLOT`,
-    /// `FORM`, `MENU`, `PALETTE`, `HELP`.
+    /// `FORM`, `MENU`, `PALETTE`, `HELP`, `DEMO`.
     pub mode: String,
     /// The parse-relevant settings: `char · normal · real · rad`, plus ` · mixed 12` /
     /// ` · approx 6` when the precision is not Exact and ` · base 16` / ` · base 10→2` when

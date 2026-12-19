@@ -258,3 +258,32 @@ fn palette_keys_work_in_palette_mode() {
     }
     assert_eq!(map.lookup(Mode::Palette, &chords("S")), Lookup::None);
 }
+
+#[test]
+fn the_demo_keys_run_their_commands_in_demo_mode_only() {
+    let map = map();
+    for (keys, id) in [
+        ("Up", "demo.up"),
+        ("Down", "demo.down"),
+        ("Enter", "demo.enter"),
+        ("Space", "demo.enter"),
+        ("A", "demo.all"),
+        ("Esc", "demo.escape"),
+    ] {
+        assert_eq!(map.lookup(Mode::Demo, &chords(keys)), command(id), "{keys}");
+    }
+    // The base modes keep their own meanings for the same keys.
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Enter")),
+        command("select.start")
+    );
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("A")),
+        command("author.start")
+    );
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Esc")),
+        command("job.cancel")
+    );
+    assert_eq!(map.lookup(Mode::Home, &chords("Up")), command("nav.prev"));
+}

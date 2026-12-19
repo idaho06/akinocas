@@ -12,7 +12,7 @@ use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Name};
 
 use CommandKind::{App, Build, Rewrite};
-use Mode::{Author, Form, Help, Home, Menu, Palette, Plot, Select};
+use Mode::{Author, Demo, Form, Help, Home, Menu, Palette, Plot, Select};
 
 fn registry() -> Registry {
     Registry::builtin()
@@ -140,6 +140,14 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.functions", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
+    // The demo commands: Help ▸ Demos… opens the chooser; the chooser and the playback own
+    // the Demo mode's keys.
+    ("demo.open", App, &[], &[Home, Select, Plot]),
+    ("demo.up", App, &["Up"], &[Demo]),
+    ("demo.down", App, &["Down"], &[Demo]),
+    ("demo.enter", App, &["Enter", "Space"], &[Demo]),
+    ("demo.all", App, &["A"], &[Demo]),
+    ("demo.escape", App, &["Esc"], &[Demo]),
     // Esc in the menu bar closes it.
     ("menu.close", App, &["Esc"], &[Menu]),
     ("palette.next", App, &["Down"], &[Palette]),

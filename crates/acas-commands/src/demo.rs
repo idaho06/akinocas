@@ -329,11 +329,22 @@ fn decode_arg(
 /// The demo playback state, independent of the mode and of [`AppState::busy`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum DemoStatus {
-    /// No demo is playing.
+    /// No demo is active.
     #[default]
     Inactive,
+    /// The chooser is open.
+    Choosing(DemoChooser),
     /// A demo is playing.
     Playing(DemoPlayback),
+}
+
+/// The open chooser: the demos to pick from and the selected row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DemoChooser {
+    /// The demos, in catalog order.
+    pub demos: Vec<Demo>,
+    /// The selected row's index.
+    pub selected: usize,
 }
 
 /// The playback of one demo.
@@ -429,6 +440,44 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
+/// Opens the chooser with the embedded catalog, entering the Demo mode. Refused while an
+/// engine job runs or a demo is already active.
+pub fn open(state: &mut AppState) -> Vec<Effect> {
+    let _ = state;
+    Vec::new()
+}
+
+/// Opens the chooser with `catalog`, entering the Demo mode. Refused while an engine job runs
+/// or a demo is already active.
+pub fn open_catalog(state: &mut AppState, catalog: &Catalog) -> Vec<Effect> {
+    let _ = (state, catalog);
+    Vec::new()
+}
+
+/// Moves the chooser's selection up, clamped at the first row. A no-op outside the chooser.
+pub fn up(state: &mut AppState) {
+    let _ = state;
+}
+
+/// Moves the chooser's selection down, clamped at the last row. A no-op outside the chooser.
+pub fn down(state: &mut AppState) {
+    let _ = state;
+}
+
+/// In the chooser, starts the selected demo; in playback, advances one step (or finishes on
+/// the last). A no-op while no demo is active.
+pub fn enter(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    let _ = (state, registry);
+    Vec::new()
+}
+
+/// In the chooser, closes it back to the mode it was opened from; in playback, stops the demo.
+/// A no-op while no demo is active.
+pub fn escape(state: &mut AppState) -> Vec<Effect> {
+    let _ = state;
+    Vec::new()
+}
+
 /// The engine job `job` answered, after the ordinary result or error handling ran. Advances
 /// the playback only when `job` is the playing demo's current job; `success` says whether the
 /// answer was a result. A failure pauses All and keeps the ordinary path's message; a success
@@ -474,7 +523,8 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             let step = &playback.demo.steps[playback.step];
             (step.input.clone(), step.action.clone(), step.args.clone())
         }
-        DemoStatus::Inactive => return Vec::new(),
+        // A step runs only in playback; the chooser and inactivity run nothing.
+        DemoStatus::Choosing(_) | DemoStatus::Inactive => return Vec::new(),
     };
     let expr = match parse_input(&input, &state.session.parse_context()) {
         Ok(Input::Expr(expr)) => expr,

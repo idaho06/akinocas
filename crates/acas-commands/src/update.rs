@@ -320,6 +320,13 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.save"
         | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
+        // The demo commands.
+        "demo.open" => return demo::open(state),
+        "demo.up" => demo::up(state),
+        "demo.down" => demo::down(state),
+        "demo.enter" => return demo::enter(state, registry),
+        "demo.all" => return demo::all(state, registry),
+        "demo.escape" => return demo::escape(state),
         // The help pane.
         "help.context" => help::open(state, HelpKind::Context(state.mode)),
         "help.keys" => help::open(state, HelpKind::Keys),

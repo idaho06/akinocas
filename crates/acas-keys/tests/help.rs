@@ -88,13 +88,17 @@ fn the_keys_page_has_a_section_per_mode_in_order() {
     assert_eq!(
         headings,
         [
-            "HOME", "SELECT", "AUTHOR", "PLOT", "FORM", "MENU", "PALETTE", "HELP"
+            "HOME", "SELECT", "AUTHOR", "PLOT", "FORM", "MENU", "PALETTE", "HELP", "DEMO"
         ]
     );
     for section in &page.sections {
         assert!(!section.rows.is_empty(), "{}", section.heading);
     }
-    let help = page.sections.last().expect("help");
+    let help = page
+        .sections
+        .iter()
+        .find(|section| section.heading == "HELP")
+        .expect("help");
     let close = help
         .rows
         .iter()
