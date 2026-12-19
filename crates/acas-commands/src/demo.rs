@@ -519,10 +519,14 @@ pub fn escape(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-/// Selects the chooser's row `n` (0-based). A no-op outside the chooser and for a row without
-/// a demo.
+/// Selects the chooser's row `n` (0-based): the row becomes the selected one. A no-op outside
+/// the chooser and for a row without a demo.
 pub fn pick(state: &mut AppState, n: usize) {
-    let _ = (state, n);
+    if let DemoStatus::Choosing(chooser) = &mut state.demo
+        && n < chooser.demos.len()
+    {
+        chooser.selected = n;
+    }
 }
 
 /// Leaves the Demo mode when the demo ends: back to the mode the chooser was opened from.
