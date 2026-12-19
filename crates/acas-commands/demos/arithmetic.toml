@@ -1,0 +1,30 @@
+[demo]
+format = 1
+id = "arithmetic"
+title = "Arithmetic"
+description = "Exact fractions, integer powers, prime factors and decimal digits."
+
+[[demo.steps]]
+input = "2/4 + 1/6"
+explanation = "Simplify adds the fractions exactly and reduces the sum to lowest terms."
+expected = "2/3"
+
+[[demo.steps]]
+input = "2^10 + 3^5"
+explanation = "Integer powers stay exact: 1024 + 243 evaluates without any rounding."
+expected = "1267"
+
+[[demo.steps]]
+input = "60"
+action = "algebra.factor"
+explanation = "Factor splits an integer into its prime factors."
+expected = "2^2*3*5"
+
+[[demo.steps]]
+input = "sqrt(2)"
+action = "algebra.approximate"
+explanation = "Approximate evaluates numerically, here to ten digits."
+expected = "1.414213562"
+
+[demo.steps.args]
+digits = 10

@@ -34,7 +34,10 @@ use crate::update::{
 
 /// The embedded demo sources, one per demo, in catalog order; each file is named after its
 /// demo's id.
-const SOURCES: &[&str] = &[include_str!("../demos/algebra.toml")];
+const SOURCES: &[&str] = &[
+    include_str!("../demos/algebra.toml"),
+    include_str!("../demos/arithmetic.toml"),
+];
 
 /// The only source format the decoder accepts.
 const FORMAT: i64 = 1;
