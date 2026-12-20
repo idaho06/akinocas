@@ -8,7 +8,9 @@
   one paragraph with `**bold**`, `*italic*`, `# ` and `## ` sizes, `->centered<-` text and `#n`
   links to other entries; a click on a link, or `Enter` on the comment, jumps to it (`Tab` and
   `Shift+Tab` choose the link). Links follow their entries when others move or are deleted.
-  `F2` edits a comment in the author line, MCP `append` creates comments the same way, and Copy
+  `F2` edits a comment in the author line, MCP `append` creates comments the same way (the MCP
+  instructions describe them and, with the window open, encourage the client to comment its
+  work), and Copy
   and Export LaTeX keep the markup. See [docs/input-syntax.md](docs/input-syntax.md) §10.
 - **Move entry up / down** (`Alt+Up`, `Alt+Down`, Edit menu): puts an entry in another place.
 - **Guided demos**: Help ▸ Demos lists the seven demos bundled in the binary — Algebra,

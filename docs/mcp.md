@@ -28,7 +28,9 @@ Any client that launches a stdio server works, with the command `akinocas` and t
 
 - **Other clients:** the same `command` and `args` pair in their MCP server configuration.
 
-The server sends its usage manual in the `initialize` instructions.
+The server sends its usage manual in the `initialize` instructions. They describe comments (a
+leading `"` in `append`, and the markup), and when the window is open they also encourage the
+client to comment its work, so the person watching can follow the expressions and plots.
 
 ## Tools
 
