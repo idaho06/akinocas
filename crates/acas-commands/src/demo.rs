@@ -243,9 +243,11 @@ fn decode_step(
     if raw.explanation.is_empty() {
         return Err(format!("{prefix}: empty explanation"));
     }
-    // A step whose input starts with a quote is a comment step: the input is a comment,
-    // exactly as the author line takes it, and takes no action, arguments or expectation.
-    if raw.input.trim_start().starts_with('"') {
+    // A step whose input the author line takes as a comment is a comment step: it takes no
+    // action, arguments or expectation. The classification runs against an empty session: a
+    // link `#n` finds no entry here and resolves at playback, against the session at that
+    // time, so a missing entry is accepted.
+    if let Some(classified) = comment_line(&raw.input, &Session::new()) {
         if raw.action.is_some() {
             return Err(format!("{prefix}: a comment step takes no action"));
         }
@@ -260,20 +262,15 @@ fn decode_step(
                 "{prefix}: a comment step cannot be an expected error"
             ));
         }
-        // The classification runs against an empty session: a link `#n` finds no entry here
-        // and resolves at playback, against the session at that time, so a missing entry is
-        // accepted.
-        match comment_line(&raw.input, &Session::new()) {
-            Some(Ok(stored)) if stored.is_empty() => {
+        match classified {
+            Ok(stored) if stored.is_empty() => {
                 return Err(format!("{prefix}: empty comment"));
             }
-            Some(Ok(_)) => {}
-            Some(Err(error)) if matches!(error.kind, ParseErrorKind::UnknownEntry(_)) => {}
-            Some(Err(error)) => {
+            Ok(_) => {}
+            Err(error) if matches!(error.kind, ParseErrorKind::UnknownEntry(_)) => {}
+            Err(error) => {
                 return Err(format!("{prefix}: input does not parse: {error}"));
             }
-            // The quote check above guarantees a comment; the arm stays as a defense.
-            None => return Err(format!("{prefix}: empty comment")),
         }
         return Ok(Step {
             input: raw.input,
@@ -654,11 +651,11 @@ pub(crate) fn engine_done(
 /// Runs a comment step: appends its input as a comment, exactly as the author line takes it
 /// ([`comment_line`]) — a typed position `#n` is stored as the link `#{id}` of the entry at
 /// that position, resolved against the session at playback, so a link to a missing entry
-/// fails the step and appends nothing. A comment starts no job. The catalog validates comment
-/// steps, so a line that is not a comment or holds an empty one fails as a defense.
+/// fails the step and appends nothing. A comment starts no job. The catalog accepts only
+/// comments in a comment step, so a line that is not one fails as a defense.
 fn run_comment_step(state: &mut AppState, input: &str) {
     match comment_line(input, &state.session) {
-        Some(Ok(stored)) if !stored.is_empty() => {
+        Some(Ok(stored)) => {
             let id = state.session.append_comment(stored);
             state.highlight = Some(id);
             step_succeeded(state);
@@ -667,17 +664,35 @@ fn run_comment_step(state: &mut AppState, input: &str) {
             state.error(error.to_string());
             step_failed(state);
         }
-        // The catalog validates comment steps; the check stays as a defense.
-        _ => {
-            state.error("empty comment");
+        None => {
+            state.error("not a comment");
             step_failed(state);
         }
     }
 }
 
-/// Runs the current step. A comment step skips the parse: [`run_comment_step`] appends its
-/// input as a comment and starts no job. Any other step parses its input with the session's
-/// parse context, appends it as an authored entry and runs its action on the new entry —
+/// The expression a step's `input` parses to in the session's parse context; a failure sets
+/// the error, fails the step and gives `None`.
+fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
+    match parse_input(input, &state.session.parse_context()) {
+        Ok(Input::Expr(expr)) => Some(expr),
+        Ok(Input::Guess(_)) => {
+            // The catalog rejects guesses; the check stays as a defense.
+            state.error("input must be an expression");
+            step_failed(state);
+            None
+        }
+        Err(error) => {
+            state.error(error.to_string());
+            step_failed(state);
+            None
+        }
+    }
+}
+
+/// Runs the current step. A comment step runs [`run_comment_step`]: it appends its input as a
+/// comment and starts no job. Any other step parses its input with the session's parse
+/// context, appends it as an authored entry and runs its action on the new entry —
 /// `append` stops there, a command runs through [`apply_command`] with the command's defaults
 /// overridden by the step's explicit arguments. A step that fails pauses All; its message is
 /// set here or by the ordinary path, never overwritten. A failure before the append leaves no
@@ -693,37 +708,22 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         // A step runs only in playback; inactivity runs nothing.
         DemoStatus::Inactive => return Vec::new(),
     };
-    // A comment step skips the parse: its input is a comment, not an expression.
-    if matches!(action, StepAction::Comment) {
-        run_comment_step(state, &input);
-        return Vec::new();
-    }
-    let expr = match parse_input(&input, &state.session.parse_context()) {
-        Ok(Input::Expr(expr)) => expr,
-        Ok(Input::Guess(_)) => {
-            // The catalog rejects guesses; the check stays as a defense.
-            state.error("input must be an expression");
-            step_failed(state);
-            return Vec::new();
-        }
-        Err(error) => {
-            state.error(error.to_string());
-            step_failed(state);
-            return Vec::new();
-        }
-    };
     let id = match action {
-        StepAction::Append => {
-            append_authored(state, expr, Some(input));
-            step_succeeded(state);
-            return Vec::new();
-        }
-        StepAction::Command(id) => id,
-        // A comment step returned above, before the parse.
         StepAction::Comment => {
             run_comment_step(state, &input);
             return Vec::new();
         }
+        StepAction::Append => {
+            if let Some(expr) = step_expression(state, &input) {
+                append_authored(state, expr, Some(input));
+                step_succeeded(state);
+            }
+            return Vec::new();
+        }
+        StepAction::Command(id) => id,
+    };
+    let Some(expr) = step_expression(state, &input) else {
+        return Vec::new();
     };
     let Some(spec) = registry.get(id.as_str()) else {
         // The catalog validates the id; the check stays as a defense.

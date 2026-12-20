@@ -386,7 +386,7 @@ pub(crate) fn show(
     let select_mode = state.mode == Mode::Select || state.selection.is_some();
     let selection = state.selection.as_ref();
     // The focused link of the highlighted comment, outlined on its row.
-    let focus = focused_link(state);
+    let focus = state.link_focus();
     // The list's visible inner width, taken before the scroll area: what the panel offers
     // less the width the scroll bar allocates, so a comment wraps within the visible list
     // rather than scrolling sideways.
@@ -540,15 +540,6 @@ fn row_selection(highlight: Option<usize>, n: usize, selection: Option<&Path>) -
         selection
     } else {
         None
-    }
-}
-
-/// The focused link index of the highlighted comment: `state.link`'s index while its entry is
-/// the highlighted one, and 0 otherwise, so a comment comes back to its first link.
-fn focused_link(state: &AppState) -> usize {
-    match state.link {
-        Some((id, index)) if Some(id) == state.highlight => index,
-        _ => 0,
     }
 }
 

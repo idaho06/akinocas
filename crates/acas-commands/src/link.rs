@@ -9,20 +9,10 @@ use crate::effect::Effect;
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
-use crate::update::highlighted_comment_ref;
+use crate::update::{highlight_id, highlighted_comment_ref};
 
 /// The status message a follow sets when the link's target entry does not exist.
 const DELETED: &str = "Follow link: the entry was deleted";
-
-/// The focused link index of the highlighted comment: [`AppState::link`]'s index while its
-/// entry is the highlighted one, and 0 otherwise, so a link command on another entry starts
-/// from the first link.
-fn focused(state: &AppState) -> usize {
-    match state.link {
-        Some((id, index)) if Some(id) == state.highlight => index,
-        _ => 0,
-    }
-}
 
 /// The links of the stored comment `stored`, in text order — dead ones included: a link whose
 /// entry was deleted is still a link.
@@ -37,16 +27,14 @@ fn links(stored: &str) -> Vec<EntryId> {
         .collect()
 }
 
-/// Follows the link to `target`: the entry exists — it becomes the highlighted entry and
-/// nothing else changes (the app scrolls the highlight into view); it does not — the status
-/// line says the entry was deleted. Returns whether the entry exists.
-fn follow(state: &mut AppState, target: EntryId) -> bool {
+/// Follows the link to `target`: the entry exists — it is highlighted as a click on it does
+/// ([`highlight_id`]; the app scrolls the highlight into view); it does not — the status line
+/// says the entry was deleted.
+fn follow(state: &mut AppState, target: EntryId) {
     if state.session.get(target).is_some() {
-        state.highlight = Some(target);
-        true
+        highlight_id(state, target);
     } else {
         state.error(DELETED);
-        false
     }
 }
 
@@ -63,7 +51,7 @@ pub(crate) fn activate(state: &mut AppState, name: &str) -> Vec<Effect> {
         return Vec::new();
     }
     // The focus is clamped to the comment's current links: an edit may have removed some.
-    let index = focused(state).min(links.len() - 1);
+    let index = state.link_focus().min(links.len() - 1);
     if let Some(&target) = links.get(index) {
         follow(state, target);
     }
@@ -84,7 +72,7 @@ pub(crate) fn step(state: &mut AppState, name: &str, forward: bool) {
         return;
     }
     let last = links.len() - 1;
-    let current = focused(state).min(last);
+    let current = state.link_focus().min(last);
     let next = if forward {
         (current + 1).min(last)
     } else {
@@ -95,15 +83,9 @@ pub(crate) fn step(state: &mut AppState, name: &str, forward: bool) {
 
 /// `Action::FollowLink(target)` — a click on a comment's link: follows it as [`follow`] does,
 /// handled like `Action::Highlight` is (see [`crate::update()`]): only in Home, Select and
-/// Plot, ignored in the other modes; from Select or Plot the app goes back to Home, and a
-/// successful follow clears the status message, as that click does.
+/// Plot, ignored in the other modes.
 pub(crate) fn click(state: &mut AppState, target: EntryId) {
-    if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
-        return;
-    }
-    if follow(state, target) {
-        select::leave_if_select(state);
-        state.mode = Mode::Home;
-        state.message = None;
+    if matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
+        follow(state, target);
     }
 }

@@ -300,8 +300,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "form.cancel" => plot::cancel_form(state),
         "entry.delete" => delete_highlighted(state),
         "entry.edit" => return edit_comment(state),
-        "entry.move_up" => move_highlighted(state, Move::Up),
-        "entry.move_down" => move_highlighted(state, Move::Down),
+        "entry.move_up" => move_highlighted(state, true),
+        "entry.move_down" => move_highlighted(state, false),
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical, Some(comment_typed)),
         "entry.copy_latex" => {
@@ -739,10 +739,16 @@ fn author_line(state: &mut AppState) -> Option<String> {
 /// and returns to Home (after an accepted line; `author.cancel` goes back to Select instead
 /// when a selection is kept).
 fn leave_author(state: &mut AppState) {
-    state.author.clear();
-    state.editing = None;
+    clear_line(state);
     state.selection = None;
     state.mode = Mode::Home;
+}
+
+/// Empties the author line and forgets the comment it was editing, which the line alone
+/// identifies.
+fn clear_line(state: &mut AppState) {
+    state.author.clear();
+    state.editing = None;
 }
 
 /// Accepts `text` as a comment when it is one (see [`comment_line`]): a non-empty comment is
@@ -863,7 +869,7 @@ fn append_typed(
 /// so nothing typed is lost; a link to a missing entry changes nothing (the app underlines
 /// it). When the entry is gone or stopped being a comment, the error says so and the author
 /// line is left. No engine job starts and a running job does not refuse the accept.
-fn accept_edit(state: &mut AppState, id: EntryId) -> Vec<Effect> {
+fn accept_edit(state: &mut AppState, id: EntryId) {
     match comment_line(&state.author, &state.session) {
         Some(Ok(stored)) if !stored.is_empty() => {
             match state.session.edit_comment(id, stored) {
@@ -878,7 +884,21 @@ fn accept_edit(state: &mut AppState, id: EntryId) -> Vec<Effect> {
         Some(Err(_)) => {}
         None => state.error("Edit comment: a comment starts with \""),
     }
-    Vec::new()
+}
+
+/// The author line to accept as an expression: its text when it is neither an edit of a
+/// comment ([`accept_edit`]) nor a comment ([`accept_comment`]) nor blank ([`author_line`]) —
+/// those are handled here, leaving `None`, and start no job.
+fn expression_line(state: &mut AppState) -> Option<String> {
+    if let Some(id) = state.editing {
+        accept_edit(state, id);
+        return None;
+    }
+    let text = author_line(state)?;
+    if accept_comment(state, &text) {
+        return None;
+    }
+    Some(text)
 }
 
 /// `author.accept`: accepts the line (see [`author_line`]) — while the line edits a comment,
@@ -887,15 +907,9 @@ fn accept_edit(state: &mut AppState, id: EntryId) -> Vec<Effect> {
 /// a line that does not parse stays, in Author mode (the author line shows the error); a
 /// trailing `=` refused while a job runs keeps the line and the Author mode.
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    if let Some(id) = state.editing {
-        return accept_edit(state, id);
-    }
-    let Some(text) = author_line(state) else {
+    let Some(text) = expression_line(state) else {
         return Vec::new();
     };
-    if accept_comment(state, &text) {
-        return Vec::new();
-    }
     match append_typed(state, registry, &text) {
         Ok(Typed::Busy) => Vec::new(),
         Ok(typed) => {
@@ -913,15 +927,9 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
 /// guess job starts at once (see [`parse_typed`]).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    if let Some(id) = state.editing {
-        return accept_edit(state, id);
-    }
-    let Some(text) = author_line(state) else {
+    let Some(text) = expression_line(state) else {
         return Vec::new();
     };
-    if accept_comment(state, &text) {
-        return Vec::new();
-    }
     if refuse_if_busy(state) {
         return Vec::new();
     }
@@ -943,8 +951,7 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
 /// Select with the selection kept.
 fn cancel_author(state: &mut AppState) {
     if state.selection.is_some() {
-        state.author.clear();
-        state.editing = None;
+        clear_line(state);
         state.mode = Mode::Select;
     } else {
         leave_author(state);
@@ -1051,9 +1058,15 @@ fn highlight_entry(state: &mut AppState, n: usize) {
     if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
         return;
     }
-    let Some(id) = state.session.by_position(n).map(|entry| entry.id) else {
-        return;
-    };
+    if let Some(id) = state.session.by_position(n).map(|entry| entry.id) {
+        highlight_id(state, id);
+    }
+}
+
+/// Highlights the entry `id` — which must exist — as a click on it does: the app goes back to
+/// Home (from Select the selection is cleared, see [`select::leave_if_select`]), the status
+/// message is cleared, and the link focus is dropped when the highlight moves to another entry.
+pub(crate) fn highlight_id(state: &mut AppState, id: EntryId) {
     select::leave_if_select(state);
     if state.highlight != Some(id) {
         state.link = None;
@@ -1219,37 +1232,26 @@ fn delete_highlighted(state: &mut AppState) {
     select::leave_if_select(state);
 }
 
-/// A move command (`entry.move_up` / `entry.move_down`).
-enum Move {
-    /// `entry.move_up`: one place up, towards the first entry.
-    Up,
-    /// `entry.move_down`: one place down, towards the last entry.
-    Down,
-}
-
-/// `entry.move_up` / `entry.move_down` (`direction` picks which): moves the highlighted entry
-/// one place up or down; the highlight stays on the entry. At an end the move is refused and
+/// `entry.move_up` / `entry.move_down` (`up` picks which): moves the highlighted entry one
+/// place up or down; the highlight stays on the entry. At an end the move is refused and
 /// nothing changes.
-fn move_highlighted(state: &mut AppState, direction: Move) {
+fn move_highlighted(state: &mut AppState, up: bool) {
     let Some(id) = state.highlight else {
         return;
     };
     let Some(position) = state.session.position_of(id) else {
         return;
     };
-    let len = state.session.entries().len();
-    let target = match direction {
-        Move::Up if position == 1 => {
-            state.error("Move entry up: already the first entry");
-            return;
-        }
-        Move::Up => position - 1,
-        Move::Down if position == len => {
-            state.error("Move entry down: already the last entry");
-            return;
-        }
-        Move::Down => position + 1,
-    };
+    let target = if up { position - 1 } else { position + 1 };
+    if target == 0 || target > state.session.entries().len() {
+        let (name, end) = if up {
+            ("up", "first")
+        } else {
+            ("down", "last")
+        };
+        state.error(format!("Move entry {name}: already the {end} entry"));
+        return;
+    }
     // The entry exists and `target` is in `1..=len`; an error leaves the order unchanged.
     let _ = state.session.move_to(id, target);
 }

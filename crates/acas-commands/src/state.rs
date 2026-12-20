@@ -181,6 +181,15 @@ impl AppState {
         self.highlight.and_then(|id| self.session.position_of(id))
     }
 
+    /// The focused link index of the highlighted comment: [`AppState::link`]'s index while its
+    /// entry is the highlighted one, and 0 otherwise, so a comment starts from its first link.
+    pub fn link_focus(&self) -> usize {
+        match self.link {
+            Some((id, index)) if Some(id) == self.highlight => index,
+            _ => 0,
+        }
+    }
+
     /// The status line's text: the message if there is one, else in Plot mode the cross (see
     /// `Self::plot_status`), else the highlighted entry's origin with the registry's display
     /// names (`typed`, `Simplify(#3)`), else empty.

@@ -1,13 +1,11 @@
 //! A parsed comment as an egui [`LayoutJob`]: the text runs in their faces and colours, the
-//! links as the entries' current position labels, and the link maps for hit-testing and for
-//! the focus outline.
+//! links as the entries' current position labels, and a link map for hit-testing and for the
+//! focus outline.
 //!
-//! The maps are kept apart from the job's sections because [`LayoutJob::append`] merges
-//! adjacent sections that share a format, so a section is not a span. They instead index each
-//! link by its character range into [`LayoutJob::text`], which is the index a galley cursor
-//! reports: the live links with the entry each points to, and every link's range in text
-//! order — dead links included, so a link's index here is its index among the comment's link
-//! spans.
+//! The map is kept apart from the job's sections because [`LayoutJob::append`] merges
+//! adjacent sections that share a format, so a section is not a span. It instead indexes each
+//! link, dead ones included, by its character range into [`LayoutJob::text`], which is the
+//! index a galley cursor reports.
 
 use std::ops::Range;
 
@@ -33,13 +31,12 @@ pub struct CommentColors {
 pub struct CommentLayout {
     /// The comment's text, in sections of one format each.
     pub job: LayoutJob,
-    /// The live links as character ranges into [`LayoutJob::text`] with the entry each points
-    /// to. Separate from the sections because [`LayoutJob::append`] merges adjacent sections
-    /// with an equal format, so a section boundary is not a span boundary.
-    links: Vec<(Range<usize>, EntryId)>,
-    /// Every link's character range into [`LayoutJob::text`], in text order — dead links
-    /// included, so a link's index here is its index among the comment's link spans.
-    link_ranges: Vec<Range<usize>>,
+    /// Every link as a character range into [`LayoutJob::text`], in text order, with the entry
+    /// it points to — `None` for a dead link, shown as `#?` — so a link's index here is its
+    /// index among the comment's link spans. Separate from the sections because
+    /// [`LayoutJob::append`] merges adjacent sections with an equal format, so a section
+    /// boundary is not a span boundary.
+    links: Vec<(Range<usize>, Option<EntryId>)>,
 }
 
 impl CommentLayout {
@@ -48,13 +45,13 @@ impl CommentLayout {
     pub fn target_at(&self, char_index: usize) -> Option<EntryId> {
         self.links
             .iter()
-            .find_map(|(range, id)| range.contains(&char_index).then_some(*id))
+            .find_map(|(range, id)| id.filter(|_| range.contains(&char_index)))
     }
 
     /// The character range of the `index`-th link of the comment, in text order — dead links
     /// included (a dead link shows `#?`); `None` past the last link.
     pub fn link_range(&self, index: usize) -> Option<Range<usize>> {
-        self.link_ranges.get(index).cloned()
+        self.links.get(index).map(|(range, _)| range.clone())
     }
 }
 
@@ -91,7 +88,8 @@ pub fn comment_layout(
         CommentAlign::Left => Align::LEFT,
     };
     let mut links = Vec::new();
-    let mut link_ranges = Vec::new();
+    // The character count of the job's text, the start of the next link's range.
+    let mut chars = 0;
     for span in &doc.spans {
         match span {
             CommentSpan::Text { text, bold, italic } => {
@@ -107,13 +105,14 @@ pub fn comment_layout(
                     ..TextFormat::default()
                 };
                 job.append(text, 0.0, format);
+                chars += text.chars().count();
             }
             CommentSpan::Link(id) => {
-                let label = session.position_label(*id);
-                let live = session.position_of(*id).is_some();
-                // The label's character range starts at the end of the job's text.
-                let start = job.text.chars().count();
-                let range = start..start + label.chars().count();
+                let position = session.position_of(*id);
+                let live = position.is_some();
+                let label = position.map_or_else(|| "#?".to_owned(), |n| format!("#{n}"));
+                let range = chars..chars + label.chars().count();
+                chars = range.end;
                 let format = TextFormat {
                     font_id: FontId::new(font_size, FontFamily::Proportional),
                     color: if live { colors.link } else { colors.dim },
@@ -125,16 +124,9 @@ pub fn comment_layout(
                     ..TextFormat::default()
                 };
                 job.append(&label, 0.0, format);
-                link_ranges.push(range.clone());
-                if live {
-                    links.push((range, *id));
-                }
+                links.push((range, live.then_some(*id)));
             }
         }
     }
-    CommentLayout {
-        job,
-        links,
-        link_ranges,
-    }
+    CommentLayout { job, links }
 }

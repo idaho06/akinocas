@@ -63,16 +63,8 @@ pub struct CommentDoc {
 /// Reads a stored comment into its size, alignment and spans. A leading `## ` or `# `
 /// sets the size, `->…<-` around the rest (trailing spaces ignored) centers it, and the
 /// inline markup reads as escapes (`\x` is the literal `x`), links (`#{id}`) and bold
-/// (`**`) and italic (`*`) markers, `**` tried first. A marker formats only where it
-/// touches the word it marks, judged by the source characters as written next to it — a
-/// neighbouring marker's `*`, the character an escape produced, a link's closing `}`.
-/// It can open a style when the character before it is none or not alphanumeric and the
-/// one after it is some non-whitespace character, and it can close a style when the
-/// character before it is some non-whitespace character and the one after it is none or
-/// not alphanumeric. A marker that turns a style on counts only when a later unescaped
-/// occurrence of the same marker can close it, and one that turns a style off counts only
-/// when it can close; any other marker is literal text, and a style does not nest with
-/// itself.
+/// (`**`) and italic (`*`) markers, which format only where they touch the word they mark
+/// (see `parse_spans`).
 pub fn parse_comment(stored: &str) -> CommentDoc {
     let (size, rest) = if let Some(rest) = stored.strip_prefix("## ") {
         (CommentSize::Medium, rest)
