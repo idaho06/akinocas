@@ -36,6 +36,7 @@ fn home_keys_run_their_commands() {
         ("C S", "calculus.sum"),
         ("M E", "matrix.eigen"),
         ("Up", "nav.prev"),
+        ("F2", "entry.edit"),
         ("Alt+Up", "entry.move_up"),
         ("Alt+Down", "entry.move_down"),
         ("Ctrl+S", "session.save"),
