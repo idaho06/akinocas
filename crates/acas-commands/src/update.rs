@@ -70,8 +70,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   failed applicability (`applicability_refusal`) only sets a message, a math command
 ///   opens its form — busy and applicability are checked at
 ///   submit — and an App command goes to its helper below (the author line, navigation,
-///   delete, undo/redo, re-evaluate, the form keys, the menu bar, the menu items' commands:
-///   the Session settings, zoom, the theme, Quit, About, the copies);
+///   delete, the entry moves, undo/redo, re-evaluate, the form keys, the menu bar, the menu
+///   items' commands: the Session settings, zoom, the theme, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then `set_setting` sets the session's
 ///   setting;
 /// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
@@ -211,12 +211,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// (anything but an App command) opens its form through [`form::open`] and returns no
 /// effects — no busy or applicability check happens here, both happen at [`submit`]. An App
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
-/// below (the author line and its F3/F4 insert, navigation, Select, delete, undo/redo,
-/// re-evaluate, the form keys, the menu bar, the palette, and the menu items' commands — the
-/// Session settings and their cycling, the Session forms (Precision…, Radix…), Declare variable,
-/// zoom, the theme, Quit, About, the
-/// copies, Insert entry from Home — and the plot commands), or is refused with
-/// [`not_available`].
+/// below (the author line and its F3/F4 insert, navigation, Select, delete, the entry moves,
+/// undo/redo, re-evaluate, the form keys, the menu bar, the palette, and the menu items'
+/// commands — the Session settings and their cycling, the Session forms (Precision…, Radix…),
+/// Declare variable, zoom, the theme, Quit, About, the copies, Insert entry from Home — and
+/// the plot commands), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -288,6 +287,8 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "form.submit_simplify" => return submit(state, registry, true),
         "form.cancel" => plot::cancel_form(state),
         "entry.delete" => delete_highlighted(state),
+        "entry.move_up" => move_highlighted(state, Move::Up),
+        "entry.move_down" => move_highlighted(state, Move::Down),
         "entry.reevaluate" => return reevaluate(state, registry),
         "entry.copy_text" => return copy_entry(state, print_canonical),
         "entry.copy_latex" => {
@@ -1051,7 +1052,7 @@ fn copy_entry(state: &AppState, print: impl Fn(&Expr) -> String) -> Vec<Effect> 
     )))]
 }
 
-// ---------------------------------------------------------------- delete, undo, redo
+// ---------------------------------------------------------------- delete, move, undo, redo
 
 /// `entry.delete`: deletes the highlighted entry; the highlight moves to the entry now at its
 /// position, else the new last entry, else nothing. In Select mode the app leaves Select, as
@@ -1069,6 +1070,46 @@ fn delete_highlighted(state: &mut AppState) {
     let target = position.min(state.session.entries().len());
     state.highlight = state.session.by_position(target).map(|entry| entry.id);
     select::leave_if_select(state);
+}
+
+/// A move command (`entry.move_up` / `entry.move_down`).
+enum Move {
+    /// `entry.move_up`: one place up, towards the first entry.
+    Up,
+    /// `entry.move_down`: one place down, towards the last entry.
+    Down,
+}
+
+/// `entry.move_up` / `entry.move_down` (`direction` picks which): moves the highlighted entry
+/// one place up or down — [`acas_session::Session::move_to`] records one undo step — and the
+/// highlight stays on the entry, the same id, so it follows it to its new position. At an end
+/// the move is refused and nothing changes, not even the session's revision: the first entry cannot move up (`Move entry up: already the first
+/// entry`) and the last cannot move down (`Move entry down: already the last entry`). The
+/// applicability check above already refused the command with `Move entry up: no entry
+/// highlighted` when nothing is highlighted.
+fn move_highlighted(state: &mut AppState, direction: Move) {
+    let Some(id) = state.highlight else {
+        return;
+    };
+    let Some(position) = state.session.position_of(id) else {
+        return;
+    };
+    let len = state.session.entries().len();
+    let target = match direction {
+        Move::Up if position == 1 => {
+            state.error("Move entry up: already the first entry");
+            return;
+        }
+        Move::Up => position - 1,
+        Move::Down if position == len => {
+            state.error("Move entry down: already the last entry");
+            return;
+        }
+        Move::Down => position + 1,
+    };
+    // `position` lies in `1..=len` and `target` one step inside it, so the entry exists and
+    // the position is in range; an error leaves the order unchanged.
+    let _ = state.session.move_to(id, target);
 }
 
 /// `edit.undo`/`edit.redo` (`undo` picks which): undoes or redoes the last change, saying so
