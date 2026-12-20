@@ -265,8 +265,12 @@ fn the_demo_keys_run_their_commands_in_demo_mode_only() {
     for (keys, id) in [
         ("Enter", "demo.enter"),
         ("Space", "demo.enter"),
+        ("N", "demo.next"),
         ("A", "demo.all"),
         ("Esc", "demo.escape"),
+        ("S", "demo.escape"),
+        ("Tab", "demo.focus_next"),
+        ("Shift+Tab", "demo.focus_prev"),
     ] {
         assert_eq!(map.lookup(Mode::Demo, &chords(keys)), command(id), "{keys}");
     }
@@ -284,4 +288,10 @@ fn the_demo_keys_run_their_commands_in_demo_mode_only() {
         command("job.cancel")
     );
     assert_eq!(map.lookup(Mode::Home, &chords("Up")), command("nav.prev"));
+    assert_eq!(map.lookup(Mode::Home, &chords("Tab")), Lookup::None);
+    assert_eq!(map.lookup(Mode::Home, &chords("N")), Lookup::None);
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("S")),
+        command("algebra.simplify")
+    );
 }

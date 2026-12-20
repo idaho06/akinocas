@@ -6,8 +6,8 @@
 mod common;
 use common::*;
 
-use acas_commands::{Catalog, DemoStatus, Mode, StepAction};
-use eframe::egui::{Key, Shape};
+use acas_commands::{Catalog, DemoControl, DemoStatus, Mode, StepAction};
+use eframe::egui::{Key, Modifiers, Shape};
 use egui_kittest::kittest::Queryable;
 
 /// Every text drawn in the last frame, joined.
@@ -141,6 +141,87 @@ fn the_panel_buttons_run_the_same_commands() {
     h.get_by_label("Stop").click();
     h.run_steps(3);
     assert!(matches!(h.state().demo(), DemoStatus::Inactive));
+}
+
+#[test]
+fn the_mnemonic_keys_select_and_run_their_controls() {
+    // N selects Next and advances one step, whatever the selection was.
+    let mut h = app();
+    start_algebra(&mut h);
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Tab);
+    assert_eq!(focus(&h), DemoControl::Stop);
+    letter(&mut h, 'n');
+    settle(&mut h);
+    assert_eq!(focus(&h), DemoControl::Next, "N selects Next");
+    assert_eq!(
+        h.state().session().entries().len(),
+        3,
+        "N advanced one step"
+    );
+    // S stops the playback.
+    letter(&mut h, 's');
+    assert!(matches!(h.state().demo(), DemoStatus::Inactive));
+    assert_eq!(h.state().status_text(), "Demo stopped");
+}
+
+#[test]
+fn the_all_key_selects_all_and_runs_the_demo() {
+    let mut h = app();
+    start_algebra(&mut h);
+    letter(&mut h, 'a');
+    settle(&mut h);
+    assert!(matches!(h.state().demo(), DemoStatus::Inactive));
+    assert_eq!(h.state().status_text(), "Demo finished");
+}
+
+/// The selected control of the playing demo, for the panel's keyboard tests.
+fn focus(h: &App) -> DemoControl {
+    let DemoStatus::Playing(playback) = h.state().demo() else {
+        panic!("no demo is playing");
+    };
+    playback.focus
+}
+
+#[test]
+fn tab_moves_the_panel_selection() {
+    let mut h = app();
+    start_algebra(&mut h);
+    assert_eq!(
+        focus(&h),
+        DemoControl::Next,
+        "Next is selected at the start"
+    );
+    press(&mut h, Key::Tab);
+    assert_eq!(focus(&h), DemoControl::All);
+    press(&mut h, Key::Tab);
+    assert_eq!(focus(&h), DemoControl::Stop);
+    press(&mut h, Key::Tab);
+    assert_eq!(focus(&h), DemoControl::Next, "Tab wraps around");
+    press_mods(&mut h, Key::Tab, Modifiers::SHIFT);
+    assert_eq!(focus(&h), DemoControl::Stop, "Shift+Tab goes back");
+}
+
+#[test]
+fn enter_activates_the_selected_control() {
+    // Enter on All runs the remaining steps.
+    let mut h = app();
+    start_algebra(&mut h);
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Enter);
+    settle(&mut h);
+    assert!(matches!(h.state().demo(), DemoStatus::Inactive));
+    assert_eq!(h.state().status_text(), "Demo finished");
+
+    // Enter on Stop stops the playback.
+    let mut h = app();
+    start_algebra(&mut h);
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Enter);
+    assert!(matches!(h.state().demo(), DemoStatus::Inactive));
+    assert_eq!(h.state().status_text(), "Demo stopped");
+    assert_eq!(h.state().mode(), Mode::Home);
 }
 
 #[test]

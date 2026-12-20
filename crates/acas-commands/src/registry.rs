@@ -391,13 +391,21 @@ const COMMANDS: &[Row] = &[
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
     // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
-    // command); the playback owns the Demo mode's keys.
-    ("demo.enter", "Continue", "Advance to the next step, or finish on the last.",
+    // command); the playback owns the Demo mode's keys. The panel is a choice row: Tab moves
+    // the selection, Enter activates the selected control, and N, A, S (Esc) select and
+    // activate their control directly.
+    ("demo.enter", "Activate", "Activate the selected control of the demo panel.",
         App, &["Enter", "Space"], DEMO, Always, no_args),
+    ("demo.next", "Next", "Advance one step, or finish on the last.",
+        App, &["N"], DEMO, Always, no_args),
     ("demo.all", "All", "Run the remaining steps automatically.",
         App, &["A"], DEMO, Always, no_args),
     ("demo.escape", "Stop", "Stop the demo.",
-        App, &["Esc"], DEMO, Always, no_args),
+        App, &["Esc", "S"], DEMO, Always, no_args),
+    ("demo.focus_next", "Next control", "Select the next control of the demo panel.",
+        App, &["Tab"], DEMO, Always, no_args),
+    ("demo.focus_prev", "Previous control", "Select the previous control of the demo panel.",
+        App, &["Shift+Tab"], DEMO, Always, no_args),
     // Esc in the menu bar closes it.
     ("menu.close", "Close menu", "Close the menu bar.",
         App, &["Esc"], MENU, Always, no_args),

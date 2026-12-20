@@ -141,10 +141,15 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("help.functions", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
     // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
-    // command); the playback owns the Demo mode's keys.
+    // command); the playback owns the Demo mode's keys. The panel is a choice row: Tab moves
+    // the selection, Enter activates the selected control, and N, A, S (Esc) select and
+    // activate their control directly.
     ("demo.enter", App, &["Enter", "Space"], &[Demo]),
+    ("demo.next", App, &["N"], &[Demo]),
     ("demo.all", App, &["A"], &[Demo]),
-    ("demo.escape", App, &["Esc"], &[Demo]),
+    ("demo.escape", App, &["Esc", "S"], &[Demo]),
+    ("demo.focus_next", App, &["Tab"], &[Demo]),
+    ("demo.focus_prev", App, &["Shift+Tab"], &[Demo]),
     // Esc in the menu bar closes it.
     ("menu.close", App, &["Esc"], &[Menu]),
     ("palette.next", App, &["Down"], &[Palette]),

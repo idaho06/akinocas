@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 
 use acas_commands::{
-    Action, AppState, Catalog, CommandId, DemoPhase, DemoPlayback, DemoStatus, Effect, JobId, Mode,
-    Registry, StepAction, update,
+    Action, AppState, Catalog, CommandId, DemoControl, DemoPhase, DemoPlayback, DemoStatus, Effect,
+    JobId, Mode, Registry, StepAction, update,
 };
 use acas_engine::{EngineOutput, EngineResponse};
 use acas_expr::parser::parse;
@@ -214,7 +214,14 @@ fn the_all_command_runs_the_remaining_steps() {
 #[test]
 fn the_demo_commands_are_refused_outside_demo_mode() {
     let mut state = AppState::new();
-    for id in ["demo.enter", "demo.all", "demo.escape"] {
+    for id in [
+        "demo.enter",
+        "demo.next",
+        "demo.all",
+        "demo.escape",
+        "demo.focus_next",
+        "demo.focus_prev",
+    ] {
         let effects = run(&mut state, id);
         assert!(effects.is_empty(), "{id}");
         assert!(
@@ -322,4 +329,69 @@ fn the_status_line_shows_demo() {
     start_demo(&mut state, "algebra");
     assert_eq!(state.mode, Mode::Demo);
     assert_eq!(state.status_line(&registry()).mode, "DEMO");
+}
+
+#[test]
+fn the_panel_selection_starts_at_next_and_tab_cycles_it() {
+    let mut state = AppState::new();
+    start_demo(&mut state, "algebra");
+    let focus = |state: &AppState| playing(state).focus;
+    assert_eq!(
+        focus(&state),
+        DemoControl::Next,
+        "Next is the default selection"
+    );
+    run(&mut state, "demo.focus_next");
+    assert_eq!(focus(&state), DemoControl::All);
+    run(&mut state, "demo.focus_next");
+    assert_eq!(focus(&state), DemoControl::Stop);
+    run(&mut state, "demo.focus_next");
+    assert_eq!(focus(&state), DemoControl::Next, "Tab wraps around");
+    run(&mut state, "demo.focus_prev");
+    assert_eq!(focus(&state), DemoControl::Stop, "Shift+Tab goes back");
+}
+
+#[test]
+fn enter_activates_the_selected_control() {
+    // Enter on All runs the remaining steps instead of advancing one.
+    let mut state = AppState::new();
+    start_demo(&mut state, "algebra");
+    run(&mut state, "demo.focus_next");
+    let effects = run(&mut state, "demo.enter");
+    assert!(playing(&state).all, "Enter on All requests All");
+    job(&effects);
+    let effects = run(&mut state, "demo.escape");
+    assert!(!effects.is_empty(), "stopping cancels the running job");
+    assert!(matches!(state.demo, DemoStatus::Inactive));
+
+    // Enter on Stop stops the playback.
+    let mut state = AppState::new();
+    start_demo(&mut state, "algebra");
+    run(&mut state, "demo.focus_next");
+    run(&mut state, "demo.focus_next");
+    let effects = run(&mut state, "demo.enter");
+    assert!(effects.is_empty(), "nothing was running to cancel");
+    assert!(matches!(state.demo, DemoStatus::Inactive));
+    assert_eq!(status(&state), "Demo stopped");
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn the_direct_shortcuts_select_their_control() {
+    // N selects Next and advances one step, whatever the selection was.
+    let mut state = AppState::new();
+    start_demo(&mut state, "algebra");
+    run(&mut state, "demo.focus_next");
+    run(&mut state, "demo.focus_next");
+    assert_eq!(playing(&state).focus, DemoControl::Stop);
+    let effects = run(&mut state, "demo.next");
+    assert_eq!(playing(&state).focus, DemoControl::Next, "N selects Next");
+    let first = job(&effects);
+    let response = expected_result(&state);
+    done(&mut state, first, response);
+    // A selects All and runs the remaining steps.
+    let effects = run(&mut state, "demo.all");
+    assert_eq!(playing(&state).focus, DemoControl::All, "A selects All");
+    assert!(playing(&state).all);
+    job(&effects);
 }

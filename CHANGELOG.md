@@ -6,7 +6,10 @@
 
 - **Guided demos**: Help ▸ Demos lists the six demos bundled in the binary — Algebra,
   Arithmetic, Calculus, Functions, Matrix, Trigonometry — and plays the chosen one into the
-  current session — `Enter` for the next step, `A` for all of them, `Esc` to stop. Demo
+  current session. The playback panel is a choice row of Next, All and Stop — Next selected at
+  the start — with underlined mnemonics: `Tab`/`Shift+Tab` move the selection, `Enter`
+  activates the selected control, and `N`, `A`, `S` (or `Esc`) select and activate their
+  control directly. Demo
   steps enter ordinary entries and run ordinary commands on them, and what they create stays in
   the session, undoable and saveable. While a demo plays, the Demos submenu is greyed and the
   menu stays usable. The authoring format is described in

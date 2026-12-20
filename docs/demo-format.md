@@ -9,8 +9,10 @@
   through the shared command path: the same parsing, argument defaults, applicability checks,
   engine jobs, result append, provenance and error presentation as typed input and command forms.
   An `append` step stops after entering its input.
-- The controls are commands like any other: `Enter`/`Space` advances one step, `A` runs the
-  remaining steps automatically (All), `Esc` stops the playback. All hides the explanations and
+- The controls are commands like any other: the panel is a choice row of Next, All, Stop —
+  Next selected at the start — with underlined mnemonics. `Tab`/`Shift+Tab` move the
+  selection, `Enter`/`Space` activate the selected control, and `N`, `A`, `S` select and
+  activate their control directly, as `Esc` does for Stop. All hides the explanations and
   pauses at an error; Stop cancels a running engine job through the ordinary cancel path and
   keeps every entry already created — they remain undoable and saveable. Finishing or stopping
   returns to the mode the demo was started from.

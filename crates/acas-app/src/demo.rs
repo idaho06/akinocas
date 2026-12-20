@@ -1,12 +1,16 @@
 //! The demo playback panel: a bottom panel declared after the form panel, so it sits above
 //! the author line while the entries stay visible above it. The panel shows the demo's title,
-//! `Step n of N`, the phase, and the current step's explanation (hidden while All runs), with
-//! Next, All and Stop buttons that run the same commands as the keys. The widgets' actions
-//! are collected while drawing and dispatched after the panels, so the state is not mutated
-//! while it borrows it.
+//! `Step n of N`, the phase, and the current step's explanation (hidden while All runs), then
+//! the three controls — Next, All, Stop — as a choice row like a form's: each label carries
+//! its underlined mnemonic (N, A, S), the selected one is marked, Tab and Shift+Tab move the
+//! selection, Enter activates it, and a click selects and activates a control. The widgets'
+//! actions are collected while drawing and dispatched after the panels, so the state is not
+//! mutated while it borrows it.
 
-use acas_commands::{Action, AppState, CommandId, DemoPhase, DemoStatus};
+use acas_commands::{Action, AppState, CommandId, DemoControl, DemoPhase, DemoStatus};
 use eframe::egui;
+
+use crate::menu::mnemonic_job;
 
 /// The demo panel's app-side state.
 #[derive(Default)]
@@ -44,21 +48,22 @@ impl Demo {
                     ui.add(egui::Label::new(&step.explanation).wrap());
                 }
                 ui.horizontal(|ui| {
-                    // Next is disabled while a job runs, as the key is refused then.
-                    if ui
-                        .add_enabled(
-                            playback.phase == DemoPhase::Waiting,
-                            egui::Button::new("Next"),
-                        )
-                        .clicked()
-                    {
-                        actions.push(Action::Run(CommandId::new("demo.enter")));
-                    }
-                    if ui.button("All").clicked() {
-                        actions.push(Action::Run(CommandId::new("demo.all")));
-                    }
-                    if ui.button("Stop").clicked() {
-                        actions.push(Action::Run(CommandId::new("demo.escape")));
+                    for (control, label, letter, command) in [
+                        (DemoControl::Next, "Next", 'n', "demo.next"),
+                        (DemoControl::All, "All", 'a', "demo.all"),
+                        (DemoControl::Stop, "Stop", 's', "demo.escape"),
+                    ] {
+                        // A choice row like a form's: the mnemonic underlined, the selected
+                        // control marked; Next is disabled while a job runs, as its activation
+                        // is refused then. A click runs the control's command, which selects
+                        // and activates it.
+                        let text = mnemonic_job(label, letter, ui);
+                        let enabled =
+                            control != DemoControl::Next || playback.phase == DemoPhase::Waiting;
+                        let widget = egui::Button::selectable(playback.focus == control, text);
+                        if ui.add_enabled(enabled, widget).clicked() {
+                            actions.push(Action::Run(CommandId::new(command)));
+                        }
                     }
                 });
             }

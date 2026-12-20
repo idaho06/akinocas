@@ -490,8 +490,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
             Vec::new()
         };
         // The demo panel: declared after the form panel, so it sits above it — a bottom panel
-        // like the form's, shown while a chooser or a playback is active. Its actions are
-        // collected while drawing and dispatched after the panels, as the form panel's are.
+        // like the form's, shown while a playback is active. Its actions are collected while
+        // drawing and dispatched after the panels, as the form panel's are.
         let demo_actions = if !matches!(self.state.demo, DemoStatus::Inactive) {
             egui::Panel::bottom("demo")
                 .show(ui, |ui| self.demo.show(&self.state, ui))

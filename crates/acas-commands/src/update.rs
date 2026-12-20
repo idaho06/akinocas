@@ -328,8 +328,11 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "help.about" => about(state),
         // The demo playback commands.
         "demo.enter" => return demo::enter(state, registry),
-        "demo.all" => return demo::all(state, registry),
-        "demo.escape" => return demo::escape(state),
+        "demo.next" => return demo::activate(state, registry, demo::DemoControl::Next),
+        "demo.all" => return demo::activate(state, registry, demo::DemoControl::All),
+        "demo.escape" => return demo::activate(state, registry, demo::DemoControl::Stop),
+        "demo.focus_next" => demo::move_focus(state, true),
+        "demo.focus_prev" => demo::move_focus(state, false),
         // The help pane.
         "help.context" => help::open(state, HelpKind::Context(state.mode)),
         "help.keys" => help::open(state, HelpKind::Keys),

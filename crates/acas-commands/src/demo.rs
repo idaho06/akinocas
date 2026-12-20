@@ -10,9 +10,12 @@
 //!
 //! Playback appends each step's input as an authored entry and runs its action on it: an
 //! engine command's job marks the step Running until its answer arrives, a building command
-//! finishes synchronously. Next advances one step, All loops through the synchronous steps
-//! until a job starts, a step fails — which pauses All — or the demo finishes, and Stop keeps
-//! the entries already created.
+//! finishes synchronously. The panel's controls are Next, All and Stop, drawn as a choice row
+//! with underlined mnemonics: one is selected (Next at the start), Tab and Shift+Tab move the
+//! selection, Enter and Space activate the selected control, and N, A, S select and activate
+//! their control directly, as Esc does for Stop. Next advances one step, All loops through the
+//! synchronous steps until a job starts, a step fails — which pauses All — or the demo
+//! finishes, and Stop keeps the entries already created.
 
 use std::collections::BTreeMap;
 
@@ -357,6 +360,35 @@ pub struct DemoPlayback {
     pub all: bool,
     /// The engine job the current step started, while one runs.
     pub job: Option<JobId>,
+    /// The panel control the keys act on — Next at the start, moved by Tab.
+    pub focus: DemoControl,
+}
+
+/// One control of the playback panel, in panel order; the playback's `focus` selects one, and
+/// Enter activates the selected one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoControl {
+    /// Advance one step, or finish on the last.
+    Next,
+    /// Run the remaining steps automatically.
+    All,
+    /// Stop the playback.
+    Stop,
+}
+
+impl DemoControl {
+    /// The next control in panel order, wrapping around; `forward` is false for the previous
+    /// one.
+    fn cycle(self, forward: bool) -> DemoControl {
+        match (self, forward) {
+            (DemoControl::Next, true) => DemoControl::All,
+            (DemoControl::All, true) => DemoControl::Stop,
+            (DemoControl::Stop, true) => DemoControl::Next,
+            (DemoControl::Next, false) => DemoControl::Stop,
+            (DemoControl::All, false) => DemoControl::Next,
+            (DemoControl::Stop, false) => DemoControl::All,
+        }
+    }
 }
 
 /// Whether a step's action is still running or its outcome is displayed.
@@ -385,6 +417,7 @@ pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effec
         phase: DemoPhase::Waiting,
         all: false,
         job: None,
+        focus: DemoControl::Next,
     });
     run_current_step(state, registry)
 }
@@ -465,19 +498,36 @@ pub fn stop(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-/// In playback, advances one step (or finishes on the last). A no-op while no demo is playing.
+/// Activates the selected panel control: Next advances one step (or finishes on the last),
+/// All runs the remaining steps, Stop stops the playback. A no-op while no demo is playing.
 pub fn enter(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
-    match &state.demo {
-        DemoStatus::Playing(_) => next(state, registry),
-        DemoStatus::Inactive => Vec::new(),
+    let DemoStatus::Playing(playback) = &state.demo else {
+        return Vec::new();
+    };
+    let focus = playback.focus;
+    activate(state, registry, focus)
+}
+
+/// Selects the panel control `control` and activates it — a click on it, or its direct
+/// shortcut (N, A, S). A no-op while no demo is playing.
+pub fn activate(state: &mut AppState, registry: &Registry, control: DemoControl) -> Vec<Effect> {
+    if let DemoStatus::Playing(playback) = &mut state.demo {
+        playback.focus = control;
+    } else {
+        return Vec::new();
+    }
+    match control {
+        DemoControl::Next => next(state, registry),
+        DemoControl::All => all(state, registry),
+        DemoControl::Stop => stop(state),
     }
 }
 
-/// In playback, stops the demo. A no-op while no demo is playing.
-pub fn escape(state: &mut AppState) -> Vec<Effect> {
-    match &state.demo {
-        DemoStatus::Playing(_) => stop(state),
-        DemoStatus::Inactive => Vec::new(),
+/// Moves the panel's selection to the next control, wrapping around; `forward` is false for
+/// the previous one — Tab and Shift+Tab. A no-op while no demo is playing.
+pub fn move_focus(state: &mut AppState, forward: bool) {
+    if let DemoStatus::Playing(playback) = &mut state.demo {
+        playback.focus = playback.focus.cycle(forward);
     }
 }
 
