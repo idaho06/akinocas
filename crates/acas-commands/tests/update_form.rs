@@ -11,7 +11,7 @@ use acas_commands::{
 use acas_engine::{Branch, EngineOp, EngineOutput, EngineRequest, EngineResponse, FactorAmount};
 use acas_expr::build::*;
 use acas_expr::parser::parse;
-use acas_expr::{Expr, Path, parse_canonical};
+use acas_expr::{Expr, Head, Path, parse_canonical};
 use acas_session::{ArgValue, Provenance};
 
 // ---------------------------------------------------------------- helpers
@@ -1186,4 +1186,90 @@ fn a_step_on_a_text_field_changes_nothing() {
     let before = form(&state).fields[0].text.clone();
     update(&mut state, &Registry::builtin(), Action::FormStep(0, 1));
     assert_eq!(form(&state).fields[0].text, before);
+}
+
+// ---------------------------------------------------------------- required fields
+
+/// The index of the open form's field `name`.
+fn field_index(state: &AppState, name: &str) -> usize {
+    form(state)
+        .fields
+        .iter()
+        .position(|f| f.name == name)
+        .unwrap_or_else(|| panic!("no field {name}"))
+}
+
+/// Opens `command` on `x^2`, blanks the field `blank` and submits.
+fn submit_with_a_blank(command: &str, blank: &str) -> AppState {
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, command);
+    let index = field_index(&state, blank);
+    edit(&mut state, index, "");
+    assert!(run(&mut state, "form.submit").is_empty());
+    state
+}
+
+#[test]
+fn a_blank_required_field_keeps_the_form_open_with_the_error_on_it() {
+    for (command, name, blank) in [
+        ("calculus.limit", "Limit", "point"),
+        ("calculus.taylor", "Taylor", "point"),
+        ("calculus.sum", "Sum", "lower"),
+        ("calculus.sum", "Sum", "upper"),
+        ("calculus.product", "Product", "lower"),
+    ] {
+        let state = submit_with_a_blank(command, blank);
+        let id = format!("{command} {blank}");
+        assert_eq!(state.mode, Mode::Form, "{id}");
+        assert_eq!(state.session.entries().len(), 1, "{id}: nothing appended");
+        assert!(
+            form(&state).fields[field_index(&state, blank)]
+                .error
+                .is_some(),
+            "{id}"
+        );
+        assert_eq!(
+            state.status_text(&Registry::builtin()),
+            format!("{name}: check the form"),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn one_integral_bound_without_the_other_is_an_error_on_the_blank_one() {
+    for (given, blank) in [("lower", "upper"), ("upper", "lower")] {
+        let mut state = with_entries(&["x^2"]);
+        run(&mut state, "calculus.integrate");
+        let index = field_index(&state, given);
+        edit(&mut state, index, "1");
+        assert!(run(&mut state, "form.submit").is_empty());
+        assert_eq!(state.mode, Mode::Form, "{given}");
+        assert_eq!(
+            state.session.entries().len(),
+            1,
+            "{given}: nothing appended"
+        );
+        assert_eq!(form(&state).fields[index].error, None, "{given}");
+        assert_eq!(
+            form(&state).fields[field_index(&state, blank)]
+                .error
+                .as_deref(),
+            Some("give both bounds, or neither"),
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn an_integral_with_both_bounds_blank_is_indefinite() {
+    let mut state = with_entries(&["x^2"]);
+    run(&mut state, "calculus.integrate");
+    assert!(run(&mut state, "form.submit").is_empty());
+    assert_eq!(state.session.entries().len(), 2);
+    let expr = state.session.entries()[1].expr().expect("an expression");
+    assert_eq!(
+        expr,
+        &node(Head::Integral, vec![pow(sym("x"), int(2)), sym("x")])
+    );
 }
