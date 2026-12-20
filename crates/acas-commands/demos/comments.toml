@@ -20,7 +20,7 @@ explanation = "#1 and #2 are links. Click a link, or press Enter on the highligh
 
 [[demo.steps]]
 input = '"A **bold** word, an *italic* word, and a * that stays plain text.'
-explanation = "Two asterisks make bold and one makes italic. A marker with no partner, like the lone asterisk here, is plain text."
+explanation = "Two asterisks around a word, as in **bold**, make it bold, and one asterisk, as in *italic*, makes it italic. A marker with no partner, like the lone * here, is plain text."
 
 [[demo.steps]]
 input = '"## Going back'
@@ -38,7 +38,7 @@ explanation = "A link shows the current number of its entry. If you delete that 
 
 [[demo.steps]]
 input = '"Write \* and \# with a backslash and they stay text: \*plain\* and \#1.'
-explanation = "A backslash makes the next character plain text, so an asterisk or a hash sign is not markup."
+explanation = 'A backslash makes the next character plain text: \* and \# are not markup, so \*plain\* is not italic and \#1 is not a link.'
 
 [[demo.steps]]
 input = '"->**Try it:** press A, type a double quote, then your note.<-'
