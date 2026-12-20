@@ -81,6 +81,8 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("plot.add", App, &["P"], &[Home, Select, Plot]),
     ("entry.reevaluate", App, &["R"], &[Home]),
     ("entry.delete", App, &["Delete"], &[Home]),
+    ("entry.move_up", App, &["Alt+Up"], &[Home]),
+    ("entry.move_down", App, &["Alt+Down"], &[Home]),
     ("entry.copy_latex", App, &["Ctrl+C"], &[Home, Select]),
     ("nav.prev", App, &["Up"], &[Home]),
     ("nav.next", App, &["Down"], &[Home]),

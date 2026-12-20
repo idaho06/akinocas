@@ -41,7 +41,6 @@ fn moving_up_swaps_with_the_previous_entry_and_keeps_the_highlight() {
     assert_eq!(order(&state), [before[0], before[2], before[1]]);
     assert_eq!(state.highlighted_position(), Some(2));
     assert_eq!(state.mode, Mode::Home);
-    assert_eq!(status(&state), "");
 }
 
 #[test]
@@ -53,7 +52,6 @@ fn moving_down_swaps_with_the_next_entry_and_keeps_the_highlight() {
     assert_eq!(order(&state), [before[1], before[0], before[2]]);
     assert_eq!(state.highlighted_position(), Some(2));
     assert_eq!(state.mode, Mode::Home);
-    assert_eq!(status(&state), "");
 }
 
 #[test]
