@@ -9,10 +9,12 @@
 //! Per-frame cost: each entry's formula is laid out at most once per selection (the
 //! painter's layout cache), its ink box measured at most once per zoom (`EntryRows`), a
 //! comment parsed and laid out at most once per cache key (the entries revision, the list's
-//! visible width and the pixels per point), the row heights and widths come from those cached
-//! values, and only the rows intersecting the viewport are painted
-//! (`ScrollArea::show_viewport`), so a repaint's work does not grow with the session beyond
-//! the row bookkeeping.
+//! visible width, the pixels per point and the colours the job bakes in), the row heights
+//! and widths come from those cached values, and only the rows intersecting the viewport are
+//! painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with the session
+//! beyond the row bookkeeping. A comment's galley is taken from egui's own layout cache each
+//! frame it is painted or hit-tested, because egui rebuilds its glyph atlas when the theme
+//! changes and a galley laid out before the change draws nothing afterwards.
 //!
 //! The mouse: a primary click on a row
 //! highlights that entry (`Action::Highlight`), except on a comment's live link, which follows
@@ -38,13 +40,15 @@ use crate::comment_layout::{CommentColors, CommentLayout, comment_layout};
 use crate::paint::{FormulaBox, PaintColors, selection_rect};
 
 /// The entry list's cached view state: the `#n:` label metrics by position, the laid-out
-/// comments by entry, the widths of the formulas whose layout failed, and each formula's
-/// effective box by (entry, selection, pixels per point, em size), so a row's height, width
-/// and placement are computed without laying its contents out — or measuring its ink — again.
+/// comments by entry (each a layout and its galley's size), the widths of the formulas whose
+/// layout failed, and each formula's effective box by (entry, selection, pixels per point,
+/// em size), so a row's height, width and placement are computed without laying its contents
+/// out — or measuring its ink — again.
 pub(crate) struct EntryRows {
     /// The label metrics by position, laid out on first use.
     labels: HashMap<usize, LabelMetrics>,
-    /// The laid-out comments by entry id, laid out on first use under [`Self::comment_key`].
+    /// The comments by entry id, each laid out on first use under [`Self::comment_key`] as a
+    /// layout (kept for its job and links) and its galley's size.
     comments: HashMap<EntryId, CommentRow>,
     /// The key the comment cache was last laid out under; a moved key clears `comments`.
     comment_key: Option<CommentKey>,
@@ -57,19 +61,23 @@ pub(crate) struct EntryRows {
     boxes: HashMap<BoxKey, FormulaBox>,
 }
 
-/// A comment laid out for the list: the layout — kept for its links, hit-tested against the
-/// galley and outlined at the focus — and its galley.
+/// A comment laid out for the list: the layout — kept for its job and links, hit-tested
+/// against a galley taken from egui each frame and outlined at the focus — and the galley's
+/// size, which the geometry pass reads.
 struct CommentRow {
     /// The comment as a layout job with its links.
     layout: CommentLayout,
-    /// The job laid out into a galley at the row's wrap width.
-    galley: Arc<egui::Galley>,
+    /// The size of the job laid out at the row's wrap width, measured on first use. The size
+    /// does not depend on the font atlas, so it is cached while the galley itself is taken
+    /// from egui each frame, because egui rebuilds its glyph atlas when the theme changes.
+    size: egui::Vec2,
 }
 
 /// The key the laid-out comments are cached under: the entries revision (an edit rewrites a
 /// comment's text under a stable id, and a move rewrites its links' position labels), the
-/// list's visible inner width (every row's wrap width derives from it) and the pixels per
-/// point — the floats as bits, which are `Eq`.
+/// list's visible inner width (every row's wrap width derives from it), the pixels per
+/// point — the floats as bits, which are `Eq` — and the link and dim colours the job bakes
+/// in, so a theme change lays the comments out again.
 #[derive(PartialEq, Eq)]
 struct CommentKey {
     /// The session's entries revision.
@@ -78,6 +86,10 @@ struct CommentKey {
     width: u32,
     /// The pixels per point, as bits.
     ppp: u32,
+    /// The hyperlink colour the job bakes into its links.
+    link: egui::Color32,
+    /// The weak text colour the job bakes into its dead links.
+    dim: egui::Color32,
 }
 
 /// The narrowest a comment wraps at, in points: a list narrower than this still wraps the
@@ -277,10 +289,13 @@ impl EntryRows {
     /// The laid-out comment of the entry `id` with the stored text `stored`, wrapped at the
     /// row's wrap width, laid out on first use and cached by id. The whole cache is cleared
     /// when the key moves — the entries revision (an edit changes the text under a stable id,
-    /// a move changes the links' labels), the list's visible inner width or the pixels per
-    /// point — so a cached galley never outlives the text, width or scale it was laid out at.
-    /// The job's text ink is a placeholder: the row's ink paints it when the galley is drawn,
-    /// so the cached galley does not depend on which row is highlighted.
+    /// a move changes the links' labels), the list's visible inner width, the pixels per
+    /// point or the colours the job bakes in — so a cached layout never outlives the text,
+    /// width, scale or theme it was laid out at. The job's text ink is a placeholder: the
+    /// row's ink paints it when the galley is drawn, so the cached layout does not depend on
+    /// which row is highlighted. Only the layout and the galley's size are cached; the galley
+    /// itself is taken from egui each frame it is painted or hit-tested, because egui
+    /// rebuilds its glyph atlas when the theme changes.
     fn comment(
         &mut self,
         ui: &egui::Ui,
@@ -293,6 +308,8 @@ impl EntryRows {
             revision: session.entries_revision(),
             width: style.inner_width.to_bits(),
             ppp: ui.ctx().pixels_per_point().to_bits(),
+            link: ui.visuals().hyperlink_color,
+            dim: ui.visuals().weak_text_color(),
         };
         if self.comment_key.as_ref() != Some(&key) {
             self.comments.clear();
@@ -317,8 +334,8 @@ impl EntryRows {
                     colors,
                     wrap_width,
                 );
-                let galley = ui.painter().layout_job(layout.job.clone());
-                vacant.insert(CommentRow { layout, galley })
+                let size = ui.painter().layout_job(layout.job.clone()).size();
+                vacant.insert(CommentRow { layout, size })
             }
         }
     }
@@ -448,7 +465,7 @@ pub(crate) fn show(
                     // A click on a live link of a comment row follows the link; a click
                     // anywhere else on the row — a dead `#?` included — only highlights it.
                     let target = response.interact_pointer_pos().and_then(|pointer| {
-                        row_link_target(rows, &entries[i], painted.inner.comment_pos, pointer)
+                        row_link_target(ui, rows, &entries[i], painted.inner.comment_pos, pointer)
                     });
                     if let Some(id) = target {
                         followed = Some(id);
@@ -606,9 +623,11 @@ fn link_target_at(
 }
 
 /// The entry a click at `pointer` on `entry`'s row follows: the target of the live link under
-/// the pointer, when the row is a comment whose galley was painted at `comment_pos`. `None` on
-/// any other row and anywhere else on a comment row, so such a click only highlights the row.
+/// the pointer, when the row is a comment whose galley was painted at `comment_pos`. The
+/// galley is taken from egui's layout cache again, as in [`comment_contents`]. `None` on any
+/// other row and anywhere else on a comment row, so such a click only highlights the row.
 fn row_link_target(
+    ui: &egui::Ui,
     rows: &EntryRows,
     entry: &Entry,
     comment_pos: Option<egui::Pos2>,
@@ -619,7 +638,8 @@ fn row_link_target(
         return None;
     };
     let laid = rows.comments.get(&entry.id)?;
-    link_target_at(&laid.layout, &laid.galley, pos, pointer)
+    let galley = ui.painter().layout_job(laid.layout.job.clone());
+    link_target_at(&laid.layout, &galley, pos, pointer)
 }
 
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
@@ -682,14 +702,16 @@ fn row_contents(
 /// width and painted at that rect's centre — centred in the wrap width from the label's right
 /// gap, without shifting or clipping — while a left-aligned comment is allocated its own size
 /// and painted at its top left. The job's text ink is a placeholder, so the row's ink (readable
-/// on the highlight fill) paints the text here, whatever the highlight was when the galley was
-/// cached.
+/// on the highlight fill) paints the text here, whatever the highlight is.
 ///
-/// The pointer over a live link is a pointing hand. On the highlighted row the focused link
-/// (`style.link_focus`, counting all the comment's links in text order) is outlined in the
-/// row's ink, painted here rather than laid into the cached galley, so the cache stays
-/// independent of the focus. Returns the position the galley was painted at, for hit-testing
-/// the links.
+/// The galley is taken from egui's own layout cache each frame, because egui rebuilds its
+/// glyph atlas when the theme changes and a galley kept across the change draws nothing; egui
+/// invalidates its cache with the atlas, so the lookup is cheap and always returns a galley
+/// valid for the current frame. The pointer over a live link is a pointing hand. On the
+/// highlighted row the focused link (`style.link_focus`, counting all the comment's links in
+/// text order) is outlined in the row's ink, painted here rather than laid into the job, so
+/// the cached layout stays independent of the focus. Returns the position the galley was
+/// painted at, for hit-testing the links.
 fn comment_contents(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
@@ -701,7 +723,7 @@ fn comment_contents(
 ) -> egui::Pos2 {
     ui.label(label);
     let laid = rows.comment(ui, session, id, stored, style);
-    let galley = laid.galley.clone();
+    let galley = ui.painter().layout_job(laid.layout.job.clone());
     let halign = laid.layout.job.halign;
     let wrap_width = laid.layout.job.wrap.max_width;
     let centered = halign == egui::Align::Center;
@@ -797,7 +819,7 @@ fn row_size(
     match &entry.body {
         Body::Comment(stored) => {
             let laid = rows.comment(ui, session, entry.id, stored, style);
-            let size = laid.galley.size();
+            let size = laid.size;
             (label.height.max(size.y), label.width + gap + size.x)
         }
         Body::Expr(expr) => {
