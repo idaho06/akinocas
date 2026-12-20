@@ -5,7 +5,11 @@ use skrifa::MetadataProvider;
 use skrifa::string::StringId;
 use std::path::PathBuf;
 
-const FONTS: [&str; 2] = ["NotoSans-Regular.ttf", "NotoSansMono-Regular.ttf"];
+const FONTS: [&str; 3] = [
+    "NotoSans-Regular.ttf",
+    "NotoSans-Bold.ttf",
+    "NotoSansMono-Regular.ttf",
+];
 
 fn fonts_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/fonts")
