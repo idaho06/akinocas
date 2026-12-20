@@ -339,6 +339,62 @@ fn a_leading_quote_in_append_makes_a_comment_over_the_channel() {
     assert!(rig.engine.engine().requests().is_empty(), "no engine job");
 }
 
+/// The initialize reply's instructions over the channel.
+fn initialize_instructions(rig: &mut Rig) -> String {
+    let init = rig.request(
+        1,
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "windowed-test", "version": "0.0.0"}
+        }),
+    );
+    init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present")
+        .to_owned()
+}
+
+#[test]
+fn the_windowed_instructions_explain_and_encourage_comments() {
+    let mut rig = Rig::new(vec![]);
+    let instructions = initialize_instructions(&mut rig);
+    for needle in [
+        "Comments:",
+        "starts with `\"`",
+        "`**bold**`",
+        "`*italic*`",
+        "`->text<-`",
+        "`#n`",
+        "empty one",
+        "the user watches the entries and plots",
+        "short heading comment",
+        "do not comment every entry",
+    ] {
+        assert!(
+            instructions.contains(needle),
+            "instructions lack {needle:?}: {instructions}"
+        );
+    }
+}
+
+#[test]
+fn the_windowed_start_prompt_encourages_comments() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    let get = rig.request(
+        2,
+        "prompts/get",
+        json!({"name": "start_session", "arguments": {}}),
+    );
+    let text = get["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("comment"), "{text}");
+    assert!(text.contains("the user watches"), "{text}");
+}
+
 #[test]
 fn an_engine_result_lands_as_an_app_entry_and_sn_resolves() {
     let mut rig = Rig::new(vec![ok(&["5*x"]), ok(&["5*x + 1"])]);
