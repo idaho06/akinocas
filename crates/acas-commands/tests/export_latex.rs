@@ -62,7 +62,7 @@ fn each_expression_is_a_tagged_display() {
 #[test]
 fn comments_are_escaped_paragraphs_and_count_as_positions() {
     let mut s = Session::new();
-    s.append_comment(r"50% of a_b & {c} costs $3 #1 ~x^2 \o/".into());
+    s.append_comment(r"50% of a_b & {c} costs $3 #1 ~x^2 \\o/".into());
     typed(&mut s, "y");
     let doc = latex_document(&s);
     assert!(

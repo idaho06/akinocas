@@ -339,6 +339,8 @@ fn commands_say_what_they_apply_to() {
         ("matrix.det", NeedsExpression),
         ("entry.delete", NeedsEntry),
         ("entry.edit", NeedsComment),
+        ("entry.copy_text", NeedsEntry),
+        ("entry.copy_latex", NeedsEntry),
         ("entry.move_up", NeedsEntry),
         ("entry.move_down", NeedsEntry),
         ("entry.reevaluate", NeedsExpression),
