@@ -162,3 +162,43 @@ fn a_comment_with_a_missing_link_shows_no_preview_text() {
     press(&mut h, Key::Enter);
     assert_eq!(h.state().mode(), acas_commands::Mode::Author);
 }
+
+#[test]
+fn a_theme_change_lays_the_comments_out_again() {
+    // egui rebuilds its glyph atlas when the theme changes, so a galley kept from before
+    // draws nothing afterwards: the row must take a fresh galley from egui each frame.
+    let mut h = app();
+    author(&mut h, "\"Visible after a theme change");
+    let before = text_shape(&h, "Visible after a theme change");
+    h.ctx.set_theme(eframe::egui::ThemePreference::Dark);
+    h.run_steps(3);
+    h.ctx.set_theme(eframe::egui::ThemePreference::Light);
+    h.run_steps(3);
+    let after = text_shape(&h, "Visible after a theme change");
+    assert!(
+        !std::sync::Arc::ptr_eq(&before.galley, &after.galley),
+        "the comment is still drawn with a galley laid out before the theme change"
+    );
+}
+
+#[test]
+fn a_theme_change_gives_the_links_the_new_colours() {
+    let mut h = app();
+    author(&mut h, "x");
+    author(&mut h, "\"see #1");
+    h.ctx.set_theme(eframe::egui::ThemePreference::Dark);
+    h.run_steps(3);
+    h.ctx.set_theme(eframe::egui::ThemePreference::Light);
+    h.run_steps(3);
+    let link = h.ctx.global_style().visuals.hyperlink_color;
+    let shape = text_shape(&h, "see #1");
+    assert!(
+        shape
+            .galley
+            .job
+            .sections
+            .iter()
+            .any(|s| s.format.color == link),
+        "a link in the current hyperlink colour {link:?}"
+    );
+}
