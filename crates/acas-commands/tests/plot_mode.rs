@@ -340,6 +340,58 @@ fn trace_refuses_an_implicit_curve() {
     assert!(error);
 }
 
+/// A state with `[cos(t), sin(t)]` plotted as 12 discrete points, then the explicit curves
+/// `texts`, in Plot mode.
+fn plotted_after_dots(texts: &[&str]) -> AppState {
+    let mut state = AppState::new();
+    let dots = parse("[cos(t), sin(t)]", &ParseContext::default()).expect("parses");
+    let id = state
+        .session
+        .append(dots, Some("[cos(t), sin(t)]".into()), Provenance::Authored);
+    state.highlight = Some(id);
+    quiet(&mut state, "plot.add");
+    assert_eq!(state.mode, Mode::Form);
+    act(&mut state, Action::FormEdit(2, "12".to_string()));
+    quiet(&mut state, "form.submit");
+    assert_eq!(state.session.curves()[0].discrete, Some(12));
+    for text in texts {
+        let expr = parse(text, &ParseContext::default()).expect("parses");
+        let id = state
+            .session
+            .append(expr, Some(text.to_string()), Provenance::Authored);
+        state.highlight = Some(id);
+        quiet(&mut state, "plot.add");
+    }
+    act(
+        &mut state,
+        Action::PlotResized {
+            width: 500,
+            height: 400,
+        },
+    );
+    state
+}
+
+#[test]
+fn trace_refuses_a_discrete_curve() {
+    let mut state = plotted_after_dots(&[]);
+    assert_eq!(state.plot.current, 0);
+    quiet(&mut state, "plot.trace");
+    assert!(!state.plot.trace);
+    assert_eq!(status(&state), "Trace: not for discrete curves");
+}
+
+#[test]
+fn switching_the_traced_curve_to_a_discrete_one_ends_the_trace() {
+    let mut state = plotted_after_dots(&["x^2"]);
+    assert_eq!(state.plot.current, 1);
+    quiet(&mut state, "plot.trace");
+    assert!(state.plot.trace);
+    quiet(&mut state, "plot.cross_up");
+    assert_eq!(state.plot.current, 0);
+    assert!(!state.plot.trace);
+}
+
 #[test]
 fn trace_needs_a_curve() {
     let mut state = plotted(&["x^2"]);
