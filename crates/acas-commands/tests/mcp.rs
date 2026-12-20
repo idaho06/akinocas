@@ -201,6 +201,77 @@ fn append_parse_error_replies_err_and_adds_nothing() {
     assert!(state.session.entries().is_empty());
 }
 
+#[test]
+fn append_with_a_leading_quote_appends_a_comment_and_replies_the_line() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x".to_owned(),
+    });
+    apply(&mut state, req);
+    text_reply(&rx).expect("ok");
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "\"hello #1".to_owned(),
+    });
+    let effects = apply(&mut state, req);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(text_reply(&rx).as_deref(), Ok("#2: hello #1"));
+    assert_eq!(state.session.entries().len(), 2);
+}
+
+#[test]
+fn entries_show_a_comment_link_as_its_current_position() {
+    let mut state = AppState::new();
+    for text in ["x", "y", "\"see #2"] {
+        let (req, rx) = request(McpRequestKind::Append {
+            text: text.to_owned(),
+        });
+        apply(&mut state, req);
+        text_reply(&rx).expect("ok");
+    }
+    let second = state.session.by_position(2).expect("#2").id;
+    state.session.move_to(second, 1).expect("moves");
+    let (req, rx) = request(McpRequestKind::Entry { n: 3 });
+    apply(&mut state, req);
+    assert_eq!(text_reply(&rx).as_deref(), Ok("#3: see #1"));
+}
+
+#[test]
+fn append_of_an_empty_comment_replies_an_error_and_adds_nothing() {
+    for text in ["\"", "\"  "] {
+        let mut state = AppState::new();
+        let (req, rx) = request(McpRequestKind::Append {
+            text: text.to_owned(),
+        });
+        apply(&mut state, req);
+        assert_eq!(text_reply(&rx), Err("empty comment".to_owned()), "{text:?}");
+        assert!(state.session.entries().is_empty(), "{text:?}");
+    }
+}
+
+#[test]
+fn append_of_a_comment_with_a_missing_link_replies_an_error_and_adds_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "\"see #9".to_owned(),
+    });
+    apply(&mut state, req);
+    let error = text_reply(&rx).expect_err("an error");
+    assert!(error.contains("no entry #9"), "{error}");
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn append_of_a_comment_is_accepted_while_a_job_runs() {
+    let mut state = AppState::new();
+    let (_job, _rx) = append_job(&mut state, "38*42 =");
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "\"note".to_owned(),
+    });
+    let effects = apply(&mut state, req);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(text_reply(&rx).as_deref(), Ok("#1: note"));
+}
+
 /// Starts `append` of `text` and returns the engine job it started, with the reply receiver.
 fn append_job(state: &mut AppState, text: &str) -> (acas_commands::JobId, Receiver<McpReply>) {
     let (req, rx) = request(McpRequestKind::Append {

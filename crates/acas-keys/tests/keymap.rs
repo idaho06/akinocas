@@ -36,6 +36,13 @@ fn home_keys_run_their_commands() {
         ("C S", "calculus.sum"),
         ("M E", "matrix.eigen"),
         ("Up", "nav.prev"),
+        ("F2", "entry.edit"),
+        ("Tab", "link.next"),
+        ("Shift+Tab", "link.prev"),
+        ("Right", "select.start"),
+        ("Left", "select.start"),
+        ("Alt+Up", "entry.move_up"),
+        ("Alt+Down", "entry.move_down"),
         ("Ctrl+S", "session.save"),
         ("?", "help.keys"),
         // F6 toggles the plot pane from Home and from the plot.
@@ -73,7 +80,7 @@ fn the_same_key_means_different_commands_in_different_modes() {
     );
     assert_eq!(
         map.lookup(Mode::Home, &chords("Enter")),
-        command("select.start")
+        command("entry.activate")
     );
     assert_eq!(map.lookup(Mode::Author, &chords("S")), Lookup::None);
 }
@@ -277,7 +284,7 @@ fn the_demo_keys_run_their_commands_in_demo_mode_only() {
     // The base modes keep their own meanings for the same keys.
     assert_eq!(
         map.lookup(Mode::Home, &chords("Enter")),
-        command("select.start")
+        command("entry.activate")
     );
     assert_eq!(
         map.lookup(Mode::Home, &chords("A")),
@@ -288,7 +295,7 @@ fn the_demo_keys_run_their_commands_in_demo_mode_only() {
         command("job.cancel")
     );
     assert_eq!(map.lookup(Mode::Home, &chords("Up")), command("nav.prev"));
-    assert_eq!(map.lookup(Mode::Home, &chords("Tab")), Lookup::None);
+    assert_eq!(map.lookup(Mode::Home, &chords("Tab")), command("link.next"));
     assert_eq!(map.lookup(Mode::Home, &chords("N")), Lookup::None);
     assert_eq!(
         map.lookup(Mode::Home, &chords("S")),

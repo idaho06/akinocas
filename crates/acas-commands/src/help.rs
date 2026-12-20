@@ -188,6 +188,14 @@ pub fn syntax_page() -> HelpPage {
             ("38*42 = 1596", "A relation, to check with K (Check).", "S2"),
             ("38*42 =", "A trailing `=` stores expr = Simplify(expr).", "R1"),
         ]),
+        ("Comments", &[
+            ("\"A note", "A leading `\"` makes the line a comment instead of an expression; the closing `\"` is optional.", "T1"),
+            ("\"A long note wraps to the width of the list.", "A comment is one paragraph, wrapped to the entry list; several paragraphs are several comments.", "T2"),
+            ("\"# Title", "`# ` at the start makes the whole comment large; `## ` makes it medium.", "T3"),
+            ("\"->Centered<-", "`->` and `<-` around the text center the comment.", "T4"),
+            ("\"**bold** and *italic*", "`**` is bold and `*` italic where the marker touches its word; any other `*` is plain text, as in 6*x or a * b.", "T5"),
+            ("\"see #1", "`#n` links to entry n, and a click or Enter follows it; the link tracks its entry, shows #? when the entry is deleted, and a missing entry is an error. `\\` makes the next character plain: \\*, \\#, \\\\.", "T6"),
+        ]),
         ("Calculus", &[
             ("diff(x^2, x)", "Differentiate; stored unevaluated until a command runs it.", "F4"),
             ("int(x^2, x)", "The indefinite integral.", "F4"),

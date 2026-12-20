@@ -8,7 +8,7 @@
   (1-based). Each entry also has a **stable id** (`EntryId`, monotonically increasing `u64`) used for
   provenance and selection; ids never change when entries are inserted or deleted.
 - **Entry kinds:** `expression`, `equation` (top-level relation), `definition` (`:=`), `comment`
-  (free text).
+  (text with a small markup, see [`input-syntax.md`](input-syntax.md) §10).
 - **Provenance**: how an entry was produced: `authored` (typed) or `command` with the command id, the
   input entry ids, the selection path, the command arguments and a copy of the session settings used.
 
@@ -104,6 +104,10 @@ Rules:
   default, so the format stays at version 1. The plot may also carry `"last_pane"`
   (`"beside"`/`"under"`), where the plot pane was last shown: it is left out when
   `"beside"` and missing in older files, both read as `"beside"`.
+- A `comment` entry's `text` is its markup as stored (§10 of the input syntax). A link to
+  another entry is stored as that entry's id, `#{12}`, so it survives moves and deletions; a
+  literal `#{` is stored as `\#{`. A link whose entry is no longer in the file is shown as `#?`.
+  Older text without `#{…}` reads as plain text, so `format_version` stays 1.
 - `text` is the **canonical form** ([`input-syntax.md`](input-syntax.md) §8). `input` is optional.
 - Round trip: an entry in normal form, or with nested groups, reloads exactly. An
   engine-only node reloads as its canonical text reads (C6: `Rational(3/4)` as `3/4`), so save →

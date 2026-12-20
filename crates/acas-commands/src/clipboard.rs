@@ -4,13 +4,14 @@
 //!   MathML printer and no highlight.
 //! - `session.copy_text`: [`crate::Effect::CopyText`] of every entry, one line each in display
 //!   order joined by `\n` with no trailing newline: an expression's canonical text, a comment's
-//!   own text. An empty session says `Copy session: the session is empty` instead.
+//!   text as typed ([`comment_typed`]), its links shown as the entries' current positions. An
+//!   empty session says `Copy session: the session is empty` instead.
 //! - `plot.copy_image`: [`crate::Effect::CopyPlotImage`]; refused with
 //!   `Copy plot: nothing to copy` when the plot has no curve, and with
 //!   `Copy plot: show the plot pane first` while the pane is hidden.
 
 use acas_expr::print_canonical;
-use acas_session::{Body, PanePlace};
+use acas_session::{Body, PanePlace, comment_typed};
 
 use crate::effect::Effect;
 use crate::state::AppState;
@@ -27,7 +28,7 @@ pub(crate) fn copy_session(state: &mut AppState) -> Vec<Effect> {
         .iter()
         .map(|entry| match &entry.body {
             Body::Expr(expr) => print_canonical(expr),
-            Body::Comment(text) => text.clone(),
+            Body::Comment(text) => comment_typed(text, &state.session),
         })
         .collect();
     vec![Effect::CopyText(lines.join("\n"))]

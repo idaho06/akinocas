@@ -1,0 +1,45 @@
+[demo]
+format = 1
+id = "comments"
+title = "Comments"
+description = "Text between the entries: headings, bold and italic, and links to other entries."
+
+[[demo.steps]]
+input = "(x + 3)*(x - 3)"
+action = "algebra.expand"
+explanation = "A comment needs something to explain. Expand multiplies the product out: the input is entry #1 and the result entry #2."
+expected = "x^2 - 9"
+
+[[demo.steps]]
+input = '"# ->Difference of squares<-'
+explanation = "Start a line with a double quote to write a comment instead of an expression: press A, then type the quote. A # and a space make the whole comment large (## makes it medium), and -> and <- around the text center it. The closing quote is optional."
+
+[[demo.steps]]
+input = '"The product in #1 expands to the difference of two squares in #2.'
+explanation = "#1 and #2 are links. Click a link, or press Enter on the highlighted comment, to jump to that entry; Tab and Shift+Tab choose the link. A link follows its entry when other entries are inserted, moved or deleted."
+
+[[demo.steps]]
+input = '"A **bold** word, an *italic* word, and plain stars: 6*x and a lone *.'
+explanation = "Two asterisks around a word, as in **bold**, make it bold, and one asterisk, as in *italic*, makes it italic. A * that sits inside a word, as in 6*x, or does not touch a word, like the lone one here, is plain text."
+
+[[demo.steps]]
+input = '"## Going back'
+explanation = "A comment can go anywhere. Alt+Up and Alt+Down (Edit, Move entry up or down) move the highlighted entry to another place, and F2 edits a comment in the author line."
+
+[[demo.steps]]
+input = "x^2 - 9"
+action = "algebra.factor"
+explanation = "Factor undoes the expansion: the input is entry #7 and the result entry #8."
+expected = "(x + 3)*(x - 3)"
+
+[[demo.steps]]
+input = '"Factor undoes it: #8 is the product of #1 again, computed from #7.'
+explanation = "A link shows the current number of its entry. If you delete that entry, the link shows #? and does nothing; undo brings it back."
+
+[[demo.steps]]
+input = '"Write \* and \# with a backslash and they stay text: \*plain\* and \#1.'
+explanation = 'A backslash makes the next character plain text: \* and \# are not markup, so \*plain\* is not italic and \#1 is not a link.'
+
+[[demo.steps]]
+input = '"->**Try it:** press A, type a double quote, then your note.<-'
+explanation = "Copy as LaTeX, Copy session as text and Export LaTeX keep the markup. To write a comment of your own, type a double quote at the start of the author line."

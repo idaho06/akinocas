@@ -4,6 +4,7 @@
 pub mod app;
 pub mod args;
 pub mod atlas;
+pub mod comment_layout;
 pub mod config;
 pub mod eval;
 pub mod export;

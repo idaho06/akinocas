@@ -28,7 +28,7 @@ use acas_plot::{
 };
 use acas_session::{
     Body, Curve, Entry, EntryId, MAX_DISCRETE, MIN_DISCRETE, PlotView, Provenance, Session,
-    SessionSettings,
+    SessionSettings, comment_line, comment_typed,
 };
 
 use crate::declare_form::{NameError, checked_name_text, parse_declaration};
@@ -634,7 +634,7 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
         McpRequestKind::Entries => send(reply, McpReply::Text(Ok(entries_text(state)))),
         McpRequestKind::EntriesLines => send(reply, McpReply::Lines(entries_lines(state))),
         McpRequestKind::Entry { n } => entry_reply(state, *n, reply, |n, entry| {
-            McpReply::Text(Ok(entry_text(n, entry)))
+            McpReply::Text(Ok(entry_text(&state.session, n, entry)))
         }),
         // The entry's `#n` line, then its origin as a `from: …` line: the command's name with
         // its inputs' positions, or `typed` for an authored entry.
@@ -643,7 +643,11 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
                 .session
                 .origin_text(entry.id, str::to_owned)
                 .unwrap_or_else(|| "typed".to_owned());
-            McpReply::Text(Ok(format!("{}\nfrom: {}", entry_text(n, entry), origin)))
+            McpReply::Text(Ok(format!(
+                "{}\nfrom: {}",
+                entry_text(&state.session, n, entry),
+                origin
+            )))
         }),
         // Reset and Open are refused while an engine job runs: the busy message is the reply.
         McpRequestKind::Reset | McpRequestKind::Open { .. } if state.busy() => {
@@ -962,11 +966,14 @@ fn parse_forms(state: &AppState, text: &str, reply: &Sender<McpReply>) {
     send(reply, McpReply::Parse(forms));
 }
 
-/// The MCP `append`: `text` parsed with the session's parse context. A trailing `=` with nothing
-/// after it (`Input::Guess`) starts the Simplify guess job like the window's trailing `=` does,
-/// with the request's reply channel on the pending job — nothing is appended and nothing is
-/// replied before the job answers (see `run::engine_done`); while a job already runs the busy
-/// message is the reply and no job starts. Any other text keeps the plain append: parsed,
+/// The MCP `append`: a leading `"` makes `text` a comment (see [`comment_line`]) — a non-empty
+/// one is appended and replied its `#n` line, an empty one or a link to a missing entry is
+/// replied an error and appends nothing; a comment starts no job, and a job running does not
+/// refuse it. Any other text is parsed with the session's parse context: a trailing `=` with
+/// nothing after it (`Input::Guess`) starts the Simplify guess job like the window's trailing
+/// `=` does, with the request's reply channel on the pending job — nothing is appended and
+/// nothing is replied before the job answers (see `run::engine_done`); while a job already runs
+/// the busy message is the reply and no job starts. The rest keeps the plain append: parsed,
 /// appended as an authored entry and replied its `#n` line — or the parse error.
 fn append_mcp(
     state: &mut AppState,
@@ -974,20 +981,38 @@ fn append_mcp(
     text: String,
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
-    match parse_input(&text, &state.session.parse_context()) {
-        Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
-            Some(spec) => run::start_guess_mcp(state, spec, expr, text, reply),
-            None => Vec::new(),
+    match comment_line(&text, &state.session) {
+        Some(Ok(stored)) if stored.is_empty() => {
+            send(&reply, McpReply::Text(Err("empty comment".to_owned())));
+            Vec::new()
+        }
+        Some(Ok(stored)) => {
+            let id = state.session.append_comment(stored);
+            send(&reply, McpReply::Text(Ok(entry_line(state, id))));
+            Vec::new()
+        }
+        Some(Err(error)) => {
+            send(
+                &reply,
+                McpReply::Text(Err(describe_parse_error(&text, &error))),
+            );
+            Vec::new()
+        }
+        None => match parse_input(&text, &state.session.parse_context()) {
+            Ok(Input::Guess(expr)) if !state.busy() => match registry.get(run::SIMPLIFY_ID) {
+                Some(spec) => run::start_guess_mcp(state, spec, expr, text, reply),
+                None => Vec::new(),
+            },
+            // While a job already runs the busy message is the reply and no job starts.
+            Ok(Input::Guess(_)) => {
+                send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
+                Vec::new()
+            }
+            Ok(Input::Expr(_)) | Err(_) => {
+                append_typed(state, &text, &reply);
+                Vec::new()
+            }
         },
-        // While a job already runs the busy message is the reply and no job starts.
-        Ok(Input::Guess(_)) => {
-            send(&reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
-            Vec::new()
-        }
-        Ok(Input::Expr(_)) | Err(_) => {
-            append_typed(state, &text, &reply);
-            Vec::new()
-        }
     }
 }
 
@@ -1669,7 +1694,7 @@ pub(crate) fn entry_line(state: &AppState, id: EntryId) -> String {
     else {
         return "#?".to_owned();
     };
-    entry_text(position, entry)
+    entry_text(&state.session, position, entry)
 }
 
 /// The entries list of the MCP `entries` request and of the undo/redo replies: one `#n: …`
@@ -1686,16 +1711,17 @@ fn entries_lines(state: &AppState) -> Vec<String> {
         .entries()
         .iter()
         .enumerate()
-        .map(|(index, entry)| entry_text(index + 1, entry))
+        .map(|(index, entry)| entry_text(&state.session, index + 1, entry))
         .collect()
 }
 
 /// One entry's `#n: <body>` line, with ` (typed: <input>)` appended when it was typed: the
-/// canonical text of an expression, the text of a comment.
-fn entry_text(n: usize, entry: &Entry) -> String {
+/// canonical text of an expression, a comment's text as [`comment_typed`] reads it through the
+/// session — its links as the entries' current positions.
+fn entry_text(session: &Session, n: usize, entry: &Entry) -> String {
     let body = match &entry.body {
         Body::Expr(expr) => print_canonical(expr),
-        Body::Comment(text) => text.clone(),
+        Body::Comment(text) => comment_typed(text, session),
     };
     match &entry.input {
         Some(input) => format!("#{n}: {body} (typed: {input})"),

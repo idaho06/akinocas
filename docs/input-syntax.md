@@ -348,3 +348,37 @@ From lowest to highest:
     `#3`;
   - `MixedRelations`: the first relation term that cannot be combined with the first relation:
     `#5 + #3` → `#3`, `#5 - #5` → `- #5`, `#6 + #6` → the second `#6`.
+
+## 10. Comments
+
+A comment is an entry that holds text instead of an expression: it explains a session between
+its entries.
+
+- **T1** A line whose first character after any whitespace is `"` is a comment, not an expression:
+  `"A note`. The closing `"` is optional (`"A note"` is the same comment); a `"` before it
+  escapes (T6). `"` alone, or `"` and spaces, is an empty comment: nothing is added. A comment
+  keeps its trailing `=` as text. The same rule applies to the MCP `append`, where an empty
+  comment is the error `empty comment`.
+- **T2** A comment is one paragraph, wrapped to the width of the entry list. The author line stays
+  a single line, so several paragraphs are several comments.
+- **T3** `# ` at the very start makes the whole comment large and `## ` medium (1.5 and 1.25 times
+  the normal size). `###`, `#x` and `#3` are not size markers.
+- **T4** `->text<-`, the whole text of the comment (after an optional `# ` or `## `) between `->`
+  and `<-`, centers the comment. The markers need at least one more character between them to be
+  read as a pair of markers (`-><-` is an empty centered comment).
+- **T5** `**text**` is bold and `*text*` italic, and they nest (`***both***`, `**a *b* c**`). A
+  marker formats only where it **touches the word it marks**: it opens a style when what
+  precedes it is the start of the text or a character that is not a letter or digit and what
+  follows it is not a space, and it closes the style when what precedes it is not a space and
+  what follows it is the end or a character that is not a letter or digit. An opening marker
+  counts only when a later marker of the same kind can close it. Anything else is plain text,
+  so a multiplication stays as typed: `6*x^2 + 11*x`, `2 * 3`, `a*b*c`, `3**2`, `*b*s` and
+  `**open` are plain, while `a *b* c`, `(*b*)`, `**b**.` and `**3*x** is bold` format.
+- **T6** `#n` links to entry n, with the same positions as `#n` in an expression. A click on a link,
+  or `Enter` on the highlighted comment, follows it (`Tab` and `Shift+Tab` choose the link). The
+  comment stores the entry's id, not its position, so the link follows the entry when others are
+  inserted, deleted or moved, and edit (`F2`) shows the current `#n`. A link to an entry that was
+  deleted reads `#?` and does nothing; undoing the deletion brings the link back. A `#n` with no
+  such entry is the error `UnknownEntry`: the line stays in the author line, with the `#n`
+  underlined. `\` makes the next character plain text: `\*`, `\#3`, `\\` and `\"`; a typed `#{`
+  is plain text too.

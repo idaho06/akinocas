@@ -241,7 +241,10 @@ impl ServerHandler for AkinoServer {
                 .build(),
         )
         .with_server_info(Implementation::new("akinocas", env!("CARGO_PKG_VERSION")))
-        .with_instructions(content::INSTRUCTIONS)
+        .with_instructions(content::instructions(matches!(
+            self.backend,
+            Backend::Windowed(_)
+        )))
     }
 
     async fn list_resources(
@@ -330,7 +333,7 @@ impl ServerHandler for AkinoServer {
         if request.name == content::START_SESSION {
             Ok(GetPromptResult::new(vec![PromptMessage::new_text(
                 Role::User,
-                content::START_SESSION_TEXT,
+                content::start_session_text(matches!(self.backend, Backend::Windowed(_))),
             )])
             .into())
         } else {

@@ -797,6 +797,136 @@ fn getting_start_session_returns_its_messages() {
     assert!(text.contains("transient"), "{text}");
 }
 
+/// The needles every instructions text holds about comments, in both modes.
+const COMMENT_NEEDLES: [&str; 8] = [
+    "Comments:",
+    "starts with `\"`",
+    "`**bold**`",
+    "`*italic*`",
+    "`->text<-`",
+    "`#n`",
+    "empty one",
+    "touches the word it marks",
+];
+
+#[test]
+fn the_instructions_explain_comments_without_a_window() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    for needle in COMMENT_NEEDLES {
+        assert!(
+            instructions.contains(needle),
+            "instructions lack {needle:?}: {instructions}"
+        );
+    }
+    assert!(
+        !instructions.contains("the user watches"),
+        "nobody watches a window in headless mode: {instructions}"
+    );
+}
+
+#[test]
+fn the_instructions_say_what_the_engine_tools_reply() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    for needle in [
+        // The reply of an engine tool has no entry number: `entries` gives it.
+        "an engine tool replies only the canonical text",
+        "call `entries`",
+        // A single solution is a bare equation, not a one-element list.
+        "a single solution is the bare equation",
+        // The `json` reply names the first entry of the result.
+        "names the first entry of the result",
+        // Whole-number arguments are JSON numbers.
+        "are JSON numbers",
+        // A declaration does not filter `solve`'s solutions.
+        "not a filter on `solve`",
+        // Only `check` gives a verdict.
+        "not a verdict",
+        // `plot` numbers curves, not entries.
+        "count curves, not entries",
+        // The solutions of an equation are in the engine's order.
+        "not sorted",
+        // `substitute` evaluates nothing and replies like `append`.
+        "evaluates nothing",
+    ] {
+        assert!(
+            instructions.contains(needle),
+            "instructions lack {needle:?}: {instructions}"
+        );
+    }
+}
+
+#[test]
+fn the_declare_and_plot_descriptions_carry_the_caveats() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let tools = s.request(2, "tools/list", json!({}));
+    let description = |name: &str| -> String {
+        tools["result"]["tools"]
+            .as_array()
+            .expect("a tools array")
+            .iter()
+            .find(|tool| tool["name"] == json!(name))
+            .and_then(|tool| tool["description"].as_str())
+            .unwrap_or_else(|| panic!("no {name} description"))
+            .to_owned()
+    };
+    assert!(description("declare").contains("does not filter"));
+    assert!(description("plot").contains("curve numbers"));
+}
+
+#[test]
+fn the_substitute_description_says_what_it_replies() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let tools = s.request(2, "tools/list", json!({}));
+    let substitute = tools["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .find(|tool| tool["name"] == json!("substitute"))
+        .expect("the substitute tool");
+    let description = substitute["description"].as_str().expect("a description");
+    // It appends an entry and replies its line (the canonical text only with `transient`),
+    // and it evaluates nothing.
+    for needle in ["`#n` line", "`transient`", "nothing is evaluated"] {
+        assert!(description.contains(needle), "{needle:?} in {description}");
+    }
+    assert!(!description.contains("LaTeX"), "{description}");
+}
+
+#[test]
+fn the_start_prompt_and_the_append_description_mention_comments() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let get = s.request(
+        2,
+        "prompts/get",
+        json!({"name": "start_session", "arguments": {}}),
+    );
+    let text = get["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("a text block");
+    assert!(text.contains("comment"), "{text}");
+    assert!(!text.contains("the user watches"), "{text}");
+    let tools = s.request(3, "tools/list", json!({}));
+    let append = tools["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .find(|tool| tool["name"] == json!("append"))
+        .expect("the append tool");
+    let description = append["description"].as_str().expect("a description");
+    assert!(description.contains("comment"), "{description}");
+}
+
 #[test]
 fn getting_an_unknown_prompt_is_a_json_rpc_error() {
     let mut s = Server::spawn();

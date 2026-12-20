@@ -4,13 +4,24 @@
 
 ### New
 
-- **Guided demos**: Help ▸ Demos lists the six demos bundled in the binary — Algebra,
-  Arithmetic, Calculus, Functions, Matrix, Trigonometry — and plays the chosen one into the
+- **Comments**: type a line that starts with `"` to add text between the entries. A comment is
+  one paragraph with `**bold**`, `*italic*`, `# ` and `## ` sizes, `->centered<-` text and `#n`
+  links to other entries; a click on a link, or `Enter` on the comment, jumps to it (`Tab` and
+  `Shift+Tab` choose the link). Links follow their entries when others move or are deleted. A `*`
+  formats only where it touches its word, so a multiplication such as `6*x` stays plain.
+  `F2` edits a comment in the author line, MCP `append` creates comments the same way (the MCP
+  instructions describe them and, with the window open, encourage the client to comment its
+  work), and Copy
+  and Export LaTeX keep the markup. See [docs/input-syntax.md](docs/input-syntax.md) §10.
+- **Move entry up / down** (`Alt+Up`, `Alt+Down`, Edit menu): puts an entry in another place.
+- **Guided demos**: Help ▸ Demos lists the seven demos bundled in the binary — Algebra,
+  Arithmetic, Calculus, Comments, Functions, Matrix, Trigonometry — and plays the chosen one into the
   current session. The playback panel is a choice row of Next, All and Stop — Next selected at
   the start — with underlined mnemonics: `Tab`/`Shift+Tab` move the selection, `Enter`
   activates the selected control, and `N`, `A`, `S` (or `Esc`) select and activate their
   control directly. Demo
-  steps enter ordinary entries and run ordinary commands on them, and what they create stays in
+  steps enter ordinary entries and run ordinary commands on them (a step whose input starts
+  with `"` adds a comment, as in the author line), and what they create stays in
   the session, undoable and saveable. While a demo plays, the Demos submenu is greyed and the
   menu stays usable. The authoring format is described in
   [docs/demo-format.md](docs/demo-format.md), the remaining capability gaps in

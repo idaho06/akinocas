@@ -5,6 +5,7 @@
 //! view of them for `#n` references, the session settings, the status-line origin text
 //! of an entry and the definitions environment.
 
+mod comment;
 mod definitions;
 mod entry;
 mod error;
@@ -16,6 +17,10 @@ mod session;
 mod settings;
 mod undo;
 
+pub use comment::{
+    CommentAlign, CommentDoc, CommentSize, CommentSpan, comment_edit_line, comment_line,
+    comment_typed, parse_comment,
+};
 pub use definitions::{Definition, Definitions};
 pub use entry::{Body, Entry, EntryId, EntryKind};
 pub use error::EditError;

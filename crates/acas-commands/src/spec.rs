@@ -118,6 +118,8 @@ pub enum Applicability {
     NeedsEntry,
     /// A highlighted entry that holds an expression (not a comment).
     NeedsExpression,
+    /// A highlighted entry that holds a comment.
+    NeedsComment,
     /// A highlighted expression that is a relation (`=`, `<`, …).
     NeedsRelation,
 }

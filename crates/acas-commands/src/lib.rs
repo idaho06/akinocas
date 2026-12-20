@@ -15,6 +15,7 @@ pub mod export;
 pub mod files;
 pub mod form;
 pub mod help;
+mod link;
 pub mod mcp;
 pub mod menu;
 pub mod palette;

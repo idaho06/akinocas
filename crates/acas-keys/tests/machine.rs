@@ -121,6 +121,19 @@ fn s_in_home_simplifies_and_upper_case_too() {
 }
 
 #[test]
+fn alt_up_and_alt_down_move_the_entry() {
+    let mut k = Keys::new();
+    assert_eq!(
+        k.feed(Home, press_with(Key::Up, ALT)),
+        command("entry.move_up")
+    );
+    assert_eq!(
+        k.feed(Home, press_with(Key::Down, ALT)),
+        command("entry.move_down")
+    );
+}
+
+#[test]
 fn alt_s_and_ctrl_alt_s_are_not_s() {
     let mut k = Keys::new();
     assert_eq!(k.feed(Home, press_with(letter('S'), ALT)), Pass);
@@ -453,29 +466,14 @@ fn select_mode_has_its_own_keys() {
 
 // ---------------------------------------------------------------- Shift on named keys
 
-/// The default map plus `Shift+Tab` → `form.prev` in Home, for the Shift class.
-fn with_shift_tab() -> Keys {
-    let mut keys = Keys::new();
-    keys.map.bind(
-        Home,
-        acas_keys::KeySeq::parse("Shift+Tab").expect("parses"),
-        CommandId::new("form.prev"),
-    );
-    keys
-}
-
 #[test]
-fn shift_tab_matches_its_own_binding_and_tab_does_not() {
-    let mut keys = with_shift_tab();
+fn shift_tab_matches_its_own_binding_and_tab_its_own() {
+    let mut keys = Keys::new();
     assert_eq!(
         keys.feed(Home, press_with(Key::Tab, SHIFT)),
-        command("form.prev")
+        command("link.prev")
     );
-    assert_eq!(
-        keys.feed(Home, press(Key::Tab)),
-        Consumed,
-        "plain Tab is unbound in Home"
-    );
+    assert_eq!(keys.feed(Home, press(Key::Tab)), command("link.next"));
 }
 
 #[test]

@@ -52,6 +52,11 @@ pub struct AppState {
     pub help: Option<crate::help::HelpKind>,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
+    /// The link focus of the highlighted comment, as `(comment, index)`: the index of the
+    /// focused link among the comment's links, read only while `comment` is the highlighted
+    /// entry (0 otherwise). `link.next`/`link.prev` move it, `entry.activate` follows it;
+    /// `None` until a link command runs on a comment.
+    pub link: Option<(EntryId, usize)>,
     /// The selected part of the highlighted entry (`Path::root()` = the whole entry); `Some`
     /// in Select mode, in Author mode entered from Select, and in an overlay (menu, palette,
     /// form, help) opened from Select, so that F3/F4 paste the selected part into the author
@@ -59,6 +64,8 @@ pub struct AppState {
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
+    /// The comment the author line is editing; `None` when the line appends.
+    pub editing: Option<EntryId>,
     /// The math size's zoom step, `ZOOM_MIN..=ZOOM_MAX`, 0 by default:
     /// `view.zoom_in`/`view.zoom_out` step it, clamped; not an undo step. The app maps a step
     /// to the math size.
@@ -172,6 +179,15 @@ impl AppState {
     /// The highlighted entry's position (`n` of `#n`), if any.
     pub fn highlighted_position(&self) -> Option<usize> {
         self.highlight.and_then(|id| self.session.position_of(id))
+    }
+
+    /// The focused link index of the highlighted comment: [`AppState::link`]'s index while its
+    /// entry is the highlighted one, and 0 otherwise, so a comment starts from its first link.
+    pub fn link_focus(&self) -> usize {
+        match self.link {
+            Some((id, index)) if Some(id) == self.highlight => index,
+            _ => 0,
+        }
     }
 
     /// The status line's text: the message if there is one, else in Plot mode the cross (see

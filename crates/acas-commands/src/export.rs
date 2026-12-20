@@ -12,15 +12,14 @@
 //! <print_latex of entry #1> \tag*{\#1}
 //! \end{equation*}
 //!
-//! <a comment's text, escaped>
+//! <a comment's paragraph>
 //!
 //! \end{document}
 //! ```
 //!
 //! - every entry in display order, each block followed by one blank line; an expression entry
 //!   (equations and definitions included) is an `equation*` tagged with its position `\#n`, a
-//!   comment a paragraph of its text with `\ # $ % & _ { } ~ ^` escaped (`\textbackslash{}`,
-//!   `\#`, `\$`, `\%`, `\&`, `\_`, `\{`, `\}`, `\textasciitilde{}`, `\textasciicircum{}`);
+//!   comment a paragraph of its markup as LaTeX (see [`comment_latex`]);
 //! - positions count comments, as `#n` does.
 //!
 //! The command (`export.latex`): refused with `Export LaTeX: the session is empty` when there
@@ -38,7 +37,9 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use acas_expr::print_latex_in;
-use acas_session::{Body, PanePlace, Session};
+use acas_session::{
+    Body, CommentAlign, CommentDoc, CommentSize, CommentSpan, PanePlace, Session, parse_comment,
+};
 
 use crate::display::display_style;
 use crate::effect::Effect;
@@ -60,7 +61,9 @@ pub fn latex_document(session: &Session) -> String {
                 "\\begin{{equation*}}\n{} \\tag*{{\\#{position}}}\n\\end{{equation*}}\n\n",
                 print_latex_in(expr, &style)
             ),
-            Body::Comment(text) => write!(document, "{}\n\n", escape_comment(text)),
+            Body::Comment(text) => {
+                write!(document, "{}\n\n", stored_comment_latex(text, session))
+            }
         };
     }
     document.push_str("\\end{document}\n");
@@ -94,7 +97,9 @@ fn choose_export(
     files::choose(state, purpose)
 }
 
-/// Escapes a comment's text for LaTeX, character by character (see the module docs).
+/// Escapes a string for LaTeX, character by character: `\ # $ % & _ { } ~ ^` become
+/// `\textbackslash{}`, `\#`, `\$`, `\%`, `\&`, `\_`, `\{`, `\}`, `\textasciitilde{}`,
+/// `\textasciicircum{}`.
 fn escape_comment(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
@@ -113,6 +118,51 @@ fn escape_comment(text: &str) -> String {
         }
     }
     escaped
+}
+
+/// A comment ([`CommentDoc`]) as LaTeX, written by the LaTeX export and Copy as LaTeX: each
+/// text span escaped (see `escape_comment`) and wrapped for its style, each link as the
+/// entry's current position — a link stores the entry's id, so it follows the entry as
+/// positions shift (`\#?` when the entry was deleted) — the spans concatenated into one
+/// paragraph, wrapped for the size and alignment. A comment without spans gives an empty
+/// string.
+pub fn comment_latex(doc: &CommentDoc, session: &Session) -> String {
+    if doc.spans.is_empty() {
+        return String::new();
+    }
+    let mut paragraph = String::new();
+    for span in &doc.spans {
+        match span {
+            CommentSpan::Text { text, bold, italic } => {
+                let escaped = escape_comment(text);
+                let styled = match (*bold, *italic) {
+                    (true, true) => format!("\\textbf{{\\emph{{{escaped}}}}}"),
+                    (true, false) => format!("\\textbf{{{escaped}}}"),
+                    (false, true) => format!("\\emph{{{escaped}}}"),
+                    (false, false) => escaped,
+                };
+                paragraph.push_str(&styled);
+            }
+            CommentSpan::Link(id) => {
+                // The position label, `#n` or `#?`, with its `#` escaped.
+                paragraph.push_str(&escape_comment(&session.position_label(*id)));
+            }
+        }
+    }
+    let paragraph = match doc.size {
+        CommentSize::Normal => paragraph,
+        CommentSize::Medium => format!("{{\\large {paragraph}}}"),
+        CommentSize::Large => format!("{{\\Large {paragraph}}}"),
+    };
+    match doc.align {
+        CommentAlign::Left => paragraph,
+        CommentAlign::Center => format!("\\begin{{center}}{paragraph}\\end{{center}}"),
+    }
+}
+
+/// A stored comment as LaTeX: [`comment_latex`] of its parsed markup ([`parse_comment`]).
+pub(crate) fn stored_comment_latex(stored: &str, session: &Session) -> String {
+    comment_latex(&parse_comment(stored), session)
 }
 
 /// The format of a plot export.

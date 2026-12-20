@@ -1,7 +1,8 @@
-//! The server's static content: the `initialize` instructions (the usage manual), the
-//! `acas://syntax` resource — the app's own input-syntax help page rendered as markdown plus the
-//! arbitrary-constants and piecewise paragraphs, so the syntax rows cannot drift from the
-//! in-app help — and the `start_session` prompt.
+//! The server's static content: the `initialize` instructions (the usage manual; a windowed
+//! session adds a paragraph about comments), the `acas://syntax` resource — the app's own
+//! input-syntax help page rendered as markdown plus the arbitrary-constants and piecewise
+//! paragraphs, so the syntax rows cannot drift from the in-app help — and the `start_session`
+//! prompt (a windowed session adds a sentence about comments).
 
 use std::sync::LazyLock;
 
@@ -14,7 +15,8 @@ pub(crate) const ENTRIES_URI: &str = "acas://entries";
 /// The name of the start prompt.
 pub(crate) const START_SESSION: &str = "start_session";
 
-/// The usage manual served as `initialize`'s `instructions`.
+/// The usage manual served as `initialize`'s `instructions`: the text both modes share;
+/// `instructions()` appends `WINDOWED_INSTRUCTIONS` when the user watches the AkinoCAS window.
 pub(crate) const INSTRUCTIONS: &str = "\
 AkinoCAS MCP server: one stateful computer-algebra session per server process.
 
@@ -42,8 +44,23 @@ setting when set, else 10), `solve`, `check`, and the calculus wrappers `derivat
 `order`), `integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
-both required). Each takes `expr` in the input syntax and an
-optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
+both required). Note that an engine tool replies only the canonical text of its result,
+not the entry's number (`append` replies with the new `#n` line): results land at the end of
+the session in order, so call `entries` (or `entry`) to read the `#n` of a result before you
+refer to it, or ask for `format` `json`, whose `structuredContent` `entry` field
+names the first entry of the result (a reply with several results, such as `solve`,
+lands them as consecutive entries from there).
+The `solve` tool replies one result per solution, and each lands as its own entry:
+a single solution is the bare equation `x = 25`, not a one-element list, while `solve(eq, x)`
+inside an expression evaluates to the list of solutions. The solutions of an equation come in
+the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of an
+inequality are ascending. A `declare` is not a filter on `solve`: its solutions can still be
+complex or outside the declared range, so pick the admissible ones yourself. `simplify` of a
+numeric relation gives the reduced relation (`0 = 0`), not a verdict; `check` replies `true` or
+`false` with its reason. Whole-number arguments (`degree`, `order`, `digits`, `time_limit_ms`, …)
+are JSON numbers: `4`, not `\"4\"`; the expression arguments (`expr`, `lower`, `upper`, `at`, …)
+take a string or a number. Every engine tool takes `expr` in the
+input syntax and an optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `innermost_first` (the preference's default),
 which reduces sub-expressions before their parents and, when the time limit or an error stops it,
 replies with the tree so far and a `partial result` note, or `whole`, which sends the expression at
@@ -60,7 +77,8 @@ note, radix}` for an engine result, and `plot` with `json` replies `{curves, exp
 Every engine tool and `substitute` also take `transient`: the reply is the same, but no entry
 is appended — use it for scratch questions, so the session reads as the solution.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
-job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
+job and evaluates nothing (`simplify` its result for a value); like `append`, it replies with
+the new entry's `#n` line. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
 forms — no entry is added and no engine job runs. A trailing `=` (an Author guess such as
 `38*42=`) is accepted by `append` only, not by the engine tools or `parse`. `plot` samples the
 expressions in `exprs`
@@ -69,7 +87,8 @@ into one picture and replies with its `curve #n` line — `curves #1, #2: …` f
 `transient plot: …` when `transient` is true — (`format` `text` adds the SVG picture, `json`
 puts it in the `structuredContent`); each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
-the same region. One expression may give several curves: a `vector(..)` family or any list of
+the same region. The `curves #n` numbers `plot` replies count curves, not entries: call
+`entries` for the `#n` of the expressions it appended. One expression may give several curves: a `vector(..)` family or any list of
 three or more expressions is one curve per element. A 2-element list in one variable is a
 parametric curve, drawn over `t_min..t_max` (default -pi..pi), and `points` draws it as that
 many dots. A numeric pair, or a list of pairs, is drawn as dots.
@@ -127,6 +146,17 @@ returns entry `#n`'s `#n` line and a `from: …` line naming the command and the
 referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then `simplify`
 \"#1 + 2x\" — the result lands as `#2`.
 
+Comments: `append` a text that starts with `\"` adds a comment — a paragraph that explains the
+work — instead of an expression, and its reply is the new `#n` line. The markup is `**bold**`,
+`*italic*`, `# ` or `## ` at the start for a large or medium comment, `->text<-` around the
+whole text to center it, a backslash before a character to keep it plain (a `*` or `**` formats
+only where it touches the word it marks, like `*this*` or `**that**`; `6*x` and `2 * 3` stay plain
+text, and `\\*` forces a plain `*`), and `#n` to link to
+entry n (stored as the entry's id, so the link follows the entry when others are inserted, moved
+or deleted; `entries` and `entry` show the current `#n`). A comment is an entry, so it counts in
+the `#n` numbers; an empty one (`\"` alone) and a link to a missing entry are errors. No tool
+edits a comment: `undo`, then `append` it again.
+
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
 2. `append` the governing equation or relation.
@@ -142,7 +172,20 @@ Worked pattern — the area of an ellipse with horizontal diameter 4 and vertica
 `int(2*#8, x, -2, 2)`, `simplify` that entry (→ `3*pi`), `check` it equals `pi*a*b`, `approximate`
 it, and `plot` both halves. (`#n` numbers are illustrative.)";
 
-/// The `start_session` prompt's message text.
+/// The extra instructions paragraph of a windowed session, appended after `INSTRUCTIONS`: the
+/// user watches the entries and plots appear in the AkinoCAS window, so the text asks for
+/// comments that narrate the work.
+pub(crate) const WINDOWED_INSTRUCTIONS: &str = "\
+This session is windowed: the user watches the entries and plots appear in the AkinoCAS window, so
+use comments to help them make sense of your work. Put a short heading comment before each stage
+(`\"## Setting up the integral`), say in a sentence what a result means after it, say what a plot
+shows next to the `plot` call (comments are entries, so they sit between the expressions and the
+curves), and link the entries you talk about with `#n`. Keep each comment to one short paragraph,
+comment where it adds understanding, and do not comment every entry. The user can edit, move and
+delete comments like any entry, and they are saved with the session.";
+
+/// The `start_session` prompt's message text: the text both modes share; `start_session_text()`
+/// appends `WINDOWED_START_SESSION` when the user watches the AkinoCAS window.
 pub(crate) const START_SESSION_TEXT: &str = "\
 You are connected to AkinoCAS, a computer algebra system, through its MCP server. One stateful
 session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` adds a typed
@@ -169,9 +212,35 @@ takes `transient` (add the curves but no entries) and `set_view` (point the wind
 at the same region). Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
-the session, then work entry by entry. Solve step by step, one entry per step — declare, define,
-equation, derive, set up, evaluate, check, approximate, plot; see the initialize instructions for
-a worked example.";
+the session, then work entry by entry. `append` a text that starts with `\"` adds a comment (see
+the initialize instructions for the markup). Solve step by step, one entry per step — declare,
+define, equation, derive, set up, evaluate, check, approximate, plot; see the initialize
+instructions for a worked example.";
+
+/// The extra `start_session` sentence of a windowed session, appended after `START_SESSION_TEXT`:
+/// the user watches the window, so the text asks for comments as the work proceeds.
+pub(crate) const WINDOWED_START_SESSION: &str = "\
+This session is windowed: the user watches the window — comment as you work so they can follow.";
+
+/// The `initialize` instructions of a session: `INSTRUCTIONS`, plus `WINDOWED_INSTRUCTIONS` after
+/// a blank line when `windowed` holds — the user watches the AkinoCAS window.
+pub(crate) fn instructions(windowed: bool) -> String {
+    if windowed {
+        format!("{INSTRUCTIONS}\n\n{WINDOWED_INSTRUCTIONS}")
+    } else {
+        INSTRUCTIONS.to_owned()
+    }
+}
+
+/// The `start_session` prompt text of a session: `START_SESSION_TEXT`, plus
+/// `WINDOWED_START_SESSION` after a blank line when `windowed` holds.
+pub(crate) fn start_session_text(windowed: bool) -> String {
+    if windowed {
+        format!("{START_SESSION_TEXT}\n\n{WINDOWED_START_SESSION}")
+    } else {
+        START_SESSION_TEXT.to_owned()
+    }
+}
 
 /// The `acas://syntax` resource body, rendered once on first read: the app's syntax help page —
 /// title, section headings and rows of example, meaning and rule id — as markdown.
