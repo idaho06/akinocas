@@ -178,6 +178,18 @@ fn replacing_the_whole_session_clears_the_history() {
 }
 
 #[test]
+fn only_replacing_the_whole_session_moves_the_replacement_count() {
+    let (mut s, _) = abc();
+    let before = s.replacements();
+    typed(&mut s, sym("x"));
+    assert!(s.undo());
+    assert!(s.redo());
+    assert_eq!(s.replacements(), before);
+    s.replace_all(Session::new());
+    assert_eq!(s.replacements(), before + 1);
+}
+
+#[test]
 fn ids_after_a_replace_stay_unique() {
     // the replacing session issued only id 1, but this session had issued 1–3: the next id must
     // stay above both

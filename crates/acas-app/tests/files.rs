@@ -107,6 +107,22 @@ fn ctrl_o_reads_the_chosen_file() {
 }
 
 #[test]
+fn opening_a_second_file_lays_out_its_entries_afresh() {
+    // both files number their first entry 1: the formula drawn for it comes from the new file
+    let dir = tempfile::tempdir().unwrap();
+    let first = saved_file(dir.path(), "first.acas", &["a", "b + 1"]);
+    let second = saved_file(dir.path(), "second.acas", &["c^2", "d"]);
+    let chooser = FakeChooser::new();
+    let mut h = app_with(&chooser, dir.path());
+    chooser.answer(Some(first));
+    ctrl(&mut h, Key::O);
+    let before = h.state().layouts();
+    chooser.answer(Some(second));
+    ctrl(&mut h, Key::O);
+    assert_eq!(h.state().layouts(), before + 2);
+}
+
+#[test]
 fn a_cancelled_dialog_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let chooser = FakeChooser::new();
