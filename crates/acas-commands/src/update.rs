@@ -7,7 +7,10 @@ use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
     Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
 };
-use acas_session::{ArgValue, Body, EntryId, Provenance, comment_edit_line, comment_line};
+use acas_session::{
+    ArgValue, Body, EntryId, Provenance, comment_edit_line, comment_line, comment_typed,
+    parse_comment,
+};
 
 use crate::action::Action;
 use crate::args::default_args;
@@ -291,16 +294,24 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.move_up" => move_highlighted(state, Move::Up),
         "entry.move_down" => move_highlighted(state, Move::Down),
         "entry.reevaluate" => return reevaluate(state, registry),
-        "entry.copy_text" => return copy_entry(state, print_canonical),
+        "entry.copy_text" => {
+            return copy_entry(state, print_canonical, Some(CommentCopy::Typed));
+        }
         "entry.copy_latex" => {
             let style = copy_style(state);
-            return copy_entry(state, |expr| print_latex_in(expr, &style));
+            return copy_entry(
+                state,
+                |expr| print_latex_in(expr, &style),
+                Some(CommentCopy::Latex),
+            );
         }
         "entry.copy_mathml" => {
             let style = copy_style(state);
-            return copy_entry(state, |expr| {
-                print_mathml_in(expr, None, &MathTheme::default(), &style)
-            });
+            return copy_entry(
+                state,
+                |expr| print_mathml_in(expr, None, &MathTheme::default(), &style),
+                None,
+            );
         }
         "session.copy_text" => return clipboard::copy_session(state),
         "plot.copy_image" => return clipboard::copy_plot(state),
@@ -1139,21 +1150,46 @@ fn copy_style(state: &AppState) -> NumberStyle {
     display_style(state.session.settings(), state.prefs.default_digits())
 }
 
-/// `entry.copy_text` / `entry.copy_latex` (Edit menu): the highlighted entry's expression —
-/// the selected part in
-/// Select mode, else the whole entry (see [`select::target_expr`]) — printed with `print`, as
-/// one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the selection are
-/// kept. The applicability check above already refused it with
+/// How a copy command writes a highlighted comment; Copy as MathML passes none, its
+/// applicability refusing a comment before `copy_entry` runs.
+enum CommentCopy {
+    /// `entry.copy_text`: the comment as typed, its links as the current positions
+    /// ([`comment_typed`]).
+    Typed,
+    /// `entry.copy_latex`: the comment's markup as LaTeX ([`crate::export::comment_latex`]).
+    Latex,
+}
+
+/// `entry.copy_text` / `entry.copy_latex` / `entry.copy_mathml` (Edit menu): the highlighted
+/// entry as one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the
+/// selection are kept. An expression entry prints the selected part in Select mode, else the
+/// whole entry (see [`select::target_expr`]), with `print`; a comment prints as `comment`
+/// directs. The applicability check above already refused the command with
 /// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is
-/// highlighted.
-fn copy_entry(state: &AppState, print: impl Fn(&Expr) -> String) -> Vec<Effect> {
-    let Some(expr) = highlighted_expr_ref(state) else {
+/// highlighted, and Copy as MathML with `Copy as MathML: the entry is a comment` on a comment.
+fn copy_entry(
+    state: &AppState,
+    print: impl Fn(&Expr) -> String,
+    comment: Option<CommentCopy>,
+) -> Vec<Effect> {
+    let Some(id) = state.highlight else {
         return Vec::new();
     };
-    vec![Effect::CopyText(print(select::target_expr(
-        expr,
-        state.selection.as_ref(),
-    )))]
+    let Some(entry) = state.session.get(id) else {
+        return Vec::new();
+    };
+    let text = match &entry.body {
+        Body::Expr(expr) => print(select::target_expr(expr, state.selection.as_ref())),
+        Body::Comment(stored) => match comment {
+            Some(CommentCopy::Typed) => comment_typed(stored, &state.session),
+            Some(CommentCopy::Latex) => {
+                export::comment_latex(&parse_comment(stored), &state.session)
+            }
+            // Copy as MathML refuses a comment by its applicability, so this never runs.
+            None => return Vec::new(),
+        },
+    };
+    vec![Effect::CopyText(text)]
 }
 
 // ---------------------------------------------------------------- delete, move, undo, redo
