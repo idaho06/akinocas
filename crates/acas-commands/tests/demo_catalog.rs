@@ -384,6 +384,71 @@ explanation = "Empty."
     assert_eq!(error, "demo \"basics\" step 1: empty input");
 }
 
+// ---------------------------------------------------------------- comment steps
+
+#[test]
+fn an_input_that_starts_with_a_quote_is_a_comment_step() {
+    for input in ["\"A note", "  \"A note", "\"# ->Title<-", "\"see #1"] {
+        let step = only_step(&demo_with(&format!(
+            "input = '{input}'\nexplanation = \"A comment.\"\n"
+        )));
+        assert_eq!(step.action, StepAction::Comment, "{input}");
+        assert_eq!(step.input, input);
+        assert!(step.args.is_empty());
+        assert_eq!(step.expected, None);
+        assert!(!step.expected_error);
+    }
+}
+
+#[test]
+fn a_comment_step_does_not_need_an_expression() {
+    // `*` and `**` are markup in a comment, not an unfinished product.
+    only_step(&demo_with(
+        "input = '\"a **bold** word and an *italic* one'\nexplanation = \"Markup.\"\n",
+    ));
+}
+
+#[test]
+fn an_empty_comment_step() {
+    for input in ["\"", "\"   "] {
+        let error = decode(&demo_with(&format!(
+            "input = '{input}'\nexplanation = \"Empty.\"\n"
+        )))
+        .unwrap_err();
+        assert_eq!(error, "demo \"basics\" step 1: empty comment", "{input:?}");
+    }
+}
+
+#[test]
+fn a_comment_step_takes_no_action_arguments_or_expectation() {
+    for (extra, message) in [
+        ("action = \"append\"", "a comment step takes no action"),
+        (
+            "action = \"algebra.simplify\"",
+            "a comment step takes no action",
+        ),
+        ("expected = \"x\"", "a comment step has no expected result"),
+        (
+            "expected_error = true",
+            "a comment step cannot be an expected error",
+        ),
+        (
+            "[demo.steps.args]\ntrig = \"Expand\"",
+            "a comment step takes no arguments",
+        ),
+    ] {
+        let error = decode(&demo_with(&format!(
+            "input = '\"A note'\nexplanation = \"A comment.\"\n{extra}\n"
+        )))
+        .unwrap_err();
+        assert_eq!(
+            error,
+            format!("demo \"basics\" step 1: {message}"),
+            "{extra}"
+        );
+    }
+}
+
 #[test]
 fn an_empty_explanation() {
     let error = decode(&demo_with(

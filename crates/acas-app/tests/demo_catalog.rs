@@ -12,7 +12,7 @@ use acas_commands::{
 use acas_engine::{CancelToken, Engine};
 use acas_expr::parser::parse;
 use acas_expr::print_canonical;
-use acas_session::Provenance;
+use acas_session::{Body, Provenance, comment_edit_line};
 use acas_symplex::SymplexEngine;
 
 fn registry() -> Registry {
@@ -75,6 +75,26 @@ fn every_shipped_step_gives_its_declared_result() {
                     .is_some_and(|message| message.kind == MessageKind::Error);
                 if !error {
                     wrong.push(format!("{where_}: expected an error, got {actual:?}"));
+                }
+            } else if matches!(step.action, StepAction::Comment) {
+                // A comment step appends exactly one comment, which types back as the step's
+                // input (shipped comment inputs have no leading space and no closing quote).
+                match new {
+                    [entry] => match &entry.body {
+                        Body::Comment(stored) => {
+                            let typed = comment_edit_line(stored, &state.session);
+                            if typed != step.input.trim() {
+                                wrong.push(format!(
+                                    "{where_}: the comment types back as {typed:?}, not {:?}",
+                                    step.input
+                                ));
+                            }
+                        }
+                        Body::Expr(_) => {
+                            wrong.push(format!("{where_}: an expression, not a comment"))
+                        }
+                    },
+                    _ => wrong.push(format!("{where_}: expected one new comment entry")),
                 }
             } else if matches!(step.action, StepAction::Append) {
                 let input = new
@@ -168,5 +188,31 @@ fn a_demo_appends_to_a_session_with_entries() {
         state.session.settings(),
         &settings,
         "the settings are untouched"
+    );
+}
+
+#[test]
+fn the_comments_demo_is_shipped() {
+    let catalog = Catalog::embedded().expect("the embedded catalog decodes");
+    let demo = catalog
+        .demos()
+        .iter()
+        .find(|demo| demo.id == "comments")
+        .expect("a comments demo");
+    assert_eq!(demo.title, "Comments");
+    let comments = demo
+        .steps
+        .iter()
+        .filter(|step| matches!(step.action, StepAction::Comment))
+        .count();
+    assert!(comments >= 4, "only {comments} comment steps");
+    // The first step is a calculation, so `#1` is a real entry for the first link.
+    assert!(matches!(demo.steps[0].action, StepAction::Command(_)));
+    // Links: some comment links to an entry (the walk above fails a link that does not resolve).
+    assert!(
+        demo.steps
+            .iter()
+            .any(|step| matches!(step.action, StepAction::Comment) && step.input.contains('#')),
+        "no comment step links to an entry"
     );
 }

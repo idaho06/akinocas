@@ -92,6 +92,98 @@ fn an_input_only_step_appends_and_waits() {
     assert!(state.message.is_none());
 }
 
+/// One comment step.
+const COMMENT_STEP: &str = r#"
+input = '"A **note** on the entry'
+explanation = "A comment."
+"#;
+
+/// One comment step that links to entry 1.
+const LINK_STEP: &str = r#"
+input = '"see #1'
+explanation = "A link."
+"#;
+
+/// One comment step that links to an entry that does not exist.
+const MISSING_LINK_STEP: &str = r#"
+input = '"see #9'
+explanation = "A broken link."
+"#;
+
+#[test]
+fn a_comment_step_appends_a_comment_and_waits() {
+    let mut state = AppState::new();
+    let effects = play(&mut state, &[COMMENT_STEP]);
+    assert!(effects.is_empty());
+    assert_eq!(state.session.entries().len(), 1);
+    let entry = &state.session.entries()[0];
+    assert_eq!(
+        entry.body,
+        acas_session::Body::Comment("A **note** on the entry".to_string())
+    );
+    assert_eq!(state.highlight, Some(entry.id));
+    let playback = playing(&state);
+    assert_eq!(playback.phase, DemoPhase::Waiting);
+    assert_eq!(playback.job, None);
+    assert!(!state.busy());
+    assert!(state.message.is_none());
+}
+
+#[test]
+fn a_link_in_a_comment_step_is_stored_as_the_entry_id() {
+    let mut state = AppState::new();
+    play(&mut state, &[APPEND_STEP, LINK_STEP]);
+    let first = state.session.entries()[0].id;
+    demo::next(&mut state, &registry());
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(
+        state.session.entries()[1].body,
+        acas_session::Body::Comment(format!("see #{{{}}}", first.0))
+    );
+    assert!(state.message.is_none());
+}
+
+#[test]
+fn a_comment_step_with_a_missing_link_fails_and_appends_nothing() {
+    let mut state = AppState::new();
+    play(&mut state, &[APPEND_STEP, MISSING_LINK_STEP]);
+    demo::next(&mut state, &registry());
+    assert_eq!(state.session.entries().len(), 1, "no comment was appended");
+    assert!(status(&state).contains("no entry #9"), "{}", status(&state));
+    let message = state.message.as_ref().expect("a message");
+    assert_eq!(message.kind, MessageKind::Error);
+    assert_eq!(playing(&state).phase, DemoPhase::Waiting);
+}
+
+#[test]
+fn an_all_runs_through_comment_steps() {
+    let mut state = AppState::new();
+    play(
+        &mut state,
+        &[APPEND_STEP, COMMENT_STEP, LINK_STEP, COMMENT_STEP],
+    );
+    let effects = demo::all(&mut state, &registry());
+    assert!(effects.is_empty());
+    assert!(matches!(state.demo, DemoStatus::Inactive));
+    assert_eq!(status(&state), "Demo finished");
+    assert_eq!(state.session.entries().len(), 4);
+}
+
+#[test]
+fn a_comment_step_is_one_undo_step_and_keeps_the_old_entries() {
+    let mut state = AppState::new();
+    let expr = parse("a + b", &ParseContext::default()).expect("parses");
+    let old = state
+        .session
+        .append(expr, Some("a + b".to_string()), Provenance::Authored);
+    state.highlight = Some(old);
+    play(&mut state, &[COMMENT_STEP]);
+    assert_eq!(state.session.entries().len(), 2);
+    assert!(state.session.undo());
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(state.session.entries()[0].id, old);
+}
+
 #[test]
 fn a_second_start_is_refused_while_a_demo_is_playing() {
     let mut state = AppState::new();
