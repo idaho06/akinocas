@@ -828,6 +828,27 @@ fn the_instructions_explain_comments_without_a_window() {
 }
 
 #[test]
+fn the_instructions_say_what_the_engine_tools_reply() {
+    let mut s = Server::spawn();
+    let init = s.request(1, "initialize", init_params());
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("instructions present");
+    for needle in [
+        // The reply of an engine tool has no entry number: `entries` gives it.
+        "an engine tool replies only the canonical text",
+        "call `entries`",
+        // A single solution is a bare equation, not a one-element list.
+        "a single solution is the bare equation",
+    ] {
+        assert!(
+            instructions.contains(needle),
+            "instructions lack {needle:?}: {instructions}"
+        );
+    }
+}
+
+#[test]
 fn the_start_prompt_and_the_append_description_mention_comments() {
     let mut s = Server::spawn();
     s.handshake();
