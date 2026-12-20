@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use acas_commands::{
-    Action, AppState, CommandId, DEFAULT_TIME_LIMIT_MS, Effect, JobId, Mode, Registry, update,
+    Action, AppState, CommandId, DEFAULT_TIME_LIMIT_MS, Effect, JobId, Mode, Registry, Setting,
+    update,
 };
 use acas_engine::{
     AngleUnit, Assumption, Domain, EngineError, EngineOp, EngineOutput, EngineRequest,
@@ -282,6 +283,30 @@ fn a_result_is_appended_with_its_provenance_and_highlighted() {
     );
     assert_eq!(state.highlight, Some(entry.id));
     assert_eq!(status(&state), "Simplify(#1)");
+}
+
+#[test]
+fn a_result_records_the_settings_its_job_ran_with() {
+    let mut state = with_entries(&["x^2 = 4"]);
+    let (id, _) = start(&mut state, "algebra.solve");
+    // The domain changes while the job runs.
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::SetSetting(Setting::Domain(acas_session::Domain::Complex)),
+    );
+    assert_eq!(
+        state.session.settings().domain,
+        acas_session::Domain::Complex
+    );
+    done(&mut state, id, results(&["x = 2", "x = -2"]));
+    assert_eq!(state.session.entries().len(), 3);
+    for entry in &state.session.entries()[1..] {
+        let Provenance::Command { settings, .. } = &entry.provenance else {
+            panic!("a command entry: {:?}", entry.provenance);
+        };
+        assert_eq!(settings.domain, acas_session::Domain::Real, "{entry:?}");
+    }
 }
 
 #[test]
