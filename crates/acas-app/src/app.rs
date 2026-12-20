@@ -21,7 +21,7 @@ use acas_expr::parser::parse_input;
 use acas_expr::{Expr, NumberStyle, Path};
 use acas_keys::{KeyEvent, KeyMachine, KeyMap, KeyOutcome};
 use acas_render::{DisplayList, LoadedFont, MathFont, RenderError};
-use acas_session::{Entry, Session};
+use acas_session::{Entry, Session, comment_line};
 use acas_symplex::SymplexEngine;
 use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
@@ -732,7 +732,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export, the clipboard
     /// copy and the view export need a screenshot, so they start one ([`Self::request_shot`]) and
     /// are finished on a later frame in [`Self::show`]. An accept of the author line that
-    /// fails to parse is marked, so the line shows the error.
+    /// fails — an expression that does not parse, a comment with a link to a missing entry —
+    /// is marked, so the line shows the error.
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
         // Whether this is an accept of the author line, noted before the action is moved.
         let accept = matches!(&action, Action::Run(id) if is_accept_command(id));
@@ -1012,21 +1013,36 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// Error display: when an accept of the author line (`author.accept` /
     /// `author.accept_simplify`) leaves the app in Author mode with the line unchanged because
-    /// it does not parse, put the caret at the error's span start through the text edit's
-    /// stored state, and remember the failed text
-    /// and its error span, so [`crate::author::show`] underlines the span while the text is
-    /// unchanged. A line that parses (accepted, or a trailing-`=` guess refused while a job
-    /// runs) and a blank line mark nothing.
+    /// it failed — an expression that does not parse, a comment with a link to a missing
+    /// entry —, put the caret at the error's span start through the text edit's stored state,
+    /// and remember the failed text and its error span, so [`crate::author::show`] underlines
+    /// the span while the text is unchanged. A line that is accepted (a parsed expression, a
+    /// stored comment, a trailing-`=` guess refused while a job runs) and a blank line mark
+    /// nothing; while the line edits a comment, a line that is not a comment marks nothing
+    /// either — the app refuses it with a message instead.
     fn mark_parse_error(&mut self, ctx: &egui::Context) {
         if self.state.mode != Mode::Author || self.state.author.trim().is_empty() {
             return;
         }
-        // The line is parsed borrowed; its text is cloned only for the mark, i.e. when it fails.
-        let Err(error) = parse_input(&self.state.author, &self.state.session.parse_context())
-        else {
-            return;
+        // The line is classified and parsed borrowed; its text is cloned only for the mark,
+        // i.e. when it fails. A comment's error span counts the bytes of the line, as
+        // `ErrorMark::new` expects.
+        let span = match comment_line(&self.state.author, &self.state.session) {
+            Some(Err(error)) => error.span,
+            // A comment that stores cleanly marks nothing; while the line edits a comment, a
+            // line that is not a comment is refused with a message instead of an underline.
+            Some(Ok(_)) => return,
+            None if self.state.editing.is_some() => return,
+            None => {
+                let Err(error) =
+                    parse_input(&self.state.author, &self.state.session.parse_context())
+                else {
+                    return;
+                };
+                error.span
+            }
         };
-        let mark = ErrorMark::new(self.state.author.clone(), error.span);
+        let mark = ErrorMark::new(self.state.author.clone(), span);
         crate::form::set_caret(
             ctx,
             author_id(),

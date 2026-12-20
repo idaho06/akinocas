@@ -1,8 +1,13 @@
 //! The author line: the text field in the bottom panel, with the live preview of the
-//! current text below it — typeset when it parses, the parse error with its hint when it does
-//! not. Error display: a failed accept underlines the error span in the error colour
-//! (see [`ErrorMark`]). Per-frame cost: the preview is parsed and laid out once per edit,
-//! keyed by the author text, the session's entries revision and settings and the math size.
+//! current text below it. A comment line (see [`comment_line`]) previews as its formatted
+//! markup — the text runs in their faces and sizes, the links as the entries' current
+//! position labels —, an empty comment as nothing, and a link to a missing entry as the
+//! error with its hint; any other line previews typeset when it parses, the parse error
+//! with its hint when it does not. Error display: a failed accept underlines the error span
+//! in the error colour (see [`ErrorMark`]). Per-frame cost: the text is classified and
+//! parsed once per edit, keyed by the author text, the session's entries revision and
+//! settings and the math size; a comment's layout job is built from the cached markup each
+//! frame, since its wrap width and colours come from the ui.
 //!
 //! The field's hint ([`hint`]: `Enter: append · Esc: cancel`, or `Enter: replace · Esc: cancel`
 //! while the line edits a comment) is set only while the mode is
@@ -16,12 +21,13 @@ use acas_commands::CommandId;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
-use acas_session::{Session, SessionSettings};
+use acas_session::{CommentDoc, Session, SessionSettings, comment_line, parse_comment};
 use eframe::egui;
 use egui::text::{ByteIndex, CCursor, CharIndex};
 use egui::text_selection::text_cursor_state::char_index_from_byte_index;
 
 use crate::app::{FormulaPainter, author_id};
+use crate::comment_layout::{CommentColors, comment_layout};
 use crate::paint::PaintColors;
 
 /// The stroke width of the error underline, in points.
@@ -50,10 +56,13 @@ pub(crate) struct Output {
 
 /// Draws the author line into `ui`: the single-line text field (full width, focused as
 /// [`author_id`] in Author mode), the error underline under it when `mark` is
-/// set, and below it the preview of the current text when it is not blank — from
-/// `preview`'s cache while the text, the session's entries revision and settings and the
-/// math size are unchanged, re-parsed and re-laid out (through `painter`, so counted) when
-/// any changes.
+/// set, and below it the preview of the current text when it is not blank — a comment line
+/// as its formatted markup (nothing for an empty comment, the error for a missing link), any
+/// other line typeset when it parses, the parse error with its hint when it does not. The
+/// preview comes from `preview`'s cache while the text, the session's entries revision and
+/// settings and the math size are unchanged, re-classified and re-parsed when any changes: an
+/// expression is laid out through `painter` (so counted), a comment's job is built each frame
+/// from the cached markup, as its wrap width and colours come from the ui.
 ///
 /// The text field edits a copy of `author`: the edited text and the click are returned in the
 /// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
@@ -108,25 +117,39 @@ pub(crate) fn show(
             ));
         }
         if let Some(cached) = preview.as_ref() {
-            match (&cached.parsed, &cached.list) {
-                (Ok(_), Some(list)) => {
-                    let fm = painter.formula_box(list, ui.ctx().pixels_per_point());
-                    painter.paint_list_inline(
-                        ui,
-                        list,
-                        fm,
-                        PaintColors::from_visuals(ui.visuals()),
-                    );
-                }
-                (Ok(expr), None) => {
-                    ui.label(print_canonical(expr));
-                }
-                (Err(err), _) => {
-                    ui.label(err.kind.to_string());
-                    if let Some(hint) = &err.hint {
-                        ui.label(hint.to_string());
+            match &cached.content {
+                PreviewContent::Expr { parsed, list } => match (parsed, list) {
+                    (Ok(_), Some(list)) => {
+                        let fm = painter.formula_box(list, ui.ctx().pixels_per_point());
+                        painter.paint_list_inline(
+                            ui,
+                            list,
+                            fm,
+                            PaintColors::from_visuals(ui.visuals()),
+                        );
                     }
+                    (Ok(expr), None) => {
+                        ui.label(print_canonical(expr));
+                    }
+                    (Err(err), _) => show_error(ui, err),
+                },
+                PreviewContent::Comment(doc) => {
+                    let job = comment_layout(
+                        doc,
+                        session,
+                        egui::TextStyle::Body.resolve(ui.style()).size,
+                        CommentColors {
+                            ink: ui.visuals().text_color(),
+                            link: ui.visuals().hyperlink_color,
+                            dim: ui.visuals().weak_text_color(),
+                        },
+                        ui.available_width(),
+                    )
+                    .job;
+                    ui.label(job);
                 }
+                PreviewContent::EmptyComment => {}
+                PreviewContent::CommentError(err) => show_error(ui, err),
             }
         }
     }
@@ -136,10 +159,20 @@ pub(crate) fn show(
     }
 }
 
+/// Shows a failed line's error as the preview: the error's message and its hint, if it has
+/// one — what an expression that does not parse and a comment with a missing link preview as.
+fn show_error(ui: &mut egui::Ui, error: &ParseError) {
+    ui.label(error.kind.to_string());
+    if let Some(hint) = &error.hint {
+        ui.label(hint.to_string());
+    }
+}
+
 /// The author line's error mark: the text and the error span of the last accept
 /// (`author.accept` / `author.accept_simplify`) that left the line in Author mode because it
-/// did not parse. While the author text still equals `text`, [`show`] underlines `span` in the
-/// error colour; any edit of the text drops the mark.
+/// did not parse or, for a comment, linked a missing entry. While the author text still
+/// equals `text`, [`show`] underlines `span` in the error colour; any edit of the text drops
+/// the mark.
 pub(crate) struct ErrorMark {
     /// The author text at the failed accept.
     pub(crate) text: String,
@@ -196,9 +229,9 @@ fn underline_span(
 }
 
 /// The author preview's cached state: the last preview, keyed by the author text, the
-/// session's entries revision and settings (what the parse depends on: `#n` references,
-/// names, input mode) and the math size, so an unchanged text at the same size is neither
-/// re-parsed nor re-laid out.
+/// session's entries revision and settings (what the classification and the parse depend on:
+/// `#n` references, names, input mode) and the math size, so an unchanged text at the same
+/// size is neither re-classified nor re-parsed.
 pub(crate) struct Preview {
     /// The author text this preview was computed from.
     text: String,
@@ -211,18 +244,39 @@ pub(crate) struct Preview {
     /// The math size this preview was laid out at, as bits (f32 is not `Eq`) — another zoom
     /// step re-lays the preview out.
     size: u32,
-    /// The parse of `text`: the expression, or the error to show — kept, so an unchanged invalid
-    /// text is not re-parsed.
-    parsed: Result<Expr, ParseError>,
-    /// The laid-out preview, laid out once per key through the painter's cache; `None` = the
-    /// layout failed (shown as canonical text).
-    list: Option<Arc<DisplayList>>,
+    /// What the text previews as, classified and parsed once per key.
+    content: PreviewContent,
+}
+
+/// What the author text previews as — [`Preview`] caches it per key, so an unchanged text is
+/// neither re-classified nor re-parsed: an expression line's parse and laid-out formula, or a
+/// comment line's parsed markup.
+enum PreviewContent {
+    /// An expression line: the parse of the text and its laid-out formula.
+    Expr {
+        /// The expression, or the error to show — kept, so an unchanged invalid text is not
+        /// re-parsed.
+        parsed: Result<Expr, ParseError>,
+        /// The laid-out preview, laid out once per key through the painter's cache; `None` =
+        /// the parse failed or the layout did (shown as canonical text).
+        list: Option<Arc<DisplayList>>,
+    },
+    /// A comment line: the parsed markup, laid out through [`comment_layout`] each frame — its
+    /// wrap width and colours come from the ui, which the cache key does not cover.
+    Comment(CommentDoc),
+    /// An empty comment: nothing to preview.
+    EmptyComment,
+    /// A comment line with a link to a missing entry: the error, shown like a parse error — no
+    /// raw text is previewed.
+    CommentError(ParseError),
 }
 
 impl Preview {
-    /// Parses `author` in `session`'s context and lays the result out through `painter` at its
-    /// em size (counted in [`crate::app::AkinoApp::layouts`]), cached under the key
-    /// (`author`, `entries_revision`, `settings`, size).
+    /// Classifies `author` in `session`'s context (see [`comment_line`]) and parses it once,
+    /// cached under the key (`author`, `entries_revision`, `settings`, size): a comment line
+    /// previews as its parsed markup — nothing when it is empty, the link error when a link
+    /// points at a missing entry —, any other line as its expression parse, laid out through
+    /// `painter` at its em size (counted in [`crate::app::AkinoApp::layouts`]).
     fn build(
         author: &str,
         entries_revision: u64,
@@ -230,18 +284,25 @@ impl Preview {
         session: &Session,
         painter: &mut FormulaPainter<'_>,
     ) -> Self {
-        let parsed = parse_author(author, session);
-        let list = match &parsed {
-            Ok(expr) => painter.layout_preview(expr),
-            Err(_) => None,
+        let content = match comment_line(author, session) {
+            Some(Ok(stored)) if stored.is_empty() => PreviewContent::EmptyComment,
+            Some(Ok(stored)) => PreviewContent::Comment(parse_comment(&stored)),
+            Some(Err(error)) => PreviewContent::CommentError(error),
+            None => {
+                let parsed = parse_author(author, session);
+                let list = match &parsed {
+                    Ok(expr) => painter.layout_preview(expr),
+                    Err(_) => None,
+                };
+                PreviewContent::Expr { parsed, list }
+            }
         };
         Self {
             text: author.to_string(),
             entries_revision,
             settings,
             size: painter.size_bits(),
-            parsed,
-            list,
+            content,
         }
     }
 }
