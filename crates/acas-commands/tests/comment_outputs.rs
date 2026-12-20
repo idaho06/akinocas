@@ -118,6 +118,16 @@ fn a_comment_is_written_as_latex() {
 }
 
 #[test]
+fn a_multiplication_sign_in_a_comment_is_not_emphasis_in_latex() {
+    let s = Session::new();
+    assert_eq!(latex_of("a 6*x^2 + 11*x b", &s), "a 6*x^2 + 11*x b");
+    assert_eq!(
+        latex_of("f(x) = 6*x and *this* matters", &s),
+        "f(x) = 6*x and \\emph{this} matters"
+    );
+}
+
+#[test]
 fn a_link_to_a_deleted_entry_is_written_as_a_question_mark() {
     let mut s = Session::new();
     let first = typed(&mut s, "x");

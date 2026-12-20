@@ -140,6 +140,49 @@ fn a_marker_that_never_closes_is_literal() {
 }
 
 #[test]
+fn a_marker_inside_or_between_words_is_plain_text() {
+    for stored in [
+        "6*x^2 + 11*x",
+        "2 * 3 * 4",
+        "a*b*c",
+        "3**2 + 4**2",
+        "x*y + z*w",
+        "* a*",
+        "*b*s",
+        "**a**b",
+        "α*β*γ",
+    ] {
+        assert_eq!(
+            parse_comment(stored),
+            plain(vec![text(stored)]),
+            "{stored:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marker_that_touches_its_word_still_formats() {
+    for (stored, expected) in [
+        ("a *b* c", vec![text("a "), italic("b"), text(" c")]),
+        ("(*b*)", vec![text("("), italic("b"), text(")")]),
+        ("*b*,", vec![italic("b"), text(",")]),
+        ("**b**.", vec![bold("b"), text(".")]),
+        ("*a * b*", vec![italic("a * b")]),
+        ("**3*x** is bold", vec![bold("3*x"), text(" is bold")]),
+        (
+            "f(x) = 6*x^2 and *this* matters",
+            vec![text("f(x) = 6*x^2 and "), italic("this"), text(" matters")],
+        ),
+        (
+            "ángulo **α** y *β*",
+            vec![text("ángulo "), bold("α"), text(" y "), italic("β")],
+        ),
+    ] {
+        assert_eq!(parse_comment(stored), plain(expected), "{stored:?}");
+    }
+}
+
+#[test]
 fn a_backslash_makes_the_next_character_literal() {
     for (stored, expected) in [
         (r"a\*b", vec![text("a*b")]),
