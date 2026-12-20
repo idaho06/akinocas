@@ -1081,12 +1081,8 @@ enum Move {
 }
 
 /// `entry.move_up` / `entry.move_down` (`direction` picks which): moves the highlighted entry
-/// one place up or down — [`acas_session::Session::move_to`] records one undo step — and the
-/// highlight stays on the entry, the same id, so it follows it to its new position. At an end
-/// the move is refused and nothing changes, not even the session's revision: the first entry cannot move up (`Move entry up: already the first
-/// entry`) and the last cannot move down (`Move entry down: already the last entry`). The
-/// applicability check above already refused the command with `Move entry up: no entry
-/// highlighted` when nothing is highlighted.
+/// one place up or down; the highlight stays on the entry. At an end the move is refused and
+/// nothing changes.
 fn move_highlighted(state: &mut AppState, direction: Move) {
     let Some(id) = state.highlight else {
         return;
@@ -1107,8 +1103,7 @@ fn move_highlighted(state: &mut AppState, direction: Move) {
         }
         Move::Down => position + 1,
     };
-    // `position` lies in `1..=len` and `target` one step inside it, so the entry exists and
-    // the position is in range; an error leaves the order unchanged.
+    // The entry exists and `target` is in `1..=len`; an error leaves the order unchanged.
     let _ = state.session.move_to(id, target);
 }
 
