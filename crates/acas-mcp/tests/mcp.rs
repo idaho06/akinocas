@@ -840,12 +840,38 @@ fn the_instructions_say_what_the_engine_tools_reply() {
         "call `entries`",
         // A single solution is a bare equation, not a one-element list.
         "a single solution is the bare equation",
+        // The `json` reply names the entry of the result.
+        "whose `structuredContent` `entry` field names the entry",
+        // The solutions of an equation are in the engine's order.
+        "not sorted",
+        // `substitute` evaluates nothing and replies like `append`.
+        "evaluates nothing",
     ] {
         assert!(
             instructions.contains(needle),
             "instructions lack {needle:?}: {instructions}"
         );
     }
+}
+
+#[test]
+fn the_substitute_description_says_what_it_replies() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let tools = s.request(2, "tools/list", json!({}));
+    let substitute = tools["result"]["tools"]
+        .as_array()
+        .expect("a tools array")
+        .iter()
+        .find(|tool| tool["name"] == json!("substitute"))
+        .expect("the substitute tool");
+    let description = substitute["description"].as_str().expect("a description");
+    // It appends an entry and replies its line (the canonical text only with `transient`),
+    // and it evaluates nothing.
+    for needle in ["`#n` line", "`transient`", "nothing is evaluated"] {
+        assert!(description.contains(needle), "{needle:?} in {description}");
+    }
+    assert!(!description.contains("LaTeX"), "{description}");
 }
 
 #[test]
