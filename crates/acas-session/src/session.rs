@@ -26,8 +26,9 @@ pub(crate) struct Document {
 
 /// The open document with its derived state: the definitions it makes, the id counter, an
 /// undo history of at most [`crate::UNDO_LIMIT`] steps, the plot's view and the pane's
-/// place, and the revision counters. Two sessions are equal when their documents are; the
-/// history, the id counter, the view, the pane and the revisions are not compared.
+/// place, and the revision and replacement counters. Two sessions are equal when their
+/// documents are; the history, the id counter, the view, the pane and the counters are not
+/// compared.
 #[derive(Clone, Debug)]
 pub struct Session {
     doc: Document,
@@ -47,6 +48,8 @@ pub struct Session {
     revision: u64,
     /// How many entries changes have been recorded; see [`Session::entries_revision`].
     entries_revision: u64,
+    /// How many whole-session replacements have been recorded; see [`Session::replacements`].
+    replacements: u64,
 }
 
 impl Default for Session {
@@ -63,6 +66,7 @@ impl Default for Session {
             last_pane: PanePlace::Beside,
             revision: 0,
             entries_revision: 0,
+            replacements: 0,
         }
     }
 }
@@ -108,6 +112,7 @@ impl Session {
             last_pane: PanePlace::Beside,
             revision: 0,
             entries_revision: 0,
+            replacements: 0,
         }
     }
 
@@ -211,6 +216,7 @@ impl Session {
         self.last_pane = other.last_pane;
         self.revision += 1;
         self.entries_revision += 1;
+        self.replacements += 1;
     }
 
     /// Undoes the last change. Returns whether there was one.
@@ -245,6 +251,14 @@ impl Session {
     /// to notify `acas://entries` subscribers.
     pub fn entries_revision(&self) -> u64 {
         self.entries_revision
+    }
+
+    /// The replacement count: how many whole-session replacements ([`Session::replace_all`])
+    /// have been recorded. Entry ids are only unique within one replacement — a loaded file
+    /// numbers its entries from 1 — so a cache keyed by entry id starts over when this count
+    /// moves. An append, an undo, a redo, a delete or an edit does not move it.
+    pub fn replacements(&self) -> u64 {
+        self.replacements
     }
 
     /// Whether there is a change to undo.

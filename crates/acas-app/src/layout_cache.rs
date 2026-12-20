@@ -2,10 +2,11 @@
 //! into, keyed by `(EntryId, Option<Path>, em size, number style)`, plus a counter of the
 //! actual layouts.
 //!
-//! Entries never change after they are appended, so an entry's formula is laid out at most
-//! once per selection — and the selection is part of the key, so a future Select highlight gets
-//! its own entry and never shows a stale list. Layout failures are cached too, so a failing
-//! formula is not retried on every frame.
+//! An entry's formula is laid out at most once per selection — and the selection is part of
+//! the key, so a future Select highlight gets its own entry and never shows a stale list.
+//! Layout failures are cached too, so a failing formula is not retried on every frame. Entry
+//! ids are only unique within one session replacement, so the app starts a new cache whenever
+//! the session is replaced.
 //!
 //! The em size is part of the key too (as bits, `f32` is not `Eq`), so a zoom step re-lays every
 //! formula out at the new size instead of showing a stale list. The font is still assumed never

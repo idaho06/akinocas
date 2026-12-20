@@ -79,9 +79,12 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// the chosen row the palette last scrolled into view, so it scrolls only when the
     /// selection changes and a mouse-wheel scroll of the list is not fought every frame.
     palette_scrolled: Option<usize>,
-    /// The layout cache: every entry's formula laid out at most once per selection, plus
-    /// the counter [`Self::layouts`] reports.
+    /// The layout cache: every entry's formula laid out at most once per selection, plus its
+    /// share of the counter [`Self::layouts`] reports.
     cache: LayoutCache,
+    /// The layouts the replaced caches counted — a font change and a whole-session replacement
+    /// each start a new cache — so [`Self::layouts`] counts since the app started.
+    replaced_layouts: u64,
     /// The author preview's cached state: the last preview, keyed by the author text,
     /// the session's entry count and the math size.
     preview: Option<Preview>,
@@ -90,6 +93,10 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     error_mark: Option<ErrorMark>,
     /// The entry list's cached label metrics, for the row heights.
     rows: EntryRows,
+    /// The session's replacement count as last seen in [`Self::show`]: when it moves, the
+    /// session was replaced whole and the formula caches start over, since entry ids are
+    /// only unique within one replacement.
+    seen_replacements: u64,
     /// The engine host: runs engine jobs on their own thread, started lazily with the
     /// first job; its replies are drained at the start of every frame and it records every
     /// request sent, timing every job for the status line's time part.
@@ -216,10 +223,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
         let registry = Registry::builtin().restricted_to(&SymplexEngine::new().capabilities());
         let keymap = KeyMap::defaults(&registry);
         let menus: Rc<[Menu]> = registry.menus().into();
+        let state = AppState::new();
+        let seen_replacements = state.session.replacements();
         Ok(Self {
             font: LoadedFont::new(MathFont::default())?,
             glyphs: AtlasTextures::default(),
-            state: AppState::new(),
+            state,
             registry,
             keymap,
             menus,
@@ -228,9 +237,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
             scrolled_to: ScrolledTo::new(),
             palette_scrolled: None,
             cache: LayoutCache::new(),
+            replaced_layouts: 0,
             preview: None,
             error_mark: None,
             rows: EntryRows::new(),
+            seen_replacements,
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
             form: Form::new(),
@@ -280,26 +291,34 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// Applies the preferences' math font: the
     /// font switches through [`MathFont::by_name`] and [`LoadedFont::new`] — an unknown name
     /// keeps the current font, and a load failure adds the issue `preferences: math_font:
-    /// <error>` to `issues` — and the layout cache and the author preview start over when the
-    /// font changes, since they assume the font never changes. The math size needs nothing
-    /// here: [`Self::math_size`] reads the preferences.
+    /// <error>` to `issues` — and the formula caches start over when the font changes, since
+    /// they assume the font never changes. The math size needs nothing here:
+    /// [`Self::math_size`] reads the preferences.
     fn apply_font(&mut self, prefs: &Preferences, issues: &mut Vec<String>) {
         if let Some(font) = MathFont::by_name(&prefs.math_font) {
             match LoadedFont::new(font) {
                 Ok(loaded) => {
-                    // The layout cache and the author preview assume the font never changes:
-                    // start them over when the new font is not the current one.
+                    // The formula caches assume the font never changes: start them over when
+                    // the new font is not the current one.
                     if loaded.font().name != self.font.font().name {
-                        self.cache = LayoutCache::new();
-                        self.preview = None;
-                        // The rows' heights were measured through the old font.
-                        self.rows = EntryRows::new();
+                        self.reset_formula_caches();
                     }
                     self.font = loaded;
                 }
                 Err(error) => issues.push(format!("preferences: math_font: {error}")),
             }
         }
+    }
+
+    /// Starts the formula caches over — the layout cache, the entry list's row metrics and
+    /// the author preview. A font change invalidates them all, and so does a whole-session
+    /// replacement: entry ids are only unique within one replacement. The layout count carries
+    /// over, so [`Self::layouts`] counts since the app started.
+    fn reset_formula_caches(&mut self) {
+        self.replaced_layouts += self.cache.layouts();
+        self.cache = LayoutCache::new();
+        self.rows = EntryRows::new();
+        self.preview = None;
     }
 
     /// The app with the commands `ids` greyed (tests grey one with this): the registry and the
@@ -437,6 +456,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // The command palette's query field: in Palette mode it holds the focus, like the
         // author line's and a form field's.
         crate::palette::focus(&self.state, &ctx);
+        // A whole-session replacement — the command-line open, an MCP reset, the dialog's
+        // answer, File ▸ New from the keyboard, all dispatched above — brings entries whose
+        // ids are only unique within one replacement, so the formula caches keyed by entry id
+        // start over before any panel draws them.
+        let replacements = self.state.session.replacements();
+        if replacements != self.seen_replacements {
+            self.reset_formula_caches();
+            self.seen_replacements = replacements;
+        }
         // The menu bar:
         // declared first, as the window's top panel.
         let menu_panel = egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui, &menus));
@@ -1055,7 +1083,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// How many times a formula was laid out (MathML, parse and layout) since the app started:
     /// the entries and the author preview. A repaint that changes nothing adds none.
     pub fn layouts(&self) -> u64 {
-        self.cache.layouts()
+        self.replaced_layouts + self.cache.layouts()
     }
 
     /// Whether an engine job is running (the engine works on its own thread).
