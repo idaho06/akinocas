@@ -798,7 +798,7 @@ fn getting_start_session_returns_its_messages() {
 }
 
 /// The needles every instructions text holds about comments, in both modes.
-const COMMENT_NEEDLES: [&str; 7] = [
+const COMMENT_NEEDLES: [&str; 8] = [
     "Comments:",
     "starts with `\"`",
     "`**bold**`",
@@ -806,6 +806,7 @@ const COMMENT_NEEDLES: [&str; 7] = [
     "`->text<-`",
     "`#n`",
     "empty one",
+    "touches the word it marks",
 ];
 
 #[test]
@@ -840,8 +841,16 @@ fn the_instructions_say_what_the_engine_tools_reply() {
         "call `entries`",
         // A single solution is a bare equation, not a one-element list.
         "a single solution is the bare equation",
-        // The `json` reply names the entry of the result.
-        "whose `structuredContent` `entry` field names the entry",
+        // The `json` reply names the first entry of the result.
+        "names the first entry of the result",
+        // Whole-number arguments are JSON numbers.
+        "are JSON numbers",
+        // A declaration does not filter `solve`'s solutions.
+        "not a filter on `solve`",
+        // Only `check` gives a verdict.
+        "not a verdict",
+        // `plot` numbers curves, not entries.
+        "count curves, not entries",
         // The solutions of an equation are in the engine's order.
         "not sorted",
         // `substitute` evaluates nothing and replies like `append`.
@@ -852,6 +861,25 @@ fn the_instructions_say_what_the_engine_tools_reply() {
             "instructions lack {needle:?}: {instructions}"
         );
     }
+}
+
+#[test]
+fn the_declare_and_plot_descriptions_carry_the_caveats() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let tools = s.request(2, "tools/list", json!({}));
+    let description = |name: &str| -> String {
+        tools["result"]["tools"]
+            .as_array()
+            .expect("a tools array")
+            .iter()
+            .find(|tool| tool["name"] == json!(name))
+            .and_then(|tool| tool["description"].as_str())
+            .unwrap_or_else(|| panic!("no {name} description"))
+            .to_owned()
+    };
+    assert!(description("declare").contains("does not filter"));
+    assert!(description("plot").contains("curve numbers"));
 }
 
 #[test]

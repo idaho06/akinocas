@@ -368,6 +368,7 @@ fn the_windowed_instructions_explain_and_encourage_comments() {
         "`->text<-`",
         "`#n`",
         "empty one",
+        "touches the word it marks",
         "the user watches the entries and plots",
         "short heading comment",
         "do not comment every entry",
