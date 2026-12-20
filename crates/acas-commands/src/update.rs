@@ -8,8 +8,7 @@ use acas_expr::{
     Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
 };
 use acas_session::{
-    ArgValue, Body, EntryId, Provenance, comment_edit_line, comment_line, comment_typed,
-    parse_comment,
+    ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
 };
 
 use crate::action::Action;
@@ -304,15 +303,13 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "entry.move_up" => move_highlighted(state, Move::Up),
         "entry.move_down" => move_highlighted(state, Move::Down),
         "entry.reevaluate" => return reevaluate(state, registry),
-        "entry.copy_text" => {
-            return copy_entry(state, print_canonical, Some(CommentCopy::Typed));
-        }
+        "entry.copy_text" => return copy_entry(state, print_canonical, Some(comment_typed)),
         "entry.copy_latex" => {
             let style = copy_style(state);
             return copy_entry(
                 state,
                 |expr| print_latex_in(expr, &style),
-                Some(CommentCopy::Latex),
+                Some(export::stored_comment_latex),
             );
         }
         "entry.copy_mathml" => {
@@ -400,6 +397,17 @@ fn entry_expr(state: &AppState, id: EntryId) -> Option<Expr> {
 /// The highlighted entry's expression, if it has one.
 pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
     state.highlight.and_then(|id| entry_expr_ref(state, id))
+}
+
+/// The highlighted comment, as its entry's id and stored text, when the highlighted entry
+/// exists and is a comment.
+pub(crate) fn highlighted_comment_ref(state: &AppState) -> Option<(EntryId, &str)> {
+    let id = state.highlight?;
+    let entry = state.session.get(id)?;
+    match &entry.body {
+        Body::Comment(stored) => Some((id, stored)),
+        Body::Expr(_) => None,
+    }
 }
 
 /// Applies the math command `spec` to `target` — the resolved expression field of a submitted
@@ -700,16 +708,11 @@ fn start_author(state: &mut AppState) -> Vec<Effect> {
 /// `Edit comment: no entry highlighted` or `Edit comment: the entry is not a comment`, so the
 /// highlighted entry exists and is a comment.
 fn edit_comment(state: &mut AppState) -> Vec<Effect> {
-    let Some(id) = state.highlight else {
+    let Some((id, stored)) = highlighted_comment_ref(state) else {
         return Vec::new();
     };
-    let Some(entry) = state.session.get(id) else {
-        return Vec::new();
-    };
-    let Body::Comment(stored) = &entry.body else {
-        return Vec::new();
-    };
-    state.author = comment_edit_line(stored, &state.session);
+    let line = comment_edit_line(stored, &state.session);
+    state.author = line;
     state.editing = Some(id);
     enter_base_mode(state, Mode::Author)
 }
@@ -903,13 +906,11 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     }
 }
 
-/// `author.accept_simplify`: accepts the line as [`accept_author`] does — while the line edits
-/// a comment, by [`accept_edit`], with nothing to simplify — then simplifies the appended entry
-/// as `S` would; a trailing `=`'s guess job is started as it is. A comment is accepted exactly
-/// as Enter accepts it (see [`accept_comment`]) — there is nothing to simplify — and is
-/// classified before the busy check, so a job running does not refuse it and none starts. While
-/// a job runs the whole accept is refused first — before the typed entry is appended — keeping
-/// the line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
+/// `author.accept_simplify`: accepts the line as [`accept_author`] does — an edit by
+/// [`accept_edit`], a comment by [`accept_comment`], with nothing to simplify — then simplifies
+/// the appended entry as `S` would; a trailing `=`'s guess job is started as it is. While a job
+/// runs the whole accept is refused first — before the typed entry is appended — keeping the
+/// line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
 /// guess job starts at once (see [`parse_typed`]).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     if let Some(id) = state.editing {
@@ -1022,8 +1023,7 @@ impl Nav {
 
 /// A navigation command: moves the highlight by 1-based position, clamped to `1..=len`; with no
 /// highlight the current position is the last entry; with no entries nothing is highlighted.
-/// Moving the highlight to another entry drops the link focus ([`AppState::link`]), so coming
-/// back to a comment starts at its first link again.
+/// Moving the highlight to another entry drops the link focus ([`AppState::link`]).
 fn navigate(state: &mut AppState, nav: Nav) {
     let len = state.session.entries().len();
     if len == 0 {
@@ -1171,27 +1171,16 @@ fn copy_style(state: &AppState) -> NumberStyle {
     display_style(state.session.settings(), state.prefs.default_digits())
 }
 
-/// How a copy command writes a highlighted comment; Copy as MathML passes none, its
-/// applicability refusing a comment before `copy_entry` runs.
-enum CommentCopy {
-    /// `entry.copy_text`: the comment as typed, its links as the current positions
-    /// ([`comment_typed`]).
-    Typed,
-    /// `entry.copy_latex`: the comment's markup as LaTeX ([`crate::export::comment_latex`]).
-    Latex,
-}
-
 /// `entry.copy_text` / `entry.copy_latex` / `entry.copy_mathml` (Edit menu): the highlighted
 /// entry as one [`Effect::CopyText`] for the app to put on the clipboard; the mode and the
 /// selection are kept. An expression entry prints the selected part in Select mode, else the
-/// whole entry (see [`select::target_expr`]), with `print`; a comment prints as `comment`
-/// directs. The applicability check above already refused the command with
-/// `Copy as text: no entry highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is
-/// highlighted, and Copy as MathML with `Copy as MathML: the entry is a comment` on a comment.
+/// whole entry (see [`select::target_expr`]), with `print`; a comment with `comment`. The
+/// applicability check above already refused the command with `Copy as text: no entry
+/// highlighted` / `Copy as LaTeX: no entry highlighted` when nothing is highlighted.
 fn copy_entry(
     state: &AppState,
     print: impl Fn(&Expr) -> String,
-    comment: Option<CommentCopy>,
+    comment: Option<fn(&str, &Session) -> String>,
 ) -> Vec<Effect> {
     let Some(id) = state.highlight else {
         return Vec::new();
@@ -1202,10 +1191,7 @@ fn copy_entry(
     let text = match &entry.body {
         Body::Expr(expr) => print(select::target_expr(expr, state.selection.as_ref())),
         Body::Comment(stored) => match comment {
-            Some(CommentCopy::Typed) => comment_typed(stored, &state.session),
-            Some(CommentCopy::Latex) => {
-                export::comment_latex(&parse_comment(stored), &state.session)
-            }
+            Some(print_comment) => print_comment(stored, &state.session),
             // Copy as MathML refuses a comment by its applicability, so this never runs.
             None => return Vec::new(),
         },

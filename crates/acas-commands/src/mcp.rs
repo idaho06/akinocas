@@ -982,13 +982,13 @@ fn append_mcp(
     reply: Sender<McpReply>,
 ) -> Vec<Effect> {
     match comment_line(&text, &state.session) {
+        Some(Ok(stored)) if stored.is_empty() => {
+            send(&reply, McpReply::Text(Err("empty comment".to_owned())));
+            Vec::new()
+        }
         Some(Ok(stored)) => {
-            if stored.is_empty() {
-                send(&reply, McpReply::Text(Err("empty comment".to_owned())));
-            } else {
-                let id = state.session.append_comment(stored);
-                send(&reply, McpReply::Text(Ok(entry_line(state, id))));
-            }
+            let id = state.session.append_comment(stored);
+            send(&reply, McpReply::Text(Ok(entry_line(state, id))));
             Vec::new()
         }
         Some(Err(error)) => {

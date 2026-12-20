@@ -3,12 +3,13 @@
 //! `link.prev` move the focus among the comment's links without wrapping, and a click on a
 //! link (`Action::FollowLink`) follows it. The focus lives in [`AppState::link`].
 
-use acas_session::{Body, CommentSpan, EntryId, parse_comment};
+use acas_session::{CommentSpan, EntryId, parse_comment};
 
 use crate::effect::Effect;
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
+use crate::update::highlighted_comment_ref;
 
 /// The status message a follow sets when the link's target entry does not exist.
 const DELETED: &str = "Follow link: the entry was deleted";
@@ -36,26 +37,16 @@ fn links(stored: &str) -> Vec<EntryId> {
         .collect()
 }
 
-/// The highlighted comment, as its entry's id and stored text, when the highlighted entry
-/// exists and is a comment. The applicability checks (`NeedsEntry`, `NeedsComment`) already
-/// refused the runs this module's commands see, so the other cases only no-op here.
-fn highlighted_comment(state: &AppState) -> Option<(EntryId, String)> {
-    let id = state.highlight?;
-    let entry = state.session.get(id)?;
-    match &entry.body {
-        Body::Comment(stored) => Some((id, stored.clone())),
-        Body::Expr(_) => None,
-    }
-}
-
 /// Follows the link to `target`: the entry exists — it becomes the highlighted entry and
 /// nothing else changes (the app scrolls the highlight into view); it does not — the status
-/// line says the entry was deleted and nothing changes.
-fn follow(state: &mut AppState, target: EntryId) {
+/// line says the entry was deleted. Returns whether the entry exists.
+fn follow(state: &mut AppState, target: EntryId) -> bool {
     if state.session.get(target).is_some() {
         state.highlight = Some(target);
+        true
     } else {
         state.error(DELETED);
+        false
     }
 }
 
@@ -63,10 +54,10 @@ fn follow(state: &mut AppState, target: EntryId) {
 /// effects; on a comment, follows its focused link. A comment with no links is refused with
 /// `<name>: the comment has no link`.
 pub(crate) fn activate(state: &mut AppState, name: &str) -> Vec<Effect> {
-    let Some((_, stored)) = highlighted_comment(state) else {
+    let Some((_, stored)) = highlighted_comment_ref(state) else {
         return select::start(state);
     };
-    let links = links(&stored);
+    let links = links(stored);
     if links.is_empty() {
         state.error(format!("{name}: the comment has no link"));
         return Vec::new();
@@ -84,10 +75,10 @@ pub(crate) fn activate(state: &mut AppState, name: &str) -> Vec<Effect> {
 /// stays — and records it as [`AppState::link`]. A comment with no links is refused with
 /// `<name>: the comment has no link`.
 pub(crate) fn step(state: &mut AppState, name: &str, forward: bool) {
-    let Some((id, stored)) = highlighted_comment(state) else {
+    let Some((id, stored)) = highlighted_comment_ref(state) else {
         return;
     };
-    let links = links(&stored);
+    let links = links(stored);
     if links.is_empty() {
         state.error(format!("{name}: the comment has no link"));
         return;
@@ -104,16 +95,15 @@ pub(crate) fn step(state: &mut AppState, name: &str, forward: bool) {
 
 /// `Action::FollowLink(target)` — a click on a comment's link: follows it as [`follow`] does,
 /// handled like `Action::Highlight` is (see [`crate::update()`]): only in Home, Select and
-/// Plot, ignored in the other modes; from Select or Plot the app goes back to Home first, and
-/// a successful follow clears the status message, as that click does.
+/// Plot, ignored in the other modes; from Select or Plot the app goes back to Home, and a
+/// successful follow clears the status message, as that click does.
 pub(crate) fn click(state: &mut AppState, target: EntryId) {
     if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
         return;
     }
-    if state.session.get(target).is_some() {
+    if follow(state, target) {
         select::leave_if_select(state);
         state.mode = Mode::Home;
         state.message = None;
     }
-    follow(state, target);
 }
