@@ -44,8 +44,13 @@ setting when set, else 10), `solve`, `check`, and the calculus wrappers `derivat
 `order`), `integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
-both required). Each takes `expr` in the input syntax and an
-optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
+both required). Note that an engine tool replies only the canonical text of its result,
+not the entry's number (`append` replies with the new `#n` line): results land at the end of
+the session in order, so call `entries` (or `entry`) to read the `#n` of a result before you
+refer to it. The `solve` tool replies one result per solution, and each lands as its own entry:
+a single solution is the bare equation `x = 25`, not a one-element list, while `solve(eq, x)`
+inside an expression evaluates to the list of solutions. Every engine tool takes `expr` in the
+input syntax and an optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `innermost_first` (the preference's default),
 which reduces sub-expressions before their parents and, when the time limit or an error stops it,
 replies with the tree so far and a `partial result` note, or `whole`, which sends the expression at
