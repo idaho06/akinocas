@@ -353,16 +353,18 @@ fn opening_resets_the_plot_state() {
 }
 
 #[test]
-fn an_open_can_be_undone_and_is_then_dirty() {
+fn an_open_cannot_be_undone() {
     let mut state = saved_state();
     act(
         &mut state,
         Action::FileRead(p("/w/c.acas"), file_text(&["a", "b"])),
     );
+    assert_eq!(state.session.entries().len(), 2);
     run(&mut state, "edit.undo");
-    assert_eq!(state.session.entries().len(), 1, "the old entries are back");
+    assert_eq!(state.session.entries().len(), 2, "the opened entries stay");
+    assert_eq!(status(&state), "Nothing to undo");
     assert_eq!(state.file, Some(p("/w/c.acas")));
-    assert!(state.dirty());
+    assert!(!state.dirty());
 }
 
 #[test]
@@ -404,11 +406,20 @@ fn new_gives_an_empty_clean_session_with_the_preferred_settings() {
 }
 
 #[test]
-fn new_can_be_undone() {
+fn new_cannot_be_undone() {
     let mut state = saved_state();
     run(&mut state, "session.new");
+    let entries = state.session.entries().len();
+    let file = state.file.clone();
     run(&mut state, "edit.undo");
-    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(
+        state.session.entries().len(),
+        entries,
+        "the new entries stay"
+    );
+    assert_eq!(status(&state), "Nothing to undo");
+    assert_eq!(state.file, file);
+    assert!(!state.dirty());
 }
 
 // ---------------------------------------------------------------- busy

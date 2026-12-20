@@ -159,10 +159,10 @@ fn undo_shares_entries_instead_of_copying_them() {
 }
 
 #[test]
-fn replacing_the_whole_session_is_undoable() {
+fn replacing_the_whole_session_clears_the_history() {
     // what loading a file does
     let (mut s, _) = abc();
-    let before = s.clone();
+    assert!(s.can_undo());
     let mut loaded = Session::new();
     loaded.append_comment("from a file".into());
     loaded.set_settings(SessionSettings {
@@ -172,14 +172,15 @@ fn replacing_the_whole_session_is_undoable() {
     s.replace_all(loaded);
     assert_eq!(order(&s), ["?from a file"]);
     assert_eq!(s.settings().angle_unit, AngleUnit::Degree);
-    assert!(s.undo());
-    assert_eq!(s, before);
+    assert!(!s.can_undo());
+    assert!(!s.undo());
+    assert_eq!(order(&s), ["?from a file"]);
 }
 
 #[test]
 fn ids_after_a_replace_stay_unique() {
-    // the replacing session issued only id 1, but this session had issued 1–3: undo would bring
-    // those back, so the next id must be above both
+    // the replacing session issued only id 1, but this session had issued 1–3: the next id must
+    // stay above both
     let (mut s, _) = abc();
     let mut loaded = Session::new();
     typed(&mut loaded, sym("x"));
