@@ -194,7 +194,7 @@ enum Then {
 /// Decodes the engine command `id` into its operation on the target expression — taken out of
 /// `expr` by value — from the arguments `args` (a submitted form's values, or the command's
 /// defaults, from [`default_args`](crate::args::default_args)); `None` when `id` is not an
-/// engine command, in which case `expr` is left in place for the building commands. The arms
+/// engine command or an argument is missing, in which case `expr` is left in place. The arms
 /// are exactly the ids of [`ENGINE_COMMANDS`].
 pub(crate) fn command_op(
     id: &str,
@@ -215,10 +215,13 @@ pub(crate) fn command_op(
             amount: factor_amount(text(args, "amount")),
             vars: vars(args, "vars"),
         },
-        "algebra.approximate" => EngineOp::Approximate {
-            expr: expr.take()?,
-            digits: digits(args)?,
-        },
+        "algebra.approximate" => {
+            let digits = digits(args)?;
+            EngineOp::Approximate {
+                expr: expr.take()?,
+                digits,
+            }
+        }
         "algebra.solve" => EngineOp::Solve {
             expr: expr.take()?,
             vars: vars(args, "vars"),

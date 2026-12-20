@@ -388,13 +388,14 @@ fn a_building_command_records_the_form_s_values() {
 }
 
 #[test]
-fn expression_fields_are_parsed_and_a_blank_one_is_left_out() {
+fn expression_fields_are_parsed() {
     let mut state = with_entries(&["x^2"]);
     run(&mut state, "calculus.integrate");
+    edit(&mut state, 2, "0");
     edit(&mut state, 3, "a+1");
     run(&mut state, "form.submit");
     let args = last_args(&state);
-    assert_eq!(args.get("lower"), None, "a blank bound is left out");
+    assert_eq!(args.get("lower"), Some(&ArgValue::Expr(int(0))));
     assert_eq!(
         args.get("upper"),
         Some(&ArgValue::Expr(add(vec![sym("a"), int(1)])))

@@ -524,7 +524,9 @@ pub(crate) fn refuse_submit(
 /// Converts the form's argument fields (all but the expression) into the command's arguments,
 /// inserted into `args` keyed by field name, each through [`convert_field`]:
 /// setting a field's `error` and returning `false` when a field is invalid (the arguments
-/// collected stay in `args`).
+/// collected stay in `args`). When the form has both a `lower` and an `upper` field, both
+/// optional expressions, and exactly one of them is blank, the blank one takes the error
+/// `give both bounds, or neither` and the function returns `false`.
 pub(crate) fn collect_args(
     form: &mut FormState,
     ctx: &ParseContext,
@@ -539,6 +541,28 @@ pub(crate) fn collect_args(
             Ok(None) => {}
             Err(message) => {
                 field.error = Some(message);
+                valid = false;
+            }
+        }
+    }
+    let lower = form.fields.iter().position(|f| f.name == "lower");
+    let upper = form.fields.iter().position(|f| f.name == "upper");
+    if let (Some(lower), Some(upper)) = (lower, upper)
+        && matches!(
+            &form.fields[lower].kind,
+            FieldKind::Arg(ArgKind::Expr { default: None })
+        )
+        && matches!(
+            &form.fields[upper].kind,
+            FieldKind::Arg(ArgKind::Expr { default: None })
+        )
+    {
+        let lower_blank = form.fields[lower].text.trim().is_empty();
+        let upper_blank = form.fields[upper].text.trim().is_empty();
+        if lower_blank != upper_blank {
+            let blank = if lower_blank { lower } else { upper };
+            if form.fields[blank].error.is_none() {
+                form.fields[blank].error = Some("give both bounds, or neither".to_string());
                 valid = false;
             }
         }
@@ -616,11 +640,12 @@ fn hash_position(text: &str) -> Option<usize> {
 }
 
 /// Converts one field of `kind` with the text `text` into its argument value: `Ok(Some(value))`
-/// for a value, `Ok(None)` when the field carries none (the expression field, a blank
+/// for a value, `Ok(None)` when the field carries none (the expression field, a blank optional
 /// expression — left out), `Err(message)` when the text is invalid, with the error to set on
 /// the field: a choice as its text, an integer as the trimmed text parsed within `min..=max`,
 /// a variable as a name, a variable list as comma-separated names (empty parts skipped, empty
-/// text an empty list), an expression parsed with `ctx` (a parse error's text as the error).
+/// text an empty list), an expression parsed with `ctx` (a parse error's text as the error) —
+/// a blank required expression (one with a default) is the error `a value is needed`.
 fn convert_field(
     kind: &FieldKind,
     text: &str,
@@ -638,10 +663,14 @@ fn convert_field(
         FieldKind::Arg(ArgKind::Vars) => parse_syms(text, ctx)
             .map(|names| Some(ArgValue::Text(names.join(","))))
             .ok_or_else(|| "variable names separated by commas".to_string()),
-        FieldKind::Arg(ArgKind::Expr { .. }) => {
+        FieldKind::Arg(ArgKind::Expr { default }) => {
             let text = text.trim();
             if text.is_empty() {
-                Ok(None)
+                if default.is_some() {
+                    Err("a value is needed".to_string())
+                } else {
+                    Ok(None)
+                }
             } else {
                 parse(text, ctx)
                     .map(|expr| Some(ArgValue::Expr(expr)))
