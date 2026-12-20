@@ -14,14 +14,17 @@
 //! (`ScrollArea::show_viewport`), so a repaint's work does not grow with the session beyond
 //! the row bookkeeping.
 //!
-//! The mouse: a primary click anywhere
-//! on a row highlights that entry (`Action::Highlight`), and `Ctrl`/`Cmd` + the mouse wheel
-//! over the list steps the math zoom (`view.zoom_in`/`view.zoom_out`, one command per wheel
-//! event). Both are collected while drawing and returned as actions, so the caller dispatches
-//! them after the panels.
+//! The mouse: a primary click on a row
+//! highlights that entry (`Action::Highlight`), except on a comment's live link, which follows
+//! it (`Action::FollowLink`); the pointer over a live link is a pointing hand, and the focused
+//! link of the highlighted comment is outlined in the row's ink, so the keyboard focus is
+//! visible. `Ctrl`/`Cmd` + the mouse wheel over the list steps the math zoom
+//! (`view.zoom_in`/`view.zoom_out`, one command per wheel event). The clicks are collected
+//! while drawing and returned as actions, so the caller dispatches them after the panels.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry as MapEntry;
+use std::ops::Range;
 use std::sync::Arc;
 
 use acas_commands::{Action, AppState, CommandId, Mode};
@@ -54,9 +57,10 @@ pub(crate) struct EntryRows {
     boxes: HashMap<BoxKey, FormulaBox>,
 }
 
-/// A comment laid out for the list: the layout — kept for its link map — and its galley.
+/// A comment laid out for the list: the layout — kept for its links, hit-tested against the
+/// galley and outlined at the focus — and its galley.
 struct CommentRow {
-    /// The comment as a layout job with its live links.
+    /// The comment as a layout job with its links.
     layout: CommentLayout,
     /// The job laid out into a galley at the row's wrap width.
     galley: Arc<egui::Galley>,
@@ -145,8 +149,8 @@ impl ScrolledTo {
 }
 
 /// One row of the list: its position, its highlight state, the mode, the selection its formula
-/// is laid out with, the list's visible inner width a comment wraps within, and the colours
-/// they call for.
+/// is laid out with, the list's visible inner width a comment wraps within, the focused link
+/// of the highlighted comment, and the colours they call for.
 struct RowStyle<'a> {
     /// The row's 1-based position (its `#n`).
     n: usize,
@@ -158,6 +162,8 @@ struct RowStyle<'a> {
     selection: Option<&'a Path>,
     /// The list's visible inner width, which a comment row wraps within.
     inner_width: f32,
+    /// The focused link index of the highlighted comment, outlined on a comment row.
+    link_focus: usize,
     /// The colours to paint the row with.
     colors: PaintColors,
 }
@@ -168,7 +174,7 @@ impl<'a> RowStyle<'a> {
     /// highlighted row is filled and inked in the selection's colours (readable on the fill);
     /// with one only the selected
     /// part carries the highlight. `inner_width` is the list's visible inner width, which a
-    /// comment row wraps within.
+    /// comment row wraps within. `link_focus` is the highlighted comment's focused link index.
     fn new(
         visuals: &egui::Visuals,
         highlight: Option<usize>,
@@ -176,6 +182,7 @@ impl<'a> RowStyle<'a> {
         selection: Option<&'a Path>,
         n: usize,
         inner_width: f32,
+        link_focus: usize,
     ) -> Self {
         let highlighted = highlight == Some(n);
         let mut colors = PaintColors::from_visuals(visuals);
@@ -188,9 +195,22 @@ impl<'a> RowStyle<'a> {
             select_mode,
             selection: row_selection(highlight, n, selection),
             inner_width,
+            link_focus,
             colors,
         }
     }
+}
+
+/// What painting a row hands back to the list: the selected part's screen rect, scrolled into
+/// view when the selection changes, and — for a comment row — the position its galley was
+/// painted at, its links hit-tested against it.
+#[derive(Clone, Copy, Default)]
+struct RowPaint {
+    /// The selected part's screen rect, when the row's formula was painted with a selection
+    /// background.
+    part: Option<egui::Rect>,
+    /// The position a comment row's galley was painted at, for hit-testing its links.
+    comment_pos: Option<egui::Pos2>,
 }
 
 impl EntryRows {
@@ -330,10 +350,10 @@ fn comment_wrap_width(style: &RowStyle<'_>, label_width: f32, gap: f32) -> f32 {
 /// entry's at none), so in Select mode the selected part carries the selection background. A
 /// comment row wraps within the list's visible inner width — what `ui` offers less the scroll
 /// bar's allocated width, taken here before the scroll area — so it never scrolls sideways.
-/// Returns the mouse actions collected while drawing: a primary
-/// click on a row as `Action::Highlight(n)`, and a `Ctrl`/`Cmd` + wheel step over the list as
-/// `view.zoom_in`/`view.zoom_out` — for the caller to dispatch after the panels, so the state
-/// is not mutated while the list borrows it.
+/// Returns the mouse actions collected while drawing: a primary click on a row as
+/// `Action::Highlight(n)` — on a comment's live link as `Action::FollowLink(target)` instead —
+/// and a `Ctrl`/`Cmd` + wheel step over the list as `view.zoom_in`/`view.zoom_out` — for the
+/// caller to dispatch after the panels, so the state is not mutated while the list borrows it.
 pub(crate) fn show(
     state: &AppState,
     scrolled_to: &mut ScrolledTo,
@@ -348,6 +368,8 @@ pub(crate) fn show(
     // the whole row — carries the highlight there too.
     let select_mode = state.mode == Mode::Select || state.selection.is_some();
     let selection = state.selection.as_ref();
+    // The focused link of the highlighted comment, outlined on its row.
+    let focus = focused_link(state);
     // The list's visible inner width, taken before the scroll area: what the panel offers
     // less the width the scroll bar allocates, so a comment wraps within the visible list
     // rather than scrolling sideways.
@@ -366,6 +388,7 @@ pub(crate) fn show(
             selection,
             i + 1,
             inner_width,
+            focus,
         );
         let (height, width) = row_size(ui, rows, painter, session, entry, &style);
         geoms.push(RowGeom { top: y, height });
@@ -374,8 +397,9 @@ pub(crate) fn show(
         y += spacing.y;
     }
     let total = (y - spacing.y).max(0.0);
-    // The row the pointer clicked this frame, if any.
+    // The clicks of this frame: the row to highlight, or a comment's live link to follow.
     let mut clicked: Option<usize> = None;
+    let mut followed: Option<EntryId> = None;
     let area = egui::ScrollArea::both()
         .auto_shrink(false)
         .show_viewport(ui, |ui, viewport| {
@@ -402,13 +426,14 @@ pub(crate) fn show(
                     selection,
                     i + 1,
                     inner_width,
+                    focus,
                 );
                 let rect = row_rect(x_range, content_top, geoms[i]);
                 let painted = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                     entry_row(ui, rows, painter, session, &entries[i], &style)
                 });
                 if style.highlighted {
-                    part_rect = painted.inner;
+                    part_rect = painted.inner.part;
                 }
                 // The whole row responds to a primary click — its `#n:` label or its
                 // formula alike. `Sense::CLICK` alone (not `Sense::click()`, which is
@@ -420,7 +445,16 @@ pub(crate) fn show(
                     egui::Sense::CLICK,
                 );
                 if response.clicked() {
-                    clicked = Some(style.n);
+                    // A click on a live link of a comment row follows the link; a click
+                    // anywhere else on the row — a dead `#?` included — only highlights it.
+                    let target = response.interact_pointer_pos().and_then(|pointer| {
+                        row_link_target(rows, &entries[i], painted.inner.comment_pos, pointer)
+                    });
+                    if let Some(id) = target {
+                        followed = Some(id);
+                    } else {
+                        clicked = Some(style.n);
+                    }
                 }
             }
             // Scroll the highlighted row into view when the highlight changes, and the selected
@@ -439,6 +473,9 @@ pub(crate) fn show(
     let mut actions = Vec::new();
     if let Some(n) = clicked {
         actions.push(Action::Highlight(n));
+    }
+    if let Some(target) = followed {
+        actions.push(Action::FollowLink(target));
     }
     actions.extend(ctrl_wheel_zoom(area.inner_rect, ui.ctx()));
     actions
@@ -489,6 +526,15 @@ fn row_selection(highlight: Option<usize>, n: usize, selection: Option<&Path>) -
     }
 }
 
+/// The focused link index of the highlighted comment: `state.link`'s index while its entry is
+/// the highlighted one, and 0 otherwise, so a comment comes back to its first link.
+fn focused_link(state: &AppState) -> usize {
+    match state.link {
+        Some((id, index)) if Some(id) == state.highlight => index,
+        _ => 0,
+    }
+}
+
 /// The screen rect of `row` across `x_range`, with the content's top at `content_top`.
 fn row_rect(x_range: egui::Rangef, content_top: f32, row: RowGeom) -> egui::Rect {
     egui::Rect::from_x_y_ranges(x_range, content_top + row.top..=content_top + row.bottom())
@@ -527,9 +573,58 @@ fn scroll_target(
     target
 }
 
+/// The screen rectangle of the link with the character range `range` of `galley`, the galley
+/// painted at `pos`: from the first character's left edge to the last character's right edge,
+/// the height of the row the link is on — a link is short and never wraps, so its start and
+/// end cursors sit on one row.
+fn link_rect(galley: &egui::Galley, pos: egui::Pos2, range: &Range<usize>) -> egui::Rect {
+    let start = galley.pos_from_cursor(egui::text::CCursor::new(range.start));
+    let end = galley.pos_from_cursor(egui::text::CCursor::new(range.end));
+    egui::Rect::from_min_max(
+        pos + egui::vec2(start.min.x, start.min.y),
+        pos + egui::vec2(end.max.x, start.max.y),
+    )
+}
+
+/// The entry of the live link under `pointer`, with the comment `layout`'s `galley` painted at
+/// `pos`: the pointer inside a link's character rectangle ([`link_rect`]) and the link live —
+/// a dead `#?` has no target. `None` outside every link.
+fn link_target_at(
+    layout: &CommentLayout,
+    galley: &egui::Galley,
+    pos: egui::Pos2,
+    pointer: egui::Pos2,
+) -> Option<EntryId> {
+    let mut index = 0;
+    while let Some(range) = layout.link_range(index) {
+        if link_rect(galley, pos, &range).contains(pointer) {
+            return layout.target_at(range.start);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The entry a click at `pointer` on `entry`'s row follows: the target of the live link under
+/// the pointer, when the row is a comment whose galley was painted at `comment_pos`. `None` on
+/// any other row and anywhere else on a comment row, so such a click only highlights the row.
+fn row_link_target(
+    rows: &EntryRows,
+    entry: &Entry,
+    comment_pos: Option<egui::Pos2>,
+    pointer: egui::Pos2,
+) -> Option<EntryId> {
+    let pos = comment_pos?;
+    let Body::Comment(_) = &entry.body else {
+        return None;
+    };
+    let laid = rows.comments.get(&entry.id)?;
+    link_target_at(&laid.layout, &laid.galley, pos, pointer)
+}
+
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
-/// baseline (top-aligned with a comment's wrapped text), marked per `style`. Returns the
-/// selected part's screen rect, when the row's formula was painted with a selection background.
+/// baseline (top-aligned with a comment's wrapped text), marked per `style`. Returns what the
+/// list does with the painted row (see [`RowPaint`]).
 fn entry_row(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
@@ -537,7 +632,7 @@ fn entry_row(
     session: &Session,
     entry: &Entry,
     style: &RowStyle<'_>,
-) -> Option<egui::Rect> {
+) -> RowPaint {
     let mut frame = egui::Frame::NONE;
     if style.highlighted && !style.select_mode {
         frame = frame.fill(style.colors.highlight);
@@ -552,8 +647,8 @@ fn entry_row(
 
 /// The label and the contents of a row: the typeset formula of an expression, laid out at the
 /// row's selection (so its selected part carries the selection background), or a comment drawn
-/// with its markup and wrapped to the row's wrap width. Returns the selected part's screen
-/// rect, if there is one.
+/// with its markup and wrapped to the row's wrap width. Returns what the list does with the
+/// painted row (see [`RowPaint`]).
 fn row_contents(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
@@ -561,17 +656,22 @@ fn row_contents(
     session: &Session,
     entry: &Entry,
     style: &RowStyle<'_>,
-) -> Option<egui::Rect> {
+) -> RowPaint {
     let font = egui::TextStyle::Body.resolve(ui.style());
     let label = ui
         .painter()
         .layout_no_wrap(format!("#{}:", style.n), font, style.colors.ink);
     match &entry.body {
-        Body::Expr(expr) => formula_contents(ui, rows, painter, entry, expr, style, label),
-        Body::Comment(stored) => {
-            comment_contents(ui, rows, session, entry.id, stored, style, label);
-            None
-        }
+        Body::Expr(expr) => RowPaint {
+            part: formula_contents(ui, rows, painter, entry, expr, style, label),
+            comment_pos: None,
+        },
+        Body::Comment(stored) => RowPaint {
+            part: None,
+            comment_pos: Some(comment_contents(
+                ui, rows, session, entry.id, stored, style, label,
+            )),
+        },
     }
 }
 
@@ -584,6 +684,12 @@ fn row_contents(
 /// and painted at its top left. The job's text ink is a placeholder, so the row's ink (readable
 /// on the highlight fill) paints the text here, whatever the highlight was when the galley was
 /// cached.
+///
+/// The pointer over a live link is a pointing hand. On the highlighted row the focused link
+/// (`style.link_focus`, counting all the comment's links in text order) is outlined in the
+/// row's ink, painted here rather than laid into the cached galley, so the cache stays
+/// independent of the focus. Returns the position the galley was painted at, for hit-testing
+/// the links.
 fn comment_contents(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
@@ -592,7 +698,7 @@ fn comment_contents(
     stored: &str,
     style: &RowStyle<'_>,
     label: Arc<egui::Galley>,
-) {
+) -> egui::Pos2 {
     ui.label(label);
     let laid = rows.comment(ui, session, id, stored, style);
     let galley = laid.galley.clone();
@@ -610,7 +716,27 @@ fn comment_contents(
     } else {
         rect.left_top()
     };
-    ui.painter().galley(pos, galley, style.colors.ink);
+    ui.painter().galley(pos, galley.clone(), style.colors.ink);
+    // The pointer over a live link is a pointing hand, as over a hyperlink.
+    if let Some(pointer) = ui.ctx().input(|i| i.pointer.hover_pos())
+        && link_target_at(&laid.layout, &galley, pos, pointer).is_some()
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    // The focused link of the highlighted comment is outlined in the row's ink, so the
+    // keyboard focus is visible on the row.
+    if style.highlighted
+        && let Some(range) = laid.layout.link_range(style.link_focus)
+    {
+        let outline = link_rect(&galley, pos, &range).expand(1.0);
+        ui.painter().rect_stroke(
+            outline,
+            0.0,
+            egui::Stroke::new(1.0, style.colors.ink),
+            egui::StrokeKind::Middle,
+        );
+    }
+    pos
 }
 
 /// The label and a plain text side by side: the canonical text of a formula whose layout
