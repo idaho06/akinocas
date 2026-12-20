@@ -63,7 +63,8 @@ client to comment its work, so the person watching can follow the expressions an
   leaves the session as it was. An engine tool replies the same text; `substitute` replies the
   result's canonical text instead of the new entry's `#n` line.
 - An engine tool replies only the canonical text of its result, without the entry's number: read it
-  with `entries`, or ask for `"json"`, whose `entry` field names the entry. `substitute` evaluates
+  with `entries`, or ask for `"json"`, whose `entry` field names the first entry of the result (a
+  reply with several results lands them as consecutive entries). `substitute` evaluates
   nothing and, like `append`, replies with the new `#n` line.
 - An argument that holds an expression (`expr`, `lower`, `upper`, `at`, `t_min`, …) accepts a JSON
   number as well as a string.

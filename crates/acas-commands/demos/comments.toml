@@ -19,8 +19,8 @@ input = '"The product in #1 expands to the difference of two squares in #2.'
 explanation = "#1 and #2 are links. Click a link, or press Enter on the highlighted comment, to jump to that entry; Tab and Shift+Tab choose the link. A link follows its entry when other entries are inserted, moved or deleted."
 
 [[demo.steps]]
-input = '"A **bold** word, an *italic* word, and a * that stays plain text.'
-explanation = "Two asterisks around a word, as in **bold**, make it bold, and one asterisk, as in *italic*, makes it italic. A marker with no partner, like the lone * here, is plain text."
+input = '"A **bold** word, an *italic* word, and plain stars: 6*x and a lone *.'
+explanation = "Two asterisks around a word, as in **bold**, make it bold, and one asterisk, as in *italic*, makes it italic. A * that sits inside a word, as in 6*x, or does not touch a word, like the lone one here, is plain text."
 
 [[demo.steps]]
 input = '"## Going back'

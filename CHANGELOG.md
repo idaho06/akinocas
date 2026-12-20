@@ -7,7 +7,8 @@
 - **Comments**: type a line that starts with `"` to add text between the entries. A comment is
   one paragraph with `**bold**`, `*italic*`, `# ` and `## ` sizes, `->centered<-` text and `#n`
   links to other entries; a click on a link, or `Enter` on the comment, jumps to it (`Tab` and
-  `Shift+Tab` choose the link). Links follow their entries when others move or are deleted.
+  `Shift+Tab` choose the link). Links follow their entries when others move or are deleted. A `*`
+  formats only where it touches its word, so a multiplication such as `6*x` stays plain.
   `F2` edits a comment in the author line, MCP `append` creates comments the same way (the MCP
   instructions describe them and, with the window open, encourage the client to comment its
   work), and Copy

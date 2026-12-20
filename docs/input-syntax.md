@@ -367,8 +367,13 @@ its entries.
   and `<-`, centers the comment. The markers need at least one more character between them to be
   read as a pair of markers (`-><-` is an empty centered comment).
 - **T5** `**text**` is bold and `*text*` italic, and they nest (`***both***`, `**a *b* c**`). A
-  marker that opens a style counts only when the same marker appears again later in the
-  comment; otherwise it is plain text (`a * b`, `**open`).
+  marker formats only where it **touches the word it marks**: it opens a style when what
+  precedes it is the start of the text or a character that is not a letter or digit and what
+  follows it is not a space, and it closes the style when what precedes it is not a space and
+  what follows it is the end or a character that is not a letter or digit. An opening marker
+  counts only when a later marker of the same kind can close it. Anything else is plain text,
+  so a multiplication stays as typed: `6*x^2 + 11*x`, `2 * 3`, `a*b*c`, `3**2`, `*b*s` and
+  `**open` are plain, while `a *b* c`, `(*b*)`, `**b**.` and `**3*x** is bold` format.
 - **T6** `#n` links to entry n, with the same positions as `#n` in an expression. A click on a link,
   or `Enter` on the highlighted comment, follows it (`Tab` and `Shift+Tab` choose the link). The
   comment stores the entry's id, not its position, so the link follows the entry when others are

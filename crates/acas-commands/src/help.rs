@@ -193,7 +193,7 @@ pub fn syntax_page() -> HelpPage {
             ("\"A long note wraps to the width of the list.", "A comment is one paragraph, wrapped to the entry list; several paragraphs are several comments.", "T2"),
             ("\"# Title", "`# ` at the start makes the whole comment large; `## ` makes it medium.", "T3"),
             ("\"->Centered<-", "`->` and `<-` around the text center the comment.", "T4"),
-            ("\"**bold** and *italic*", "`**` is bold and `*` italic; a marker that is never closed is plain text, as in a * b.", "T5"),
+            ("\"**bold** and *italic*", "`**` is bold and `*` italic where the marker touches its word; any other `*` is plain text, as in 6*x or a * b.", "T5"),
             ("\"see #1", "`#n` links to entry n, and a click or Enter follows it; the link tracks its entry, shows #? when the entry is deleted, and a missing entry is an error. `\\` makes the next character plain: \\*, \\#, \\\\.", "T6"),
         ]),
         ("Calculus", &[
