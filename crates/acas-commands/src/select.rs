@@ -7,18 +7,20 @@ use crate::effect::Effect;
 use crate::run;
 use crate::spec::Mode;
 use crate::state::AppState;
-use crate::update::highlighted_expr_ref;
+use crate::update::{enter_base_mode, highlighted_expr_ref};
 
-/// `select.start`: enters Select mode; the selection is the root's first child, or the root
-/// itself (`Path::root()`) when the entry is an atom. The
-/// applicability check already refused an entry without an expression.
-pub(crate) fn start(state: &mut AppState) {
+/// `select.start`: enters Select mode, stopping a playing demo first (see
+/// [`enter_base_mode`]); returns the stop's effects. The selection is the root's first child,
+/// or the root itself (`Path::root()`) when the entry is an atom, and is set after the mode.
+/// The applicability check already refused an entry without an expression.
+pub(crate) fn start(state: &mut AppState) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
-        return;
+        return Vec::new();
     };
     let selection = Path::root().first_child(expr).unwrap_or_else(Path::root);
-    state.mode = Mode::Select;
+    let effects = enter_base_mode(state, Mode::Select);
     state.selection = Some(selection);
+    effects
 }
 
 /// `select.next`: moves the selection to the next sibling; at the last sibling — or at the root

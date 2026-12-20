@@ -104,7 +104,8 @@ pub(crate) fn open_range_form(state: &mut AppState, param: &Name) {
 /// gets the range as typed, kept as the two parsed expressions, and the point count, and the
 /// rest of `plot.add` follows ([`finish_add`]): the curves are added in one undo step, the first
 /// of them becomes the current one, the pane opens Beside when it is Hidden, the selection is
-/// cleared and the mode becomes Plot.
+/// cleared and the mode becomes Plot. Returns the effects of the mode change — a playing demo
+/// stopped on the way into Plot mode.
 pub(crate) fn submit_range(
     state: &mut AppState,
     spec: &CommandSpec,
@@ -133,8 +134,7 @@ pub(crate) fn submit_range(
         }
     }
     form::close(state);
-    finish_add(state, curves);
-    Vec::new()
+    finish_add(state, curves)
 }
 
 /// The `points` field (the third one) of the range form: empty after trimming for a continuous

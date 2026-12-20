@@ -4,6 +4,7 @@
 use acas_plot::{Compiled, CompiledCurve, compile_curve};
 use acas_session::PlotView;
 
+use crate::effect::Effect;
 use crate::spec::Mode;
 use crate::state::AppState;
 
@@ -62,18 +63,19 @@ pub(crate) fn zoom_at(state: &mut AppState, x: f64, y: f64, factor: f64) {
 }
 
 /// `Action::PlotSetCross`: a click placed the cross at `(x, y)` and the app entered Plot
-/// mode. While tracing only x is taken and y follows the curve (see [`follow_y`]). Not
-/// undoable, and the message is kept. A click with a non-finite coordinate is ignored: nothing
-/// changes, not even the mode.
-pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
+/// mode, stopping a playing demo first (see [`enter_plot`]). While tracing only x is taken
+/// and y follows the curve (see [`follow_y`]). Not undoable, and the message is kept. A click
+/// with a non-finite coordinate is ignored: nothing changes, not even the mode. Returns the
+/// demo stop's effects.
+pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) -> Vec<Effect> {
     // A non-finite click changes nothing, not even the mode.
     if !x.is_finite() || !y.is_finite() {
-        return;
+        return Vec::new();
     }
     // An overlay (a form, the menu, the palette) or the author line takes the click: it changes
     // nothing there.
     if state.mode.is_overlay() || state.mode == Mode::Author {
-        return;
+        return Vec::new();
     }
     clamp_current(state);
     state.plot.cross[0] = x;
@@ -82,7 +84,7 @@ pub(crate) fn set_cross(state: &mut AppState, x: f64, y: f64) {
     } else {
         state.plot.cross[1] = y;
     }
-    enter_plot(state);
+    enter_plot(state)
 }
 
 /// A cross arrow (`plot.cross_*`): `pixels` pixels of the pane — one, ten with `Shift`. Not

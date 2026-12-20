@@ -402,10 +402,9 @@ fn a_mode_change_during_a_demo_step_cancels_its_job() {
     // The arithmetic demo's first step runs Simplify.
     let mut state = AppState::new();
     let effects = start_demo(&mut state, "arithmetic");
-    job(&effects);
-    assert!(state.busy());
-    run(&mut state, "author.start");
+    let job = job(&effects);
+    let effects = run(&mut state, "author.start");
     assert_eq!(state.mode, Mode::Author);
     assert!(matches!(state.demo, DemoStatus::Inactive));
-    assert!(!state.busy(), "the step's job is cancelled");
+    assert_eq!(effects, [Effect::CancelEngine(job)]);
 }

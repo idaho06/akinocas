@@ -20,7 +20,7 @@ use crate::form;
 use crate::select;
 use crate::spec::Mode;
 use crate::state::AppState;
-use crate::update::{highlighted_expr_ref, refuse_if_busy};
+use crate::update::{enter_base_mode, highlighted_expr_ref, refuse_if_busy};
 
 /// The plot pane's interaction state: the cross, the pane's size in pixels,
 /// trace and the current curve. Not saved, not undone.
@@ -104,7 +104,8 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// `Preferences::simplify_first` is on: then `P` is refused with the busy message while a job
 /// runs, and otherwise sends ONE Simplify job on the expanded expression; the job's reply
 /// becomes the curve(s) (see [`add_simplified`]). Returns the job's one [`Effect::RunEngine`],
-/// or no effects.
+/// the effects of the mode change into Plot mode (a playing demo stopped on the way), or no
+/// effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if state.prefs.simplify_first && refuse_if_busy(state) {
         return Vec::new();
@@ -119,11 +120,13 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
             if state.prefs.simplify_first {
                 return crate::run::start_plot_simplify(state, expanded, source);
             }
-            add_targets(state, targets, source);
+            add_targets(state, targets, source)
         }
-        Err(error) => state.error(format!("Plot: {error}")),
+        Err(error) => {
+            state.error(format!("Plot: {error}"));
+            Vec::new()
+        }
     }
-    Vec::new()
 }
 
 /// The reply of a `plot.add` simplify-first job: the engine's first result `expr` is expanded,
@@ -131,7 +134,9 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
 /// the source entry `source`'s curves — a parametric result through its range form. A result
 /// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
-/// a warning, winning over the note (see [`AppState::show_engine_note`]).
+/// a warning, winning over the note (see [`AppState::show_engine_note`]). A job's reply finds
+/// no pending job (it is already taken out), so the demo stop on the way into Plot mode
+/// cancels nothing and gives no effects to return.
 pub(crate) fn add_simplified(
     state: &mut AppState,
     expr: Expr,
@@ -141,7 +146,7 @@ pub(crate) fn add_simplified(
 ) {
     match plot_targets_of(state, &expr) {
         Ok((_, targets)) => {
-            add_targets(state, targets, source);
+            let _ = add_targets(state, targets, source);
             state.show_engine_note(note, warning);
         }
         Err(error) => state.error(format!("Plot: {error}")),
@@ -199,8 +204,13 @@ pub(crate) fn switch_pane_location(state: &mut AppState) {
 /// curves from the source entry `source`: when any target is parametric, ALL of them go to
 /// [`PlotState::pending`] — nothing is added yet — and the range form opens for the first
 /// parametric target's parameter, its submit finishing them through [`submit_range`]; otherwise
-/// they are added at once through [`finish_add`].
-fn add_targets(state: &mut AppState, targets: Vec<(Expr, CurveKind)>, source: Option<EntryId>) {
+/// they are added at once through [`finish_add`]. Returns the effects of the mode change into
+/// Plot mode.
+fn add_targets(
+    state: &mut AppState,
+    targets: Vec<(Expr, CurveKind)>,
+    source: Option<EntryId>,
+) -> Vec<Effect> {
     let first_param = targets.iter().find_map(|(_, kind)| match kind {
         CurveKind::Parametric { param, .. } => Some(param.clone()),
         _ => None,
@@ -217,8 +227,9 @@ fn add_targets(state: &mut AppState, targets: Vec<(Expr, CurveKind)>, source: Op
     if let Some(param) = first_param {
         state.plot.pending = curves;
         open_range_form(state, &param);
+        Vec::new()
     } else {
-        finish_add(state, curves);
+        finish_add(state, curves)
     }
 }
 
@@ -256,8 +267,9 @@ fn plot_targets_of(
 /// The rest of `plot.add` once its curves are decided: a curve already plotted — same expression,
 /// range and point count — is skipped, so `P` again on the same family adds nothing, the rest
 /// are added with ONE [`acas_session::Session::add_curves`] call (one undo step), and the first
-/// curve of the list, existing or new, becomes the current one through [`show_curve`].
-fn finish_add(state: &mut AppState, curves: Vec<Curve>) {
+/// curve of the list, existing or new, becomes the current one through [`show_curve`]. Returns
+/// [`show_curve`]'s effects, or none when the list is empty.
+fn finish_add(state: &mut AppState, curves: Vec<Curve>) -> Vec<Effect> {
     let mut first: Option<usize> = None;
     let mut fresh = Vec::new();
     for curve in curves {
@@ -272,29 +284,31 @@ fn finish_add(state: &mut AppState, curves: Vec<Curve>) {
     if !fresh.is_empty() {
         state.session.add_curves(fresh);
     }
-    if let Some(index) = first {
-        show_curve(state, index);
+    match first {
+        Some(index) => show_curve(state, index),
+        None => Vec::new(),
     }
 }
 
 /// Makes the curve at `index` the current one and shows the plot: the pane opens where it was
 /// last visible when it is Hidden, Beside at first, then [`enter_plot`], and the message is
-/// cleared.
-fn show_curve(state: &mut AppState, index: usize) {
+/// cleared. Returns [`enter_plot`]'s effects.
+fn show_curve(state: &mut AppState, index: usize) -> Vec<Effect> {
     state.plot.current = index;
     if state.session.pane() == PanePlace::Hidden {
         let place = state.session.last_pane();
         state.session.set_pane(place);
     }
-    enter_plot(state);
+    let effects = enter_plot(state);
     state.message = None;
+    effects
 }
 
-/// Enters Plot mode, dropping the selection — the plot shows whole curves, not a selected
-/// part.
-pub(crate) fn enter_plot(state: &mut AppState) {
+/// Enters Plot mode, stopping a playing demo first (see [`enter_base_mode`]) and dropping the
+/// selection — the plot shows whole curves, not a selected part. Returns the stop's effects.
+pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
     state.selection = None;
-    state.mode = Mode::Plot;
+    enter_base_mode(state, Mode::Plot)
 }
 
 /// The plot evaluator's angle unit of the session's angle setting.

@@ -180,10 +180,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             plot::zoom_at(state, x, y, factor);
             Vec::new()
         }
-        Action::PlotSetCross { x, y } => {
-            plot::set_cross(state, x, y);
-            Vec::new()
-        }
+        Action::PlotSetCross { x, y } => plot::set_cross(state, x, y),
         // The file runtime's answers.
         Action::FileChosen(purpose, path) => files::chosen(state, purpose, path),
         Action::FileWritten(purpose, path) => files::written(state, purpose, path),
@@ -253,12 +250,12 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         return Vec::new();
     }
     // The plot commands and `view.plot_pane`; `plot.add` returns the
-    // effects of its simplify-first job.
+    // effects of its simplify-first job and of the mode change into Plot mode.
     if let Some(effects) = plot::run(state, id.as_str()) {
         return effects;
     }
     match id.as_str() {
-        "author.start" => start_author(state),
+        "author.start" => return start_author(state),
         "author.accept" => return accept_author(state, registry),
         "author.accept_simplify" => return accept_simplify(state, registry),
         "author.cancel" => cancel_author(state),
@@ -268,7 +265,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "nav.next" => navigate(state, Nav::Next),
         "nav.first" => navigate(state, Nav::First),
         "nav.last" => navigate(state, Nav::Last),
-        "select.start" => select::start(state),
+        "select.start" => return select::start(state),
         "select.prev" => select::prev(state),
         "select.next" => select::next(state),
         "select.parent" => select::parent(state),
@@ -647,10 +644,12 @@ pub(crate) fn refusal_message(
 
 // ---------------------------------------------------------------- the author line
 
-/// `author.start`: enters Author mode. From Select (the command is registered for Select
-/// too) the selection is kept, so F3/F4 paste the selected part into the author line.
-fn start_author(state: &mut AppState) {
-    state.mode = Mode::Author;
+/// `author.start`: enters Author mode, stopping a playing demo first (see
+/// [`enter_base_mode`]); returns the stop's effects. From Select (the command is registered
+/// for Select too) the selection is kept, so F3/F4 paste the selected part into the author
+/// line.
+fn start_author(state: &mut AppState) -> Vec<Effect> {
+    enter_base_mode(state, Mode::Author)
 }
 
 /// The author line to accept: its text when it is not blank. A blank line accepts nothing and
@@ -823,24 +822,28 @@ fn cancel_author(state: &mut AppState) {
 /// mode, or a form opened from Select; see [`select::target_expr`]) — as canonical text, as
 /// one [`Effect::InsertText`] at the caret of the author line or the focused form field (the
 /// app's text widget owns the caret). F4 wraps the text in parentheses.
-/// In Author and Form the mode does not change. From Home or Select — the Edit menu's
-/// `Insert entry into author line` — the command also starts the author line: Author mode,
-/// the selection
+/// In Author and Form the mode does not change. From Home, Select or Demo — the Edit menu's
+/// `Insert entry into author line` — the command also starts the author line: Author mode, a
+/// playing demo stopped first (see [`enter_base_mode`]), the selection
 /// kept, so a further F3/F4 re-pastes the same part; the text is computed from the
 /// selection BEFORE that. The applicability check above already refused it with
-/// `Insert entry: no entry highlighted` when nothing is highlighted.
+/// `Insert entry: no entry highlighted` when nothing is highlighted. Returns the stop's
+/// effects followed by the [`Effect::InsertText`].
 fn insert_entry(state: &mut AppState, paren: bool) -> Vec<Effect> {
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };
     let text = print_canonical(select::target_expr(expr, state.selection.as_ref()));
     let text = if paren { format!("({text})") } else { text };
-    if state.mode != Mode::Author && state.mode != Mode::Form {
-        // The Edit menu's item from Home or Select: start the author line with the entry's
-        // text, keeping the selection.
-        state.mode = Mode::Author;
-    }
-    vec![Effect::InsertText(text)]
+    let mut effects = if state.mode != Mode::Author && state.mode != Mode::Form {
+        // The Edit menu's item from Home, Select or Demo: start the author line with the
+        // entry's text, keeping the selection.
+        enter_base_mode(state, Mode::Author)
+    } else {
+        Vec::new()
+    };
+    effects.push(Effect::InsertText(text));
+    effects
 }
 
 /// Simplifies the entry `id` as `S` would: the `algebra.simplify` command applied to its
@@ -916,7 +919,7 @@ fn highlight_entry(state: &mut AppState, n: usize) {
     state.message = None;
 }
 
-// ---------------------------------------------------------------- the overlay modes
+// ---------------------------------------------------------------- the mode helpers
 
 /// Enters the overlay `mode` (the menu bar, the palette), remembering the current mode as the
 /// one to return to unless already in it; the selection is kept.
@@ -939,6 +942,19 @@ pub(crate) fn leave_mode(state: &mut AppState) {
     if let Some(outer) = state.saved_return_modes.pop() {
         state.return_mode = outer;
     }
+}
+
+/// Enters the base `mode` (Author, Select, Plot). In Demo mode a playing demo is stopped
+/// first through [`demo::stop`], and its effects — a running step job's cancel — are returned;
+/// in any other mode the mode is set alone.
+pub(crate) fn enter_base_mode(state: &mut AppState, mode: Mode) -> Vec<Effect> {
+    let effects = if state.mode == Mode::Demo {
+        demo::stop(state)
+    } else {
+        Vec::new()
+    };
+    state.mode = mode;
+    effects
 }
 
 /// Closes every overlay at once — the open form, the palette and the help pane — and forgets
