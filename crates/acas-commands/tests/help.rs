@@ -204,6 +204,45 @@ fn the_syntax_page_covers_the_main_topics() {
 }
 
 #[test]
+fn the_syntax_page_has_a_comments_section_with_the_rules_t1_to_t6() {
+    let page = syntax_page();
+    let section = page
+        .sections
+        .iter()
+        .find(|s| s.heading == "Comments")
+        .expect("a Comments section");
+    let named: BTreeSet<&str> = section.rows.iter().map(|r| r.detail.as_str()).collect();
+    for rule in ["T1", "T2", "T3", "T4", "T5", "T6"] {
+        assert!(named.contains(rule), "{rule} has no row: {named:?}");
+        assert!(
+            syntax_rule_ids().contains(rule),
+            "{rule} is not in input-syntax.md"
+        );
+    }
+}
+
+#[test]
+fn every_comment_example_on_the_syntax_page_is_a_comment() {
+    // A session with enough entries for the link example.
+    let mut session = acas_session::Session::new();
+    for _ in 0..3 {
+        session.append_comment("entry".into());
+    }
+    let page = syntax_page();
+    let section = page
+        .sections
+        .iter()
+        .find(|s| s.heading == "Comments")
+        .expect("a Comments section");
+    for row in &section.rows {
+        match acas_session::comment_line(&row.keys, &session) {
+            Some(Ok(stored)) => assert!(!stored.is_empty(), "{row:?}"),
+            other => panic!("{row:?} is not a comment: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn the_syntax_page_names_the_infinity_and_undefined_constants_and_their_aliases() {
     let page = syntax_page();
     let rows: Vec<&HelpRow> = page.sections.iter().flat_map(|s| s.rows.iter()).collect();
