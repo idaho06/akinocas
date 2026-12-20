@@ -197,12 +197,12 @@ impl Session {
         Ok(())
     }
 
-    /// Replaces the whole document with `other`'s, as loading a file does. The id
-    /// counter becomes the higher of the two, so ids stay unique across the old document
-    /// (reachable again by an undo) and the new one. `other`'s history is discarded; its
-    /// plot's view and pane come along, but are not part of the undo step.
+    /// Replaces the whole document with `other`'s, as loading a file does, and clears the
+    /// undo history: nothing from before the replacement can be undone. The id counter
+    /// becomes the higher of the two, so ids stay unique. `other`'s history is discarded;
+    /// its plot's view and pane come along.
     pub fn replace_all(&mut self, other: Session) {
-        self.history.record(self.doc.clone());
+        self.history = UndoStack::default();
         self.doc = other.doc;
         self.definitions = other.definitions;
         self.last_id = self.last_id.max(other.last_id);

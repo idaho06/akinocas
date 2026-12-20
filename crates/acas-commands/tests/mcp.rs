@@ -739,11 +739,11 @@ fn reset_starts_a_new_session_like_the_new_command() {
     assert_eq!(state.highlight, None);
     assert_eq!(state.file, None);
     assert!(!state.dirty(), "the new session is the saved one");
-    // The replacement is one undo step, so the old entries come back.
-    let (req, rx) = request(McpRequestKind::Undo);
+    // The replacement clears the history, so the old entries do not come back.
+    let (req, _rx) = request(McpRequestKind::Undo);
     apply(&mut state, req);
-    text_reply(&rx).expect("ok");
-    assert_eq!(state.session.entries().len(), 1);
+    assert!(state.session.entries().is_empty());
+    assert!(!state.dirty());
 }
 
 #[test]
