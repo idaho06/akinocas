@@ -6,7 +6,7 @@ use acas_expr::build::{int, sym};
 
 use crate::menu::menu_path;
 use crate::spec::{
-    Applicability::{self, Always, NeedsEntry, NeedsExpression, NeedsRelation},
+    Applicability::{self, Always, NeedsComment, NeedsEntry, NeedsExpression, NeedsRelation},
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
@@ -232,6 +232,8 @@ const COMMANDS: &[Row] = &[
         App, &["R"], HOME, NeedsExpression, no_args),
     ("entry.delete", "Delete entry", "Delete the highlighted entry.",
         App, &["Delete"], HOME, NeedsEntry, no_args),
+    ("entry.edit", "Edit comment", "Edit the highlighted comment in the author line.",
+        App, &["F2"], HOME, NeedsComment, no_args),
     ("entry.move_up", "Move entry up", "Move the highlighted entry up one place.",
         App, &["Alt+Up"], HOME, NeedsEntry, no_args),
     ("entry.move_down", "Move entry down", "Move the highlighted entry down one place.",

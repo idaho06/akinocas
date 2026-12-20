@@ -494,7 +494,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 crate::author::show(
                     &self.state.author,
                     &self.state.session,
-                    self.state.mode,
+                    (self.state.mode == Mode::Author)
+                        .then(|| crate::author::hint(self.state.editing.is_some())),
                     &mut self.preview,
                     &mut self.error_mark,
                     &mut painter,

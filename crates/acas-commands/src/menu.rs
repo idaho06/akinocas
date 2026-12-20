@@ -186,6 +186,7 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ("Copy as MathML", "entry.copy_mathml", &[]),
         ("Copy session as text", "session.copy_text", &[]),
         ("Copy plot as image", "plot.copy_image", &[]),
+        ("Edit comment", "entry.edit", &[]),
         ("Delete entry", "entry.delete", &[]),
         ("Move entry up", "entry.move_up", &[]),
         ("Move entry down", "entry.move_down", &[]),

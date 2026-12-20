@@ -59,6 +59,8 @@ pub struct AppState {
     pub selection: Option<Path>,
     /// The author line's text; its text field edits it directly.
     pub author: String,
+    /// The comment the author line is editing; `None` when the line appends.
+    pub editing: Option<EntryId>,
     /// The math size's zoom step, `ZOOM_MIN..=ZOOM_MAX`, 0 by default:
     /// `view.zoom_in`/`view.zoom_out` step it, clamped; not an undo step. The app maps a step
     /// to the math size.

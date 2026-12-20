@@ -7,7 +7,7 @@ use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
     Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
 };
-use acas_session::{ArgValue, EntryId, Provenance, comment_line};
+use acas_session::{ArgValue, Body, EntryId, Provenance, comment_edit_line, comment_line};
 
 use crate::action::Action;
 use crate::args::default_args;
@@ -287,6 +287,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "form.submit_simplify" => return submit(state, registry, true),
         "form.cancel" => plot::cancel_form(state),
         "entry.delete" => delete_highlighted(state),
+        "entry.edit" => return edit_comment(state),
         "entry.move_up" => move_highlighted(state, Move::Up),
         "entry.move_down" => move_highlighted(state, Move::Down),
         "entry.reevaluate" => return reevaluate(state, registry),
@@ -617,9 +618,10 @@ fn target_refusal(
 /// to a run with the source entry `has_entry` (the entry exists) and the expression `expr` the
 /// command would run on, or `None` when it does (`Always` commands apply to anything):
 /// `<Name>: no entry highlighted` when there is neither an entry nor an expression, `<Name>: the
-/// entry is a comment` when there is an entry but no expression, `<Name>: a declaration has no
-/// value` when the expression's root is a `Head::Declare`, and `<Name>: not a relation` when
-/// a relation is needed but `expr` is not an
+/// entry is not a comment` when a comment is needed but the entry holds an expression,
+/// `<Name>: the entry is a comment` when there is an entry but no expression, `<Name>: a
+/// declaration has no value` when the expression's root is a `Head::Declare`, and
+/// `<Name>: not a relation` when a relation is needed but `expr` is not an
 /// `Expr::Node(head, _)` with `head.is_relation()`.
 pub(crate) fn refusal_message(
     name: &str,
@@ -635,6 +637,15 @@ pub(crate) fn refusal_message(
     }
     if applies_to == Applicability::NeedsEntry && has_entry {
         return None;
+    }
+    if applies_to == Applicability::NeedsComment {
+        // A comment entry has no expression; an expression entry (or a typed expression) is
+        // not a comment.
+        return if has_entry && expr.is_none() {
+            None
+        } else {
+            Some(format!("{name}: the entry is not a comment"))
+        };
     }
     let Some(expr) = expr else {
         return Some(format!("{name}: the entry is a comment"));
@@ -655,8 +666,30 @@ pub(crate) fn refusal_message(
 /// `author.start`: enters Author mode, stopping a playing demo first (see
 /// [`enter_base_mode`]); returns the stop's effects. From Select (the command is registered
 /// for Select too) the selection is kept, so F3/F4 paste the selected part into the author
-/// line.
+/// line. The line appends, so any comment being edited is forgotten.
 fn start_author(state: &mut AppState) -> Vec<Effect> {
+    state.editing = None;
+    enter_base_mode(state, Mode::Author)
+}
+
+/// `entry.edit` (F2): loads the highlighted comment into the author line as `"` plus its
+/// typed form (links as the current `#n`, see [`comment_edit_line`]), records the entry as
+/// the one being edited, and enters Author mode; accepting the line replaces the comment in
+/// place (see [`accept_edit`]). The applicability check above already refused it with
+/// `Edit comment: no entry highlighted` or `Edit comment: the entry is not a comment`, so the
+/// highlighted entry exists and is a comment.
+fn edit_comment(state: &mut AppState) -> Vec<Effect> {
+    let Some(id) = state.highlight else {
+        return Vec::new();
+    };
+    let Some(entry) = state.session.get(id) else {
+        return Vec::new();
+    };
+    let Body::Comment(stored) = &entry.body else {
+        return Vec::new();
+    };
+    state.author = comment_edit_line(stored, &state.session);
+    state.editing = Some(id);
     enter_base_mode(state, Mode::Author)
 }
 
@@ -678,10 +711,12 @@ fn author_line(state: &mut AppState) -> Option<String> {
     }
 }
 
-/// Leaves Author mode: clears the author line and the selection, and returns to Home (after an
-/// accepted line; `author.cancel` goes back to Select instead when a selection is kept).
+/// Leaves Author mode: clears the author line, the comment being edited and the selection,
+/// and returns to Home (after an accepted line; `author.cancel` goes back to Select instead
+/// when a selection is kept).
 fn leave_author(state: &mut AppState) {
     state.author.clear();
+    state.editing = None;
     state.selection = None;
     state.mode = Mode::Home;
 }
@@ -797,12 +832,40 @@ fn append_typed(
     })
 }
 
-/// `author.accept`: accepts the line (see [`author_line`]) — a comment is taken by
-/// [`accept_comment`]; any other line goes through [`append_typed`]: a parsed line is appended
-/// or guessed, then cleared and Home; a line that does not parse stays, in Author mode (the
-/// author line shows the error); a trailing `=` refused while a job runs keeps the line and the
-/// Author mode.
+/// Accepting the author line while it edits a comment (`state.editing` is `Some(id)`):
+/// replaces the comment's stored text in place through [`Session::edit_comment`], keeping the
+/// highlight on the entry, and leaves the author line. Any other line is refused with an
+/// `Edit comment: …` message and the line, the mode and `editing` stay — a blank line included,
+/// so nothing typed is lost; a link to a missing entry changes nothing (the app underlines
+/// it). When the entry is gone or is no longer a comment, the error says so and the author
+/// line is left. No engine job starts and a running job does not refuse the accept.
+fn accept_edit(state: &mut AppState, id: EntryId) -> Vec<Effect> {
+    match comment_line(&state.author, &state.session) {
+        Some(Ok(stored)) if !stored.is_empty() => {
+            match state.session.edit_comment(id, stored) {
+                Ok(()) => state.highlight = Some(id),
+                Err(error) => state.error(format!("Edit comment: {error}")),
+            }
+            leave_author(state);
+        }
+        Some(Ok(_)) => state.error("Edit comment: the comment is empty"),
+        // A link to a missing entry: the app underlines it; the line, the mode and `editing`
+        // stay.
+        Some(Err(_)) => {}
+        None => state.error("Edit comment: a comment starts with \""),
+    }
+    Vec::new()
+}
+
+/// `author.accept`: accepts the line (see [`author_line`]) — while the line edits a comment,
+/// by [`accept_edit`]; otherwise a comment is taken by [`accept_comment`], and any other line
+/// goes through [`append_typed`]: a parsed line is appended or guessed, then cleared and Home;
+/// a line that does not parse stays, in Author mode (the author line shows the error); a
+/// trailing `=` refused while a job runs keeps the line and the Author mode.
 fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    if let Some(id) = state.editing {
+        return accept_edit(state, id);
+    }
     let Some(text) = author_line(state) else {
         return Vec::new();
     };
@@ -819,14 +882,18 @@ fn accept_author(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     }
 }
 
-/// `author.accept_simplify`: accepts the line as [`accept_author`] does, then simplifies the
-/// appended entry as `S` would; a trailing `=`'s guess job is started as it is. A comment is
-/// accepted exactly as Enter accepts it (see [`accept_comment`]) — there is nothing to simplify
-/// — and is classified before the busy check, so a job running does not refuse it and none
-/// starts. While a job runs the whole accept is refused first — before the typed entry is
-/// appended — keeping the line and the Author mode; with nothing running, a trailing `=` cannot
-/// be refused, so its guess job starts at once (see [`parse_typed`]).
+/// `author.accept_simplify`: accepts the line as [`accept_author`] does — while the line edits
+/// a comment, by [`accept_edit`], with nothing to simplify — then simplifies the appended entry
+/// as `S` would; a trailing `=`'s guess job is started as it is. A comment is accepted exactly
+/// as Enter accepts it (see [`accept_comment`]) — there is nothing to simplify — and is
+/// classified before the busy check, so a job running does not refuse it and none starts. While
+/// a job runs the whole accept is refused first — before the typed entry is appended — keeping
+/// the line and the Author mode; with nothing running, a trailing `=` cannot be refused, so its
+/// guess job starts at once (see [`parse_typed`]).
 fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
+    if let Some(id) = state.editing {
+        return accept_edit(state, id);
+    }
     let Some(text) = author_line(state) else {
         return Vec::new();
     };
@@ -849,12 +916,13 @@ fn accept_simplify(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     }
 }
 
-/// `author.cancel`: clears the line and returns to Home (see [`leave_author`]) — or, when Author
-/// was entered from Select with a part selected, back to Select with the selection
-/// kept.
+/// `author.cancel`: clears the line and the comment being edited, and returns to Home (see
+/// [`leave_author`]) — or, when Author was entered from Select with a part selected, back to
+/// Select with the selection kept.
 fn cancel_author(state: &mut AppState) {
     if state.selection.is_some() {
         state.author.clear();
+        state.editing = None;
         state.mode = Mode::Select;
     } else {
         leave_author(state);

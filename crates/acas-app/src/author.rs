@@ -4,14 +4,15 @@
 //! (see [`ErrorMark`]). Per-frame cost: the preview is parsed and laid out once per edit,
 //! keyed by the author text, the session's entries revision and settings and the math size.
 //!
-//! The field's hint (`Enter: append · Esc: cancel`) is set only while the mode is
+//! The field's hint ([`hint`]: `Enter: append · Esc: cancel`, or `Enter: replace · Esc: cancel`
+//! while the line edits a comment) is set only while the mode is
 //! Author, and a click on the field is reported to the caller (see [`Output`]), which
 //! enters Author mode from it.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use acas_commands::{CommandId, Mode};
+use acas_commands::CommandId;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::{Expr, ParseError, print_canonical};
 use acas_render::DisplayList;
@@ -26,8 +27,15 @@ use crate::paint::PaintColors;
 /// The stroke width of the error underline, in points.
 const UNDERLINE_WIDTH: f32 = 1.5;
 
-/// The author line's hint text, set only while the mode is Author.
-const HINT: &str = "Enter: append · Esc: cancel";
+/// The author line's hint text: `Enter: replace · Esc: cancel` while the line edits a comment,
+/// `Enter: append · Esc: cancel` otherwise.
+pub(crate) fn hint(editing: bool) -> &'static str {
+    if editing {
+        "Enter: replace · Esc: cancel"
+    } else {
+        "Enter: append · Esc: cancel"
+    }
+}
 
 /// What the author line's field reported this frame: the edited
 /// text, when the field changed it, and whether the field was clicked — the caller dispatches
@@ -50,11 +58,12 @@ pub(crate) struct Output {
 /// The text field edits a copy of `author`: the edited text and the click are returned in the
 /// [`Output`], for the caller to dispatch as `Action::AuthorEdit` after the panels and to
 /// enter Author mode from, so the author line changes only through `update()`, as the
-/// palette's query does. The field's hint is set only while `mode` is Author.
+/// palette's query does. `hint` is the field's hint text in Author mode ([`hint`] picks it),
+/// `None` outside — the hint shows only in Author mode.
 pub(crate) fn show(
     author: &str,
     session: &Session,
-    mode: Mode,
+    hint: Option<&'static str>,
     preview: &mut Option<Preview>,
     mark: &mut Option<ErrorMark>,
     painter: &mut FormulaPainter<'_>,
@@ -64,12 +73,11 @@ pub(crate) fn show(
     let mut field = egui::TextEdit::singleline(&mut text)
         .id(author_id())
         .desired_width(f32::INFINITY);
-    // The hint shows only in Author mode.
-    if mode == Mode::Author {
-        field = field.hint_text(HINT);
+    if let Some(hint) = hint {
+        field = field.hint_text(hint);
     }
     let output = field.show(ui);
-    if mode != Mode::Author {
+    if hint.is_none() {
         // Outside Author mode the hint is not painted, but the field keeps an
         // accessible name in the accessibility tree (in Author mode the hint is what names
         // it, as its placeholder).
