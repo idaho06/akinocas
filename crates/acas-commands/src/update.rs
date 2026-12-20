@@ -469,7 +469,10 @@ pub(crate) fn apply_command(
 /// `then` = `algebra.simplify` in the arguments, so the results read
 /// `Simplify(Name(#n))` and a re-evaluate replays it. Substitute on a selected part instead
 /// runs on the whole highlighted entry, recorded unprimed (`selection` `None`) with the part
-/// as the `Expr` argument `part`. A command with no
+/// as the `Expr` argument `part`; its `value` field applies to the highlighted entry's part
+/// only, so a different target in the Expression field — another `#k` entry or a typed
+/// expression — keeps the form open with the error
+/// `a part's value applies to the highlighted entry` on it. A command with no
 /// implementation yet is refused with [`not_available`].
 fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec<Effect> {
     let Some(mut form) = state.form.take() else {
@@ -494,6 +497,16 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
         (true, Some(target)) => target,
         _ => return form::refuse_submit(state, spec, form),
     };
+    // Substitute on a selected part has a `value` field that applies to the highlighted
+    // entry's part only: a different target — another `#k` entry or a typed expression —
+    // is refused, the form stays open with the error on the expression field.
+    if spec.id.as_str() == build::SUBSTITUTE_ID
+        && form.fields.iter().any(|field| field.name == "value")
+        && target.whole_on_part().is_none()
+    {
+        form.fields[0].error = Some("a part's value applies to the highlighted entry".to_string());
+        return form::refuse_submit(state, spec, form);
+    }
     // Ctrl+Enter: unless the command is Simplify itself, the submit records
     // `then` = Simplify's id in the arguments, and the run needs the engine (the chained
     // Simplify job), so it is refused while a job runs even for a building command.
