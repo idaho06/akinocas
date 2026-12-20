@@ -60,6 +60,8 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Copy session as text", "session.copy_text"),
             ("Copy plot as image", "plot.copy_image"),
             ("Delete entry", "entry.delete"),
+            ("Move entry up", "entry.move_up"),
+            ("Move entry down", "entry.move_down"),
             ("Insert entry into author line", "author.insert_entry"),
             // The menu offers the way into the author line too.
             ("Author expression", "author.start"),

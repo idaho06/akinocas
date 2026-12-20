@@ -121,6 +121,19 @@ fn s_in_home_simplifies_and_upper_case_too() {
 }
 
 #[test]
+fn alt_up_and_alt_down_move_the_entry() {
+    let mut k = Keys::new();
+    assert_eq!(
+        k.feed(Home, press_with(Key::Up, ALT)),
+        command("entry.move_up")
+    );
+    assert_eq!(
+        k.feed(Home, press_with(Key::Down, ALT)),
+        command("entry.move_down")
+    );
+}
+
+#[test]
 fn alt_s_and_ctrl_alt_s_are_not_s() {
     let mut k = Keys::new();
     assert_eq!(k.feed(Home, press_with(letter('S'), ALT)), Pass);

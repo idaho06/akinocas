@@ -335,6 +335,8 @@ fn commands_say_what_they_apply_to() {
         ("calculus.diff", NeedsExpression),
         ("matrix.det", NeedsExpression),
         ("entry.delete", NeedsEntry),
+        ("entry.move_up", NeedsEntry),
+        ("entry.move_down", NeedsEntry),
         ("entry.reevaluate", NeedsExpression),
         ("author.start", Always),
         ("nav.next", Always),

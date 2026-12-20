@@ -36,6 +36,8 @@ fn home_keys_run_their_commands() {
         ("C S", "calculus.sum"),
         ("M E", "matrix.eigen"),
         ("Up", "nav.prev"),
+        ("Alt+Up", "entry.move_up"),
+        ("Alt+Down", "entry.move_down"),
         ("Ctrl+S", "session.save"),
         ("?", "help.keys"),
         // F6 toggles the plot pane from Home and from the plot.
