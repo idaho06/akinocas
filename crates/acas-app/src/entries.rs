@@ -1,14 +1,18 @@
 //! The entry list: every session entry as one row of the central panel — `#n:` followed by
-//! its typeset formula, or by the comment text for a comment — in a scroll area, the highlighted
-//! row marked and scrolled into view. In Select mode the mark is the selected part's background
-//! inside the highlighted row's formula (not the whole row), and the list also
-//! scrolls sideways, so the selected part is scrolled into view however far right it is.
+//! its typeset formula, or, for a comment, by the comment drawn with its markup (bold,
+//! italic, three sizes, centered) and wrapped to the list's visible width, a link shown as
+//! its entry's current position label — in a scroll area, the highlighted row marked and
+//! scrolled into view. In Select mode the mark is the selected part's background inside the
+//! highlighted row's formula (not the whole row), and the list also scrolls sideways, so the
+//! selected part is scrolled into view however far right it is.
 //!
 //! Per-frame cost: each entry's formula is laid out at most once per selection (the
-//! painter's layout cache), its ink box measured at most once per zoom (`EntryRows`), the row
-//! heights and widths come from those cached values, and only the rows intersecting the
-//! viewport are painted (`ScrollArea::show_viewport`), so a repaint's work does not grow with
-//! the session beyond the row bookkeeping.
+//! painter's layout cache), its ink box measured at most once per zoom (`EntryRows`), a
+//! comment parsed and laid out at most once per cache key (the entries revision, the list's
+//! visible width and the pixels per point), the row heights and widths come from those cached
+//! values, and only the rows intersecting the viewport are painted
+//! (`ScrollArea::show_viewport`), so a repaint's work does not grow with the session beyond
+//! the row bookkeeping.
 //!
 //! The mouse: a primary click anywhere
 //! on a row highlights that entry (`Action::Highlight`), and `Ctrl`/`Cmd` + the mouse wheel
@@ -17,32 +21,64 @@
 //! them after the panels.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry as MapEntry;
 use std::sync::Arc;
 
 use acas_commands::{Action, AppState, CommandId, Mode};
 use acas_expr::{Expr, NumberStyle, Path, print_canonical};
 use acas_render::DisplayList;
-use acas_session::{Body, Entry, EntryId};
+use acas_session::{Body, Entry, EntryId, Session, parse_comment};
 use eframe::egui;
 
 use crate::app::FormulaPainter;
+use crate::comment_layout::{CommentColors, CommentLayout, comment_layout};
 use crate::paint::{FormulaBox, PaintColors, selection_rect};
 
-/// The entry list's cached view state: the `#n:` label metrics by position, the
-/// plain-text contents' widths by entry, and each formula's effective box by (entry,
-/// selection, pixels per point, em size), so a row's height, width and placement are computed
-/// without laying its contents out — or measuring its ink — again.
+/// The entry list's cached view state: the `#n:` label metrics by position, the laid-out
+/// comments by entry, the widths of the formulas whose layout failed, and each formula's
+/// effective box by (entry, selection, pixels per point, em size), so a row's height, width
+/// and placement are computed without laying its contents out — or measuring its ink — again.
 pub(crate) struct EntryRows {
     /// The label metrics by position, laid out on first use.
     labels: HashMap<usize, LabelMetrics>,
-    /// The plain-text contents' width by entry id (a comment, or a formula whose layout
-    /// failed), laid out on first use; ids are stable, so insertions and deletions shifting
-    /// the positions do not stale a width.
+    /// The laid-out comments by entry id, laid out on first use under [`Self::comment_key`].
+    comments: HashMap<EntryId, CommentRow>,
+    /// The key the comment cache was last laid out under; a moved key clears `comments`.
+    comment_key: Option<CommentKey>,
+    /// The width of a formula whose layout failed, by entry id, as its canonical text laid out
+    /// on first use; an expression is a snapshot, so its text cannot change under a stable id.
+    /// Comments are laid out whole in `comments`, not measured here.
     texts: HashMap<EntryId, f32>,
     /// The formula boxes by key, measured on first use (through the painter's atlas, so a
     /// repaint rasterises nothing).
     boxes: HashMap<BoxKey, FormulaBox>,
 }
+
+/// A comment laid out for the list: the layout — kept for its link map — and its galley.
+struct CommentRow {
+    /// The comment as a layout job with its live links.
+    layout: CommentLayout,
+    /// The job laid out into a galley at the row's wrap width.
+    galley: Arc<egui::Galley>,
+}
+
+/// The key the laid-out comments are cached under: the entries revision (an edit rewrites a
+/// comment's text under a stable id, and a move rewrites its links' position labels), the
+/// list's visible inner width (every row's wrap width derives from it) and the pixels per
+/// point — the floats as bits, which are `Eq`.
+#[derive(PartialEq, Eq)]
+struct CommentKey {
+    /// The session's entries revision.
+    revision: u64,
+    /// The list's visible inner width, as bits.
+    width: u32,
+    /// The pixels per point, as bits.
+    ppp: u32,
+}
+
+/// The narrowest a comment wraps at, in points: a list narrower than this still wraps the
+/// text at this width rather than clipping it.
+const MIN_COMMENT_WRAP: f32 = 200.0;
 
 /// The cache key of a row's formula box: the entry, the selection its formula is laid out
 /// with, the number style it was written in, and the pixels per point and em size it was
@@ -109,7 +145,8 @@ impl ScrolledTo {
 }
 
 /// One row of the list: its position, its highlight state, the mode, the selection its formula
-/// is laid out with, and the colours they call for.
+/// is laid out with, the list's visible inner width a comment wraps within, and the colours
+/// they call for.
 struct RowStyle<'a> {
     /// The row's 1-based position (its `#n`).
     n: usize,
@@ -119,6 +156,8 @@ struct RowStyle<'a> {
     select_mode: bool,
     /// The selection the row's formula is laid out with (only the highlighted row's).
     selection: Option<&'a Path>,
+    /// The list's visible inner width, which a comment row wraps within.
+    inner_width: f32,
     /// The colours to paint the row with.
     colors: PaintColors,
 }
@@ -128,13 +167,15 @@ impl<'a> RowStyle<'a> {
     /// selection only when highlighted. Without an active selection (`select_mode` false) the
     /// highlighted row is filled and inked in the selection's colours (readable on the fill);
     /// with one only the selected
-    /// part carries the highlight.
+    /// part carries the highlight. `inner_width` is the list's visible inner width, which a
+    /// comment row wraps within.
     fn new(
         visuals: &egui::Visuals,
         highlight: Option<usize>,
         select_mode: bool,
         selection: Option<&'a Path>,
         n: usize,
+        inner_width: f32,
     ) -> Self {
         let highlighted = highlight == Some(n);
         let mut colors = PaintColors::from_visuals(visuals);
@@ -146,6 +187,7 @@ impl<'a> RowStyle<'a> {
             highlighted,
             select_mode,
             selection: row_selection(highlight, n, selection),
+            inner_width,
             colors,
         }
     }
@@ -156,6 +198,8 @@ impl EntryRows {
     pub(crate) fn new() -> Self {
         Self {
             labels: HashMap::new(),
+            comments: HashMap::new(),
+            comment_key: None,
             texts: HashMap::new(),
             boxes: HashMap::new(),
         }
@@ -210,29 +254,82 @@ impl EntryRows {
         metrics
     }
 
-    /// The width of `entry`'s plain-text contents (a comment, or a formula whose layout
-    /// failed), laid out once per entry.
-    fn text_width(&mut self, ui: &egui::Ui, entry: &Entry) -> f32 {
-        if let Some(width) = self.texts.get(&entry.id) {
+    /// The laid-out comment of the entry `id` with the stored text `stored`, wrapped at the
+    /// row's wrap width, laid out on first use and cached by id. The whole cache is cleared
+    /// when the key moves — the entries revision (an edit changes the text under a stable id,
+    /// a move changes the links' labels), the list's visible inner width or the pixels per
+    /// point — so a cached galley never outlives the text, width or scale it was laid out at.
+    /// The job's text ink is a placeholder: the row's ink paints it when the galley is drawn,
+    /// so the cached galley does not depend on which row is highlighted.
+    fn comment(
+        &mut self,
+        ui: &egui::Ui,
+        session: &Session,
+        id: EntryId,
+        stored: &str,
+        style: &RowStyle<'_>,
+    ) -> &CommentRow {
+        let key = CommentKey {
+            revision: session.entries_revision(),
+            width: style.inner_width.to_bits(),
+            ppp: ui.ctx().pixels_per_point().to_bits(),
+        };
+        if self.comment_key.as_ref() != Some(&key) {
+            self.comments.clear();
+            self.comment_key = Some(key);
+        }
+        let label_width = self.label_metrics(ui, style.n).width;
+        match self.comments.entry(id) {
+            MapEntry::Occupied(occupied) => occupied.into_mut(),
+            MapEntry::Vacant(vacant) => {
+                let gap = ui.spacing().item_spacing.x;
+                let wrap_width = comment_wrap_width(style, label_width, gap);
+                let colors = CommentColors {
+                    ink: egui::Color32::PLACEHOLDER,
+                    link: ui.visuals().hyperlink_color,
+                    dim: ui.visuals().weak_text_color(),
+                };
+                let base_size = egui::TextStyle::Body.resolve(ui.style()).size;
+                let layout = comment_layout(
+                    &parse_comment(stored),
+                    session,
+                    base_size,
+                    colors,
+                    wrap_width,
+                );
+                let galley = ui.painter().layout_job(layout.job.clone());
+                vacant.insert(CommentRow { layout, galley })
+            }
+        }
+    }
+
+    /// The width of a formula whose layout failed, as its canonical text, laid out once per
+    /// entry.
+    fn text_width(&mut self, ui: &egui::Ui, id: EntryId, text: String) -> f32 {
+        if let Some(width) = self.texts.get(&id) {
             return *width;
         }
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let text = match &entry.body {
-            Body::Comment(text) => text.clone(),
-            Body::Expr(expr) => print_canonical(expr),
-        };
         let galley = ui
             .painter()
             .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);
         let width = galley.size().x;
-        self.texts.insert(entry.id, width);
+        self.texts.insert(id, width);
         width
     }
 }
 
+/// The width a comment wraps at in a row: the list's visible inner width less the row's label
+/// and the item gap, at least [`MIN_COMMENT_WRAP`].
+fn comment_wrap_width(style: &RowStyle<'_>, label_width: f32, gap: f32) -> f32 {
+    (style.inner_width - label_width - gap).max(MIN_COMMENT_WRAP)
+}
+
 /// Draws the entry list into `ui` from the app `state`, painting only the rows the viewport
 /// shows. The highlighted entry's formula is laid out at the state's selection (every other
-/// entry's at none), so in Select mode the selected part carries the selection background.
+/// entry's at none), so in Select mode the selected part carries the selection background. A
+/// comment row wraps within the list's visible inner width — what `ui` offers less the scroll
+/// bar's allocated width, taken here before the scroll area — so it never scrolls sideways.
 /// Returns the mouse actions collected while drawing: a primary
 /// click on a row as `Action::Highlight(n)`, and a `Ctrl`/`Cmd` + wheel step over the list as
 /// `view.zoom_in`/`view.zoom_out` — for the caller to dispatch after the panels, so the state
@@ -245,11 +342,16 @@ pub(crate) fn show(
     ui: &mut egui::Ui,
 ) -> Vec<Action> {
     let entries = state.session.entries();
+    let session = &state.session;
     let highlight = state.highlighted_position();
     // In Author mode entered from Select the selection is kept, so the part — not
     // the whole row — carries the highlight there too.
     let select_mode = state.mode == Mode::Select || state.selection.is_some();
     let selection = state.selection.as_ref();
+    // The list's visible inner width, taken before the scroll area: what the panel offers
+    // less the width the scroll bar allocates, so a comment wraps within the visible list
+    // rather than scrolling sideways.
+    let inner_width = ui.available_width() - ui.spacing().scroll.allocated_width();
     // The rows' geometry and widths, from the cached layouts (every entry is laid out at most
     // once per selection, through the painter) and the cached label metrics.
     let spacing = ui.spacing().item_spacing;
@@ -257,8 +359,15 @@ pub(crate) fn show(
     let mut content_width: f32 = 0.0;
     let mut y = 0.0;
     for (i, entry) in entries.iter().enumerate() {
-        let style = RowStyle::new(ui.visuals(), highlight, select_mode, selection, i + 1);
-        let (height, width) = row_size(ui, rows, painter, entry, &style);
+        let style = RowStyle::new(
+            ui.visuals(),
+            highlight,
+            select_mode,
+            selection,
+            i + 1,
+            inner_width,
+        );
+        let (height, width) = row_size(ui, rows, painter, session, entry, &style);
         geoms.push(RowGeom { top: y, height });
         content_width = content_width.max(width);
         y += height;
@@ -286,10 +395,17 @@ pub(crate) fn show(
             ui.skip_ahead_auto_ids(first);
             let mut part_rect: Option<egui::Rect> = None;
             for i in first..last {
-                let style = RowStyle::new(ui.visuals(), highlight, select_mode, selection, i + 1);
+                let style = RowStyle::new(
+                    ui.visuals(),
+                    highlight,
+                    select_mode,
+                    selection,
+                    i + 1,
+                    inner_width,
+                );
                 let rect = row_rect(x_range, content_top, geoms[i]);
                 let painted = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                    entry_row(ui, rows, painter, &entries[i], &style)
+                    entry_row(ui, rows, painter, session, &entries[i], &style)
                 });
                 if style.highlighted {
                     part_rect = painted.inner;
@@ -412,12 +528,13 @@ fn scroll_target(
 }
 
 /// One entry row of the list: `#n:` then the entry's contents, the label on the formula's
-/// baseline, marked per `style`. Returns the selected part's screen rect, when the row's
-/// formula was painted with a selection background.
+/// baseline (top-aligned with a comment's wrapped text), marked per `style`. Returns the
+/// selected part's screen rect, when the row's formula was painted with a selection background.
 fn entry_row(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
+    session: &Session,
     entry: &Entry,
     style: &RowStyle<'_>,
 ) -> Option<egui::Rect> {
@@ -427,19 +544,21 @@ fn entry_row(
     }
     frame
         .show(ui, |ui| {
-            ui.horizontal_top(|ui| row_contents(ui, rows, painter, entry, style))
+            ui.horizontal_top(|ui| row_contents(ui, rows, painter, session, entry, style))
                 .inner
         })
         .inner
 }
 
 /// The label and the contents of a row: the typeset formula of an expression, laid out at the
-/// row's selection (so its selected part carries the selection background), or the comment
-/// text as a plain label. Returns the selected part's screen rect, if there is one.
+/// row's selection (so its selected part carries the selection background), or a comment drawn
+/// with its markup and wrapped to the row's wrap width. Returns the selected part's screen
+/// rect, if there is one.
 fn row_contents(
     ui: &mut egui::Ui,
     rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
+    session: &Session,
     entry: &Entry,
     style: &RowStyle<'_>,
 ) -> Option<egui::Rect> {
@@ -449,15 +568,53 @@ fn row_contents(
         .layout_no_wrap(format!("#{}:", style.n), font, style.colors.ink);
     match &entry.body {
         Body::Expr(expr) => formula_contents(ui, rows, painter, entry, expr, style, label),
-        // the row's ink, so the text stays readable on the highlight
-        Body::Comment(text) => {
-            plain_contents(ui, label, egui::RichText::new(text).color(style.colors.ink));
+        Body::Comment(stored) => {
+            comment_contents(ui, rows, session, entry.id, stored, style, label);
             None
         }
     }
 }
 
-/// The label and a plain text side by side: a comment, or a formula whose layout failed.
+/// The label and a comment side by side, top-aligned: the label, then the comment's galley —
+/// its markup drawn, its text wrapped at the row's wrap width, its links as the entries'
+/// current position labels. egui lays a centered job's rows out around the galley's own x = 0
+/// (the galley's rect reaches negative x), so a centered comment is allocated the whole wrap
+/// width and painted at that rect's centre — centred in the wrap width from the label's right
+/// gap, without shifting or clipping — while a left-aligned comment is allocated its own size
+/// and painted at its top left. The job's text ink is a placeholder, so the row's ink (readable
+/// on the highlight fill) paints the text here, whatever the highlight was when the galley was
+/// cached.
+fn comment_contents(
+    ui: &mut egui::Ui,
+    rows: &mut EntryRows,
+    session: &Session,
+    id: EntryId,
+    stored: &str,
+    style: &RowStyle<'_>,
+    label: Arc<egui::Galley>,
+) {
+    ui.label(label);
+    let laid = rows.comment(ui, session, id, stored, style);
+    let galley = laid.galley.clone();
+    let halign = laid.layout.job.halign;
+    let wrap_width = laid.layout.job.wrap.max_width;
+    let centered = halign == egui::Align::Center;
+    let size = if centered {
+        egui::vec2(wrap_width, galley.size().y)
+    } else {
+        galley.size()
+    };
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let pos = if centered {
+        rect.center_top()
+    } else {
+        rect.left_top()
+    };
+    ui.painter().galley(pos, galley, style.colors.ink);
+}
+
+/// The label and a plain text side by side: the canonical text of a formula whose layout
+/// failed.
 fn plain_contents(ui: &mut egui::Ui, label: Arc<egui::Galley>, text: impl Into<egui::WidgetText>) {
     ui.label(label);
     ui.label(text);
@@ -496,27 +653,41 @@ fn formula_contents(
 /// The height and width of `entry`'s row, laid out at the row's selection: the label and the
 /// formula share a baseline pushed down to the taller ascent, so the row is that `top` plus
 /// the deeper of the two descents, and as wide as the label, the gap and the formula; a
-/// comment or a failed layout is a plain text row. The formula's ascent and descent are its
-/// real ink extent (the glyph boxes, cached in `rows`; see [`crate::paint::formula_box`]), so
-/// a tall formula's row contains every glyph it draws.
+/// comment is as tall as the taller of its label and its wrapped galley and as wide as the
+/// label, the gap and the galley (the galley is already limited to the wrap width, so a
+/// comment never causes sideways scrolling); a failed layout is a plain text row. The
+/// formula's ascent and descent are its real ink extent (the glyph boxes, cached in `rows`;
+/// see [`crate::paint::formula_box`]), so a tall formula's row contains every glyph it draws.
 fn row_size(
     ui: &egui::Ui,
     rows: &mut EntryRows,
     painter: &mut FormulaPainter<'_>,
+    session: &Session,
     entry: &Entry,
     style: &RowStyle<'_>,
 ) -> (f32, f32) {
     let label = rows.label_metrics(ui, style.n);
     let gap = ui.spacing().item_spacing.x;
-    let Some((_, fm)) = rows.formula(ui, painter, entry, style.selection) else {
-        let height = label
-            .height
-            .max(ui.text_style_height(&egui::TextStyle::Body));
-        let width = label.width + gap + rows.text_width(ui, entry);
-        return (height, width);
-    };
-    let height = fm.ascent.max(label.ascent) + fm.descent.max(label.height - label.ascent);
-    (height, label.width + gap + fm.width)
+    match &entry.body {
+        Body::Comment(stored) => {
+            let laid = rows.comment(ui, session, entry.id, stored, style);
+            let size = laid.galley.size();
+            (label.height.max(size.y), label.width + gap + size.x)
+        }
+        Body::Expr(expr) => {
+            let Some((_, fm)) = rows.formula(ui, painter, entry, style.selection) else {
+                // The layout failed (cached): the label and the canonical text.
+                let height = label
+                    .height
+                    .max(ui.text_style_height(&egui::TextStyle::Body));
+                let width =
+                    label.width + gap + rows.text_width(ui, entry.id, print_canonical(expr));
+                return (height, width);
+            };
+            let height = fm.ascent.max(label.ascent) + fm.descent.max(label.height - label.ascent);
+            (height, label.width + gap + fm.width)
+        }
+    }
 }
 
 /// Runs `child` with its baseline (at `ascent` from its top) `top` points below the row's top.
