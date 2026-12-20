@@ -62,6 +62,8 @@ The server sends its usage manual in the `initialize` instructions.
 - An argument that holds an expression (`expr`, `lower`, `upper`, `at`, `t_min`, …) accepts a JSON
   number as well as a string.
 - A trailing `=` (`38*42=`, a guess to check) works in `append` only.
+- A leading `"` in `append` makes a comment instead of an expression (`"see #1`); `entry` and
+  `entries` show its links as the current `#n`.
 
 ## Resources and prompt
 

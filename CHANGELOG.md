@@ -4,6 +4,13 @@
 
 ### New
 
+- **Comments**: type a line that starts with `"` to add text between the entries. A comment is
+  one paragraph with `**bold**`, `*italic*`, `# ` and `## ` sizes, `->centered<-` text and `#n`
+  links to other entries; a click on a link, or `Enter` on the comment, jumps to it (`Tab` and
+  `Shift+Tab` choose the link). Links follow their entries when others move or are deleted.
+  `F2` edits a comment in the author line, MCP `append` creates comments the same way, and Copy
+  and Export LaTeX keep the markup. See [docs/input-syntax.md](docs/input-syntax.md) §10.
+- **Move entry up / down** (`Alt+Up`, `Alt+Down`, Edit menu): puts an entry in another place.
 - **Guided demos**: Help ▸ Demos lists the six demos bundled in the binary — Algebra,
   Arithmetic, Calculus, Functions, Matrix, Trigonometry — and plays the chosen one into the
   current session. The playback panel is a choice row of Next, All and Stop — Next selected at

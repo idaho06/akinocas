@@ -18,7 +18,6 @@ frozen. Anything that would break either of them waits for 2.0.
 
 ## The expression view
 
-- **Comments**: text between the entries, to explain a session.
 - **Selecting a part with the mouse**, as the arrows do today.
 - **A docking layout**: entries, plots and help as panes you can rearrange.
 - **A queue of engine jobs**: start a second command while one runs, instead of waiting.
