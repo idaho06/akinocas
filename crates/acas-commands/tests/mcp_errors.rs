@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, mpsc::Receiver, mpsc::channel};
 
+use acas_commands::effect::run_engine_job;
 use acas_commands::{
     Action, AppState, McpOp, McpReply, McpRequest, McpRequestKind, Registry, ReplyTx, update,
 };
@@ -223,4 +224,35 @@ fn declare_function_names_the_parameter_and_says_why() {
     );
     let error = declare_function_error("f", &[]);
     assert!(error.contains("at least one parameter"), "{error}");
+}
+
+#[test]
+fn an_engine_tool_gets_the_reason_the_engine_is_not_available() {
+    let mut state = AppState::new();
+    let (tx, rx): (_, Receiver<McpReply>) = channel();
+    let request = McpRequest {
+        kind: McpRequestKind::RunOp {
+            expr: "x + x".to_owned(),
+            op: McpOp::Simplify {
+                options: SimplifyOptions::default(),
+            },
+            command: "simplify".to_owned(),
+            time_limit_ms: 5000,
+            order: None,
+            transient: false,
+        },
+        reply: ReplyTx(Arc::new(tx)),
+    };
+    let effects = update(&mut state, &Registry::builtin(), Action::Mcp(request));
+    let job = run_engine_job(&effects).expect("an engine job");
+    assert!(rx.try_recv().is_err(), "no reply before the engine answers");
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineUnavailable(job, "no host".to_owned()),
+    );
+    match rx.try_recv().expect("a reply") {
+        McpReply::Text(Err(error)) => assert_eq!(error, "engine not available: no host"),
+        other => panic!("expected a text error, got {other:?}"),
+    }
 }
