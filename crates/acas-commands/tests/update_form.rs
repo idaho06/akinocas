@@ -1095,6 +1095,31 @@ fn substitute_on_a_part_replaces_every_copy_and_is_recorded_unprimed() {
 }
 
 #[test]
+fn substitute_on_a_part_refuses_another_target() {
+    // The part's value applies to the highlighted entry only: another `#k` or a typed
+    // expression keeps the form open with the error on the expression field.
+    for target in ["#1", "q + 1"] {
+        let mut state = with_entries(&["z", "(a+b)^2 + c*(a+b)^2"]);
+        run(&mut state, "select.start");
+        run(&mut state, "algebra.substitute");
+        edit(&mut state, 0, target);
+        edit(&mut state, 1, "5");
+        assert!(run(&mut state, "form.submit").is_empty(), "{target}");
+        assert_eq!(state.mode, Mode::Form, "{target}");
+        assert_eq!(
+            form(&state).fields[0].error.as_deref(),
+            Some("a part's value applies to the highlighted entry"),
+            "{target}"
+        );
+        assert_eq!(
+            state.session.entries().len(),
+            2,
+            "{target}: nothing appended"
+        );
+    }
+}
+
+#[test]
 fn ctrl_enter_on_substitute_simplifies_the_result() {
     // Ctrl+Enter runs and simplifies in the Substitute form too.
     let mut state = with_entries(&["(a+b)^2 + c"]);
