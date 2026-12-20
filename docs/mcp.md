@@ -59,8 +59,12 @@ client to comment its work, so the person watching can follow the expressions an
   canonical text, and for `plot` the `curves #n: …` line only; `"text"` adds the LaTeX block, and
   for `plot` the SVG; `"json"` adds a `structuredContent` object next to the compact text:
   `{entry, canonical, latex, mathml, note}` for an engine result, `{curves, exprs, svg}` for `plot`.
-- The engine tools and `substitute` take `transient`: the reply is the same, but no entry is
-  appended, so a scratch question leaves the session as it was.
+- The engine tools and `substitute` take `transient`: no entry is appended, so a scratch question
+  leaves the session as it was. An engine tool replies the same text; `substitute` replies the
+  result's canonical text instead of the new entry's `#n` line.
+- An engine tool replies only the canonical text of its result, without the entry's number: read it
+  with `entries`, or ask for `"json"`, whose `entry` field names the entry. `substitute` evaluates
+  nothing and, like `append`, replies with the new `#n` line.
 - An argument that holds an expression (`expr`, `lower`, `upper`, `at`, `t_min`, …) accepts a JSON
   number as well as a string.
 - A trailing `=` (`38*42=`, a guess to check) works in `append` only.
