@@ -1167,7 +1167,9 @@ fn reevaluate_authored(state: &mut AppState, registry: &Registry, input: &str) -
 /// command ran on a typed expression in a form's expression field: when the recorded `args`
 /// hold it as `target`, the command runs on that expression
 /// again with no source, so the new entry reads `Name(typed)` as well; otherwise the input is
-/// gone ([`REEVALUATE_GONE`]).
+/// gone ([`REEVALUATE_GONE`]). A command that is not a registered command (an MCP tool's name
+/// recorded as the provenance `command`) is refused with
+/// `Reevaluate: <command> cannot be re-run`, the highlight unchanged.
 fn reevaluate_command(
     state: &mut AppState,
     registry: &Registry,
@@ -1176,10 +1178,11 @@ fn reevaluate_command(
     selection: Option<Path>,
     args: BTreeMap<String, ArgValue>,
 ) -> Vec<Effect> {
+    let Some(spec) = registry.get(command) else {
+        state.error(format!("Reevaluate: {command} cannot be re-run"));
+        return Vec::new();
+    };
     let Some(source) = source else {
-        let Some(spec) = registry.get(command) else {
-            return Vec::new();
-        };
         return match args.get("target") {
             Some(ArgValue::Expr(expr)) => {
                 let expr = expr.clone();
@@ -1193,10 +1196,6 @@ fn reevaluate_command(
     };
     let Some(expr) = entry_expr(state, source) else {
         state.error(REEVALUATE_GONE);
-        return Vec::new();
-    };
-    state.highlight = Some(source);
-    let Some(spec) = registry.get(command) else {
         return Vec::new();
     };
     if let Some(path) = &selection
@@ -1213,5 +1212,6 @@ fn reevaluate_command(
         return Vec::new();
     }
     let (target, selection) = select::command_target(&expr, selection.as_ref());
+    state.highlight = Some(source);
     apply_command(state, spec, target, Some(source), selection, args).unwrap_or_default()
 }
