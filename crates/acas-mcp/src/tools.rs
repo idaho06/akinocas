@@ -1135,7 +1135,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and reply the curves' line — `format` `compact` (the default), `text` (adds the one SVG picture with all the curves) or `json` (adds a `structuredContent` object with the curves, the expressions and the SVG). One expression may give several curves — a `vector(..)` family or any list of three or more expressions is one curve per element; a 2-element list in one variable is a parametric curve over `t_min..t_max` (default -pi..pi); a numeric pair or a list of pairs is drawn as dots; `points` draws a parametric curve as that many dots. A `piecewise(…)` is drawn case by case (its other symbols must be defined) and the line is cut where the curve jumps. `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
+        description = "Plot the given expressions over the view: sample each with acas-plot, add each as a curve of the session's plot (so a mirrored window shows them) and reply the curves' line (its curve numbers count curves, not entries) — `format` `compact` (the default), `text` (adds the one SVG picture with all the curves) or `json` (adds a `structuredContent` object with the curves, the expressions and the SVG). One expression may give several curves — a `vector(..)` family or any list of three or more expressions is one curve per element; a 2-element list in one variable is a parametric curve over `t_min..t_max` (default -pi..pi); a numeric pair or a list of pairs is drawn as dots; `points` draws a parametric curve as that many dots. A `piecewise(…)` is drawn case by case (its other symbols must be defined) and the line is cut where the curve jumps. `transient` adds the curves without appending entries and `set_view` also writes the requested view into the session's plot view; no engine job runs."
     )]
     async fn plot(
         &self,
@@ -1300,7 +1300,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; with the domain real or integer, the optional `interval` of exact bounds such as `(1, inf)` declares a range (`b :∈ Real (1, inf)`), which lets integrals such as `int(1/x^b, x, 1, inf)` answer; returns the entry's `#n` line."
+        description = "Declare a name's domain — real, complex, integer, positive, nonnegative, negative or nonpositive — as a session entry, so the engine assumes it; with the domain real or integer, the optional `interval` of exact bounds such as `(1, inf)` declares a range (`b :∈ Real (1, inf)`), which lets integrals such as `int(1/x^b, x, 1, inf)` answer; it does not filter `solve`'s solutions; returns the entry's `#n` line."
     )]
     async fn declare(
         &self,

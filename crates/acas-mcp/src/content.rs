@@ -47,13 +47,19 @@ left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lo
 both required). Note that an engine tool replies only the canonical text of its result,
 not the entry's number (`append` replies with the new `#n` line): results land at the end of
 the session in order, so call `entries` (or `entry`) to read the `#n` of a result before you
-refer to it, or ask for `format` `json`,
-whose `structuredContent` `entry` field names the entry of the result.
+refer to it, or ask for `format` `json`, whose `structuredContent` `entry` field
+names the first entry of the result (a reply with several results, such as `solve`,
+lands them as consecutive entries from there).
 The `solve` tool replies one result per solution, and each lands as its own entry:
 a single solution is the bare equation `x = 25`, not a one-element list, while `solve(eq, x)`
 inside an expression evaluates to the list of solutions. The solutions of an equation come in
 the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of an
-inequality are ascending. Every engine tool takes `expr` in the
+inequality are ascending. A `declare` is not a filter on `solve`: its solutions can still be
+complex or outside the declared range, so pick the admissible ones yourself. `simplify` of a
+numeric relation gives the reduced relation (`0 = 0`), not a verdict; `check` replies `true` or
+`false` with its reason. Whole-number arguments (`degree`, `order`, `digits`, `time_limit_ms`, …)
+are JSON numbers: `4`, not `\"4\"`; the expression arguments (`expr`, `lower`, `upper`, `at`, …)
+take a string or a number. Every engine tool takes `expr` in the
 input syntax and an optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `innermost_first` (the preference's default),
 which reduces sub-expressions before their parents and, when the time limit or an error stops it,
@@ -81,7 +87,8 @@ into one picture and replies with its `curve #n` line — `curves #1, #2: …` f
 `transient plot: …` when `transient` is true — (`format` `text` adds the SVG picture, `json`
 puts it in the `structuredContent`); each expression also lands as an
 entry and a curve unless `transient` is set, and `set_view` points the window's plot pane at
-the same region. One expression may give several curves: a `vector(..)` family or any list of
+the same region. The `curves #n` numbers `plot` replies count curves, not entries: call
+`entries` for the `#n` of the expressions it appended. One expression may give several curves: a `vector(..)` family or any list of
 three or more expressions is one curve per element. A 2-element list in one variable is a
 parametric curve, drawn over `t_min..t_max` (default -pi..pi), and `points` draws it as that
 many dots. A numeric pair, or a list of pairs, is drawn as dots.
@@ -142,7 +149,9 @@ referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then 
 Comments: `append` a text that starts with `\"` adds a comment — a paragraph that explains the
 work — instead of an expression, and its reply is the new `#n` line. The markup is `**bold**`,
 `*italic*`, `# ` or `## ` at the start for a large or medium comment, `->text<-` around the
-whole text to center it, a backslash before a character to keep it plain, and `#n` to link to
+whole text to center it, a backslash before a character to keep it plain (a `*` or `**` formats
+only where it touches the word it marks, like `*this*` or `**that**`; `6*x` and `2 * 3` stay plain
+text, and `\\*` forces a plain `*`), and `#n` to link to
 entry n (stored as the entry's id, so the link follows the entry when others are inserted, moved
 or deleted; `entries` and `entry` show the current `#n`). A comment is an entry, so it counts in
 the `#n` numbers; an empty one (`\"` alone) and a link to a missing entry are errors. No tool
