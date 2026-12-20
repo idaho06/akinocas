@@ -75,14 +75,10 @@ fn substitute_pairs(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> 
 /// `f` in its variable.
 fn integrate(f: &mut Option<Expr>, args: &BTreeMap<String, ArgValue>) -> Option<Expr> {
     let v = sym(var(args).as_str());
-    let bounds = match (arg_expr(args, "lower"), arg_expr(args, "upper")) {
-        (Some(lower), Some(upper)) => Some((lower.clone(), upper.clone())),
-        _ => None,
-    };
     let f = f.take()?;
-    let children = match bounds {
-        Some((lower, upper)) => vec![f, v, lower, upper],
-        None => vec![f, v],
+    let children = match (arg_expr(args, "lower"), arg_expr(args, "upper")) {
+        (Some(lower), Some(upper)) => vec![f, v, lower.clone(), upper.clone()],
+        _ => vec![f, v],
     };
     Some(node(Head::Integral, children))
 }
