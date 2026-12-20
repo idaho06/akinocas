@@ -563,7 +563,7 @@ fn send_done_reply(
 
 /// `EngineUnavailable(job, reason)`: the pending job `job` could not run because there is no
 /// engine; sets `<Name>(#n): engine not available: <reason>` — replied as a text error on the
-/// channel of a trailing-`=` append waiting on the job. Any other job changes nothing.
+/// channel of any MCP request waiting on the job. Any other job changes nothing.
 pub(crate) fn engine_unavailable(
     state: &mut AppState,
     registry: &Registry,
@@ -572,9 +572,7 @@ pub(crate) fn engine_unavailable(
 ) -> Vec<Effect> {
     if let Some(pending) = take_pending(state, job) {
         let error = format!("engine not available: {reason}");
-        if matches!(&pending.kind, PendingKind::Guess { .. })
-            && let Some(plan) = &pending.mcp
-        {
+        if let Some(plan) = &pending.mcp {
             send(&plan.reply, McpReply::Text(Err(error.clone())));
         }
         fail(state, registry, &pending, &error);
