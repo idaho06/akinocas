@@ -1,14 +1,14 @@
 //! Plot mode: the cross keys, the pane's mouse actions, zoom, centre, reset, trace and the
 //! current curve.
 
-use acas_plot::{Compiled, CompiledCurve, compile_curve};
+use acas_plot::{Compiled, CompiledCurve};
 use acas_session::PlotView;
 
 use crate::effect::Effect;
 use crate::spec::Mode;
 use crate::state::AppState;
 
-use super::{angle, enter_plot};
+use super::{angle, compile_session_curve, enter_plot};
 
 /// One arrow direction of the cross keys (`plot.cross_*`).
 #[derive(Clone, Copy, Debug)]
@@ -280,14 +280,13 @@ fn centre_on(range: (f64, f64), c: f64) -> (f64, f64) {
     (c - half, c + half)
 }
 
-/// The current curve classified and compiled in the session's angle unit, or
-/// the classification/compile error's message.
+/// The current curve classified and compiled in the session's angle unit — a discrete one as
+/// its dots — or the classification/compile error's message.
 fn traced(state: &AppState) -> Result<CompiledCurve, String> {
     let Some(curve) = state.session.curves().get(state.plot.current) else {
         return Err("no curves".to_string());
     };
-    let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
-    compile_curve(&kind, angle(state)).map_err(|error| error.to_string())
+    compile_session_curve(curve, angle(state))
 }
 
 /// The current curve's parameter range `(min, max)`: `Curve.range` evaluated as

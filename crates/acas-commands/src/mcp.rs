@@ -36,7 +36,7 @@ use crate::display::display_style;
 use crate::env::env_from;
 use crate::files;
 use crate::menu::Setting;
-use crate::plot::{drawable_range, parse_bound};
+use crate::plot::{compile_session_curve, drawable_range, parse_bound};
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
 use crate::settings::MCP_DEFAULT_DIGITS;
 use crate::update::BUSY_MESSAGE;
@@ -1535,13 +1535,7 @@ fn screenshot_reply(state: &AppState, target: &str, reply: &Sender<McpReply>) {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, curve)| {
-                    let kind = classify(&curve.expr).ok()?;
-                    let compiled = compile_curve(&kind, angle).ok()?;
-                    // A discrete curve (discrete mode) is drawn as its dots.
-                    let compiled = match curve.discrete {
-                        Some(n) => compiled.discrete(n),
-                        None => compiled,
-                    };
+                    let compiled = compile_session_curve(curve, angle).ok()?;
                     Some(SvgCurve {
                         polylines: compiled.sample(
                             param_range(curve.range.as_ref(), angle),

@@ -11,7 +11,7 @@ pub(crate) use forms::*;
 pub(crate) use mode::*;
 
 use acas_expr::{Expr, Name};
-use acas_plot::{Angle, CurveKind, compile_curve};
+use acas_plot::{Angle, CompiledCurve, CurveKind, compile_curve};
 use acas_session::{Curve, EntryId, PanePlace};
 
 use crate::effect::Effect;
@@ -337,6 +337,19 @@ fn show_curve(state: &mut AppState, index: usize) -> Vec<Effect> {
 pub(crate) fn enter_plot(state: &mut AppState) -> Vec<Effect> {
     state.selection = None;
     enter_base_mode(state, Mode::Plot)
+}
+
+/// A session curve classified and compiled in `angle`: `curve.expr` classified with
+/// [`acas_plot::classify`], compiled with [`compile_curve`], and a discrete curve — a point
+/// count in [`Curve::discrete`] — turned into that many dots. The classification or compile
+/// error's message on failure.
+pub(crate) fn compile_session_curve(curve: &Curve, angle: Angle) -> Result<CompiledCurve, String> {
+    let kind = acas_plot::classify(&curve.expr).map_err(|error| error.to_string())?;
+    let compiled = compile_curve(&kind, angle).map_err(|error| error.to_string())?;
+    Ok(match curve.discrete {
+        Some(n) => compiled.discrete(n),
+        None => compiled,
+    })
 }
 
 /// The plot evaluator's angle unit of the session's angle setting.
