@@ -335,7 +335,6 @@ fn guess_job(
         expr: op.expr().clone(),
         input,
     };
-    let settings = state.session.settings().clone();
     start(
         state,
         spec,
@@ -344,7 +343,7 @@ fn guess_job(
             selection: None,
             args,
             refs: Vec::new(),
-            settings,
+            settings: state.session.settings().clone(),
         },
         op,
         kind,
@@ -363,23 +362,20 @@ pub(crate) fn start_plot_simplify(
     source: Option<EntryId>,
 ) -> Vec<Effect> {
     match request(state, simplify_op(expr), state.prefs.default_digits()) {
-        Ok(request) => {
-            let settings = state.session.settings().clone();
-            start_job(
-                state,
-                &CommandId::new("plot.add"),
-                JobTarget {
-                    source,
-                    selection: None,
-                    args: BTreeMap::new(),
-                    refs: Vec::new(),
-                    settings,
-                },
-                PendingKind::Plot,
-                request,
-                None,
-            )
-        }
+        Ok(request) => start_job(
+            state,
+            &CommandId::new("plot.add"),
+            JobTarget {
+                source,
+                selection: None,
+                args: BTreeMap::new(),
+                refs: Vec::new(),
+                settings: state.session.settings().clone(),
+            },
+            PendingKind::Plot,
+            request,
+            None,
+        ),
         Err(error) => {
             state.error(format!("Plot: {error}"));
             Vec::new()
@@ -430,7 +426,6 @@ pub(crate) fn start_mcp(
             if let Some(order) = options.order {
                 engine_request.order = order;
             }
-            let settings = state.session.settings().clone();
             start_job(
                 state,
                 &CommandId::new(command),
@@ -439,7 +434,7 @@ pub(crate) fn start_mcp(
                     selection: None,
                     args: BTreeMap::new(),
                     refs,
-                    settings,
+                    settings: state.session.settings().clone(),
                 },
                 PendingKind::Command {
                     rewrite: false,
