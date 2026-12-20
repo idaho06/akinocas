@@ -4,9 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
+use std::sync::{Arc, mpsc::channel};
+
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, Mode, RECENT_LIMIT,
-    Registry, remember, update,
+    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, McpRequest,
+    McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
 };
 use acas_expr::parser::{InputMode, parse};
 use acas_session::{Provenance, Session};
@@ -259,6 +261,80 @@ fn an_edit_during_the_write_stays_dirty() {
         state.dirty(),
         "the saved revision is the one that was written"
     );
+}
+
+/// A dirty state, saved as `/w/a.acas`, whose second save is written but not yet reported done.
+fn save_in_flight() -> AppState {
+    let mut state = saved_state();
+    author(&mut state, "y");
+    let effects = run(&mut state, "session.save");
+    assert!(
+        matches!(effects.as_slice(), [Effect::WriteFile { .. }]),
+        "{effects:?}"
+    );
+    state
+}
+
+/// The late result of the save that was in flight when the session was replaced.
+fn late_save_result(state: &mut AppState) -> Vec<Effect> {
+    act(
+        state,
+        Action::FileWritten(FilePurpose::Save, p("/w/a.acas")),
+    )
+}
+
+#[test]
+fn a_late_save_result_does_not_bind_the_old_file_to_an_opened_session() {
+    let mut state = save_in_flight();
+    act(
+        &mut state,
+        Action::FileRead(p("/w/b.acas"), file_text(&["a", "b"])),
+    );
+    assert!(late_save_result(&mut state).is_empty());
+    assert_eq!(state.file, Some(p("/w/b.acas")));
+    assert!(!state.dirty());
+    assert_eq!(state.recent, [p("/w/b.acas"), p("/w/a.acas")]);
+}
+
+#[test]
+fn a_late_save_result_does_not_bind_the_old_file_to_a_new_session() {
+    let mut state = save_in_flight();
+    run(&mut state, "session.new");
+    answer(&mut state, "Discard");
+    assert_eq!(state.file, None);
+    assert!(late_save_result(&mut state).is_empty());
+    assert_eq!(state.file, None);
+    assert!(!state.dirty());
+}
+
+#[test]
+fn a_late_save_result_does_not_bind_the_old_file_after_an_mcp_reset() {
+    let mut state = save_in_flight();
+    let (tx, _rx) = channel();
+    let req = McpRequest {
+        kind: McpRequestKind::Reset,
+        reply: ReplyTx(Arc::new(tx)),
+    };
+    act(&mut state, Action::Mcp(req));
+    assert_eq!(state.file, None);
+    assert!(late_save_result(&mut state).is_empty());
+    assert_eq!(state.file, None);
+    assert!(!state.dirty());
+}
+
+#[test]
+fn a_late_save_result_does_not_run_the_waiting_command() {
+    let mut state = save_in_flight();
+    // Quit waits for the write; replacing the session drops the wait.
+    run(&mut state, "app.quit");
+    answer(&mut state, "Save");
+    act(
+        &mut state,
+        Action::FileRead(p("/w/b.acas"), file_text(&["a"])),
+    );
+    let effects = late_save_result(&mut state);
+    assert!(!effects.contains(&Effect::Quit), "{effects:?}");
+    assert_eq!(state.file, Some(p("/w/b.acas")));
 }
 
 #[test]
