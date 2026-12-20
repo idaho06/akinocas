@@ -1091,7 +1091,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Substitute [from, to] pairs in an expression, in the expression tree itself (no engine job); returns the canonical text and the LaTeX form."
+        description = "Substitute [from, to] pairs in an expression, in the expression tree itself (no engine job, and nothing is evaluated: `simplify` the result for a value). The result lands as a new entry and the reply is its `#n` line; with `transient` no entry is added and the reply is the result's canonical text."
     )]
     async fn substitute(
         &self,

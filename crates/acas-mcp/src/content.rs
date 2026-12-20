@@ -47,9 +47,13 @@ left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lo
 both required). Note that an engine tool replies only the canonical text of its result,
 not the entry's number (`append` replies with the new `#n` line): results land at the end of
 the session in order, so call `entries` (or `entry`) to read the `#n` of a result before you
-refer to it. The `solve` tool replies one result per solution, and each lands as its own entry:
+refer to it, or ask for `format` `json`,
+whose `structuredContent` `entry` field names the entry of the result.
+The `solve` tool replies one result per solution, and each lands as its own entry:
 a single solution is the bare equation `x = 25`, not a one-element list, while `solve(eq, x)`
-inside an expression evaluates to the list of solutions. Every engine tool takes `expr` in the
+inside an expression evaluates to the list of solutions. The solutions of an equation come in
+the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of an
+inequality are ascending. Every engine tool takes `expr` in the
 input syntax and an optional `time_limit_ms` (60 s by default); a `notifications/cancelled` for the call stops the
 running job. `simplify` and `expand` also take `evaluation_order`: `innermost_first` (the preference's default),
 which reduces sub-expressions before their parents and, when the time limit or an error stops it,
@@ -67,7 +71,8 @@ note, radix}` for an engine result, and `plot` with `json` replies `{curves, exp
 Every engine tool and `substitute` also take `transient`: the reply is the same, but no entry
 is appended — use it for scratch questions, so the session reads as the solution.
 `substitute` rewrites `[from, to]` pairs in the expression tree without an engine
-job. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
+job and evaluates nothing (`simplify` its result for a value); like `append`, it replies with
+the new entry's `#n` line. `parse` checks an expression's syntax and replies with its canonical, LaTeX and MathML
 forms — no entry is added and no engine job runs. A trailing `=` (an Author guess such as
 `38*42=`) is accepted by `append` only, not by the engine tools or `parse`. `plot` samples the
 expressions in `exprs`
