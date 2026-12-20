@@ -364,3 +364,48 @@ fn the_direct_shortcuts_select_their_control() {
     assert!(playing(&state).all);
     job(&effects);
 }
+
+// ---------------------------------------------------------------- mode changes
+
+#[test]
+fn a_command_that_enters_another_mode_stops_the_demo() {
+    for (id, mode) in [
+        ("author.start", Mode::Author),
+        ("author.insert_entry", Mode::Author),
+        ("select.start", Mode::Select),
+        ("plot.add", Mode::Plot),
+    ] {
+        // The algebra demo's first step is an input alone: the playback waits.
+        let mut state = AppState::new();
+        start_demo(&mut state, "algebra");
+        assert_eq!(state.mode, Mode::Demo, "{id}");
+        if id == "plot.add" {
+            let expr = parse("x^2", &state.session.parse_context()).expect("parses");
+            let entry = state
+                .session
+                .append(expr, Some("x^2".into()), Provenance::Authored);
+            state.highlight = Some(entry);
+        }
+        run(&mut state, id);
+        assert_eq!(state.mode, mode, "{id}");
+        assert!(matches!(state.demo, DemoStatus::Inactive), "{id}");
+        // Back in the algebra window, a demo starts again.
+        state.mode = Mode::Home;
+        start_demo(&mut state, "algebra");
+        assert!(matches!(state.demo, DemoStatus::Playing(_)), "{id}");
+        assert_eq!(state.mode, Mode::Demo, "{id}");
+    }
+}
+
+#[test]
+fn a_mode_change_during_a_demo_step_cancels_its_job() {
+    // The arithmetic demo's first step runs Simplify.
+    let mut state = AppState::new();
+    let effects = start_demo(&mut state, "arithmetic");
+    job(&effects);
+    assert!(state.busy());
+    run(&mut state, "author.start");
+    assert_eq!(state.mode, Mode::Author);
+    assert!(matches!(state.demo, DemoStatus::Inactive));
+    assert!(!state.busy(), "the step's job is cancelled");
+}
