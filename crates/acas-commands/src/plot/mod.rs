@@ -10,7 +10,7 @@ mod mode;
 pub(crate) use forms::*;
 pub(crate) use mode::*;
 
-use acas_expr::Expr;
+use acas_expr::{Expr, Name};
 use acas_plot::{Angle, CurveKind, compile_curve};
 use acas_session::{Curve, EntryId, PanePlace};
 
@@ -40,11 +40,14 @@ pub struct PlotState {
     /// The curves a parametric `plot.add` is waiting to add on its range form's submit — every
     /// target of the `P`, parametric or not; empty when no range form is open.
     pub(crate) pending: Vec<Curve>,
+    /// The curves of a parametric plot answer waiting for the open form to close, and the
+    /// first parameter for the range form.
+    pub(crate) queued: Option<(Vec<Curve>, Name)>,
 }
 
 impl Default for PlotState {
     /// The cross at `(1, 1)`, a 600 × 400 px pane until the app reports its size, no
-    /// trace, the first curve, no pending add.
+    /// trace, the first curve, no pending add, no queued plot answer.
     fn default() -> Self {
         Self {
             cross: [1.0, 1.0],
@@ -53,6 +56,7 @@ impl Default for PlotState {
             current: 0,
             trace_t: 0.0,
             pending: Vec::new(),
+            queued: None,
         }
     }
 }
@@ -98,8 +102,9 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// list), each classified and compiled as acas-plot says. Anything that cannot be plotted is
 /// refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode. The pane
 /// opens where it was last visible when it is Hidden, Beside at first. When any target is
-/// parametric, ALL the curves first go to [`PlotState::pending`] — nothing is added yet — and the
-/// range form opens for the first parametric target's parameter; the form's submit adds them.
+/// parametric, ALL the curves first wait for the range form of the first parametric target's
+/// parameter — nothing is added yet — which opens at once, or once an open form closes (see
+/// [`add_targets`]); the form's submit adds them.
 /// Plotting needs no engine, so it is not refused while a job runs — unless
 /// `Preferences::simplify_first` is on: then `P` is refused with the busy message while a job
 /// runs, and otherwise sends ONE Simplify job on the expanded expression; the job's reply
@@ -201,11 +206,14 @@ pub(crate) fn switch_pane_location(state: &mut AppState) {
 }
 
 /// Adds the validated plot `targets` — each an expression and its kind — of one `plot.add` as
-/// curves from the source entry `source`: when any target is parametric, ALL of them go to
-/// [`PlotState::pending`] — nothing is added yet — and the range form opens for the first
-/// parametric target's parameter, its submit finishing them through [`submit_range`]; otherwise
-/// they are added at once through [`finish_add`]. Returns the effects of the mode change into
-/// Plot mode.
+/// curves from the source entry `source`: when any target is parametric, ALL of them wait —
+/// nothing is added yet — for the range form of the first parametric target's parameter, its
+/// submit finishing them through [`submit_range`]. With no form open the curves go to
+/// [`PlotState::pending`] and the range form opens at once; with a form open they go to
+/// [`PlotState::queued`] instead, the open form is left untouched with a message saying the
+/// range form opens when it closes, and [`open_queued`] opens it once no form is open.
+/// Without a parametric target the curves are added at once through [`finish_add`]. Returns
+/// the effects of the mode change into Plot mode.
 fn add_targets(
     state: &mut AppState,
     targets: Vec<(Expr, CurveKind)>,
@@ -225,12 +233,32 @@ fn add_targets(
         })
         .collect::<Vec<_>>();
     if let Some(param) = first_param {
-        state.plot.pending = curves;
-        open_range_form(state, &param);
+        if state.form.is_some() {
+            state.plot.queued = Some((curves, param));
+            state.info("Plot: the range form opens when this form closes");
+        } else {
+            state.plot.pending = curves;
+            open_range_form(state, &param);
+        }
         Vec::new()
     } else {
         finish_add(state, curves)
     }
+}
+
+/// Opens the range form of a queued parametric plot answer: when [`PlotState::queued`] holds
+/// curves, no form is open and the mode is Home, Plot or Demo, the curves move to
+/// [`PlotState::pending`] and the range form opens for the queued parameter, its submit
+/// finishing them through [`submit_range`]; in any other case nothing happens.
+pub(crate) fn open_queued(state: &mut AppState) {
+    if state.form.is_some() || !matches!(state.mode, Mode::Home | Mode::Plot | Mode::Demo) {
+        return;
+    }
+    let Some((curves, param)) = state.plot.queued.take() else {
+        return;
+    };
+    state.plot.pending = curves;
+    open_range_form(state, &param);
 }
 
 /// The index of the plotted curve that is exactly `curve` — same expression, parameter range and

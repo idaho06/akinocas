@@ -86,9 +86,13 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
 ///   the plot helpers.
 ///
+/// After the action, a parametric plot answer waiting in `plot::PlotState::queued` for an open
+/// form to close opens its range form once no form is open and the mode is Home, Plot or Demo
+/// (see `plot::open_queued`).
+///
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
-    match action {
+    let effects = match action {
         Action::EngineDone(job, response) => {
             // The demo controller reads only whether the answer was a result; the ordinary
             // handling above already appended it or set the error message.
@@ -140,9 +144,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
             // An option letter picked on the form's last field accepts the form at once,
             // exactly as `form.submit` (Enter) would.
             if submit_now {
-                return submit(state, registry, false);
+                submit(state, registry, false)
+            } else {
+                Vec::new()
             }
-            Vec::new()
         }
         Action::FormFocus(index) => {
             form::focus_field(state, index);
@@ -188,7 +193,9 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::FileFailed(purpose, path, message) => files::failed(state, purpose, path, &message),
         Action::CloseRequested => files::close_requested(state),
         Action::Mcp(request) => mcp::apply(state, registry, request),
-    }
+    };
+    plot::open_queued(state);
+    effects
 }
 
 /// `Run(id)`: looks the command up and applies it (see [`update`]); the message is cleared
