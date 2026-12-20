@@ -16,7 +16,9 @@ that targets the highlighted entry would show the flow as the menu commands buil
 
 A step's action is `append` or a math command; App commands are rejected at decode. A plotting
 demo, a tour of the declare forms, or a demo that switches the angle unit to degrees cannot be
-written yet — no step changes session settings or opens a form.
+written yet — no step changes session settings or opens a form. The `deg` and `rad` angle
+constants do work in steps, so degree angles appear in the trigonometry demo without switching
+settings.
 
 ## Substitute's bindings
 
