@@ -5,6 +5,8 @@
 //! A comment is one string with a small markdown-like markup. Links are stored as entry
 //! ids (`#{12}`), so they survive insertions and deletions, and are shown and typed as
 //! the entry's current position (`#n`); a link whose entry was deleted reads `#?`.
+//! Style markers (`**` bold, `*` italic) format only where they touch the word they
+//! mark; a marker anywhere else is plain text.
 
 use acas_expr::{ParseError, ParseErrorKind};
 
@@ -61,9 +63,16 @@ pub struct CommentDoc {
 /// Reads a stored comment into its size, alignment and spans. A leading `## ` or `# `
 /// sets the size, `->…<-` around the rest (trailing spaces ignored) centers it, and the
 /// inline markup reads as escapes (`\x` is the literal `x`), links (`#{id}`) and bold
-/// (`**`) and italic (`*`) toggles. A toggle that turns a style on counts only when the
-/// same marker appears again later, unescaped; one that turns a style off always counts,
-/// and a marker that never closes is literal text.
+/// (`**`) and italic (`*`) markers, `**` tried first. A marker formats only where it
+/// touches the word it marks, judged by the source characters as written next to it — a
+/// neighbouring marker's `*`, the character an escape produced, a link's closing `}`.
+/// It can open a style when the character before it is none or not alphanumeric and the
+/// one after it is some non-whitespace character, and it can close a style when the
+/// character before it is some non-whitespace character and the one after it is none or
+/// not alphanumeric. A marker that turns a style on counts only when a later unescaped
+/// occurrence of the same marker can close it, and one that turns a style off counts only
+/// when it can close; any other marker is literal text, and a style does not nest with
+/// itself.
 pub fn parse_comment(stored: &str) -> CommentDoc {
     let (size, rest) = if let Some(rest) = stored.strip_prefix("## ") {
         (CommentSize::Medium, rest)
@@ -171,45 +180,67 @@ pub fn comment_edit_line(stored: &str, session: &Session) -> String {
 }
 
 /// The inline markup of a comment's text, read left to right into spans: escapes, links
-/// and the bold and italic toggles.
+/// and the bold and italic markers, `**` tried first. A marker toggles its style only
+/// where it touches the word it marks, judged by the source characters as written around
+/// it: `prev` tracks the character before the rest of the text (the character an escape
+/// produced, a link's closing `}`, a marker run's `*`, or the plain character itself),
+/// and the character after a marker is the next one as written. Turning a style on needs
+/// `can_open` plus a later occurrence of the same marker that `closes_later` finds able
+/// to close it; turning a style off needs `can_close`, so a style never nests with
+/// itself. Any other marker is literal text.
 fn parse_spans(text: &str) -> Vec<CommentSpan> {
     let mut spans = Vec::new();
     let mut run = String::new();
     let mut bold = false;
     let mut italic = false;
     let mut rest = text;
+    // The source character before `rest`, which a marker's `before` test reads.
+    let mut prev: Option<char> = None;
     while let Some(c) = rest.chars().next() {
         match c {
             '\\' => {
                 // An escape yields the next character literally; a lone trailing
-                // backslash is a literal backslash.
+                // backslash is a literal backslash. The yielded character is the source
+                // character before what follows.
                 let (escaped, after) = escape_pair(rest);
-                run.push(escaped.unwrap_or('\\'));
+                let yielded = escaped.unwrap_or('\\');
+                run.push(yielded);
+                prev = Some(yielded);
                 rest = after;
             }
             '#' => match link_at(rest) {
                 Some(LinkRef::Id(id, len)) => {
                     push_run(&mut spans, &mut run, bold, italic);
                     spans.push(CommentSpan::Link(id));
+                    // The link's closing `}` is the source character before what follows.
+                    prev = Some('}');
                     rest = &rest[len..];
                 }
                 // No link, or an id too large for `u64`: the `#` is literal text.
                 _ => {
                     run.push('#');
+                    prev = Some('#');
                     rest = &rest[1..];
                 }
             },
             '*' => {
-                // `**` toggles bold and `*` italic, `**` tried first. A marker that
-                // turns a style on counts only when the same marker appears again
-                // later, unescaped; one that turns a style off always counts.
+                // `**` toggles bold and `*` italic, `**` tried first. The marker reads
+                // the source characters as written around it: `prev` before it and the
+                // next character after it.
                 let (marker, is_bold) = if rest.starts_with("**") {
                     ("**", true)
                 } else {
                     ("*", false)
                 };
+                let after_marker = &rest[marker.len()..];
+                let after = after_marker.chars().next();
                 let style_on = if is_bold { bold } else { italic };
-                if style_on || appears_later(&rest[marker.len()..], marker) {
+                let toggles = if style_on {
+                    can_close(prev, after)
+                } else {
+                    can_open(prev, after) && closes_later(after_marker, marker)
+                };
+                if toggles {
                     push_run(&mut spans, &mut run, bold, italic);
                     if is_bold {
                         bold = !bold;
@@ -217,13 +248,16 @@ fn parse_spans(text: &str) -> Vec<CommentSpan> {
                         italic = !italic;
                     }
                 } else {
-                    // A marker that never closes is literal text.
+                    // A marker that does not touch its word is literal text.
                     run.push_str(marker);
                 }
-                rest = &rest[marker.len()..];
+                // A marker run's last source character is `*`.
+                prev = Some('*');
+                rest = after_marker;
             }
             _ => {
                 run.push(c);
+                prev = Some(c);
                 rest = &rest[c.len_utf8()..];
             }
         }
@@ -258,18 +292,50 @@ fn escape_pair(rest: &str) -> (Option<char>, &str) {
     (chars.next(), chars.as_str())
 }
 
-/// Whether `marker` appears in `text` outside an escape pair: the lookahead that lets a
-/// style marker turned on count only when the same marker closes it later.
-fn appears_later(text: &str, marker: &str) -> bool {
+/// Whether a marker with `before` and `after` as the source characters around it can open
+/// a style: the character before it is none or not alphanumeric, so the marker touches
+/// the word from outside it, and the character after it is some non-whitespace character,
+/// so the word starts right at the marker.
+fn can_open(before: Option<char>, after: Option<char>) -> bool {
+    before.is_none_or(|c| !c.is_alphanumeric()) && after.is_some_and(|c| !c.is_whitespace())
+}
+
+/// Whether a marker with `before` and `after` as the source characters around it can close
+/// a style: the character before it is some non-whitespace character, so the word ends
+/// right at the marker, and the character after it is none or not alphanumeric, so the
+/// marker touches the word from outside it.
+fn can_close(before: Option<char>, after: Option<char>) -> bool {
+    before.is_some_and(|c| !c.is_whitespace()) && after.is_none_or(|c| !c.is_alphanumeric())
+}
+
+/// Whether `marker` occurs in `text` outside an escape pair at a position where it can
+/// close a style — the lookahead that lets a marker turned on count only when the same
+/// marker closes it later. The scan reads `text` as the inline scanner does (`**` before
+/// `*`, escape pairs skipped, each marker run one unit) and applies `can_close` to every
+/// occurrence of `marker` with its own source characters. It starts just after a marker,
+/// so the source character before `text` is that marker's last `*`.
+fn closes_later(text: &str, marker: &str) -> bool {
     let mut rest = text;
+    let mut prev = Some('*');
     while let Some(c) = rest.chars().next() {
         if c == '\\' {
-            // An escaped character is no marker.
-            let (_, after) = escape_pair(rest);
+            // An escaped character is no marker; it is the source character before what
+            // follows.
+            let (escaped, after) = escape_pair(rest);
+            prev = Some(escaped.unwrap_or('\\'));
             rest = after;
-        } else if rest.starts_with(marker) {
-            return true;
+        } else if c == '*' {
+            // A marker run is read as one unit, `**` before `*`, as the inline scanner
+            // reads it.
+            let unit = if rest.starts_with("**") { "**" } else { "*" };
+            let after_unit = &rest[unit.len()..];
+            if unit == marker && can_close(prev, after_unit.chars().next()) {
+                return true;
+            }
+            prev = Some('*');
+            rest = after_unit;
         } else {
+            prev = Some(c);
             rest = &rest[c.len_utf8()..];
         }
     }
