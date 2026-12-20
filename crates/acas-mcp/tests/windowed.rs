@@ -326,6 +326,20 @@ fn append_and_entries_round_trip_over_the_channel() {
 }
 
 #[test]
+fn a_leading_quote_in_append_makes_a_comment_over_the_channel() {
+    let mut rig = Rig::new(vec![]);
+    rig.handshake();
+    rig.call(2, "append", json!({"expr": "x^2"}));
+    let res = rig.call(3, "append", json!({"expr": "\"see #1"}));
+    assert_ne!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("#2: see #1"), "{res}");
+    let res = rig.call(4, "append", json!({"expr": "\""}));
+    assert_eq!(res["result"]["isError"], json!(true), "{res}");
+    assert!(Rig::text(&res).contains("empty comment"), "{res}");
+    assert!(rig.engine.engine().requests().is_empty(), "no engine job");
+}
+
+#[test]
 fn an_engine_result_lands_as_an_app_entry_and_sn_resolves() {
     let mut rig = Rig::new(vec![ok(&["5*x"]), ok(&["5*x + 1"])]);
     rig.handshake();
