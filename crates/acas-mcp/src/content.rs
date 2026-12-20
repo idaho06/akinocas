@@ -1,7 +1,8 @@
-//! The server's static content: the `initialize` instructions (the usage manual), the
-//! `acas://syntax` resource — the app's own input-syntax help page rendered as markdown plus the
-//! arbitrary-constants and piecewise paragraphs, so the syntax rows cannot drift from the
-//! in-app help — and the `start_session` prompt.
+//! The server's static content: the `initialize` instructions (the usage manual; a windowed
+//! session adds a paragraph about comments), the `acas://syntax` resource — the app's own
+//! input-syntax help page rendered as markdown plus the arbitrary-constants and piecewise
+//! paragraphs, so the syntax rows cannot drift from the in-app help — and the `start_session`
+//! prompt (a windowed session adds a sentence about comments).
 
 use std::sync::LazyLock;
 
@@ -14,7 +15,8 @@ pub(crate) const ENTRIES_URI: &str = "acas://entries";
 /// The name of the start prompt.
 pub(crate) const START_SESSION: &str = "start_session";
 
-/// The usage manual served as `initialize`'s `instructions`.
+/// The usage manual served as `initialize`'s `instructions`: the text both modes share;
+/// `instructions()` appends `WINDOWED_INSTRUCTIONS` when the user watches the AkinoCAS window.
 pub(crate) const INSTRUCTIONS: &str = "\
 AkinoCAS MCP server: one stateful computer-algebra session per server process.
 
@@ -127,6 +129,15 @@ returns entry `#n`'s `#n` line and a `from: …` line naming the command and the
 referenced, or `from: typed` for a typed entry. Example: `append` \"x^2\", then `simplify`
 \"#1 + 2x\" — the result lands as `#2`.
 
+Comments: `append` a text that starts with `\"` adds a comment — a paragraph that explains the
+work — instead of an expression, and its reply is the new `#n` line. The markup is `**bold**`,
+`*italic*`, `# ` or `## ` at the start for a large or medium comment, `->text<-` around the
+whole text to center it, a backslash before a character to keep it plain, and `#n` to link to
+entry n (stored as the entry's id, so the link follows the entry when others are inserted, moved
+or deleted; `entries` and `entry` show the current `#n`). A comment is an entry, so it counts in
+the `#n` numbers; an empty one (`\"` alone) and a link to a missing entry are errors. No tool
+edits a comment: `undo`, then `append` it again.
+
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
 2. `append` the governing equation or relation.
@@ -142,7 +153,20 @@ Worked pattern — the area of an ellipse with horizontal diameter 4 and vertica
 `int(2*#8, x, -2, 2)`, `simplify` that entry (→ `3*pi`), `check` it equals `pi*a*b`, `approximate`
 it, and `plot` both halves. (`#n` numbers are illustrative.)";
 
-/// The `start_session` prompt's message text.
+/// The extra instructions paragraph of a windowed session, appended after `INSTRUCTIONS`: the
+/// user watches the entries and plots appear in the AkinoCAS window, so the text asks for
+/// comments that narrate the work.
+pub(crate) const WINDOWED_INSTRUCTIONS: &str = "\
+This session is windowed: the user watches the entries and plots appear in the AkinoCAS window, so
+use comments to help them make sense of your work. Put a short heading comment before each stage
+(`\"## Setting up the integral`), say in a sentence what a result means after it, say what a plot
+shows next to the `plot` call (comments are entries, so they sit between the expressions and the
+curves), and link the entries you talk about with `#n`. Keep each comment to one short paragraph,
+comment where it adds understanding, and do not comment every entry. The user can edit, move and
+delete comments like any entry, and they are saved with the session.";
+
+/// The `start_session` prompt's message text: the text both modes share; `start_session_text()`
+/// appends `WINDOWED_START_SESSION` when the user watches the AkinoCAS window.
 pub(crate) const START_SESSION_TEXT: &str = "\
 You are connected to AkinoCAS, a computer algebra system, through its MCP server. One stateful
 session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` adds a typed
@@ -169,9 +193,35 @@ takes `transient` (add the curves but no entries) and `set_view` (point the wind
 at the same region). Expressions use the input syntax in the
 `acas://syntax` resource (implicit multiplication `2x`, `sin x`, `x^2`, `#3` for entry 3, `:=`
 to define); engine jobs default to a 60 s time limit per call. Start by calling `entries` to see
-the session, then work entry by entry. Solve step by step, one entry per step — declare, define,
-equation, derive, set up, evaluate, check, approximate, plot; see the initialize instructions for
-a worked example.";
+the session, then work entry by entry. `append` a text that starts with `\"` adds a comment (see
+the initialize instructions for the markup). Solve step by step, one entry per step — declare,
+define, equation, derive, set up, evaluate, check, approximate, plot; see the initialize
+instructions for a worked example.";
+
+/// The extra `start_session` sentence of a windowed session, appended after `START_SESSION_TEXT`:
+/// the user watches the window, so the text asks for comments as the work proceeds.
+pub(crate) const WINDOWED_START_SESSION: &str = "\
+This session is windowed: the user watches the window — comment as you work so they can follow.";
+
+/// The `initialize` instructions of a session: `INSTRUCTIONS`, plus `WINDOWED_INSTRUCTIONS` after
+/// a blank line when `windowed` holds — the user watches the AkinoCAS window.
+pub(crate) fn instructions(windowed: bool) -> String {
+    if windowed {
+        format!("{INSTRUCTIONS}\n\n{WINDOWED_INSTRUCTIONS}")
+    } else {
+        INSTRUCTIONS.to_owned()
+    }
+}
+
+/// The `start_session` prompt text of a session: `START_SESSION_TEXT`, plus
+/// `WINDOWED_START_SESSION` after a blank line when `windowed` holds.
+pub(crate) fn start_session_text(windowed: bool) -> String {
+    if windowed {
+        format!("{START_SESSION_TEXT}\n\n{WINDOWED_START_SESSION}")
+    } else {
+        START_SESSION_TEXT.to_owned()
+    }
+}
 
 /// The `acas://syntax` resource body, rendered once on first read: the app's syntax help page —
 /// title, section headings and rows of example, meaning and rule id — as markdown.

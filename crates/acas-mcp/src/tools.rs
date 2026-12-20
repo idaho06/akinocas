@@ -1188,7 +1188,7 @@ impl AkinoServer {
     }
 
     #[tool(
-        description = "Append an expression as a new session entry and return its `#n` line; a parse error is a tool error and adds nothing."
+        description = "Append an expression as a new session entry and return its `#n` line; a parse error is a tool error and adds nothing. A text that starts with `\"` appends a comment instead (`**bold**`, `*italic*`, `# ` sizes, `->centered<-`, `#n` links)."
     )]
     async fn append(
         &self,
