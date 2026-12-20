@@ -133,3 +133,47 @@ fn it_is_refused_while_a_job_runs() {
     assert!(run(&mut state, "plot.add").is_empty());
     assert_eq!(status(&state), "computing… (Esc cancels)");
 }
+
+// ---------------------------------------------------------------- a form opened meanwhile
+
+fn field_texts(state: &AppState) -> Vec<String> {
+    let form = state.form.as_ref().expect("a form is open");
+    form.fields.iter().map(|f| f.text.clone()).collect()
+}
+
+fn field_names(state: &AppState) -> Vec<String> {
+    let form = state.form.as_ref().expect("a form is open");
+    form.fields.iter().map(|f| f.name.clone()).collect()
+}
+
+#[test]
+fn a_parametric_answer_waits_for_a_form_opened_while_the_job_ran() {
+    let mut state = simplifying(&["[cos(t), sin(t)]"]);
+    let (id, _) = job(run(&mut state, "plot.add"));
+    // The user opens the Declare function form and types into it while the job runs.
+    run(&mut state, "declare.function");
+    assert_eq!(state.mode, Mode::Form);
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::FormEdit(0, "f(x) := x + 1".to_string()),
+    );
+    let declare = field_texts(&state);
+    assert!(declare.iter().any(|text| text == "f(x) := x + 1"));
+    done(&mut state, id, result("[cos(t), sin(t)]"));
+    // The Declare form and its text are intact.
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(field_texts(&state), declare);
+    assert_eq!(
+        status(&state),
+        "Plot: the range form opens when this form closes"
+    );
+    assert!(state.session.curves().is_empty());
+    // Closing it opens the range form.
+    run(&mut state, "form.cancel");
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(field_names(&state), ["min", "max", "points"]);
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.curves().len(), 1);
+    assert_eq!(state.mode, Mode::Plot);
+}
