@@ -218,18 +218,20 @@ pub(crate) fn chosen(
 }
 
 /// `Action::FileWritten(purpose, path)`.
-/// A session save marks the written revision saved and continues a waiting command; an export
-/// only says `Exported <name>` (nothing is ever written for `Open`).
+/// A session save with a write pending ([`AppState::writing`]) marks the written revision saved
+/// and continues a waiting command; a save result with no write pending is ignored, the session
+/// having been replaced. An export only says `Exported <name>` (nothing is ever written for
+/// `Open`).
 pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf) -> Vec<Effect> {
     if purpose != FilePurpose::Save {
         state.info(format!("Exported {}", file_name(&path)));
         return Vec::new();
     }
+    let Some(revision) = state.writing.take() else {
+        return Vec::new();
+    };
     state.file = Some(path.clone());
-    state.saved_revision = state
-        .writing
-        .take()
-        .unwrap_or_else(|| state.session.revision());
+    state.saved_revision = revision;
     remember(&mut state.recent, &path);
     state.info(format!("Saved {}", file_name(&path)));
     let mut effects = vec![Effect::SaveRecent(state.recent.clone())];
@@ -378,10 +380,13 @@ pub(crate) fn new_session(state: &mut AppState) {
 
 /// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), ends an
 /// active demo with `Demo stopped`, then resets the highlight, the selection and
-/// the plot state, keeping the pane's size. The caller's own message (Open's `Opened <name>`)
-/// overwrites the demo's afterwards.
+/// the plot state, keeping the pane's size. It also drops a pending write
+/// ([`AppState::writing`]) and a waiting command ([`AppState::after_save`]). The caller's own
+/// message (Open's `Opened <name>`) overwrites the demo's afterwards.
 fn reset_view(state: &mut AppState) {
     leave_overlays(state);
+    state.writing = None;
+    state.after_save = None;
     if !matches!(state.demo, DemoStatus::Inactive) {
         state.demo = DemoStatus::Inactive;
         state.info("Demo stopped");
