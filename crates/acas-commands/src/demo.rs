@@ -3,26 +3,30 @@
 //!
 //! One source decodes to one demo, and the source file is named after the demo's id; ids are
 //! unique across the catalog. A source carries `format = 1`, a non-empty id, title and
-//! description, and at least one step. Each step's input parses in the default parse context
-//! (a step that demonstrates an error may hold an input that does not parse), its action is
-//! `append` or a math command of the registry, and its explicit arguments decode against that
-//! command's spec — the command's defaults fill the rest at playback.
+//! description, and at least one step. A step whose input starts with a `"` (after leading
+//! whitespace) is a comment step: its input is a comment, exactly as the author line takes
+//! it, and it takes no action, arguments or expected result. Any other step's input parses in
+//! the default parse context (a step that demonstrates an error may hold an input that does
+//! not parse), its action is `append` or a math command of the registry, and its explicit
+//! arguments decode against that command's spec — the command's defaults fill the rest at
+//! playback.
 //!
-//! Playback appends each step's input as an authored entry and runs its action on it: an
-//! engine command's job marks the step Running until its answer arrives, a building command
-//! finishes synchronously. The panel's controls are Next, All and Stop, drawn as a choice row
-//! with underlined mnemonics: one is selected (Next at the start), Tab and Shift+Tab move the
-//! selection, Enter and Space activate the selected control, and N, A, S select and activate
-//! their control directly, as Esc does for Stop. Next advances one step, All loops through the
-//! synchronous steps until a job starts, a step fails — which pauses All — or the demo
-//! finishes, and Stop keeps the entries already created.
+//! Playback runs each step in turn: a comment step appends its input as a comment, as the
+//! author line takes it, and starts no job; any other step appends its input as an authored
+//! entry and runs its action on it — an engine command's job marks the step Running until its
+//! answer arrives, a building command finishes synchronously. The panel's controls are Next,
+//! All and Stop, drawn as a choice row with underlined mnemonics: one is selected (Next at the
+//! start), Tab and Shift+Tab move the selection, Enter and Space activate the selected control,
+//! and N, A, S select and activate their control directly, as Esc does for Stop. Next advances
+//! one step, All loops through the synchronous steps until a job starts, a step fails — which
+//! pauses All — or the demo finishes, and Stop keeps the entries already created.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use acas_expr::parser::{Input, ParseContext, parse_input};
-use acas_expr::{Expr, parse_canonical};
-use acas_session::ArgValue;
+use acas_expr::{Expr, ParseErrorKind, parse_canonical};
+use acas_session::{ArgValue, Session, comment_line};
 use serde::Deserialize;
 
 use crate::args::default_args;
@@ -93,6 +97,8 @@ pub enum StepAction {
     Append,
     /// Run this command on the appended entry.
     Command(CommandId),
+    /// Append the input as a comment, exactly as the author line takes it.
+    Comment,
 }
 
 impl Catalog {
@@ -217,10 +223,12 @@ fn decode_demo(
 }
 
 /// One step decoded and validated; `demo_id` and the 1-based `number` cite the step in every
-/// error message. The input parses in the default context — an input that does not parse is
-/// accepted only when the step demonstrates an error, and a guess input never — and the action
-/// resolves against the registry: `append`, a math command, or the Simplify command when the
-/// field is absent.
+/// error message. An input that starts with a `"` (after leading whitespace) is a comment
+/// step: it takes no action, arguments or expected result, and a link `#n` in its input
+/// resolves at playback, against the session at that time. Any other input parses in the
+/// default context — an input that does not parse is accepted only when the step demonstrates
+/// an error, and a guess input never — and the action resolves against the registry: `append`,
+/// a math command, or the Simplify command when the field is absent.
 fn decode_step(
     demo_id: &str,
     number: usize,
@@ -233,6 +241,47 @@ fn decode_step(
     }
     if raw.explanation.is_empty() {
         return Err(format!("{prefix}: empty explanation"));
+    }
+    // A step whose input starts with a quote is a comment step: the input is a comment,
+    // exactly as the author line takes it, and takes no action, arguments or expectation.
+    if raw.input.trim_start().starts_with('"') {
+        if raw.action.is_some() {
+            return Err(format!("{prefix}: a comment step takes no action"));
+        }
+        if !raw.args.is_empty() {
+            return Err(format!("{prefix}: a comment step takes no arguments"));
+        }
+        if raw.expected.is_some() {
+            return Err(format!("{prefix}: a comment step has no expected result"));
+        }
+        if raw.expected_error {
+            return Err(format!(
+                "{prefix}: a comment step cannot be an expected error"
+            ));
+        }
+        // The classification runs against an empty session: a link `#n` finds no entry here
+        // and resolves at playback, against the session at that time, so a missing entry is
+        // accepted.
+        match comment_line(&raw.input, &Session::new()) {
+            Some(Ok(stored)) if stored.is_empty() => {
+                return Err(format!("{prefix}: empty comment"));
+            }
+            Some(Ok(_)) => {}
+            Some(Err(error)) if matches!(error.kind, ParseErrorKind::UnknownEntry(_)) => {}
+            Some(Err(error)) => {
+                return Err(format!("{prefix}: input does not parse: {error}"));
+            }
+            // The quote check above guarantees a comment; the arm stays as a defense.
+            None => return Err(format!("{prefix}: empty comment")),
+        }
+        return Ok(Step {
+            input: raw.input,
+            action: StepAction::Comment,
+            args: BTreeMap::new(),
+            explanation: raw.explanation,
+            expected: None,
+            expected_error: false,
+        });
     }
     match parse_input(&raw.input, &ParseContext::default()) {
         Ok(Input::Expr(_)) => {}
@@ -601,12 +650,38 @@ pub(crate) fn engine_done(
     }
 }
 
-/// Runs the current step: parses its input with the session's parse context, appends it as an
-/// authored entry and runs its action on the new entry — `append` stops there, a command runs
-/// through [`apply_command`] with the command's defaults overridden by the step's explicit
-/// arguments. A step that fails pauses All; its message is set here or by the ordinary path,
-/// never overwritten. A failure before the append leaves no entry, a failure after it leaves
-/// the input entry. An engine command whose job starts marks the step Running with the job's id.
+/// Runs a comment step: appends its input as a comment, exactly as the author line takes it
+/// ([`comment_line`]) — a typed position `#n` is stored as the link `#{id}` of the entry at
+/// that position, resolved against the session at playback, so a link to a missing entry
+/// fails the step and appends nothing. A comment starts no job. The catalog validates comment
+/// steps, so a line that is not a comment or holds an empty one fails as a defense.
+fn run_comment_step(state: &mut AppState, input: &str) {
+    match comment_line(input, &state.session) {
+        Some(Ok(stored)) if !stored.is_empty() => {
+            let id = state.session.append_comment(stored);
+            state.highlight = Some(id);
+            step_succeeded(state);
+        }
+        Some(Err(error)) => {
+            state.error(error.to_string());
+            step_failed(state);
+        }
+        // The catalog validates comment steps; the check stays as a defense.
+        _ => {
+            state.error("empty comment");
+            step_failed(state);
+        }
+    }
+}
+
+/// Runs the current step. A comment step skips the parse: [`run_comment_step`] appends its
+/// input as a comment and starts no job. Any other step parses its input with the session's
+/// parse context, appends it as an authored entry and runs its action on the new entry —
+/// `append` stops there, a command runs through [`apply_command`] with the command's defaults
+/// overridden by the step's explicit arguments. A step that fails pauses All; its message is
+/// set here or by the ordinary path, never overwritten. A failure before the append leaves no
+/// entry, a failure after it leaves the input entry. An engine command whose job starts marks
+/// the step Running with the job's id.
 fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
     // The step's data is cloned out of the playback first, so the run can change the state.
     let (input, action, explicit) = match &state.demo {
@@ -617,6 +692,11 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         // A step runs only in playback; inactivity runs nothing.
         DemoStatus::Inactive => return Vec::new(),
     };
+    // A comment step skips the parse: its input is a comment, not an expression.
+    if matches!(action, StepAction::Comment) {
+        run_comment_step(state, &input);
+        return Vec::new();
+    }
     let expr = match parse_input(&input, &state.session.parse_context()) {
         Ok(Input::Expr(expr)) => expr,
         Ok(Input::Guess(_)) => {
@@ -638,6 +718,11 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             return Vec::new();
         }
         StepAction::Command(id) => id,
+        // A comment step returned above, before the parse.
+        StepAction::Comment => {
+            run_comment_step(state, &input);
+            return Vec::new();
+        }
     };
     let Some(spec) = registry.get(id.as_str()) else {
         // The catalog validates the id; the check stays as a defense.
