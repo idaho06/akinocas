@@ -32,10 +32,23 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Number theory and randomness**: `prime`, `next_prime`, `random`, `mods`.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
-- **More matrix functions**: `charpoly`.
+- **More matrix functions**: `charpoly` and `eigenvectors`.
 - **Better solving**: the roots of a trigonometric equation counted and ordered, and more closed
   forms.
+- **Periodic solutions as families**: `sin(x) = 1/2` answers `x = π/6 + 2πk` and
+  `x = 5π/6 + 2πk`, not only the principal values.
+- **Symbolic linear systems of any size**: the generic solution of three equations with symbolic
+  coefficients, not only of two.
+- **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
+  as `check` does.
+- **Subscripted names** such as `x0` and `a1` read as one name in character mode, or a warning
+  when they are split into a product.
+- **Singular integrals**: a definite integral across a pole names the singularity and answers
+  divergent, instead of staying unevaluated.
+- **Built-in helpers** for the usual calculus drawings: tangent and normal lines, circle and
+  curvature.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
+  A name that shadows a definition says which entry defines it.
 - **Boolean operators** in conditions.
 
 ## Files and sharing
