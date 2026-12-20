@@ -1,23 +1,15 @@
 //! Demo playback: the step runner and the Next/All/Stop state machine, driven headlessly —
 //! the controls directly, engine completions through `update()`'s `EngineDone` path.
 
+mod common;
+use common::*;
+
 use acas_commands::demo;
-use acas_commands::{
-    Action, AppState, Catalog, Demo, DemoPhase, DemoPlayback, DemoStatus, Effect, JobId,
-    MessageKind, Registry, update,
-};
+use acas_commands::{AppState, Catalog, Demo, DemoPhase, DemoStatus, Effect, MessageKind};
 use acas_engine::{EngineError, EngineOutput, EngineResponse};
 use acas_expr::parse_canonical;
 use acas_expr::parser::{ParseContext, parse, parse_input};
 use acas_session::Provenance;
-
-fn registry() -> Registry {
-    Registry::builtin()
-}
-
-fn status(state: &AppState) -> String {
-    state.status_text(&Registry::builtin())
-}
 
 /// One input-only step.
 const APPEND_STEP: &str = r#"
@@ -70,13 +62,6 @@ fn play(state: &mut AppState, steps: &[&str]) -> Vec<Effect> {
     demo::start(state, &registry(), load(steps))
 }
 
-fn playing(state: &AppState) -> &DemoPlayback {
-    let DemoStatus::Playing(playback) = &state.demo else {
-        panic!("no demo is playing");
-    };
-    playback
-}
-
 fn results(texts: &[&str]) -> EngineResponse {
     Ok(EngineOutput {
         results: texts
@@ -86,21 +71,6 @@ fn results(texts: &[&str]) -> EngineResponse {
         note: None,
         warning: None,
     })
-}
-
-fn done(state: &mut AppState, job: JobId, response: EngineResponse) -> Vec<Effect> {
-    update(state, &registry(), Action::EngineDone(job, response))
-}
-
-/// The one `RunEngine` job in `effects`.
-fn job(effects: &[Effect]) -> JobId {
-    effects
-        .iter()
-        .find_map(|effect| match effect {
-            Effect::RunEngine(job, _) => Some(*job),
-            _ => None,
-        })
-        .expect("a RunEngine effect")
 }
 
 #[test]

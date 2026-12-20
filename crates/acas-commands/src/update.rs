@@ -92,7 +92,7 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::EngineDone(job, response) => {
             // The demo controller reads only whether the answer was a result; the ordinary
             // handling above already appended it or set the error message.
-            let success = matches!(&response, Ok(output) if !output.results.is_empty() || output.note.is_some());
+            let success = matches!(&response, Ok(output) if run::has_answer(output));
             let mut effects = run::engine_done(state, registry, job, response);
             effects.extend(demo::engine_done(state, registry, job, success));
             effects

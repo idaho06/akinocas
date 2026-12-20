@@ -211,13 +211,11 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     /// Whether the command can run in `mode`: its registered modes include `mode`; or `mode`
-    /// is Select and they include Home — a Home command run from Select leaves Select first,
-    /// as any command does; or `mode` is Demo and they include Home — the demo controls leave
-    /// the Home commands available.
+    /// is Select or Demo and they include Home — a Home command run from Select leaves Select
+    /// first, as any command does; the demo controls leave the Home commands available.
     pub fn runs_in(&self, mode: Mode) -> bool {
         self.modes.contains(&mode)
-            || (mode == Mode::Select && self.modes.contains(&Mode::Home))
-            || (mode == Mode::Demo && self.modes.contains(&Mode::Home))
+            || (matches!(mode, Mode::Select | Mode::Demo) && self.modes.contains(&Mode::Home))
     }
 }
 

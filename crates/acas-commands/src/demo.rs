@@ -18,6 +18,7 @@
 //! finishes, and Stop keeps the entries already created.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use acas_expr::parser::{Input, ParseContext, parse_input};
 use acas_expr::{Expr, parse_canonical};
@@ -25,7 +26,7 @@ use acas_session::ArgValue;
 use serde::Deserialize;
 
 use crate::args::default_args;
-use crate::effect::{Effect, JobId};
+use crate::effect::{Effect, JobId, run_engine_job};
 use crate::registry::Registry;
 use crate::run::{self, SIMPLIFY_ID};
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
@@ -50,7 +51,7 @@ const SOURCES: &[&str] = &[
 const FORMAT: i64 = 1;
 
 /// The decoded, validated demo catalog.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Catalog {
     demos: Vec<Demo>,
 }
@@ -95,9 +96,13 @@ pub enum StepAction {
 }
 
 impl Catalog {
-    /// The embedded catalog, decoded and validated against the built-in registry.
+    /// The embedded catalog, decoded once and validated against the built-in registry; each
+    /// call returns an owned clone.
     pub fn embedded() -> Result<Self, String> {
-        Self::decode(SOURCES, &Registry::builtin())
+        match embedded_cached() {
+            Ok(catalog) => Ok(catalog.clone()),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     /// The catalog decoded from `sources`, one demo per source, validated against `registry`.
@@ -113,6 +118,16 @@ impl Catalog {
     /// The demos, in catalog order.
     pub fn demos(&self) -> &[Demo] {
         &self.demos
+    }
+}
+
+/// The embedded catalog, decoded once; the sources are compile-time constants, so the result
+/// is stable for the life of the process.
+fn embedded_cached() -> Result<&'static Catalog, String> {
+    static CACHED: OnceLock<Result<Catalog, String>> = OnceLock::new();
+    match CACHED.get_or_init(|| Catalog::decode(SOURCES, &Registry::builtin())) {
+        Ok(catalog) => Ok(catalog),
+        Err(error) => Err(error.clone()),
     }
 }
 
@@ -404,22 +419,10 @@ pub enum DemoPhase {
 /// the step's action runs on it. Refused while an engine job runs — the busy message — and
 /// while a demo is already playing, in that order.
 pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
-    if refuse_if_busy(state) {
+    if refuse_start(state) {
         return Vec::new();
     }
-    if matches!(state.demo, DemoStatus::Playing(_)) {
-        state.error("a demo is already playing");
-        return Vec::new();
-    }
-    state.demo = DemoStatus::Playing(DemoPlayback {
-        demo,
-        step: 0,
-        phase: DemoPhase::Waiting,
-        all: false,
-        job: None,
-        focus: DemoControl::Next,
-    });
-    run_current_step(state, registry)
+    begin(state, registry, demo)
 }
 
 /// Starts the demo with `id` from the embedded catalog — a pick in the Help ▸ Demos submenu:
@@ -427,14 +430,10 @@ pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effec
 /// message — and while a demo is already playing, in that order; an unknown id or a catalog
 /// that does not decode sets its error.
 pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<Effect> {
-    if refuse_if_busy(state) {
+    if refuse_start(state) {
         return Vec::new();
     }
-    if matches!(state.demo, DemoStatus::Playing(_)) {
-        state.error("a demo is already playing");
-        return Vec::new();
-    }
-    let demo = match Catalog::embedded() {
+    let demo = match embedded_cached() {
         Ok(catalog) => catalog.demos().iter().find(|demo| demo.id == id).cloned(),
         Err(error) => {
             state.error(error);
@@ -446,7 +445,35 @@ pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<E
         return Vec::new();
     };
     enter_mode(state, Mode::Demo);
-    start(state, registry, demo)
+    begin(state, registry, demo)
+}
+
+/// Whether a start is refused: while an engine job runs — the busy message — and while a demo
+/// is already playing, in that order.
+fn refuse_start(state: &mut AppState) -> bool {
+    if refuse_if_busy(state) {
+        return true;
+    }
+    if matches!(state.demo, DemoStatus::Playing(_)) {
+        state.error("a demo is already playing");
+        true
+    } else {
+        false
+    }
+}
+
+/// Installs the initial playback and runs its first step; the caller has handled the refusals
+/// and the mode.
+fn begin(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effect> {
+    state.demo = DemoStatus::Playing(DemoPlayback {
+        demo,
+        step: 0,
+        phase: DemoPhase::Waiting,
+        all: false,
+        job: None,
+        focus: DemoControl::Next,
+    });
+    run_current_step(state, registry)
 }
 
 /// Advances to the following step, or finishes the demo on the last one. Refused while an
@@ -554,20 +581,19 @@ pub(crate) fn engine_done(
     success: bool,
 ) -> Vec<Effect> {
     let all = {
-        let DemoStatus::Playing(playback) = &mut state.demo else {
+        let DemoStatus::Playing(playback) = &state.demo else {
             return Vec::new();
         };
         if playback.job != Some(job) {
             return Vec::new();
         }
-        playback.phase = DemoPhase::Waiting;
-        playback.job = None;
-        if !success {
-            playback.all = false;
-            return Vec::new();
-        }
         playback.all
     };
+    if !success {
+        step_failed(state);
+        return Vec::new();
+    }
+    step_succeeded(state);
     if all {
         advance(state, registry, true)
     } else {
@@ -637,10 +663,7 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         step_failed(state);
         return Vec::new();
     };
-    let job = effects.iter().find_map(|effect| match effect {
-        Effect::RunEngine(job, _) => Some(*job),
-        _ => None,
-    });
+    let job = run_engine_job(&effects);
     match job {
         Some(job) => {
             if let DemoStatus::Playing(playback) = &mut state.demo {

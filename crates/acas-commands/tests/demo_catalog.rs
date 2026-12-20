@@ -1,14 +1,13 @@
 //! The demo catalog: TOML decoding, default actions, argument and metadata validation,
 //! and coverage of the embedded sources.
 
-use acas_commands::{Catalog, CommandId, Registry, StepAction};
+mod common;
+use common::registry;
+
+use acas_commands::{Catalog, CommandId, StepAction};
 use acas_expr::build::int;
 use acas_expr::parse_canonical;
 use acas_session::ArgValue;
-
-fn registry() -> Registry {
-    Registry::builtin()
-}
 
 fn decode(source: &str) -> Result<Catalog, String> {
     Catalog::decode(&[source], &registry())

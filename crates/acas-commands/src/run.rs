@@ -451,6 +451,11 @@ pub(crate) fn start_mcp(
     }
 }
 
+/// Whether an engine output counts as an answer: at least one result or a note.
+pub(crate) fn has_answer(output: &EngineOutput) -> bool {
+    !output.results.is_empty() || output.note.is_some()
+}
+
 /// `EngineDone(job, response)`: handles the result of the pending job `job`; any other job
 /// changes nothing, and a job is handled only once (its pending entry is taken out). A
 /// `Err(EngineError::Cancelled)` answer says `aborted` — with the original command's name
@@ -476,7 +481,7 @@ pub(crate) fn engine_done(
     // reply of a run request.
     let guess = matches!(&pending.kind, PendingKind::Guess { .. });
     match response {
-        Ok(output) if output.results.is_empty() && output.note.is_none() => {
+        Ok(output) if !has_answer(&output) => {
             fail(state, registry, &pending, "the engine gave no result");
             send_done_reply(state, &mcp, guess, &Ok(output), None);
             Vec::new()

@@ -27,7 +27,6 @@ use eframe::egui;
 use egui::text::{CCursor, CCursorRange};
 
 use crate::author::{ErrorMark, Preview, is_accept_command};
-use crate::demo::Demo;
 use crate::engine_host::{EngineFactory, EngineHost};
 use crate::entries::{EntryRows, ScrolledTo};
 use crate::form::{Form, field_id, is_choice};
@@ -101,8 +100,6 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The form panel's state: the last (command, focused field)
     /// seen, for the focus and the whole-text selection of a newly focused field.
     form: Form,
-    /// The demo panel's state: see [`crate::demo`].
-    demo: Demo,
     /// The menu bar's state: the per-menu ids
     /// recorded while drawing, the menu to open on the next draw, the focus requests —
     /// see [`crate::menu`].
@@ -237,7 +234,6 @@ impl<E: Engine + 'static> AkinoApp<E> {
             host: EngineHost::new(factory),
             whichkey: WhichKey::new(),
             form: Form::new(),
-            demo: Demo::new(),
             menu: MenuBar::new(),
             plot: PlotPane::new(),
             help: HelpPane::new(),
@@ -492,9 +488,9 @@ impl<E: Engine + 'static> AkinoApp<E> {
         // The demo panel: declared after the form panel, so it sits above it — a bottom panel
         // like the form's, shown while a playback is active. Its actions are collected while
         // drawing and dispatched after the panels, as the form panel's are.
-        let demo_actions = if !matches!(self.state.demo, DemoStatus::Inactive) {
+        let demo_actions = if let DemoStatus::Playing(playback) = &self.state.demo {
             egui::Panel::bottom("demo")
-                .show(ui, |ui| self.demo.show(&self.state, ui))
+                .show(ui, |ui| crate::demo::show(playback, ui))
                 .inner
         } else {
             Vec::new()

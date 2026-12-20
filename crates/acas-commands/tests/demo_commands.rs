@@ -1,19 +1,18 @@
 //! The demo mode and its commands: starting a demo from the Help ▸ Demos submenu, the
 //! playback keys, mode gating, and the mode transitions.
 
+mod common;
+use common::*;
+
 use std::path::PathBuf;
 
 use acas_commands::{
-    Action, AppState, Catalog, CommandId, DemoControl, DemoPhase, DemoPlayback, DemoStatus, Effect,
-    JobId, Mode, Registry, StepAction, update,
+    Action, AppState, Catalog, CommandId, DemoControl, DemoPhase, DemoStatus, Effect, Mode,
+    StepAction, update,
 };
 use acas_engine::{EngineOutput, EngineResponse};
 use acas_expr::parser::parse;
 use acas_session::{Provenance, Session};
-
-fn registry() -> Registry {
-    Registry::builtin()
-}
 
 fn run(state: &mut AppState, id: &str) -> Vec<Effect> {
     update(state, &registry(), Action::Run(CommandId::new(id)))
@@ -23,40 +22,10 @@ fn start_demo(state: &mut AppState, id: &str) -> Vec<Effect> {
     update(state, &registry(), Action::DemoStart(id.to_string()))
 }
 
-fn status(state: &AppState) -> String {
-    state.status_text(&Registry::builtin())
-}
-
-fn playing(state: &AppState) -> &DemoPlayback {
-    let DemoStatus::Playing(playback) = &state.demo else {
-        panic!("no demo is playing");
-    };
-    playback
-}
-
-fn done(state: &mut AppState, job: JobId, response: EngineResponse) -> Vec<Effect> {
-    update(state, &registry(), Action::EngineDone(job, response))
-}
-
-/// The one `RunEngine` job in `effects`.
-fn job(effects: &[Effect]) -> JobId {
-    job_opt(effects).expect("a RunEngine effect")
-}
-
-/// The one `RunEngine` job in `effects`, if any.
-fn job_opt(effects: &[Effect]) -> Option<JobId> {
-    effects.iter().find_map(|effect| match effect {
-        Effect::RunEngine(job, _) => Some(*job),
-        _ => None,
-    })
-}
-
 /// The current step's declared expected result as an engine response — shipped command steps
 /// declare one, and the app's catalog test enforces it.
 fn expected_result(state: &AppState) -> EngineResponse {
-    let DemoStatus::Playing(playback) = &state.demo else {
-        panic!("no demo is playing");
-    };
+    let playback = playing(state);
     let expected = playback.demo.steps[playback.step]
         .expected
         .clone()
