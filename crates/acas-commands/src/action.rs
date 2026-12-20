@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use acas_engine::EngineResponse;
+use acas_session::EntryId;
 
 use crate::files::FilePurpose;
 
@@ -20,6 +21,11 @@ pub enum Action {
     /// the arrows would; from Select or Plot the app goes back to Home first. Ignored in the
     /// other modes and for a position with no entry.
     Highlight(usize),
+    /// A click on a link of a comment: follows the link to its entry — the entry is
+    /// highlighted if it exists, and the status line says the entry was deleted otherwise.
+    /// A mouse action, handled like [`Action::Highlight`]: no applicability check and no mode
+    /// gating beyond that click's.
+    FollowLink(EntryId),
     /// A demo picked in the Help ▸ Demos submenu: starts the demo with this id in the current
     /// session. Refused while an engine job runs or a demo is already playing; an unknown id
     /// sets an error.

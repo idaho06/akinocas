@@ -52,6 +52,12 @@ pub struct AppState {
     pub help: Option<crate::help::HelpKind>,
     /// The highlighted entry, if any.
     pub highlight: Option<EntryId>,
+    /// The link focus of the highlighted comment, as `(comment, index)`: the index of the
+    /// focused link among the comment's links, read only while `comment` is the highlighted
+    /// entry (0 otherwise). `link.next`/`link.prev` move it and `entry.activate` follows it;
+    /// navigation and a click that highlight another entry drop it, so coming back to a comment
+    /// starts at its first link again. `None` until a link command runs on a comment.
+    pub link: Option<(EntryId, usize)>,
     /// The selected part of the highlighted entry (`Path::root()` = the whole entry); `Some`
     /// in Select mode, in Author mode entered from Select, and in an overlay (menu, palette,
     /// form, help) opened from Select, so that F3/F4 paste the selected part into the author

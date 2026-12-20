@@ -379,10 +379,10 @@ pub(crate) fn new_session(state: &mut AppState) {
 }
 
 /// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), ends an
-/// active demo with `Demo stopped`, then resets the highlight, the selection, the comment being
-/// edited and the plot state, keeping the pane's size. It also drops a pending write
-/// ([`AppState::writing`]) and a waiting command ([`AppState::after_save`]). The caller's own
-/// message (Open's `Opened <name>`) overwrites the demo's afterwards.
+/// active demo with `Demo stopped`, then resets the highlight, the link focus, the selection,
+/// the comment being edited and the plot state, keeping the pane's size. It also drops a
+/// pending write ([`AppState::writing`]) and a waiting command ([`AppState::after_save`]). The
+/// caller's own message (Open's `Opened <name>`) overwrites the demo's afterwards.
 fn reset_view(state: &mut AppState) {
     leave_overlays(state);
     state.writing = None;
@@ -392,6 +392,7 @@ fn reset_view(state: &mut AppState) {
         state.info("Demo stopped");
     }
     state.highlight = None;
+    state.link = None;
     state.selection = None;
     state.editing = None;
     state.plot = PlotState {

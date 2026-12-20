@@ -24,6 +24,7 @@ use crate::export;
 use crate::files;
 use crate::form;
 use crate::help::{self, HelpKind, HelpScroll};
+use crate::link;
 use crate::mcp;
 use crate::menu::Setting;
 use crate::palette;
@@ -86,6 +87,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   command does (remembering the current mode as `return_mode`, the selection kept), but
 ///   without a mode check: a mouse action, like the plot pane's, so the bar opens from Plot
 ///   too;
+/// - `FollowLink(target)` — a click on a comment's link — follows the link as `entry.activate`
+///   does for the focused link, handled like `Action::Highlight` (see `link::click`);
 /// - the plot pane's mouse actions (`PlotResized`, `PlotPan`, `PlotZoomAt`, `PlotSetCross`) go to
 ///   the plot helpers.
 ///
@@ -111,6 +114,10 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::Highlight(n) => {
             highlight_entry(state, n);
+            Vec::new()
+        }
+        Action::FollowLink(target) => {
+            link::click(state, target);
             Vec::new()
         }
         Action::DemoStart(id) => {
@@ -214,11 +221,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
 /// (anything but an App command) opens its form through [`form::open`] and returns no
 /// effects — no busy or applicability check happens here, both happen at [`submit`]. An App
 /// command goes through the applicability check ([`applicability_refusal`]) and then the match
-/// below (the author line and its F3/F4 insert, navigation, Select, delete, the entry moves,
-/// undo/redo, re-evaluate, the form keys, the menu bar, the palette, and the menu items'
-/// commands — the Session settings and their cycling, the Session forms (Precision…, Radix…),
-/// Declare variable, zoom, the theme, Quit, About, the copies, Insert entry from Home — and
-/// the plot commands), or is refused with [`not_available`].
+/// below (the author line and its F3/F4 insert, navigation, Select, the comment's links, delete,
+/// the entry moves, undo/redo, re-evaluate, the form keys, the menu bar, the palette, and the
+/// menu items' commands — the Session settings and their cycling, the Session forms (Precision…,
+/// Radix…), Declare variable, zoom, the theme, Quit, About, the copies, Insert entry from Home —
+/// and the plot commands), or is refused with [`not_available`].
 fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effect> {
     let Some(spec) = registry.get(id.as_str()) else {
         state.error(format!("unknown command {}", id.as_str()));
@@ -275,6 +282,9 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "nav.first" => navigate(state, Nav::First),
         "nav.last" => navigate(state, Nav::Last),
         "select.start" => return select::start(state),
+        "entry.activate" => return link::activate(state, &spec.name),
+        "link.next" => link::step(state, &spec.name, true),
+        "link.prev" => link::step(state, &spec.name, false),
         "select.prev" => select::prev(state),
         "select.next" => select::next(state),
         "select.parent" => select::parent(state),
@@ -1012,15 +1022,22 @@ impl Nav {
 
 /// A navigation command: moves the highlight by 1-based position, clamped to `1..=len`; with no
 /// highlight the current position is the last entry; with no entries nothing is highlighted.
+/// Moving the highlight to another entry drops the link focus ([`AppState::link`]), so coming
+/// back to a comment starts at its first link again.
 fn navigate(state: &mut AppState, nav: Nav) {
     let len = state.session.entries().len();
     if len == 0 {
         state.highlight = None;
+        state.link = None;
         return;
     }
     let current = state.highlighted_position().unwrap_or(len);
     let target = nav.target(current, len);
-    state.highlight = state.session.by_position(target).map(|entry| entry.id);
+    let id = state.session.by_position(target).map(|entry| entry.id);
+    if id != state.highlight {
+        state.link = None;
+    }
+    state.highlight = id;
 }
 
 /// `Action::Highlight(n)` — a click on the entry at 1-based position `n` of the entry list
@@ -1028,7 +1045,8 @@ fn navigate(state: &mut AppState, nav: Nav) {
 /// entry — the entry is highlighted as the arrows would, the app goes back to Home first from
 /// Select (the selection cleared, as [`select::leave_if_select`]) or Plot, and the status
 /// message is cleared as a navigation key does. In any other mode, or for a position with no
-/// entry, nothing changes.
+/// entry, nothing changes. Highlighting another entry drops the link focus, as navigation
+/// does.
 fn highlight_entry(state: &mut AppState, n: usize) {
     if !matches!(state.mode, Mode::Home | Mode::Select | Mode::Plot) {
         return;
@@ -1037,6 +1055,9 @@ fn highlight_entry(state: &mut AppState, n: usize) {
         return;
     };
     select::leave_if_select(state);
+    if state.highlight != Some(id) {
+        state.link = None;
+    }
     state.highlight = Some(id);
     state.mode = Mode::Home;
     state.message = None;
