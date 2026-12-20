@@ -1937,3 +1937,55 @@ fn a_transient_substitute_replies_the_result_text_and_appends_nothing() {
     assert_eq!(text_reply(&rx), Ok("2 + 1".to_owned()));
     assert!(state.session.entries().is_empty());
 }
+
+#[test]
+fn reevaluating_an_entry_made_by_an_mcp_tool_says_why_it_cannot() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "x^2".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::RunOp {
+        expr: "#1 + 1".to_owned(),
+        op: McpOp::Simplify {
+            options: SimplifyOptions::default(),
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 5000,
+        order: None,
+        transient: false,
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            *job,
+            Ok(EngineOutput {
+                results: vec![int(2)],
+                note: None,
+                warning: None,
+            }),
+        ),
+    );
+    rx.recv().expect("a reply");
+    assert_eq!(state.session.entries().len(), 2);
+    let made = state.session.entries()[1].id;
+    state.highlight = Some(made);
+    let effects = update(
+        &mut state,
+        &Registry::builtin(),
+        Action::Run(acas_commands::CommandId::new("entry.reevaluate")),
+    );
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(state.session.entries().len(), 2, "nothing appended");
+    assert_eq!(state.highlight, Some(made), "the highlight stays");
+    assert_eq!(
+        state.status_text(&Registry::builtin()),
+        "Reevaluate: simplify cannot be re-run"
+    );
+}
