@@ -4,7 +4,7 @@
 //!
 //! A comment is one string with a small markdown-like markup. Links are stored as entry
 //! ids (`#{12}`), so they survive insertions and deletions, and are shown and typed as
-//! the entry's current position (`#n`); a link whose entry no longer exists reads `#?`.
+//! the entry's current position (`#n`); a link whose entry was deleted reads `#?`.
 
 use acas_expr::{ParseError, ParseErrorKind};
 
@@ -113,7 +113,7 @@ pub fn comment_line(line: &str, session: &Session) -> Option<Result<String, Pars
 
 /// The text that types this stored comment back through [`comment_line`] (without the
 /// leading quote): a link `#{id}` is typed as the entry's current position `#n`
-/// ([`Session::position_label`]), or `#?` when the entry no longer exists, and a stored
+/// ([`Session::position_label`]), or `#?` when the entry was deleted, and a stored
 /// `\#{` is typed as a literal `#{`. Every other escape pair and character is copied as
 /// stored, so typing the result stores the same text again.
 pub fn comment_typed(stored: &str, session: &Session) -> String {
@@ -139,7 +139,7 @@ pub fn comment_typed(stored: &str, session: &Session) -> String {
             '#' => match link_at(rest) {
                 Some(LinkRef::Id(id, len)) => {
                     // A link is typed as the entry's current position, or `#?` when the
-                    // entry no longer exists.
+                    // entry was deleted.
                     typed.push_str(&session.position_label(id));
                     rest = &rest[len..];
                 }

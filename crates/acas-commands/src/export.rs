@@ -123,7 +123,7 @@ fn escape_comment(text: &str) -> String {
 /// A comment ([`CommentDoc`]) as LaTeX, written by the LaTeX export and Copy as LaTeX: each
 /// text span escaped (see `escape_comment`) and wrapped for its style, each link as the
 /// entry's current position — a link stores the entry's id, so it follows the entry as
-/// positions shift (`\#?` when the entry no longer exists) — the spans concatenated into one
+/// positions shift (`\#?` when the entry was deleted) — the spans concatenated into one
 /// paragraph, wrapped for the size and alignment. A comment without spans gives an empty
 /// string.
 pub fn comment_latex(doc: &CommentDoc, session: &Session) -> String {

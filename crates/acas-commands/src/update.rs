@@ -861,7 +861,7 @@ fn append_typed(
 /// highlight on the entry, and leaves the author line. Any other line is refused with an
 /// `Edit comment: …` message and the line, the mode and `editing` stay — a blank line included,
 /// so nothing typed is lost; a link to a missing entry changes nothing (the app underlines
-/// it). When the entry is gone or is no longer a comment, the error says so and the author
+/// it). When the entry is gone or stopped being a comment, the error says so and the author
 /// line is left. No engine job starts and a running job does not refuse the accept.
 fn accept_edit(state: &mut AppState, id: EntryId) -> Vec<Effect> {
     match comment_line(&state.author, &state.session) {

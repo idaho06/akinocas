@@ -25,7 +25,7 @@ pub struct CommentColors {
     pub ink: Color32,
     /// A link whose entry exists.
     pub link: Color32,
-    /// A link whose entry no longer exists, shown as `#?`.
+    /// A link whose entry was deleted, shown as `#?`.
     pub dim: Color32,
 }
 
@@ -111,7 +111,7 @@ pub fn comment_layout(
             CommentSpan::Link(id) => {
                 let label = session.position_label(*id);
                 let live = session.position_of(*id).is_some();
-                // The label's character range starts where the job's text ends so far.
+                // The label's character range starts at the end of the job's text.
                 let start = job.text.chars().count();
                 let range = start..start + label.chars().count();
                 let format = TextFormat {
