@@ -8,7 +8,8 @@
   the new entry highlighted) and then runs its `action` — an ordinary command — on that entry
   through the shared command path: the same parsing, argument defaults, applicability checks,
   engine jobs, result append, provenance and error presentation as typed input and command forms.
-  An `append` step stops after entering its input.
+  An `append` step stops after entering its input. A step whose input starts with `"` adds a
+  **comment** instead, exactly as the author line takes it, and runs no command.
 - The controls are commands like any other: the panel is a choice row of Next, All, Stop —
   Next selected at the start — with underlined mnemonics. `Tab`/`Shift+Tab` move the
   selection, `Enter`/`Space` activate the selected control, and `N`, `A`, `S` select and
@@ -27,7 +28,7 @@
   named `<id>.toml`**, embedded with `include_str!` in the command layer's catalog module
   (`crates/acas-commands/src/demo.rs`). The compiled application reads no demo files at runtime
   and needs no demo assets in the installer or AppImage. The shipped catalog is `algebra`,
-  `arithmetic`, `calculus`, `functions`, `matrix` and `trigonometry`.
+  `arithmetic`, `calculus`, `comments`, `functions`, `matrix` and `trigonometry`.
 - Every file in the directory must be embedded, and the demo's `id` equals its file name; a test
   (`crates/acas-commands/tests/demo_catalog.rs`) compares the directory with the catalog.
 - `cargo package` picks the embedded sources up automatically; no include list to maintain.
@@ -52,6 +53,13 @@ expected_error = false      # optional: the step demonstrates an error
 trig = "Expand"
 ```
 
+- **Comment steps:** an `input` that starts with `"` (after any whitespace) is a comment, written
+  as in the author line: `input = '"# ->Title<-'` (a TOML literal string needs no escaping). A
+  comment step takes no `action`, `args`, `expected` or `expected_error`; the explanation is
+  still required. A link `#n` in it is stored as a link to the entry at that position **when the
+  step runs**, so a link to an entry the demo made assumes a clean session; in a session that
+  already holds entries the numbers shift, and a link to a missing entry stops the step with the
+  ordinary error.
 - `action`: `"append"` enters the input and runs nothing; any other value must be the id of a
   **math** command (Rewrite or Build) in the registry — App commands are rejected. Absent means
   `algebra.simplify`.
@@ -68,7 +76,8 @@ trig = "Expand"
 The catalog is decoded and validated when a demo starts, and in tests: the format version,
 unique nonempty ids, nonempty title, description and steps, known actions, argument names and
 kinds, `expected` parseable as canonical text. Every `input` must parse in the **default parse
-context** — except a step that declares `expected_error`. Trailing-`=` guess inputs are rejected.
+context** — except a step that declares `expected_error`, and a comment step, which must be a
+non-empty comment (a link past the end is accepted: it resolves at playback). Trailing-`=` guess inputs are rejected.
 
 Playback parses each `input` in the **current session's** parse context, so a demo assumes the
 default input settings; with different session settings a step can fail to parse and pauses with
@@ -81,7 +90,8 @@ the ordinary parse error.
 - `crates/acas-app/tests/demo_catalog.rs` runs every shipped step in a clean default session
   through the playback controller with the real engine: a command step must declare `expected`
   and match it as canonical text — a rational comes only from the engine, so its quotient text
-  is the comparison form — an expected-error step must error, and any unexpected error fails
-  the test. A preservation case checks that a demo appends to a session that already holds
+  is the comparison form — an expected-error step must error, a comment step must add exactly one comment that types
+  back as its input, and any unexpected error fails the test (a link that does not resolve is
+  one). A preservation case checks that a demo appends to a session that already holds
   entries and settings.
 - Ship a demo only when both test files pass.
