@@ -77,8 +77,8 @@ pub fn parse_comment(stored: &str) -> CommentDoc {
         .strip_prefix("->")
         .and_then(|text| text.strip_suffix("<-"));
     let (align, text) = match centered {
-        Some(inner) if trimmed.len() >= 4 => (CommentAlign::Center, inner),
-        _ => (CommentAlign::Left, rest),
+        Some(inner) => (CommentAlign::Center, inner),
+        None => (CommentAlign::Left, rest),
     };
     CommentDoc {
         size,
@@ -113,7 +113,7 @@ pub fn comment_line(line: &str, session: &Session) -> Option<Result<String, Pars
 
 /// The text that types this stored comment back through [`comment_line`] (without the
 /// leading quote): a link `#{id}` is typed as the entry's current position `#n`
-/// ([`Session::position_of`]), or `#?` when the entry no longer exists, and a stored
+/// ([`Session::position_label`]), or `#?` when the entry no longer exists, and a stored
 /// `\#{` is typed as a literal `#{`. Every other escape pair and character is copied as
 /// stored, so typing the result stores the same text again.
 pub fn comment_typed(stored: &str, session: &Session) -> String {
@@ -122,37 +122,25 @@ pub fn comment_typed(stored: &str, session: &Session) -> String {
     while let Some(c) = rest.chars().next() {
         match c {
             '\\' => {
-                let after = &rest[1..];
-                match after.strip_prefix("#{") {
+                if let Some(after_brace) = rest.strip_prefix("\\#{") {
                     // A stored `\#{` is a typed literal `#{`.
-                    Some(after_brace) => {
-                        typed.push_str("#{");
-                        rest = after_brace;
-                    }
+                    typed.push_str("#{");
+                    rest = after_brace;
+                } else {
                     // Any other escape pair is typed as stored.
-                    None => {
-                        typed.push('\\');
-                        match after.chars().next() {
-                            Some(next) => {
-                                typed.push(next);
-                                rest = &after[next.len_utf8()..];
-                            }
-                            None => rest = after,
-                        }
+                    typed.push('\\');
+                    let (escaped, after_pair) = escape_pair(rest);
+                    if let Some(c) = escaped {
+                        typed.push(c);
                     }
+                    rest = after_pair;
                 }
             }
             '#' => match link_at(rest) {
                 Some(LinkRef::Id(id, len)) => {
                     // A link is typed as the entry's current position, or `#?` when the
                     // entry no longer exists.
-                    match session.position_of(EntryId(id)) {
-                        Some(n) => {
-                            typed.push('#');
-                            typed.push_str(&n.to_string());
-                        }
-                        None => typed.push_str("#?"),
-                    }
+                    typed.push_str(&session.position_label(id));
                     rest = &rest[len..];
                 }
                 Some(LinkRef::TooLarge(len)) => {
@@ -195,22 +183,14 @@ fn parse_spans(text: &str) -> Vec<CommentSpan> {
             '\\' => {
                 // An escape yields the next character literally; a lone trailing
                 // backslash is a literal backslash.
-                let after = &rest[1..];
-                match after.chars().next() {
-                    Some(next) => {
-                        run.push(next);
-                        rest = &after[next.len_utf8()..];
-                    }
-                    None => {
-                        run.push('\\');
-                        rest = after;
-                    }
-                }
+                let (escaped, after) = escape_pair(rest);
+                run.push(escaped.unwrap_or('\\'));
+                rest = after;
             }
             '#' => match link_at(rest) {
                 Some(LinkRef::Id(id, len)) => {
                     push_run(&mut spans, &mut run, bold, italic);
-                    spans.push(CommentSpan::Link(EntryId(id)));
+                    spans.push(CommentSpan::Link(id));
                     rest = &rest[len..];
                 }
                 // No link, or an id too large for `u64`: the `#` is literal text.
@@ -270,6 +250,14 @@ fn push_run(spans: &mut Vec<CommentSpan>, run: &mut String, bold: bool, italic: 
     }
 }
 
+/// The escape pair at the start of `rest`, which begins with `\`: the escaped character
+/// (`None` when the backslash is the last character) and the text after the pair.
+fn escape_pair(rest: &str) -> (Option<char>, &str) {
+    let mut chars = rest.chars();
+    chars.next(); // the leading backslash, already matched by the caller
+    (chars.next(), chars.as_str())
+}
+
 /// Whether `marker` appears in `text` outside an escape pair: the lookahead that lets a
 /// style marker turned on count only when the same marker closes it later.
 fn appears_later(text: &str, marker: &str) -> bool {
@@ -277,10 +265,8 @@ fn appears_later(text: &str, marker: &str) -> bool {
     while let Some(c) = rest.chars().next() {
         if c == '\\' {
             // An escaped character is no marker.
-            rest = &rest[1..];
-            if let Some(next) = rest.chars().next() {
-                rest = &rest[next.len_utf8()..];
-            }
+            let (_, after) = escape_pair(rest);
+            rest = after;
         } else if rest.starts_with(marker) {
             return true;
         } else {
@@ -303,14 +289,11 @@ fn store_content(content: &str, base: usize, session: &Session) -> Result<String
             '\\' => {
                 // An escape pair is copied as typed and never interpreted.
                 stored.push('\\');
-                let after = &rest[1..];
-                match after.chars().next() {
-                    Some(next) => {
-                        stored.push(next);
-                        rest = &after[next.len_utf8()..];
-                    }
-                    None => rest = after,
+                let (escaped, after) = escape_pair(rest);
+                if let Some(c) = escaped {
+                    stored.push(c);
                 }
+                rest = after;
             }
             '#' => {
                 let after = &rest[1..];
@@ -352,8 +335,8 @@ fn store_content(content: &str, base: usize, session: &Session) -> Result<String
 
 /// A `#{digits}` sequence at the start of a text.
 enum LinkRef {
-    /// A link to this entry id, with the byte length of the whole sequence.
-    Id(u64, usize),
+    /// A link to this entry, with the byte length of the whole sequence.
+    Id(EntryId, usize),
     /// Digits too large for a `u64` id, with the byte length of the whole sequence.
     TooLarge(usize),
 }
@@ -368,7 +351,7 @@ fn link_at(text: &str) -> Option<LinkRef> {
     }
     let len = digits + 3;
     Some(match rest[..digits].parse::<u64>() {
-        Ok(id) => LinkRef::Id(id, len),
+        Ok(id) => LinkRef::Id(EntryId(id), len),
         Err(_) => LinkRef::TooLarge(len),
     })
 }
