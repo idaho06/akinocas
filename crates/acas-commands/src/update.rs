@@ -411,6 +411,7 @@ pub(crate) fn apply_command(
         selection,
         args,
         refs: Vec::new(),
+        settings: state.session.settings().clone(),
     };
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
@@ -422,6 +423,7 @@ pub(crate) fn apply_command(
                 source,
                 selection,
                 args,
+                settings,
                 ..
             } = job_target;
             state.append_command(
@@ -430,6 +432,7 @@ pub(crate) fn apply_command(
                 source.into_iter().collect(),
                 args,
                 selection,
+                settings,
             );
             Some(Vec::new())
         }

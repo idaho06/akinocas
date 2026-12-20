@@ -17,7 +17,7 @@ use acas_engine::{
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
 use acas_expr::{Expr, NumberStyle, Path};
-use acas_session::{ArgValue, EntryId};
+use acas_session::{ArgValue, EntryId, SessionSettings};
 
 use crate::args::{default_args, int, text, vars};
 use crate::display::display_style;
@@ -121,9 +121,9 @@ pub(crate) struct Pending {
 }
 
 /// What a job runs on and records: the source entry, the selected part of it the
-/// command ran on, the arguments, and the `#n` entry references of an MCP run's input text.
-/// Travels through [`run_op`], [`start`] and [`start_job`] together, and is kept on the
-/// pending job as its `target`.
+/// command ran on, the arguments, the session settings, and the `#n` entry references of an
+/// MCP run's input text. Travels through [`run_op`], [`start`] and [`start_job`] together,
+/// and is kept on the pending job as its `target`.
 #[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
@@ -137,6 +137,8 @@ pub(crate) struct JobTarget {
     /// The `#n` entry references of an MCP run's input text, recorded in the results' provenance
     /// inputs; empty for jobs the UI started.
     pub(crate) refs: Vec<EntryId>,
+    /// The session settings the command ran with, recorded in the results' provenance.
+    pub(crate) settings: SessionSettings,
 }
 
 /// What a pending job computes.
@@ -333,6 +335,7 @@ fn guess_job(
         expr: op.expr().clone(),
         input,
     };
+    let settings = state.session.settings().clone();
     start(
         state,
         spec,
@@ -341,6 +344,7 @@ fn guess_job(
             selection: None,
             args,
             refs: Vec::new(),
+            settings,
         },
         op,
         kind,
@@ -359,19 +363,23 @@ pub(crate) fn start_plot_simplify(
     source: Option<EntryId>,
 ) -> Vec<Effect> {
     match request(state, simplify_op(expr), state.prefs.default_digits()) {
-        Ok(request) => start_job(
-            state,
-            &CommandId::new("plot.add"),
-            JobTarget {
-                source,
-                selection: None,
-                args: BTreeMap::new(),
-                refs: Vec::new(),
-            },
-            PendingKind::Plot,
-            request,
-            None,
-        ),
+        Ok(request) => {
+            let settings = state.session.settings().clone();
+            start_job(
+                state,
+                &CommandId::new("plot.add"),
+                JobTarget {
+                    source,
+                    selection: None,
+                    args: BTreeMap::new(),
+                    refs: Vec::new(),
+                    settings,
+                },
+                PendingKind::Plot,
+                request,
+                None,
+            )
+        }
         Err(error) => {
             state.error(format!("Plot: {error}"));
             Vec::new()
@@ -422,6 +430,7 @@ pub(crate) fn start_mcp(
             if let Some(order) = options.order {
                 engine_request.order = order;
             }
+            let settings = state.session.settings().clone();
             start_job(
                 state,
                 &CommandId::new(command),
@@ -430,6 +439,7 @@ pub(crate) fn start_mcp(
                     selection: None,
                     args: BTreeMap::new(),
                     refs,
+                    settings,
                 },
                 PendingKind::Command {
                     rewrite: false,
@@ -933,8 +943,8 @@ fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Me
 }
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
-/// source, the `#n` references, the selection and the arguments in its provenance — and
-/// highlights it. Returns the appended entry's id.
+/// source, the `#n` references, the selection, the arguments and the settings in its
+/// provenance — and highlights it. Returns the appended entry's id.
 fn append_result(
     state: &mut AppState,
     command: &CommandId,
@@ -951,6 +961,7 @@ fn append_result(
             .collect(),
         target.args.clone(),
         target.selection.clone(),
+        target.settings.clone(),
     )
 }
 
