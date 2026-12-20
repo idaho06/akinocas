@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use acas_expr::{Expr, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session, SessionSettings};
 
+use crate::demo::DemoStatus;
 use crate::form::FormState;
 use crate::palette::PaletteState;
 use crate::plot::PlotState;
@@ -88,6 +89,9 @@ pub struct AppState {
     /// command; set through [`Self::error`], [`Self::info`], [`Self::warn`] and
     /// [`Self::show_engine_note`].
     pub message: Option<Message>,
+    /// The demo playback, if a demo is playing: independent of the mode and of `busy()`, so a
+    /// waiting demo is not busy and a menu overlay does not clear it.
+    pub demo: DemoStatus,
     /// The next engine job's id; `run.rs` owns the counter.
     pub(crate) next_job: u64,
     /// The pending engine job, if one is running; while one is pending the app is busy and a

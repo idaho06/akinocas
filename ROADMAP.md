@@ -50,6 +50,12 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Signed Windows installers** and Linux packages beyond the AppImage (Flatpak, `.deb`).
 - **Translations** of the interface, and a review of the keyboard shortcuts for non-US layouts.
 
+## Teaching
+
+- **More guided demos**: further topics beyond the six bundled ones (Help ▸ Demos), as the
+  capabilities they show land — [docs/demo-gaps.md](docs/demo-gaps.md) registers what blocks
+  them; eventually user-authored demo files.
+
 ## Extensibility
 
 - **User scripts and plugins**: new commands registered through the command registry.

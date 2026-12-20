@@ -7,6 +7,7 @@ mod build;
 mod clipboard;
 mod declare_form;
 pub mod defaults;
+pub mod demo;
 pub mod display;
 pub mod effect;
 pub mod env;
@@ -33,6 +34,7 @@ pub mod update;
 
 pub use action::Action;
 pub use defaults::preferred_variable;
+pub use demo::{Catalog, Demo, DemoControl, DemoPhase, DemoPlayback, DemoStatus, Step, StepAction};
 pub use display::display_style;
 pub use effect::{Effect, JobId};
 pub use env::env_from;
@@ -43,7 +45,7 @@ pub use help::{
     syntax_page,
 };
 pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};
-pub use menu::{Menu, MenuItem, Setting};
+pub use menu::{Menu, MenuItem, MenuValue, Setting};
 pub use palette::PaletteState;
 pub use plot::PlotState;
 pub use prefs::{Preferences, Theme};

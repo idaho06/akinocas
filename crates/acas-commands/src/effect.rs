@@ -68,3 +68,11 @@ pub enum Effect {
         path: PathBuf,
     },
 }
+
+/// The id of the first `RunEngine` effect in `effects`, if any.
+pub fn run_engine_job(effects: &[Effect]) -> Option<JobId> {
+    effects.iter().find_map(|effect| match effect {
+        Effect::RunEngine(job, _) => Some(*job),
+        _ => None,
+    })
+}

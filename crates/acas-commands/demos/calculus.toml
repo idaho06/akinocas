@@ -1,0 +1,65 @@
+[demo]
+format = 1
+id = "calculus"
+title = "Calculus"
+description = "Derivatives, integrals, limits, Taylor polynomials, sums and products."
+
+[[demo.steps]]
+input = "diff(x^3, x)"
+explanation = "diff(f, x) is the derivative form, the same form the Differentiate command builds; Simplify evaluates it."
+expected = "3*x^2"
+
+[[demo.steps]]
+input = "diff(x^3, x, 2)"
+explanation = "A third argument gives the order: this is the second derivative."
+expected = "6*x"
+
+[[demo.steps]]
+input = "diff(exp(x), x)"
+explanation = "The exponential is its own derivative."
+expected = "e^x"
+
+[[demo.steps]]
+input = "int(x^2, x)"
+explanation = "int(f, x) is the indefinite integral form; Simplify finds an antiderivative."
+expected = "x^3/3"
+
+[[demo.steps]]
+input = "int(x^2, x, 0, 1)"
+explanation = "With a lower and an upper bound, int evaluates the definite integral."
+expected = "1/3"
+
+[[demo.steps]]
+input = "int(1/x, x)"
+explanation = "The antiderivative of 1/x is the logarithm, with the absolute value for negative x."
+expected = "ln(abs(x))"
+
+[[demo.steps]]
+input = "lim(sin(x)/x, x, 0)"
+explanation = "lim(f, x, p) takes the limit as x approaches p, here the classic sin(x)/x at zero."
+expected = "1"
+
+[[demo.steps]]
+input = "lim((x^2 - 1)/(x - 1), x, 1)"
+explanation = "The expression is undefined at x = 1, yet the limit exists: the hole fills in."
+expected = "2"
+
+[[demo.steps]]
+input = "taylor(exp(x), x, 0, 3)"
+explanation = "taylor(f, x, p, n) builds the Taylor polynomial of degree n about the point p."
+expected = "x^3/6 + x^2/2 + x + 1"
+
+[[demo.steps]]
+input = "sum(k, k, 1, n)"
+explanation = "sum(f, k, a, b) sums f over k from a to b, here the first n integers."
+expected = "n*(n + 1)/2"
+
+[[demo.steps]]
+input = "sum(k^2, k, 1, n)"
+explanation = "The squares sum to a closed form in n as well."
+expected = "n*(2*n^2 + 3*n + 1)/6"
+
+[[demo.steps]]
+input = "prod(k, k, 1, n)"
+explanation = "prod multiplies instead of adding: the first n integers give n factorial."
+expected = "n!"

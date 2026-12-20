@@ -14,6 +14,7 @@ use crate::args::default_args;
 use crate::build;
 use crate::clipboard;
 use crate::declare_form;
+use crate::demo;
 use crate::display::display_style;
 use crate::effect::Effect;
 use crate::export;
@@ -73,6 +74,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   the Session settings, zoom, the theme, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then `set_setting` sets the session's
 ///   setting;
+/// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
+///   Help ▸ Demos submenu;
 /// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
 /// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
@@ -86,13 +89,26 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 /// Every rule lives on the helper that implements it; see their docs.
 pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<Effect> {
     match action {
-        Action::EngineDone(job, response) => run::engine_done(state, registry, job, response),
+        Action::EngineDone(job, response) => {
+            // The demo controller reads only whether the answer was a result; the ordinary
+            // handling above already appended it or set the error message.
+            let success = matches!(&response, Ok(output) if run::has_answer(output));
+            let mut effects = run::engine_done(state, registry, job, response);
+            effects.extend(demo::engine_done(state, registry, job, success));
+            effects
+        }
         Action::EngineUnavailable(job, reason) => {
-            run::engine_unavailable(state, registry, job, &reason)
+            let mut effects = run::engine_unavailable(state, registry, job, &reason);
+            effects.extend(demo::engine_done(state, registry, job, false));
+            effects
         }
         Action::Highlight(n) => {
             highlight_entry(state, n);
             Vec::new()
+        }
+        Action::DemoStart(id) => {
+            state.message = None;
+            demo::start_by_id(state, registry, &id)
         }
         Action::Run(id) => {
             state.message = None;
@@ -310,6 +326,13 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         | "session.save"
         | "session.save_as" => return files::run(state, id.as_str()),
         "help.about" => about(state),
+        // The demo playback commands.
+        "demo.enter" => return demo::enter(state, registry),
+        "demo.next" => return demo::activate(state, registry, demo::DemoControl::Next),
+        "demo.all" => return demo::activate(state, registry, demo::DemoControl::All),
+        "demo.escape" => return demo::activate(state, registry, demo::DemoControl::Stop),
+        "demo.focus_next" => demo::move_focus(state, true),
+        "demo.focus_prev" => demo::move_focus(state, false),
         // The help pane.
         "help.context" => help::open(state, HelpKind::Context(state.mode)),
         "help.keys" => help::open(state, HelpKind::Keys),
@@ -367,7 +390,7 @@ pub(crate) fn highlighted_expr_ref(state: &AppState) -> Option<&Expr> {
 /// (`run::run_op` with `then`); a re-evaluate replays the recorded `then` for free. A command run
 /// from Select mode leaves it: mode Home, selection `None`, the new entry highlighted as usual.
 /// Returns `None` when `spec` is neither, so the caller can say `<Name>: not available yet`.
-fn apply_command(
+pub(crate) fn apply_command(
     state: &mut AppState,
     spec: &CommandSpec,
     target: Expr,
@@ -580,7 +603,7 @@ fn target_refusal(
 /// value` when the expression's root is a `Head::Declare`, and `<Name>: not a relation` when
 /// a relation is needed but `expr` is not an
 /// `Expr::Node(head, _)` with `head.is_relation()`.
-fn refusal_message(
+pub(crate) fn refusal_message(
     name: &str,
     applies_to: Applicability,
     has_entry: bool,

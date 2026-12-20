@@ -20,6 +20,10 @@ pub enum Action {
     /// the arrows would; from Select or Plot the app goes back to Home first. Ignored in the
     /// other modes and for a position with no entry.
     Highlight(usize),
+    /// A demo picked in the Help ▸ Demos submenu: starts the demo with this id in the current
+    /// session. Refused while an engine job runs or a demo is already playing; an unknown id
+    /// sets an error.
+    DemoStart(String),
     /// Set one of the session's settings to a value picked in a Session submenu: one undo
     /// step, unless the value is already the current one.
     SetSetting(Setting),

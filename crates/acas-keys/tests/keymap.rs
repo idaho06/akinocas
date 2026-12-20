@@ -258,3 +258,40 @@ fn palette_keys_work_in_palette_mode() {
     }
     assert_eq!(map.lookup(Mode::Palette, &chords("S")), Lookup::None);
 }
+
+#[test]
+fn the_demo_keys_run_their_commands_in_demo_mode_only() {
+    let map = map();
+    for (keys, id) in [
+        ("Enter", "demo.enter"),
+        ("Space", "demo.enter"),
+        ("N", "demo.next"),
+        ("A", "demo.all"),
+        ("Esc", "demo.escape"),
+        ("S", "demo.escape"),
+        ("Tab", "demo.focus_next"),
+        ("Shift+Tab", "demo.focus_prev"),
+    ] {
+        assert_eq!(map.lookup(Mode::Demo, &chords(keys)), command(id), "{keys}");
+    }
+    // The base modes keep their own meanings for the same keys.
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Enter")),
+        command("select.start")
+    );
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("A")),
+        command("author.start")
+    );
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("Esc")),
+        command("job.cancel")
+    );
+    assert_eq!(map.lookup(Mode::Home, &chords("Up")), command("nav.prev"));
+    assert_eq!(map.lookup(Mode::Home, &chords("Tab")), Lookup::None);
+    assert_eq!(map.lookup(Mode::Home, &chords("N")), Lookup::None);
+    assert_eq!(
+        map.lookup(Mode::Home, &chords("S")),
+        command("algebra.simplify")
+    );
+}

@@ -222,14 +222,15 @@ impl KeyMachine {
 }
 
 /// Rule 4: the outcome of an event that is not looked up (a release, a modifier press) or that
-/// matched nothing with nothing pending. Home, Select, Plot and Help (no text field — the help
-/// pane keeps every plain key from the widgets, like Home) keep every plain key and text from
-/// the widgets, Author keeps `Tab` from the author line, Form, Menu and Palette (each has a
-/// text field or a list that takes the keys) pass everything on — in the palette the query
-/// field takes every unbound key and text. `tab` tells whether the event is a `Tab`.
+/// matched nothing with nothing pending. Home, Select, Plot, Help and Demo (no text field —
+/// the help pane and the demo controls keep every plain key from the widgets, like Home) keep
+/// every plain key and text from the widgets, Author keeps `Tab` from the author line, Form,
+/// Menu and Palette (each has a text field or a list that takes the keys) pass everything on
+/// — in the palette the query field takes every unbound key and text. `tab` tells whether the
+/// event is a `Tab`.
 fn unbound_outcome(mode: Mode, class: ChordClass, tab: bool) -> KeyOutcome {
     match mode {
-        Mode::Home | Mode::Select | Mode::Plot | Mode::Help => {
+        Mode::Home | Mode::Select | Mode::Plot | Mode::Help | Mode::Demo => {
             if matches!(class, ChordClass::Plain | ChordClass::Shift) {
                 KeyOutcome::Consumed
             } else {

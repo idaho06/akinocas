@@ -10,7 +10,7 @@ use crate::spec::{
     ArgKind, ArgSpec, ChoiceOption, CommandId,
     CommandKind::{self, App, Build, Rewrite},
     CommandSpec,
-    Mode::{self, Author, Form, Help, Home, Menu, Palette, Plot, Select},
+    Mode::{self, Author, Demo, Form, Help, Home, Menu, Palette, Plot, Select},
 };
 
 /// Every command the app knows, in a fixed order.
@@ -129,6 +129,8 @@ const HOME_SELECT_PLOT: &[Mode] = &[Home, Select, Plot];
 const HOME_SELECT_AUTHOR_PLOT: &[Mode] = &[Home, Select, Author, Plot];
 /// Keys that work in the help pane.
 const HELP: &[Mode] = &[Help];
+/// Keys that work in the demo playback.
+const DEMO: &[Mode] = &[Demo];
 
 /// The registered commands that are not available: none. The tests grey a command with
 /// [`Registry::with_unavailable`], and [`Registry::restricted_to`] keeps the flag.
@@ -269,7 +271,8 @@ const COMMANDS: &[Row] = &[
         App, &["Ctrl+Y"], HOME_SELECT_PLOT, Always, no_args),
     ("palette.open", "Command palette", "Open the command palette.",
         App, &["Ctrl+P"], HOME_SELECT_PLOT, Always, no_args),
-    ("menu.open", "Menu bar", "Open the menu bar.", App, &["F10"], HOME_SELECT, Always, no_args),
+    ("menu.open", "Menu bar", "Open the menu bar.",
+        App, &["F10"], &[Home, Select, Demo], Always, no_args),
     // F1 works in Plot too, as in the plot window.
     ("help.context", "Context help", "Help for the current mode.",
         App, &["F1"], HOME_SELECT_AUTHOR_PLOT, Always, no_args),
@@ -387,6 +390,22 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
+    // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
+    // command); the playback owns the Demo mode's keys. The panel is a choice row: Tab moves
+    // the selection, Enter activates the selected control, and N, A, S (Esc) select and
+    // activate their control directly.
+    ("demo.enter", "Activate", "Activate the selected control of the demo panel.",
+        App, &["Enter", "Space"], DEMO, Always, no_args),
+    ("demo.next", "Next", "Advance one step, or finish on the last.",
+        App, &["N"], DEMO, Always, no_args),
+    ("demo.all", "All", "Run the remaining steps automatically.",
+        App, &["A"], DEMO, Always, no_args),
+    ("demo.escape", "Stop", "Stop the demo.",
+        App, &["Esc", "S"], DEMO, Always, no_args),
+    ("demo.focus_next", "Next control", "Select the next control of the demo panel.",
+        App, &["Tab"], DEMO, Always, no_args),
+    ("demo.focus_prev", "Previous control", "Select the previous control of the demo panel.",
+        App, &["Shift+Tab"], DEMO, Always, no_args),
     // Esc in the menu bar closes it.
     ("menu.close", "Close menu", "Close the menu bar.",
         App, &["Esc"], MENU, Always, no_args),

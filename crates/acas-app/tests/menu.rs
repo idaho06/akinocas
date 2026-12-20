@@ -124,7 +124,7 @@ fn a_menu_opened_from_select_returns_to_select() {
 fn letters_do_not_run_commands_while_the_menu_is_open() {
     let mut h = app();
     author(&mut h, "x");
-    alt_letter(&mut h, 'h'); // Help: Key reference, Input syntax, Functions, About
+    alt_letter(&mut h, 'h'); // Help: Demos, Key reference, Input syntax, Functions, About
     letter(&mut h, 'z');
     assert_eq!(
         h.state().mode(),
@@ -234,6 +234,9 @@ fn arrows_move_between_menus_and_wrap() {
         press(&mut h, Key::ArrowLeft);
     }
     assert_eq!(open_menu(&h), Some(HELP), "← from File wraps to Help");
+    // Help's first item is the Demos submenu button: → on a focused submenu button opens the
+    // submenu rather than switching menus, so ↓ moves past it first, and → then wraps.
+    press(&mut h, Key::ArrowDown);
     press(&mut h, Key::ArrowRight);
     assert_eq!(open_menu(&h), Some(FILE), "→ from Help wraps to File");
     assert_eq!(h.state().mode(), Mode::Menu);

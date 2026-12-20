@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use acas_commands::export::PlotFormat;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FilePurpose, FormField, McpReply, McpRequest,
+    Action, AppState, CommandId, DemoStatus, Effect, FilePurpose, FormField, McpReply, McpRequest,
     McpRequestKind, Menu, MessageKind, Mode, Preferences, Registry, ReplyTx, Theme,
 };
 use acas_engine::{Engine, EngineRequest, ProcessRunner, WorkerCommand};
@@ -485,6 +485,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         } else {
             Vec::new()
         };
+        // The demo panel: declared after the form panel, so it sits above it — a bottom panel
+        // like the form's, shown while a playback is active. Its actions are collected while
+        // drawing and dispatched after the panels, as the form panel's are.
+        let demo_actions = if let DemoStatus::Playing(playback) = &self.state.demo {
+            egui::Panel::bottom("demo")
+                .show(ui, |ui| crate::demo::show(playback, ui))
+                .inner
+        } else {
+            Vec::new()
+        };
         // The plot pane: declared before
         // the CentralPanel, so the entry list takes what is left — right of it when the pane is
         // Beside, below it when Under, nothing when Hidden. While the help pane is open
@@ -542,6 +552,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             .into_iter()
             .chain(plot_actions)
             .chain(form_actions)
+            .chain(demo_actions)
         {
             self.dispatch(&ctx, action);
         }
@@ -1132,6 +1143,11 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self.state.palette.as_ref()
     }
 
+    /// The demo state — the active playback the panel draws (for tests).
+    pub fn demo(&self) -> &DemoStatus {
+        &self.state.demo
+    }
+
     /// The status line's text: the pending message (an engine error) if there is one, else the
     /// highlighted entry's origin — `typed`, or `Simplify(#n)`.
     pub fn status_text(&self) -> String {
@@ -1351,11 +1367,11 @@ fn sync_theme(prefs: &Preferences, ctx: &egui::Context) {
 
 /// The commands a click on the author line runs to enter Author mode from `mode`: from Home or
 /// Select `author.start` runs at once; from Plot `plot.exit` runs first, then `author.start`;
-/// in any other mode (Author, Form, Menu, Palette, Help) a click does nothing.
+/// in any other mode (Author, Form, Menu, Palette, Help, Demo) a click does nothing.
 fn author_click_commands(mode: Mode) -> &'static [&'static str] {
     match mode {
         Mode::Home | Mode::Select => &["author.start"],
         Mode::Plot => &["plot.exit", "author.start"],
-        Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help => &[],
+        Mode::Author | Mode::Form | Mode::Menu | Mode::Palette | Mode::Help | Mode::Demo => &[],
     }
 }

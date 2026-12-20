@@ -1,0 +1,55 @@
+[demo]
+format = 1
+id = "matrix"
+title = "Matrix"
+description = "Determinants, traces, products, inverses, row reduction, vectors and eigenvalues."
+
+[[demo.steps]]
+input = "det([[1, 2], [3, 4]])"
+explanation = "det(m) is the determinant form, the same form the Determinant command builds; Simplify evaluates it."
+expected = "-2"
+
+[[demo.steps]]
+input = "det([[1, 2, 3], [0, 1, 4], [5, 6, 0]])"
+explanation = "Determinants work on larger matrices too — this three by three gives one."
+expected = "1"
+
+[[demo.steps]]
+input = "trace([[1, 2], [3, 4]])"
+explanation = "trace(m) adds the diagonal entries."
+expected = "5"
+
+[[demo.steps]]
+input = "transpose([[1, 2], [3, 4]])"
+explanation = "transpose(m) swaps the rows and columns of m."
+expected = "[[1, 3], [2, 4]]"
+
+[[demo.steps]]
+input = "[[1, 2], [3, 4]] . [[0, 1], [1, 0]]"
+explanation = "The dot multiplies matrices; this product swaps the columns."
+expected = "[[2, 1], [4, 3]]"
+
+[[demo.steps]]
+input = "[[1, 2], [3, 4]]^-1"
+explanation = "m^-1 is the inverse form; Simplify computes the inverse matrix."
+expected = "[[-2, 1], [3/2, -1/2]]"
+
+[[demo.steps]]
+input = "row_reduce([[1, 2], [2, 4]])"
+explanation = "row_reduce(m) brings m to row-echelon form; here the second row is a multiple of the first."
+expected = "[[1, 2], [0, 0]]"
+
+[[demo.steps]]
+input = "cross([1, 0, 0], [0, 1, 0])"
+explanation = "Vectors work too: the cross product of the first two unit vectors is the third."
+expected = "[0, 0, 1]"
+
+[[demo.steps]]
+input = "eigenvalues([[2, 0], [0, 3]])"
+explanation = "eigenvalues(m) lists the eigenvalues as relations in w; a diagonal matrix's are its diagonal entries."
+expected = "[w = 3, w = 2]"
+
+[[demo.steps]]
+input = "eigenvalues([[0, 1], [1, 0]])"
+explanation = "The swap matrix has eigenvalues one and minus one."
+expected = "[w = 1, w = -1]"
