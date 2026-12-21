@@ -131,6 +131,29 @@ impl Session {
         self.insert(self.doc.entries.len(), Body::Expr(expr), input, provenance)
     }
 
+    /// Appends one authored entry per body, with no input text, as ONE undo step, and returns
+    /// their new ids in order. An empty list changes nothing.
+    pub fn append_all(&mut self, bodies: Vec<Body>) -> Vec<EntryId> {
+        if bodies.is_empty() {
+            return Vec::new();
+        }
+        let mut ids = Vec::with_capacity(bodies.len());
+        let mut entries = Vec::with_capacity(bodies.len());
+        for body in bodies {
+            self.last_id += 1;
+            let id = EntryId(self.last_id);
+            ids.push(id);
+            entries.push(Arc::new(Entry {
+                id,
+                body,
+                input: None,
+                provenance: Provenance::Authored,
+            }));
+        }
+        self.change(|doc| doc.entries.extend(entries));
+        ids
+    }
+
     /// Appends a comment at the end and returns its new id, with no input and authored
     /// provenance.
     pub fn append_comment(&mut self, text: String) -> EntryId {

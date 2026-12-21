@@ -35,7 +35,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use acas_expr::{Expr, Head, Name, free_variables, parse_canonical, print_canonical};
+use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
+
+use crate::state::AppState;
+use crate::{files, select};
 
 /// The embedded topic sources, one per topic, in catalog order; each file is named after its
 /// topic's id.
@@ -149,6 +153,127 @@ impl Item {
             _ => None,
         }
     }
+}
+
+// ---------------------------------------------------------------- loading
+
+/// What loading a topic did, definition by definition; comments are not listed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loaded<'t> {
+    /// The definitions and declarations appended, each with its new entry.
+    pub added: Vec<(EntryId, &'t Item)>,
+    /// Those the session already holds as the topic writes them.
+    pub present: Vec<&'t Item>,
+}
+
+/// Appends `topic` to the session as ONE undo step: a header comment with its title, then its
+/// comments and definitions in order, and highlights the header. A definition the session
+/// already holds is skipped, and when it holds them all nothing is added. A name that the
+/// session defines or declares differently adds nothing and is the error, citing the entry.
+/// Loading is allowed while an engine job runs, as typing is.
+pub fn load<'t>(state: &mut AppState, topic: &'t Topic) -> Result<Loaded<'t>, String> {
+    let mut bodies = vec![Body::Comment(format!("## {}", topic.title))];
+    let mut fresh = Vec::new();
+    let mut present = Vec::new();
+    for item in &topic.items {
+        match item {
+            Item::Comment(text) => bodies.push(Body::Comment(text.clone())),
+            Item::Entry { expr, .. } => {
+                if holds(&state.session, expr)
+                    .map_err(|clash| format!("{}: {clash}; delete that entry first", topic.title))?
+                {
+                    present.push(item);
+                } else {
+                    fresh.push((bodies.len(), item));
+                    bodies.push(Body::Expr(expr.clone()));
+                }
+            }
+        }
+    }
+    if fresh.is_empty() {
+        return Ok(Loaded {
+            added: Vec::new(),
+            present,
+        });
+    }
+    select::leave_if_select(state);
+    // The entries build on the open session, which an answer to the question about an
+    // unreadable file would replace.
+    files::drop_question(state);
+    let ids = state.session.append_all(bodies);
+    state.highlight = ids.first().copied();
+    let added = fresh
+        .into_iter()
+        .map(|(index, item)| (ids[index], item))
+        .collect();
+    Ok(Loaded { added, present })
+}
+
+/// Whether the session already holds the definition or declaration `expr` — `false` when its
+/// name is free. A name that means something else is the error: `heron is already defined in
+/// #4`.
+fn holds(session: &Session, expr: &Expr) -> Result<bool, String> {
+    let Some(entry) = classification(expr) else {
+        return Ok(false);
+    };
+    let name = entry.name.as_str();
+    let clash = |verb: &str, position: Option<usize>| {
+        let at = position.map_or_else(String::new, |index| format!(" in #{}", index + 1));
+        format!("{name} is already {verb}{at}")
+    };
+    if let Some(definition) = session.definitions().get(name) {
+        let same = matches!(
+            expr,
+            Expr::Node(Head::Define, sides)
+                if sides[0] == definition.target && sides[1] == definition.value
+        );
+        let position = session.entries().iter().position(|e| e.id == definition.id);
+        return if same {
+            Ok(true)
+        } else {
+            Err(clash("defined", position))
+        };
+    }
+    match session.declaration_expr(name) {
+        None => Ok(false),
+        Some(declared) if declared == expr => Ok(true),
+        Some(declared) => {
+            let position = session
+                .entries()
+                .iter()
+                .rposition(|e| e.expr() == Some(declared));
+            Err(clash("declared", position))
+        }
+    }
+}
+
+/// A pick in the Library menu: [`load`]s the embedded topic `id` and says what happened.
+pub(crate) fn pick(state: &mut AppState, id: &str) {
+    let library = match Library::embedded() {
+        Ok(library) => library,
+        Err(error) => return state.error(error),
+    };
+    let Some(topic) = library.topic(id) else {
+        return state.error(format!("unknown library topic {id}"));
+    };
+    match load(state, topic) {
+        Ok(loaded) => state.info(summary(&topic.title, &loaded)),
+        Err(error) => state.error(error),
+    }
+}
+
+/// The status message of a load: `Mechanics: 15 definitions added, 1 already in the session`.
+fn summary(title: &str, loaded: &Loaded) -> String {
+    let added = loaded.added.len();
+    if added == 0 {
+        return format!("{title}: already in the session");
+    }
+    let plural = if added == 1 { "" } else { "s" };
+    let mut text = format!("{title}: {added} definition{plural} added");
+    if !loaded.present.is_empty() {
+        text += &format!(", {} already in the session", loaded.present.len());
+    }
+    text
 }
 
 // ---------------------------------------------------------------- decoding

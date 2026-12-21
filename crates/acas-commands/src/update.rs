@@ -79,6 +79,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   setting;
 /// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
 ///   Help ▸ Demos submenu;
+/// - `LibraryLoad(id)` clears the message, then loads that library topic — a pick in the
+///   Library menu (see [`crate::library::load`]);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
 /// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
@@ -122,6 +124,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::DemoStart(id) => {
             state.message = None;
             demo::start_by_id(state, registry, &id)
+        }
+        Action::LibraryLoad(id) => {
+            state.message = None;
+            crate::library::pick(state, &id);
+            Vec::new()
         }
         Action::Run(id) => {
             state.message = None;

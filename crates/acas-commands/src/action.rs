@@ -30,6 +30,10 @@ pub enum Action {
     /// session. Refused while an engine job runs or a demo is already playing; an unknown id
     /// sets an error.
     DemoStart(String),
+    /// A topic picked in the Library menu: appends the definitions of the topic with this id
+    /// to the session, as one undo step. An unknown id or a name that means something else in
+    /// the session sets an error and adds nothing.
+    LibraryLoad(String),
     /// Set one of the session's settings to a value picked in a Session submenu: one undo
     /// step, unless the value is already the current one.
     SetSetting(Setting),
