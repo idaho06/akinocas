@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use acas_engine::{AngleUnit, Domain, EngineError, EvalSettings, SimplifyOptions, VarDomain};
+use acas_engine::{AngleUnit, Domain, EngineError, EvalSettings, VarDomain};
 use acas_expr::Expr;
 use acas_expr::Head;
 use acas_expr::Name;
@@ -405,9 +405,8 @@ pub(crate) fn to_degrees(expr: &Expr, radian: &EvalSettings) -> Expr {
 }
 
 /// `expr` — an inverse angle call, or a product, quotient or negation on the way to one —
-/// with every inverse value scaled by `pi/180` (its argument converted, see [`to_degrees`])
-/// and every other part converted: readied for [`tidy`] to cancel the scale against the
-/// `180/pi` the request conversion put on the value.
+/// with every inverse value scaled by `pi/180` and every other part converted (see
+/// [`to_degrees`]).
 fn inverse_scaled(expr: &Expr, radian: &EvalSettings) -> Expr {
     match expr {
         Expr::Node(Head::Fn(name), children)
@@ -438,11 +437,10 @@ fn inverse_scaled(expr: &Expr, radian: &EvalSettings) -> Expr {
 /// Whether `expr` holds an inverse angle function call anywhere.
 fn has_inverse_angle(expr: &Expr) -> bool {
     match expr {
-        Expr::Node(Head::Fn(name), children) => {
-            INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str())
+        Expr::Node(head, children) => {
+            matches!(head, Head::Fn(name) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()))
                 || children.iter().any(has_inverse_angle)
         }
-        Expr::Node(_, children) => children.iter().any(has_inverse_angle),
         _ => false,
     }
 }
@@ -450,13 +448,7 @@ fn has_inverse_angle(expr: &Expr) -> bool {
 /// `expr` simplified with the default options under `radian` settings, kept as it is when
 /// the simplification fails or gives other than one result — the same value either way.
 fn tidy(expr: Expr, radian: &EvalSettings) -> Expr {
-    match ops::simplify::run(&expr, &SimplifyOptions::default(), radian) {
-        Ok(output) => match output.results.as_slice() {
-            [one] => one.clone(),
-            _ => expr,
-        },
-        Err(_) => expr,
-    }
+    ops::lists::simplify_one(&expr, radian).unwrap_or(expr)
 }
 
 /// The degrees-to-radians factor as an expression: `pi/180`.
