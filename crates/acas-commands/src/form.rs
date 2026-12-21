@@ -24,6 +24,16 @@ use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
+/// A read file that is not opened until the question about its unreadable parts is answered.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct UnreadFile {
+    pub(crate) path: PathBuf,
+    /// The file's text, loaded again with the answer's policy.
+    pub(crate) text: String,
+    /// The session's revision when the question was asked.
+    pub(crate) revision: u64,
+}
+
 /// The open form: the command it runs, the lines it shows and its fields; `focus` is an index
 /// into `fields`.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,10 +46,9 @@ pub struct FormState {
     pub fields: Vec<FormField>,
     /// The focused field's index into `fields`.
     pub focus: usize,
-    /// The path and text of the read file that the question about unreadable parts is about,
-    /// loaded again with the answer's policy; `None` for every other form. It is held here so
-    /// that it goes when the form goes.
-    pub(crate) unreadable: Option<(PathBuf, String)>,
+    /// What the question about unreadable parts keeps of the read file; `None` for every
+    /// other form. It is held here so that it goes when the form goes.
+    pub(crate) unreadable: Option<UnreadFile>,
 }
 
 /// One field of a [`FormState`]: its name (the expression field's is `expression`, an

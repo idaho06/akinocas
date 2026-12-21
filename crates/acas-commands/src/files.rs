@@ -39,7 +39,8 @@
 //!   `unreadable` offers `Keep as comments` (k, the default), `Ignore` (i) and `Cancel` (c).
 //!   `Cancel` and `Esc` only close it. The other two load the text that was read, the file not
 //!   being read again, open it as above with the number of parts in the message, and leave the
-//!   session dirty; they are refused while a job runs. The read text is held by the form, so
+//!   session dirty. They are refused while a job runs, and when the session has changed since
+//!   the question was asked, which the load would undo. The read text is held by the form, so
 //!   it goes when the form is closed or replaced; another read or a demo closes the question.
 //! - **Open recent** opens the recent form: one choice field `file`, labelled `File`, one
 //!   option per recent path (its full text, letters `1`–`9` then `0`), the first by default.
@@ -61,7 +62,7 @@ use acas_session::{LoadPart, LoadProblem, PlotView, Session, Unreadable};
 use crate::demo::DemoStatus;
 use crate::effect::Effect;
 use crate::export;
-use crate::form::{self, FormState};
+use crate::form::{self, FormState, UnreadFile};
 use crate::plot::PlotState;
 use crate::registry::opt;
 use crate::spec::{ChoiceOption, CommandId, Mode};
@@ -615,12 +616,17 @@ fn ask(state: &mut AppState, path: PathBuf, text: &str, problems: &[LoadProblem]
     form::open_fields(state, CommandId::new(OPEN), vec![field]);
     if let Some(form) = state.form.as_mut() {
         form.notes = notes;
-        form.unreadable = Some((path, text.to_string()));
+        form.unreadable = Some(UnreadFile {
+            path,
+            text: text.to_string(),
+            revision: state.session.revision(),
+        });
     }
 }
 
 /// `form.submit` of the question: `Cancel` closes it; the other answers open the form's kept
-/// text with their policy, leaving the session dirty, unless a job is running.
+/// text with their policy, leaving the session dirty. They are refused while a job runs, and
+/// when the session has changed since the question was asked.
 fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
     let policy = match form::field_text(&form, UNREADABLE_FIELD).as_str() {
         ANSWER_KEEP => Unreadable::KeepAsComment,
@@ -635,12 +641,17 @@ fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
         return Vec::new();
     }
     form::close(state);
-    let Some((path, text)) = form.unreadable else {
+    let Some(file) = form.unreadable else {
         return Vec::new();
     };
-    match Session::from_json_with(&text, policy) {
+    // Opening would drop what was added or changed while the question was open.
+    if file.revision != state.session.revision() {
+        state.error("Open: the session has changed; open the file again");
+        return Vec::new();
+    }
+    match Session::from_json_with(&file.text, policy) {
         Ok((session, problems)) => {
-            let effects = opened(state, session, path, changes(&problems, policy));
+            let effects = opened(state, session, file.path, changes(&problems, policy));
             // The file still holds what was not read, and no revision reaches this one.
             state.saved_revision = u64::MAX;
             effects

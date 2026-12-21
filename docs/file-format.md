@@ -139,8 +139,9 @@ Rules:
 
   The comment reads `Unreadable (this name is reserved): trace(v) := v^2`. Cancel leaves the open
   session as it is. After the other two answers the session is unsaved, and the file changes only
-  when it is saved. MCP `open` and `akinocas --mcp FILE.acas`, with or without a window, refuse
-  such a file.
+  when it is saved. Those two are refused if the open session has changed while the question was
+  open, for example through an MCP edit, and the file has to be opened again. MCP `open` and
+  `akinocas --mcp FILE.acas`, with or without a window, refuse such a file.
 - **Anything else refuses the file:** text that is not JSON, another `format`, a newer
   `format_version`, a missing field or one of the wrong type, a setting out of range, a repeated
   id, or an id above the limit.
