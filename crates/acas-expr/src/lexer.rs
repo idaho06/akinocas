@@ -313,12 +313,17 @@ pub(crate) fn is_integer_parameter(text: &str) -> bool {
     at_digits(text, "@n")
 }
 
+/// Whether `text` is one of the `@` names, an arbitrary constant or an integer parameter.
+pub(crate) fn is_at_name(text: &str) -> bool {
+    is_arbitrary_constant(text) || is_integer_parameter(text)
+}
+
 /// Whether `text` is a name the lexer accepts: non-empty, at most [`MAX_NAME_LEN`] characters,
 /// an arbitrary constant (`@1`), an integer parameter (`@n1`), or a name starting with a
 /// name-start char and continuing with name chars only. Anything else cannot come out of
 /// [`lex`] as a single name token.
 pub fn is_valid_name(text: &str) -> bool {
-    if is_arbitrary_constant(text) || is_integer_parameter(text) {
+    if is_at_name(text) {
         return true;
     }
     let mut chars = text.chars();

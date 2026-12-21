@@ -26,21 +26,16 @@ impl SymplexEngine {
 }
 
 impl Engine for SymplexEngine {
-    /// The symplex boundary of a request: definitions expand and units resolve here so no
-    /// operation sees them (`expand_op`, `resolve_units_op`; for SolveGeneral with an
-    /// interval the limits are prepared like the expression, see `prep_exprs_mut`). Command
-    /// forms and integer calls are evaluated where an operation expects values, before the
-    /// dispatch to its module (`evaluate_lists`, `evaluate_integers`), and for Simplify a
-    /// second pass over its results follows (`evaluate_deferred`); each step documents its
-    /// own exemptions. After a successful operation the results are expanded again
-    /// (`expand_results`) and the session's precision applied to them. The cancel token is
-    /// not used yet (the worker enforces the time limit). Conversion errors map to
+    /// The symplex boundary of a request: definitions expand and units resolve here, in every
+    /// expression of the operation, so no operation sees them. After a successful operation the
+    /// results are expanded again and the session's precision applied to them. The cancel token
+    /// is not used yet (the worker enforces the time limit). Conversion errors map to
     /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let mut op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
         // form) is refused here, for every operation and anywhere in the tree.
-        for expr in prep_exprs_mut(&mut op) {
+        for expr in op.exprs_mut() {
             if let Some(name) = reserved_bound_variable(expr) {
                 return Err(EngineError::Unsupported(reserved_variable_message(name)));
             }
@@ -163,7 +158,7 @@ fn evaluate_deferred(
 /// left as it is.
 fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
     if !matches!(op, EngineOp::Simplify { .. }) {
-        for expr in prep_exprs_mut(&mut op) {
+        for expr in op.exprs_mut() {
             if let Some(evaluated) = ops::integers::evaluate(expr, settings) {
                 *expr = evaluated;
             }
@@ -172,24 +167,10 @@ fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
     op
 }
 
-/// The expressions of `op` the preparation steps process: the expression itself and, for
-/// SolveGeneral with an interval, both limits — a definition such as `a := 2*pi` works in a
-/// limit like in the equation. Read-only steps read through the same list.
-fn prep_exprs_mut(op: &mut EngineOp) -> Vec<&mut Expr> {
-    match op {
-        EngineOp::SolveGeneral {
-            expr,
-            interval: Some((lower, upper)),
-            ..
-        } => vec![expr, lower, upper],
-        _ => vec![op.expr_mut()],
-    }
-}
-
 /// The operation with its expressions expanded with `env`'s definitions ([`Env::expand`]).
 fn expand_op(op: &EngineOp, env: &Env) -> Result<EngineOp, EngineError> {
     let mut op = op.clone();
-    for expr in prep_exprs_mut(&mut op) {
+    for expr in op.exprs_mut() {
         *expr = expand_expr(env, expr)?;
     }
     Ok(op)
@@ -209,7 +190,7 @@ fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
 /// session angle unit (see [`resolve_units`]): the engine boundary where the units resolve, so
 /// no unit leaf reaches an operation.
 fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
-    for expr in prep_exprs_mut(&mut op) {
+    for expr in op.exprs_mut() {
         *expr = resolve_units(expr, settings).into_owned();
     }
     op

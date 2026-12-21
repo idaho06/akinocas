@@ -10,6 +10,7 @@
 //! once with a bound-declared parameter shifted by an end of its interval (see
 //! [`shifted_answer`]).
 
+use super::any_node;
 use std::collections::BTreeSet;
 
 use acas_engine::{Capability, EngineError, EvalSettings, VarDomain};
@@ -602,15 +603,6 @@ fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Exp
             })
             .collect(),
     )
-}
-
-/// Whether any node of `expr`'s tree — `expr` itself included — satisfies `pred`.
-fn any_node(expr: &Expr, pred: &impl Fn(&Expr) -> bool) -> bool {
-    pred(expr)
-        || match expr {
-            Expr::Node(_, children) => children.iter().any(|child| any_node(child, pred)),
-            _ => false,
-        }
 }
 
 /// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.

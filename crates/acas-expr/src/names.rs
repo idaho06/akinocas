@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::ast::{Expr, Name};
-use crate::lexer::is_arbitrary_constant;
+use crate::lexer::is_at_name;
 
 /// Whether `name` is an integer parameter: `@n` followed by one or more ASCII digits (`@n1`,
 /// `@n12`). An integer parameter is one name token in both input modes, is never split in
@@ -509,13 +509,8 @@ pub const LIMIT_DIRECTIONS: [&str; 2] = ["left", "right"];
 /// - else a run of ASCII digits is one part, a number factor (`x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    // An arbitrary constant, an integer parameter, a name containing `_` and the limit
-    // directions are never split.
-    if is_arbitrary_constant(word)
-        || is_integer_parameter(word)
-        || word.contains('_')
-        || LIMIT_DIRECTIONS.contains(&word)
-    {
+    // An `@` name, a name containing `_` and the limit directions are never split.
+    if is_at_name(word) || word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
         return std::iter::once(0..word.len()).collect();
     }
     // No known name is longer than this, so longer prefixes can never match.

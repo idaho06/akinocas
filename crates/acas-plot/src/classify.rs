@@ -47,10 +47,8 @@ pub enum CurveKind {
 /// How `expr` plots, or why it cannot be plotted.
 pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
     // A curve would draw an integer parameter as a continuous variable.
-    if free_variables(expr)
-        .iter()
-        .any(|name| is_integer_parameter(name.as_str()))
-    {
+    let vars = free_variables(expr);
+    if vars.iter().any(|name| is_integer_parameter(name.as_str())) {
         return Err(PlotError::unsupported("an integer parameter"));
     }
     if let Expr::Node(head, children) = expr {
@@ -64,7 +62,6 @@ pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
             _ => {}
         }
     }
-    let vars = free_variables(expr);
     if vars.len() > 2 {
         return Err(PlotError::unsupported("three or more variables"));
     }

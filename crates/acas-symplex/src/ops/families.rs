@@ -29,9 +29,7 @@ enum Family {
     Other,
 }
 
-/// Classifies one cleaned family value: a constant when it does not contain the parameter, a
-/// linear family `a*n + b` when it is a polynomial of degree one in the parameter, anything
-/// else as not linear.
+/// The shape of one cleaned family value in the parameter `param`.
 fn classify(value: &Ex, param: &Ex) -> Family {
     if !value.contains(param) {
         return Family::Constant;
@@ -107,9 +105,7 @@ pub(crate) fn estimate_in_interval(values: &[Ex], param: &Ex, lo: f64, hi: f64) 
         .sum()
 }
 
-/// The estimated solution count of one cleaned family value in `[lo, hi]` (see
-/// [`estimate_in_interval`]). A value whose period or constant value does not evaluate
-/// numerically is not estimated.
+/// [`estimate_in_interval`] for one value; what does not evaluate numerically counts as none.
 fn estimate_one(value: &Ex, param: &Ex, lo: f64, hi: f64) -> f64 {
     match classify(value, param) {
         Family::Constant => match value.eval_f64() {
@@ -124,6 +120,33 @@ fn estimate_one(value: &Ex, param: &Ex, lo: f64, hi: f64) -> f64 {
     }
 }
 
+/// Merges the first pair of families the module rule merges; `false` when there is none.
+fn merge_once(families: &mut Vec<(Ex, Family)>, param: &Ex) -> bool {
+    for i in 0..families.len() {
+        let Family::Linear { a: a_i, b: b_i } = &families[i].1 else {
+            continue;
+        };
+        for j in (i + 1)..families.len() {
+            let Family::Linear { a: a_j, b: b_j } = &families[j].1 else {
+                continue;
+            };
+            if !same_value(a_i, a_j) {
+                continue;
+            }
+            let Some(merge) = merge_pair(a_i, b_i, b_j, param) else {
+                continue;
+            };
+            if let Merge::ReplaceFirst(merged) = merge {
+                let family = classify(&merged, param);
+                families[i] = (merged, family);
+            }
+            families.remove(j);
+            return true;
+        }
+    }
+    false
+}
+
 /// Merges the cleaned family values of a periodic equation (see the module doc). `param` is
 /// the integer parameter the families are presented in; every value is already cleaned
 /// (`simplify().ratsimp()`).
@@ -136,40 +159,7 @@ pub(crate) fn merge(values: Vec<Ex>, param: &Ex) -> Vec<Ex> {
         })
         .collect();
 
-    loop {
-        let mut changed = false;
-        'pairs: for i in 0..families.len() {
-            let Family::Linear { a: a_i, b: b_i } = &families[i].1 else {
-                continue;
-            };
-            for j in (i + 1)..families.len() {
-                let Family::Linear { a: a_j, b: b_j } = &families[j].1 else {
-                    continue;
-                };
-                if !same_value(a_i, a_j) {
-                    continue;
-                }
-                match merge_pair(a_i, b_i, b_j, param) {
-                    Some(Merge::DropSecond) => {
-                        families.remove(j);
-                        changed = true;
-                        break 'pairs;
-                    }
-                    Some(Merge::ReplaceFirst(merged)) => {
-                        let family = classify(&merged, param);
-                        families[i] = (merged, family);
-                        families.remove(j);
-                        changed = true;
-                        break 'pairs;
-                    }
-                    None => {}
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    while merge_once(&mut families, param) {}
 
     let linears: Vec<(Ex, Ex)> = families
         .iter()

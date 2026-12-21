@@ -97,3 +97,12 @@ pub(crate) fn contains_empty_list(expr: &Expr) -> bool {
         _ => false,
     }
 }
+
+/// Whether any node of `expr`'s tree — `expr` itself included — satisfies `pred`.
+pub(crate) fn any_node(expr: &Expr, pred: &impl Fn(&Expr) -> bool) -> bool {
+    pred(expr)
+        || match expr {
+            Expr::Node(_, children) => children.iter().any(|child| any_node(child, pred)),
+            _ => false,
+        }
+}

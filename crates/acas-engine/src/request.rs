@@ -66,6 +66,19 @@ pub enum EngineOp {
 }
 
 impl EngineOp {
+    /// Every expression of the request: the one it works on and, for SolveGeneral with an
+    /// interval, both limits.
+    pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            EngineOp::SolveGeneral {
+                expr,
+                interval: Some((lower, upper)),
+                ..
+            } => vec![expr, lower, upper],
+            _ => vec![self.expr_mut()],
+        }
+    }
+
     /// The expression the operation works on (every variant holds exactly one).
     pub fn expr(&self) -> &Expr {
         match self {

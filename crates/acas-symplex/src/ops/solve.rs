@@ -7,6 +7,7 @@ use acas_engine::{
     SimplifyOptions,
 };
 use acas_expr::build::{add, div, eq, int, mul, neg, sym, vector};
+use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::Sign;
 use symplex::context::Context;
@@ -18,9 +19,9 @@ use crate::context::{
     declare, declare_except, from_ex, has_free_variable, math, new_context, single_var,
     target_vars, to_ex,
 };
-use crate::present;
+use crate::present::{contains_sym, present};
 
-use super::{poly_roots, rational, solve_general};
+use super::{any_node, poly_roots, rational};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -95,7 +96,7 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
 /// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation
 /// itself is echoed as one result entry instead of an error (see [`echo_entry`]).
-/// Solutions of an equation that is periodic in the unknown (see [`solve_general::is_periodic`])
+/// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
 /// are only the principal ones, and carry a warning that says so.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
 /// solves both branches; every root is checked against the equation (see [`checked_abs_roots`]).
@@ -121,8 +122,9 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     }
     let equation_ex = equation_ast.to_ex(&ctx, settings)?;
     let var = ctx.symbol(unknown);
+    let simplified = equation_ex.simplify();
     // An identity `0 = 0` holds for every value of the unknown: one result `unknown = @1`.
-    if equation_ex.simplify().is_zero_structural() {
+    if simplified.is_zero_structural() {
         return Ok(EngineOutput {
             results: vec![solution_entry(unknown, &ctx.symbol("@1"))?],
             note: None,
@@ -162,16 +164,35 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     if roots.is_empty() {
         return no_solutions();
     }
-    let results = roots
+    let mut output = solution_output(unknown, &roots)?;
+    output.warning = is_periodic(&simplified, unknown).then(|| PERIODIC_WARNING.to_owned());
+    Ok(output)
+}
+
+/// One `unknown = value` result per value, in the order given, with no note and no warning.
+pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
+    let results = values
         .iter()
-        .map(|root| solution_entry(unknown, root))
+        .map(|value| solution_entry(unknown, value))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let warning =
-        solve_general::is_periodic(&equation_ex, unknown).then(|| PERIODIC_WARNING.to_owned());
     Ok(EngineOutput {
         results,
         note: None,
-        warning,
+        warning: None,
+    })
+}
+
+/// Whether an equation is periodic in the unknown: its simplified form `simplified` (`l - r`)
+/// has the unknown inside a call of one of the [`ANGLE_FUNCTIONS`]. So
+/// `x + sin(x)^2 + cos(x)^2 - 2`, which simplifies to `x - 1`, is not periodic. A form that
+/// does not convert back reads as not periodic.
+pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
+    from_ex(simplified).is_ok_and(|expr| {
+        any_node(&expr, &|node| {
+            matches!(node, Expr::Node(Head::Fn(name), arguments)
+                if ANGLE_FUNCTIONS.contains(&name.as_str())
+                    && arguments.iter().any(|argument| contains_sym(argument, unknown)))
+        })
     })
 }
 

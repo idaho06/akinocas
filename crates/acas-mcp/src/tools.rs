@@ -1,13 +1,12 @@
-//! The MCP tools: the thirty-three `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
-//! channel — and maps the [`McpReply`] back to the tool result: the seven engine operations
+//! channel — and maps the [`McpReply`] back to the tool result: the engine operations
 //! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`) and the
-//! six calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as
+//! calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as
 //! `RunOp` requests whose engine reply becomes the one-block canonical-text result
 //! (`format: "text"` gives the two-block canonical+LaTeX result), `substitute` and `parse` (the
-//! three printed forms, no
-//! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
+//! three printed forms, no entry, no engine job) and the session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
 //! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
 //! whose reply is the curves' line (`format: "text"` adds their SVG picture; a `transient plot: …`
@@ -15,7 +14,7 @@
 //! added the curves without entries, and with `set_view` the requested view written into the
 //! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
 //! `Screenshot` whose reply is the one PNG image block of the window, the entries pane or the
-//! plot pane. The thirteen engine tools and `plot` also take an optional `format` argument —
+//! plot pane. The engine tools and `plot` also take an optional `format` argument —
 //! `compact` (the default: the one text block), `text` (the canonical block plus the LaTeX
 //! block, for `plot` the curves line plus the SVG) or `json` (the compact text block plus a
 //! machine-readable `structuredContent` object): for an engine tool the result

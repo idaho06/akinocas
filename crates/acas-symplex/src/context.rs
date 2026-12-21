@@ -277,17 +277,15 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
     {
         declared.retain(|a| !matches!(a, Assumption::Real));
     }
-    if declared.is_empty() {
-        if acas_expr::names::is_integer_parameter(name) {
-            vec![Assumption::Integer]
-        } else {
-            var_domain(&match settings.domain {
-                Domain::Real => VarDomain::Real,
-                Domain::Complex => VarDomain::Complex,
-            })
-        }
-    } else {
+    if !declared.is_empty() {
         declared
+    } else if acas_expr::names::is_integer_parameter(name) {
+        vec![Assumption::Integer]
+    } else {
+        var_domain(&match settings.domain {
+            Domain::Real => VarDomain::Real,
+            Domain::Complex => VarDomain::Complex,
+        })
     }
 }
 
