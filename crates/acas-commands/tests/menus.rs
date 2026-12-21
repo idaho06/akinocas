@@ -147,6 +147,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Geometry", ""),
             ("Calculus", ""),
             ("Differential equations", ""),
+            ("Vectors", ""),
         ],
     ),
     (

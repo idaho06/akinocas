@@ -56,6 +56,8 @@ const SOURCES: &[&str] = &[
     include_str!("../library/ode_first.toml"),
     include_str!("../library/ode_second.toml"),
     include_str!("../library/ode_numeric.toml"),
+    include_str!("../library/vectors.toml"),
+    include_str!("../library/vector_calculus.toml"),
 ];
 
 /// The only source format the decoder accepts.

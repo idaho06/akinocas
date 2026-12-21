@@ -291,6 +291,10 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Second-order equations", MenuValue::Library("ode_second")),
             ("Numerical solutions", MenuValue::Library("ode_numeric")),
         ]),
+        ("Vectors", "", &[
+            ("Vectors and rotations", MenuValue::Library("vectors")),
+            ("Vector calculus", MenuValue::Library("vector_calculus")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded
