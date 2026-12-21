@@ -50,13 +50,15 @@ pub enum EngineOp {
     },
     /// Solve one equation for every solution: a periodic equation answers its solution
     /// families in an integer parameter (`x = 2*pi*@n1 + pi/6`), any other equation what
-    /// [`EngineOp::Solve`] answers.
+    /// [`EngineOp::Solve`] answers. With an interval, the solutions in the closed window are
+    /// listed ascending instead, one `unknown = value` result per solution.
     SolveGeneral {
         /// The equation; a non-relation expression is solved as `e = 0`.
         expr: Expr,
         /// The unknown; `None` means the only free variable.
         var: Option<Name>,
-        /// The interval to list the solutions in; not available yet.
+        /// The closed interval `[lower, upper]` to list the solutions in; `None` lists the
+        /// families.
         interval: Option<(Expr, Expr)>,
     },
     /// Decide whether a relation holds.

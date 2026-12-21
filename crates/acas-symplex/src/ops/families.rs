@@ -96,6 +96,34 @@ fn smaller_abs_offset(b1: &Ex, b2: &Ex) -> Ex {
     }
 }
 
+/// The estimated number of solutions the cleaned family values have in `[lo, hi]`: each linear
+/// family `a*n + b` contributes about `(hi - lo) / |a|` solutions, a constant one when it lies
+/// in the interval, and a family that is not linear is not estimated. Used to refuse an
+/// interval that would list too many solutions when symplex cannot enumerate them.
+pub(crate) fn estimate_in_interval(values: &[Ex], param: &Ex, lo: f64, hi: f64) -> f64 {
+    values
+        .iter()
+        .map(|value| estimate_one(value, param, lo, hi))
+        .sum()
+}
+
+/// The estimated solution count of one cleaned family value in `[lo, hi]` (see
+/// [`estimate_in_interval`]). A value whose period or constant value does not evaluate
+/// numerically is not estimated.
+fn estimate_one(value: &Ex, param: &Ex, lo: f64, hi: f64) -> f64 {
+    match classify(value, param) {
+        Family::Constant => match value.eval_f64() {
+            Ok(v) if v >= lo && v <= hi => 1.0,
+            _ => 0.0,
+        },
+        Family::Linear { a, .. } => match a.eval_f64() {
+            Ok(period) if period != 0.0 => (hi - lo) / period.abs(),
+            _ => 0.0,
+        },
+        Family::Other => 0.0,
+    }
+}
+
 /// Merges the cleaned family values of a periodic equation (see the module doc). `param` is
 /// the integer parameter the families are presented in; every value is already cleaned
 /// (`simplify().ratsimp()`).

@@ -26,32 +26,36 @@ impl SymplexEngine {
 }
 
 impl Engine for SymplexEngine {
-    /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
-    /// definition is not a command target), then resolves every `deg`/`rad` leaf of it to its
-    /// value for the session angle unit (see `resolve_units`, so an expanded `a := 30*deg`
-    /// carries no unit), then — except Solve, SolveGeneral and Check, which keep their
-    /// expression — replaces every evaluable command form in it by its value (see `ops::lists`:
-    /// the list generators, `iterate`, `iterates`, `solve`, `factor` and `expand`), so a bound
-    /// such as `3*deg` is a number by then; for Simplify this first phase keeps a `factor` call
-    /// outside every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
-    /// follows treats it as an unknown function and keeps its value, and a second phase after
-    /// the Simplify evaluates what is left (see `evaluate_deferred`). Then — except Simplify,
-    /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm`
-    /// call in the expression is replaced by its value (see `ops::integers`). The
-    /// operation is dispatched to its module in `ops`. `Simplify` gives one result; a
-    /// relation is simplified side by side and keeps the head the user typed. Every operation
-    /// gets the request's settings; the cancel token is not used yet (the worker enforces the
-    /// time limit). After a successful operation the definitions are expanded again in each
-    /// result, the units resolve again, and a result that changed is simplified once more.
-    /// Finally, unless the operation is Check or Approximate, the session's precision is applied
-    /// to every result (see `ops::approximate::apply_precision`). Conversion errors map to
-    /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
+    /// Expands the request's definitions in the operation's expressions ([`Env::expand`]; a
+    /// definition is not a command target) — the expression itself and, for SolveGeneral with
+    /// an interval, both limits (see [`prep_exprs`]) —, then resolves every `deg`/`rad` leaf
+    /// of them to its value for the session angle unit (see `resolve_units`, so an expanded
+    /// `a := 30*deg` carries no unit), then — except Solve, SolveGeneral and Check, which keep
+    /// their expression — replaces every evaluable command form in the expression by its value
+    /// (see `ops::lists`: the list generators, `iterate`, `iterates`, `solve`, `factor` and
+    /// `expand`), so a bound such as `3*deg` is a number by then; for Simplify this first phase
+    /// keeps a `factor` call outside every command argument as a call (see
+    /// `EvalMode::DeferFactor`), so the Simplify that follows treats it as an unknown function
+    /// and keeps its value, and a second phase after the Simplify evaluates what is left (see
+    /// `evaluate_deferred`). Then — except Simplify, whose walk evaluates them (see
+    /// `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in the
+    /// expressions is replaced by its value (see `ops::integers`). The operation is dispatched
+    /// to its module in `ops`. `Simplify` gives one result; a relation is simplified side by
+    /// side and keeps the head the user typed. Every operation gets the request's settings; the
+    /// cancel token is not used yet (the worker enforces the time limit). After a successful
+    /// operation the definitions are expanded again in each result, the units resolve again,
+    /// and a result that changed is simplified once more. Finally, unless the operation is
+    /// Check or Approximate, the session's precision is applied to every result (see
+    /// `ops::approximate::apply_precision`). Conversion errors map to `Unsupported` (the engine
+    /// cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
         // form) is refused here, for every operation and anywhere in the tree.
-        if let Some(name) = reserved_bound_variable(op.expr()) {
-            return Err(EngineError::Unsupported(reserved_variable_message(name)));
+        for expr in prep_exprs(&op) {
+            if let Some(name) = reserved_bound_variable(expr) {
+                return Err(EngineError::Unsupported(reserved_variable_message(name)));
+            }
         }
         let settings = &req.settings;
         let op = resolve_units_op(op, settings);
@@ -164,24 +168,54 @@ fn evaluate_deferred(
     Ok(output)
 }
 
-/// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expression replaced
-/// by its value (see `ops::integers`), for every operation except Simplify — whose walk
-/// already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve,
+/// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expressions
+/// replaced by its value (see `ops::integers`), for every operation except Simplify — whose
+/// walk already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve,
 /// SolveGeneral and Check see the calls as numbers. An expression with no evaluable call is
 /// left as it is.
 fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
-    if !matches!(op, EngineOp::Simplify { .. })
-        && let Some(expr) = ops::integers::evaluate(op.expr(), settings)
-    {
-        *op.expr_mut() = expr;
+    if !matches!(op, EngineOp::Simplify { .. }) {
+        for expr in prep_exprs_mut(&mut op) {
+            if let Some(evaluated) = ops::integers::evaluate(expr, settings) {
+                *expr = evaluated;
+            }
+        }
     }
     op
 }
 
-/// The operation with its expression expanded with `env`'s definitions ([`Env::expand`]).
+/// The expressions of `op` the preparation steps process: the expression itself and, for
+/// SolveGeneral with an interval, both limits — a definition such as `a := 2*pi` works in a
+/// limit like in the equation.
+fn prep_exprs(op: &EngineOp) -> Vec<&Expr> {
+    match op {
+        EngineOp::SolveGeneral {
+            expr,
+            interval: Some((lower, upper)),
+            ..
+        } => vec![expr, lower, upper],
+        _ => vec![op.expr()],
+    }
+}
+
+/// The same expressions as [`prep_exprs`], mutably.
+fn prep_exprs_mut(op: &mut EngineOp) -> Vec<&mut Expr> {
+    match op {
+        EngineOp::SolveGeneral {
+            expr,
+            interval: Some((lower, upper)),
+            ..
+        } => vec![expr, lower, upper],
+        _ => vec![op.expr_mut()],
+    }
+}
+
+/// The operation with its expressions expanded with `env`'s definitions ([`Env::expand`]).
 fn expand_op(op: &EngineOp, env: &Env) -> Result<EngineOp, EngineError> {
     let mut op = op.clone();
-    *op.expr_mut() = expand_expr(env, op.expr())?;
+    for expr in prep_exprs_mut(&mut op) {
+        *expr = expand_expr(env, expr)?;
+    }
     Ok(op)
 }
 
@@ -195,12 +229,13 @@ fn expand_expr(env: &Env, expr: &Expr) -> Result<Expr, EngineError> {
     env.expand(expr)
 }
 
-/// The operation with every `deg`/`rad` leaf of its expression replaced by its value for the
+/// The operation with every `deg`/`rad` leaf of its expressions replaced by its value for the
 /// session angle unit (see [`resolve_units`]): the engine boundary where the units resolve, so
 /// no unit leaf reaches an operation.
 fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
-    let resolved = resolve_units(op.expr(), settings).into_owned();
-    *op.expr_mut() = resolved;
+    for expr in prep_exprs_mut(&mut op) {
+        *expr = resolve_units(expr, settings).into_owned();
+    }
     op
 }
 

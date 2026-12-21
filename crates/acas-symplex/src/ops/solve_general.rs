@@ -1,22 +1,28 @@
 //! General solve: every solution of one periodic equation, as families in an integer
-//! parameter. An equation whose simplified form keeps the unknown inside an angle
-//! function is solved with symplex's general solver, each family presented as one
-//! `unknown = value` result; any other equation answers what [`super::solve`] answers, with a
-//! warning when that answer lists only the principal solutions. One equation only: a system,
-//! an inequality and `≠` are refused, and an interval is not available yet.
+//! parameter, or the solutions in a closed interval. An equation whose simplified form keeps
+//! the unknown inside an angle function is solved with symplex's general solver, each family
+//! presented as one `unknown = value` result; any other equation answers what [`super::solve`]
+//! answers, with a warning when that answer lists only the principal solutions. With an
+//! interval, the solution set is intersected with the closed window and listed ascending, one
+//! result per solution. One equation only: a system, an inequality and `≠` are refused.
+
+use std::cmp::Ordering;
 
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, VarDomain,
 };
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
-use symplex::assumptions::Assumption;
+use symplex::assumptions::{Assumption, Props};
+use symplex::base::interval::IntervalKind;
 use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::polysys::GeneralSolution;
 
-use crate::context::{declare_except, declare_forced, free_names, from_ex, math, new_context};
+use crate::context::{
+    declare_except, declare_forced, free_names, from_ex, math, new_context, to_ex,
+};
 use crate::present::contains_sym;
 
 use super::families;
@@ -37,11 +43,15 @@ const ONE_EQUATION: &str = "general solve takes one equation; use solve";
 const PRINCIPAL_ONLY_WARNING: &str = "periodic equation: only its principal solutions are \
                                      listed; give an interval to list the others";
 
+/// The most solutions an interval answer lists.
+const MAX_INTERVAL_SOLUTIONS: usize = 1000;
+
 /// Solves one equation for every solution of the unknown — `var`, else the only free variable
-/// (see [`unknown_of`]). A non-relation expression `e` is solved as `e = 0`. When the equation
-/// is periodic in the unknown (see [`is_periodic`]), symplex's general solver gives the
-/// solution families, each presented as one `unknown = value` result (see
-/// [`family_results`]). Anything else answers what [`super::solve::run`] answers: a
+/// (see [`unknown_of`]). A non-relation expression `e` is solved as `e = 0`. With an interval,
+/// the solutions in the closed window are listed ascending (see [`solve_in_interval`]).
+/// Without one, when the equation is periodic in the unknown (see [`is_periodic`]), symplex's
+/// general solver gives the solution families, each presented as one `unknown = value` result
+/// (see [`family_results`]). Anything else answers what [`super::solve::run`] answers: a
 /// non-periodic equation directly, an equation the general solver refuses through
 /// [`solve_answer`], which warns when that answer lists only principal solutions.
 pub(crate) fn run(
@@ -50,14 +60,12 @@ pub(crate) fn run(
     interval: Option<&(Expr, Expr)>,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    if interval.is_some() {
-        return Err(EngineError::Unsupported(
-            "general solve with an interval is not available yet".into(),
-        ));
-    }
     let equation_ast = one_equation(expr)?;
     let vars: Vec<Name> = var.cloned().into_iter().collect();
     let unknown = unknown_of(expr, &vars)?;
+    if let Some((lower, upper)) = interval {
+        return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
+    }
     let unknown_var = [Name::new(unknown)];
     // Declared complex in the complex domain or when the request declares it complex, real
     // otherwise — its own declared range ignored.
@@ -106,6 +114,162 @@ pub(crate) fn run(
         }
         solved => dispatch(&ctx, solved),
     }
+}
+
+/// Solves the equation in the closed interval `[lower, upper]`: the unknown declared real in
+/// either domain, the limits converted like the equation and checked (a real number, finite,
+/// lower not above upper), the solution set intersected with the interval window and listed
+/// ascending, one `unknown = value` result per solution.
+fn solve_in_interval(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    lower: &Expr,
+    upper: &Expr,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    let ctx = new_context();
+    // The unknown is real in an interval solve, also in the complex domain: the window lists
+    // real solutions only. Names that appear only in a limit are declared too, so every
+    // expression converts in the same context.
+    let names = Expr::Node(
+        Head::Vector,
+        vec![expr.clone(), lower.clone(), upper.clone()],
+    );
+    declare_forced(&ctx, &names, settings, unknown, &[Assumption::Real])?;
+    let equation_ex = equation_ast.to_ex(&ctx, settings)?;
+    let lo_ex = to_ex(&ctx, lower, settings)?.simplify();
+    let hi_ex = to_ex(&ctx, upper, settings)?.simplify();
+
+    // The limits, checked in order: a real number, finite, lower not above upper. `inf` is
+    // extended real rather than real, so it passes the first check and fails the second.
+    for limit in [&lo_ex, &hi_ex] {
+        if !limit.is_constant()
+            || limit.is_real() != Some(true) && limit.query(Props::EXTENDED_REAL) != Some(true)
+        {
+            return Err(EngineError::Unsupported(
+                "the limits must be real numbers".into(),
+            ));
+        }
+    }
+    for limit in [&lo_ex, &hi_ex] {
+        if limit.is_finite() == Some(false) {
+            return Err(EngineError::Unsupported("the limits must be finite".into()));
+        }
+    }
+    if let Some(Ordering::Greater) = lo_ex.compare_numeric(&hi_ex) {
+        return Err(EngineError::Unsupported(
+            "the lower limit is above the upper limit".into(),
+        ));
+    }
+
+    let window = ctx.interval(&lo_ex, &hi_ex, IntervalKind::Closed);
+    let var_ex = ctx.symbol(unknown);
+    let solutions = equation_ex
+        .solve_as_set(&var_ex)
+        .intersection(&window)
+        .simplify()
+        .as_finite_set();
+
+    match solutions {
+        Some(values) if values.is_empty() => no_solutions(),
+        Some(values) if values.len() > MAX_INTERVAL_SOLUTIONS => Err(too_many_solutions()),
+        Some(values) => interval_results(unknown, values),
+        None => {
+            // symplex cannot enumerate the intersection: when the equation has families and
+            // the interval is long enough to hold more than MAX_INTERVAL_SOLUTIONS of them,
+            // that refusal replaces "not known".
+            if interval_holds_too_many(expr, equation_ast, unknown, &lo_ex, &hi_ex, settings) {
+                Err(too_many_solutions())
+            } else {
+                Err(EngineError::Unsupported(
+                    "the solutions in this interval are not known".into(),
+                ))
+            }
+        }
+    }
+}
+
+/// The refusal of an interval that would list more than [`MAX_INTERVAL_SOLUTIONS`] solutions.
+fn too_many_solutions() -> EngineError {
+    EngineError::Unsupported("more than 1000 solutions in this interval; give a shorter one".into())
+}
+
+/// The solutions of an interval solve as one `unknown = value` result per solution, ascending
+/// by numeric value, each cleaned (`simplify().ratsimp()`); no note and no warning.
+fn interval_results(unknown: &str, values: Vec<Ex>) -> EngineResponse {
+    let mut keyed: Vec<(f64, Ex)> = values
+        .into_iter()
+        .map(|value| {
+            let key = value.eval_f64().unwrap_or(f64::INFINITY);
+            (key, value)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let results = keyed
+        .iter()
+        .map(|(_, value)| solution_entry(unknown, &value.simplify().ratsimp()))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(EngineOutput {
+        results,
+        note: None,
+        warning: None,
+    })
+}
+
+/// Whether the equation's families hold more than [`MAX_INTERVAL_SOLUTIONS`] solutions in
+/// `[lo_ex, hi_ex]`: the general solve runs as [`run`] runs it, and the cleaned family values
+/// are counted in the interval (see [`families::estimate_in_interval`]). `false` when the
+/// general solver refuses the equation or a value does not evaluate numerically.
+fn interval_holds_too_many(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    lo_ex: &Ex,
+    hi_ex: &Ex,
+    settings: &EvalSettings,
+) -> bool {
+    let (Ok(lo), Ok(hi)) = (lo_ex.eval_f64(), hi_ex.eval_f64()) else {
+        return false;
+    };
+    let Some((values, param)) = try_family_values(expr, equation_ast, unknown, settings) else {
+        return false;
+    };
+    families::estimate_in_interval(&values, &param, lo, hi) > MAX_INTERVAL_SOLUTIONS as f64
+}
+
+/// The cleaned family values of the equation's general solution and the integer parameter they
+/// are presented in, when the general solver succeeds: the same attempts [`run`] makes — the
+/// unknown real, retried complex when a real unknown with other free names fails. `None` when
+/// the equation is not periodic or the general solver refuses it.
+fn try_family_values(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Option<(Vec<Ex>, Ex)> {
+    let complex = settings.domain == Domain::Complex || declared_complex(unknown, settings);
+    let attempt = |force_complex: bool| -> Option<(Context, Ex, GeneralSolution)> {
+        let ctx = new_context();
+        if force_complex {
+            declare_except(&ctx, expr, settings, &[unknown]).ok()?;
+        } else {
+            declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real]).ok()?;
+        }
+        let equation_ex = equation_ast.to_ex(&ctx, settings).ok()?;
+        if !is_periodic(&equation_ex, unknown) {
+            return None;
+        }
+        let var_ex = ctx.symbol(unknown);
+        let general = equation_ex.simplify().solve_general(&var_ex).ok()?;
+        Some((ctx, equation_ex, general))
+    };
+    let (ctx, _, general) = match attempt(complex) {
+        Some(found) => found,
+        None if !complex && other_free_names(expr, unknown) => attempt(true)?,
+        None => return None,
+    };
+    family_values(&ctx, &general, expr).ok()
 }
 
 /// The one equation, as its sides (see [`equation`]), or the refusal of anything but one
@@ -193,17 +357,36 @@ fn is_solution_list(output: &EngineOutput, unknown: &str) -> bool {
 }
 
 /// The solution families of a general solution, as one `unknown = value` result per family in
-/// symplex's order. Every parameter of the solution — taken from the solution itself, never
-/// matched by name, so the equation's own `n` is not touched — is replaced by one integer
-/// parameter (see [`parameter_name`]). Each value is cleaned (`simplify().ratsimp()`), exact
-/// duplicates drop out, the survivors are merged (see [`families::merge`]), and the merged
-/// values are presented as the results.
+/// symplex's order. The values are cleaned and merged (see [`family_values`]) and presented as
+/// the results.
 fn family_results(
     ctx: &Context,
     general: &GeneralSolution,
     expr: &Expr,
     unknown: &str,
 ) -> EngineResponse {
+    let (values, _) = family_values(ctx, general, expr)?;
+    let results = values
+        .iter()
+        .map(|value| solution_entry(unknown, value))
+        .collect::<Result<Vec<_>, EngineError>>()?;
+    Ok(EngineOutput {
+        results,
+        note: None,
+        warning: None,
+    })
+}
+
+/// The cleaned family values of a general solution and the integer parameter they are
+/// presented in. Every parameter of the solution — taken from the solution itself, never
+/// matched by name, so the equation's own `n` is not touched — is replaced by one integer
+/// parameter (see [`parameter_name`]). Each value is cleaned (`simplify().ratsimp()`), exact
+/// duplicates drop out, and the survivors are merged (see [`families::merge`]).
+fn family_values(
+    ctx: &Context,
+    general: &GeneralSolution,
+    expr: &Expr,
+) -> Result<(Vec<Ex>, Ex), EngineError> {
     let symbol = ctx
         .symbol_with(&parameter_name(expr), &[Assumption::Integer])
         .map_err(math)?;
@@ -222,15 +405,7 @@ fn family_results(
         }
     }
     let values = families::merge(values, &symbol);
-    let results = values
-        .iter()
-        .map(|value| solution_entry(unknown, value))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning: None,
-    })
+    Ok((values, symbol))
 }
 
 /// The name of the integer parameter the families are presented in: `@n1`, or the first
