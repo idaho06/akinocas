@@ -1,8 +1,7 @@
 //! The angle-unit constants `deg` and `rad` through the engine: in radian mode `deg` is π/180 and
 //! `rad` is 1, in degree mode `deg` is 1 and `rad` is 180/π, so an angle in either unit gives
 //! the same result in both modes. Inputs are canonical text (`30*deg`), which holds the constants
-//! as plain names. Degree-mode expectations are exact numbers: a symbolic trigonometric argument
-//! keeps its π/180 factor in the result there.
+//! as plain names.
 
 mod common;
 use common::canonical_one;
