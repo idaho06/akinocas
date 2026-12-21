@@ -228,7 +228,7 @@ fn an_echoed_equation_has_no_warning() {
 
 #[test]
 fn anything_but_one_equation_is_refused() {
-    for text in ["[sin(x) = 0, x = 1]", "sin(x) > 1/2", "sin(x) != 0"] {
+    for text in ["[sin(x) = 0, x = 1]", "sin(x) > 1/2", "sin(x) /= 0"] {
         assert_eq!(
             general(text),
             Err(EngineError::Unsupported(
