@@ -288,11 +288,10 @@ fn is_superscript_or_modifier(c: char) -> bool {
     )
 }
 
-/// Whether `text` is an arbitrary constant name: `@` followed by one or more ASCII digits
-/// (`@1`, `@23`, `@007`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both
-/// input modes and is never split in character mode.
-pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
-    let Some(digits) = text.strip_prefix('@') else {
+/// Whether `text` is `prefix` followed by one or more ASCII digits, at most [`MAX_NAME_LEN`]
+/// characters — the shape both `@` names share, so the two predicates below cannot drift apart.
+fn at_digits(text: &str, prefix: &str) -> bool {
+    let Some(digits) = text.strip_prefix(prefix) else {
         return false;
     };
     !digits.is_empty()
@@ -300,16 +299,18 @@ pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
         && text.chars().count() <= MAX_NAME_LEN
 }
 
+/// Whether `text` is an arbitrary constant name: `@` followed by one or more ASCII digits
+/// (`@1`, `@23`, `@007`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both
+/// input modes and is never split in character mode.
+pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
+    at_digits(text, "@")
+}
+
 /// Whether `text` is an integer parameter name: `@n` followed by one or more ASCII digits
 /// (`@n1`, `@n12`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both input
 /// modes and is never split in character mode.
 pub(crate) fn is_integer_parameter(text: &str) -> bool {
-    let Some(digits) = text.strip_prefix("@n") else {
-        return false;
-    };
-    !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && text.chars().count() <= MAX_NAME_LEN
+    at_digits(text, "@n")
 }
 
 /// Whether `text` is a name the lexer accepts: non-empty, at most [`MAX_NAME_LEN`] characters,
@@ -720,9 +721,7 @@ impl<'a> Lexer<'a> {
     /// then `x`, and `@n1_2` errors on the `_`.
     fn at_name(&mut self, start: usize) -> Result<TokenKind, LexError> {
         self.bump(); // `@`
-        if self.peek_char() == Some('n') {
-            self.bump(); // `n` of an integer parameter
-        }
+        self.eat('n'); // the `n` of an integer parameter, when present
         self.name_run(start, |c| c.is_ascii_digit())
     }
 
