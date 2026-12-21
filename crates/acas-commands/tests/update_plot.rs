@@ -191,7 +191,7 @@ fn a_piecewise_with_a_defined_parameter_plots_and_with_a_free_one_is_refused() {
     quiet(&mut state, "plot.add");
     assert_eq!(state.session.curves().len(), 1);
     let mut state = with_entries(&["piecewise(m, r = 1, 0)"]);
-    quiet(&mut state, "plot.add");
+    plot_unsimplified(&mut state);
     assert_error(&state, "Plot: cannot plot a surface");
 }
 
