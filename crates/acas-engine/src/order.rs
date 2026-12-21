@@ -2,7 +2,8 @@
 //! post-order and sends one request per node that is not a leaf, with the children's results
 //! already in place. Invariants: every node request carries only the time left of the job's
 //! limit, a node's single result replaces the node, a binder node is sent as one request with
-//! only its outside children (bounds, point, order) reduced first, and a failure after the
+//! only its outside children (bounds, point, order) reduced first, an argument of a call that
+//! depends on a name the called function binds is left for the call, and a failure after the
 //! tree has changed returns the partially evaluated tree with a partial-result note —
 //! `Cancelled` always propagates as an error.
 
@@ -10,6 +11,8 @@ use std::time::Instant;
 
 use acas_expr::ast::BinderRole;
 use acas_expr::{Expr, Head, Name, free_variable_names};
+
+use crate::env::Lookup;
 
 use crate::{
     AngleUnit, CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
@@ -23,7 +26,9 @@ use crate::{
 /// results, `time_limit_ms` cut to the time left of one deadline), and the root's own response
 /// is returned once it succeeds with exactly one result. A binder node goes as one request
 /// with its body and bound variable; only its outside children are reduced first, because a
-/// standalone body request has the definitions but not the binder. When a node fails after at
+/// standalone body request has the definitions but not the binder. For the same reason a call
+/// to a defined function that binds a parameter goes with each argument that depends on the
+/// name passed for it as it is. When a node fails after at
 /// least one result changed the tree, the partially evaluated tree is returned with a
 /// `…; partial result` note; with no progress the error itself is returned.
 pub fn run_ordered(
@@ -39,6 +44,7 @@ pub fn run_ordered(
     let mut walker = Walker {
         engine,
         req,
+        lookup: Lookup::new(&req.env),
         start: Instant::now(),
         expand_with: expand_vars(req),
         cancel,
@@ -105,6 +111,7 @@ fn expand_vars(req: &EngineRequest) -> Option<Vec<Name>> {
 struct Walker<'a, E: Engine> {
     engine: &'a mut E,
     req: &'a EngineRequest,
+    lookup: Lookup<'a>,
     start: Instant,
     expand_with: Option<Vec<Name>>,
     cancel: &'a CancelToken,
@@ -142,14 +149,19 @@ impl<E: Engine> Walker<'_, E> {
 
     /// Reduces the children of `node` that lie outside any binding: every child of a
     /// non-binder, and a binder's [`BinderRole::Outside`] children. A binder's body, bound
-    /// variable and limit direction stay untouched.
+    /// variable and limit direction stay untouched, and so does a call's argument that depends
+    /// on a name the call binds.
     fn reduce_children(&mut self, node: &mut Expr) -> Result<(), WalkError> {
         let roles: Vec<Option<BinderRole>> = match node {
             Expr::Node(_, children) => (0..children.len()).map(|i| node.binder_role(i)).collect(),
             _ => Vec::new(),
         };
+        let bound = self.lookup.passed_variables(node);
         if let Expr::Node(_, children) = node {
             for (i, child) in children.iter_mut().enumerate() {
+                if !bound.is_empty() && self.req.env.holds_any(&self.lookup, child, &bound) {
+                    continue;
+                }
                 if matches!(roles[i], None | Some(BinderRole::Outside)) {
                     self.reduce(child)?;
                 }
