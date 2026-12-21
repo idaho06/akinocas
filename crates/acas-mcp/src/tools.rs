@@ -1,11 +1,11 @@
-//! The MCP tools: the thirty-two `tools/call` entry points of the server. Every tool builds an
+//! The MCP tools: the thirty-three `tools/call` entry points of the server. Every tool builds an
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
-//! channel — and maps the [`McpReply`] back to the tool result: the six engine operations
-//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `check`) and the six calculus wrappers
-//! (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as `RunOp` requests whose engine reply becomes
-//! the one-block canonical-text result (`format: "text"` gives the two-block canonical+LaTeX
-//! result), `substitute` and `parse` (the three printed forms, no
+//! channel — and maps the [`McpReply`] back to the tool result: the seven engine operations
+//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`) and the six
+//! calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as `RunOp` requests
+//! whose engine reply becomes the one-block canonical-text result (`format: "text"` gives the two-block
+//! canonical+LaTeX result), `substitute` and `parse` (the three printed forms, no
 //! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
 //! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
@@ -14,7 +14,7 @@
 //! added the curves without entries, and with `set_view` the requested view written into the
 //! session's plot view, so a mirrored window pane shows the same region), and `screenshot` as a
 //! `Screenshot` whose reply is the one PNG image block of the window, the entries pane or the
-//! plot pane. The twelve engine tools and `plot` also take an optional `format` argument —
+//! plot pane. The thirteen engine tools and `plot` also take an optional `format` argument —
 //! `compact` (the default: the one text block), `text` (the canonical block plus the LaTeX
 //! block, for `plot` the curves line plus the SVG) or `json` (the compact text block plus a
 //! machine-readable `structuredContent` object): for an engine tool the result
@@ -346,6 +346,37 @@ struct SolveArgs {
     /// more variables than equations needs them named here, or the reply is an error that says so.
     #[serde(default)]
     vars: Option<Vec<String>>,
+    /// The job's time limit in milliseconds (60 000 by default).
+    #[serde(default)]
+    time_limit_ms: Option<u64>,
+    /// Reply without appending an entry to the session (false by default).
+    #[serde(default)]
+    #[schemars(with = "bool")]
+    transient: Option<bool>,
+    /// The reply format: `compact` (the default: the canonical text), `text` (adds the LaTeX block) or `json` (adds a machine-readable `structuredContent` object).
+    #[serde(default)]
+    format: ReplyFormat,
+}
+
+/// The arguments of the `solve_general` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct SolveGeneralArgs {
+    /// The equation to solve (`expr` alone means `expr = 0`); one equation only — a system,
+    /// an inequality and `≠` are refused.
+    expr: InputText,
+    /// The unknown; omitted means the only free variable.
+    #[serde(default)]
+    var: Option<String>,
+    /// The lower limit of the closed interval to list the solutions in; give both limits or
+    /// neither.
+    #[serde(default)]
+    lower: Option<InputText>,
+    /// The upper limit of the closed interval to list the solutions in; give both limits or
+    /// neither.
+    #[serde(default)]
+    upper: Option<InputText>,
     /// The job's time limit in milliseconds (60 000 by default).
     #[serde(default)]
     time_limit_ms: Option<u64>,
@@ -914,6 +945,31 @@ impl AkinoServer {
             args.expr.into_string(),
             op,
             "solve",
+            CallOptions::of(args.time_limit_ms, args.transient),
+            args.format,
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Solve one equation for every solution. A periodic equation answers its solution families in an integer parameter `@n1`: `sin(x) = 1/2` gives `x = 2*pi*@n1 + pi/6` and `x = 2*pi*@n1 + 5*pi/6`, and `sin(x) = 0` gives `x = pi*@n1`. With `lower` and `upper` (give both or neither) it lists instead the solutions in that closed interval, ascending, without a parameter: `sin(x) = 1/2` from `0` to `2*pi` gives `x = pi/6` and `x = 5*pi/6`. An equation that is not periodic answers what `solve` answers. When no family is found, the principal solutions come with a `warning:` line. Solutions are real unless the session's domain is complex; an interval always lists real ones. A system, an inequality and `≠` are refused. In degree mode the angles are degrees: `x = 360*@n1 + 30`. Replies one result per family or solution as canonical text — `format` `compact` (the default), `text` (adds the LaTeX block) or `json` (adds a `structuredContent` object)."
+    )]
+    async fn solve_general(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<SolveGeneralArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        // Both limits or neither: the backend rejects one limit alone.
+        let op = McpOp::SolveGeneral {
+            var: args.var,
+            lower: args.lower.map(InputText::into_string),
+            upper: args.upper.map(InputText::into_string),
+        };
+        self.run_op(
+            &context,
+            args.expr.into_string(),
+            op,
+            "solve_general",
             CallOptions::of(args.time_limit_ms, args.transient),
             args.format,
         )

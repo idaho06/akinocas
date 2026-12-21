@@ -40,8 +40,9 @@ canonical text itself stays base 10.
 
 Engine tools run a job and land each result as a new session entry; their reply carries the
 canonical text: `simplify`, `expand`, `factor`, `approximate` (`digits`, the session's `digits`
-setting when set, else 10), `solve`, `check`, and the calculus wrappers `derivative` (`var`,
-`order`), `integrate`
+setting when set, else 10), `solve`, `solve_general` (`var` optional, plus `lower`/`upper` —
+give both or neither), `check`, and the calculus wrappers `derivative` (`var`, `order`),
+`integrate`
 (`var`, plus `lower`/`upper` — give both or neither), `limit` (`var`, `at`, optional `side`
 left/right), `taylor` (`var`, `at`, `degree`), and `sum`/`prod` (`var`, plus `lower`/`upper` —
 both required). Note that an engine tool replies only the canonical text of its result,
@@ -52,9 +53,12 @@ names the first entry of the result (a reply with several results, such as `solv
 lands them as consecutive entries from there).
 The `solve` tool replies one result per solution, and each lands as its own entry:
 a single solution is the bare equation `x = 25`, not a one-element list, while `solve(eq, x)`
-inside an expression evaluates to the list of solutions. The solutions of an equation come in
-the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of an
-inequality are ascending. A `declare` is not a filter on `solve`: its solutions can still be
+inside an expression evaluates to the list of solutions. `solve_general` (`var` optional,
+`lower`/`upper` both or neither) gives every solution of a periodic equation as families in
+the integer parameter `@n1`, or the solutions in an interval; `solve` lists only the principal
+solutions of such an equation and says so in a `warning:` line. The solutions of an equation
+come in the engine's order, not sorted (`x = 3` can come before `x = -1`); only the pieces of
+an inequality are ascending. A `declare` is not a filter on `solve`: its solutions can still be
 complex or outside the declared range, so pick the admissible ones yourself. `simplify` of a
 numeric relation gives the reduced relation (`0 = 0`), not a verdict; `check` replies `true` or
 `false` with its reason. Whole-number arguments (`degree`, `order`, `digits`, `time_limit_ms`, …)
@@ -190,13 +194,13 @@ pub(crate) const START_SESSION_TEXT: &str = "\
 You are connected to AkinoCAS, a computer algebra system, through its MCP server. One stateful
 session lives in this server: `entries` lists it (`#1`, `#2`, …), `append` adds a typed
 expression, `define` and `declare` add definitions and assumptions, and `simplify`, `expand`,
-`factor`, `approximate`, `solve`, `check`, `derivative`, `integrate`, `limit`, `taylor` run
-engine jobs whose results land as new entries you can reference as `#n`. `substitute` rewrites
-pairs in the expression tree, `parse` validates an expression and shows its canonical, LaTeX
-and MathML forms without changing the session, `plot` draws a curve and returns SVG, `screenshot`
-takes `target` (`window`, `entries` or `plot`) and replies a PNG image of it — headless only
-`plot` works (the session's curves at 1200x800), windowed the app captures its own pixels —
-and `save`/`open`
+`factor`, `approximate`, `solve`, `solve_general`, `check`, `derivative`, `integrate`, `limit`,
+`taylor` run engine jobs whose results land as new entries you can reference as `#n`.
+`substitute` rewrites pairs in the expression tree, `parse` validates an expression and shows its
+canonical, LaTeX and MathML forms without changing the session, `plot` draws a curve and returns
+SVG, `screenshot` takes `target` (`window`, `entries` or `plot`) and replies a PNG image of it —
+headless only `plot` works (the session's curves at 1200x800), windowed the app captures its
+own pixels — and `save`/`open`
 persist the session under the server's working directory. The entries are also served as the
 subscribable `acas://entries` resource — a JSON array of the `#n` lines, with
 `notifications/resources/updated` on every change after `resources/subscribe` — and

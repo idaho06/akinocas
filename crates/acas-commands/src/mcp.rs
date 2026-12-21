@@ -80,6 +80,17 @@ pub enum McpOp {
         /// The variables, as names.
         vars: Vec<String>,
     },
+    /// Solve one equation for every solution: a periodic equation answers its solution
+    /// families in an integer parameter, any other equation what [`McpOp::Solve`] answers.
+    /// With both limits, the solutions in that closed interval are listed instead.
+    SolveGeneral {
+        /// The unknown, as a name; `None` means the only free variable.
+        var: Option<String>,
+        /// The lower limit of the interval, in input syntax.
+        lower: Option<String>,
+        /// The upper limit of the interval, in input syntax.
+        upper: Option<String>,
+    },
     /// Check the relation.
     Check,
     /// The `order`-th derivative in `var`, simplified.
@@ -476,6 +487,20 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             expr,
             vars: names(vars),
         },
+        McpOp::SolveGeneral { var, lower, upper } => {
+            let interval = match (lower, upper) {
+                (Some(lower), Some(upper)) => {
+                    Some((parse_expr(state, lower)?, parse_expr(state, upper)?))
+                }
+                (None, None) => None,
+                _ => return Err("give both lower and upper, or neither".to_owned()),
+            };
+            EngineOp::SolveGeneral {
+                expr,
+                var: var.as_deref().map(Name::new),
+                interval,
+            }
+        }
         McpOp::Check => EngineOp::Check(expr),
         McpOp::Diff {
             var, order, branch, ..
