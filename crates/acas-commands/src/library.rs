@@ -15,8 +15,8 @@
 //!
 //! The name rules keep a topic self-contained and its names recognizable, checked on the value
 //! (the right side) of each definition: every variable bound anywhere inside it is a parameter
-//! or ends in `_`, every free variable is a parameter or a name the same topic defines or
-//! declares, and every call names a function definition of the same topic. A defined name has
+//! or ends in `_`, every free variable is a parameter, an arbitrary constant (`@1`) or a name
+//! the same topic defines or declares, and every call names a function definition of the same topic. A defined name has
 //! at least three letters or contains `_`, and contains at most one `_`; declarations are
 //! exempt. No name is defined or declared twice in a topic, and two topics that share a name
 //! carry the same expression for it.
@@ -553,7 +553,10 @@ fn check_names(id: &str, items: &[Item]) -> Result<(), String> {
         }
         for variable in free_variables(value) {
             let variable = variable.as_str();
-            if !params.contains(variable) && !names.contains(variable) {
+            if !params.contains(variable)
+                && !names.contains(variable)
+                && !is_arbitrary_constant(variable)
+            {
                 return Err(format!(
                     "topic \"{id}\": in the definition of \"{name}\", the free variable \"{variable}\" is not a parameter or a name of the topic"
                 ));
@@ -574,6 +577,13 @@ fn check_names(id: &str, items: &[Item]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether `name` is an arbitrary constant, `@` followed by digits, which belongs to no
+/// session and so to every topic.
+fn is_arbitrary_constant(name: &str) -> bool {
+    name.strip_prefix('@')
+        .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The variables every node of `value` binds, and the name of every call in it. Free variables
