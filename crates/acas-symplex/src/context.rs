@@ -3,14 +3,14 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use acas_engine::{AngleUnit, Domain, EngineError, EvalSettings, VarDomain};
+use acas_engine::{AngleUnit, Domain, EngineError, EvalSettings, SimplifyOptions, VarDomain};
 use acas_expr::Expr;
 use acas_expr::Head;
 use acas_expr::Name;
-use acas_expr::build::{div, int, mul, sym};
+use acas_expr::build::{add, div, int, mul, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variable_names;
-use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS, is_angle_unit};
+use acas_expr::names::{ANGLE_FUNCTIONS, CONSTANTS, INVERSE_ANGLE_FUNCTIONS, is_angle_unit};
 use num_bigint::Sign;
 use symplex::assumptions::Assumption;
 use symplex::config::EvalConfig;
@@ -18,7 +18,7 @@ use symplex::context::Context;
 use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 
-use crate::{from_tree, to_tree};
+use crate::{from_tree, ops, to_tree};
 
 /// A fresh symplex context for one request.
 ///
@@ -126,10 +126,9 @@ fn declare_with(
     Ok(())
 }
 
-/// Converts trig arguments from degrees to radians when the angle unit is Degree
-/// The argument `a` of every
-/// `sin`, `cos`, `tan`, `cot`, `sec`, `csc` becomes `a*pi/180`. With Radian the expression is
-/// borrowed unchanged.
+/// `expr` with its angles in radians when the angle unit is Degree — every angle function's
+/// argument scaled by `pi/180` and every inverse angle function's value by `180/pi` (see
+/// [`in_radians`]). With Radian the expression is borrowed unchanged.
 pub(crate) fn to_radians<'a>(expr: &'a Expr, settings: &EvalSettings) -> Cow<'a, Expr> {
     match settings.angle_unit {
         AngleUnit::Radian => Cow::Borrowed(expr),
@@ -178,14 +177,14 @@ fn with_unit_values(expr: &Expr, settings: &EvalSettings) -> Expr {
 /// nothing converts twice.
 fn unit_value(name: &str, angle_unit: AngleUnit) -> Expr {
     match (name, angle_unit) {
-        ("deg", AngleUnit::Radian) => div(sym("pi"), int(180)),
-        ("rad", AngleUnit::Degree) => div(int(180), sym("pi")),
+        ("deg", AngleUnit::Radian) => deg_to_rad(),
+        ("rad", AngleUnit::Degree) => rad_to_deg(),
         _ => int(1),
     }
 }
 
-/// Converts `expr` to a symplex value in `ctx`: the trig arguments go
-/// to radians (see [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
+/// Converts `expr` to a symplex value in `ctx`: the angles go to radians (see
+/// [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
 pub(crate) fn to_ex(
     ctx: &Context,
     expr: &Expr,
@@ -317,20 +316,155 @@ fn bound_sign(bound: &Expr, above: bool) -> Vec<Assumption> {
     }
 }
 
-/// Rebuilds `expr` bottom-up with every angle argument in radians.
-fn in_radians(expr: &Expr) -> Expr {
+// ---------------------------------------------------------------- angle conversion
+
+/// Rebuilds `expr` bottom-up with every angle in radians: the argument `a` of every `sin`,
+/// `cos`, `tan`, `cot`, `sec`, `csc` becomes `a*pi/180` — term by term when `a` is a sum,
+/// the shape symplex expands (`sin(x*pi/180 + y*pi/180)`, not `sin((x + y)*pi/180)`) — and
+/// the value of every `asin`, `acos`, `atan`, `acot`, `asec`, `acsc` becomes that value times
+/// `180/pi`, with its own argument converted too.
+pub(crate) fn in_radians(expr: &Expr) -> Expr {
     match expr {
         Expr::Node(Head::Fn(name), children) if ANGLE_FUNCTIONS.contains(&name.as_str()) => {
             let children: Vec<Expr> = children.iter().map(in_radians).collect();
             let children = match children.as_slice() {
-                [a] => vec![mul(vec![a.clone(), div(sym("pi"), int(180))])],
+                [Expr::Node(Head::Add, terms)] => vec![add(terms
+                    .iter()
+                    .map(|term| mul(vec![term.clone(), deg_to_rad()]))
+                    .collect())],
+                [a] => vec![mul(vec![a.clone(), deg_to_rad()])],
                 _ => children,
             };
             Expr::Node(Head::Fn(name.clone()), children)
+        }
+        Expr::Node(Head::Fn(name), children)
+            if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()) =>
+        {
+            mul(vec![
+                Expr::Node(
+                    Head::Fn(name.clone()),
+                    children.iter().map(in_radians).collect(),
+                ),
+                rad_to_deg(),
+            ])
         }
         Expr::Node(head, children) => {
             Expr::Node(head.clone(), children.iter().map(in_radians).collect())
         }
         leaf => leaf.clone(),
     }
+}
+
+/// The session settings with the angle unit set to Radian: what an operation runs with
+/// inside the degree-mode bracket (see [`crate::engine`]), so no inner pass converts
+/// anything.
+pub(crate) fn radian_settings(settings: &EvalSettings) -> EvalSettings {
+    EvalSettings {
+        angle_unit: AngleUnit::Radian,
+        ..settings.clone()
+    }
+}
+
+/// `expr`, whose angles are in radians, rebuilt with every angle in degrees, working from
+/// the outside in: the argument `a` of every `sin`, `cos`, `tan`, `cot`, `sec`, `csc`
+/// becomes `a*180/pi`, simplified while it is still in radians (see [`tidy`]) and then
+/// converted inside, and the value of every `asin`, `acos`, `atan`, `acot`, `asec`, `acsc`
+/// becomes that value times `pi/180`. A product, quotient or negation that holds an inverse
+/// function is scaled and simplified as a whole, so `180*asin(x)/pi` comes back as `asin(x)`.
+/// A tidying that fails or gives other than one result keeps the unsimplified expression,
+/// which has the same value.
+pub(crate) fn to_degrees(expr: &Expr, radian: &EvalSettings) -> Expr {
+    match expr {
+        Expr::Node(Head::Fn(name), children) if ANGLE_FUNCTIONS.contains(&name.as_str()) => {
+            let children = children
+                .iter()
+                .map(|a| {
+                    let scaled = mul(vec![a.clone(), rad_to_deg()]);
+                    to_degrees(&tidy(scaled, radian), radian)
+                })
+                .collect();
+            Expr::Node(Head::Fn(name.clone()), children)
+        }
+        // A term holding an inverse function: its pi/180 factor cancels against the 180/pi
+        // the request conversion put on the value, so the whole term is simplified as one.
+        Expr::Node(Head::Mul | Head::Div | Head::Neg, _) if has_inverse_angle(expr) => {
+            tidy(inverse_scaled(expr, radian), radian)
+        }
+        Expr::Node(Head::Fn(name), _) if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()) => {
+            inverse_scaled(expr, radian)
+        }
+        Expr::Node(head, children) => Expr::Node(
+            head.clone(),
+            children
+                .iter()
+                .map(|child| to_degrees(child, radian))
+                .collect(),
+        ),
+        leaf => leaf.clone(),
+    }
+}
+
+/// `expr` — an inverse angle call, or a product, quotient or negation on the way to one —
+/// with every inverse value scaled by `pi/180` (its argument converted, see [`to_degrees`])
+/// and every other part converted: readied for [`tidy`] to cancel the scale against the
+/// `180/pi` the request conversion put on the value.
+fn inverse_scaled(expr: &Expr, radian: &EvalSettings) -> Expr {
+    match expr {
+        Expr::Node(Head::Fn(name), children)
+            if INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str()) =>
+        {
+            mul(vec![
+                Expr::Node(
+                    Head::Fn(name.clone()),
+                    children
+                        .iter()
+                        .map(|child| to_degrees(child, radian))
+                        .collect(),
+                ),
+                deg_to_rad(),
+            ])
+        }
+        Expr::Node(head @ (Head::Mul | Head::Div | Head::Neg), children) => Expr::Node(
+            head.clone(),
+            children
+                .iter()
+                .map(|child| inverse_scaled(child, radian))
+                .collect(),
+        ),
+        other => to_degrees(other, radian),
+    }
+}
+
+/// Whether `expr` holds an inverse angle function call anywhere.
+fn has_inverse_angle(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Fn(name), children) => {
+            INVERSE_ANGLE_FUNCTIONS.contains(&name.as_str())
+                || children.iter().any(has_inverse_angle)
+        }
+        Expr::Node(_, children) => children.iter().any(has_inverse_angle),
+        _ => false,
+    }
+}
+
+/// `expr` simplified with the default options under `radian` settings, kept as it is when
+/// the simplification fails or gives other than one result — the same value either way.
+fn tidy(expr: Expr, radian: &EvalSettings) -> Expr {
+    match ops::simplify::run(&expr, &SimplifyOptions::default(), radian) {
+        Ok(output) => match output.results.as_slice() {
+            [one] => one.clone(),
+            _ => expr,
+        },
+        Err(_) => expr,
+    }
+}
+
+/// The degrees-to-radians factor as an expression: `pi/180`.
+fn deg_to_rad() -> Expr {
+    div(sym("pi"), int(180))
+}
+
+/// The radians-to-degrees factor as an expression: `180/pi`.
+fn rad_to_deg() -> Expr {
+    div(int(180), sym("pi"))
 }

@@ -1,13 +1,13 @@
 //! The symplex engine.
 
 use acas_engine::{
-    CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
-    EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
+    AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
+    EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head};
 
-use crate::context::resolve_units;
+use crate::context::{in_radians, radian_settings, resolve_units, to_degrees};
 use crate::ops::lists::EvalMode;
 use crate::{ConvertError, ops};
 
@@ -27,9 +27,14 @@ impl SymplexEngine {
 
 impl Engine for SymplexEngine {
     /// The symplex boundary of a request: definitions expand and units resolve here, in every
-    /// expression of the operation, so no operation sees them. After a successful operation the
-    /// results are expanded again and the session's precision applied to them. The cancel token
-    /// is not used yet (the worker enforces the time limit). Conversion errors map to
+    /// expression of the operation, so no operation sees them. In degree mode the angles
+    /// convert once here too: every expression goes to radians (see `in_radians`), the
+    /// operation runs with radian settings (see `radian_settings`) so no inner pass
+    /// converts anything, and each result comes back in degrees (see `to_degrees`) —
+    /// Approximate excepted, which keeps its own path (it converts through
+    /// `to_ex`). Radian mode is untouched. After a successful operation the
+    /// results are expanded again and the session's precision applied to them. The cancel
+    /// token is not used yet (the worker enforces the time limit). Conversion errors map to
     /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let mut op = expand_op(&req.op, &req.env)?;
@@ -40,11 +45,22 @@ impl Engine for SymplexEngine {
                 return Err(EngineError::Unsupported(reserved_variable_message(name)));
             }
         }
-        let settings = &req.settings;
-        let op = resolve_units_op(op, settings);
+        let session = &req.settings;
+        let mut op = resolve_units_op(op, session);
+        // The angle bracket of `run`'s doc: `radian` is present exactly in degree mode,
+        // Approximate excepted.
+        let radian = (session.angle_unit == AngleUnit::Degree
+            && !matches!(op, EngineOp::Approximate { .. }))
+        .then(|| radian_settings(session));
+        if radian.is_some() {
+            for expr in op.exprs_mut() {
+                *expr = in_radians(expr);
+            }
+        }
+        let settings = radian.as_ref().unwrap_or(session);
         let op = evaluate_lists(op, settings)?;
         let op = evaluate_integers(op, settings);
-        let output = match &op {
+        let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
                 evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
             }
@@ -63,7 +79,12 @@ impl Engine for SymplexEngine {
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
-        let output = expand_results(output, &req.env, settings)?;
+        if let Some(radian) = &radian {
+            for result in &mut output.results {
+                *result = to_degrees(result, radian);
+            }
+        }
+        let output = expand_results(output, &req.env, session)?;
         // The precision pass of a successful Simplify, Expand, Factor, Solve or SolveGeneral;
         // Check and the Approximate command (which approximates to its own digits) are not
         // touched.
@@ -75,7 +96,7 @@ impl Engine for SymplexEngine {
                 | EngineOp::Solve { .. }
                 | EngineOp::SolveGeneral { .. }
         ) {
-            ops::approximate::apply_precision(output, settings)
+            ops::approximate::apply_precision(output, session)
         } else {
             Ok(output)
         }
@@ -118,7 +139,10 @@ impl From<ConvertError> for EngineError {
 /// `precision_digits`, so a count-less
 /// `iterates` compares its terms at that precision — so its first phase keeps a `factor` call
 /// outside every command argument as a call and the Simplify that follows keeps its value (see
-/// [`evaluate_deferred`]).
+/// [`evaluate_deferred`]). In degree mode only Approximate reaches here with the session's
+/// settings — the other operations are already in radians (see [`Engine::run`]) — and only an
+/// expression holding a command form takes the angle bracket around the evaluation (see
+/// [`with_angle_bracket`]), so any other expression keeps the user's notation.
 fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
     let mode = match &op {
         EngineOp::Approximate { digits, .. } => Some(EvalMode::Approx(*digits)),
@@ -130,10 +154,35 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
         _ => None,
     };
     if let Some(mode) = mode {
-        let expr = ops::lists::evaluate(op.expr(), settings, mode)?;
+        let expr = if settings.angle_unit == AngleUnit::Degree
+            && ops::lists::contains_command(op.expr())
+        {
+            with_angle_bracket(op.expr(), settings, |expr, settings| {
+                ops::lists::evaluate(expr, settings, mode)
+            })?
+        } else {
+            ops::lists::evaluate(op.expr(), settings, mode)?
+        };
         *op.expr_mut() = expr;
     }
     Ok(op)
+}
+
+/// One inner pass on `expr` under the session's angle unit: in degree mode the expression
+/// goes to radians (see [`in_radians`]), `f` runs it with radian settings (see
+/// [`radian_settings`]), and the value comes back in degrees (see [`to_degrees`]); in radian
+/// mode `f` runs on `expr` with the session settings unchanged.
+fn with_angle_bracket(
+    expr: &Expr,
+    settings: &EvalSettings,
+    f: impl FnOnce(&Expr, &EvalSettings) -> Result<Expr, EngineError>,
+) -> Result<Expr, EngineError> {
+    if settings.angle_unit == AngleUnit::Degree {
+        let radian = radian_settings(settings);
+        Ok(to_degrees(&f(&in_radians(expr), &radian)?, &radian))
+    } else {
+        f(expr, settings)
+    }
 }
 
 /// Simplify's second phase: the command calls the first phase kept (a `factor` call outside
@@ -198,7 +247,9 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 
 /// The second pass: after a successful operation, expands `env`'s definitions in each
 /// result again, resolves the `deg`/`rad` leaves a definition's value can bring back (see
-/// [`resolve_units`]), and simplifies a result that changed with the default options. With
+/// [`resolve_units`]), and simplifies a result that changed with the default options — in
+/// degree mode through the angle bracket (see [`with_angle_bracket`]), so the simplification
+/// runs in radians and the value comes back in degrees. With
 /// `x := 3`, `Integral(x, x)` is computed as `x^2/2`, which expands to `3^2/2` and simplifies
 /// to `9/2`. A result that did not change is kept as it is, and a changed result keeps its
 /// expanded form when the simplification does not give exactly one result. The note and the
@@ -214,16 +265,11 @@ fn expand_results(mut output: EngineOutput, env: &Env, settings: &EvalSettings) 
         let result = if *again == result {
             again.into_owned()
         } else {
-            let single = ops::simplify::run(&again, &SimplifyOptions::default(), settings)
-                .ok()
-                .and_then(|simplified| {
-                    let mut iter = simplified.results.into_iter();
-                    match (iter.next(), iter.next()) {
-                        (Some(only), None) => Some(only),
-                        _ => None,
-                    }
-                });
-            single.unwrap_or_else(|| again.into_owned())
+            let simplified = with_angle_bracket(&again, settings, |expr, settings| {
+                let output = ops::simplify::run(expr, &SimplifyOptions::default(), settings)?;
+                ops::lists::single_result(output.results)
+            });
+            simplified.unwrap_or_else(|_| again.into_owned())
         };
         expanded.push(result);
     }

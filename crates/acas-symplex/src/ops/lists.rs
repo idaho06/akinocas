@@ -86,7 +86,7 @@ pub(crate) fn evaluate(
 }
 
 /// Whether `expr` has a list generator or command function node anywhere.
-fn contains_command(expr: &Expr) -> bool {
+pub(crate) fn contains_command(expr: &Expr) -> bool {
     match expr {
         Expr::Node(Head::Fn(name), _) if is_command(name.as_str()) => true,
         Expr::Node(_, children) => children.iter().any(contains_command),
