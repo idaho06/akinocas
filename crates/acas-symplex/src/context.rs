@@ -258,10 +258,12 @@ pub(crate) fn declared_in_request(name: &str, settings: &EvalSettings) -> bool {
 }
 
 /// The symplex assumptions for `name`: the request's declarations for it in order, or the
-/// domain's default when it has none. When any of its declarations gives the name a sign
-/// (a `Positive` or `Negative` class from a bound), the plain `Real` entries of its other
-/// declarations are dropped: a two-sided interval `b > 1, b < 3` declares `[Positive, Real]`,
-/// and the sign class is the one `abs(b)` reads.
+/// domain's default when it has none. An integer parameter (`@n1`) with no declaration of its
+/// own is always an integer, in either domain; an arbitrary constant (`@1`) keeps the domain
+/// default. When any of its declarations gives the name a sign (a `Positive` or `Negative`
+/// class from a bound), the plain `Real` entries of its other declarations are dropped: a
+/// two-sided interval `b > 1, b < 3` declares `[Positive, Real]`, and the sign class is the one
+/// `abs(b)` reads.
 fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
     let mut declared: Vec<Assumption> = settings
         .assumptions
@@ -276,10 +278,14 @@ fn assumptions_for(name: &str, settings: &EvalSettings) -> Vec<Assumption> {
         declared.retain(|a| !matches!(a, Assumption::Real));
     }
     if declared.is_empty() {
-        var_domain(&match settings.domain {
-            Domain::Real => VarDomain::Real,
-            Domain::Complex => VarDomain::Complex,
-        })
+        if acas_expr::names::is_integer_parameter(name) {
+            vec![Assumption::Integer]
+        } else {
+            var_domain(&match settings.domain {
+                Domain::Real => VarDomain::Real,
+                Domain::Complex => VarDomain::Complex,
+            })
+        }
     } else {
         declared
     }

@@ -7,6 +7,25 @@ use std::ops::Range;
 use crate::ast::{Expr, Name};
 use crate::lexer::is_arbitrary_constant;
 
+/// Whether `name` is an integer parameter: `@n` followed by one or more ASCII digits (`@n1`,
+/// `@n12`). An integer parameter is one name token in both input modes, is never split in
+/// character mode, and is taken as an integer in every domain unless a declaration says
+/// otherwise — unlike an arbitrary constant (`@1`), which keeps the domain default.
+///
+/// ```
+/// use acas_expr::names::is_integer_parameter;
+///
+/// assert!(is_integer_parameter("@n1"));
+/// assert!(is_integer_parameter("@n12"));
+/// assert!(!is_integer_parameter("@1"));
+/// assert!(!is_integer_parameter("@n"));
+/// assert!(!is_integer_parameter("@n1x"));
+/// assert!(!is_integer_parameter("n1"));
+/// ```
+pub fn is_integer_parameter(name: &str) -> bool {
+    crate::lexer::is_integer_parameter(name)
+}
+
 /// Built-in function names.
 #[rustfmt::skip]
 pub const BUILTIN_FUNCTIONS: &[&str] = &[
@@ -479,18 +498,24 @@ pub(crate) fn is_non_character_mode_greek(name: &str) -> bool {
 /// whole words are not split.
 pub const LIMIT_DIRECTIONS: [&str; 2] = ["left", "right"];
 
-/// Splits one name token (a letter followed by letters, ASCII digits or `_`, or an arbitrary
-/// constant `@n`) into the byte ranges of its parts in character mode:
+/// Splits one name token (a letter followed by letters, ASCII digits or `_`, an arbitrary
+/// constant `@1`, or an integer parameter `@n1`) into the byte ranges of its parts in character
+/// mode:
 ///
-/// - an arbitrary constant (`@1`), a name containing `_`, or exactly `left` or `right`, is
-///   never split: one part;
+/// - an arbitrary constant (`@1`), an integer parameter (`@n1`), a name containing `_`, or
+///   exactly `left` or `right`, is never split: one part;
 /// - otherwise, scanning left to right, the longest known name (see [`is_character_mode_name`])
 ///   starting at the current position is one part;
 /// - else a run of ASCII digits is one part, a number factor (`x2` = `x·2`);
 /// - else the single letter at the current position is one part (a one-letter variable).
 pub fn split_character_mode(word: &str, user: &UserNames) -> Vec<Range<usize>> {
-    // An arbitrary constant, a name containing `_` and the limit directions are never split.
-    if is_arbitrary_constant(word) || word.contains('_') || LIMIT_DIRECTIONS.contains(&word) {
+    // An arbitrary constant, an integer parameter, a name containing `_` and the limit
+    // directions are never split.
+    if is_arbitrary_constant(word)
+        || is_integer_parameter(word)
+        || word.contains('_')
+        || LIMIT_DIRECTIONS.contains(&word)
+    {
         return std::iter::once(0..word.len()).collect();
     }
     // No known name is longer than this, so longer prefixes can never match.

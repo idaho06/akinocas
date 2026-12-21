@@ -2,9 +2,10 @@
 //!
 //! Names are lexed as maximal runs (`xy2` is one name token); splitting them into single-letter
 //! variables in character mode is the parser's job. An arbitrary constant — `@` followed by ASCII
-//! digits (`@1`, `@007`) — is also one name token, and never split. A `.` followed by a digit
-//! starts a decimal literal; a `.` that directly follows a name, `)` or `]` is the product
-//! operator, exactly as `*`; any other `.` is a malformed number.
+//! digits (`@1`, `@007`) — and an integer parameter — `@n` followed by ASCII digits (`@n1`,
+//! `@n12`) — are also one name token each, and never split. A `.` followed by a digit starts a
+//! decimal literal; a `.` that directly follows a name, `)` or `]` is the product operator,
+//! exactly as `*`; any other `.` is a malformed number.
 //!
 //! Numbers are read in the base `radix` (2..=36): a token that starts with an ASCII digit is a
 //! number and continues over every ASCII alphanumeric digit of the base and one `.` followed by
@@ -39,8 +40,9 @@ pub enum TokenKind {
     Int(BigInt),
     /// A decimal or scientific literal, kept as typed: `1.5`, `.5`, `2e3`, `1.5e-3`.
     Decimal(Decimal),
-    /// A name: a letter followed by letters, digits or `_` (Greek letters are letters), or an
-    /// arbitrary constant: `@` followed by ASCII digits (`@1`).
+    /// A name: a letter followed by letters, digits or `_` (Greek letters are letters), an
+    /// arbitrary constant (`@` followed by ASCII digits, `@1`), or an integer parameter (`@n`
+    /// followed by ASCII digits, `@n1`).
     Name(String),
     /// An entry reference `#n`.
     EntryRef(usize),
@@ -187,10 +189,14 @@ pub fn lex(input: &str, radix: u32) -> Result<Vec<Token>, LexError> {
                 // an operand is the product, exactly as `*`: `m.m`, `(a+b).(c+d)`.
                 '.' if dot_is_product(tokens.last(), space_before) => lexer.dot_product(),
                 _ if is_name_start(c) => lexer.name()?,
-                // `@` followed by a digit starts an arbitrary constant name; a lone `@` falls
-                // through to `operator`, which reports it as an unexpected char.
-                '@' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit()) => {
-                    lexer.arbitrary_constant(start)?
+                // `@` followed by a digit starts an arbitrary constant name, `@n` followed by
+                // a digit an integer parameter name; any other `@` falls through to `operator`,
+                // which reports it as an unexpected char.
+                '@' if lexer.peek_nth(1).is_some_and(|d| d.is_ascii_digit())
+                    || (lexer.peek_nth(1) == Some('n')
+                        && lexer.peek_nth(2).is_some_and(|d| d.is_ascii_digit())) =>
+                {
+                    lexer.at_name(start)?
                 }
                 '#' => lexer.entry_ref(start)?,
                 _ => lexer.operator(start, c)?,
@@ -294,11 +300,24 @@ pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
         && text.chars().count() <= MAX_NAME_LEN
 }
 
+/// Whether `text` is an integer parameter name: `@n` followed by one or more ASCII digits
+/// (`@n1`, `@n12`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both input
+/// modes and is never split in character mode.
+pub(crate) fn is_integer_parameter(text: &str) -> bool {
+    let Some(digits) = text.strip_prefix("@n") else {
+        return false;
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && text.chars().count() <= MAX_NAME_LEN
+}
+
 /// Whether `text` is a name the lexer accepts: non-empty, at most [`MAX_NAME_LEN`] characters,
-/// either an arbitrary constant (`@1`) or starting with a name-start char and continuing
-/// with name chars only. Anything else cannot come out of [`lex`] as a single name token.
+/// an arbitrary constant (`@1`), an integer parameter (`@n1`), or a name starting with a
+/// name-start char and continuing with name chars only. Anything else cannot come out of
+/// [`lex`] as a single name token.
 pub fn is_valid_name(text: &str) -> bool {
-    if is_arbitrary_constant(text) {
+    if is_arbitrary_constant(text) || is_integer_parameter(text) {
         return true;
     }
     let mut chars = text.chars();
@@ -695,11 +714,15 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Lexes the arbitrary constant starting at byte `start`: `@` followed by a maximal run
-    /// of ASCII digits (`@1`, `@007`). The name ends after the digits, so `@1x` lexes as `@1`
-    /// then `x`, and `@1_2` errors on the `_`.
-    fn arbitrary_constant(&mut self, start: usize) -> Result<TokenKind, LexError> {
+    /// Lexes the `@` name starting at byte `start`: an arbitrary constant (`@` followed by a
+    /// maximal run of ASCII digits, `@1`) or an integer parameter (`@n` followed by a maximal
+    /// run of ASCII digits, `@n1`). The name ends after the digits, so `@n1x` lexes as `@n1`
+    /// then `x`, and `@n1_2` errors on the `_`.
+    fn at_name(&mut self, start: usize) -> Result<TokenKind, LexError> {
         self.bump(); // `@`
+        if self.peek_char() == Some('n') {
+            self.bump(); // `n` of an integer parameter
+        }
         self.name_run(start, |c| c.is_ascii_digit())
     }
 
