@@ -6,7 +6,7 @@ mod common;
 use common::*;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 
 use acas_app::app::AkinoApp;
@@ -150,20 +150,6 @@ fn a_missing_file_says_why() {
         "{}",
         h.state().status_text()
     );
-}
-
-/// Writes a session file of two entries, the second unreadable, to `dir/s.acas`.
-fn write_unreadable(dir: &Path) -> PathBuf {
-    let mut session = Session::new();
-    session.append(sym("x"), None, Provenance::Authored);
-    session.append(sym("placeholder"), None, Provenance::Authored);
-    let text = session
-        .to_json()
-        .expect("serializes")
-        .replace("\"placeholder\"", "\"trace(v) := v^2\"");
-    let path = dir.join("s.acas");
-    fs::write(&path, text).expect("writes");
-    path
 }
 
 #[test]

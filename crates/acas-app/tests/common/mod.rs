@@ -10,6 +10,22 @@ use eframe::egui::{Event, Key, Mesh, Modifiers, Shape, TextureId};
 use egui_kittest::Harness;
 use skrifa::MetadataProvider;
 
+/// Writes a session file of two entries, the second unreadable, to `dir/s.acas`.
+pub fn write_unreadable(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut session = acas_session::Session::new();
+    for name in ["x", "placeholder"] {
+        let expr = acas_expr::build::sym(name);
+        session.append(expr, None, acas_session::Provenance::Authored);
+    }
+    let text = session
+        .to_json()
+        .expect("serializes")
+        .replace("\"placeholder\"", "\"trace(v) := v^2\"");
+    let path = dir.join("s.acas");
+    std::fs::write(&path, text).expect("writes");
+    path
+}
+
 /// The headless app.
 /// A config directory whose preferences send every expression to the engine whole, for a scripted
 /// engine that answers one request per call. The preferences are read when the config is

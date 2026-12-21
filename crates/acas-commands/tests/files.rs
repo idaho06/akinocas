@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, McpOp, McpRequest,
-    McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
+    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, FormField, McpOp,
+    McpRequest, McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
 };
 use acas_engine::{EngineOutput, SimplifyOptions};
 use acas_expr::build::sym;
@@ -81,14 +81,29 @@ fn file_text(texts: &[&str]) -> String {
 /// Picks `choice` (`Save`, `Discard`, `Cancel`) in the unsaved form by its letter, as a key
 /// press does — which submits the single-field form at once, so no Enter follows.
 fn answer(state: &mut AppState, choice: &str) -> Vec<Effect> {
-    let form = state.form.as_ref().expect("the unsaved form is open");
+    pick(state, "answer", &choice[..1].to_lowercase())
+}
+
+/// Picks the option `letter` of the open form's field `name`, as a key press does.
+fn pick(state: &mut AppState, name: &str, letter: &str) -> Vec<Effect> {
+    let form = state.form.as_ref().expect("a form is open");
     let index = form
         .fields
         .iter()
-        .position(|f| f.name == "answer")
-        .expect("an answer field");
-    let letter = choice[..1].to_lowercase();
-    act(state, Action::FormEdit(index, letter))
+        .position(|f| f.name == name)
+        .unwrap_or_else(|| panic!("a field {name}: {form:?}"));
+    act(state, Action::FormEdit(index, letter.to_string()))
+}
+
+/// The labels and letters of a choice field's options.
+fn choices(field: &FormField) -> Vec<(&str, char)> {
+    let FieldKind::Arg(acas_commands::ArgKind::Choice { options, .. }) = &field.kind else {
+        panic!("a choice field: {field:?}");
+    };
+    options
+        .iter()
+        .map(|o| (o.label.as_str(), o.letter))
+        .collect()
 }
 
 fn assert_unsaved_form(state: &AppState, command: &str) {
@@ -100,14 +115,10 @@ fn assert_unsaved_form(state: &AppState, command: &str) {
     assert_eq!(field.name, "answer");
     assert_eq!(field.label, "Unsaved changes");
     assert_eq!(field.text, "Save");
-    let FieldKind::Arg(acas_commands::ArgKind::Choice { options, .. }) = &field.kind else {
-        panic!("a choice field: {field:?}");
-    };
-    let labels: Vec<(&str, char)> = options
-        .iter()
-        .map(|o| (o.label.as_str(), o.letter))
-        .collect();
-    assert_eq!(labels, [("Save", 's'), ("Discard", 'd'), ("Cancel", 'c')]);
+    assert_eq!(
+        choices(field),
+        [("Save", 's'), ("Discard", 'd'), ("Cancel", 'c')]
+    );
 }
 
 /// Starts an engine job so the state is busy.
@@ -313,12 +324,7 @@ fn a_late_save_result_does_not_bind_the_old_file_to_a_new_session() {
 #[test]
 fn a_late_save_result_does_not_bind_the_old_file_after_an_mcp_reset() {
     let mut state = save_in_flight();
-    let (tx, _rx) = channel();
-    let req = McpRequest {
-        kind: McpRequestKind::Reset,
-        reply: ReplyTx(Arc::new(tx)),
-    };
-    act(&mut state, Action::Mcp(req));
+    mcp(&mut state, McpRequestKind::Reset);
     assert_eq!(state.file, None);
     assert!(late_save_result(&mut state).is_empty());
     assert_eq!(state.file, None);
@@ -767,10 +773,7 @@ fn open_recent_lists_the_files_and_opens_the_chosen_one() {
         ("file", "File")
     );
     assert_eq!(field.text, p("/w/b.acas").display().to_string());
-    let FieldKind::Arg(acas_commands::ArgKind::Choice { options, .. }) = &field.kind else {
-        panic!("a choice field");
-    };
-    let letters: Vec<char> = options.iter().map(|o| o.letter).collect();
+    let letters: Vec<char> = choices(field).iter().map(|&(_, letter)| letter).collect();
     assert_eq!(letters, ['1', '2']);
     // The single-field recent form is submitted by the option letter itself.
     assert_eq!(
@@ -961,9 +964,7 @@ fn open_file(state: &mut AppState, file: &Value) -> Vec<Effect> {
 
 /// Answers the question with the option `letter`, as a key press does.
 fn choose_answer(state: &mut AppState, letter: char) -> Vec<Effect> {
-    let form = state.form.as_ref().expect("the question is open");
-    assert_eq!(form.fields[0].name, "unreadable");
-    act(state, Action::FormEdit(0, letter.to_string()))
+    pick(state, "unreadable", &letter.to_string())
 }
 
 /// The lines the open form shows above its fields.
@@ -1030,15 +1031,8 @@ fn an_unreadable_entry_asks_before_anything_changes() {
         ),
         ("unreadable", "Unreadable entries", "Keep as comments")
     );
-    let FieldKind::Arg(acas_commands::ArgKind::Choice { options, .. }) = &field.kind else {
-        panic!("a choice field: {field:?}");
-    };
-    let labels: Vec<(&str, char)> = options
-        .iter()
-        .map(|o| (o.label.as_str(), o.letter))
-        .collect();
     assert_eq!(
-        labels,
+        choices(field),
         [("Keep as comments", 'k'), ("Ignore", 'i'), ("Cancel", 'c')]
     );
 }
