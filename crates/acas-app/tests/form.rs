@@ -413,3 +413,41 @@ fn the_form_panel_is_as_tall_as_its_form_in_a_small_window() {
         );
     }
 }
+
+// ---------------------------------------------------------------- lines above the fields
+
+#[test]
+fn the_question_about_a_file_lists_what_failed_above_the_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.acas");
+    let mut session = acas_session::Session::new();
+    session.append(
+        acas_expr::build::sym("placeholder"),
+        None,
+        acas_session::Provenance::Authored,
+    );
+    let text = session
+        .to_json()
+        .expect("serializes")
+        .replace("\"placeholder\"", "\"trace(v) := v^2\"");
+    std::fs::write(&path, text).unwrap();
+    let mut h = harness(
+        acas_app::app::AkinoApp::new()
+            .expect("app")
+            .with_config(acas_app::config::ConfigDir::at(dir.path().join("config")))
+            .with_open(path),
+    );
+    h.run_steps(3);
+    let heading = h
+        .get_by_label("Open s.acas: 1 entry could not be read")
+        .rect();
+    let line = h
+        .get_by_label("#1  trace(v) := v^2  this name is reserved")
+        .rect();
+    let field = h.get_by_label("Unreadable entries").rect();
+    assert!(heading.max.y <= line.min.y, "{heading:?} {line:?}");
+    assert!(line.max.y <= field.min.y, "{line:?} {field:?}");
+    for answer in ["Keep as comments", "Ignore", "Cancel"] {
+        assert!(h.query_by_label(answer).is_some(), "{answer}");
+    }
+}

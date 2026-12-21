@@ -1,17 +1,20 @@
-//! The file commands: New, Open, Open recent, Save, Save as and Quit, the unsaved-changes form
-//! and the recent-file list. The runtime is played by hand: each test answers the effects with
-//! the actions the app would send.
+//! The file commands: New, Open, Open recent, Save, Save as and Quit, the unsaved-changes form,
+//! the question about a file with unreadable parts and the recent-file list. The runtime is
+//! played by hand: each test answers the effects with the actions the app would send.
 
 use std::path::{Path, PathBuf};
 
 use std::sync::{Arc, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, McpRequest,
+    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, McpOp, McpRequest,
     McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
 };
+use acas_engine::{EngineOutput, SimplifyOptions};
+use acas_expr::build::sym;
 use acas_expr::parser::{InputMode, parse};
-use acas_session::{Provenance, Session};
+use acas_session::{Body, Provenance, Session};
+use serde_json::{Value, json};
 
 // ---------------------------------------------------------------- helpers
 
@@ -908,4 +911,473 @@ fn save_in_the_unsaved_form_is_refused_while_a_dialog_is_open_and_never_quits_la
         Action::FileWritten(FilePurpose::Save, path.clone()),
     );
     assert!(!effects.contains(&Effect::Quit), "{effects:?}");
+}
+
+// ---------------------------------------------------------------- unreadable parts
+
+const RESERVED: &str = "trace(v) := v^2";
+const RESERVED_LINE: &str = "trace(v) := v^2  this name is reserved";
+
+/// The JSON of a session file whose typed entries hold `texts`, readable or not.
+fn raw_file(texts: &[&str]) -> Value {
+    let mut s = Session::new();
+    for _ in texts {
+        s.append(sym("q"), None, Provenance::Authored);
+    }
+    let mut v: Value = serde_json::from_str(&s.to_json().expect("serializes")).expect("JSON");
+    for (index, text) in texts.iter().enumerate() {
+        v["entries"][index]["text"] = json!(text);
+    }
+    v
+}
+
+/// Makes entry `index` of `file` a command's result with an argument that does not parse.
+fn break_origin(file: &mut Value, index: usize) {
+    let settings = file["settings"].clone();
+    file["entries"][index]["provenance"] = json!({
+        "type": "command",
+        "command": "calculus.lim",
+        "inputs": [1],
+        "selection": null,
+        "args": { "point": { "expr": "1 +" } },
+        "settings": settings,
+    });
+}
+
+/// Gives `file` a plot of `curves`.
+fn set_curves(file: &mut Value, curves: &[&str]) {
+    let curves: Vec<Value> = curves.iter().map(|expr| json!({ "expr": expr })).collect();
+    file["plots"] = json!([{
+        "curves": curves,
+        "view": { "x": [-5.0, 5.0], "y": [-5.0, 5.0], "lock_aspect": false, "grid": true },
+        "pane": "beside",
+    }]);
+}
+
+/// Reads `file` as `/w/c.acas`.
+fn open_file(state: &mut AppState, file: &Value) -> Vec<Effect> {
+    act(state, Action::FileRead(p("/w/c.acas"), file.to_string()))
+}
+
+/// Answers the question with the option `letter`, as a key press does.
+fn choose_answer(state: &mut AppState, letter: char) -> Vec<Effect> {
+    let form = state.form.as_ref().expect("the question is open");
+    assert_eq!(form.fields[0].name, "unreadable");
+    act(state, Action::FormEdit(0, letter.to_string()))
+}
+
+/// The lines the open form shows above its fields.
+fn notes(state: &AppState) -> &[String] {
+    &state.form.as_ref().expect("a form is open").notes
+}
+
+/// A saved session, `/w/a.acas`, that was asked to open a file whose second entry is unreadable.
+fn asked() -> AppState {
+    let mut state = saved_state();
+    open_file(&mut state, &raw_file(&["a", RESERVED]));
+    assert_eq!(state.mode, Mode::Form);
+    assert_eq!(notes(&state).len(), 2);
+    state
+}
+
+/// The session of [`saved_state`], untouched.
+fn assert_untouched(state: &AppState) {
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(state.file, Some(p("/w/a.acas")));
+    assert!(!state.dirty());
+    assert_eq!(state.recent, [p("/w/a.acas")]);
+}
+
+/// No question is left to answer.
+fn assert_nothing_pending(state: &AppState) {
+    assert_eq!(state.form, None);
+    assert_ne!(state.mode, Mode::Form);
+}
+
+fn mcp(state: &mut AppState, kind: McpRequestKind) -> Vec<Effect> {
+    // The receiver is not read: these tests look at the state.
+    let (tx, _rx) = channel();
+    let request = McpRequest {
+        kind,
+        reply: ReplyTx(Arc::new(tx)),
+    };
+    act(state, Action::Mcp(request))
+}
+
+#[test]
+fn an_unreadable_entry_asks_before_anything_changes() {
+    let mut state = saved_state();
+    let effects = open_file(&mut state, &raw_file(&["a", RESERVED]));
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_untouched(&state);
+    assert_eq!(state.mode, Mode::Form);
+    let form = state.form.as_ref().expect("the question");
+    assert_eq!(form.command.as_str(), "session.open");
+    assert_eq!(
+        form.notes,
+        [
+            "Open c.acas: 1 entry could not be read".to_string(),
+            format!("#2  {RESERVED_LINE}"),
+        ]
+    );
+    assert_eq!(form.fields.len(), 1);
+    let field = &form.fields[0];
+    assert_eq!(
+        (
+            field.name.as_str(),
+            field.label.as_str(),
+            field.text.as_str()
+        ),
+        ("unreadable", "Unreadable entries", "Keep as comments")
+    );
+    let FieldKind::Arg(acas_commands::ArgKind::Choice { options, .. }) = &field.kind else {
+        panic!("a choice field: {field:?}");
+    };
+    let labels: Vec<(&str, char)> = options
+        .iter()
+        .map(|o| (o.label.as_str(), o.letter))
+        .collect();
+    assert_eq!(
+        labels,
+        [("Keep as comments", 'k'), ("Ignore", 'i'), ("Cancel", 'c')]
+    );
+}
+
+#[test]
+fn keep_opens_the_file_with_comments_and_unsaved() {
+    let mut state = asked();
+    let effects = choose_answer(&mut state, 'k');
+    assert_eq!(
+        effects,
+        [Effect::SaveRecent(vec![p("/w/c.acas"), p("/w/a.acas")])]
+    );
+    assert_eq!(state.session.entries().len(), 2);
+    assert!(matches!(state.session.entries()[1].body, Body::Comment(_)));
+    assert_eq!(state.file, Some(p("/w/c.acas")));
+    assert!(state.dirty(), "the file on disk is not what is shown");
+    assert_eq!(state.title(), "AkinoCAS — c.acas *");
+    assert_eq!(state.mode, Mode::Home);
+    assert_eq!(state.form, None);
+    assert_eq!(status(&state), "Opened c.acas (1 entry kept as comments)");
+}
+
+#[test]
+fn ignore_opens_the_file_without_the_entry_and_unsaved() {
+    let mut state = asked();
+    let effects = choose_answer(&mut state, 'i');
+    assert_eq!(
+        effects,
+        [Effect::SaveRecent(vec![p("/w/c.acas"), p("/w/a.acas")])]
+    );
+    assert_eq!(state.session.entries().len(), 1);
+    assert_eq!(state.file, Some(p("/w/c.acas")));
+    assert!(state.dirty());
+    assert_eq!(status(&state), "Opened c.acas (1 entry ignored)");
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn the_message_counts_the_entries() {
+    for (letter, message, left) in [
+        ('k', "Opened c.acas (2 entries kept as comments)", 3),
+        ('i', "Opened c.acas (2 entries ignored)", 1),
+    ] {
+        let mut state = AppState::new();
+        open_file(&mut state, &raw_file(&["a", RESERVED, RESERVED]));
+        assert_eq!(notes(&state)[0], "Open c.acas: 2 entries could not be read");
+        choose_answer(&mut state, letter);
+        assert_eq!(status(&state), message);
+        assert_eq!(state.session.entries().len(), left, "{letter}");
+    }
+}
+
+#[test]
+fn enter_keeps_as_comments() {
+    let mut state = asked();
+    run(&mut state, "form.submit");
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(status(&state), "Opened c.acas (1 entry kept as comments)");
+}
+
+#[test]
+fn cancel_and_escape_change_nothing() {
+    let mut state = asked();
+    assert!(choose_answer(&mut state, 'c').is_empty());
+    assert_untouched(&state);
+    assert_nothing_pending(&state);
+
+    let mut state = asked();
+    assert!(run(&mut state, "form.cancel").is_empty());
+    assert_untouched(&state);
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn a_recovered_session_stays_unsaved_until_it_is_saved() {
+    for letter in ['k', 'i'] {
+        let mut state = asked();
+        choose_answer(&mut state, letter);
+        // An edit must not make the session look saved.
+        author(&mut state, "y");
+        assert!(state.dirty(), "{letter}");
+        run(&mut state, "session.new");
+        assert_unsaved_form(&state, "session.new");
+        answer(&mut state, "Cancel");
+
+        run(&mut state, "session.save");
+        act(
+            &mut state,
+            Action::FileWritten(FilePurpose::Save, p("/w/c.acas")),
+        );
+        assert!(!state.dirty(), "{letter}");
+        run(&mut state, "session.new");
+        assert_nothing_pending(&state);
+        assert!(state.session.entries().is_empty(), "{letter}");
+    }
+}
+
+#[test]
+fn the_question_lists_five_parts_and_counts_the_rest() {
+    let listed = |count: usize| {
+        let mut state = AppState::new();
+        open_file(&mut state, &raw_file(&vec![RESERVED; count]));
+        notes(&state).to_vec()
+    };
+    let expected = |count: usize, more: Option<&str>| {
+        let mut lines = vec![format!("Open c.acas: {count} entries could not be read")];
+        lines.extend((1..=5).map(|n| format!("#{n}  {RESERVED_LINE}")));
+        lines.extend(more.map(str::to_string));
+        lines
+    };
+    assert_eq!(listed(5), expected(5, None));
+    assert_eq!(listed(6), expected(6, Some("and 1 more")));
+    assert_eq!(listed(8), expected(8, Some("and 3 more")));
+}
+
+#[test]
+fn a_listed_text_is_one_short_line() {
+    let long = format!("{} +", "abcdefghij".repeat(5));
+    let mut state = AppState::new();
+    open_file(&mut state, &raw_file(&[&long, "x +\ny +"]));
+    let cut = "abcdefghij".repeat(4);
+    assert_eq!(
+        notes(&state)[1..],
+        [
+            format!("#1  {cut}…  unexpected end of input"),
+            "#2  x + y +  unexpected end of input".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn each_kind_of_part_is_named() {
+    let mut file = raw_file(&[RESERVED, "a"]);
+    break_origin(&mut file, 1);
+    set_curves(&mut file, &["x", "x +"]);
+    for (letter, message) in [
+        (
+            'k',
+            "Opened c.acas (1 entry kept as comments, 1 curve left out, 1 entry kept as typed)",
+        ),
+        (
+            'i',
+            "Opened c.acas (1 entry ignored, 1 curve left out, 1 entry kept as typed)",
+        ),
+    ] {
+        let mut state = AppState::new();
+        open_file(&mut state, &file);
+        assert_eq!(
+            notes(&state),
+            [
+                "Open c.acas: 1 entry, 1 curve and 1 command option could not be read".to_string(),
+                format!("#1  {RESERVED_LINE}"),
+                "#2 (how it was made)  1 +  unexpected end of input".to_string(),
+                "curve 2  x +  unexpected end of input".to_string(),
+            ]
+        );
+        choose_answer(&mut state, letter);
+        assert_eq!(status(&state), message);
+        assert_eq!(state.session.curves().len(), 1);
+        let last = state.session.entries().last().expect("the second entry");
+        assert_eq!(last.provenance, Provenance::Authored);
+    }
+}
+
+#[test]
+fn a_file_with_no_unreadable_entry_is_asked_about_as_parts() {
+    let mut curves = raw_file(&["a"]);
+    set_curves(&mut curves, &["x +", "t +"]);
+    let mut origins = raw_file(&["a", "b"]);
+    break_origin(&mut origins, 0);
+    break_origin(&mut origins, 1);
+    for (file, heading, message) in [
+        (
+            curves,
+            "Open c.acas: 2 curves could not be read",
+            "Opened c.acas (2 curves left out)",
+        ),
+        (
+            origins,
+            "Open c.acas: 2 command options could not be read",
+            "Opened c.acas (2 entries kept as typed)",
+        ),
+    ] {
+        for letter in ['k', 'i'] {
+            let mut state = AppState::new();
+            open_file(&mut state, &file);
+            assert_eq!(notes(&state)[0], heading);
+            let form = state.form.as_ref().expect("the question");
+            assert_eq!(form.fields[0].label, "Unreadable parts");
+            choose_answer(&mut state, letter);
+            assert_eq!(status(&state), message);
+            assert!(state.dirty());
+        }
+    }
+}
+
+#[test]
+fn a_plot_view_reset_is_said_with_the_count() {
+    let mut file = raw_file(&["a", RESERVED]);
+    set_curves(&mut file, &["x +"]);
+    file["plots"][0]["view"]["x"] = json!([1e16, 1e16 + 2.0]);
+    let mut state = AppState::new();
+    open_file(&mut state, &file);
+    choose_answer(&mut state, 'k');
+    assert_eq!(
+        status(&state),
+        "Opened c.acas (1 entry kept as comments, 1 curve left out, plot view reset)"
+    );
+    assert_eq!(
+        *state.session.plot_view(),
+        acas_session::PlotView::default()
+    );
+    assert!(state.dirty());
+}
+
+#[test]
+fn a_file_refused_for_another_reason_says_why_at_once() {
+    let mut file = raw_file(&[RESERVED, "a"]);
+    file["entries"][1]["id"] = json!(1);
+    let expected = Session::from_json(&file.to_string()).expect_err("refused");
+    let mut state = saved_state();
+    assert!(open_file(&mut state, &file).is_empty());
+    assert_eq!(status(&state), format!("Open: {expected}"));
+    assert_untouched(&state);
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn another_read_replaces_the_question() {
+    // A good file opens.
+    let mut state = asked();
+    open_file(&mut state, &raw_file(&["a", "b", "c"]));
+    assert_eq!(state.session.entries().len(), 3);
+    assert!(!state.dirty());
+    assert_nothing_pending(&state);
+
+    // A refused one leaves no question behind.
+    let mut state = asked();
+    act(
+        &mut state,
+        Action::FileRead(p("/w/d.acas"), "not json".into()),
+    );
+    assert!(status(&state).starts_with("Open: "), "{}", status(&state));
+    assert_untouched(&state);
+    assert_nothing_pending(&state);
+
+    // Another with unreadable parts is the one the answer opens.
+    let mut state = asked();
+    open_file(&mut state, &raw_file(&["a", "b", RESERVED]));
+    assert_eq!(notes(&state)[1], format!("#3  {RESERVED_LINE}"));
+    choose_answer(&mut state, 'i');
+    assert_eq!(state.session.entries().len(), 2);
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn an_mcp_reset_or_open_drops_the_question() {
+    let mut state = asked();
+    mcp(&mut state, McpRequestKind::Reset);
+    assert!(state.session.entries().is_empty());
+    assert_eq!(state.mode, Mode::Home);
+    assert_nothing_pending(&state);
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("m.acas");
+    std::fs::write(&path, file_text(&["m", "n"])).expect("writes");
+    let mut state = asked();
+    mcp(
+        &mut state,
+        McpRequestKind::Open {
+            path: path.display().to_string(),
+        },
+    );
+    assert_eq!(state.session.entries().len(), 2);
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn an_mcp_reset_leaves_no_form_mode_behind_the_unsaved_form() {
+    let mut state = saved_state();
+    author(&mut state, "y");
+    run(&mut state, "session.new");
+    mcp(&mut state, McpRequestKind::Reset);
+    assert_eq!(state.mode, Mode::Home);
+    assert_nothing_pending(&state);
+}
+
+#[test]
+fn a_demo_drops_the_question() {
+    let mut state = asked();
+    act(&mut state, Action::DemoStart("algebra".to_string()));
+    assert_eq!(state.mode, Mode::Demo);
+    assert_eq!(state.form, None);
+    assert_eq!(state.file, Some(p("/w/a.acas")));
+    run(&mut state, "demo.escape");
+    assert_eq!(state.mode, Mode::Home);
+}
+
+#[test]
+fn the_question_waits_for_a_running_job() {
+    let mut state = asked();
+    let effects = mcp(
+        &mut state,
+        McpRequestKind::RunOp {
+            expr: "x + x".to_string(),
+            op: McpOp::Simplify {
+                options: SimplifyOptions::default(),
+            },
+            command: "simplify".to_string(),
+            time_limit_ms: 5000,
+            order: None,
+            transient: false,
+        },
+    );
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("expected a job: {effects:?}");
+    };
+    let job = *job;
+    for letter in ['k', 'i'] {
+        assert!(choose_answer(&mut state, letter).is_empty(), "{letter}");
+        assert!(status(&state).contains("Esc cancels"), "{}", status(&state));
+        assert_eq!(state.file, Some(p("/w/a.acas")));
+        assert_eq!(state.mode, Mode::Form);
+    }
+    let output = EngineOutput {
+        results: vec![sym("x")],
+        note: None,
+        warning: None,
+    };
+    act(&mut state, Action::EngineDone(job, Ok(output)));
+    choose_answer(&mut state, 'k');
+    assert_eq!(state.file, Some(p("/w/c.acas")));
+    assert_eq!(state.session.entries().len(), 2);
+
+    // Cancel does not wait.
+    let mut state = saved_state();
+    author(&mut state, "x + x");
+    make_busy(&mut state);
+    open_file(&mut state, &raw_file(&[RESERVED]));
+    choose_answer(&mut state, 'c');
+    assert_nothing_pending(&state);
 }

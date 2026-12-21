@@ -1,15 +1,18 @@
 //! A session file given on the command line: `akinocas file.acas` opens the file on the first
-//! frame, as File ▸ Open would, so the Windows installer's `.acas` association works.
+//! frame, as File ▸ Open would, so the Windows installer's `.acas` association works. A file
+//! with an unreadable entry asks what to do, except in the windowed MCP mode, which refuses it.
 
 mod common;
 use common::*;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 
 use acas_app::app::AkinoApp;
 use acas_app::args::Cli;
 use acas_app::config::ConfigDir;
+use acas_commands::{McpRequest, Mode};
 use acas_expr::build::*;
 use acas_session::{Provenance, Session};
 use clap::error::ErrorKind;
@@ -147,4 +150,81 @@ fn a_missing_file_says_why() {
         "{}",
         h.state().status_text()
     );
+}
+
+/// Writes a session file of two entries, the second unreadable, to `dir/s.acas`.
+fn write_unreadable(dir: &Path) -> PathBuf {
+    let mut session = Session::new();
+    session.append(sym("x"), None, Provenance::Authored);
+    session.append(sym("placeholder"), None, Provenance::Authored);
+    let text = session
+        .to_json()
+        .expect("serializes")
+        .replace("\"placeholder\"", "\"trace(v) := v^2\"");
+    let path = dir.join("s.acas");
+    fs::write(&path, text).expect("writes");
+    path
+}
+
+#[test]
+fn an_unreadable_entry_is_asked_about_on_the_first_frame() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_unreadable(dir.path());
+    let mut h = harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_config(ConfigDir::at(dir.path().join("config")))
+            .with_open(path),
+    );
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Form);
+    assert!(h.state().session().entries().is_empty());
+    letter(&mut h, 'k');
+    assert_eq!(h.state().session().entries().len(), 2);
+    assert_eq!(
+        h.state().status_text(),
+        "Opened s.acas (1 entry kept as comments)"
+    );
+}
+
+#[test]
+fn the_windowed_mcp_mode_refuses_an_unreadable_start_up_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_unreadable(dir.path());
+    let (_requests, receiver) = mpsc::channel::<McpRequest>();
+    let mut h = harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_config(ConfigDir::at(dir.path().join("config")))
+            .with_mcp_requests(receiver)
+            .with_open(path),
+    );
+    h.run_steps(3);
+    assert!(h.state().form().is_none());
+    assert!(h.state().session().entries().is_empty());
+    assert_eq!(
+        h.state().status_text(),
+        "Open: entry #2: the entry text \"trace(v) := v^2\" does not parse as a canonical \
+         expression: this name is reserved at bytes 0..5"
+    );
+}
+
+#[test]
+fn the_windowed_mcp_mode_opens_a_readable_start_up_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.acas");
+    let mut session = Session::new();
+    session.append(sym("x"), None, Provenance::Authored);
+    fs::write(&path, session.to_json().expect("serializes")).unwrap();
+    let (_requests, receiver) = mpsc::channel::<McpRequest>();
+    let mut h = harness(
+        AkinoApp::new()
+            .expect("app")
+            .with_config(ConfigDir::at(dir.path().join("config")))
+            .with_mcp_requests(receiver)
+            .with_open(path),
+    );
+    h.run_steps(3);
+    assert_eq!(h.state().session().entries().len(), 1);
+    assert_eq!(h.state().status_text(), "Opened s.acas");
 }

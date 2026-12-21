@@ -280,3 +280,30 @@ fn general_solve_takes_both_limits_or_neither() {
         assert!(state.session.entries().is_empty());
     }
 }
+
+#[test]
+fn open_refuses_a_file_with_an_unreadable_entry() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("bad.acas");
+    let file = r#"{ "format": "akinocas-session", "format_version": 1,
+        "settings": { "input_mode": "character", "implicit_mul": "normal", "domain": "real",
+            "angle_unit": "radian", "assumptions": [] },
+        "entries": [ { "id": 1, "text": "trace(v) := v^2",
+            "provenance": { "type": "authored" } } ] }"#;
+    std::fs::write(&path, file).expect("writes");
+    let mut state = AppState::new();
+    let error = error_of(
+        &mut state,
+        McpRequestKind::Open {
+            path: path.display().to_string(),
+        },
+    );
+    assert_eq!(
+        error,
+        "entry #1: the entry text \"trace(v) := v^2\" does not parse as a canonical \
+         expression: this name is reserved at bytes 0..5"
+    );
+    assert!(state.session.entries().is_empty());
+    assert_eq!(state.form, None);
+    assert_eq!(state.file, None);
+}
