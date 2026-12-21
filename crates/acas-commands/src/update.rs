@@ -49,7 +49,7 @@ pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
 /// While an engine job runs, refuses what would start a second one: sets the busy
 /// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
-/// `plot.add` with simplify-first on.
+/// a `plot.add` that needs the engine.
 pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
         state.error(BUSY_MESSAGE);
@@ -248,7 +248,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     }
     // While a job runs, only what would start a second engine job at once (without a form) is
     // refused before anything else happens: only `entry.reevaluate`,
-    // which replays a command entry at once, and `plot.add` with simplify-first on, whose check
+    // which replays a command entry at once, and a `plot.add` that needs the engine, whose check
     // is in [`plot::add`]. The engine commands
     // themselves are refused at [`submit`] instead — their forms open even while a job runs —
     // and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select
@@ -265,7 +265,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         return Vec::new();
     }
     // The plot commands and `view.plot_pane`; `plot.add` returns the
-    // effects of its simplify-first job and of the mode change into Plot mode.
+    // effects of its Simplify job and of the mode change into Plot mode.
     if let Some(effects) = plot::run(state, id.as_str()) {
         return effects;
     }

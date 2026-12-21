@@ -1,6 +1,7 @@
-//! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot as
-//! written, with the session's definitions expanded and without the engine; the first `P`
-//! opens the pane at its last visible place and enters Plot mode. Plot mode's keys and the
+//! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot, with
+//! the session's definitions expanded; it takes the expression as written and needs the engine
+//! only for one that cannot be plotted so. The first `P` opens the pane at its last visible
+//! place and enters Plot mode. Plot mode's keys and the
 //! pane's mouse actions live in `mode`; the forms of `plot.options` and of a parametric
 //! `plot.add` live in `forms`.
 
@@ -99,18 +100,19 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// selected part in Select mode, the whole entry otherwise ([`select::command_target`]) — as
 /// one or more curves of the plot: the target with the definitions expanded, split into every
 /// expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a point set, a
-/// list), each classified and compiled as acas-plot says. Anything that cannot be plotted is
-/// refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode. The pane
+/// list), each classified and compiled as acas-plot says. A target whose definitions cannot be
+/// expanded is refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode.
+/// The pane
 /// opens where it was last visible when it is Hidden, Beside at first. When any target is
 /// parametric, ALL the curves first wait for the range form of the first parametric target's
 /// parameter — nothing is added yet — which opens at once, or once an open form closes (see
 /// [`add_targets`]); the form's submit adds them.
-/// Plotting needs no engine, so it is not refused while a job runs — unless
-/// `Preferences::simplify_first` is on: then `P` is refused with the busy message while a job
-/// runs, and otherwise sends ONE Simplify job on the expanded expression; the job's reply
-/// becomes the curve(s) (see [`add_simplified`]). Returns the job's one [`Effect::RunEngine`],
-/// the effects of the mode change into Plot mode (a playing demo stopped on the way), or no
-/// effects.
+/// An expanded expression that cannot be plotted, such as `diff(x^2, x)`, and every expression
+/// when `Preferences::simplify_first` is on, goes to the engine in ONE Simplify job, whose reply
+/// becomes the curve(s) (see [`add_simplified`]); while a job runs that is refused with the busy
+/// message. Plotting as written needs no engine, so it is not refused. Returns the job's one
+/// [`Effect::RunEngine`], the effects of the mode change into Plot mode (a playing demo stopped
+/// on the way), or no effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     if state.prefs.simplify_first && refuse_if_busy(state) {
         return Vec::new();
@@ -120,22 +122,26 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
     };
     let source = state.highlight;
     let (target, _) = select::command_target(expr, state.selection.as_ref());
-    match plot_targets_of(state, &target) {
-        Ok((expanded, targets)) => {
-            if state.prefs.simplify_first {
-                return crate::run::start_plot_simplify(state, expanded, source);
-            }
-            add_targets(state, targets, source)
-        }
+    let expanded = match expand(state, &target) {
+        Ok(expanded) => expanded,
         Err(error) => {
             state.error(format!("Plot: {error}"));
-            Vec::new()
+            return Vec::new();
+        }
+    };
+    if !state.prefs.simplify_first {
+        if let Ok(targets) = plot_targets_of(state, &expanded) {
+            return add_targets(state, targets, source);
+        }
+        if refuse_if_busy(state) {
+            return Vec::new();
         }
     }
+    crate::run::start_plot_simplify(state, expanded, source)
 }
 
-/// The reply of a `plot.add` simplify-first job: the engine's first result `expr` is expanded,
-/// split, classified and compiled again, exactly as [`add`] does with its target, and added as
+/// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded,
+/// split, classified and compiled as [`add`] does with its target, and added as
 /// the source entry `source`'s curves — a parametric result through its range form. A result
 /// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
@@ -149,8 +155,8 @@ pub(crate) fn add_simplified(
     note: Option<String>,
     warning: Option<String>,
 ) {
-    match plot_targets_of(state, &expr) {
-        Ok((_, targets)) => {
+    match expand(state, &expr).and_then(|expanded| plot_targets_of(state, &expanded)) {
+        Ok(targets) => {
             let _ = add_targets(state, targets, source);
             state.show_engine_note(note, warning);
         }
@@ -269,27 +275,27 @@ fn plotted_index(state: &AppState, curve: &Curve) -> Option<usize> {
     })
 }
 
-/// The target `target` with the session's definitions expanded, split into every expression to
-/// plot by [`acas_plot::plot_targets`] — a `vector(…)` family element, a point set, a list
-/// element, the expression itself — each classified with [`acas_plot::classify`] and validated
-/// by compiling it with [`compile_curve`] in the session's angle unit: the expanded target and
-/// its `(expression, kind)` targets, or the first failure's message, for `Plot: <reason>` on the
-/// status line.
-fn plot_targets_of(
-    state: &AppState,
-    target: &Expr,
-) -> Result<(Expr, Vec<(Expr, CurveKind)>), String> {
-    let expanded = env_from(state.session.definitions())
+/// `target` with the session's definitions expanded, or why it cannot be.
+fn expand(state: &AppState, target: &Expr) -> Result<Expr, String> {
+    env_from(state.session.definitions())
         .expand(target)
-        .map_err(|error| error.to_string())?;
-    let targets = acas_plot::plot_targets(&expanded).map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+}
+
+/// The expanded expression split into every expression to plot by [`acas_plot::plot_targets`] —
+/// a `vector(…)` family element, a point set, a list element, the expression itself — each
+/// classified with [`acas_plot::classify`] and validated by compiling it with [`compile_curve`]
+/// in the session's angle unit: the `(expression, kind)` targets, or the first failure's
+/// message, for `Plot: <reason>` on the status line.
+fn plot_targets_of(state: &AppState, expanded: &Expr) -> Result<Vec<(Expr, CurveKind)>, String> {
+    let targets = acas_plot::plot_targets(expanded).map_err(|error| error.to_string())?;
     let mut classified = Vec::with_capacity(targets.len());
     for target in targets {
         let kind = acas_plot::classify(&target).map_err(|error| error.to_string())?;
         compile_curve(&kind, angle(state)).map_err(|error| error.to_string())?;
         classified.push((target, kind));
     }
-    Ok((expanded, classified))
+    Ok(classified)
 }
 
 /// The rest of `plot.add` once its curves are decided: a curve already plotted — same expression,

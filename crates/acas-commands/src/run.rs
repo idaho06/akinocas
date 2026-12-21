@@ -3,7 +3,7 @@
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
 //! runs without a form — the pending job that remembers what a result belongs to, the
 //! "run and simplify" chain of Ctrl+Enter, the
-//! simplify-first plot job of `plot.add`, and the handling of
+//! Simplify job of `plot.add`, and the handling of
 //! [`crate::Action::EngineDone`].
 
 use std::collections::{BTreeMap, VecDeque};
@@ -161,7 +161,7 @@ enum PendingKind {
         /// The whole author line, kept as the entry's input.
         input: String,
     },
-    /// A `plot.add` with simplify-first on: the Simplify job on the expanded
+    /// A `plot.add` through the engine: the Simplify job on the expanded
     /// target; when it answers, its first result is plotted as the source entry's curve (see
     /// [`plot::add_simplified`]) — nothing is appended to the entries. The source entry travels
     /// on the job's `target`.
@@ -366,7 +366,7 @@ fn guess_job(
     )
 }
 
-/// `plot.add` with `Preferences::simplify_first` on: starts the ONE Simplify job
+/// `plot.add` through the engine (see [`plot::add`]): starts the ONE Simplify job
 /// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
 /// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
 /// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not
@@ -602,7 +602,7 @@ fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
 }
 
 /// Sets the message for the pending job's failure: `Plot: <error>` for a `plot.add`
-/// simplify-first job, else `<Name>(#n): <error>` (see [`error_message`]).
+/// Simplify job, else `<Name>(#n): <error>` (see [`error_message`]).
 fn fail(
     state: &mut AppState,
     registry: &Registry,
@@ -841,7 +841,7 @@ fn finish_ok(
     }
 }
 
-/// The pending simplify-first plot job succeeded: its first result is plotted as
+/// The pending plot job succeeded: its first result is plotted as
 /// the source entry's curve through [`plot::add_simplified`] — a parametric one through its range
 /// form, anything else at once — and nothing is appended to the entries. With no result, sets
 /// `Plot: the engine gave no result`. Returns no effects.
