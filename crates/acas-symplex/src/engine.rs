@@ -265,7 +265,14 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 /// other results mention too does scale, to keep them consistent with each other.
 fn is_arbitrary_constant_answer(results: &[Expr]) -> bool {
     matches!(results, [Expr::Node(Head::Eq, sides)]
-        if matches!(&sides[..], [_, Expr::Sym(name)] if name.as_str().starts_with('@')))
+        if matches!(&sides[..], [_, Expr::Sym(name)] if is_arbitrary_constant(name.as_str())))
+}
+
+/// Whether `name` is an arbitrary constant (`@1`), not an integer parameter (`@n1`), whose
+/// multiples name other values.
+fn is_arbitrary_constant(name: &str) -> bool {
+    name.strip_prefix('@')
+        .is_some_and(|number| number.parse::<u32>().is_ok())
 }
 
 /// Every expression of the operation, shared: the one it works on and, for SolveGeneral with

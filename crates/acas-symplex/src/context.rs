@@ -495,7 +495,8 @@ fn rad_to_deg() -> Expr {
 /// `x` unscaled, as do the generator variables of `sum(sin(k*x), k, 1, 3)`. A term holding
 /// two qualifying variables disqualifies both (`sin(x*y)`): rescaling both would leave the
 /// term without the one `pi/180` factor it is due. A variable the request declares integer
-/// (rescaling loses that) and a `@` parameter never qualify.
+/// (rescaling loses that) or with a bound (the bound is a number of degrees) and a `@`
+/// parameter never qualify.
 pub(crate) fn rescaled_variables(exprs: &[&Expr], settings: &EvalSettings) -> BTreeSet<String> {
     let mut scan = VariableScan::default();
     for expr in exprs {
@@ -506,7 +507,11 @@ pub(crate) fn rescaled_variables(exprs: &[&Expr], settings: &EvalSettings) -> BT
     rescaled.retain(|name| !name.starts_with('@'));
     rescaled.retain(|name| {
         !settings.assumptions.iter().any(|assumption| {
-            assumption.var.as_str() == name && matches!(assumption.domain, VarDomain::Integer)
+            assumption.var.as_str() == name
+                && matches!(
+                    assumption.domain,
+                    VarDomain::Integer | VarDomain::Above { .. } | VarDomain::Below { .. }
+                )
         })
     });
     // A term holding two candidates disqualifies both.
