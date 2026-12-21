@@ -2060,3 +2060,69 @@ fn reevaluating_an_entry_made_by_an_mcp_tool_says_why_it_cannot() {
         "Reevaluate: simplify cannot be re-run"
     );
 }
+
+// ---------------------------------------------------------------- the library
+
+/// The text reply of a `library` request.
+fn library_reply(state: &mut AppState, topic: Option<&str>) -> Result<String, String> {
+    let (request, rx) = request(McpRequestKind::Library {
+        topic: topic.map(str::to_owned),
+    });
+    let effects = update(state, &Registry::builtin(), Action::Mcp(request));
+    assert!(effects.is_empty(), "{effects:?}");
+    match rx.try_recv().expect("an immediate reply") {
+        McpReply::Text(text) => text,
+        other => panic!("a text reply expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn library_without_a_topic_lists_the_topics_and_loads_nothing() {
+    let mut state = AppState::new();
+    let text = library_reply(&mut state, None).expect("a list");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 31);
+    assert!(
+        lines.contains(
+            &"triangles — Geometry ▸ Triangles: hypotenuse, side_cosines, angle_cosines, \
+              side_sines, angle_sines, heron, area_triangle, inradius, circumradius"
+        ),
+        "{text}"
+    );
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn library_loads_a_topic_and_replies_one_line_per_definition() {
+    let mut state = AppState::new();
+    let text = library_reply(&mut state, Some("triangles")).expect("loads");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 9, "{text}");
+    assert_eq!(
+        lines[0],
+        "#3: hypotenuse(a, b) — The hypotenuse of a right triangle with the legs a and b."
+    );
+    assert!(state.session.definitions().get("heron").is_some());
+    let again = library_reply(&mut state, Some("triangles")).expect("loads");
+    assert_eq!(
+        again,
+        "already in the session: hypotenuse, side_cosines, angle_cosines, side_sines, \
+         angle_sines, heron, area_triangle, inradius, circumradius"
+    );
+}
+
+#[test]
+fn library_adds_what_is_missing_and_names_the_rest() {
+    let mut state = AppState::new();
+    let definition = "hypotenuse(a, b) := sqrt(a^2 + b^2)";
+    let expr = acas_expr::parse_canonical(definition).expect("parses");
+    state.session.append(expr, None, Provenance::Authored);
+    let text = library_reply(&mut state, Some("triangles")).expect("loads");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 9, "{text}");
+    assert!(
+        lines[0].starts_with("#4: side_cosines(a, b, theta) — "),
+        "{text}"
+    );
+    assert_eq!(lines[8], "already in the session: hypotenuse");
+}

@@ -1048,3 +1048,20 @@ fn general_solve_takes_an_entry_as_a_limit() {
     );
     assert_eq!(text, "x = 0\nx = pi\nx = 2*pi");
 }
+
+#[test]
+fn a_library_topic_is_loaded_used_and_undone() {
+    let mut chat = Chat::new();
+    let loaded = chat.ok("library", json!({"topic": "regression"}));
+    assert!(loaded.contains("fit_line"), "{loaded}");
+    let text = chat.ok(
+        "simplify",
+        json!({"expr": "fit_line([1, 2, 3], [2, 4, 7], x)"}),
+    );
+    assert_eq!(text, "5*x/2 - 2/3");
+    // The result, then the whole topic.
+    chat.ok("undo", json!({}));
+    let entries = chat.ok("undo", json!({}));
+    assert_eq!(entries, chat.ok("entries", json!({})));
+    assert!(!entries.contains("fit_line"), "{entries}");
+}

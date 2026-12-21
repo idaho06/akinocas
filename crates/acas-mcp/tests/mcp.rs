@@ -164,6 +164,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "expand",
             "factor",
             "integrate",
+            "library",
             "limit",
             "open",
             "parse",
@@ -413,6 +414,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "trailing `=`",
         "chained",
         "solve_general",
+        "`library`",
     ] {
         assert!(
             instructions.contains(needle),
