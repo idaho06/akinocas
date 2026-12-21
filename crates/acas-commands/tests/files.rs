@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc::channel};
 
 use acas_commands::{
-    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, FormField, McpOp,
-    McpRequest, McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
+    Action, AppState, CommandId, Effect, FieldKind, FilePurpose, FileRequest, FormField, JobId,
+    McpOp, McpRequest, McpRequestKind, Mode, RECENT_LIMIT, Registry, ReplyTx, remember, update,
 };
 use acas_engine::{EngineOutput, SimplifyOptions};
 use acas_expr::build::sym;
@@ -1331,11 +1331,10 @@ fn a_demo_drops_the_question() {
     assert_eq!(state.mode, Mode::Home);
 }
 
-#[test]
-fn the_question_waits_for_a_running_job() {
-    let mut state = asked();
+/// Starts an MCP simplify, whose result is appended as an entry unless `transient`.
+fn start_job(state: &mut AppState, transient: bool) -> JobId {
     let effects = mcp(
-        &mut state,
+        state,
         McpRequestKind::RunOp {
             expr: "x + x".to_string(),
             op: McpOp::Simplify {
@@ -1344,25 +1343,96 @@ fn the_question_waits_for_a_running_job() {
             command: "simplify".to_string(),
             time_limit_ms: 5000,
             order: None,
-            transient: false,
+            transient,
         },
     );
     let [Effect::RunEngine(job, _)] = effects.as_slice() else {
         panic!("expected a job: {effects:?}");
     };
-    let job = *job;
+    *job
+}
+
+fn finish_job(state: &mut AppState, job: JobId) {
+    let output = EngineOutput {
+        results: vec![sym("x")],
+        note: None,
+        warning: None,
+    };
+    act(state, Action::EngineDone(job, Ok(output)));
+}
+
+/// The answer changed nothing: the session of [`saved_state`] with the one new entry.
+fn assert_refused_as_changed(state: &AppState) {
+    assert_eq!(
+        status(state),
+        "Open: the session has changed; open the file again"
+    );
+    assert_nothing_pending(state);
+    assert_eq!(state.session.entries().len(), 2);
+    assert_eq!(state.file, Some(p("/w/a.acas")));
+    assert!(state.dirty());
+}
+
+#[test]
+fn an_answer_after_an_mcp_edit_is_refused() {
+    for letter in ['k', 'i'] {
+        let mut state = asked();
+        mcp(
+            &mut state,
+            McpRequestKind::Append {
+                text: "y + 1".to_string(),
+            },
+        );
+        assert!(choose_answer(&mut state, letter).is_empty(), "{letter}");
+        assert_refused_as_changed(&state);
+    }
+}
+
+#[test]
+fn an_answer_after_a_job_added_its_result_is_refused() {
+    let mut state = asked();
+    let job = start_job(&mut state, false);
+    finish_job(&mut state, job);
+    choose_answer(&mut state, 'k');
+    assert_refused_as_changed(&state);
+}
+
+#[test]
+fn cancel_works_after_the_session_changed() {
+    let mut state = asked();
+    let job = start_job(&mut state, false);
+    finish_job(&mut state, job);
+    choose_answer(&mut state, 'c');
+    assert_nothing_pending(&state);
+    assert!(
+        !status(&state).contains("has changed"),
+        "{}",
+        status(&state)
+    );
+}
+
+#[test]
+fn a_refused_demo_keeps_the_question() {
+    let mut state = asked();
+    let job = start_job(&mut state, true);
+    act(&mut state, Action::DemoStart("algebra".to_string()));
+    assert_eq!(state.mode, Mode::Form);
+    finish_job(&mut state, job);
+    choose_answer(&mut state, 'k');
+    assert_eq!(state.file, Some(p("/w/c.acas")));
+}
+
+#[test]
+fn the_question_waits_for_a_running_job() {
+    let mut state = asked();
+    let job = start_job(&mut state, true);
     for letter in ['k', 'i'] {
         assert!(choose_answer(&mut state, letter).is_empty(), "{letter}");
         assert!(status(&state).contains("Esc cancels"), "{}", status(&state));
         assert_eq!(state.file, Some(p("/w/a.acas")));
         assert_eq!(state.mode, Mode::Form);
     }
-    let output = EngineOutput {
-        results: vec![sym("x")],
-        note: None,
-        warning: None,
-    };
-    act(&mut state, Action::EngineDone(job, Ok(output)));
+    finish_job(&mut state, job);
     choose_answer(&mut state, 'k');
     assert_eq!(state.file, Some(p("/w/c.acas")));
     assert_eq!(state.session.entries().len(), 2);
