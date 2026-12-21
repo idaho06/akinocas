@@ -3,6 +3,7 @@
 //! plot.
 
 use acas_commands::{Action, AppState, CommandId, Effect, MessageKind, Mode, Registry, update};
+use acas_engine::{EngineOp, EngineOutput};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path};
 use acas_session::{AngleUnit, PanePlace, Provenance};
@@ -58,6 +59,24 @@ fn assert_error(state: &AppState, text: &str) {
             .as_ref()
             .is_some_and(|m| m.kind == MessageKind::Error)
     );
+}
+
+/// `P` on what cannot be plotted as written, the engine answering with the expression
+/// unchanged.
+fn plot_unsimplified(state: &mut AppState) {
+    let effects = run(state, "plot.add");
+    let [Effect::RunEngine(job, request)] = effects.as_slice() else {
+        panic!("expected one engine job: {effects:?}");
+    };
+    let EngineOp::Simplify { expr, .. } = &request.op else {
+        panic!("{:?}", request.op);
+    };
+    let reply = Ok(EngineOutput {
+        results: vec![expr.clone()],
+        note: None,
+        warning: None,
+    });
+    update(state, &Registry::builtin(), Action::EngineDone(*job, reply));
 }
 
 // ---------------------------------------------------------------- plot.add
@@ -147,7 +166,7 @@ fn what_cannot_be_plotted_is_refused_with_the_reason() {
         ("diff(x^2, x)", "Plot: cannot plot diff"),
     ] {
         let mut state = with_entries(&[text]);
-        quiet(&mut state, "plot.add");
+        plot_unsimplified(&mut state);
         assert_error(&state, message);
         assert!(state.session.curves().is_empty(), "{text}");
         assert_eq!(state.session.pane(), PanePlace::Hidden, "{text}");

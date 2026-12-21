@@ -1,12 +1,12 @@
-//! Simplify before plotting: off by default, a curve plots the expression as written; with
-//! `Preferences::simplify_first` on, `P` sends a Simplify job on the expanded expression and
-//! the reply becomes the curve.
+//! Simplify before plotting: `P` sends a Simplify job on the expanded expression and the reply
+//! becomes the curve, when that expression cannot be plotted as written and, with
+//! `Preferences::simplify_first` on, for every expression.
 
 use acas_commands::{Action, AppState, CommandId, Effect, JobId, Mode, Registry, update};
 use acas_engine::{EngineError, EngineOp, EngineOutput, EngineRequest, EngineResponse};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, parse_canonical};
-use acas_session::{PanePlace, Provenance};
+use acas_session::{AngleUnit, PanePlace, Provenance};
 
 fn typed(text: &str) -> Expr {
     parse(text, &ParseContext::default()).unwrap_or_else(|e| panic!("{text}: {e:?}"))
@@ -14,8 +14,14 @@ fn typed(text: &str) -> Expr {
 
 /// `texts` authored as #1, #2, …, the last one highlighted, with simplify-first on.
 fn simplifying(texts: &[&str]) -> AppState {
-    let mut state = AppState::new();
+    let mut state = authored(texts);
     state.prefs.simplify_first = true;
+    state
+}
+
+/// `texts` authored as #1, #2, …, the last one highlighted, with the default preferences.
+fn authored(texts: &[&str]) -> AppState {
+    let mut state = AppState::new();
     for text in texts {
         let expr = parse(text, &state.session.parse_context()).expect("parses");
         let id = state
@@ -109,14 +115,6 @@ fn a_simplified_two_vector_then_asks_for_its_range() {
 }
 
 #[test]
-fn what_cannot_be_plotted_is_refused_before_the_job() {
-    let mut state = simplifying(&["erf(x)"]);
-    assert!(run(&mut state, "plot.add").is_empty());
-    assert_eq!(status(&state), "Plot: cannot plot erf");
-    assert!(!state.busy());
-}
-
-#[test]
 fn an_engine_error_is_reported_and_nothing_is_plotted() {
     let mut state = simplifying(&["x + x"]);
     let (id, _) = job(run(&mut state, "plot.add"));
@@ -176,4 +174,95 @@ fn a_parametric_answer_waits_for_a_form_opened_while_the_job_ran() {
     run(&mut state, "form.submit");
     assert_eq!(state.session.curves().len(), 1);
     assert_eq!(state.mode, Mode::Plot);
+}
+
+// ---------------------------------------------------------------- what cannot be plotted as written
+
+/// `check` on a session holding `text`, with the preference off and then on.
+fn with_either_preference(text: &str, check: impl Fn(AppState)) {
+    check(authored(&[text]));
+    check(simplifying(&[text]));
+}
+
+#[test]
+fn it_is_simplified_and_the_reply_becomes_the_curve() {
+    with_either_preference("diff(x^2, x)", |mut state| {
+        let (id, request) = job(run(&mut state, "plot.add"));
+        match request.op {
+            EngineOp::Simplify { expr, .. } => assert_eq!(expr, typed("diff(x^2, x)")),
+            other => panic!("{other:?}"),
+        }
+        assert!(state.message.is_none(), "{}", status(&state));
+        done(&mut state, id, result("2*x"));
+        assert_eq!(state.session.curves().len(), 1);
+        assert_eq!(state.session.curves()[0].expr, typed("2*x"));
+        assert_eq!(state.mode, Mode::Plot);
+        assert_eq!(state.session.entries().len(), 1);
+    });
+}
+
+#[test]
+fn a_reply_that_is_a_list_of_points_is_plotted() {
+    with_either_preference("diff([[x, 2*x], [3*x, 4*x]], x)", |mut state| {
+        let (id, _) = job(run(&mut state, "plot.add"));
+        done(&mut state, id, result("[[1, 2], [3, 4]]"));
+        assert_eq!(state.session.curves().len(), 1);
+        assert_eq!(state.session.curves()[0].expr, typed("[[1, 2], [3, 4]]"));
+        assert_eq!(state.mode, Mode::Plot);
+    });
+}
+
+#[test]
+fn a_parametric_reply_opens_the_range_form() {
+    with_either_preference("diff([sin(t), cos(t)], t)", |mut state| {
+        let (id, _) = job(run(&mut state, "plot.add"));
+        done(&mut state, id, result("[cos(t), -sin(t)]"));
+        assert_eq!(state.mode, Mode::Form);
+        assert_eq!(field_names(&state), ["min", "max", "points"]);
+    });
+}
+
+#[test]
+fn a_reply_that_cannot_be_plotted_gives_its_own_error() {
+    with_either_preference("diff(erf(x), x, 0)", |mut state| {
+        let (id, _) = job(run(&mut state, "plot.add"));
+        done(&mut state, id, result("erf(x)"));
+        assert_eq!(status(&state), "Plot: cannot plot erf");
+        assert!(state.session.curves().is_empty());
+        assert_eq!(state.session.pane(), PanePlace::Hidden);
+        assert_eq!(state.mode, Mode::Home);
+    });
+}
+
+#[test]
+fn while_a_job_runs_it_is_refused_but_a_plain_curve_is_not() {
+    let mut state = authored(&["x^2", "diff(x^2, x)"]);
+    let _ = job(run(&mut state, "plot.add"));
+    assert!(run(&mut state, "plot.add").is_empty());
+    assert_eq!(status(&state), "computing… (Esc cancels)");
+    state.highlight = Some(state.session.entries()[0].id);
+    run(&mut state, "plot.add");
+    assert_eq!(state.session.curves().len(), 1);
+}
+
+#[test]
+fn what_plots_as_written_sends_no_job_when_the_preference_is_off() {
+    let mut state = authored(&["x^2"]);
+    assert!(run(&mut state, "plot.add").is_empty());
+    assert_eq!(state.session.curves().len(), 1);
+    assert!(!state.busy());
+}
+
+#[test]
+fn the_curve_of_a_reply_is_read_in_degrees() {
+    let mut state = authored(&["sum(sin(k*x), k, 1, 3)"]);
+    let mut settings = state.session.settings().clone();
+    settings.angle_unit = AngleUnit::Degree;
+    state.session.set_settings(settings);
+    let (id, _) = job(run(&mut state, "plot.add"));
+    done(&mut state, id, result("sin(x) + sin(2*x) + sin(3*x)"));
+    run(&mut state, "plot.trace");
+    let [x, y] = state.plot.cross;
+    let degrees: f64 = (1..=3).map(|k| (f64::from(k) * x).to_radians().sin()).sum();
+    assert!((y - degrees).abs() < 1e-9, "y = {y} at x = {x}");
 }
