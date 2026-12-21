@@ -538,7 +538,7 @@ fn submit(state: &mut AppState, registry: &Registry, then_simplify: bool) -> Vec
     };
     // Substitute on a selected part refuses a target other than the highlighted entry's part.
     if spec.id.as_str() == build::SUBSTITUTE_ID
-        && form.fields.iter().any(|field| field.name == "value")
+        && form::has_field(&form, "value")
         && target.whole_on_part().is_none()
     {
         form.fields[0].error = Some("a part's value applies to the highlighted entry".to_string());

@@ -90,6 +90,12 @@ const UNREADABLE_FIELD: &str = "unreadable";
 const LISTED_PARTS: usize = 5;
 /// The most characters of a part's text the question shows.
 const LISTED_TEXT: usize = 40;
+/// A noun for [`counted`]: one, several.
+const ENTRY: (&str, &str) = ("entry", "entries");
+/// `curve`, for [`counted`].
+const CURVE: (&str, &str) = ("curve", "curves");
+/// `command option`, for [`counted`].
+const OPTION: (&str, &str) = ("command option", "command options");
 
 /// What a file is chosen, written or read for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,7 +361,7 @@ pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Ef
     }
     // `session.open_recent` opens two forms: the unsaved one (an `answer` field) and the recent
     // list (a `file` field).
-    if id == OPEN_RECENT && form.fields.iter().any(|field| field.name == "file") {
+    if id == OPEN_RECENT && form::has_field(form, "file") {
         return submit_recent(state, form);
     }
     submit_unsaved(state, id, form)
@@ -573,9 +579,7 @@ const ANSWER_IGNORE: &str = "Ignore";
 
 /// Whether `form` is the question about unreadable parts.
 fn is_question(form: &FormState) -> bool {
-    form.fields
-        .iter()
-        .any(|field| field.name == UNREADABLE_FIELD)
+    form::has_field(form, UNREADABLE_FIELD)
 }
 
 /// Closes the question about unreadable parts, if it is the open form.
@@ -597,7 +601,7 @@ fn ask(state: &mut AppState, path: PathBuf, text: &str, problems: &[LoadProblem]
     if problems.len() > LISTED_PARTS {
         notes.push(format!("and {} more", problems.len() - LISTED_PARTS));
     }
-    let label = if count_of(problems, LoadPart::Entry) > 0 {
+    let label = if problems.iter().any(|p| p.part == LoadPart::Entry) {
         "Unreadable entries"
     } else {
         "Unreadable parts"
@@ -650,59 +654,48 @@ fn submit_question(state: &mut AppState, form: &FormState) -> Vec<Effect> {
     }
 }
 
-/// How many of `problems` are about `part`.
-fn count_of(problems: &[LoadProblem], part: LoadPart) -> usize {
-    problems.iter().filter(|p| p.part == part).count()
-}
-
-/// `1 entry`, `2 entries`: `count` with the noun's form for it.
-fn counted(count: usize, one: &str, many: &str) -> String {
-    let noun = if count == 1 { one } else { many };
-    format!("{count} {noun}")
+/// How many of `problems` are about `part`, with `noun`'s form for that number — `1 entry`,
+/// `2 entries` — or `None` when there are none.
+fn counted(problems: &[LoadProblem], part: LoadPart, noun: (&str, &str)) -> Option<String> {
+    let count = problems.iter().filter(|p| p.part == part).count();
+    let noun = if count == 1 { noun.0 } else { noun.1 };
+    (count > 0).then(|| format!("{count} {noun}"))
 }
 
 /// What could not be read, by kind: `2 entries`, `1 entry, 1 curve and 1 command option`.
 fn kinds_of(problems: &[LoadProblem]) -> String {
-    let counts: Vec<String> = [
-        (LoadPart::Entry, "entry", "entries"),
-        (LoadPart::Curve, "curve", "curves"),
-        (LoadPart::Origin, "command option", "command options"),
+    let mut counts: Vec<String> = [
+        (LoadPart::Entry, ENTRY),
+        (LoadPart::Curve, CURVE),
+        (LoadPart::Origin, OPTION),
     ]
     .into_iter()
-    .filter_map(|(part, one, many)| {
-        let count = count_of(problems, part);
-        (count > 0).then(|| counted(count, one, many))
-    })
+    .filter_map(|(part, noun)| counted(problems, part, noun))
     .collect();
-    match counts.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-        None => String::new(),
+    let last = counts.pop().unwrap_or_default();
+    if counts.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", counts.join(", "))
     }
 }
 
 /// What opening with `policy` did about `problems`, one phrase for each kind there is.
 fn changes(problems: &[LoadProblem], policy: Unreadable) -> Vec<String> {
-    let entries = count_of(problems, LoadPart::Entry);
-    let curves = count_of(problems, LoadPart::Curve);
-    let origins = count_of(problems, LoadPart::Origin);
-    let mut changes = Vec::new();
-    if entries > 0 {
-        let done = if policy == Unreadable::KeepAsComment {
-            "kept as comments"
-        } else {
-            "ignored"
-        };
-        changes.push(format!("{} {done}", counted(entries, "entry", "entries")));
-    }
-    if curves > 0 {
-        changes.push(format!("{} left out", counted(curves, "curve", "curves")));
-    }
-    if origins > 0 {
-        let entries = counted(origins, "entry", "entries");
-        changes.push(format!("{entries} kept as typed"));
-    }
-    changes
+    let entries_done = if policy == Unreadable::KeepAsComment {
+        "kept as comments"
+    } else {
+        "ignored"
+    };
+    // An unreadable origin is counted by the entry that stays.
+    [
+        (LoadPart::Entry, ENTRY, entries_done),
+        (LoadPart::Curve, CURVE, "left out"),
+        (LoadPart::Origin, ENTRY, "kept as typed"),
+    ]
+    .into_iter()
+    .filter_map(|(part, noun, done)| Some(format!("{} {done}", counted(problems, part, noun)?)))
+    .collect()
 }
 
 /// The question's line for one part: where it is, its text on one short line, and why it could

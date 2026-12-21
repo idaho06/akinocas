@@ -389,6 +389,11 @@ pub(crate) fn step_choice(state: &mut AppState, index: usize, step: i32) {
     }
 }
 
+/// Whether `form` has a field `name`, which tells apart the forms of one command.
+pub(crate) fn has_field(form: &FormState, name: &str) -> bool {
+    form.fields.iter().any(|f| f.name == name)
+}
+
 /// The trimmed text of the field `name` of `form`, or empty when it has none.
 pub(crate) fn field_text(form: &FormState, name: &str) -> String {
     form.fields
