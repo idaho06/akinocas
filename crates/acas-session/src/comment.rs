@@ -1,6 +1,6 @@
 //! Comment markup: reading a stored comment into its size, alignment, text and links,
-//! classifying an author line as a comment, and showing a stored comment as the text that
-//! types it.
+//! classifying an author line as a comment, showing a stored comment as the text that
+//! types it, and storing a plain text as markup.
 //!
 //! A comment is one string with a small markdown-like markup. Links are stored as entry
 //! ids (`#{12}`), so they survive insertions and deletions, and are shown and typed as
@@ -169,6 +169,26 @@ pub fn comment_edit_line(stored: &str, session: &Session) -> String {
     line.push('"');
     line.push_str(&comment_typed(stored, session));
     line
+}
+
+/// The stored markup of a comment that reads as `text`, unformatted and without links: the
+/// characters that markup gives a meaning are escaped, and so are quotes, which the author line
+/// takes as closing a comment. A comment is one line that does not end with a space, so control
+/// characters become spaces and the end is trimmed.
+pub fn plain_comment(text: &str) -> String {
+    let spaced: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut stored = String::with_capacity(spaced.len());
+    for (index, c) in spaced.trim_end().char_indices() {
+        // A `-` means something only at the start, where `->` centers the comment.
+        if matches!(c, '\\' | '*' | '#' | '"') || (index == 0 && c == '-') {
+            stored.push('\\');
+        }
+        stored.push(c);
+    }
+    stored
 }
 
 /// The inline markup of a comment's text, read left to right into spans: escapes, links

@@ -2,6 +2,10 @@
 //! are stored as canonical text, so save → load → save gives the same file. Reading is
 //! forward-tolerant: unknown fields are ignored, and [`migrate`] is the hook where future
 //! format versions add their steps.
+//!
+//! An entry's text, the expressions in how an entry was made and a curve of the plot can each
+//! be unreadable on their own, and [`Unreadable`] says what becomes of them. Every other fault
+//! is about the file as a whole and always refuses it.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -12,6 +16,7 @@ use acas_expr::{Expr, Path, parse_canonical, print_canonical};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::comment::plain_comment;
 use crate::entry::{Body, Entry, EntryId, EntryKind};
 use crate::plot::{Curve, MAX_DISCRETE, MIN_DISCRETE, PanePlace, PlotView};
 use crate::provenance::{ArgValue, Provenance};
@@ -73,6 +78,74 @@ pub enum FileError {
     Serialize(String),
 }
 
+/// What loading a session file does with a part of it that cannot be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The file is refused with the part's [`FileError`].
+    Refuse,
+    /// An entry's text becomes a comment in the entry's place, with its id, so nothing is lost
+    /// and no position moves. Origins and curves are treated as under [`Unreadable::Ignore`].
+    KeepAsComment,
+    /// An unreadable entry is left out, an entry with an unreadable origin stays as if it were
+    /// typed, and an unreadable curve is left out.
+    Ignore,
+}
+
+impl Unreadable {
+    /// Lists `fault` in `problems` so that loading goes on, or, under [`Unreadable::Refuse`],
+    /// fails with the fault's error.
+    fn record(
+        self,
+        problems: &mut Vec<LoadProblem>,
+        part: LoadPart,
+        position: usize,
+        fault: Fault,
+    ) -> Result<(), FileError> {
+        if self == Self::Refuse {
+            return Err(fault.error);
+        }
+        problems.push(LoadProblem {
+            part,
+            position,
+            text: fault.text,
+            reason: fault.reason,
+        });
+        Ok(())
+    }
+}
+
+/// The kind of thing in a session file that can be unreadable on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadPart {
+    /// An entry's own text.
+    Entry,
+    /// How an entry was made: an expression among its command's arguments.
+    Origin,
+    /// A curve of the plot.
+    Curve,
+}
+
+/// A part of a session file that could not be read, and was left out or replaced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadProblem {
+    /// What could not be read.
+    pub part: LoadPart,
+    /// The 1-based position in the file: of the entry, or for a curve among the curves.
+    pub position: usize,
+    /// The text at fault, or the curve's expression when the fault is not in a text.
+    pub text: String,
+    /// Why it could not be read.
+    pub reason: String,
+}
+
+/// What is wrong with a part: the [`LoadProblem`]'s text and reason, and the error that
+/// refuses the file.
+struct Fault {
+    text: String,
+    reason: String,
+    error: FileError,
+}
+
 /// The migration chain: carries a session file's JSON from format version `from` to
 /// [`FORMAT_VERSION`]. The current version needs no step and is returned unchanged; a newer
 /// version is refused (the file may use fields this AkinoCAS does not understand); version 0
@@ -117,8 +190,20 @@ impl Session {
     /// `format_version` and runs [`migrate`], then rebuilds the session — the file's settings,
     /// entries and plot in order, the definitions rebuilt, an empty history, and `last_id` the
     /// largest id among all entry ids, provenance input ids and curve source ids, so new ids
-    /// never collide. Unknown fields are ignored (forward tolerance).
+    /// never collide. Unknown fields are ignored (forward tolerance). A part that cannot be
+    /// read refuses the file.
     pub fn from_json(text: &str) -> Result<Session, FileError> {
+        Self::from_json_with(text, Unreadable::Refuse).map(|(session, _)| session)
+    }
+
+    /// [`Session::from_json`] with a `policy` for the parts that cannot be read. The list holds
+    /// one problem for each, the entries first and then the curves, and is empty under
+    /// [`Unreadable::Refuse`]. The ids of parts left out count for `last_id` and for the id
+    /// rules like any other.
+    pub fn from_json_with(
+        text: &str,
+        policy: Unreadable,
+    ) -> Result<(Session, Vec<LoadProblem>), FileError> {
         let value: Value = serde_json::from_str(text)
             .map_err(|err| FileError::Invalid(format!("not JSON: {err}")))?;
         let Some(object) = value.as_object() else {
@@ -144,7 +229,7 @@ impl Session {
         let value = migrate(value, version)?;
         let body: FileBodyV1 = serde_json::from_value(value)
             .map_err(|err| FileError::Invalid(format!("wrong session file shape: {err}")))?;
-        body.into_session()
+        body.into_session(policy)
     }
 }
 
@@ -180,28 +265,32 @@ impl FileBodyV1 {
     /// Rebuilds the session: the entries in file order (duplicate ids refused), the plot's
     /// curves, view and pane, the definitions rebuilt and an empty history, with `last_id`
     /// the largest id named anywhere (entries, provenance inputs, curve sources). An id above
-    /// [`MAX_ENTRY_ID`] is [`FileError::Invalid`].
-    fn into_session(self) -> Result<Session, FileError> {
+    /// [`MAX_ENTRY_ID`] is [`FileError::Invalid`]. `policy` decides what becomes of the parts
+    /// that cannot be read, which are listed beside the session.
+    fn into_session(self, policy: Unreadable) -> Result<(Session, Vec<LoadProblem>), FileError> {
+        let mut problems = Vec::new();
         let mut entries: Vec<Arc<Entry>> = Vec::with_capacity(self.entries.len());
         let mut seen: HashSet<u64> = HashSet::new();
-        for entry in self.entries {
+        let mut max_id = 0;
+        for (position, entry) in (1..).zip(self.entries) {
             if !seen.insert(entry.id) {
                 return Err(FileError::DuplicateId(EntryId(entry.id)));
             }
-            entries.push(Arc::new(entry.into_entry()?));
+            // Taken from the file, so that a dropped part still holds its ids.
+            max_id = max_id.max(entry.max_id());
+            if let Some(entry) = entry.into_entry(position, policy, &mut problems)? {
+                entries.push(Arc::new(entry));
+            }
         }
-        let (curves, view, pane, last_pane) = parse_plots(self.plots)?;
-        let entry_max = entries
-            .iter()
-            .map(|entry| entry_max_id(entry))
-            .max()
-            .unwrap_or(0);
-        let curve_max = curves
-            .iter()
-            .filter_map(|curve| curve.source.map(|id| id.0))
-            .max()
-            .unwrap_or(0);
-        let max_id = entry_max.max(curve_max);
+        let plot = parse_plots(self.plots)?;
+        let mut curves = Vec::with_capacity(plot.curves.len());
+        for (position, curve) in (1..).zip(plot.curves) {
+            max_id = max_id.max(curve.source.unwrap_or(0));
+            match curve.into_curve() {
+                Ok(curve) => curves.push(curve),
+                Err(fault) => policy.record(&mut problems, LoadPart::Curve, position, fault)?,
+            }
+        }
         if max_id > MAX_ENTRY_ID {
             return Err(FileError::Invalid(format!(
                 "entry id {max_id} is above {MAX_ENTRY_ID}"
@@ -213,11 +302,11 @@ impl FileBodyV1 {
             curves,
         };
         let mut session = Session::from_document(doc, max_id);
-        session.set_plot_view(view);
+        session.set_plot_view(plot.view);
         // The remembered place first: a visible `pane` then overrides it through `set_pane`.
-        session.set_last_pane(last_pane);
-        session.set_pane(pane);
-        Ok(session)
+        session.set_last_pane(plot.last_pane);
+        session.set_pane(plot.pane);
+        Ok((session, problems))
     }
 }
 
@@ -249,26 +338,62 @@ impl EntryV1 {
         }
     }
 
-    fn into_entry(self) -> Result<Entry, FileError> {
+    /// The largest id the entry names: its own, or the largest of its command's input ids (an
+    /// input may name an entry that was deleted; its id must not be issued again).
+    fn max_id(&self) -> u64 {
+        let inputs_max = match &self.provenance {
+            ProvenanceV1::Command { inputs, .. } => inputs.iter().copied().max().unwrap_or(0),
+            ProvenanceV1::Authored => 0,
+        };
+        self.id.max(inputs_max)
+    }
+
+    /// The entry as the session holds it, at `position` in the file; `None` when its text
+    /// cannot be read and `policy` leaves it out. What cannot be read is added to `problems`,
+    /// one problem for an entry at most: an unreadable text hides the origin's faults.
+    fn into_entry(
+        self,
+        position: usize,
+        policy: Unreadable,
+        problems: &mut Vec<LoadProblem>,
+    ) -> Result<Option<Entry>, FileError> {
         let id = EntryId(self.id);
         let body = if self.kind == "comment" {
             Body::Comment(self.text)
         } else {
-            Body::Expr(parse_entry_expr(id, "entry text", &self.text)?)
+            match parse_entry_expr(id, "entry text", &self.text) {
+                Ok(expr) => Body::Expr(expr),
+                Err(fault) => {
+                    let comment = format!("Unreadable ({}): {}", fault.reason, fault.text);
+                    policy.record(problems, LoadPart::Entry, position, fault)?;
+                    return Ok((policy == Unreadable::KeepAsComment).then(|| Entry {
+                        id,
+                        body: Body::Comment(plain_comment(&comment)),
+                        input: None,
+                        provenance: Provenance::Authored,
+                    }));
+                }
+            }
         };
-        let provenance = self.provenance.into_provenance(id)?;
-        Ok(Entry {
+        let provenance = match self.provenance.into_provenance(id) {
+            Ok(provenance) => provenance,
+            Err(fault) => {
+                policy.record(problems, LoadPart::Origin, position, fault)?;
+                Provenance::Authored
+            }
+        };
+        Ok(Some(Entry {
             id,
             body,
             input: self.input,
             provenance,
-        })
+        }))
     }
 }
 
-/// Parses canonical expression text belonging to entry `id`; text that does not parse is
-/// refused as [`FileError::Invalid`], saying which entry and what text.
-fn parse_entry_expr(id: EntryId, what: &str, text: &str) -> Result<Expr, FileError> {
+/// Parses canonical expression text belonging to entry `id`; text that does not parse refuses
+/// the file as [`FileError::Invalid`], saying which entry and what text.
+fn parse_entry_expr(id: EntryId, what: &str, text: &str) -> Result<Expr, Fault> {
     parse_canonical_expr(
         &format!("entry #{}: the {what}", id.0),
         text,
@@ -285,16 +410,6 @@ fn kind_str(kind: EntryKind) -> &'static str {
         EntryKind::Comment => "comment",
         EntryKind::Declaration => "declaration",
     }
-}
-
-/// The largest id an entry names: its own, or the largest of its command's input ids (an input
-/// may name an entry that was deleted; its id must not be issued again).
-fn entry_max_id(entry: &Entry) -> u64 {
-    let inputs_max = match &entry.provenance {
-        Provenance::Command { inputs, .. } => inputs.iter().map(|id| id.0).max().unwrap_or(0),
-        Provenance::Authored => 0,
-    };
-    entry.id.0.max(inputs_max)
 }
 
 /// The `plots` field as written and read: an array that holds one plot. Written only when the
@@ -328,16 +443,16 @@ fn is_beside(place: &PanePlace) -> bool {
     *place == PanePlace::Beside
 }
 
-impl PlotV1 {
-    /// The plot as the session holds it: the curves, the view, the pane's place and the last
-    /// visible place.
-    fn into_plot(self) -> Result<(Vec<Curve>, PlotView, PanePlace, PanePlace), FileError> {
-        let curves = self
-            .curves
-            .into_iter()
-            .map(CurveV1::into_curve)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok((curves, self.view, self.pane, self.last_pane))
+/// The plot of a session file that has none: no curves, the default view, no pane shown and
+/// Beside remembered.
+impl Default for PlotV1 {
+    fn default() -> Self {
+        Self {
+            curves: Vec::new(),
+            view: PlotView::default(),
+            pane: PanePlace::Hidden,
+            last_pane: default_last_pane(),
+        }
     }
 }
 
@@ -392,9 +507,9 @@ impl CurveV1 {
     }
 
     /// The curve as the session holds it: the expression texts parsed as canonical
-    /// expressions and the discrete count range-checked, refused as [`FileError::Plot`] when
-    /// they do not parse or the count is outside [`MIN_DISCRETE`]..=[`MAX_DISCRETE`].
-    fn into_curve(self) -> Result<Curve, FileError> {
+    /// expressions and the discrete count range-checked. A text that does not parse, or a count
+    /// outside [`MIN_DISCRETE`]..=[`MAX_DISCRETE`], refuses the file as [`FileError::Plot`].
+    fn into_curve(self) -> Result<Curve, Fault> {
         let range = self
             .range
             .map(|(min, max)| {
@@ -407,9 +522,13 @@ impl CurveV1 {
         let discrete = match self.discrete {
             Some(count) if (MIN_DISCRETE..=MAX_DISCRETE).contains(&count) => Some(count),
             Some(count) => {
-                return Err(FileError::Plot(format!(
-                    "a curve's discrete count {count} is outside {MIN_DISCRETE}..={MAX_DISCRETE}"
-                )));
+                let reason =
+                    format!("discrete count {count} is outside {MIN_DISCRETE}..={MAX_DISCRETE}");
+                return Err(Fault {
+                    text: self.expr,
+                    error: FileError::Plot(format!("a curve's {reason}")),
+                    reason,
+                });
             }
             None => None,
         };
@@ -444,24 +563,12 @@ enum PanePlaceDef {
     Hidden,
 }
 
-/// Reads the raw `plots` field: the default plot (no curves, the default view, no pane, Beside
-/// remembered) when the field is missing or an empty array, otherwise the first plot's curves,
-/// view, pane and last visible place. The first plot is deserialized as [`PlotV1`] — unknown
-/// fields inside it are ignored — and anything of the wrong shape is refused as
-/// [`FileError::Plot`].
-fn parse_plots(
-    plots: Option<Value>,
-) -> Result<(Vec<Curve>, PlotView, PanePlace, PanePlace), FileError> {
-    let default = || {
-        (
-            Vec::new(),
-            PlotView::default(),
-            PanePlace::Hidden,
-            PanePlace::Beside,
-        )
-    };
+/// Reads the raw `plots` field: the default [`PlotV1`] when the field is missing or an empty
+/// array, otherwise the first plot — unknown fields inside it are ignored. Anything of the
+/// wrong shape is refused as [`FileError::Plot`].
+fn parse_plots(plots: Option<Value>) -> Result<PlotV1, FileError> {
     let Some(plots) = plots else {
-        return Ok(default());
+        return Ok(PlotV1::default());
     };
     let Some(array) = plots.as_array() else {
         return Err(FileError::Plot(
@@ -469,30 +576,31 @@ fn parse_plots(
         ));
     };
     let Some(first) = array.first() else {
-        return Ok(default());
+        return Ok(PlotV1::default());
     };
-    let plot: PlotV1 =
-        serde_json::from_value(first.clone()).map_err(|err| FileError::Plot(err.to_string()))?;
-    plot.into_plot()
+    serde_json::from_value(first.clone()).map_err(|err| FileError::Plot(err.to_string()))
 }
 
-/// Parses one canonical expression text of the plot; text that does not parse is refused as
-/// [`FileError::Plot`].
-fn parse_plot_expr(text: &str, what: &str) -> Result<Expr, FileError> {
+/// Parses one canonical expression text of the plot; text that does not parse refuses the file
+/// as [`FileError::Plot`].
+fn parse_plot_expr(text: &str, what: &str) -> Result<Expr, Fault> {
     parse_canonical_expr(what, text, FileError::Plot)
 }
 
-/// Parses canonical expression text; text that does not parse is refused as `error` applied
-/// to the message `{what} {text:?} does not parse as a canonical expression: {err}`.
+/// Parses canonical expression text; for text that does not parse, the fault's reason is the
+/// parse error without its place, and its error is `error` applied to the message
+/// `{what} {text:?} does not parse as a canonical expression: {err}`.
 fn parse_canonical_expr(
     what: &str,
     text: &str,
     error: fn(String) -> FileError,
-) -> Result<Expr, FileError> {
-    parse_canonical(text).map_err(|err| {
-        error(format!(
+) -> Result<Expr, Fault> {
+    parse_canonical(text).map_err(|err| Fault {
+        text: text.to_string(),
+        reason: err.kind.to_string(),
+        error: error(format!(
             "{what} {text:?} does not parse as a canonical expression: {err}"
-        ))
+        )),
     })
 }
 
@@ -534,7 +642,9 @@ impl ProvenanceV1 {
         }
     }
 
-    fn into_provenance(self, id: EntryId) -> Result<Provenance, FileError> {
+    /// The provenance as the session holds it; the fault is that of the first argument, by
+    /// name, whose expression does not parse.
+    fn into_provenance(self, id: EntryId) -> Result<Provenance, Fault> {
         match self {
             Self::Authored => Ok(Provenance::Authored),
             Self::Command {
@@ -583,7 +693,7 @@ impl ArgV1 {
         }
     }
 
-    fn into_arg(self, id: EntryId) -> Result<ArgValue, FileError> {
+    fn into_arg(self, id: EntryId) -> Result<ArgValue, Fault> {
         match self {
             Self::Int(value) => Ok(ArgValue::Int(value)),
             Self::Text(text) => Ok(ArgValue::Text(text)),
