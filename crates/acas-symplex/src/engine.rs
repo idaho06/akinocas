@@ -7,11 +7,11 @@ use acas_engine::{
     EngineRequest, EngineResponse, Env, EvalSettings, Precision,
 };
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
-use acas_expr::{Expr, Head};
+use acas_expr::{Expr, Head, Name};
 
 use crate::context::{
-    free_names, in_radians, interval_bound_in_radians, radian_settings, rescaled_variables,
-    resolve_units, result_to_degrees, single_var, to_degrees,
+    in_radians, interval_bound_in_radians, radian_settings, rescaled_variables, resolve_units,
+    result_to_degrees, to_degrees, to_radians,
 };
 use crate::ops::lists::EvalMode;
 use crate::{ConvertError, ops};
@@ -93,7 +93,7 @@ impl Engine for SymplexEngine {
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
         if let Some(radian) = &radian
-            && !is_free_unknown(&output.results)
+            && !is_arbitrary_constant_answer(&output.results)
         {
             for result in &mut output.results {
                 *result = result_to_degrees(result, &rescaled, radian);
@@ -182,7 +182,7 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
 }
 
 /// One inner pass on `expr` under the session's angle unit: in degree mode the expression
-/// goes to radians (see [`in_radians`], with no variable rescaled — the expression is already
+/// goes to radians (see [`to_radians`], with no variable rescaled — the expression is already
 /// in the user's degrees), `f` runs it with radian settings (see [`radian_settings`]), and
 /// the value comes back in degrees (see [`to_degrees`]); in radian mode `f` runs on `expr`
 /// with the session settings unchanged.
@@ -193,10 +193,8 @@ fn with_angle_bracket(
 ) -> Result<Expr, EngineError> {
     if settings.angle_unit == AngleUnit::Degree {
         let radian = radian_settings(settings);
-        Ok(to_degrees(
-            &f(&in_radians(expr, &BTreeSet::new()), &radian)?,
-            &radian,
-        ))
+        let radians = to_radians(expr, settings);
+        Ok(to_degrees(&f(&radians, &radian)?, &radian))
     } else {
         f(expr, settings)
     }
@@ -265,7 +263,7 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 /// Whether the answer is the one arbitrary constant of an identity (`x = @1`): it stands for
 /// every value in either angle unit, so scaling it would only obscure it. A constant that
 /// other results mention too does scale, to keep them consistent with each other.
-fn is_free_unknown(results: &[Expr]) -> bool {
+fn is_arbitrary_constant_answer(results: &[Expr]) -> bool {
     matches!(results, [Expr::Node(Head::Eq, sides)]
         if matches!(&sides[..], [_, Expr::Sym(name)] if name.as_str().starts_with('@')))
 }
@@ -296,14 +294,8 @@ fn scale_interval(op: &mut EngineOp, rescaled: &BTreeSet<String>) {
     else {
         return;
     };
-    let unknown = match var {
-        Some(name) => Some(name.as_str()),
-        None => {
-            let free = free_names(expr);
-            single_var(&free)
-        }
-    };
-    if unknown.is_some_and(|name| rescaled.contains(name)) {
+    let vars: Vec<Name> = var.clone().into_iter().collect();
+    if ops::solve::unknown_of(expr, &vars).is_ok_and(|name| rescaled.contains(name)) {
         *lower = interval_bound_in_radians(lower);
         *upper = interval_bound_in_radians(upper);
     }
