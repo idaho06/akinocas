@@ -94,7 +94,7 @@ impl Engine for SymplexEngine {
         }
     }
 
-    /// The union of all nine operation modules' capabilities.
+    /// The union of all operation modules' capabilities.
     fn capabilities(&self) -> Capabilities {
         let all = [
             ops::simplify::capabilities(),

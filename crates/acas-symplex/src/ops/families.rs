@@ -16,6 +16,7 @@
 use std::cmp::Ordering;
 
 use num_bigint::BigInt;
+use num_rational::BigRational;
 use symplex::expr::Ex;
 
 /// One cleaned family value, classified by its shape in the integer parameter.
@@ -44,11 +45,11 @@ fn classify(value: &Ex, param: &Ex) -> Family {
     }
 }
 
-/// What merging two linear families with the same period gives.
+/// What merging two linear families with the same period gives (see the module doc).
 enum Merge {
-    /// `q` is an integer: the second family repeats the first, it drops out.
+    /// The second family repeats the first, it drops out.
     DropSecond,
-    /// `2*q` is an integer: one family of half the period replaces the first.
+    /// One family of half the period replaces the first.
     ReplaceFirst(Ex),
 }
 
@@ -58,19 +59,21 @@ fn same_value(x: &Ex, y: &Ex) -> bool {
     x == y || (x - y).simplify().ratsimp().is_zero_structural()
 }
 
-/// The merge of two linear families with the same period `a` and offsets `b1`, `b2`, when the
-/// rule merges them: `q = (b2 - b1)/a` simplifies to a rational number that is an integer
-/// (the same family, the second drops out) or a half-integer (one family of period `a/2`
-/// whose offset is the smaller in absolute value, the positive one on a tie). Any other `q`
-/// keeps both.
+/// `(x - b)/a` cleaned to a rational number, when it is one: the multiple of the period `a`
+/// that carries the offset `b` to `x`.
+fn offset_quotient(x: &Ex, b: &Ex, a: &Ex) -> Option<BigRational> {
+    ((x - b) / a).simplify().ratsimp().as_rational()
+}
+
+/// The merge of two linear families with the same period `a` and offsets `b1`, `b2`, when
+/// the module rule merges them (see the module doc); `None` keeps both.
 fn merge_pair(a: &Ex, b1: &Ex, b2: &Ex, param: &Ex) -> Option<Merge> {
-    let q = ((b2 - b1) / a).simplify().ratsimp();
-    let r = q.as_rational()?;
-    if r.is_integer() {
+    let q = offset_quotient(b2, b1, a)?;
+    if q.is_integer() {
         return Some(Merge::DropSecond);
     }
     // `q` in lowest terms is not an integer; `2*q` is one exactly when the denominator is 2.
-    if r.denom() != &BigInt::from(2) {
+    if q.denom() != &BigInt::from(2) {
         return None;
     }
     let half_a = (a / 2).simplify().ratsimp();
@@ -105,8 +108,6 @@ pub(crate) fn merge(values: Vec<Ex>, param: &Ex) -> Vec<Ex> {
         })
         .collect();
 
-    // Merge pairs until a full pass changes nothing; a merged family takes the place of the
-    // first of the two, so the order is otherwise kept.
     loop {
         let mut changed = false;
         'pairs: for i in 0..families.len() {
@@ -142,7 +143,6 @@ pub(crate) fn merge(values: Vec<Ex>, param: &Ex) -> Vec<Ex> {
         }
     }
 
-    // Drop a constant solution a linear family already covers: `(c - b)/a` an integer.
     let linears: Vec<(Ex, Ex)> = families
         .iter()
         .filter_map(|(_, family)| match family {
@@ -154,10 +154,9 @@ pub(crate) fn merge(values: Vec<Ex>, param: &Ex) -> Vec<Ex> {
         if !matches!(family, Family::Constant) {
             return true;
         }
-        !linears.iter().any(|(a, b)| {
-            let q = ((value - b) / a).simplify().ratsimp();
-            q.as_rational().is_some_and(|r| r.is_integer())
-        })
+        !linears
+            .iter()
+            .any(|(a, b)| offset_quotient(value, b, a).is_some_and(|q| q.is_integer()))
     });
 
     families.into_iter().map(|(value, _)| value).collect()
