@@ -66,8 +66,8 @@ pub fn run_ordered(
 
 /// Whether the request goes to the engine as one piece: the whole order, angles in degrees, an
 /// operation that does not compose, a leaf expression, or a definition at the root. In degree
-/// mode every request converts the argument of each trig call from degrees to radians, so a
-/// parent that received a child's already converted result would convert it a second time.
+/// mode the engine chooses, from everything in one request, which variables it rescales to
+/// radians, so parts sent one by one can come out in another form than the whole.
 fn sends_whole(req: &EngineRequest) -> bool {
     if req.order == EvalOrder::Whole || req.settings.angle_unit == AngleUnit::Degree {
         return true;
