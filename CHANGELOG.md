@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 — unreleased
+
+### New
+
+- **General solve** (`G`, Algebra ▸ General solve…, MCP `solve_general`): every solution of a
+  periodic equation, as families such as `x = 2*pi*@n1 + pi/6`. With a lower and an upper limit
+  it lists the solutions in that interval instead.
+- **Integer parameters**: `@n1`, `@n2`, … stand for any integer and can be typed, so
+  `sin(pi/6 + 2*pi*@n1)` simplifies to `1/2`. Older versions do not open an entry that holds one.
+
+### Changed
+
+- **Solve** of a periodic equation warns that only its principal solutions are listed. Its
+  answers are the same; the MCP `solve` reply gains a `warning:` line for such an equation.
+
+### Fixed
+
+- Declaring an `@` name, such as `@1`, no longer makes every later evaluation of the session fail.
+
 ## 1.1.0 — 2026-12-20
 
 ### New

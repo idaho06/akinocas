@@ -36,7 +36,7 @@ client to comment its work, so the person watching can follow the expressions an
 
 | Group | Tools |
 |---|---|
-| Algebra | `simplify`, `expand`, `factor`, `approximate`, `solve`, `check`, `substitute` |
+| Algebra | `simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`, `substitute` |
 | Calculus | `derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod` |
 | Entries | `append`, `entry`, `entries`, `define`, `steps`, `undo`, `redo`, `reset` |
 | Declarations | `declare`, `declare_function`, `declare_vector`, `declare_matrix` |

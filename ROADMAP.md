@@ -35,8 +35,6 @@ frozen. Anything that would break either of them waits for 2.0.
 - **More matrix functions**: `charpoly` and `eigenvectors`.
 - **Better solving**: the roots of a trigonometric equation counted and ordered, and more closed
   forms.
-- **Periodic solutions as families**: `sin(x) = 1/2` answers `x = π/6 + 2πk` and
-  `x = 5π/6 + 2πk`, not only the principal values.
 - **Symbolic linear systems of any size**: the generic solution of three equations with symbolic
   coefficients, not only of two.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
