@@ -335,6 +335,62 @@ fn every_command_records_its_arguments() {
 }
 
 #[test]
+fn general_solve_without_limits_takes_the_preferred_variable() {
+    for (entry, var) in [("sin(x) = 1/2", "x"), ("sin(t) = 0", "t")] {
+        let mut state = with_entries(&[entry]);
+        assert_eq!(
+            start(&mut state, "algebra.solve_general").1.op,
+            EngineOp::SolveGeneral {
+                expr: typed(entry),
+                var: Some(Name::new(var)),
+                interval: None,
+            },
+            "{entry}"
+        );
+    }
+}
+
+#[test]
+fn general_solve_appends_its_families_and_shows_the_warning() {
+    let mut state = with_entries(&["sin(x) = 1/2"]);
+    let (id, _) = start(&mut state, "algebra.solve_general");
+    done(
+        &mut state,
+        id,
+        results(&["x = 2*pi*@n1 + pi/6", "x = 2*pi*@n1 + 5*pi/6"]),
+    );
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(status(&state), "General solve(#1)");
+}
+
+#[test]
+fn general_solve_sends_the_limits_of_its_form() {
+    let mut state = with_entries(&["sin(x) = 0"]);
+    let registry = Registry::builtin();
+    update(
+        &mut state,
+        &registry,
+        Action::Run(CommandId::new("algebra.solve_general")),
+    );
+    for (field, text) in [(2, "0"), (3, "2 pi")] {
+        update(
+            &mut state,
+            &registry,
+            Action::FormEdit(field, text.to_string()),
+        );
+    }
+    let (_, request) = job(run(&mut state, "form.submit"));
+    assert_eq!(
+        request.op,
+        EngineOp::SolveGeneral {
+            expr: typed("sin(x) = 0"),
+            var: Some(Name::new("x")),
+            interval: Some((int(0), typed("2 pi"))),
+        }
+    );
+}
+
+#[test]
 fn solve_appends_one_entry_per_root_and_highlights_the_last() {
     let mut state = with_entries(&["x^2 = 4"]);
     let (id, _) = start(&mut state, "algebra.solve");

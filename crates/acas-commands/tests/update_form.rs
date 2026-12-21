@@ -141,6 +141,7 @@ fn text_fields_hold_their_defaults_as_text() {
         ("x^2-x-1", "algebra.factor", &["#1", "Rational", ""]),
         // A Build command's Variables default to the preferred variable.
         ("y^2=4", "algebra.solve", &["#1", "y"]),
+        ("sin y = 0", "algebra.solve_general", &["#1", "y", "", ""]),
     ];
     for (entry, id, expected) in cases {
         let mut state = with_entries(&[entry]);
@@ -420,6 +421,21 @@ fn a_bad_field_keeps_the_form_open_with_the_error_on_it() {
         assert_eq!(state.mode, Mode::Form, "{id} {text}");
         assert!(form(&state).fields[*field].error.is_some(), "{id} {text}");
         assert_eq!(state.session.entries().len(), 1, "{id} {text}");
+    }
+}
+
+#[test]
+fn general_solve_refuses_one_limit_alone() {
+    for (field, blank) in [(2, 3), (3, 2)] {
+        let mut state = with_entries(&["sin(x) = 0"]);
+        run(&mut state, "algebra.solve_general");
+        edit(&mut state, field, "1");
+        assert!(run(&mut state, "form.submit").is_empty());
+        assert_eq!(state.mode, Mode::Form);
+        assert_eq!(
+            form(&state).fields[blank].error.as_deref(),
+            Some("give both bounds, or neither")
+        );
     }
 }
 

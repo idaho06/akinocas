@@ -63,6 +63,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("algebra.expand", Rewrite, &["E"], &[Home, Select]),
     ("algebra.factor", Rewrite, &["F"], &[Home, Select]),
     ("algebra.solve", Build, &["L"], &[Home, Select]),
+    ("algebra.solve_general", Build, &["G"], &[Home, Select]),
     ("algebra.substitute", Rewrite, &["U"], &[Home, Select]),
     ("algebra.approximate", Rewrite, &["X"], &[Home, Select]),
     ("algebra.check", Build, &["K"], &[Home, Select]),
@@ -283,6 +284,7 @@ fn display_names_are_the_status_line_names() {
         ("algebra.expand", "Expand"),
         ("algebra.factor", "Factor"),
         ("algebra.solve", "Solve"),
+        ("algebra.solve_general", "General solve"),
         ("algebra.substitute", "Substitute"),
         ("algebra.approximate", "Approximate"),
         ("algebra.check", "Check"),
@@ -337,6 +339,7 @@ fn commands_say_what_they_apply_to() {
     for (id, applies) in [
         ("algebra.simplify", NeedsExpression),
         ("algebra.solve", NeedsExpression),
+        ("algebra.solve_general", NeedsExpression),
         ("algebra.check", NeedsRelation),
         ("calculus.diff", NeedsExpression),
         ("matrix.det", NeedsExpression),
@@ -476,6 +479,18 @@ fn expand_and_solve_ask_variables_only() {
             "{id}"
         );
     }
+}
+
+#[test]
+fn general_solve_asks_a_variable_and_defaults_to_blank_limits() {
+    assert_eq!(
+        args("algebra.solve_general"),
+        vec![
+            arg("var", "Variable", ArgKind::Var),
+            arg("lower", "Lower limit", expr_default(None)),
+            arg("upper", "Upper limit", expr_default(None)),
+        ]
+    );
 }
 
 #[test]

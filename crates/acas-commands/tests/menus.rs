@@ -85,6 +85,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Expand", "algebra.expand"),
             ("Factor", "algebra.factor"),
             ("Solve…", "algebra.solve"),
+            ("General solve…", "algebra.solve_general"),
             ("Substitute…", "algebra.substitute"),
             ("Approximate…", "algebra.approximate"),
             ("Check", "algebra.check"),
