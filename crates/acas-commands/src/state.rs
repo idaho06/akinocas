@@ -85,9 +85,6 @@ pub struct AppState {
     /// The recent files, newest first, at most [`crate::RECENT_LIMIT`]; the app
     /// fills it from the recent-files file at start-up.
     pub recent: Vec<PathBuf>,
-    /// The path and text of the read file that the open question about unreadable parts is
-    /// about, loaded again with the answer's policy.
-    pub(crate) unreadable: Option<(PathBuf, String)>,
     /// The command waiting for a save to finish (the unsaved form's `Save`).
     pub(crate) after_save: Option<crate::files::Continuation>,
     /// The revision being written by the pending session save, if any.

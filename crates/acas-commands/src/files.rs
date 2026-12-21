@@ -39,8 +39,8 @@
 //!   `unreadable` offers `Keep as comments` (k, the default), `Ignore` (i) and `Cancel` (c).
 //!   `Cancel` and `Esc` only close it. The other two load the text that was read, the file not
 //!   being read again, open it as above with the number of parts in the message, and leave the
-//!   session dirty; they are refused while a job runs. Another read or a demo closes the
-//!   question, and closing a form or replacing the session drops the read text.
+//!   session dirty; they are refused while a job runs. The read text is held by the form, so
+//!   it goes when the form is closed or replaced; another read or a demo closes the question.
 //! - **Open recent** opens the recent form: one choice field `file`, labelled `File`, one
 //!   option per recent path (its full text, letters `1`–`9` then `0`), the first by default.
 //!   With no recent file it says `No recent files`. Its submit reads the chosen path.
@@ -354,17 +354,17 @@ pub(crate) fn close_requested(state: &mut AppState) -> Vec<Effect> {
 
 /// `form.submit` of the unsaved form, the question about unreadable parts or the recent form of
 /// the command `id` (`session.new`, `.open`, `.open_recent` or `app.quit`).
-pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
+pub(crate) fn submit(state: &mut AppState, id: &str, form: FormState) -> Vec<Effect> {
     // `session.open` opens two forms: the unsaved one and the question.
-    if id == OPEN && is_question(form) {
+    if id == OPEN && is_question(&form) {
         return submit_question(state, form);
     }
     // `session.open_recent` opens two forms: the unsaved one (an `answer` field) and the recent
     // list (a `file` field).
-    if id == OPEN_RECENT && form::has_field(form, "file") {
-        return submit_recent(state, form);
+    if id == OPEN_RECENT && form::has_field(&form, "file") {
+        return submit_recent(state, &form);
     }
-    submit_unsaved(state, id, form)
+    submit_unsaved(state, id, &form)
 }
 
 // ---------------------------------------------------------------- the commands
@@ -579,7 +579,7 @@ const ANSWER_IGNORE: &str = "Ignore";
 
 /// Whether `form` is the question about unreadable parts.
 fn is_question(form: &FormState) -> bool {
-    form::has_field(form, UNREADABLE_FIELD)
+    form.unreadable.is_some()
 }
 
 /// Closes the question about unreadable parts, if it is the open form.
@@ -615,14 +615,14 @@ fn ask(state: &mut AppState, path: PathBuf, text: &str, problems: &[LoadProblem]
     form::open_fields(state, CommandId::new(OPEN), vec![field]);
     if let Some(form) = state.form.as_mut() {
         form.notes = notes;
+        form.unreadable = Some((path, text.to_string()));
     }
-    state.unreadable = Some((path, text.to_string()));
 }
 
-/// `form.submit` of the question: `Cancel` closes it; the other answers open the kept text
-/// with their policy, leaving the session dirty, unless a job is running.
-fn submit_question(state: &mut AppState, form: &FormState) -> Vec<Effect> {
-    let policy = match form::field_text(form, UNREADABLE_FIELD).as_str() {
+/// `form.submit` of the question: `Cancel` closes it; the other answers open the form's kept
+/// text with their policy, leaving the session dirty, unless a job is running.
+fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
+    let policy = match form::field_text(&form, UNREADABLE_FIELD).as_str() {
         ANSWER_KEEP => Unreadable::KeepAsComment,
         ANSWER_IGNORE => Unreadable::Ignore,
         _ => {
@@ -631,13 +631,11 @@ fn submit_question(state: &mut AppState, form: &FormState) -> Vec<Effect> {
         }
     };
     if refuse_if_busy(state) {
-        state.form = Some(form.clone());
+        state.form = Some(form);
         return Vec::new();
     }
-    // Taken before the form closes, which drops it.
-    let kept = state.unreadable.take();
     form::close(state);
-    let Some((path, text)) = kept else {
+    let Some((path, text)) = form.unreadable else {
         return Vec::new();
     };
     match Session::from_json_with(&text, policy) {

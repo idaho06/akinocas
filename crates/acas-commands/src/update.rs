@@ -77,8 +77,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   items' commands: the Session settings, zoom, the theme, Quit, About, the copies);
 /// - `SetSetting(setting)` clears the message, then `set_setting` sets the session's
 ///   setting;
-/// - `DemoStart(id)` clears the message, closes the question about an unreadable file unless a
-///   job is running, then starts the demo with that id — a pick in the Help ▸ Demos submenu;
+/// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
+///   Help ▸ Demos submenu;
 /// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
 /// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
@@ -121,11 +121,6 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         }
         Action::DemoStart(id) => {
             state.message = None;
-            // A demo builds on the open session, which an answer would replace. While a job
-            // runs no demo starts, and the question stays.
-            if !state.busy() {
-                files::drop_question(state);
-            }
             demo::start_by_id(state, registry, &id)
         }
         Action::Run(id) => {
@@ -608,7 +603,7 @@ fn submit_app(state: &mut AppState, spec: &CommandSpec, form: form::FormState) -
             declare_form::submit(state, spec, form)
         }
         id @ ("session.new" | "session.open" | "session.open_recent" | "app.quit") => {
-            files::submit(state, id, &form)
+            files::submit(state, id, form)
         }
         "plot.options" => plot::submit_options(state, spec, form),
         "plot.add" => plot::submit_range(state, spec, form),
@@ -1121,11 +1116,9 @@ pub(crate) fn enter_base_mode(state: &mut AppState, mode: Mode) -> Vec<Effect> {
 
 /// Closes every overlay at once — the open form, the palette and the help pane — and forgets
 /// the modes they would return to: `saved_return_modes` is cleared and `return_mode` becomes
-/// Home. The file a question was about is forgotten with the form. The mode itself is the
-/// caller's to set.
+/// Home. The mode itself is the caller's to set.
 pub(crate) fn leave_overlays(state: &mut AppState) {
     state.form = None;
-    state.unreadable = None;
     state.palette = None;
     state.help = None;
     state.saved_return_modes.clear();

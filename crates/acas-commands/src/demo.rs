@@ -31,6 +31,7 @@ use serde::Deserialize;
 
 use crate::args::default_args;
 use crate::effect::{Effect, JobId, run_engine_job};
+use crate::files;
 use crate::registry::Registry;
 use crate::run::{self, SIMPLIFY_ID};
 use crate::spec::{ArgKind, CommandId, CommandKind, CommandSpec, Mode};
@@ -475,7 +476,8 @@ pub fn start(state: &mut AppState, registry: &Registry, demo: Demo) -> Vec<Effec
 /// Starts the demo with `id` from the embedded catalog — a pick in the Help ▸ Demos submenu:
 /// enters the Demo mode and runs the first step. Refused while an engine job runs — the busy
 /// message — and while a demo is already playing, in that order; an unknown id or a catalog
-/// that does not decode sets its error.
+/// that does not decode sets its error. A demo that starts closes the question about an
+/// unreadable file; a refused one leaves it open.
 pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<Effect> {
     if refuse_start(state) {
         return Vec::new();
@@ -491,6 +493,8 @@ pub fn start_by_id(state: &mut AppState, registry: &Registry, id: &str) -> Vec<E
         state.error(format!("unknown demo {id}"));
         return Vec::new();
     };
+    // A demo builds on the open session, which an answer to the question would replace.
+    files::drop_question(state);
     enter_mode(state, Mode::Demo);
     begin(state, registry, demo)
 }

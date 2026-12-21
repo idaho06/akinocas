@@ -10,6 +10,7 @@
 //! [`crate::update()`].
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
@@ -35,6 +36,10 @@ pub struct FormState {
     pub fields: Vec<FormField>,
     /// The focused field's index into `fields`.
     pub focus: usize,
+    /// The path and text of the read file that the question about unreadable parts is about,
+    /// loaded again with the answer's policy; `None` for every other form. It is held here so
+    /// that it goes when the form goes.
+    pub(crate) unreadable: Option<(PathBuf, String)>,
 }
 
 /// One field of a [`FormState`]: its name (the expression field's is `expression`, an
@@ -201,6 +206,7 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
         notes: Vec::new(),
         fields,
         focus,
+        unreadable: None,
     });
     enter_mode(state, Mode::Form);
 }
@@ -216,6 +222,7 @@ pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<
         notes: Vec::new(),
         fields,
         focus: 0,
+        unreadable: None,
     });
     enter_mode(state, Mode::Form);
 }
@@ -512,10 +519,9 @@ pub(crate) fn cancel(state: &mut AppState) {
 }
 
 /// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`;
-/// see [`leave_mode`]). The file a closed question was about is forgotten.
+/// see [`leave_mode`]).
 pub(crate) fn close(state: &mut AppState) {
     state.form = None;
-    state.unreadable = None;
     leave_mode(state);
 }
 
