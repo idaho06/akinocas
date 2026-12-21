@@ -101,10 +101,8 @@ pub enum Item {
 impl Library {
     /// The embedded catalog, decoded once and validated; each call returns an owned clone.
     pub fn embedded() -> Result<Self, String> {
-        match embedded_cached() {
-            Ok(library) => Ok(library.clone()),
-            Err(error) => Err(error.clone()),
-        }
+        static CACHED: OnceLock<Result<Library, String>> = OnceLock::new();
+        CACHED.get_or_init(|| Self::decode(SOURCES)).clone()
     }
 
     /// The catalog decoded from `sources`, one topic per source, in source order.
@@ -143,31 +141,13 @@ impl Item {
     /// "heron(a, b, c)" for a function, "G_N" for a constant, the declared name for a
     /// declaration; None for a comment.
     pub fn signature(&self) -> Option<String> {
-        let Item::Entry { expr, .. } = self else {
-            return None;
-        };
-        let entry = classification(expr)?;
-        if entry.function {
-            let params = entry
-                .params
-                .iter()
-                .map(|param| param.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            Some(format!("{}({params})", entry.name.as_str()))
-        } else {
-            Some(entry.name.as_str().to_string())
+        match self {
+            Item::Entry {
+                expr: Expr::Node(_, children),
+                ..
+            } => children.first().map(print_canonical),
+            _ => None,
         }
-    }
-}
-
-/// The embedded catalog, decoded once; the sources are compile-time constants, so the result
-/// is stable for the life of the process.
-fn embedded_cached() -> Result<&'static Library, String> {
-    static CACHED: OnceLock<Result<Library, String>> = OnceLock::new();
-    match CACHED.get_or_init(|| Library::decode(SOURCES)) {
-        Ok(library) => Ok(library),
-        Err(error) => Err(error.clone()),
     }
 }
 
@@ -280,160 +260,99 @@ fn decode_topic(source: &str, position: usize, existing: &[Topic]) -> Result<Top
     })
 }
 
-/// The optional data an entry carries besides its text, as authored.
-struct EntryFields {
-    doc: Option<String>,
-    example: Option<String>,
-    approximate: Option<bool>,
-    expected: Option<String>,
-    degree_example: Option<String>,
-    degree_expected: Option<String>,
-    plot: Option<String>,
-}
-
-/// One entry table decoded and validated into an item; `topic_id` and the 1-based `number`
-/// cite the item in every error message. An item takes exactly one of `comment` and `entry`:
-/// a comment is non-empty and takes no other key, an entry is decoded by [`decode_entry`].
-fn decode_item(topic_id: &str, number: usize, raw: ItemTable) -> Result<Item, String> {
+/// One item table decoded and validated; `topic_id` and the 1-based `number` cite the item in
+/// every error message. An item takes exactly one of `comment` and `entry`.
+fn decode_item(topic_id: &str, number: usize, mut raw: ItemTable) -> Result<Item, String> {
     let prefix = format!("topic \"{topic_id}\" item {number}");
-    let ItemTable {
-        comment,
-        entry,
-        doc,
-        example,
-        approximate,
-        expected,
-        degree_example,
-        degree_expected,
-        plot,
-    } = raw;
-    let fields = EntryFields {
-        doc,
-        example,
-        approximate,
-        expected,
-        degree_example,
-        degree_expected,
-        plot,
-    };
-    match (comment, entry) {
-        (Some(_), Some(_)) => Err(format!(
-            "{prefix}: an item takes exactly one of comment and entry; both are set"
+    match (raw.comment.take(), raw.entry.take()) {
+        (Some(comment), None) => decode_comment(&prefix, comment, &raw),
+        (None, Some(text)) => decode_entry(&prefix, &text, raw),
+        _ => Err(format!(
+            "{prefix}: an item takes exactly one of comment and entry"
         )),
-        (None, None) => Err(format!(
-            "{prefix}: an item takes exactly one of comment and entry; neither is set"
-        )),
-        (Some(comment), None) => decode_comment(&prefix, comment, &fields),
-        (None, Some(text)) => decode_entry(&prefix, &text, fields),
     }
 }
 
-/// One comment decoded and validated: non-empty, and carrying no other key — a comment holds
-/// no data of its own, so any further field is out of place.
-fn decode_comment(prefix: &str, comment: String, fields: &EntryFields) -> Result<Item, String> {
+/// One comment validated: non-empty, and `rest` holds no other key.
+fn decode_comment(prefix: &str, comment: String, rest: &ItemTable) -> Result<Item, String> {
     if comment.is_empty() {
         return Err(format!("{prefix}: empty comment"));
     }
     let extra = [
-        ("doc", fields.doc.is_some()),
-        ("example", fields.example.is_some()),
-        ("approximate", fields.approximate.is_some()),
-        ("expected", fields.expected.is_some()),
-        ("degree_example", fields.degree_example.is_some()),
-        ("degree_expected", fields.degree_expected.is_some()),
-        ("plot", fields.plot.is_some()),
+        ("doc", rest.doc.is_some()),
+        ("example", rest.example.is_some()),
+        ("approximate", rest.approximate.is_some()),
+        ("expected", rest.expected.is_some()),
+        ("degree_example", rest.degree_example.is_some()),
+        ("degree_expected", rest.degree_expected.is_some()),
+        ("plot", rest.plot.is_some()),
     ];
-    if let Some((field, _)) = extra.iter().find(|(_, set)| *set) {
-        return Err(format!("{prefix}: a comment takes no {field}"));
+    match extra.iter().find(|(_, set)| *set) {
+        Some((field, _)) => Err(format!("{prefix}: a comment takes no {field}")),
+        None => Ok(Item::Comment(comment)),
     }
-    Ok(Item::Comment(comment))
 }
 
-/// One entry decoded and validated; `prefix` cites the item and every error cites the entry's
-/// text or the name it defines. The text must be canonical — parsing and printing it back
-/// gives it unchanged — and a definition or a declaration. The results come in pairs, an
-/// approximation needs an example to run, and a function definition needs an example where a
-/// constant or a declaration needs none.
-fn decode_entry(prefix: &str, text: &str, fields: EntryFields) -> Result<Item, String> {
-    let EntryFields {
-        doc,
-        example,
-        approximate,
-        expected,
-        degree_example,
-        degree_expected,
-        plot,
-    } = fields;
-    let doc = match doc {
-        Some(doc) if !doc.is_empty() => doc,
-        Some(_) => return Err(format!("{prefix}: entry \"{text}\" has an empty doc")),
-        None => return Err(format!("{prefix}: entry \"{text}\" has no doc")),
+/// One entry validated; every error cites the entry's text. The text is canonical and a
+/// definition or a declaration, the results come in pairs, and an approximation or a function
+/// definition needs an example.
+fn decode_entry(prefix: &str, text: &str, raw: ItemTable) -> Result<Item, String> {
+    let fail = |what: String| format!("{prefix}: entry \"{text}\" {what}");
+    let Some(doc) = raw.doc.filter(|doc| !doc.is_empty()) else {
+        return Err(fail("has no doc".to_string()));
     };
-    let expr = parse_canonical(text)
-        .map_err(|error| format!("{prefix}: entry \"{text}\" does not parse: {error}"))?;
+    let expr = parse_canonical(text).map_err(|error| fail(format!("does not parse: {error}")))?;
     let printed = print_canonical(&expr);
     if printed != text {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" is not canonical text; it prints as \"{printed}\""
-        ));
+        return Err(fail(format!(
+            "is not canonical text; it prints as \"{printed}\""
+        )));
     }
     let Some(classified) = classification(&expr) else {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" is not a definition or a declaration"
-        ));
+        return Err(fail("is not a definition or a declaration".to_string()));
     };
-    if example.is_some() && expected.is_none() {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" has an example without an expected result"
-        ));
+    for (example_key, example, expected_key, expected) in [
+        ("example", &raw.example, "expected", &raw.expected),
+        (
+            "degree_example",
+            &raw.degree_example,
+            "degree_expected",
+            &raw.degree_expected,
+        ),
+    ] {
+        match (example, expected) {
+            (Some(_), None) => {
+                return Err(fail(format!("has {example_key} without {expected_key}")));
+            }
+            (None, Some(_)) => {
+                return Err(fail(format!("has {expected_key} without {example_key}")));
+            }
+            (_, Some(expected)) => {
+                parse_canonical(expected).map_err(|error| {
+                    fail(format!("has {expected_key} that does not parse: {error}"))
+                })?;
+            }
+            (None, None) => {}
+        }
     }
-    if expected.is_some() && example.is_none() {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" has an expected result without an example"
-        ));
-    }
-    if degree_example.is_some() && degree_expected.is_none() {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" has a degree_example without a degree_expected"
-        ));
-    }
-    if degree_expected.is_some() && degree_example.is_none() {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" has a degree_expected without a degree_example"
-        ));
-    }
-    if approximate.unwrap_or(false) && example.is_none() {
-        return Err(format!(
-            "{prefix}: entry \"{text}\" is approximate without an example"
-        ));
-    }
-    if classified.function && example.is_none() {
-        return Err(format!(
-            "{prefix}: the function \"{}\" needs an example",
-            classified.name.as_str()
-        ));
-    }
-    if let Some(expected) = &expected {
-        parse_canonical(expected).map_err(|error| {
-            format!(
-                "{prefix}: entry \"{text}\" has an expected result that does not parse: {error}"
-            )
-        })?;
-    }
-    if let Some(degree_expected) = &degree_expected {
-        parse_canonical(degree_expected).map_err(|error| {
-            format!("{prefix}: entry \"{text}\" has a degree_expected that does not parse: {error}")
-        })?;
+    let approximate = raw.approximate.unwrap_or(false);
+    if raw.example.is_none() && (approximate || classified.function) {
+        let why = if approximate {
+            "is approximate"
+        } else {
+            "is a function"
+        };
+        return Err(fail(format!("{why} and needs an example")));
     }
     Ok(Item::Entry {
         expr,
         doc,
-        example,
-        approximate: approximate.unwrap_or(false),
-        expected,
-        degree_example,
-        degree_expected,
-        plot,
+        example: raw.example,
+        approximate,
+        expected: raw.expected,
+        degree_example: raw.degree_example,
+        degree_expected: raw.degree_expected,
+        plot: raw.plot,
     })
 }
 
