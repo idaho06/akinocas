@@ -1,9 +1,8 @@
 //! The plot commands: `P` adds the highlighted entry — or the selected part — to the plot, with
 //! the session's definitions expanded; it takes the expression as written and needs the engine
 //! only for one that cannot be plotted so. The first `P` opens the pane at its last visible
-//! place and enters Plot mode. Plot mode's keys and the
-//! pane's mouse actions live in `mode`; the forms of `plot.options` and of a parametric
-//! `plot.add` live in `forms`.
+//! place and enters Plot mode. Plot mode's keys and the pane's mouse actions live in `mode`; the
+//! forms of `plot.options` and of a parametric `plot.add` live in `forms`.
 
 mod forms;
 mod mode;
@@ -102,9 +101,8 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// expression to plot by [`acas_plot::plot_targets`] (a `vector(…)` family, a point set, a
 /// list), each classified and compiled as acas-plot says. A target whose definitions cannot be
 /// expanded is refused with `Plot: <reason>` and nothing changes — no curve, no pane, no mode.
-/// The pane
-/// opens where it was last visible when it is Hidden, Beside at first. When any target is
-/// parametric, ALL the curves first wait for the range form of the first parametric target's
+/// The pane opens where it was last visible when it is Hidden, Beside at first. When any target
+/// is parametric, ALL the curves first wait for the range form of the first parametric target's
 /// parameter — nothing is added yet — which opens at once, or once an open form closes (see
 /// [`add_targets`]); the form's submit adds them.
 /// An expanded expression that cannot be plotted, such as `diff(x^2, x)`, and every expression
@@ -114,9 +112,6 @@ pub(crate) fn run(state: &mut AppState, id: &str) -> Option<Vec<Effect>> {
 /// [`Effect::RunEngine`], the effects of the mode change into Plot mode (a playing demo stopped
 /// on the way), or no effects.
 pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
-    if state.prefs.simplify_first && refuse_if_busy(state) {
-        return Vec::new();
-    }
     let Some(expr) = highlighted_expr_ref(state) else {
         return Vec::new();
     };
@@ -129,20 +124,19 @@ pub(crate) fn add(state: &mut AppState) -> Vec<Effect> {
             return Vec::new();
         }
     };
-    if !state.prefs.simplify_first {
-        if let Ok(targets) = plot_targets_of(state, &expanded) {
-            return add_targets(state, targets, source);
-        }
-        if refuse_if_busy(state) {
-            return Vec::new();
-        }
+    if !state.prefs.simplify_first
+        && let Ok(targets) = plot_targets_of(state, &expanded)
+    {
+        return add_targets(state, targets, source);
+    }
+    if refuse_if_busy(state) {
+        return Vec::new();
     }
     crate::run::start_plot_simplify(state, expanded, source)
 }
 
-/// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded,
-/// split, classified and compiled as [`add`] does with its target, and added as
-/// the source entry `source`'s curves — a parametric result through its range form. A result
+/// The reply of a `plot.add` Simplify job: the engine's first result `expr` is expanded, split,
+/// classified and compiled as [`add`] does with its target, and added as the source entry `source`'s curves — a parametric result through its range form. A result
 /// that cannot be plotted is refused with `Plot: <reason>` and nothing changes. The engine's
 /// `note` or `warning`, when there is one, is shown once the curves are decided — the warning as
 /// a warning, winning over the note (see [`AppState::show_engine_note`]). A job's reply finds
