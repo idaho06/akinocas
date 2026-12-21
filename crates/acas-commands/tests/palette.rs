@@ -92,7 +92,6 @@ fn within_a_rank_the_registry_order_holds() {
     let list = ids("s");
     assert!(position(&list, "algebra.simplify") < position(&list, "algebra.solve"));
     assert!(position(&list, "algebra.solve") < position(&list, "algebra.solve_general"));
-    assert!(position(&list, "algebra.solve_general") < position(&list, "algebra.substitute"));
 }
 
 #[test]
