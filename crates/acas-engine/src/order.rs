@@ -159,10 +159,8 @@ impl<E: Engine> Walker<'_, E> {
         let bound = self.lookup.passed_variables(node);
         if let Expr::Node(_, children) = node {
             for (i, child) in children.iter_mut().enumerate() {
-                if !bound.is_empty() && self.req.env.holds_any(&self.lookup, child, &bound) {
-                    continue;
-                }
-                if matches!(roles[i], None | Some(BinderRole::Outside)) {
+                let kept = !bound.is_empty() && self.req.env.holds_any(&self.lookup, child, &bound);
+                if !kept && matches!(roles[i], None | Some(BinderRole::Outside)) {
                     self.reduce(child)?;
                 }
             }
