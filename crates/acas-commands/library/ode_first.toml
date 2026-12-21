@@ -1,0 +1,51 @@
+[library]
+format = 1
+id = "ode_first"
+area = "Differential equations"
+title = "First-order equations"
+description = "Solutions of first-order equations, general with a constant c or through a point."
+
+[[library.entries]]
+comment = "Linear: y' + p*y = q, with p and q expressions in x."
+
+[[library.entries]]
+entry = "linear_ode(p, q, x, c) := (c + int(q*e^int(p, x), x))/e^int(p, x)"
+doc = "The general solution y of y' + p*y = q."
+example = "linear_ode(1, x, x, c)"
+expected = "c*e^-x + x - 1"
+
+[[library.entries]]
+entry = "linear_ivp(p, q, x, a, b) := (b + int(iterate(q, x, u_, 1)*e^int(iterate(p, x, w_, 1), w_, a, u_), u_, a, x))/e^int(iterate(p, x, w_, 1), w_, a, x)"
+doc = "The solution with y = b at x = a."
+example = "linear_ivp(1, x, x, 0, 1)"
+expected = "2*e^-x + x - 1"
+
+[[library.entries]]
+comment = "Separable: y' = p*q, with p in x and q in y. The answers are equations in x and y."
+
+[[library.entries]]
+entry = "separable_ode(p, q, x, y, c) := int(1/q, y) = int(p, x) + c"
+doc = "The general solution of y' = p*q."
+example = "separable_ode(x, y^2, x, y, c)"
+expected = "-(1/y) = c + x^2/2"
+
+[[library.entries]]
+entry = "separable_ivp(p, q, x, y, a, b) := int(1/iterate(q, y, u_, 1), u_, b, y) = int(iterate(p, x, w_, 1), w_, a, x)"
+doc = "The solution with y = b at x = a."
+example = "separable_ivp(x, 1, x, y, 0, 1)"
+expected = "y - 1 = x^2/2"
+
+[[library.entries]]
+comment = "Exact: p + q*y' = 0 with diff(p, y) = diff(q, x), which **exact_test** checks."
+
+[[library.entries]]
+entry = "exact_test(p, q, x, y) := diff(p, y) - diff(q, x)"
+doc = "Zero when the equation is exact."
+example = "exact_test(2*x*y, x^2, x, y)"
+expected = "0"
+
+[[library.entries]]
+entry = "exact_ode(p, q, x, y, c) := int(p, x) + int(q - diff(int(p, x), y), y) = c"
+doc = "The general solution of an exact equation."
+example = "exact_ode(2*x*y, x^2 + 1, x, y, c)"
+expected = "x^2*y + y = c"

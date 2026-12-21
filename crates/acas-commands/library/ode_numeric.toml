@@ -1,0 +1,62 @@
+[library]
+format = 1
+id = "ode_numeric"
+area = "Differential equations"
+title = "Numerical solutions"
+description = "Step-by-step solutions of y' = r, with r an expression in x and y, from y = b at x = a."
+
+[[library.entries]]
+comment = "Each gives the list of points [x, y] of n steps of length h: Approximate it, then plot the dots."
+
+[[library.entries]]
+entry = "ode_euler(r, x, y, a, b, h, n) := iterates([element(v_, 1) + h, element(v_, 2) + h*iterate(iterate(r, x, element(v_, 1), 1), y, element(v_, 2), 1)], v_, [a, b], n)"
+doc = "Euler's method."
+example = "ode_euler(x + y, x, y, 0, 1, 1/10, 2)"
+expected = "[[0, 1], [1/10, 11/10], [1/5, 61/50]]"
+plot = "ode_euler(x + y, x, y, 0, 1, 1/10, 5)"
+
+[[library.entries]]
+entry = "ode_at(r, x, y, u, v) := iterate(iterate(r, x, u, 1), y, v, 1)"
+doc = "The value of r at x = u and y = v."
+example = "ode_at(x + y, x, y, 1, 2)"
+expected = "3"
+
+[[library.entries]]
+entry = "ode_heun(r, x, y, a, b, h, n) := iterates([element(v_, 1) + h, element(v_, 2) + h/2*(ode_at(r, x, y, element(v_, 1), element(v_, 2)) + ode_at(r, x, y, element(v_, 1) + h, element(v_, 2) + h*ode_at(r, x, y, element(v_, 1), element(v_, 2))))], v_, [a, b], n)"
+doc = "Heun's method, the improved Euler method."
+example = "ode_heun(x + y, x, y, 0, 1, 1/10, 2)"
+expected = "[[0, 1], [1/10, 111/100], [1/5, 24841/20000]]"
+
+[[library.entries]]
+entry = "rk_k2(r, x, y, u, v, h) := ode_at(r, x, y, u + h/2, v + h/2*ode_at(r, x, y, u, v))"
+doc = "The second slope of a Runge–Kutta step."
+example = "rk_k2(y, x, y, 0, 1, 1/10)"
+expected = "21/20"
+
+[[library.entries]]
+entry = "rk_k3(r, x, y, u, v, h) := ode_at(r, x, y, u + h/2, v + h/2*rk_k2(r, x, y, u, v, h))"
+doc = "The third slope of a Runge–Kutta step."
+example = "rk_k3(y, x, y, 0, 1, 1/10)"
+expected = "421/400"
+
+[[library.entries]]
+entry = "rk_step(r, x, y, u, v, h) := v + h/6*(ode_at(r, x, y, u, v) + 2*rk_k2(r, x, y, u, v, h) + 2*rk_k3(r, x, y, u, v, h) + ode_at(r, x, y, u + h, v + h*rk_k3(r, x, y, u, v, h)))"
+doc = "The next y of a Runge–Kutta step from [u, v]."
+example = "rk_step(y, x, y, 0, 1, 1/10)"
+expected = "265241/240000"
+
+[[library.entries]]
+entry = "ode_rk(r, x, y, a, b, h, n) := iterates([element(v_, 1) + h, rk_step(r, x, y, element(v_, 1), element(v_, 2), h)], v_, [a, b], n)"
+doc = "The fourth-order Runge–Kutta method."
+example = "ode_rk(y, x, y, 0, 1, 1/10, 1)"
+expected = "[[0, 1], [1/10, 265241/240000]]"
+plot = "ode_rk(x + y, x, y, 0, 1, 1/10, 3)"
+
+[[library.entries]]
+comment = "One step of the Picard iteration: from an approximation p of y to a better one."
+
+[[library.entries]]
+entry = "picard(r, x, y, p, a, b) := b + int(iterate(iterate(r, x, u_, 1), y, iterate(p, x, u_, 1), 1), u_, a, x)"
+doc = "The next Picard approximation after p."
+example = "picard(x + y, x, y, 1 + x, 0, 1)"
+expected = "x^2 + x + 1"

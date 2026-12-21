@@ -1,0 +1,46 @@
+[library]
+format = 1
+id = "ode_second"
+area = "Differential equations"
+title = "Second-order equations"
+description = "Linear second-order equations with constant coefficients: a*y'' + b*y' + c*y = 0."
+
+[[library.entries]]
+comment = "@1 and @2 are the arbitrary constants."
+
+[[library.entries]]
+entry = "ode2_disc(a, b, c) := b^2 - 4*a*c"
+doc = "The discriminant: positive for two exponentials, zero for a double root, negative for oscillations."
+example = "ode2_disc(1, 2, 5)"
+expected = "-16"
+
+[[library.entries]]
+entry = "ode2(a, b, c, x) := piecewise((@1 + @2*x)*e^(-b*x/(2*a)), ode2_disc(a, b, c) = 0, piecewise(@1*e^((-b + sqrt(ode2_disc(a, b, c)))*x/(2*a)) + @2*e^((-b - sqrt(ode2_disc(a, b, c)))*x/(2*a)), ode2_disc(a, b, c) > 0, e^(-b*x/(2*a))*(@1*cos(sqrt(-ode2_disc(a, b, c))*x/(2*a)) + @2*sin(sqrt(-ode2_disc(a, b, c))*x/(2*a)))))"
+doc = "The general solution, for numbers a, b and c."
+example = "ode2(1, 0, 1, x)"
+expected = "@1*cos(x) + @2*sin(x)"
+
+[[library.entries]]
+comment = "A particular solution for the right side r, from two solutions u and v of the equation with 0."
+
+[[library.entries]]
+entry = "wronskian(u, v, x) := u*diff(v, x) - v*diff(u, x)"
+doc = "The Wronskian of u and v."
+example = "wronskian(cos(x), sin(x), x)"
+expected = "1"
+
+[[library.entries]]
+entry = "ode2_part(u, v, a, r, x) := v*int(u*r/(a*wronskian(u, v, x)), x) - u*int(v*r/(a*wronskian(u, v, x)), x)"
+doc = "A particular solution of a*y'' + b*y' + c*y = r."
+example = "ode2_part(e^x, e^(-x), 1, x, x)"
+expected = "-x"
+
+[[library.entries]]
+comment = "Oscillator: y'' + 2*d*y' + w^2*y = 0 with y = y_0 and y' = 0 at t = 0, for d < w."
+
+[[library.entries]]
+entry = "oscillator(y_0, d, w, t) := y_0*e^(-d*t)*(cos(sqrt(w^2 - d^2)*t) + d/sqrt(w^2 - d^2)*sin(sqrt(w^2 - d^2)*t))"
+doc = "The damped oscillation released at y_0."
+example = "oscillator(2, 0, 3, pi)"
+expected = "-2"
+plot = "oscillator(2, 1/5, 3, t)"
