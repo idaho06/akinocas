@@ -355,3 +355,57 @@ fn an_integer_variable_stays_an_integer() {
 fn an_identity_names_its_unknown_with_a_plain_constant() {
     assert_eq!(solve("sin(x)^2 + cos(x)^2 = 1"), ["x = @1"]);
 }
+
+#[test]
+fn a_family_that_is_a_bare_integer_parameter_is_converted() {
+    assert_eq!(general("sin(pi*x) = 0", None), ["x = 180*@n1/pi"]);
+    assert_eq!(general("sin(180*x) = 0", None), ["x = @n1"]);
+}
+
+#[test]
+fn a_parameter_of_an_angle_keeps_its_meaning_in_calculus() {
+    assert_eq!(simplify("lim(sin(y*x)/x, x, 0)"), "pi*y/180");
+    let derivative = simplify("diff(sin(y*x), x)");
+    let step = 1e-3;
+    let quotient =
+        |text: &str| (value_at(text, X + step) - value_at(text, X - step)) / (2.0 * step);
+    assert_close(
+        value_at(&derivative, X),
+        quotient("sin(y*x)"),
+        1e-5,
+        &derivative,
+    );
+    let integral = simplify("int(cos(y*x), x)");
+    assert_close(
+        quotient(&integral),
+        value_at("cos(y*x)", X),
+        1e-5,
+        &integral,
+    );
+    let series = simplify("taylor(sin(y*x), x, 0, 3)");
+    assert_close(
+        value_at(&series, 0.1),
+        value_at("sin(y*x)", 0.1),
+        1e-5,
+        &series,
+    );
+}
+
+#[test]
+fn a_solution_holds_the_other_angle() {
+    assert_eq!(solve("sin(x + y) = 1/2"), ["x = 30 - y", "x = 150 - y"]);
+}
+
+#[test]
+fn a_variable_with_a_declared_bound_keeps_its_degrees() {
+    let settings = EvalSettings {
+        assumptions: vec![Assumption::parse("a > 30").expect("a bound")],
+        ..degree()
+    };
+    let response = run_in(
+        simplify_op("sin(2*a)", TrigMode::Expand),
+        settings,
+        Env::default(),
+    );
+    assert_eq!(canonical_one(response), "sin(2*a)");
+}
