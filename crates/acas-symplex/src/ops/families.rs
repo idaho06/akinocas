@@ -98,7 +98,7 @@ fn smaller_abs_offset(b1: &Ex, b2: &Ex) -> Ex {
 
 /// The estimated number of solutions the cleaned family values have in `[lo, hi]`: each linear
 /// family `a*n + b` contributes about `(hi - lo) / |a|` solutions, a constant one when it lies
-/// in the interval, and a family that is not linear is not estimated. Used to refuse an
+/// in the interval, and a family that is not linear is not estimated. It serves to refuse an
 /// interval that would list too many solutions when symplex cannot enumerate them.
 pub(crate) fn estimate_in_interval(values: &[Ex], param: &Ex, lo: f64, hi: f64) -> f64 {
     values
