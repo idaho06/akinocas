@@ -27,13 +27,13 @@ impl SymplexEngine {
 
 impl Engine for SymplexEngine {
     /// The symplex boundary of a request: definitions expand and units resolve here so no
-    /// operation sees them ([`expand_op`], [`resolve_units_op`]; for SolveGeneral with an
-    /// interval the limits are prepared like the expression, see [`prep_exprs_mut`]). Command
+    /// operation sees them (`expand_op`, `resolve_units_op`; for SolveGeneral with an
+    /// interval the limits are prepared like the expression, see `prep_exprs_mut`). Command
     /// forms and integer calls are evaluated where an operation expects values, before the
-    /// dispatch to its module ([`evaluate_lists`], [`evaluate_integers`]), and for Simplify a
-    /// second pass over its results follows ([`evaluate_deferred`]); each step documents its
+    /// dispatch to its module (`evaluate_lists`, `evaluate_integers`), and for Simplify a
+    /// second pass over its results follows (`evaluate_deferred`); each step documents its
     /// own exemptions. After a successful operation the results are expanded again
-    /// ([`expand_results`]) and the session's precision applied to them. The cancel token is
+    /// (`expand_results`) and the session's precision applied to them. The cancel token is
     /// not used yet (the worker enforces the time limit). Conversion errors map to
     /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
