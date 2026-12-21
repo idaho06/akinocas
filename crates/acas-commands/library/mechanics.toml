@@ -1,0 +1,122 @@
+[library]
+format = 1
+id = "mechanics"
+area = "Physics"
+title = "Mechanics"
+description = "Motion, forces, energy and orbits, in SI units."
+
+[[library.entries]]
+comment = "Motion with constant acceleration a from the position x_0 with the speed v_0."
+
+[[library.entries]]
+entry = "position(x_0, v_0, a, t) := x_0 + v_0*t + a*t^2/2"
+doc = "The position at the time t."
+example = "position(0, 2, 3, 4)"
+expected = "32"
+plot = "position(0, 5, -9.81, t)"
+
+[[library.entries]]
+entry = "velocity(v_0, a, t) := v_0 + a*t"
+doc = "The speed at the time t."
+example = "velocity(2, 3, 4)"
+expected = "14"
+
+[[library.entries]]
+entry = "stopping(v, a) := v^2/(2*a)"
+doc = "The distance to stop from the speed v with the deceleration a."
+example = "stopping(20, 5)"
+expected = "40"
+
+[[library.entries]]
+comment = "Projectile with the speed v at the angle theta, with the gravity g (9.81 on Earth)."
+
+[[library.entries]]
+entry = "projectile(v, theta, g, t) := [v*cos(theta)*t, v*sin(theta)*t - g*t^2/2]"
+doc = "The path, a curve in t."
+example = "projectile(20, pi/6, 10, 1)"
+expected = "[10*sqrt(3), 5]"
+plot = "projectile(20, pi/4, 9.81, t)"
+
+[[library.entries]]
+entry = "range_projectile(v, theta, g) := v^2*sin(2*theta)/g"
+doc = "The distance reached on level ground."
+example = "range_projectile(20, pi/4, 10)"
+expected = "40"
+degree_example = "range_projectile(20, 45, 10)"
+degree_expected = "40"
+
+[[library.entries]]
+entry = "height_projectile(v, theta, g) := (v*sin(theta))^2/(2*g)"
+doc = "The greatest height."
+example = "height_projectile(20, pi/6, 10)"
+expected = "5"
+degree_example = "height_projectile(20, 30, 10)"
+degree_expected = "5"
+
+[[library.entries]]
+comment = "Energy and circular motion."
+
+[[library.entries]]
+entry = "E_kinetic(m, v) := m*v^2/2"
+doc = "The kinetic energy."
+example = "E_kinetic(2, 3)"
+expected = "9"
+
+[[library.entries]]
+entry = "E_potential(m, g, h) := m*g*h"
+doc = "The potential energy at the height h."
+example = "E_potential(2, 10, 5)"
+expected = "100"
+
+[[library.entries]]
+entry = "E_spring(k, x) := k*x^2/2"
+doc = "The energy of a spring with the constant k stretched by x."
+example = "E_spring(100, 1/10)"
+expected = "1/2"
+
+[[library.entries]]
+entry = "F_centripetal(m, v, r) := m*v^2/r"
+doc = "The force that keeps the mass m on a circle of radius r."
+example = "F_centripetal(2, 3, 6)"
+expected = "3"
+
+[[library.entries]]
+entry = "collide(m_1, v_1, m_2, v_2) := [((m_1 - m_2)*v_1 + 2*m_2*v_2)/(m_1 + m_2), ((m_2 - m_1)*v_2 + 2*m_1*v_1)/(m_1 + m_2)]"
+doc = "The two speeds after an elastic collision."
+example = "collide(1, 2, 1, 0)"
+expected = "[0, 2]"
+
+[[library.entries]]
+comment = "Gravitation. M is the mass of the central body, 5.972*10^24 kg for the Earth."
+
+[[library.entries]]
+entry = "G_N := 6.67430*10^-11"
+doc = "The Newtonian constant of gravitation, in m^3/(kg*s^2)."
+
+[[library.entries]]
+entry = "F_gravity(m_1, m_2, r) := G_N*m_1*m_2/r^2"
+doc = "The attraction of two masses at the distance r."
+example = "F_gravity(5.972*10^24, 70, 6.371*10^6)"
+approximate = true
+expected = "687.398"
+
+[[library.entries]]
+entry = "v_escape(M, r) := sqrt(2*G_N*M/r)"
+doc = "The escape speed at the distance r from the centre."
+example = "v_escape(5.972*10^24, 6.371*10^6)"
+approximate = true
+expected = "11186"
+
+[[library.entries]]
+entry = "v_orbit(M, r) := sqrt(G_N*M/r)"
+doc = "The speed of a circular orbit of radius r."
+example = "v_orbit(5.972*10^24, 6.771*10^6)"
+approximate = true
+expected = "7672.49"
+
+[[library.entries]]
+entry = "T_orbit(M, a) := 2*pi*sqrt(a^3/(G_N*M))"
+doc = "The period of an orbit with the semi-major axis a."
+example = "T_orbit(5.972*10^24, 4.2164*10^7)"
+approximate = true
+expected = "86164.8"

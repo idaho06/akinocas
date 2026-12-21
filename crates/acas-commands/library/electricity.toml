@@ -1,0 +1,97 @@
+[library]
+format = 1
+id = "electricity"
+area = "Physics"
+title = "Electricity and circuits"
+description = "Coulomb's law, resistors, capacitors and RLC circuits, in SI units."
+
+[[library.entries]]
+comment = "Fields and forces of charges."
+
+[[library.entries]]
+entry = "epsilon_0 := 8.8541878188*10^-12"
+doc = "The electric constant, in F/m."
+
+[[library.entries]]
+entry = "F_coulomb(q_1, q_2, r) := q_1*q_2/(4*pi*epsilon_0*r^2)"
+doc = "The force between two charges, positive when they repel."
+example = "F_coulomb(10^-6, 10^-6, 1)"
+approximate = true
+expected = "0.00898755"
+
+[[library.entries]]
+entry = "E_charge(q, r) := q/(4*pi*epsilon_0*r^2)"
+doc = "The electric field at r from the charge q."
+example = "E_charge(10^-9, 1)"
+approximate = true
+expected = "8.98755"
+
+[[library.entries]]
+entry = "C_plates(A, d) := epsilon_0*A/d"
+doc = "The capacitance of two plates of the area A at the distance d."
+example = "C_plates(1, 10^-3)"
+approximate = true
+expected = "0.00000000885419"
+
+[[library.entries]]
+comment = "Circuits: U voltage, R resistance, C capacitance and L inductance."
+
+[[library.entries]]
+entry = "parallel(a, b) := a*b/(a + b)"
+doc = "Two resistors in parallel, or two capacitors in series."
+example = "parallel(6, 3)"
+expected = "2"
+
+[[library.entries]]
+entry = "divider(U, a, b) := U*b/(a + b)"
+doc = "The voltage across b in series with a."
+example = "divider(12, 1, 3)"
+expected = "9"
+
+[[library.entries]]
+entry = "P_resistor(U, R) := U^2/R"
+doc = "The power in the resistance R."
+example = "P_resistor(10, 5)"
+expected = "20"
+
+[[library.entries]]
+entry = "charge_rc(U, R, C, t) := U*(1 - e^(-t/(R*C)))"
+doc = "The voltage of a charging capacitor."
+example = "charge_rc(10, 1, 1, 1)"
+expected = "10 - 10*(1/e)"
+plot = "charge_rc(10, 1, 1, t)"
+
+[[library.entries]]
+entry = "discharge_rc(U, R, C, t) := U*e^(-t/(R*C))"
+doc = "The voltage of a discharging capacitor."
+example = "discharge_rc(10, 1, 1, 1)"
+expected = "10*(1/e)"
+plot = "discharge_rc(10, 1, 1, t)"
+
+[[library.entries]]
+entry = "E_capacitor(C, U) := C*U^2/2"
+doc = "The energy of a capacitor."
+example = "E_capacitor(2, 3)"
+expected = "9"
+
+[[library.entries]]
+entry = "E_inductor(L, I) := L*I^2/2"
+doc = "The energy of an inductor with the current I."
+example = "E_inductor(2, 3)"
+expected = "9"
+
+[[library.entries]]
+comment = "Alternating current with the angular frequency omega."
+
+[[library.entries]]
+entry = "f_resonance(L, C) := 1/(2*pi*sqrt(L*C))"
+doc = "The resonance frequency."
+example = "f_resonance(1, 1)"
+expected = "1/(2*pi)"
+
+[[library.entries]]
+entry = "Z_rlc(R, L, C, omega) := sqrt(R^2 + (omega*L - 1/(omega*C))^2)"
+doc = "The impedance of R, L and C in series."
+example = "Z_rlc(3, 5, 1, 1)"
+expected = "5"
+plot = "Z_rlc(1, 1, 1, x)"

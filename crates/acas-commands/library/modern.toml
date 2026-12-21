@@ -1,0 +1,112 @@
+[library]
+format = 1
+id = "modern"
+area = "Physics"
+title = "Relativity and quantum physics"
+description = "Relativistic effects, photons, the hydrogen atom and radioactive decay, in SI units."
+
+[[library.entries]]
+comment = "Relativity: v is a speed in m/s."
+
+[[library.entries]]
+entry = "c_0 := 299792458"
+doc = "The speed of light in vacuum, in m/s (exact)."
+
+[[library.entries]]
+entry = "lorentz(v) := 1/sqrt(1 - v^2/c_0^2)"
+doc = "The Lorentz factor, by which moving clocks run slow."
+example = "lorentz(3*c_0/5)"
+expected = "5/4"
+
+[[library.entries]]
+entry = "add_speeds(u, v) := (u + v)/(1 + u*v/c_0^2)"
+doc = "The relativistic sum of two speeds."
+example = "add_speeds(c_0/2, c_0/2)"
+expected = "1199169832/5"
+
+[[library.entries]]
+entry = "E_rest(m) := m*c_0^2"
+doc = "The energy of the mass m at rest."
+example = "E_rest(1)"
+expected = "89875517873681764"
+
+[[library.entries]]
+entry = "r_schwarzschild(M) := 2*G_N*M/c_0^2"
+doc = "The radius of a black hole of the mass M."
+example = "r_schwarzschild(1.989*10^30)"
+approximate = true
+expected = "2954.13"
+
+[[library.entries]]
+entry = "G_N := 6.67430*10^-11"
+doc = "The Newtonian constant of gravitation, in m^3/(kg*s^2)."
+
+[[library.entries]]
+comment = "Quanta: lambda is a wavelength in m. Divide an energy by q_e to get electronvolts."
+
+[[library.entries]]
+entry = "h_P := 6.62607015*10^-34"
+doc = "The Planck constant, in J*s (exact)."
+
+[[library.entries]]
+entry = "q_e := 1.602176634*10^-19"
+doc = "The elementary charge, in C (exact)."
+
+[[library.entries]]
+entry = "m_e := 9.1093837139*10^-31"
+doc = "The mass of the electron, in kg."
+
+[[library.entries]]
+entry = "E_photon(lambda) := h_P*c_0/lambda"
+doc = "The energy of a photon."
+example = "E_photon(5*10^-7)/q_e"
+approximate = true
+expected = "2.47968"
+
+[[library.entries]]
+entry = "de_broglie(m, v) := h_P/(m*v)"
+doc = "The wavelength of the mass m at the speed v."
+example = "de_broglie(m_e, 10^6)"
+approximate = true
+expected = "0.00000000072739"
+
+[[library.entries]]
+entry = "photoelectric(lambda, w) := h_P*c_0/lambda - w*q_e"
+doc = "The energy of an electron freed by light from a metal with the work function w in eV."
+example = "photoelectric(3*10^-7, 2)/q_e"
+approximate = true
+expected = "2.13281"
+
+[[library.entries]]
+entry = "epsilon_0 := 8.8541878188*10^-12"
+doc = "The electric constant, in F/m."
+
+[[library.entries]]
+entry = "E_hydrogen(n) := -m_e*q_e^4/(8*epsilon_0^2*h_P^2*n^2)"
+doc = "The energy of the level n of the hydrogen atom."
+example = "E_hydrogen(1)/q_e"
+approximate = true
+expected = "-13.6057"
+
+[[library.entries]]
+entry = "E_box(m, l, n) := n^2*h_P^2/(8*m*l^2)"
+doc = "The energy of the level n of a particle in a box of length l."
+example = "E_box(m_e, 10^-9, 1)/q_e"
+approximate = true
+expected = "0.37603"
+
+[[library.entries]]
+comment = "Decay with the half-life h."
+
+[[library.entries]]
+entry = "decay(n, h, t) := n*2^(-t/h)"
+doc = "What is left of the amount n after the time t."
+example = "decay(100, 5, 10)"
+expected = "25"
+plot = "decay(4, 1, t)"
+
+[[library.entries]]
+entry = "age_decay(p, h) := -h*log(p, 2)"
+doc = "The age when the fraction p is left."
+example = "age_decay(1/4, 5730)"
+expected = "11460"

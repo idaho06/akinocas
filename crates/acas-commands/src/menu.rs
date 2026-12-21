@@ -301,6 +301,16 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Discrete distributions", MenuValue::Library("discrete")),
             ("Continuous distributions", MenuValue::Library("continuous")),
         ]),
+        ("Physics", "", &[
+            ("Physical constants", MenuValue::Library("constants")),
+            ("Mechanics", MenuValue::Library("mechanics")),
+            ("Oscillations and waves", MenuValue::Library("waves")),
+            ("Optics", MenuValue::Library("optics")),
+            ("Electricity and circuits", MenuValue::Library("electricity")),
+            ("Heat and gases", MenuValue::Library("thermal")),
+            ("Relativity and quantum physics", MenuValue::Library("modern")),
+            ("Units", MenuValue::Library("units")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded

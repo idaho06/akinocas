@@ -1,0 +1,126 @@
+[library]
+format = 1
+id = "thermal"
+area = "Physics"
+title = "Heat and gases"
+description = "Temperatures, ideal gases, heat engines and thermal radiation, in SI units."
+
+[[library.entries]]
+comment = "Temperatures: T is in kelvin."
+
+[[library.entries]]
+entry = "to_kelvin(t) := t + 273.15"
+doc = "From degrees Celsius to kelvin."
+example = "to_kelvin(25)"
+expected = "5963/20"
+
+[[library.entries]]
+entry = "to_fahrenheit(t) := 9*t/5 + 32"
+doc = "From degrees Celsius to degrees Fahrenheit."
+example = "to_fahrenheit(100)"
+expected = "212"
+
+[[library.entries]]
+entry = "to_celsius(t) := 5*(t - 32)/9"
+doc = "From degrees Fahrenheit to degrees Celsius."
+example = "to_celsius(212)"
+expected = "100"
+
+[[library.entries]]
+comment = "Ideal gas: n moles, volume V in m^3."
+
+[[library.entries]]
+entry = "k_B := 1.380649*10^-23"
+doc = "The Boltzmann constant, in J/K (exact)."
+
+[[library.entries]]
+entry = "N_A := 6.02214076*10^23"
+doc = "The Avogadro constant, in 1/mol (exact)."
+
+[[library.entries]]
+entry = "R_gas := k_B*N_A"
+doc = "The molar gas constant, in J/(mol*K) (exact)."
+example = "R_gas"
+approximate = true
+expected = "8.31446"
+
+[[library.entries]]
+entry = "p_gas(n, V, T) := n*R_gas*T/V"
+doc = "The pressure of an ideal gas."
+example = "p_gas(1, 0.0224, 273.15)"
+approximate = true
+expected = "101388"
+
+[[library.entries]]
+entry = "v_rms(T, M) := sqrt(3*R_gas*T/M)"
+doc = "The root mean square speed of the molecules with the molar mass M in kg/mol."
+example = "v_rms(300, 0.028)"
+approximate = true
+expected = "516.963"
+
+[[library.entries]]
+entry = "W_isothermal(n, T, a, b) := n*R_gas*T*ln(b/a)"
+doc = "The work of an ideal gas from the volume a to b at constant temperature."
+example = "W_isothermal(1, 300, 1, 2)"
+approximate = true
+expected = "1728.94"
+
+[[library.entries]]
+comment = "Heat and engines."
+
+[[library.entries]]
+entry = "Q_heat(m, c, d) := m*c*d"
+doc = "The heat that warms the mass m with the specific heat c by d degrees."
+example = "Q_heat(2, 4186, 10)"
+expected = "83720"
+
+[[library.entries]]
+entry = "T_mix(m_1, t_1, m_2, t_2) := (m_1*t_1 + m_2*t_2)/(m_1 + m_2)"
+doc = "The temperature of two mixed amounts of the same liquid."
+example = "T_mix(1, 20, 3, 60)"
+expected = "50"
+
+[[library.entries]]
+entry = "carnot(a, b) := 1 - a/b"
+doc = "The greatest efficiency between the temperatures a (cold) and b (hot)."
+example = "carnot(300, 600)"
+expected = "1/2"
+
+[[library.entries]]
+comment = "Thermal radiation."
+
+[[library.entries]]
+entry = "c_0 := 299792458"
+doc = "The speed of light in vacuum, in m/s (exact)."
+
+[[library.entries]]
+entry = "h_P := 6.62607015*10^-34"
+doc = "The Planck constant, in J*s (exact)."
+
+[[library.entries]]
+entry = "sigma_SB := 2*pi^5*k_B^4/(15*h_P^3*c_0^2)"
+doc = "The Stefan–Boltzmann constant, in W/(m^2*K^4) (exact)."
+example = "sigma_SB"
+approximate = true
+expected = "0.0000000567037"
+
+[[library.entries]]
+entry = "P_radiated(A, T) := sigma_SB*A*T^4"
+doc = "The power radiated by a black body of the area A."
+example = "P_radiated(1, 300)"
+approximate = true
+expected = "459.3"
+
+[[library.entries]]
+entry = "planck_law(lambda, T) := 2*h_P*c_0^2/lambda^5/(e^(h_P*c_0/(lambda*k_B*T)) - 1)"
+doc = "The spectral radiance of a black body at the wavelength lambda."
+example = "planck_law(5*10^-7, 5800)"
+approximate = true
+expected = "268822e8"
+
+[[library.entries]]
+entry = "wien(T) := 2.897771955*10^-3/T"
+doc = "The wavelength of the peak of the radiation, in m."
+example = "wien(5800)"
+approximate = true
+expected = "0.000000499616"
