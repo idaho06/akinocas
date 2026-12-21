@@ -64,6 +64,19 @@ fn parse_accepts_each_form() {
     }
 }
 
+#[test]
+fn parse_accepts_an_at_name() {
+    let cases = [
+        ("@1 real", "@1", VarDomain::Real),
+        ("@n1 integer", "@n1", VarDomain::Integer),
+        ("@n1 real", "@n1", VarDomain::Real),
+        ("@n12 > 0", "@n12", VarDomain::Positive),
+    ];
+    for (text, var, domain) in cases {
+        assert_eq!(Assumption::parse(text), Ok(assume(var, domain)), "{text}");
+    }
+}
+
 /// The exact number `text`, as the engine stores a bound.
 fn number(text: &str) -> Expr {
     parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e}"))
