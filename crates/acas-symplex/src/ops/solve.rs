@@ -20,7 +20,11 @@ use crate::context::{
 };
 use crate::present;
 
-use super::{poly_roots, rational};
+use super::{poly_roots, rational, solve_general};
+
+/// The warning of a solution list that a periodic equation leaves partial.
+const PERIODIC_WARNING: &str =
+    "periodic equation: only its principal solutions are listed; try General solve";
 
 /// What this operation adds to the engine's capabilities: the operation itself.
 pub(crate) fn capabilities() -> Vec<Capability> {
@@ -91,6 +95,8 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
 /// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation
 /// itself is echoed as one result entry instead of an error (see [`echo_entry`]).
+/// Solutions of an equation that is periodic in the unknown (see [`solve_general::is_periodic`])
+/// are only the principal ones, and carry a warning that says so.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
 /// solves both branches; every root is checked against the equation (see [`checked_abs_roots`]).
 fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
@@ -160,10 +166,12 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         .iter()
         .map(|root| solution_entry(unknown, root))
         .collect::<Result<Vec<_>, EngineError>>()?;
+    let warning =
+        solve_general::is_periodic(&equation_ex, unknown).then(|| PERIODIC_WARNING.to_owned());
     Ok(EngineOutput {
         results,
         note: None,
-        warning: None,
+        warning,
     })
 }
 
