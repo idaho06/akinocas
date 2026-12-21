@@ -351,15 +351,15 @@ fn a_parameter_in_the_bounds_of_a_binder_is_replaced_as_before() {
 }
 
 #[test]
-fn a_defined_argument_is_expanded_before_it_replaces_the_parameter() {
-    // y := 3: g(y) → diff(3^3, 3).
+fn a_defined_name_passed_for_a_bound_parameter_stays_the_variable() {
+    // y := 3: g(y) → diff(y^3, y), a derivative with respect to y, not to 3.
     let defs = [
         (call("g", vec![sym("x")]), derivative_of_cube("x")),
         (sym("y"), int(3)),
     ];
     assert_eq!(
         expand(&defs, &call("g", vec![sym("y")])),
-        Ok(node(Head::Diff, vec![pow(int(3), int(3)), int(3), int(1)]))
+        Ok(derivative_of_cube("y"))
     );
 }
 
