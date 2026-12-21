@@ -79,7 +79,8 @@ pub struct AppState {
     /// The session's file, if it was saved or opened.
     pub file: Option<PathBuf>,
     /// The session's revision when it was last saved, opened or made by New: the session is
-    /// dirty when its revision differs.
+    /// dirty when its revision differs. `u64::MAX`, which no revision reaches, for a session
+    /// that was never the same as its file.
     pub saved_revision: u64,
     /// The recent files, newest first, at most [`crate::RECENT_LIMIT`]; the app
     /// fills it from the recent-files file at start-up.

@@ -10,6 +10,7 @@
 //! [`crate::update()`].
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use acas_expr::build::sym;
 use acas_expr::parser::{ParseContext, parse};
@@ -23,16 +24,31 @@ use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
-/// The open form: the command it runs and its fields; `focus` is an index
+/// A read file that is not opened until the question about its unreadable parts is answered.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct UnreadFile {
+    pub(crate) path: PathBuf,
+    /// The file's text, loaded again with the answer's policy.
+    pub(crate) text: String,
+    /// The session's revision when the question was asked.
+    pub(crate) revision: u64,
+}
+
+/// The open form: the command it runs, the lines it shows and its fields; `focus` is an index
 /// into `fields`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormState {
     /// The command the form runs on submit.
     pub command: CommandId,
+    /// Lines shown above the fields: what a form's question is about; empty for most forms.
+    pub notes: Vec<String>,
     /// The fields, in order: the expression first, then one per argument.
     pub fields: Vec<FormField>,
     /// The focused field's index into `fields`.
     pub focus: usize,
+    /// What the question about unreadable parts keeps of the read file; `None` for every
+    /// other form. It is held here so that it goes when the form goes.
+    pub(crate) unreadable: Option<UnreadFile>,
 }
 
 /// One field of a [`FormState`]: its name (the expression field's is `expression`, an
@@ -196,8 +212,10 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
     let focus = usize::from(fields.len() > 1);
     state.form = Some(FormState {
         command: spec.id.clone(),
+        notes: Vec::new(),
         fields,
         focus,
+        unreadable: None,
     });
     enter_mode(state, Mode::Form);
 }
@@ -210,8 +228,10 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
 pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<FormField>) {
     state.form = Some(FormState {
         command,
+        notes: Vec::new(),
         fields,
         focus: 0,
+        unreadable: None,
     });
     enter_mode(state, Mode::Form);
 }
@@ -383,6 +403,11 @@ pub(crate) fn step_choice(state: &mut AppState, index: usize, step: i32) {
         field.text = options[next].label.clone();
         field.error = None;
     }
+}
+
+/// Whether `form` has a field `name`, which tells apart the forms of one command.
+pub(crate) fn has_field(form: &FormState, name: &str) -> bool {
+    form.fields.iter().any(|f| f.name == name)
 }
 
 /// The trimmed text of the field `name` of `form`, or empty when it has none.

@@ -1,11 +1,11 @@
 //! The file commands: New, Open, Open recent, Save, Save as and Quit, with the unsaved-changes
-//! form and the recent-file list. `update()` stays pure: it asks the runtime to choose, write
+//! form, the question about a file with unreadable parts and the recent-file list. `update()` stays pure: it asks the runtime to choose, write
 //! or read a file through effects, and the runtime answers with actions.
 //!
 //! Rules:
 //! - **Dirty** ([`AppState::dirty`]): the session's revision differs from `saved_revision`, the
 //!   revision it had when it was last saved, opened or made by New. A fresh [`AppState`] is not
-//!   dirty.
+//!   dirty. A session opened without some part of its file is dirty until it is saved.
 //! - **Busy**: New, Open, Open recent, Quit and `CloseRequested` are refused while
 //!   an engine job runs, with the busy message; Save and Save as are not.
 //! - **Unsaved changes**: when the session is dirty, New, Open, Open recent, Quit
@@ -32,6 +32,16 @@
 //!   `Open: <error>` is said and nothing changes. A file whose plot view is not usable
 //!   ([`PlotView::is_usable`]) opens with the default view instead, and the message says
 //!   `Opened <name> (plot view reset)`.
+//! - **Unreadable parts**: a file that is refused only for parts that can be left out
+//!   ([`acas_session::Unreadable`]) opens a form instead of saying the error, and nothing
+//!   changes until it is answered. The form's command is `session.open`; its lines say what
+//!   could not be read, at most five parts and then `and N more`, and its one choice field
+//!   `unreadable` offers `Keep as comments` (k, the default), `Ignore` (i) and `Cancel` (c).
+//!   `Cancel` and `Esc` only close it. The other two load the text that was read, the file not
+//!   being read again, open it as above with the number of parts in the message, and leave the
+//!   session dirty. They are refused while a job runs, and when the session has changed since
+//!   the question was asked, which the load would undo. The read text is held by the form, so
+//!   it goes when the form is closed or replaced; another read or a demo closes the question.
 //! - **Open recent** opens the recent form: one choice field `file`, labelled `File`, one
 //!   option per recent path (its full text, letters `1`–`9` then `0`), the first by default.
 //!   With no recent file it says `No recent files`. Its submit reads the chosen path.
@@ -47,12 +57,12 @@
 
 use std::path::{Path, PathBuf};
 
-use acas_session::{PlotView, Session};
+use acas_session::{LoadPart, LoadProblem, PlotView, Session, Unreadable};
 
 use crate::demo::DemoStatus;
 use crate::effect::Effect;
 use crate::export;
-use crate::form::{self, FormState};
+use crate::form::{self, FormState, UnreadFile};
 use crate::plot::PlotState;
 use crate::registry::opt;
 use crate::spec::{ChoiceOption, CommandId, Mode};
@@ -74,6 +84,19 @@ const QUIT: &str = "app.quit";
 
 /// The most recent files kept.
 pub const RECENT_LIMIT: usize = 10;
+
+/// The question's choice field.
+const UNREADABLE_FIELD: &str = "unreadable";
+/// The most parts the question lists.
+const LISTED_PARTS: usize = 5;
+/// The most characters of a part's text the question shows.
+const LISTED_TEXT: usize = 40;
+/// A noun for [`counted`]: one, several.
+const ENTRY: (&str, &str) = ("entry", "entries");
+/// `curve`, for [`counted`].
+const CURVE: (&str, &str) = ("curve", "curves");
+/// `command option`, for [`counted`].
+const OPTION: (&str, &str) = ("command option", "command options");
 
 /// What a file is chosen, written or read for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,27 +264,42 @@ pub(crate) fn written(state: &mut AppState, purpose: FilePurpose, path: PathBuf)
     effects
 }
 
-/// `Action::FileRead(path, text)`: the session's JSON parsed and installed as [`install`]
-/// does; `read` adds the status message, built from whether the plot view was reset:
-/// `Opened <name>`, or `Opened <name> (plot view reset)` when the file's plot view was not
-/// usable ([`PlotView::is_usable`]) and was reset to the default view. On a parse error it
-/// says `Open: <error>` and changes nothing.
+/// `Action::FileRead(path, text)`: the session's JSON parsed and opened ([`opened`]). Text
+/// that is refused only for parts that can be left out asks what to do with them ([`ask`]);
+/// any other refusal says `Open: <error>` and changes nothing. A question still open from an
+/// earlier read is closed first.
 pub(crate) fn read(state: &mut AppState, path: PathBuf, text: &str) -> Vec<Effect> {
+    drop_question(state);
     match Session::from_json(text) {
-        Ok(session) => {
-            let view_reset = install(state, session, path.clone());
-            let mut message = format!("Opened {}", file_name(&path));
-            if view_reset {
-                message.push_str(" (plot view reset)");
-            }
-            state.info(message);
-            vec![Effect::SaveRecent(state.recent.clone())]
-        }
+        Ok(session) => opened(state, session, path, Vec::new()),
         Err(error) => {
-            state.error(format!("Open: {error}"));
+            match Session::from_json_with(text, Unreadable::KeepAsComment) {
+                Ok((_, problems)) => ask(state, path, text, &problems),
+                Err(_) => state.error(format!("Open: {error}")),
+            }
             Vec::new()
         }
     }
+}
+
+/// Installs `session` read from `path` as [`install`] does and says `Opened <name>`, with
+/// `changes` to what the file holds in parentheses; a plot view that is not usable
+/// ([`PlotView::is_usable`]) adds `plot view reset` to them.
+fn opened(
+    state: &mut AppState,
+    session: Session,
+    path: PathBuf,
+    mut changes: Vec<String>,
+) -> Vec<Effect> {
+    if install(state, session, path.clone()) {
+        changes.push("plot view reset".to_string());
+    }
+    let mut message = format!("Opened {}", file_name(&path));
+    if !changes.is_empty() {
+        message.push_str(&format!(" ({})", changes.join(", ")));
+    }
+    state.info(message);
+    vec![Effect::SaveRecent(state.recent.clone())]
 }
 
 /// Installs `session` opened from `path`, as the window's Open does once the file is parsed:
@@ -315,15 +353,19 @@ pub(crate) fn close_requested(state: &mut AppState) -> Vec<Effect> {
     run_protected(state, QUIT)
 }
 
-/// `form.submit` of the unsaved form or the recent form of the command `id` (`session.new`,
-/// `.open`, `.open_recent` or `app.quit`).
-pub(crate) fn submit(state: &mut AppState, id: &str, form: &FormState) -> Vec<Effect> {
+/// `form.submit` of the unsaved form, the question about unreadable parts or the recent form of
+/// the command `id` (`session.new`, `.open`, `.open_recent` or `app.quit`).
+pub(crate) fn submit(state: &mut AppState, id: &str, form: FormState) -> Vec<Effect> {
+    // `session.open` opens two forms: the unsaved one and the question.
+    if id == OPEN && is_question(&form) {
+        return submit_question(state, form);
+    }
     // `session.open_recent` opens two forms: the unsaved one (an `answer` field) and the recent
     // list (a `file` field).
-    if id == OPEN_RECENT && form.fields.iter().any(|field| field.name == "file") {
-        return submit_recent(state, form);
+    if id == OPEN_RECENT && form::has_field(&form, "file") {
+        return submit_recent(state, &form);
     }
-    submit_unsaved(state, id, form)
+    submit_unsaved(state, id, &form)
 }
 
 // ---------------------------------------------------------------- the commands
@@ -378,13 +420,17 @@ pub(crate) fn new_session(state: &mut AppState) {
     reset_view(state);
 }
 
-/// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), ends an
-/// active demo with `Demo stopped`, then resets the highlight, the link focus, the selection,
-/// the comment being edited and the plot state, keeping the pane's size. It also drops a
-/// pending write ([`AppState::writing`]) and a waiting command ([`AppState::after_save`]). The
-/// caller's own message (Open's `Opened <name>`) overwrites the demo's afterwards.
+/// Resets the view for a replaced session: closes every overlay ([`leave_overlays`]), leaves
+/// Form mode for Home, the form being gone, ends an active demo with `Demo stopped`, then
+/// resets the highlight, the link focus, the selection, the comment being edited and the plot
+/// state, keeping the pane's size. It also drops a pending write ([`AppState::writing`]) and a
+/// waiting command ([`AppState::after_save`]). The caller's own message (Open's
+/// `Opened <name>`) overwrites the demo's afterwards.
 fn reset_view(state: &mut AppState) {
     leave_overlays(state);
+    if state.mode == Mode::Form {
+        state.mode = Mode::Home;
+    }
     state.writing = None;
     state.after_save = None;
     if !matches!(state.demo, DemoStatus::Inactive) {
@@ -524,4 +570,159 @@ fn submit_recent(state: &mut AppState, form: &FormState) -> Vec<Effect> {
         .cloned();
     form::close(state);
     chosen.map_or_else(Vec::new, |path| vec![Effect::ReadFile(path)])
+}
+
+// ---------------------------------------------------------------- unreadable parts
+
+/// The question's answers beside [`ANSWER_CANCEL`].
+const ANSWER_KEEP: &str = "Keep as comments";
+const ANSWER_IGNORE: &str = "Ignore";
+
+/// Whether `form` is the question about unreadable parts.
+fn is_question(form: &FormState) -> bool {
+    form.unreadable.is_some()
+}
+
+/// Closes the question about unreadable parts, if it is the open form.
+pub(crate) fn drop_question(state: &mut AppState) {
+    if state.form.as_ref().is_some_and(is_question) {
+        form::close(state);
+    }
+}
+
+/// Opens the question about the file `path`, whose `text` has the unreadable parts `problems`,
+/// and keeps the text for the answer.
+fn ask(state: &mut AppState, path: PathBuf, text: &str, problems: &[LoadProblem]) {
+    let mut notes = vec![format!(
+        "Open {}: {} could not be read",
+        file_name(&path),
+        kinds_of(problems)
+    )];
+    notes.extend(problems.iter().take(LISTED_PARTS).map(listed));
+    if problems.len() > LISTED_PARTS {
+        notes.push(format!("and {} more", problems.len() - LISTED_PARTS));
+    }
+    let label = if problems.iter().any(|p| p.part == LoadPart::Entry) {
+        "Unreadable entries"
+    } else {
+        "Unreadable parts"
+    };
+    let options = vec![
+        opt(ANSWER_KEEP, 'k', None),
+        opt(ANSWER_IGNORE, 'i', None),
+        opt(ANSWER_CANCEL, 'c', None),
+    ];
+    let field = form::choice_field(UNREADABLE_FIELD, label, options, ANSWER_KEEP);
+    form::open_fields(state, CommandId::new(OPEN), vec![field]);
+    if let Some(form) = state.form.as_mut() {
+        form.notes = notes;
+        form.unreadable = Some(UnreadFile {
+            path,
+            text: text.to_string(),
+            revision: state.session.revision(),
+        });
+    }
+}
+
+/// `form.submit` of the question: `Cancel` closes it; the other answers open the form's kept
+/// text with their policy, leaving the session dirty. They are refused while a job runs, and
+/// when the session has changed since the question was asked.
+fn submit_question(state: &mut AppState, form: FormState) -> Vec<Effect> {
+    let policy = match form::field_text(&form, UNREADABLE_FIELD).as_str() {
+        ANSWER_KEEP => Unreadable::KeepAsComment,
+        ANSWER_IGNORE => Unreadable::Ignore,
+        _ => {
+            form::close(state);
+            return Vec::new();
+        }
+    };
+    if refuse_if_busy(state) {
+        state.form = Some(form);
+        return Vec::new();
+    }
+    form::close(state);
+    let Some(file) = form.unreadable else {
+        return Vec::new();
+    };
+    // Opening would drop what was added or changed while the question was open.
+    if file.revision != state.session.revision() {
+        state.error("Open: the session has changed; open the file again");
+        return Vec::new();
+    }
+    match Session::from_json_with(&file.text, policy) {
+        Ok((session, problems)) => {
+            let effects = opened(state, session, file.path, changes(&problems, policy));
+            // The file still holds what was not read, and no revision reaches this one.
+            state.saved_revision = u64::MAX;
+            effects
+        }
+        Err(error) => {
+            state.error(format!("Open: {error}"));
+            Vec::new()
+        }
+    }
+}
+
+/// How many of `problems` are about `part`, with `noun`'s form for that number — `1 entry`,
+/// `2 entries` — or `None` when there are none.
+fn counted(problems: &[LoadProblem], part: LoadPart, noun: (&str, &str)) -> Option<String> {
+    let count = problems.iter().filter(|p| p.part == part).count();
+    let noun = if count == 1 { noun.0 } else { noun.1 };
+    (count > 0).then(|| format!("{count} {noun}"))
+}
+
+/// What could not be read, by kind: `2 entries`, `1 entry, 1 curve and 1 command option`.
+fn kinds_of(problems: &[LoadProblem]) -> String {
+    let mut counts: Vec<String> = [
+        (LoadPart::Entry, ENTRY),
+        (LoadPart::Curve, CURVE),
+        (LoadPart::Origin, OPTION),
+    ]
+    .into_iter()
+    .filter_map(|(part, noun)| counted(problems, part, noun))
+    .collect();
+    let last = counts.pop().unwrap_or_default();
+    if counts.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", counts.join(", "))
+    }
+}
+
+/// What opening with `policy` did about `problems`, one phrase for each kind there is.
+fn changes(problems: &[LoadProblem], policy: Unreadable) -> Vec<String> {
+    let entries_done = if policy == Unreadable::KeepAsComment {
+        "kept as comments"
+    } else {
+        "ignored"
+    };
+    // An unreadable origin is counted by the entry that stays.
+    [
+        (LoadPart::Entry, ENTRY, entries_done),
+        (LoadPart::Curve, CURVE, "left out"),
+        (LoadPart::Origin, ENTRY, "kept as typed"),
+    ]
+    .into_iter()
+    .filter_map(|(part, noun, done)| Some(format!("{} {done}", counted(problems, part, noun)?)))
+    .collect()
+}
+
+/// The question's line for one part: where it is, its text on one short line, and why it could
+/// not be read.
+fn listed(problem: &LoadProblem) -> String {
+    let position = problem.position;
+    let place = match problem.part {
+        LoadPart::Entry => format!("#{position}"),
+        LoadPart::Origin => format!("#{position} (how it was made)"),
+        LoadPart::Curve => format!("curve {position}"),
+    };
+    let mut chars = problem
+        .text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c });
+    let mut text: String = chars.by_ref().take(LISTED_TEXT).collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    format!("{place}  {text}  {}", problem.reason)
 }

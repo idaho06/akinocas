@@ -1,15 +1,19 @@
-//! The session file `*.acas`: JSON, expressions as canonical text, forward-tolerant, versioned.
+//! The session file `*.acas`: JSON, expressions as canonical text, forward-tolerant, versioned;
+//! and loading a file that has unreadable parts.
 
 use std::collections::BTreeMap;
 
 use acas_expr::build::*;
 use acas_expr::parser::{ImplicitMul, InputMode};
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, Path, parse_canonical};
 use acas_session::{
-    AngleUnit, ArgValue, Domain, EntryId, FORMAT_VERSION, FileError, MAX_ENTRY_ID, Provenance,
-    Session, SessionSettings, migrate,
+    AngleUnit, ArgValue, Body, CommentAlign, CommentSize, CommentSpan, Curve, Domain, Entry,
+    EntryId, FORMAT_VERSION, FileError, LoadPart, LoadProblem, MAX_ENTRY_ID, Provenance, Session,
+    SessionSettings, Unreadable, comment_edit_line, comment_line, migrate, parse_comment,
+    plain_comment,
 };
 use insta::assert_snapshot;
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 /// `#1: f(x) := x^2*sin(x)` (typed), `#2: diff(f(x), x)` (Differentiate of #1, on part [1]),
@@ -475,4 +479,496 @@ fn an_entry_with_a_reserved_bound_variable_still_loads() {
     let text = s.to_json().expect("serializes");
     assert!(text.contains("sum(i^2, i, 1, 4)"), "{text}");
     assert_eq!(Session::from_json(&text), Ok(s));
+}
+
+// ---- unreadable parts ----
+
+/// Two texts that are not canonical expressions.
+const RESERVED: &str = "trace(v) := v^2";
+const BAD_DOMAIN: &str = "x :∈ Quaternion";
+
+const RECOVERING: [Unreadable; 2] = [Unreadable::KeepAsComment, Unreadable::Ignore];
+const POLICIES: [Unreadable; 3] = [
+    Unreadable::Refuse,
+    Unreadable::KeepAsComment,
+    Unreadable::Ignore,
+];
+
+fn load_with(value: &Value, policy: Unreadable) -> Result<(Session, Vec<LoadProblem>), FileError> {
+    Session::from_json_with(&value.to_string(), policy)
+}
+
+fn recover(value: &Value, policy: Unreadable) -> (Session, Vec<LoadProblem>) {
+    load_with(value, policy).unwrap_or_else(|e| panic!("{policy:?}: {e}"))
+}
+
+/// Why a text is not a canonical expression, without the place in the text.
+fn why(text: &str) -> String {
+    parse_canonical(text).expect_err(text).kind.to_string()
+}
+
+fn problem(part: LoadPart, position: usize, text: &str) -> LoadProblem {
+    LoadProblem {
+        part,
+        position,
+        text: text.to_string(),
+        reason: why(text),
+    }
+}
+
+/// `#1: x`, `#2: y`, `#3: z`, `#4: w`, with the ids 1 to 4.
+fn four() -> Session {
+    let mut s = Session::new();
+    for name in ["x", "y", "z", "w"] {
+        s.append(sym(name), Some(name.into()), Provenance::Authored);
+    }
+    s
+}
+
+fn ids(s: &Session) -> Vec<u64> {
+    s.entries().iter().map(|e| e.id.0).collect()
+}
+
+/// The text a comment shows, which is one plain run: normal size, left aligned.
+fn shown(entry: &Entry) -> String {
+    let Body::Comment(stored) = &entry.body else {
+        panic!("a comment: {entry:?}");
+    };
+    let doc = parse_comment(stored);
+    assert_eq!(
+        (doc.size, doc.align),
+        (CommentSize::Normal, CommentAlign::Left),
+        "{stored:?}"
+    );
+    match doc.spans.as_slice() {
+        [
+            CommentSpan::Text {
+                text,
+                bold: false,
+                italic: false,
+            },
+        ] => text.clone(),
+        spans => panic!("one plain run: {stored:?} reads as {spans:?}"),
+    }
+}
+
+/// Opening a comment in the author line and accepting it stores the same markup.
+fn assert_edits_to_itself(stored: &str) {
+    let session = Session::new();
+    let line = comment_edit_line(stored, &session);
+    assert_eq!(
+        comment_line(&line, &session),
+        Some(Ok(stored.to_string())),
+        "{line:?}"
+    );
+}
+
+/// `#1` and `#3` readable, `#2` and `#4` not; `#2` was typed and `#4` made by a command.
+fn two_bad_entries() -> Value {
+    let mut v = saved(&four());
+    v["entries"][1]["text"] = json!(RESERVED);
+    v["entries"][3]["text"] = json!(BAD_DOMAIN);
+    v["entries"][3]["provenance"] = json!({
+        "type": "command",
+        "command": "algebra.simplify",
+        "inputs": [1],
+        "selection": null,
+        "args": {},
+        "settings": v["settings"],
+    });
+    v
+}
+
+fn two_problems() -> Vec<LoadProblem> {
+    vec![
+        problem(LoadPart::Entry, 2, RESERVED),
+        problem(LoadPart::Entry, 4, BAD_DOMAIN),
+    ]
+}
+
+#[test]
+fn keep_puts_a_comment_in_the_place_of_each_unreadable_entry() {
+    let (s, problems) = recover(&two_bad_entries(), Unreadable::KeepAsComment);
+    assert_eq!(problems, two_problems());
+    assert_eq!(ids(&s), [1, 2, 3, 4]);
+    let entries = s.entries();
+    assert_eq!(
+        shown(&entries[1]),
+        "Unreadable (this name is reserved): trace(v) := v^2"
+    );
+    assert_eq!(
+        shown(&entries[3]),
+        format!("Unreadable ({}): {BAD_DOMAIN}", why(BAD_DOMAIN))
+    );
+    for index in [1, 3] {
+        assert_eq!(entries[index].input, None);
+        assert_eq!(entries[index].provenance, Provenance::Authored);
+    }
+    assert_eq!(entries[0].expr(), Some(&sym("x")));
+    assert_eq!(entries[2].expr(), Some(&sym("z")));
+    assert_eq!(entries[2].input.as_deref(), Some("z"));
+}
+
+#[test]
+fn ignore_leaves_the_unreadable_entries_out() {
+    let (s, problems) = recover(&two_bad_entries(), Unreadable::Ignore);
+    assert_eq!(problems, two_problems());
+    assert_eq!(ids(&s), [1, 3]);
+    assert_eq!(s.entries()[0].expr(), Some(&sym("x")));
+    assert_eq!(s.entries()[1].expr(), Some(&sym("z")));
+}
+
+#[test]
+fn an_unreadable_argument_leaves_the_entry_as_if_typed() {
+    let mut v = saved(&sample());
+    v["entries"][1]["provenance"]["args"]["point"] = json!({ "expr": "1 +" });
+    // A second bad argument of the same entry is the same problem.
+    v["entries"][1]["provenance"]["args"]["upper"] = json!({ "expr": "2 +" });
+    for policy in RECOVERING {
+        let (s, problems) = recover(&v, policy);
+        assert_eq!(
+            problems,
+            [problem(LoadPart::Origin, 2, "1 +")],
+            "{policy:?}"
+        );
+        assert_eq!(ids(&s), [1, 2, 3], "{policy:?}");
+        assert_eq!(s.entries()[1].expr(), sample().entries()[1].expr());
+        assert_eq!(s.entries()[1].provenance, Provenance::Authored);
+    }
+}
+
+#[test]
+fn an_unreadable_entry_text_hides_its_unreadable_argument() {
+    let mut v = saved(&sample());
+    v["entries"][1]["text"] = json!(RESERVED);
+    v["entries"][1]["provenance"]["args"]["point"] = json!({ "expr": "1 +" });
+    for policy in RECOVERING {
+        let (_, problems) = recover(&v, policy);
+        assert_eq!(
+            problems,
+            [problem(LoadPart::Entry, 2, RESERVED)],
+            "{policy:?}"
+        );
+    }
+}
+
+/// `four()` with a plot of three curves, `second` between two readable ones.
+fn with_curve(second: Value) -> Value {
+    let mut v = saved(&four());
+    v["plots"] = json!([{
+        "curves": [
+            { "expr": "x" },
+            second,
+            { "expr": "[cos(t), sin(t)]", "range": ["-pi", "pi"] },
+        ],
+        "view": { "x": [-5.0, 5.0], "y": [-2.0, 2.0], "lock_aspect": false, "grid": false },
+        "pane": "under",
+        "last_pane": "under",
+    }]);
+    v
+}
+
+#[test]
+fn an_unreadable_curve_is_left_out() {
+    let count = |n: u32| format!("discrete count {n} is outside 2..=10000");
+    let cases = [
+        (json!({ "expr": "x +" }), "x +", why("x +")),
+        (
+            json!({ "expr": "x", "range": ["t +", "1"] }),
+            "t +",
+            why("t +"),
+        ),
+        (
+            json!({ "expr": "x", "range": ["0", "1 +"] }),
+            "1 +",
+            why("1 +"),
+        ),
+        (
+            json!({ "expr": "x^2", "discrete": 20000 }),
+            "x^2",
+            count(20000),
+        ),
+        (json!({ "expr": "x^3", "discrete": 1 }), "x^3", count(1)),
+    ];
+    let good = recover(&with_curve(json!({ "expr": "y" })), Unreadable::Refuse).0;
+    for (curve, text, reason) in cases {
+        for policy in RECOVERING {
+            let (s, problems) = recover(&with_curve(curve.clone()), policy);
+            assert_eq!(
+                problems,
+                [LoadProblem {
+                    part: LoadPart::Curve,
+                    position: 2,
+                    text: text.to_string(),
+                    reason: reason.clone(),
+                }],
+                "{curve}"
+            );
+            assert_eq!(
+                s.curves(),
+                [good.curves()[0].clone(), good.curves()[2].clone()]
+            );
+            assert_eq!(s.plot_view(), good.plot_view());
+            assert_eq!(s.pane(), good.pane());
+            assert_eq!(ids(&s), [1, 2, 3, 4]);
+        }
+    }
+}
+
+#[test]
+fn a_curve_with_two_faults_is_one_problem() {
+    let v = with_curve(json!({ "expr": "x +", "discrete": 1 }));
+    let (s, problems) = recover(&v, Unreadable::Ignore);
+    assert_eq!(s.curves().len(), 2);
+    let parts: Vec<_> = problems.iter().map(|p| (p.part, p.position)).collect();
+    assert_eq!(parts, [(LoadPart::Curve, 2)]);
+}
+
+#[test]
+fn the_entries_are_reported_before_the_curves() {
+    let mut v = with_curve(json!({ "expr": "x +" }));
+    v["entries"][3]["text"] = json!(RESERVED);
+    let (_, problems) = recover(&v, Unreadable::Ignore);
+    assert_eq!(
+        problems,
+        [
+            problem(LoadPart::Entry, 4, RESERVED),
+            problem(LoadPart::Curve, 2, "x +"),
+        ]
+    );
+}
+
+#[test]
+fn a_kept_comment_shows_the_text_as_it_was() {
+    // The text in the file, and as the comment shows it: control characters are spaces, and a
+    // comment does not end with one.
+    let cases = [
+        ("2*x*y +", "2*x*y +"),
+        ("a ** b **", "a ** b **"),
+        ("x + #{3}", "x + #{3}"),
+        ("x + #3 +", "x + #3 +"),
+        (r"x \ y", r"x \ y"),
+        (r"x + \", r"x + \"),
+        (r#"x + "y""#, r#"x + "y""#),
+        ("# title", "# title"),
+        ("x +\ny + ", "x + y +"),
+    ];
+    for (text, plain) in cases {
+        let mut v = saved(&four());
+        v["entries"][0]["text"] = json!(text);
+        let (s, _) = recover(&v, Unreadable::KeepAsComment);
+        let entry = &s.entries()[0];
+        assert_eq!(shown(entry), format!("Unreadable ({}): {plain}", why(text)));
+        let Body::Comment(stored) = &entry.body else {
+            panic!("a comment: {entry:?}");
+        };
+        assert_edits_to_itself(stored);
+    }
+}
+
+#[test]
+fn plain_text_that_looks_like_markup_stays_plain() {
+    for text in [
+        "# large",
+        "## medium",
+        "->centered<-",
+        "**bold** and *italic*",
+        "#3",
+        "#{3}",
+        r"\#{3}",
+        r#"ends with a quote""#,
+        r"ends with a backslash \",
+    ] {
+        let stored = plain_comment(text);
+        let mut session = Session::new();
+        session.append_comment(stored.clone());
+        assert_eq!(shown(&session.entries()[0]), text);
+        assert_edits_to_itself(&stored);
+    }
+}
+
+proptest! {
+    #[test]
+    fn any_text_reads_back_as_plain_text(text in r#"[a-z0-9 *#\\"{}<>().\-\n\tπ]{0,24}"#) {
+        let spaced: String = text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        let plain = spaced.trim_end();
+        let stored = plain_comment(&text);
+        let doc = parse_comment(&stored);
+        prop_assert_eq!(doc.size, CommentSize::Normal);
+        prop_assert_eq!(doc.align, CommentAlign::Left);
+        let spans: Vec<CommentSpan> = (!plain.is_empty())
+            .then(|| CommentSpan::Text {
+                text: plain.to_string(),
+                bold: false,
+                italic: false,
+            })
+            .into_iter()
+            .collect();
+        prop_assert_eq!(doc.spans, spans);
+        let session = Session::new();
+        let line = comment_edit_line(&stored, &session);
+        prop_assert_eq!(comment_line(&line, &session), Some(Ok(stored.clone())));
+    }
+}
+
+#[test]
+fn new_ids_stay_above_every_id_of_a_recovered_file() {
+    let next = |v: &Value, policy| {
+        let (mut s, _) = recover(v, policy);
+        s.append(sym("n"), None, Provenance::Authored).0
+    };
+    // An unreadable entry: its own id and its inputs.
+    let mut v = two_bad_entries();
+    v["entries"][1]["id"] = json!(40);
+    for policy in RECOVERING {
+        assert_eq!(next(&v, policy), 41, "{policy:?}");
+    }
+    v["entries"][3]["provenance"]["inputs"] = json!([90]);
+    for policy in RECOVERING {
+        assert_eq!(next(&v, policy), 91, "{policy:?}");
+    }
+    // The inputs of a dropped origin.
+    let mut v = saved(&sample());
+    v["entries"][1]["provenance"]["inputs"] = json!([200]);
+    v["entries"][1]["provenance"]["args"]["point"] = json!({ "expr": "1 +" });
+    for policy in RECOVERING {
+        assert_eq!(next(&v, policy), 201, "{policy:?}");
+    }
+    // The source of a left-out curve.
+    let v = with_curve(json!({ "expr": "x +", "source": 120 }));
+    for policy in RECOVERING {
+        assert_eq!(next(&v, policy), 121, "{policy:?}");
+    }
+}
+
+#[test]
+fn a_readable_file_loads_the_same_under_every_policy() {
+    let mut s = sample();
+    s.add_curves(vec![Curve {
+        expr: sym("x"),
+        source: Some(EntryId(1)),
+        range: None,
+        discrete: None,
+    }]);
+    let v = saved(&s);
+    let expected = load(&v).expect("loads");
+    for policy in POLICIES {
+        assert_eq!(
+            load_with(&v, policy),
+            Ok((expected.clone(), Vec::new())),
+            "{policy:?}"
+        );
+    }
+}
+
+#[test]
+fn what_is_not_about_one_part_refuses_under_every_policy() {
+    let good = || saved(&four());
+    let mut files = vec!["{ not json".to_string(), "[]".to_string()];
+    let mut add = |edit: &dyn Fn(&mut Value)| {
+        let mut v = good();
+        edit(&mut v);
+        files.push(v.to_string());
+    };
+    add(&|v| v["format"] = json!("something-else"));
+    add(&|v| v["format_version"] = json!(2));
+    add(&|v| v["entries"][0] = json!({ "id": 1 }));
+    add(&|v| v["settings"]["digits"] = json!(0));
+    add(&|v| v["entries"][2]["id"] = json!(1));
+    add(&|v| v["entries"][0]["id"] = json!(MAX_ENTRY_ID + 1));
+    add(&|v| v["plots"] = json!({}));
+    add(&|v| *v = with_curve(json!({ "expr": 1 })));
+    for text in files {
+        let expected = Session::from_json(&text).expect_err(&text);
+        for policy in POLICIES {
+            assert_eq!(
+                Session::from_json_with(&text, policy),
+                Err(expected.clone()),
+                "{policy:?}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unreadable_part_still_counts_for_the_id_rules() {
+    let too_high = MAX_ENTRY_ID + 1;
+    let above = FileError::Invalid(format!("entry id {too_high} is above {MAX_ENTRY_ID}"));
+    let repeated = FileError::DuplicateId(EntryId(2));
+
+    // The unreadable entry `#2` and a later one with its id.
+    let mut twice = two_bad_entries();
+    twice["entries"][2]["id"] = json!(2);
+    // The id of the unreadable entry `#2` is too high.
+    let mut id = two_bad_entries();
+    id["entries"][1]["id"] = json!(too_high);
+    // An input of the unreadable entry `#4` is.
+    let mut input = two_bad_entries();
+    input["entries"][3]["provenance"]["inputs"] = json!([too_high]);
+    // The source of an unreadable curve is.
+    let source = with_curve(json!({ "expr": "x +", "source": too_high }));
+
+    for policy in RECOVERING {
+        assert_eq!(load_with(&twice, policy), Err(repeated.clone()));
+        assert_eq!(load_with(&id, policy), Err(above.clone()));
+        assert_eq!(load_with(&input, policy), Err(above.clone()));
+        assert_eq!(load_with(&source, policy), Err(above.clone()));
+    }
+}
+
+#[test]
+fn refusing_reports_the_first_failure() {
+    // Here the message says where in the text the parser stopped.
+    let full = |text: &str| parse_canonical(text).expect_err(text).to_string();
+    let entry = |what: &str, text: &str| {
+        FileError::Invalid(format!(
+            "entry #2: the {what} {text:?} does not parse as a canonical expression: {}",
+            full(text)
+        ))
+    };
+    let curve = |what: &str| {
+        FileError::Plot(format!(
+            "{what} \"x +\" does not parse as a canonical expression: {}",
+            full("x +")
+        ))
+    };
+    let mut argument = saved(&sample());
+    argument["entries"][1]["provenance"]["args"]["point"] = json!({ "expr": "1 +" });
+    let cases = [
+        // Before the second unreadable entry and before anything about ids.
+        (two_bad_entries(), entry("entry text", RESERVED)),
+        (argument, entry("argument expression", "1 +")),
+        (
+            with_curve(json!({ "expr": "x +" })),
+            curve("a curve's expr"),
+        ),
+        (
+            with_curve(json!({ "expr": "x", "range": ["x +", "1"] })),
+            curve("a range's min"),
+        ),
+        (
+            with_curve(json!({ "expr": "x", "discrete": 20000 })),
+            FileError::Plot("a curve's discrete count 20000 is outside 2..=10000".into()),
+        ),
+    ];
+    for (v, expected) in cases {
+        assert_eq!(load(&v), Err(expected.clone()), "{v}");
+        assert_eq!(load_with(&v, Unreadable::Refuse), Err(expected), "{v}");
+    }
+}
+
+#[test]
+fn a_recovered_session_saves_to_a_readable_file() {
+    let mut v = with_curve(json!({ "expr": "x +" }));
+    v["entries"][1]["text"] = json!(RESERVED);
+    for policy in RECOVERING {
+        let (s, _) = recover(&v, policy);
+        let (again, problems) = recover(&saved(&s), Unreadable::Refuse);
+        assert_eq!(problems, []);
+        assert_eq!(again.entries(), s.entries(), "{policy:?}");
+        assert_eq!(again.curves(), s.curves(), "{policy:?}");
+    }
 }

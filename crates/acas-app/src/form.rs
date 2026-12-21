@@ -1,6 +1,7 @@
 //! The command form's panel: a math command's form is a bottom panel declared after the author panel,
 //! so it sits just above the author line — not a popup or a modal, and the entries stay
-//! visible above it. The first row names the command, then one row per field:
+//! visible above it. The first row names the command, then come the form's lines, if it has
+//! any, and one row per field:
 //! a text edit for the expression and every non-choice argument, a row of options for a
 //! choice with the current one marked, and an error label under a field a submit
 //! rejected. In Form mode the focused text field holds the egui keyboard focus, so typed text
@@ -43,7 +44,7 @@ impl Form {
     }
 
     /// Draws the open form of `state` into `ui`, when there is one: the command's display name
-    /// first, then one row per field — a text edit for the expression (field 0) and every
+    /// first, the form's lines, then one row per field — a text edit for the expression (field 0) and every
     /// non-choice argument (greyed and read-only while the field is disabled), one `selectable_label` per option of a choice with the current
     /// one marked — and the field's error under its row in the error colour. Returns the
     /// actions the widgets collected — a text edit's `FormEdit(index, text)` when it changed,
@@ -61,6 +62,9 @@ impl Form {
             return actions;
         };
         ui.label(registry.display_name(form.command.as_str()));
+        for note in &form.notes {
+            ui.label(note);
+        }
         for (index, field) in form.fields.iter().enumerate() {
             ui.horizontal(|ui| {
                 // The focused field's label is marked: a choice row has no caret, so without

@@ -19,12 +19,14 @@ mod undo;
 
 pub use comment::{
     CommentAlign, CommentDoc, CommentSize, CommentSpan, comment_edit_line, comment_line,
-    comment_typed, parse_comment,
+    comment_typed, parse_comment, plain_comment,
 };
 pub use definitions::{Definition, Definitions};
 pub use entry::{Body, Entry, EntryId, EntryKind};
 pub use error::EditError;
-pub use file::{FORMAT_VERSION, FileError, MAX_ENTRY_ID, migrate};
+pub use file::{
+    FORMAT_VERSION, FileError, LoadPart, LoadProblem, MAX_ENTRY_ID, Unreadable, migrate,
+};
 pub use io::write_atomic;
 pub use plot::{Curve, MAX_DISCRETE, MIN_DISCRETE, PanePlace, PlotView};
 pub use provenance::{ArgValue, Provenance};

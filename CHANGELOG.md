@@ -14,6 +14,11 @@
   work), and Copy
   and Export LaTeX keep the markup. See [docs/input-syntax.md](docs/input-syntax.md) §10.
 - **Move entry up / down** (`Alt+Up`, `Alt+Down`, Edit menu): puts an entry in another place.
+- **Files with unreadable parts open**: when an entry, a command option or a plot curve of a
+  session file cannot be read, for example after a hand edit, or because a later version reserves
+  a name that the session defines, Open lists what failed and asks: Keep as comments, Ignore or
+  Cancel. The file on disk changes only when you save. In 1.0 one such part refuses the whole
+  file, and MCP `open` still does. See [docs/file-format.md](docs/file-format.md).
 - **Guided demos**: Help ▸ Demos lists the seven demos bundled in the binary — Algebra,
   Arithmetic, Calculus, Comments, Functions, Matrix, Trigonometry — and plays the chosen one into the
   current session. The playback panel is a choice row of Next, All and Stop — Next selected at
@@ -40,6 +45,8 @@
 ### Fixed
 
 - Declaring an `@` name, such as `@1`, no longer makes every later evaluation of the session fail.
+- An MCP `reset` while a form is open in the window no longer leaves the window in Form mode with
+  no form.
 - **Angles in degrees**: results are written in degrees, so they can be used again. `sin(20)` no
   longer becomes `sin(pi/9)`, whose value in degrees is another number, and derivatives and
   integrals of trigonometric functions are no longer wrong. Equations and Trigonometry Expand
