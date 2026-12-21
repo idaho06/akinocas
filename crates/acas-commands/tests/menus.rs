@@ -141,7 +141,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Radix…", "session.radix"),
         ],
     ),
-    ("Library", &[("Geometry", "")]),
+    ("Library", &[("Geometry", ""), ("Calculus", "")]),
     (
         "Help",
         &[

@@ -280,6 +280,12 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Areas and volumes", MenuValue::Library("solids")),
             ("Polar and parametric curves", MenuValue::Library("curves")),
         ]),
+        ("Calculus", "", &[
+            ("Tangents and curvature", MenuValue::Library("tangents")),
+            ("Applications of the integral", MenuValue::Library("integrals")),
+            ("Numerical methods", MenuValue::Library("numerical")),
+            ("Series and transforms", MenuValue::Library("transforms")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded
