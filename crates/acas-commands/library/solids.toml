@@ -1,0 +1,83 @@
+[library]
+format = 1
+id = "solids"
+area = "Geometry"
+title = "Areas and volumes"
+description = "Areas of plane figures, and volumes and surfaces of solids."
+
+[[library.entries]]
+comment = "Plane figures."
+
+[[library.entries]]
+entry = "area_trapezoid(a, b, h) := (a + b)*h/2"
+doc = "The area of a trapezoid with the parallel sides a and b and the height h."
+example = "area_trapezoid(3, 5, 2)"
+expected = "8"
+
+[[library.entries]]
+entry = "area_polygon(n, s) := n*s^2/(4*tan(180*deg/n))"
+doc = "The area of a regular polygon with n sides of length s."
+example = "area_polygon(6, 1)"
+expected = "3*sqrt(3)/2"
+degree_example = "area_polygon(6, 1)"
+degree_expected = "3*sqrt(3)/2"
+
+[[library.entries]]
+comment = "Volumes. r is a radius, h a height and b a base area."
+
+[[library.entries]]
+entry = "volume_sphere(r) := 4/3*pi*r^3"
+doc = "The volume of a sphere."
+example = "volume_sphere(3)"
+expected = "36*pi"
+
+[[library.entries]]
+entry = "volume_cylinder(r, h) := pi*r^2*h"
+doc = "The volume of a cylinder."
+example = "volume_cylinder(2, 3)"
+expected = "12*pi"
+
+[[library.entries]]
+entry = "volume_cone(r, h) := pi*r^2*h/3"
+doc = "The volume of a cone."
+example = "volume_cone(3, 4)"
+expected = "12*pi"
+
+[[library.entries]]
+entry = "volume_pyramid(b, h) := b*h/3"
+doc = "The volume of a pyramid with the base area b."
+example = "volume_pyramid(9, 4)"
+expected = "12"
+
+[[library.entries]]
+entry = "volume_torus(a, r) := 2*pi^2*a*r^2"
+doc = "The volume of a torus: a tube of radius r around a circle of radius a."
+example = "volume_torus(3, 1)"
+expected = "6*pi^2"
+
+[[library.entries]]
+comment = "Surfaces."
+
+[[library.entries]]
+entry = "surface_sphere(r) := 4*pi*r^2"
+doc = "The surface of a sphere."
+example = "surface_sphere(3)"
+expected = "36*pi"
+
+[[library.entries]]
+entry = "surface_cylinder(r, h) := 2*pi*r*(r + h)"
+doc = "The whole surface of a cylinder, both ends included."
+example = "surface_cylinder(2, 3)"
+expected = "20*pi"
+
+[[library.entries]]
+entry = "surface_cone(r, h) := pi*r*(r + sqrt(r^2 + h^2))"
+doc = "The whole surface of a cone, the base included."
+example = "surface_cone(3, 4)"
+expected = "24*pi"
+
+[[library.entries]]
+entry = "surface_torus(a, r) := 4*pi^2*a*r"
+doc = "The surface of a torus."
+example = "surface_torus(3, 1)"
+expected = "12*pi^2"

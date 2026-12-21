@@ -1,0 +1,97 @@
+[library]
+format = 1
+id = "curves"
+area = "Geometry"
+title = "Polar and parametric curves"
+description = "Polar coordinates and classic curves to plot. Angles are in radians."
+
+[[library.entries]]
+comment = "**polar** turns a radius r(t) into a curve: plot polar(1 + cos(t), t)."
+
+[[library.entries]]
+entry = "polar(r, t) := [r*cos(t), r*sin(t)]"
+doc = "The curve with the polar radius r, an expression in t."
+example = "polar(2, pi/2)"
+expected = "[0, 2]"
+plot = "polar(1 + cos(t), t)"
+
+[[library.entries]]
+entry = "to_polar(x, y) := [sqrt(x^2 + y^2), phase(x + i*y)]"
+doc = "The polar coordinates [r, theta] of the point [x, y]."
+example = "to_polar(1, 1)"
+expected = "[sqrt(2), pi/4]"
+
+[[library.entries]]
+comment = "Classic curves in t."
+
+[[library.entries]]
+entry = "spiral(a, b, t) := polar(a + b*t, t)"
+doc = "The Archimedean spiral."
+example = "spiral(1, 2, 0)"
+expected = "[1, 0]"
+plot = "spiral(0, 1/2, t)"
+
+[[library.entries]]
+entry = "rose(a, n, t) := polar(a*cos(n*t), t)"
+doc = "A rose with n petals for odd n, 2n for even n."
+example = "rose(2, 3, 0)"
+expected = "[2, 0]"
+plot = "rose(2, 3, t)"
+
+[[library.entries]]
+entry = "cardioid(a, t) := polar(a*(1 + cos(t)), t)"
+doc = "The cardioid."
+example = "cardioid(1, 0)"
+expected = "[2, 0]"
+plot = "cardioid(1, t)"
+
+[[library.entries]]
+entry = "cycloid(r, t) := [r*(t - sin(t)), r*(1 - cos(t))]"
+doc = "The path of a point of a rolling wheel of radius r."
+example = "cycloid(1, pi)"
+expected = "[pi, 2]"
+plot = "cycloid(1, t)"
+
+[[library.entries]]
+entry = "astroid(a, t) := [a*cos(t)^3, a*sin(t)^3]"
+doc = "The astroid."
+example = "astroid(2, 0)"
+expected = "[2, 0]"
+plot = "astroid(2, t)"
+
+[[library.entries]]
+entry = "lemniscate(a, t) := [a*cos(t)/(1 + sin(t)^2), a*sin(t)*cos(t)/(1 + sin(t)^2)]"
+doc = "The lemniscate, a figure of eight."
+example = "lemniscate(2, 0)"
+expected = "[2, 0]"
+plot = "lemniscate(2, t)"
+
+[[library.entries]]
+entry = "lissajous(a, b, m, n, t) := [a*sin(m*t), b*sin(n*t)]"
+doc = "A Lissajous figure with the frequencies m and n."
+example = "lissajous(3, 2, 1, 2, pi/2)"
+expected = "[3, 0]"
+plot = "lissajous(3, 2, 3, 4, t)"
+
+[[library.entries]]
+entry = "trochoid(a, b, d, t) := [(a - b)*cos(t) + d*cos((a - b)*t/b), (a - b)*sin(t) - d*sin((a - b)*t/b)]"
+doc = "The path of a pen at d from the centre of a wheel of radius b rolling inside a ring of radius a."
+example = "trochoid(5, 1, 1, 0)"
+expected = "[5, 0]"
+plot = "trochoid(5, 1, 2, t)"
+
+[[library.entries]]
+comment = "Points of a figure, drawn as dots, and a rotation about the origin."
+
+[[library.entries]]
+entry = "polygon(n, r) := vector([r*cos(2*pi*k_/n), r*sin(2*pi*k_/n)], k_, 0, n)"
+doc = "The corners of a regular polygon with n sides and radius r; the first corner is repeated at the end."
+example = "polygon(4, 1)"
+expected = "[[1, 0], [0, 1], [-1, 0], [0, -1], [1, 0]]"
+plot = "polygon(5, 2)"
+
+[[library.entries]]
+entry = "rotate(p, theta) := [cos(theta)*element(p, 1) - sin(theta)*element(p, 2), sin(theta)*element(p, 1) + cos(theta)*element(p, 2)]"
+doc = "The point p turned by the angle theta about the origin."
+example = "rotate([1, 0], pi/2)"
+expected = "[0, 1]"

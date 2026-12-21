@@ -1,0 +1,100 @@
+[library]
+format = 1
+id = "conics"
+area = "Geometry"
+title = "Circles and conics"
+description = "Circles, ellipses, parabolas and hyperbolas as curves and as equations."
+
+[[library.entries]]
+comment = "Parametric curves in t, centred at [h, k]: plot them for t from -pi to pi."
+
+[[library.entries]]
+entry = "circle(h, k, r, t) := [h + r*cos(t), k + r*sin(t)]"
+doc = "The circle with centre [h, k] and radius r."
+example = "circle(1, 2, 3, 0)"
+expected = "[4, 2]"
+plot = "circle(1, 2, 3, t)"
+
+[[library.entries]]
+entry = "ellipse(h, k, a, b, t) := [h + a*cos(t), k + b*sin(t)]"
+doc = "The ellipse with centre [h, k] and semi-axes a and b."
+example = "ellipse(0, 0, 3, 2, pi/2)"
+expected = "[0, 2]"
+plot = "ellipse(0, 0, 3, 2, t)"
+
+[[library.entries]]
+entry = "hyperbola(h, k, a, b, t) := [h + a*cosh(t), k + b*sinh(t)]"
+doc = "The right branch of the hyperbola with centre [h, k] and semi-axes a and b."
+example = "hyperbola(0, 0, 3, 2, 0)"
+expected = "[3, 0]"
+plot = "hyperbola(0, 0, 3, 2, t)"
+
+[[library.entries]]
+comment = "Equations in x and y, ready to plot or to solve."
+
+[[library.entries]]
+entry = "circle_eq(x, y, h, k, r) := (x - h)^2 + (y - k)^2 = r^2"
+doc = "The equation of the circle with centre [h, k] and radius r."
+example = "circle_eq(x, y, 1, 2, 3)"
+expected = "(x - 1)^2 + (y - 2)^2 = 9"
+plot = "circle_eq(x, y, 1, 2, 3)"
+
+[[library.entries]]
+entry = "ellipse_eq(x, y, h, k, a, b) := (x - h)^2/a^2 + (y - k)^2/b^2 = 1"
+doc = "The equation of the ellipse with centre [h, k] and semi-axes a and b."
+example = "ellipse_eq(x, y, 0, 0, 3, 2)"
+expected = "x^2/9 + y^2/4 = 1"
+plot = "ellipse_eq(x, y, 0, 0, 3, 2)"
+
+[[library.entries]]
+entry = "hyperbola_eq(x, y, h, k, a, b) := (x - h)^2/a^2 - (y - k)^2/b^2 = 1"
+doc = "The equation of the hyperbola with centre [h, k] and semi-axes a and b."
+example = "hyperbola_eq(x, y, 0, 0, 3, 2)"
+expected = "x^2/9 - y^2/4 = 1"
+plot = "hyperbola_eq(x, y, 0, 0, 3, 2)"
+
+[[library.entries]]
+entry = "parabola_eq(x, y, h, k, p) := (x - h)^2 = 4*p*(y - k)"
+doc = "The equation of the parabola with vertex [h, k] and focal length p."
+example = "parabola_eq(x, y, 0, 0, 1)"
+expected = "x^2 = 4*y"
+plot = "parabola_eq(x, y, 0, 0, 1)"
+
+[[library.entries]]
+comment = "Measures. The angle theta is in the current angle unit."
+
+[[library.entries]]
+entry = "arc(r, theta) := r*theta/rad"
+doc = "The length of the arc of a circle of radius r over the angle theta."
+example = "arc(2, pi/2)"
+expected = "pi"
+degree_example = "arc(2, 90)"
+degree_expected = "pi"
+
+[[library.entries]]
+entry = "chord(r, theta) := 2*r*sin(theta/2)"
+doc = "The chord of a circle of radius r over the angle theta."
+example = "chord(1, pi/3)"
+expected = "1"
+degree_example = "chord(1, 60)"
+degree_expected = "1"
+
+[[library.entries]]
+entry = "area_sector(r, theta) := r^2*theta/(2*rad)"
+doc = "The area of the sector of a circle of radius r with the angle theta."
+example = "area_sector(2, pi/2)"
+expected = "pi"
+degree_example = "area_sector(2, 90)"
+degree_expected = "pi"
+
+[[library.entries]]
+entry = "area_ellipse(a, b) := pi*a*b"
+doc = "The area of an ellipse with semi-axes a and b."
+example = "area_ellipse(3, 2)"
+expected = "6*pi"
+
+[[library.entries]]
+entry = "eccentricity(a, b) := sqrt(1 - b^2/a^2)"
+doc = "The eccentricity of an ellipse with semi-axes a ≥ b."
+example = "eccentricity(5, 3)"
+expected = "4/5"
