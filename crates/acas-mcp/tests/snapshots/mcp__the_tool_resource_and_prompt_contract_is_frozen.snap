@@ -1233,6 +1233,79 @@ expression: "serde_json::to_string_pretty(&contract).expect(\"json\")"
     },
     {
       "inputSchema": {
+        "$defs": {
+          "ReplyFormat": {
+            "oneOf": [
+              {
+                "const": "compact",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "type": "string"
+              },
+              {
+                "const": "json",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "expr": {
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "format": {
+            "$ref": "#/$defs/ReplyFormat"
+          },
+          "lower": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "time_limit_ms": {
+            "default": null,
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "transient": {
+            "default": null,
+            "type": "boolean"
+          },
+          "upper": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "var": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expr"
+        ],
+        "type": "object"
+      },
+      "name": "solve_general"
+    },
+    {
+      "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "n": {
