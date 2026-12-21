@@ -130,6 +130,18 @@ fn the_help_menu_shows_the_functions_page() {
 }
 
 #[test]
+fn the_help_menu_shows_the_library_page() {
+    // Help's Library item takes the first free letter, L.
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'l');
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Help);
+    assert!(h.query_by_label("Geometry ▸ Points and lines").is_some());
+    assert!(h.query_by_label("distance(p, q)").is_some());
+}
+
+#[test]
 fn a_rebind_shows_on_the_key_page() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(KEYMAP), r#""algebra.simplify" = "Y""#).unwrap();
