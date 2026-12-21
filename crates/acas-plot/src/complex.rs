@@ -16,8 +16,8 @@ use num_complex::Complex;
 
 use crate::PlotError;
 use crate::eval::{
-    Angle, Compiler, DEG_TO_RAD, bigint_to_f64, integer_exponent, is_angle_fn, is_inverse_angle_fn,
-    op_has_vars, rational_to_f64,
+    Angle, Compiler, DEG_TO_RAD, RAD_TO_DEG, bigint_to_f64, integer_exponent, is_angle_fn,
+    is_inverse_angle_fn, op_has_vars, rational_to_f64,
 };
 
 /// The imaginary unit `i`.
@@ -171,7 +171,7 @@ impl<'a> ComplexCompiler<'a> {
         if self.angle == Angle::Degree && is_inverse_angle_fn(text) {
             return Ok(cfold(COp::Mul(vec![
                 cfold(op),
-                COp::Const(Complex::new(1.0 / DEG_TO_RAD, 0.0)),
+                COp::Const(Complex::new(RAD_TO_DEG, 0.0)),
             ])));
         }
         Ok(op)

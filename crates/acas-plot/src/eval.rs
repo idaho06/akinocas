@@ -14,9 +14,12 @@ use num_traits::ToPrimitive;
 use crate::PlotError;
 use crate::complex::{COp, ComplexCompiler};
 
-/// π/180, the factor a trigonometric argument is scaled by in [`Angle::Degree`]; an inverse
-/// trigonometric function's value is scaled by its reciprocal, 180/π.
+/// π/180, the factor a trigonometric argument is scaled by in [`Angle::Degree`].
 pub(crate) const DEG_TO_RAD: f64 = PI / 180.0;
+
+/// 180/π, the factor an inverse trigonometric function's value is scaled by in
+/// [`Angle::Degree`].
+pub(crate) const RAD_TO_DEG: f64 = 1.0 / DEG_TO_RAD;
 
 /// The f64 value of the angle unit constant `deg` or `rad` in `angle`: the mode's own unit is
 /// 1, the other converts.
@@ -233,7 +236,7 @@ impl<'a> Compiler<'a> {
         // An inverse trigonometric function answers an angle, so the degree mode scales its
         // value by 180/π rather than its argument.
         if self.angle == Angle::Degree && is_inverse_angle_fn(text) {
-            return Ok(fold(Op::Mul(vec![fold(op), Op::Const(1.0 / DEG_TO_RAD)])));
+            return Ok(fold(Op::Mul(vec![fold(op), Op::Const(RAD_TO_DEG)])));
         }
         Ok(op)
     }
