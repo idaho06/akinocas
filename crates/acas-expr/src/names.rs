@@ -302,6 +302,10 @@ pub fn capitalize_first(word: &str) -> String {
 /// (radians or degrees) scales it: `sin`, `cos`, `tan`, `cot`, `sec`, `csc`.
 pub const ANGLE_FUNCTIONS: [&str; 6] = ["sin", "cos", "tan", "cot", "sec", "csc"];
 
+/// The six inverse trigonometric functions whose value is an angle, so the angle unit
+/// (radians or degrees) scales it: `asin`, `acos`, `atan`, `acot`, `asec`, `acsc`.
+pub const INVERSE_ANGLE_FUNCTIONS: [&str; 6] = ["asin", "acos", "atan", "acot", "asec", "acsc"];
+
 /// The four complex-part functions, each taking one complex expression: `re`, `im`, `conj`,
 /// `phase` — also listed in [`BUILTIN_FUNCTIONS`].
 pub const COMPLEX_PART_FUNCTIONS: &[&str] = &["re", "im", "conj", "phase"];
