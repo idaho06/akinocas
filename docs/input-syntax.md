@@ -71,6 +71,9 @@ gives the built-in function names, constants, Greek names and the session's **us
   Also the angle units `deg` (also typed `°`) and `rad`:
   in radian mode `deg` is π/180 and `rad` is 1, in degree mode
   `deg` is 1 and `rad` is 180/π, so `sin(30deg)` is `1/2` in both; they are used like `pi` (`30deg`, `xdeg`, `(a+b)°`).
+  The angle unit also holds for the trigonometric functions: in degree mode their arguments are
+  degrees, the inverse functions answer in degrees (`asin(1/2)` is `30`) and results are written
+  in degrees. `phase(z)` is in radians in both modes.
 - **N6** In character mode, exactly **the 12 Greek names** are known names: `alpha`,
   `beta`, `gamma`, `delta`, `epsilon`, `theta`, `mu`, `pi`, `sigma`, `tau`, `phi`, `omega`. So `mu`
   = μ and `2tau` = 2τ; write `m u` or `m*u` for the product. The other Greek names (`xi`, `nu`,

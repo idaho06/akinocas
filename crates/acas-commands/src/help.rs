@@ -233,7 +233,7 @@ pub fn functions_page() -> HelpPage {
             ("cot(x)", "The cotangent of x, in the current angle unit.", "cot(pi/4) → 1"),
             ("sec(x)", "The secant of x, in the current angle unit.", "sec(0) → 1"),
             ("csc(x)", "The cosecant of x, in the current angle unit.", "csc(pi/2) → 1"),
-            ("asin(x)", "The arcsine of x, in the current angle unit.", "asin(1/2) → pi/6"),
+            ("asin(x)", "The arcsine of x, in the current angle unit: 30 for 1/2 in degrees.", "asin(1/2) → pi/6"),
             ("acos(x)", "The arccosine of x, in the current angle unit.", "acos(1/2) → pi/3"),
             ("atan(x)", "The arctangent of x, in the current angle unit.", "atan(1) → pi/4"),
             ("acot(x)", "The arccotangent of x, in the current angle unit.", "acot(1) → pi/4"),

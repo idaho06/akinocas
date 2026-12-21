@@ -40,6 +40,14 @@
 ### Fixed
 
 - Declaring an `@` name, such as `@1`, no longer makes every later evaluation of the session fail.
+- **Angles in degrees**: results are written in degrees, so they can be used again. `sin(20)` no
+  longer becomes `sin(pi/9)`, whose value in degrees is another number, and derivatives and
+  integrals of trigonometric functions are no longer wrong. Equations and Trigonometry Expand
+  handle multiples of an angle, such as `sin(2*x) = cos(x)`, as in radians, when the variable
+  occurs only inside the angles and has no declared bound and is not declared an integer.
+- **Inverse trigonometric functions** answer in degrees in degree mode, also in plots:
+  `asin(1/2)` is `30` (1.0 answers `pi/6`). Results such as `sin(pi*x/180)` that 1.0 saved in a
+  degree session are read as they are written.
 
 ## 1.0.1 — 2026-12-18
 

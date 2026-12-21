@@ -16,8 +16,8 @@ use num_complex::Complex;
 
 use crate::PlotError;
 use crate::eval::{
-    Angle, Compiler, DEG_TO_RAD, bigint_to_f64, integer_exponent, is_angle_fn, op_has_vars,
-    rational_to_f64,
+    Angle, Compiler, DEG_TO_RAD, RAD_TO_DEG, bigint_to_f64, integer_exponent, is_angle_fn,
+    is_inverse_angle_fn, op_has_vars, rational_to_f64,
 };
 
 /// The imaginary unit `i`.
@@ -31,7 +31,7 @@ const ONE: Complex<f64> = Complex::new(1.0, 0.0);
 pub(crate) struct ComplexCompiler<'a> {
     /// The plot variable name → argument index map, as in the real compiler.
     pub(crate) vars: &'a HashMap<&'a str, usize>,
-    /// The angle unit of the trigonometric functions' arguments.
+    /// The angle unit of the trigonometric functions' arguments and inverse values.
     pub(crate) angle: Angle,
 }
 
@@ -165,7 +165,16 @@ impl<'a> ComplexCompiler<'a> {
                 COp::Const(Complex::new(DEG_TO_RAD, 0.0)),
             ])));
         }
-        Ok(COp::Fn(kind, ops))
+        let op = COp::Fn(kind, ops);
+        // An inverse trigonometric function answers an angle, so the degree mode scales its
+        // value by 180/π rather than its argument; the real factor scales both parts.
+        if self.angle == Angle::Degree && is_inverse_angle_fn(text) {
+            return Ok(cfold(COp::Mul(vec![
+                cfold(op),
+                COp::Const(Complex::new(RAD_TO_DEG, 0.0)),
+            ])));
+        }
+        Ok(op)
     }
 
     /// Compiles children left to right; the first error wins.

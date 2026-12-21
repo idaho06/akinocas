@@ -18,4 +18,5 @@ symplex = "=0.60.1"
 thiserror = "2.0.21"
 
 [dev-dependencies]
+acas-plot = { path = "../acas-plot" }
 insta = "1.49.0"

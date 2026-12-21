@@ -128,7 +128,8 @@ A result can also be `zoo`, the undirected infinity (what `1/0` or `tan(pi/2)` g
 undefined (what `0/0` gives); the input accepts both as constants, also typed `uinf` and `undef`,
 and `approximate` keeps them. The angle units `deg` (also typed `°`) and `rad` are input constants
 used like `pi` (`30deg`, `pi/6 rad`): `sin(30deg)` is `1/2` in radian mode and in degree mode, and
-results never contain them. `re`, `im`, `conj` and `phase` take the real part, the imaginary part, the
+results never contain them. With angles in degrees every result is written in degrees: `asin(1/2)`
+is `30` and `diff(sin(x), x)` is `pi*cos(x)/180`; `phase` stays in radians. `re`, `im`, `conj` and `phase` take the real part, the imaginary part, the
 conjugate and the argument of a complex expression (also typed `conjugate` and `arg`); `simplify` and
 `expand` give a quotient with a complex denominator as `re + im*i`.
 

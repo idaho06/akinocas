@@ -57,6 +57,22 @@ fn the_parts_of_a_real_variable() {
     assert_value("abs(x)", &["x"], &[-3.0], 3.0);
 }
 
+#[test]
+fn a_complex_arcsine_answers_in_degrees() {
+    let imaginary = (2.0 + 3.0_f64.sqrt()).ln().to_degrees();
+    for (text, at, expected) in [
+        ("re(asin(x))", 0.5, 30.0),
+        ("re(asin(x))", 2.0, 90.0),
+        ("im(asin(x))", 2.0, -imaginary),
+    ] {
+        let actual = value_in(text, &["x"], &[at], Angle::Degree);
+        assert!(
+            (actual - expected).abs() <= 1e-9 * expected.abs(),
+            "{text} at {at}: {actual} ≠ {expected}"
+        );
+    }
+}
+
 // ---- the book's complex plots ----
 
 #[test]

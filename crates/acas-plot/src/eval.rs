@@ -17,6 +17,10 @@ use crate::complex::{COp, ComplexCompiler};
 /// π/180, the factor a trigonometric argument is scaled by in [`Angle::Degree`].
 pub(crate) const DEG_TO_RAD: f64 = PI / 180.0;
 
+/// 180/π, the factor an inverse trigonometric function's value is scaled by in
+/// [`Angle::Degree`].
+pub(crate) const RAD_TO_DEG: f64 = 1.0 / DEG_TO_RAD;
+
 /// The f64 value of the angle unit constant `deg` or `rad` in `angle`: the mode's own unit is
 /// 1, the other converts.
 pub(crate) fn angle_unit_value(text: &str, angle: Angle) -> f64 {
@@ -27,13 +31,14 @@ pub(crate) fn angle_unit_value(text: &str, angle: Angle) -> f64 {
     }
 }
 
-/// The angle unit of the trigonometric functions' arguments, as the session's setting.
+/// The angle unit of the trigonometric functions: the unit their arguments are read in and
+/// the inverse functions answer in, as the session's setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Angle {
-    /// Arguments in radians.
+    /// Arguments and inverse values in radians.
     #[default]
     Radian,
-    /// Arguments in degrees: `sin(90) = 1`.
+    /// Arguments and inverse values in degrees: `sin(90) = 1`, `asin(1) = 90`.
     Degree,
 }
 
@@ -95,7 +100,7 @@ pub fn param_range(range: Option<&(Expr, Expr)>, angle: Angle) -> (f64, f64) {
 pub(crate) struct Compiler<'a> {
     /// The plot variable name → argument index map.
     pub(crate) vars: &'a HashMap<&'a str, usize>,
-    /// The angle unit of the trigonometric functions' arguments.
+    /// The angle unit of the trigonometric functions' arguments and inverse values.
     pub(crate) angle: Angle,
 }
 
@@ -227,7 +232,13 @@ impl<'a> Compiler<'a> {
             let arg = ops.remove(0);
             ops.push(fold(Op::Mul(vec![arg, Op::Const(DEG_TO_RAD)])));
         }
-        Ok(Op::Fn(kind, ops))
+        let op = Op::Fn(kind, ops);
+        // An inverse trigonometric function answers an angle, so the degree mode scales its
+        // value by 180/π rather than its argument.
+        if self.angle == Angle::Degree && is_inverse_angle_fn(text) {
+            return Ok(fold(Op::Mul(vec![fold(op), Op::Const(RAD_TO_DEG)])));
+        }
+        Ok(op)
     }
 
     /// Compiles `piecewise(v1, c1, v2, c2, …[else])` left to right, so the first error wins: the
@@ -640,6 +651,11 @@ fn min_nan(a: f64, b: f64) -> f64 {
 /// The six trigonometric functions whose argument the angle unit scales.
 pub(crate) fn is_angle_fn(name: &str) -> bool {
     names::ANGLE_FUNCTIONS.contains(&name)
+}
+
+/// The six inverse trigonometric functions whose value the angle unit scales.
+pub(crate) fn is_inverse_angle_fn(name: &str) -> bool {
+    names::INVERSE_ANGLE_FUNCTIONS.contains(&name)
 }
 
 /// The evaluable built-in function `name` called with `arity` arguments, if any. The arity is

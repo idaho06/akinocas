@@ -191,12 +191,29 @@ fn degrees_convert_the_arguments_of_trigonometric_functions() {
     assert!(close(v, 1.0), "{v}");
     let v = value_in("tan(x)", &["x"], &[45.0], Angle::Degree);
     assert!(close(v, 1.0), "{v}");
-    // As the symplex adapter: only the six angle functions take degrees; inverse functions and
-    // hyperbolic ones are unchanged.
-    let v = value_in("atan(x)", &["x"], &[1.0], Angle::Degree);
-    assert!(close(v, PI / 4.0), "{v}");
+    // Hyperbolic functions take no angle.
     let v = value_in("sinh(x)", &["x"], &[1.0], Angle::Degree);
     assert!(close(v, 1f64.sinh()), "{v}");
+    let v = value_in("atanh(x)", &["x"], &[0.5], Angle::Degree);
+    assert!(close(v, 0.5f64.atanh()), "{v}");
+}
+
+#[test]
+fn inverse_trigonometric_functions_answer_in_degrees() {
+    for (text, at, degrees) in [
+        ("asin(x)", 0.5, 30.0),
+        ("acos(x)", 0.5, 60.0),
+        ("atan(x)", 1.0, 45.0),
+        ("acot(x)", 1.0, 45.0),
+        ("asec(x)", 2.0, 60.0),
+        ("acsc(x)", 2.0, 30.0),
+    ] {
+        let v = value_in(text, &["x"], &[at], Angle::Degree);
+        assert!(close(v, degrees), "{text} at {at}: {v}");
+    }
+    // The two conversions cancel.
+    let v = value_in("sin(asin(x))", &["x"], &[0.3], Angle::Degree);
+    assert!(close(v, 0.3), "{v}");
 }
 
 #[test]
