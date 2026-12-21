@@ -83,12 +83,12 @@ impl Engine for SymplexEngine {
                 ops::factor::run(expr, *amount, vars, settings)
             }
             EngineOp::Approximate { expr, digits } => {
-                ops::approximate::run(expr, *digits, settings).or_else(|error| match error {
-                    EngineError::Unsupported(_) | EngineError::Math(_) => {
+                match ops::approximate::run(expr, *digits, settings) {
+                    Err(error @ (EngineError::Unsupported(_) | EngineError::Math(_))) => {
                         approximate_simplified(expr, *digits, settings).map_err(|_| error)
                     }
-                    _ => Err(error),
-                })
+                    output => output,
+                }
             }
             EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
             EngineOp::SolveGeneral {
