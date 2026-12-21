@@ -361,6 +361,16 @@ fn general_solve_appends_its_families_and_shows_the_warning() {
     );
     assert_eq!(state.session.entries().len(), 3);
     assert_eq!(status(&state), "General solve(#1)");
+
+    let (id, _) = start(&mut state, "algebra.solve_general");
+    let mut response = results(&["x = pi/6"]);
+    if let Ok(output) = &mut response {
+        output.warning = Some("only the principal solutions".to_string());
+    }
+    done(&mut state, id, response);
+    let line = state.status_line(&Registry::builtin());
+    assert_eq!(line.text, "only the principal solutions");
+    assert!(line.warning);
 }
 
 #[test]

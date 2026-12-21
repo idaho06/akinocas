@@ -1037,3 +1037,14 @@ fn general_solve_lists_an_interval_and_solve_warns_of_the_rest() {
         "{text}"
     );
 }
+
+#[test]
+fn general_solve_takes_an_entry_as_a_limit() {
+    let mut chat = Chat::new();
+    chat.ok("append", json!({"expr": "2*pi"}));
+    let text = chat.ok(
+        "solve_general",
+        json!({"expr": "sin(x) = 0", "lower": 0, "upper": "#1"}),
+    );
+    assert_eq!(text, "x = 0\nx = pi\nx = 2*pi");
+}
