@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind, VarDomain,
 };
+use acas_expr::build::vector;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head, Name};
 use symplex::assumptions::{Assumption, Props};
@@ -67,25 +68,9 @@ pub(crate) fn run(
         return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
     }
     let unknown_var = [Name::new(unknown)];
-    // Declared complex in the complex domain or when the request declares it complex, real
-    // otherwise — its own declared range ignored.
-    let complex = settings.domain == Domain::Complex || declared_complex(unknown, settings);
+    let complex = unknown_is_complex(unknown, settings);
 
-    // One attempt in a fresh context: the unknown declared complex when `force_complex`, real
-    // otherwise — its own declared range ignored, the other names keeping theirs — the
-    // equation converted in it.
-    let prepare = |force_complex: bool| -> Result<(Context, Ex), EngineError> {
-        let ctx = new_context();
-        if force_complex {
-            declare_except(&ctx, expr, settings, &[unknown])?;
-        } else {
-            declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
-        }
-        let equation_ex = equation_ast.to_ex(&ctx, settings)?;
-        Ok((ctx, equation_ex))
-    };
-
-    let (ctx, equation_ex) = prepare(complex)?;
+    let (ctx, equation_ex) = prepare_attempt(expr, &equation_ast, unknown, settings, complex)?;
     if !is_periodic(&equation_ex, unknown) {
         return solve::run(expr, &unknown_var, settings);
     }
@@ -101,25 +86,57 @@ pub(crate) fn run(
             }
         };
 
-    let var_ex = ctx.symbol(unknown);
-    match equation_ex.simplify().solve_general(&var_ex) {
+    match solve_general_in(&ctx, &equation_ex, unknown) {
         // A real unknown with other free names in the equation is retried complex in a fresh
         // context: `sin(x) = a` has no real family symplex can decide, but a complex one.
         Err(SymplexError::ComputationFailed { .. })
             if !complex && other_free_names(expr, unknown) =>
         {
-            let (retry_ctx, retry_ex) = prepare(true)?;
-            let retry_var = retry_ctx.symbol(unknown);
-            dispatch(&retry_ctx, retry_ex.simplify().solve_general(&retry_var))
+            let (retry_ctx, retry_ex) =
+                prepare_attempt(expr, &equation_ast, unknown, settings, true)?;
+            dispatch(&retry_ctx, solve_general_in(&retry_ctx, &retry_ex, unknown))
         }
         solved => dispatch(&ctx, solved),
     }
 }
 
+/// One general-solve attempt: a fresh context with the unknown declared complex when
+/// `force_complex`, real otherwise — its own declared range ignored, the other names keeping
+/// theirs — and the equation converted in it. `run` and the interval estimate share it so
+/// declaration and conversion have one code path.
+fn prepare_attempt(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+    force_complex: bool,
+) -> Result<(Context, Ex), EngineError> {
+    let ctx = new_context();
+    if force_complex {
+        declare_except(&ctx, expr, settings, &[unknown])?;
+    } else {
+        declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
+    }
+    let equation_ex = equation_ast.to_ex(&ctx, settings)?;
+    Ok((ctx, equation_ex))
+}
+
+/// The general solver run for one attempt — the unknown's symbol in the attempt's context, the
+/// equation simplified and solved — kept in one place because every attempt makes the same
+/// call.
+fn solve_general_in(
+    ctx: &Context,
+    equation_ex: &Ex,
+    unknown: &str,
+) -> Result<GeneralSolution, SymplexError> {
+    let var_ex = ctx.symbol(unknown);
+    equation_ex.simplify().solve_general(&var_ex)
+}
+
 /// Solves the equation in the closed interval `[lower, upper]`: the unknown declared real in
-/// either domain, the limits converted like the equation and checked (a real number, finite,
-/// lower not above upper), the solution set intersected with the interval window and listed
-/// ascending, one `unknown = value` result per solution.
+/// either domain, the limits converted like the equation and checked (see [`check_limits`]),
+/// the solution set intersected with the interval window and listed ascending, one
+/// `unknown = value` result per solution.
 fn solve_in_interval(
     expr: &Expr,
     equation_ast: &Equation,
@@ -132,36 +149,13 @@ fn solve_in_interval(
     // The unknown is real in an interval solve, also in the complex domain: the window lists
     // real solutions only. Names that appear only in a limit are declared too, so every
     // expression converts in the same context.
-    let names = Expr::Node(
-        Head::Vector,
-        vec![expr.clone(), lower.clone(), upper.clone()],
-    );
+    let names = vector(vec![expr.clone(), lower.clone(), upper.clone()]);
     declare_forced(&ctx, &names, settings, unknown, &[Assumption::Real])?;
     let equation_ex = equation_ast.to_ex(&ctx, settings)?;
     let lo_ex = to_ex(&ctx, lower, settings)?.simplify();
     let hi_ex = to_ex(&ctx, upper, settings)?.simplify();
 
-    // The limits, checked in order: a real number, finite, lower not above upper. `inf` is
-    // extended real rather than real, so it passes the first check and fails the second.
-    for limit in [&lo_ex, &hi_ex] {
-        if !limit.is_constant()
-            || limit.is_real() != Some(true) && limit.query(Props::EXTENDED_REAL) != Some(true)
-        {
-            return Err(EngineError::Unsupported(
-                "the limits must be real numbers".into(),
-            ));
-        }
-    }
-    for limit in [&lo_ex, &hi_ex] {
-        if limit.is_finite() == Some(false) {
-            return Err(EngineError::Unsupported("the limits must be finite".into()));
-        }
-    }
-    if let Some(Ordering::Greater) = lo_ex.compare_numeric(&hi_ex) {
-        return Err(EngineError::Unsupported(
-            "the lower limit is above the upper limit".into(),
-        ));
-    }
+    check_limits(&lo_ex, &hi_ex)?;
 
     let window = ctx.interval(&lo_ex, &hi_ex, IntervalKind::Closed);
     let var_ex = ctx.symbol(unknown);
@@ -190,13 +184,42 @@ fn solve_in_interval(
     }
 }
 
+/// The limits checked in order — a real number, then finite, then lower not above upper — each
+/// check over both limits before the next, so a failure of an earlier check reports its own
+/// message whatever the other limit does. `inf` is extended real rather than real, so it
+/// passes the first check and fails the second.
+fn check_limits(lo_ex: &Ex, hi_ex: &Ex) -> Result<(), EngineError> {
+    for limit in [lo_ex, hi_ex] {
+        if !limit.is_constant()
+            || limit.is_real() != Some(true) && limit.query(Props::EXTENDED_REAL) != Some(true)
+        {
+            return Err(EngineError::Unsupported(
+                "the limits must be real numbers".into(),
+            ));
+        }
+    }
+    for limit in [lo_ex, hi_ex] {
+        if limit.is_finite() == Some(false) {
+            return Err(EngineError::Unsupported("the limits must be finite".into()));
+        }
+    }
+    if let Some(Ordering::Greater) = lo_ex.compare_numeric(hi_ex) {
+        return Err(EngineError::Unsupported(
+            "the lower limit is above the upper limit".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// The refusal of an interval that would list more than [`MAX_INTERVAL_SOLUTIONS`] solutions.
 fn too_many_solutions() -> EngineError {
-    EngineError::Unsupported("more than 1000 solutions in this interval; give a shorter one".into())
+    EngineError::Unsupported(format!(
+        "more than {MAX_INTERVAL_SOLUTIONS} solutions in this interval; give a shorter one"
+    ))
 }
 
 /// The solutions of an interval solve as one `unknown = value` result per solution, ascending
-/// by numeric value, each cleaned (`simplify().ratsimp()`); no note and no warning.
+/// by numeric value, each cleaned (`simplify().ratsimp()`).
 fn interval_results(unknown: &str, values: Vec<Ex>) -> EngineResponse {
     let mut keyed: Vec<(f64, Ex)> = values
         .into_iter()
@@ -206,9 +229,19 @@ fn interval_results(unknown: &str, values: Vec<Ex>) -> EngineResponse {
         })
         .collect();
     keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let results = keyed
+    let cleaned: Vec<Ex> = keyed
+        .into_iter()
+        .map(|(_, value)| value.simplify().ratsimp())
+        .collect();
+    solution_output(unknown, &cleaned)
+}
+
+/// The values as one `unknown = value` result per value, in the order given; no note and no
+/// warning — the presentation every solution list shares.
+fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
+    let results = values
         .iter()
-        .map(|(_, value)| solution_entry(unknown, &value.simplify().ratsimp()))
+        .map(|value| solution_entry(unknown, value))
         .collect::<Result<Vec<_>, EngineError>>()?;
     Ok(EngineOutput {
         results,
@@ -248,23 +281,17 @@ fn try_family_values(
     unknown: &str,
     settings: &EvalSettings,
 ) -> Option<(Vec<Ex>, Ex)> {
-    let complex = settings.domain == Domain::Complex || declared_complex(unknown, settings);
-    let attempt = |force_complex: bool| -> Option<(Context, Ex, GeneralSolution)> {
-        let ctx = new_context();
-        if force_complex {
-            declare_except(&ctx, expr, settings, &[unknown]).ok()?;
-        } else {
-            declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real]).ok()?;
-        }
-        let equation_ex = equation_ast.to_ex(&ctx, settings).ok()?;
+    let complex = unknown_is_complex(unknown, settings);
+    let attempt = |force_complex: bool| -> Option<(Context, GeneralSolution)> {
+        let (ctx, equation_ex) =
+            prepare_attempt(expr, equation_ast, unknown, settings, force_complex).ok()?;
         if !is_periodic(&equation_ex, unknown) {
             return None;
         }
-        let var_ex = ctx.symbol(unknown);
-        let general = equation_ex.simplify().solve_general(&var_ex).ok()?;
-        Some((ctx, equation_ex, general))
+        let general = solve_general_in(&ctx, &equation_ex, unknown).ok()?;
+        Some((ctx, general))
     };
-    let (ctx, _, general) = match attempt(complex) {
+    let (ctx, general) = match attempt(complex) {
         Some(found) => found,
         None if !complex && other_free_names(expr, unknown) => attempt(true)?,
         None => return None,
@@ -294,6 +321,12 @@ fn declared_complex(unknown: &str, settings: &EvalSettings) -> bool {
         .assumptions
         .iter()
         .any(|a| a.var.as_str() == unknown && matches!(a.domain, VarDomain::Complex))
+}
+
+/// Whether the unknown is complex for the request: the complex domain or the request's own
+/// declaration for it, real otherwise — its own declared range ignored.
+fn unknown_is_complex(unknown: &str, settings: &EvalSettings) -> bool {
+    settings.domain == Domain::Complex || declared_complex(unknown, settings)
 }
 
 /// Whether the equation has free names besides the unknown — the case a real unknown is
@@ -366,15 +399,7 @@ fn family_results(
     unknown: &str,
 ) -> EngineResponse {
     let (values, _) = family_values(ctx, general, expr)?;
-    let results = values
-        .iter()
-        .map(|value| solution_entry(unknown, value))
-        .collect::<Result<Vec<_>, EngineError>>()?;
-    Ok(EngineOutput {
-        results,
-        note: None,
-        warning: None,
-    })
+    solution_output(unknown, &values)
 }
 
 /// The cleaned family values of a general solution and the integer parameter they are

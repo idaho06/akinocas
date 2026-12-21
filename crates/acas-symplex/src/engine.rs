@@ -26,33 +26,21 @@ impl SymplexEngine {
 }
 
 impl Engine for SymplexEngine {
-    /// Expands the request's definitions in the operation's expressions ([`Env::expand`]; a
-    /// definition is not a command target) — the expression itself and, for SolveGeneral with
-    /// an interval, both limits (see [`prep_exprs`]) —, then resolves every `deg`/`rad` leaf
-    /// of them to its value for the session angle unit (see `resolve_units`, so an expanded
-    /// `a := 30*deg` carries no unit), then — except Solve, SolveGeneral and Check, which keep
-    /// their expression — replaces every evaluable command form in the expression by its value
-    /// (see `ops::lists`: the list generators, `iterate`, `iterates`, `solve`, `factor` and
-    /// `expand`), so a bound such as `3*deg` is a number by then; for Simplify this first phase
-    /// keeps a `factor` call outside every command argument as a call (see
-    /// `EvalMode::DeferFactor`), so the Simplify that follows treats it as an unknown function
-    /// and keeps its value, and a second phase after the Simplify evaluates what is left (see
-    /// `evaluate_deferred`). Then — except Simplify, whose walk evaluates them (see
-    /// `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in the
-    /// expressions is replaced by its value (see `ops::integers`). The operation is dispatched
-    /// to its module in `ops`. `Simplify` gives one result; a relation is simplified side by
-    /// side and keeps the head the user typed. Every operation gets the request's settings; the
-    /// cancel token is not used yet (the worker enforces the time limit). After a successful
-    /// operation the definitions are expanded again in each result, the units resolve again,
-    /// and a result that changed is simplified once more. Finally, unless the operation is
-    /// Check or Approximate, the session's precision is applied to every result (see
-    /// `ops::approximate::apply_precision`). Conversion errors map to `Unsupported` (the engine
-    /// cannot hold the input) and `Internal` (a malformed tree).
+    /// The symplex boundary of a request: definitions expand and units resolve here so no
+    /// operation sees them ([`expand_op`], [`resolve_units_op`]; for SolveGeneral with an
+    /// interval the limits are prepared like the expression, see [`prep_exprs_mut`]). Command
+    /// forms and integer calls are evaluated where an operation expects values, before the
+    /// dispatch to its module ([`evaluate_lists`], [`evaluate_integers`]), and for Simplify a
+    /// second pass over its results follows ([`evaluate_deferred`]); each step documents its
+    /// own exemptions. After a successful operation the results are expanded again
+    /// ([`expand_results`]) and the session's precision applied to them. The cancel token is
+    /// not used yet (the worker enforces the time limit). Conversion errors map to
+    /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
-        let op = expand_op(&req.op, &req.env)?;
+        let mut op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
         // form) is refused here, for every operation and anywhere in the tree.
-        for expr in prep_exprs(&op) {
+        for expr in prep_exprs_mut(&mut op) {
             if let Some(name) = reserved_bound_variable(expr) {
                 return Err(EngineError::Unsupported(reserved_variable_message(name)));
             }
@@ -186,19 +174,7 @@ fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
 
 /// The expressions of `op` the preparation steps process: the expression itself and, for
 /// SolveGeneral with an interval, both limits — a definition such as `a := 2*pi` works in a
-/// limit like in the equation.
-fn prep_exprs(op: &EngineOp) -> Vec<&Expr> {
-    match op {
-        EngineOp::SolveGeneral {
-            expr,
-            interval: Some((lower, upper)),
-            ..
-        } => vec![expr, lower, upper],
-        _ => vec![op.expr()],
-    }
-}
-
-/// The same expressions as [`prep_exprs`], mutably.
+/// limit like in the equation. Read-only steps read through the same list.
 fn prep_exprs_mut(op: &mut EngineOp) -> Vec<&mut Expr> {
     match op {
         EngineOp::SolveGeneral {
