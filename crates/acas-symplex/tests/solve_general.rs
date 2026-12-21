@@ -1,13 +1,17 @@
 //! General solve: every solution of a periodic equation as families in the integer parameter
-//! `@n1`, checked as canonical text and, for a list of equations, numerically.
+//! `@n1`, checked as canonical text and, for a list of equations, numerically; and the
+//! solutions between two limits.
 
 mod common;
 use common::*;
 
 use acas_engine::{
-    AngleUnit, Domain, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings,
+    AngleUnit, CancelToken, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineResponse,
+    Env, EnvDef, EvalSettings,
 };
+use acas_expr::build::{int, sym};
 use acas_expr::{Expr, Head, Name, print_canonical};
+use acas_symplex::SymplexEngine;
 
 /// The warning of an answer that lists only principal solutions.
 const PARTIAL: &str = "periodic equation: only its principal solutions are listed; give an \
@@ -235,6 +239,180 @@ fn anything_but_one_equation_is_refused() {
                 "general solve takes one equation; use solve".into()
             )),
             "{text}"
+        );
+    }
+}
+
+// ---- Solutions between two limits ----
+
+fn between_op(text: &str, lower: Expr, upper: Expr) -> EngineOp {
+    EngineOp::SolveGeneral {
+        expr: typed(text),
+        var: Some(Name::new("x")),
+        interval: Some((lower, upper)),
+    }
+}
+
+fn between_in(settings: EvalSettings, text: &str, lower: &str, upper: &str) -> EngineResponse {
+    run(between_op(text, typed(lower), typed(upper)), settings)
+}
+
+fn between(text: &str, lower: &str, upper: &str) -> EngineResponse {
+    between_in(EvalSettings::default(), text, lower, upper)
+}
+
+fn solutions(text: &str, lower: &str, upper: &str) -> Vec<String> {
+    families_of(between(text, lower, upper))
+}
+
+fn assert_none(response: EngineResponse) {
+    let out = output(response);
+    assert!(out.results.is_empty(), "{out:?}");
+    assert_eq!(out.note.as_deref(), Some("No solutions found"));
+    assert_eq!(out.warning, None);
+}
+
+#[test]
+fn the_solutions_of_an_interval_are_listed_ascending() {
+    // Both ends are included.
+    assert_eq!(
+        solutions("sin(x) = 0", "0", "2*pi"),
+        ["x = 0", "x = pi", "x = 2*pi"]
+    );
+    assert_eq!(
+        solutions("sin(x) = 1/2", "0", "2*pi"),
+        ["x = pi/6", "x = 5*pi/6"]
+    );
+    // The pole 0 is left out.
+    assert_eq!(
+        solutions("sin(x)/x = 0", "-10", "10"),
+        [
+            "x = -(3*pi)",
+            "x = -(2*pi)",
+            "x = -pi",
+            "x = pi",
+            "x = 2*pi",
+            "x = 3*pi",
+        ]
+    );
+    assert_eq!(
+        solutions("sin(x^2) = 1/2", "0", "3"),
+        [
+            "x = sqrt(pi/6)",
+            "x = sqrt(5*pi/6)",
+            "x = sqrt(13*pi/6)",
+            "x = sqrt(17*pi/6)",
+        ]
+    );
+}
+
+#[test]
+fn an_interval_also_filters_an_equation_that_is_not_periodic() {
+    assert_eq!(solutions("x^2 = 4", "0", "5"), ["x = 2"]);
+    assert_eq!(solutions("x^2 = 4", "2", "2"), ["x = 2"]);
+}
+
+#[test]
+fn an_interval_without_a_solution_says_so() {
+    assert_none(between("sin(x) = 2", "0", "5"));
+    assert_none(between("x^2 = 4", "3", "5"));
+}
+
+#[test]
+fn degree_mode_takes_the_limits_in_degrees() {
+    let degrees = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    assert_eq!(
+        families_of(between_in(degrees, "sin(x) = 1/2", "0", "360")),
+        ["x = 30", "x = 150"]
+    );
+}
+
+#[test]
+fn an_interval_makes_the_unknown_real_in_the_complex_domain() {
+    assert_eq!(
+        families_of(between_in(complex(), "sin(x)^3 = 1/8", "0", "2*pi")),
+        ["x = pi/6", "x = 5*pi/6"]
+    );
+}
+
+#[test]
+fn the_limits_are_evaluated_like_the_equation() {
+    let both = ["x = 0", "x = pi", "x = 2*pi"];
+    assert_eq!(solutions("sin(x) = 0", "0", "360deg"), both);
+    assert_eq!(
+        solutions("sin(x) = 0", "0", "gcd(8, 12)"),
+        ["x = 0", "x = pi"]
+    );
+
+    let mut request = request(
+        between_op("sin(x) = 0", int(0), sym("a")),
+        EvalSettings::default(),
+    );
+    request.env = Env {
+        defs: vec![EnvDef {
+            target: sym("a"),
+            value: typed("2*pi"),
+        }],
+    };
+    let response = SymplexEngine::new().run(&request, &CancelToken::new());
+    assert_eq!(families_of(response), both);
+}
+
+#[test]
+fn a_reserved_bound_variable_in_a_limit_is_refused() {
+    let sum = Expr::Node(Head::Sum, vec![sym("i"), sym("i"), int(1), int(3)]);
+    let response = run_default(between_op("sin(x) = 0", int(0), sum));
+    assert!(
+        matches!(response, Err(EngineError::Unsupported(ref m)) if m.starts_with("`i`")),
+        "{response:?}"
+    );
+}
+
+fn refusal(response: EngineResponse) -> String {
+    match response {
+        Err(EngineError::Unsupported(message) | EngineError::Math(message)) => message,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn limits_that_make_no_interval_are_refused() {
+    for (lower, upper, message) in [
+        ("0", "a", "the limits must be real numbers"),
+        ("i", "1", "the limits must be real numbers"),
+        ("0", "inf", "the limits must be finite"),
+        ("-inf", "0", "the limits must be finite"),
+        ("1", "0", "the lower limit is above the upper limit"),
+    ] {
+        assert_eq!(
+            refusal(between("sin(x) = 0", lower, upper)),
+            message,
+            "[{lower}, {upper}]"
+        );
+    }
+}
+
+#[test]
+fn a_set_that_cannot_be_listed_is_refused() {
+    for text in ["sin(x) = a", "cos(x) = x"] {
+        assert_eq!(
+            refusal(between(text, "0", "5")),
+            "the solutions in this interval are not known",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn more_than_a_thousand_solutions_are_refused() {
+    for upper in ["10^4", "10^5"] {
+        assert_eq!(
+            refusal(between("tan(x) = 1", "0", upper)),
+            "more than 1000 solutions in this interval; give a shorter one",
+            "{upper}"
         );
     }
 }
