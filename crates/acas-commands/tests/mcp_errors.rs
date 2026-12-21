@@ -256,3 +256,27 @@ fn an_engine_tool_gets_the_reason_the_engine_is_not_available() {
         other => panic!("expected a text error, got {other:?}"),
     }
 }
+
+#[test]
+fn general_solve_takes_both_limits_or_neither() {
+    for (lower, upper) in [(Some("0"), None), (None, Some("1"))] {
+        let mut state = AppState::new();
+        let error = error_of(
+            &mut state,
+            McpRequestKind::RunOp {
+                expr: "sin(x) = 0".to_owned(),
+                op: McpOp::SolveGeneral {
+                    var: None,
+                    lower: lower.map(str::to_owned),
+                    upper: upper.map(str::to_owned),
+                },
+                command: "solve_general".to_owned(),
+                time_limit_ms: 5000,
+                order: None,
+                transient: false,
+            },
+        );
+        assert_eq!(error, "give both lower and upper, or neither");
+        assert!(state.session.entries().is_empty());
+    }
+}

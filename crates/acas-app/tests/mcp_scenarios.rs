@@ -1005,3 +1005,35 @@ fn log_expand_splits_a_product_only_for_the_declared_positive_symbols() {
         "ln(a*b)"
     );
 }
+
+#[test]
+fn general_solve_gives_families_that_check_by_substitution() {
+    let mut chat = Chat::new();
+    let text = chat.ok("solve_general", json!({"expr": "sin(x) = 1/2"}));
+    assert_eq!(text, "x = 2*pi*@n1 + pi/6\nx = 2*pi*@n1 + 5*pi/6");
+    chat.ok("append", json!({"expr": "sin(x)"}));
+    chat.ok(
+        "substitute",
+        json!({"expr": "#3", "pairs": [["x", "2*pi*@n1 + pi/6"]]}),
+    );
+    assert_eq!(chat.ok("simplify", json!({"expr": "#4"})), "1/2");
+}
+
+#[test]
+fn general_solve_lists_an_interval_and_solve_warns_of_the_rest() {
+    let mut chat = Chat::new();
+    let text = chat.ok(
+        "solve_general",
+        json!({"expr": "sin(x) = 1/2", "var": "x", "lower": 0, "upper": "2*pi"}),
+    );
+    assert_eq!(text, "x = pi/6\nx = 5*pi/6");
+    let text = chat.ok("solve", json!({"expr": "sin(x) = 1/2"}));
+    assert!(text.starts_with("x = pi/6\nx = 5*pi/6"), "{text}");
+    assert!(
+        text.contains(
+            "warning: periodic equation: only its principal solutions are listed; \
+             try General solve"
+        ),
+        "{text}"
+    );
+}

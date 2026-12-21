@@ -177,6 +177,7 @@ fn tools_list_has_the_engine_and_substitute_tools() {
             "settings",
             "simplify",
             "solve",
+            "solve_general",
             "steps",
             "substitute",
             "sum",
@@ -199,6 +200,7 @@ fn the_engine_and_plot_tools_advertise_the_format_argument() {
         "factor",
         "approximate",
         "solve",
+        "solve_general",
         "check",
         "derivative",
         "integrate",
@@ -410,6 +412,7 @@ fn initialize_advertises_resources_and_prompts_and_a_manual() {
         "`compact`",
         "trailing `=`",
         "chained",
+        "solve_general",
     ] {
         assert!(
             instructions.contains(needle),
@@ -651,6 +654,24 @@ fn solve_advertises_systems_the_unknowns_and_arbitrary_constants() {
         .as_str()
         .expect("the vars description");
     assert!(vars.contains("more variables than equations"), "{vars}");
+}
+
+#[test]
+fn solve_general_advertises_the_integer_parameter_and_the_limits() {
+    let mut s = Server::spawn();
+    s.handshake();
+    let list = s.request(2, "tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().expect("a tools array");
+    let tool = tools
+        .iter()
+        .find(|t| t["name"] == json!("solve_general"))
+        .expect("the solve_general tool");
+    let description = tool["description"].as_str().expect("a description");
+    assert!(description.contains("@n1"), "{description}");
+    let properties = &tool["inputSchema"]["properties"];
+    for name in ["expr", "var", "lower", "upper"] {
+        assert!(properties[name].is_object(), "{name} in {properties}");
+    }
 }
 
 #[test]
