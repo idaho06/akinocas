@@ -256,7 +256,7 @@ fn a_bound_variable_is_a_parameter_or_ends_in_an_underscore() {
     for entry in [
         "total(n) := sum(k^2, k, 1, n)",
         "total(n) := vector(k, k, 1, n)",
-        "total(n) := n*integral(k, k, 0, 1)",
+        "total(n) := n*int(k, k, 0, 1)",
     ] {
         refused(&[&shapes(&function(entry))], &["shapes", "total", "k"]);
     }
@@ -271,6 +271,7 @@ fn a_definition_has_no_free_names() {
     accepted(&shapes(&declared));
     let constant = function("scaled(a) := a*G_N") + &bare("G_N := 2");
     accepted(&shapes(&constant));
+    accepted(&shapes(&function("general(x) := @1*cos(x) + @2*sin(x)")));
     refused(
         &[&shapes(&function("scaled(a) := a*factor_q"))],
         &["shapes", "scaled", "factor_q"],
