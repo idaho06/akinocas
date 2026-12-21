@@ -295,6 +295,12 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Vectors and rotations", MenuValue::Library("vectors")),
             ("Vector calculus", MenuValue::Library("vector_calculus")),
         ]),
+        ("Statistics", "", &[
+            ("Descriptive statistics", MenuValue::Library("descriptive")),
+            ("Regression", MenuValue::Library("regression")),
+            ("Discrete distributions", MenuValue::Library("discrete")),
+            ("Continuous distributions", MenuValue::Library("continuous")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded

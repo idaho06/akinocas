@@ -1,0 +1,60 @@
+[library]
+format = 1
+id = "regression"
+area = "Statistics"
+title = "Regression"
+description = "Correlation and least-squares fits of points with the coordinates in two lists."
+
+[[library.entries]]
+comment = "u holds the x values and v the y values. The fits are expressions in x, ready to plot."
+
+[[library.entries]]
+entry = "total(v) := v*vector(1, k_, 1, dimension(v))"
+doc = "The sum of the data."
+example = "total([1, 2, 6])"
+expected = "9"
+
+[[library.entries]]
+entry = "mean(v) := total(v)/dimension(v)"
+doc = "The arithmetic mean."
+example = "mean([1, 2, 6])"
+expected = "3"
+
+[[library.entries]]
+entry = "covariance(u, v) := u*v/dimension(u) - mean(u)*mean(v)"
+doc = "The covariance of a whole population."
+example = "covariance([1, 2, 3], [2, 4, 7])"
+expected = "5/3"
+
+[[library.entries]]
+entry = "correlation(u, v) := covariance(u, v)/sqrt(covariance(u, u)*covariance(v, v))"
+doc = "The correlation coefficient, from -1 to 1."
+example = "correlation([1, 2, 3], [2, 4, 7])"
+expected = "5*sqrt(57)/38"
+
+[[library.entries]]
+entry = "fit_line(u, v, x) := mean(v) + covariance(u, v)/covariance(u, u)*(x - mean(u))"
+doc = "The least-squares line."
+example = "fit_line([1, 2, 3], [2, 4, 7], x)"
+expected = "5*x/2 - 2/3"
+plot = "fit_line([1, 2, 3], [2, 4, 7], x)"
+
+[[library.entries]]
+entry = "powers(u, n) := vector(vector(element(u, j_)^k_, k_, 0, n), j_, 1, dimension(u))"
+doc = "The matrix of the powers 0 to n of the data, one row per point."
+example = "powers([2, 3], 2)"
+expected = "[[1, 2, 4], [1, 3, 9]]"
+
+[[library.entries]]
+entry = "fit_poly(u, v, n, x) := vector(x^k_, k_, 0, n)*(powers(u, n)`*powers(u, n))^-1*powers(u, n)`*v"
+doc = "The least-squares polynomial of degree n; with one more point than n it passes through all of them."
+example = "fit_poly([1, 2, 3], [2, 3, 6], 2, x)"
+expected = "x^2 - 2*x + 3"
+plot = "fit_poly([1, 2, 3], [2, 3, 6], 2, x)"
+
+[[library.entries]]
+entry = "points(u, v) := vector([element(u, k_), element(v, k_)], k_, 1, dimension(u))"
+doc = "The points [x, y] of the data, drawn as dots."
+example = "points([1, 2, 3], [2, 4, 7])"
+expected = "[[1, 2], [2, 4], [3, 7]]"
+plot = "points([1, 2, 3], [2, 4, 7])"

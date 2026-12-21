@@ -1,0 +1,80 @@
+[library]
+format = 1
+id = "continuous"
+area = "Statistics"
+title = "Continuous distributions"
+description = "Normal, exponential and other densities, and confidence intervals."
+
+[[library.entries]]
+comment = "**_pdf** is the density and **_cdf** the probability of at most x. m is the mean and s the deviation."
+
+[[library.entries]]
+entry = "normal_pdf(x, m, s) := e^(-(x - m)^2/(2*s^2))/(s*sqrt(2*pi))"
+doc = "The normal density."
+example = "normal_pdf(0, 0, 1)"
+expected = "1/sqrt(2*pi)"
+plot = "normal_pdf(x, 0, 1)"
+
+[[library.entries]]
+entry = "normal_cdf(x, m, s) := (1 + erf((x - m)/(s*sqrt(2))))/2"
+doc = "The normal probability of at most x."
+example = "normal_cdf(1.96, 0, 1)"
+approximate = true
+expected = "0.975002"
+
+[[library.entries]]
+entry = "normal_between(a, b, m, s) := normal_cdf(b, m, s) - normal_cdf(a, m, s)"
+doc = "The normal probability between a and b."
+example = "normal_between(-1, 1, 0, 1)"
+approximate = true
+expected = "0.682689"
+
+[[library.entries]]
+entry = "exponential_pdf(x, r) := piecewise(0, x < 0, r*e^(-r*x))"
+doc = "The exponential density with the rate r."
+example = "exponential_pdf(0, 2)"
+expected = "2"
+plot = "exponential_pdf(x, 2)"
+
+[[library.entries]]
+entry = "exponential_cdf(x, r) := piecewise(0, x < 0, 1 - e^(-r*x))"
+doc = "The exponential probability of at most x."
+example = "exponential_cdf(1, 2)"
+expected = "1 - 1/e^2"
+plot = "exponential_cdf(x, 2)"
+
+[[library.entries]]
+entry = "uniform_pdf(x, a, b) := piecewise(0, x < a, piecewise(0, x > b, 1/(b - a)))"
+doc = "The uniform density from a to b."
+example = "uniform_pdf(1, 0, 4)"
+expected = "1/4"
+plot = "uniform_pdf(x, 0, 4)"
+
+[[library.entries]]
+entry = "student_pdf(t, n) := gamma((n + 1)/2)/(sqrt(n*pi)*gamma(n/2))*(1 + t^2/n)^(-(n + 1)/2)"
+doc = "The density of Student's t with n degrees of freedom."
+example = "student_pdf(0, 1)"
+expected = "1/pi"
+plot = "student_pdf(t, 5)"
+
+[[library.entries]]
+entry = "chisquare_pdf(x, n) := x^(n/2 - 1)*e^(-x/2)/(2^(n/2)*gamma(n/2))"
+doc = "The chi-square density with n degrees of freedom, for x > 0."
+example = "chisquare_pdf(2, 2)"
+expected = "1/e/2"
+plot = "chisquare_pdf(x, 4)"
+
+[[library.entries]]
+comment = "The interval m ± z*s/sqrt(n) holds the mean with the confidence of z: 1.96 for 95 %, 2.576 for 99 %."
+
+[[library.entries]]
+entry = "confidence(m, s, n, z) := [m - z*s/sqrt(n), m + z*s/sqrt(n)]"
+doc = "The confidence interval of a mean from n values."
+example = "confidence(10, 2, 16, 1.96)"
+expected = "[451/50, 549/50]"
+
+[[library.entries]]
+entry = "sample_size(s, d, z) := ceil((z*s/d)^2)"
+doc = "The number of values that gives the interval ±d."
+example = "sample_size(2, 1/2, 1.96)"
+expected = "62"

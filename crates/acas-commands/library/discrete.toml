@@ -1,0 +1,61 @@
+[library]
+format = 1
+id = "discrete"
+area = "Statistics"
+title = "Discrete distributions"
+description = "Binomial, Poisson, geometric and hypergeometric probabilities."
+
+[[library.entries]]
+comment = "**_pmf** is the probability of exactly k, **_cdf** of at most k."
+
+[[library.entries]]
+entry = "binomial_pmf(k, n, p) := n!/(k!*(n - k)!)*p^k*(1 - p)^(n - k)"
+doc = "k successes in n trials with the probability p."
+example = "binomial_pmf(2, 5, 1/2)"
+expected = "5/16"
+
+[[library.entries]]
+entry = "binomial_cdf(k, n, p) := sum(binomial_pmf(j_, n, p), j_, 0, k)"
+doc = "At most k successes in n trials."
+example = "binomial_cdf(2, 5, 1/2)"
+expected = "1/2"
+
+[[library.entries]]
+entry = "poisson_pmf(k, m) := e^-m*m^k/k!"
+doc = "k events when m are expected."
+example = "poisson_pmf(2, 3)"
+expected = "9*(1/e^3)/2"
+
+[[library.entries]]
+entry = "poisson_cdf(k, m) := sum(poisson_pmf(j_, m), j_, 0, k)"
+doc = "At most k events when m are expected."
+example = "poisson_cdf(2, 3)"
+expected = "17*(1/e^3)/2"
+
+[[library.entries]]
+entry = "geometric_pmf(k, p) := p*(1 - p)^(k - 1)"
+doc = "The first success at the trial k."
+example = "geometric_pmf(3, 1/2)"
+expected = "1/8"
+
+[[library.entries]]
+entry = "hypergeometric_pmf(k, n, m, t) := comb(m, k)*comb(t - m, n - k)/comb(t, n)"
+doc = "k marked items in n drawn from t items of which m are marked."
+example = "hypergeometric_pmf(1, 5, 4, 52)"
+expected = "3243/10829"
+
+[[library.entries]]
+comment = "Counting."
+
+[[library.entries]]
+entry = "comb_repeated(n, k) := comb(n + k - 1, k)"
+doc = "The ways to choose k of n kinds, with repetition."
+example = "comb_repeated(3, 2)"
+expected = "6"
+
+[[library.entries]]
+entry = "birthday(n, d) := 1 - prod(1 - k_/d, k_, 0, n - 1)"
+doc = "The probability that two of n people share one of d days."
+example = "birthday(23, 365)"
+approximate = true
+expected = "0.507297"

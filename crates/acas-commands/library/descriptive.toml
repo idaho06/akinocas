@@ -1,0 +1,75 @@
+[library]
+format = 1
+id = "descriptive"
+area = "Statistics"
+title = "Descriptive statistics"
+description = "Mean, variance and deviation of a list of data."
+
+[[library.entries]]
+comment = "Give the data as a list, or name it first: d := [2, 4, 4, 4, 5, 5, 7, 9]."
+
+[[library.entries]]
+entry = "total(v) := v*vector(1, k_, 1, dimension(v))"
+doc = "The sum of the data."
+example = "total([2, 4, 4, 4, 5, 5, 7, 9])"
+expected = "40"
+
+[[library.entries]]
+entry = "mean(v) := total(v)/dimension(v)"
+doc = "The arithmetic mean."
+example = "mean([2, 4, 4, 4, 5, 5, 7, 9])"
+expected = "5"
+
+[[library.entries]]
+entry = "variance(v) := v*v/dimension(v) - mean(v)^2"
+doc = "The variance of a whole population."
+example = "variance([2, 4, 4, 4, 5, 5, 7, 9])"
+expected = "4"
+
+[[library.entries]]
+entry = "stdev(v) := sqrt(variance(v))"
+doc = "The standard deviation of a whole population."
+example = "stdev([2, 4, 4, 4, 5, 5, 7, 9])"
+expected = "2"
+
+[[library.entries]]
+entry = "variance_sample(v) := variance(v)*dimension(v)/(dimension(v) - 1)"
+doc = "The variance estimated from a sample."
+example = "variance_sample([2, 4, 4, 4, 5, 5, 7, 9])"
+expected = "32/7"
+
+[[library.entries]]
+entry = "stdev_sample(v) := sqrt(variance_sample(v))"
+doc = "The standard deviation estimated from a sample."
+example = "stdev_sample([1, 2, 3])"
+expected = "1"
+
+[[library.entries]]
+entry = "mean_weighted(v, w) := v*w/total(w)"
+doc = "The mean with the weights w."
+example = "mean_weighted([5, 8], [1, 2])"
+expected = "7"
+
+[[library.entries]]
+entry = "mean_geometric(v) := element(iterate([element(w_, 1) + 1, element(w_, 2)*element(v, element(w_, 1))], w_, [1, 1], dimension(v)), 2)^(1/dimension(v))"
+doc = "The geometric mean."
+example = "mean_geometric([2, 8])"
+expected = "4"
+
+[[library.entries]]
+entry = "rms(v) := sqrt(v*v/dimension(v))"
+doc = "The root mean square."
+example = "rms([1, 7])"
+expected = "5"
+
+[[library.entries]]
+entry = "z_score(x, m, s) := (x - m)/s"
+doc = "How many deviations s the value x lies above the mean m."
+example = "z_score(9, 5, 2)"
+expected = "2"
+
+[[library.entries]]
+entry = "error_mean(v) := stdev_sample(v)/sqrt(dimension(v))"
+doc = "The standard error of the mean."
+example = "error_mean([1, 2, 3])"
+expected = "sqrt(3)/3"
