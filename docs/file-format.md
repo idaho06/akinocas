@@ -121,10 +121,29 @@ Rules:
   - An entry id, provenance input or curve source above 2^53 refuses the file, so the id counter
     cannot overflow.
   - The lexer's caps hold for every text: a power of ten past ±100000, or a name longer than 255
-    characters, refuses the file.
+    characters, makes the text one that cannot be read (below).
 - **A plot view that cannot be drawn is reset.** That means a bound not finite, `min ≥ max`, or a
   span below float spacing. The file opens with the default view and says
   `Opened <name> (plot view reset)`.
+- **Parts that cannot be read.** Three parts of a file can be unreadable on their own: an entry's
+  text, a command option (an expression among the arguments in its provenance), and a curve of the
+  plot (an expression that does not parse, or a discrete count outside 2 to 10000). This happens to
+  a file edited by hand, or when a later version reserves a name that the session defines. Open
+  then lists what failed and asks once for the whole file:
+
+  | Unreadable part | Keep as comments | Ignore |
+  |---|---|---|
+  | An entry's text | a comment in the entry's place, with its id and the text | the entry is left out |
+  | A command option | the entry stays, as if typed | the same |
+  | A curve | the curve is left out | the same |
+
+  The comment reads `Unreadable (this name is reserved): trace(v) := v^2`. Cancel leaves the open
+  session as it is. After the other two answers the session is unsaved, and the file changes only
+  when it is saved. MCP `open` and `akinocas --mcp FILE.acas`, with or without a window, refuse
+  such a file.
+- **Anything else refuses the file:** text that is not JSON, another `format`, a newer
+  `format_version`, a missing field or one of the wrong type, a setting out of range, a repeated
+  id, or an id above the limit.
 
 ## 5. Preferences (`preferences.toml`)
 
