@@ -22,6 +22,7 @@ use symplex::polysys::GeneralSolution;
 use crate::context::{declare_forced, free_names, from_ex, math, new_context};
 use crate::present::contains_sym;
 
+use super::families;
 use super::solve::{
     self, equation, is_vector, no_solutions, solution_entry, substitute_constants, unknown_of,
 };
@@ -204,7 +205,8 @@ fn is_solution_list(output: &EngineOutput, unknown: &str) -> bool {
 /// matched by name, so the equation's own `n` is not touched — is replaced by one integer
 /// parameter, `@n1` or the first `@nk` the expression does not contain (see
 /// [`parameter_name`]). Each value is cleaned (`simplify().ratsimp()`), exact duplicates drop
-/// out, and the surviving values are presented as the results.
+/// out, the survivors are merged (see [`families::merge`]), and the merged values are
+/// presented as the results.
 fn families(
     ctx: &Context,
     general: &GeneralSolution,
@@ -230,6 +232,7 @@ fn families(
             values.push(value);
         }
     }
+    let values = families::merge(values, &symbol);
     let results = values
         .iter()
         .map(|value| solution_entry(unknown, value))

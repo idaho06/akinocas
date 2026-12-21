@@ -12,6 +12,7 @@ pub(crate) mod complex;
 pub(crate) mod complex_args;
 pub(crate) mod expand;
 pub(crate) mod factor;
+pub(crate) mod families;
 pub(crate) mod inequality;
 pub(crate) mod integers;
 pub(crate) mod iterates;
