@@ -7,8 +7,8 @@ mod common;
 use common::canonical_one;
 
 use acas_engine::{
-    AngleUnit, CancelToken, Engine, EngineOp, EngineResponse, Env, EnvDef, EvalSettings, Precision,
-    SimplifyOptions, TrigMode,
+    AngleUnit, Assumption, CancelToken, Engine, EngineOp, EngineResponse, Env, EnvDef,
+    EvalSettings, Precision, SimplifyOptions, TrigMode, VarDomain,
 };
 use acas_expr::{Expr, Name, parse_canonical, print_canonical};
 use acas_plot::{Angle, compile};
@@ -276,4 +276,77 @@ fn derivatives_and_integrals_agree_with_difference_quotients() {
 fn a_long_list_of_angles_is_answered() {
     let list = simplify("vector(sin(7*k + x), k, 1, 200)");
     assert!(list.starts_with("[sin(x + 7), sin(x + 14),"), "{list}");
+}
+
+// ---- multiples of an angle ----
+
+fn radian_text(op: EngineOp) -> String {
+    canonical_one(run_in(op, EvalSettings::default(), Env::default()))
+}
+
+#[test]
+fn an_equation_with_a_multiple_of_an_angle_is_solved() {
+    assert_eq!(
+        solve("sin(2*x) = cos(x)"),
+        ["x = 90", "x = -90", "x = 150", "x = 30"]
+    );
+    assert_eq!(solve("tan(3*x) = 1"), ["x = 15"]);
+    assert_eq!(general("tan(3*x) = 1", None), ["x = 60*@n1 + 15"]);
+    assert_eq!(
+        general("sin(2*x) = cos(x)", Some(("0", "360"))),
+        ["x = 30", "x = 90", "x = 150", "x = 270"]
+    );
+}
+
+#[test]
+fn expand_and_collect_give_the_same_text_in_both_units() {
+    for input in [
+        "sin(2*x)",
+        "sin(x)^2",
+        "cos(3*x + y)*y",
+        "sin(x)*cos(x)",
+        "sum(sin(k*x), k, 1, 3)",
+    ] {
+        for trig in [TrigMode::Expand, TrigMode::Collect] {
+            let degrees = canonical_one(run(simplify_op(input, trig)));
+            assert_eq!(
+                degrees,
+                radian_text(simplify_op(input, trig)),
+                "{input} {trig:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_variable_outside_an_angle_keeps_its_value() {
+    assert_eq!(simplify("x*sin(2*x)"), "x*sin(2*x)");
+    assert_eq!(simplify("diff(sin(2*x), x)"), "pi*cos(2*x)/90");
+    for input in [
+        "x*sin(2*x) + sin(2*y)",
+        "asin(sin(2*x))",
+        "sin(2*sin(x))",
+        "sin(x^2)",
+        "sin(x*y + 30)",
+    ] {
+        let result = simplify(input);
+        assert_close(value_at(&result, X), value_at(input, X), 1e-9, &result);
+    }
+}
+
+#[test]
+fn an_integer_variable_stays_an_integer() {
+    let settings = EvalSettings {
+        assumptions: vec![Assumption {
+            var: Name::new("n"),
+            domain: VarDomain::Integer,
+        }],
+        ..degree()
+    };
+    let response = run_in(
+        simplify_op("sin(180*n)", TrigMode::Auto),
+        settings,
+        Env::default(),
+    );
+    assert_eq!(canonical_one(response), "0");
 }
