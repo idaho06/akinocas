@@ -17,6 +17,8 @@ pub enum OpKind {
     Approximate,
     /// Solve.
     Solve,
+    /// Solve one equation for every solution, as families in an integer parameter.
+    SolveGeneral,
     /// Check.
     Check,
 }
@@ -49,6 +51,7 @@ impl Capabilities {
             OpKind::Factor,
             OpKind::Approximate,
             OpKind::Solve,
+            OpKind::SolveGeneral,
             OpKind::Check,
         ];
         let trig_modes = [TrigMode::Auto, TrigMode::Collect, TrigMode::Expand];

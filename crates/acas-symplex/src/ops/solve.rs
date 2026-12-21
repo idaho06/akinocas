@@ -291,7 +291,7 @@ fn arbitrary_constants(ctx: &Context, var_exs: &[Ex], free: &[Ex]) -> Vec<(Ex, E
 
 /// Replaces every free unknown in a parametric solution value by its arbitrary constant (see
 /// [`arbitrary_constants`]).
-fn substitute_constants(value: &Ex, constants: &[(Ex, Ex)]) -> Ex {
+pub(crate) fn substitute_constants(value: &Ex, constants: &[(Ex, Ex)]) -> Ex {
     value.replace(|e| {
         constants
             .iter()
@@ -360,7 +360,7 @@ pub(crate) fn unknown_of<'a>(expr: &'a Expr, vars: &'a [Name]) -> Result<&'a str
 /// non-relation expression as `e = 0`. `≠` is refused; so is an inequality, which reaches
 /// here only as an element of a system, a lone one being solved by
 /// [`super::inequality::solve_inequality`].
-enum Equation<'a> {
+pub(crate) enum Equation<'a> {
     /// `l - r`.
     Sides(&'a Expr, &'a Expr),
     /// The expression itself, as `e = 0`.
@@ -370,7 +370,7 @@ enum Equation<'a> {
 /// Decides one equation's sides (see [`Equation`]). `≠` is refused on its own; an inequality —
 /// an element of a system here, a lone one being intercepted earlier — is refused as part of a
 /// system.
-fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
+pub(crate) fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
     match item {
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs] => Ok(Equation::Sides(lhs, rhs)),
@@ -388,7 +388,7 @@ fn equation(item: &Expr) -> Result<Equation<'_>, EngineError> {
 
 impl Equation<'_> {
     /// The equation as a symplex value in `ctx`: `l - r`, or the expression itself.
-    fn to_ex(&self, ctx: &Context, settings: &EvalSettings) -> Result<Ex, EngineError> {
+    pub(crate) fn to_ex(&self, ctx: &Context, settings: &EvalSettings) -> Result<Ex, EngineError> {
         match self {
             Equation::Sides(lhs, rhs) => {
                 Ok(to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?)

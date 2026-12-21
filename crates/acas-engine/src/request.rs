@@ -48,6 +48,17 @@ pub enum EngineOp {
         /// The unknowns; empty means the only free variable.
         vars: Vec<Name>,
     },
+    /// Solve one equation for every solution: a periodic equation answers its solution
+    /// families in an integer parameter (`x = 2*pi*@n1 + pi/6`), any other equation what
+    /// [`EngineOp::Solve`] answers.
+    SolveGeneral {
+        /// The equation; a non-relation expression is solved as `e = 0`.
+        expr: Expr,
+        /// The unknown; `None` means the only free variable.
+        var: Option<Name>,
+        /// The interval to list the solutions in; not available yet.
+        interval: Option<(Expr, Expr)>,
+    },
     /// Decide whether a relation holds.
     Check(Expr),
 }
@@ -60,7 +71,8 @@ impl EngineOp {
             | EngineOp::Expand { expr, .. }
             | EngineOp::Factor { expr, .. }
             | EngineOp::Approximate { expr, .. }
-            | EngineOp::Solve { expr, .. } => expr,
+            | EngineOp::Solve { expr, .. }
+            | EngineOp::SolveGeneral { expr, .. } => expr,
             EngineOp::Check(expr) => expr,
         }
     }
@@ -72,7 +84,8 @@ impl EngineOp {
             | EngineOp::Expand { expr, .. }
             | EngineOp::Factor { expr, .. }
             | EngineOp::Approximate { expr, .. }
-            | EngineOp::Solve { expr, .. } => expr,
+            | EngineOp::Solve { expr, .. }
+            | EngineOp::SolveGeneral { expr, .. } => expr,
             EngineOp::Check(expr) => expr,
         }
     }

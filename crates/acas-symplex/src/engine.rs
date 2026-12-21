@@ -29,11 +29,11 @@ impl Engine for SymplexEngine {
     /// Expands the request's definitions in the operation's expression ([`Env::expand`]; a
     /// definition is not a command target), then resolves every `deg`/`rad` leaf of it to its
     /// value for the session angle unit (see `resolve_units`, so an expanded `a := 30*deg`
-    /// carries no unit), then — except Solve and Check, which keep their expression — replaces
-    /// every evaluable command form in it by its value (see `ops::lists`: the list
-    /// generators, `iterate`, `iterates`, `solve`, `factor` and `expand`), so a bound such as
-    /// `3*deg` is a number by then; for Simplify this first phase keeps a `factor` call outside
-    /// every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
+    /// carries no unit), then — except Solve, SolveGeneral and Check, which keep their
+    /// expression — replaces every evaluable command form in it by its value (see `ops::lists`:
+    /// the list generators, `iterate`, `iterates`, `solve`, `factor` and `expand`), so a bound
+    /// such as `3*deg` is a number by then; for Simplify this first phase keeps a `factor` call
+    /// outside every command argument as a call (see `EvalMode::DeferFactor`), so the Simplify that
     /// follows treats it as an unknown function and keeps its value, and a second phase after
     /// the Simplify evaluates what is left (see `evaluate_deferred`). Then — except Simplify,
     /// whose walk evaluates them (see `ops::simplify`) — every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm`
@@ -69,17 +69,24 @@ impl Engine for SymplexEngine {
                 ops::approximate::run(expr, *digits, settings)
             }
             EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
+            EngineOp::SolveGeneral {
+                expr,
+                var,
+                interval,
+            } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
         let output = expand_results(output, &req.env, settings)?;
-        // The precision pass of a successful Simplify, Expand, Factor or Solve; Check and the
-        // Approximate command (which approximates to its own digits) are not touched.
+        // The precision pass of a successful Simplify, Expand, Factor, Solve or SolveGeneral;
+        // Check and the Approximate command (which approximates to its own digits) are not
+        // touched.
         if matches!(
             op,
             EngineOp::Simplify { .. }
                 | EngineOp::Expand { .. }
                 | EngineOp::Factor { .. }
                 | EngineOp::Solve { .. }
+                | EngineOp::SolveGeneral { .. }
         ) {
             ops::approximate::apply_precision(output, settings)
         } else {
@@ -87,7 +94,7 @@ impl Engine for SymplexEngine {
         }
     }
 
-    /// The union of all eight operation modules' capabilities.
+    /// The union of all nine operation modules' capabilities.
     fn capabilities(&self) -> Capabilities {
         let all = [
             ops::simplify::capabilities(),
@@ -95,6 +102,7 @@ impl Engine for SymplexEngine {
             ops::factor::capabilities(),
             ops::approximate::capabilities(),
             ops::solve::capabilities(),
+            ops::solve_general::capabilities(),
             ops::check::capabilities(),
             ops::calculus::capabilities(),
             ops::matrix::capabilities(),
@@ -115,11 +123,12 @@ impl From<ConvertError> for EngineError {
 }
 
 /// The operation with every evaluable command form in its expression replaced by its value, for
-/// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve and
-/// Check keep their expression as expanded. An Approximate request passes its digits down (see
-/// [`EvalMode::Approx`]), so a count-less `iterates` compares its terms at that precision. A
-/// Simplify request passes [`EvalMode::DeferFactor`] — or, under `Precision::Approximate`,
-/// [`EvalMode::DeferFactorApprox`] with the request's `precision_digits`, so a count-less
+/// the operations that work on an expression (Simplify, Expand, Factor, Approximate); Solve,
+/// SolveGeneral and Check keep their expression as expanded. An Approximate request passes its
+/// digits down (see [`EvalMode::Approx`]), so a count-less `iterates` compares its terms at
+/// that precision. A Simplify request passes [`EvalMode::DeferFactor`] — or, under
+/// `Precision::Approximate`, [`EvalMode::DeferFactorApprox`] with the request's
+/// `precision_digits`, so a count-less
 /// `iterates` compares its terms at that precision — so its first phase keeps a `factor` call
 /// outside every command argument as a call and the Simplify that follows keeps its value (see
 /// [`evaluate_deferred`]).
@@ -157,8 +166,9 @@ fn evaluate_deferred(
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expression replaced
 /// by its value (see `ops::integers`), for every operation except Simplify — whose walk
-/// already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve and
-/// Check see the calls as numbers. An expression with no evaluable call is left as it is.
+/// already evaluates them (see `ops::simplify`) — so Expand, Factor, Approximate, Solve,
+/// SolveGeneral and Check see the calls as numbers. An expression with no evaluable call is
+/// left as it is.
 fn evaluate_integers(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
     if !matches!(op, EngineOp::Simplify { .. })
         && let Some(expr) = ops::integers::evaluate(op.expr(), settings)
