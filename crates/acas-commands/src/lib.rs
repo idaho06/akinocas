@@ -15,6 +15,7 @@ pub mod export;
 pub mod files;
 pub mod form;
 pub mod help;
+pub mod library;
 mod link;
 pub mod mcp;
 pub mod menu;
@@ -45,6 +46,7 @@ pub use help::{
     HelpKind, HelpPage, HelpRow, HelpScroll, HelpSection, author_sections, functions_page,
     syntax_page,
 };
+pub use library::{Item, Library, Topic};
 pub use mcp::{McpOp, McpReply, McpRequest, McpRequestKind, ParsedForms, ReplyTx};
 pub use menu::{Menu, MenuItem, MenuValue, Setting};
 pub use palette::PaletteState;
