@@ -13,7 +13,6 @@ use acas_expr::ast::BinderRole;
 use acas_expr::{Expr, Head, Name, free_variable_names};
 
 use crate::env::Lookup;
-
 use crate::{
     AngleUnit, CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineRequest,
     EngineResponse, EvalOrder,
@@ -28,9 +27,9 @@ use crate::{
 /// with its body and bound variable; only its outside children are reduced first, because a
 /// standalone body request has the definitions but not the binder. For the same reason a call
 /// to a defined function that binds a parameter goes with each argument that depends on the
-/// name passed for it as it is. When a node fails after at
-/// least one result changed the tree, the partially evaluated tree is returned with a
-/// `…; partial result` note; with no progress the error itself is returned.
+/// name passed for it as it is. When a node fails after at least one result changed the tree,
+/// the partially evaluated tree is returned with a `…; partial result` note; with no progress
+/// the error itself is returned.
 pub fn run_ordered(
     engine: &mut impl Engine,
     req: &EngineRequest,
