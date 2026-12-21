@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use acas_expr::build::{add, neg};
+use acas_expr::names::is_integer_parameter;
 use acas_expr::{Expr, Head, Name, free_variables};
 
 use crate::PlotError;
@@ -45,6 +46,13 @@ pub enum CurveKind {
 
 /// How `expr` plots, or why it cannot be plotted.
 pub fn classify(expr: &Expr) -> Result<CurveKind, PlotError> {
+    // A curve would draw an integer parameter as a continuous variable.
+    if free_variables(expr)
+        .iter()
+        .any(|name| is_integer_parameter(name.as_str()))
+    {
+        return Err(PlotError::unsupported("an integer parameter"));
+    }
     if let Expr::Node(head, children) = expr {
         match head {
             Head::Define => return Err(PlotError::unsupported("a definition")),
