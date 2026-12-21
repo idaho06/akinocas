@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use acas_engine::{
     AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
-    EngineRequest, EngineResponse, Env, EvalSettings, Precision,
+    EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head, Name};
@@ -36,7 +36,8 @@ impl Engine for SymplexEngine {
     /// convert once here too: every expression goes to radians (see `in_radians`), the
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
-    /// Approximate excepted, which keeps its own path (it converts through `to_ex`). A
+    /// Approximate excepted, which keeps its own path (it converts through `to_ex`, and
+    /// simplifies first only what has no direct value, see `approximate_simplified`). A
     /// variable that occurs only inside angle arguments goes in as its radians self
     /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
     /// and its results convert back (see `result_to_degrees`). After a successful operation
@@ -82,7 +83,12 @@ impl Engine for SymplexEngine {
                 ops::factor::run(expr, *amount, vars, settings)
             }
             EngineOp::Approximate { expr, digits } => {
-                ops::approximate::run(expr, *digits, settings)
+                ops::approximate::run(expr, *digits, settings).or_else(|error| match error {
+                    EngineError::Unsupported(_) | EngineError::Math(_) => {
+                        approximate_simplified(expr, *digits, settings).map_err(|_| error)
+                    }
+                    _ => Err(error),
+                })
             }
             EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
             EngineOp::SolveGeneral {
@@ -213,6 +219,22 @@ fn evaluate_deferred(
         *result = evaluated;
     }
     Ok(output)
+}
+
+/// Approximate for an expression that has no direct value, such as a dot product or an integral
+/// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
+/// [`with_angle_bracket`]), and that result is approximated. The simplification's warning stays
+/// on the answer.
+fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
+    let mut warning = None;
+    let simplified = with_angle_bracket(expr, settings, |expr, settings| {
+        let output = ops::simplify::run(expr, &SimplifyOptions::default(), settings)?;
+        let output = evaluate_deferred(output, settings)?;
+        warning = output.warning;
+        ops::lists::single_result(output.results)
+    })?;
+    let output = ops::approximate::run(&simplified, digits, settings)?;
+    Ok(EngineOutput { warning, ..output })
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expressions
