@@ -268,6 +268,7 @@ fn tools_list_has_all_the_tools_over_the_channel() {
             "settings",
             "simplify",
             "solve",
+            "solve_general",
             "steps",
             "substitute",
             "sum",
