@@ -229,10 +229,9 @@ pub(crate) fn command_op(
         },
         "algebra.solve_general" => {
             let var = text(args, "var").filter(|v| !v.is_empty()).map(Name::new);
-            let interval = match (arg_expr(args, "lower"), arg_expr(args, "upper")) {
-                (Some(lower), Some(upper)) => Some((lower.clone(), upper.clone())),
-                _ => None,
-            };
+            let interval = arg_expr(args, "lower")
+                .zip(arg_expr(args, "upper"))
+                .map(|(lower, upper)| (lower.clone(), upper.clone()));
             EngineOp::SolveGeneral {
                 expr: expr.take()?,
                 var,

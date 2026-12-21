@@ -2,10 +2,11 @@
 //! [`McpRequestKind`] and sends it through the server's backend — headless, the server applies it
 //! in-process with `update()` and its own engine; windowed, the app drains it from the request
 //! channel — and maps the [`McpReply`] back to the tool result: the seven engine operations
-//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`) and the six
-//! calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as `RunOp` requests
-//! whose engine reply becomes the one-block canonical-text result (`format: "text"` gives the two-block
-//! canonical+LaTeX result), `substitute` and `parse` (the three printed forms, no
+//! (`simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`) and the
+//! six calculus wrappers (`derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod`) as
+//! `RunOp` requests whose engine reply becomes the one-block canonical-text result
+//! (`format: "text"` gives the two-block canonical+LaTeX result), `substitute` and `parse` (the
+//! three printed forms, no
 //! entry, no engine job) and the sixteen session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
 //! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
