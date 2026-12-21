@@ -122,6 +122,7 @@ pub fn syntax_page() -> HelpPage {
             ("nan", "Undefined ?, what 0/0 gives; undef is accepted too.", "N5"),
             ("deg", "The angle unit degrees, also typed °: π/180 in radian mode, as in 30°.", "N5"),
             ("rad", "The angle unit radians: 1 in radian mode, 180/π in degree mode.", "N5"),
+            ("@n1", "Any integer, as General solve writes it in x = pi*@n1; @1, in Solve's answers, is any value.", "N8"),
         ]),
         ("Multiplication", &[
             ("2x", "Implicit multiplication: 2·x.", "M1"),

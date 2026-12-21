@@ -2,7 +2,7 @@
 format = 1
 id = "trigonometry"
 title = "Trigonometry"
-description = "Identities, double and addition angles, derivatives, degrees and numeric values."
+description = "Identities, double and addition angles, derivatives, degrees, equations and numeric values."
 
 [[demo.steps]]
 input = "sin(x)^2 + cos(x)^2"
@@ -92,3 +92,15 @@ expected = "0.841471"
 
 [demo.steps.args]
 digits = 6
+
+[[demo.steps]]
+input = "sin(x) = 0"
+action = "algebra.solve_general"
+explanation = "General solve gives every solution, not only the principal ones: the sine vanishes at every multiple of pi, and @n1 stands for any integer."
+expected = "x = pi*@n1"
+
+[[demo.steps]]
+input = "tan(x) = 1"
+action = "algebra.solve_general"
+explanation = "The tangent repeats after pi, so one family holds all the solutions."
+expected = "x = pi*@n1 + pi/4"
