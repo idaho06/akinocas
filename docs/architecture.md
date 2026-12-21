@@ -180,6 +180,10 @@ pub enum EngineError { Unsupported(String), Timeout, Cancelled, Math(String), To
   expressions are evaluated by Simplify.
 - Substitute is a tree substitution in `acas-expr`, not an engine operation.
 - `Env` holds the session's definitions. The engine expands them in our AST before converting.
+- Degree mode converts once, at the request boundary in `acas-symplex`: angles go in as radians,
+  the operation runs with radian settings and its results are converted back to degrees. A variable
+  that occurs only inside angle arguments goes in rescaled, so multiples of an angle solve and expand
+  as in radian mode. Approximate keeps the user's notation and converts each numeric value once.
 - `EvalSettings` holds the domain, the angle unit and the assumptions. They are acas-engine's own
   serde types, and the caller converts the session's.
 
