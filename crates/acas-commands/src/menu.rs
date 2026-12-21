@@ -2,9 +2,10 @@
 //! command, so the registry's menu paths (`menu_path`) and the bar itself
 //! ([`Registry::menus`]) read the same source. Items whose command is not available yet are
 //! greyed through the command's `available` flag. The Session submenus list each setting's
-//! values and Help ▸ Demos lists the catalog's demos; a submenu parent with no command of its
-//! own (Demos) carries an empty command id. `menu.open` and `menu.close` enter and leave Menu
-//! mode, back to where the bar was opened from.
+//! values, Help ▸ Demos lists the catalog's demos and each area of the Library menu lists its
+//! topics; a submenu parent with no command of its own (Demos, the areas) carries an empty
+//! command id. `menu.open` and `menu.close` enter and leave Menu mode, back to where the bar
+//! was opened from.
 
 use acas_expr::parser::{ImplicitMul, InputMode};
 use acas_session::{AngleUnit, Domain, SessionSettings};
@@ -57,7 +58,7 @@ impl Setting {
             .and_then(|(_, _, _, values)| values.first())
             .and_then(|(_, value)| match value {
                 MenuValue::Setting(setting) => Some(setting.current(settings)),
-                MenuValue::Demo(_) => None,
+                MenuValue::Demo(_) | MenuValue::Library(_) => None,
             })
     }
 
@@ -84,13 +85,15 @@ impl Setting {
     }
 }
 
-/// One value a submenu offers: a Session setting or a demo to start.
+/// One value a submenu offers: a Session setting, a demo to start or a library topic to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuValue {
     /// A Session setting value; picking it applies the setting.
     Setting(Setting),
     /// A demo's id; picking it starts that demo.
     Demo(&'static str),
+    /// A library topic's id; picking it loads that topic.
+    Library(&'static str),
 }
 
 impl MenuValue {
@@ -99,6 +102,7 @@ impl MenuValue {
         match self {
             MenuValue::Setting(setting) => Action::SetSetting(*setting),
             MenuValue::Demo(id) => Action::DemoStart((*id).to_string()),
+            MenuValue::Library(id) => Action::LibraryLoad((*id).to_string()),
         }
     }
 }
@@ -117,7 +121,7 @@ pub struct Menu {
 
 /// One item of a [`Menu`]: its command, with the label the menu shows (its `…` when it opens a
 /// form or a submenu) and, for a submenu, the values it lists. A pure submenu parent — Help ▸
-/// Demos — has no command of its own and carries an empty command id.
+/// Demos, a Library area — has no command of its own and carries an empty command id.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     /// The label shown in the menu: `Save as…`.
@@ -265,6 +269,17 @@ const MENUS: &[(&str, &[ItemRow])] = &[
         ]),
         ("Precision…", "session.precision", &[]),
         ("Radix…", "session.radix", &[]),
+    ]),
+    // Library: one submenu of topics per area; a test keeps these rows equal to the embedded
+    // catalog's areas, titles and ids.
+    ("Library", &[
+        ("Geometry", "", &[
+            ("Points and lines", MenuValue::Library("lines")),
+            ("Triangles", MenuValue::Library("triangles")),
+            ("Circles and conics", MenuValue::Library("conics")),
+            ("Areas and volumes", MenuValue::Library("solids")),
+            ("Polar and parametric curves", MenuValue::Library("curves")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded
