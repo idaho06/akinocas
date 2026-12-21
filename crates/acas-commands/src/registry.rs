@@ -403,6 +403,8 @@ const COMMANDS: &[Row] = &[
         App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.functions", "Functions", "Show the built-in functions and constants.",
         App, &[], HOME_SELECT_PLOT, Always, no_args),
+    ("help.library", "Library", "Show the definitions of the Library menu by topic.",
+        App, &[], HOME_SELECT_PLOT, Always, no_args),
     ("help.about", "About", "Show information about the application.",
         App, &[], HOME_SELECT, Always, no_args),
     // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
