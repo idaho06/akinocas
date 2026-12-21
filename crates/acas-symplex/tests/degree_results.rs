@@ -144,6 +144,14 @@ fn inverse_functions_answer_in_degrees() {
 #[test]
 fn lists_and_matrices_convert_once() {
     assert_eq!(simplify("sqrt([sin(20), 0]*[sin(20), 0])"), "abs(sin(20))");
+    // Approximate reaches this through a simplification, which keeps the angle in degrees,
+    // so its value converts once. `sin(30)` would simplify to `1/2` and hide a second
+    // conversion.
+    assert_eq!(
+        approximate("sqrt([sin(20), 0]*[sin(20), 0])"),
+        "0.3420201433"
+    );
+    assert_eq!(approximate("sin(20)"), "0.3420201433");
     assert_eq!(
         approximate("vector(sin(20*k), k, 1, 3)"),
         "[0.3420201433, 0.6427876097, 0.8660254038]"
