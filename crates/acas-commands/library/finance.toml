@@ -1,0 +1,94 @@
+[library]
+format = 1
+id = "finance"
+area = "Numbers and finance"
+title = "Finance"
+description = "Interest, loans, annuities and option prices. Rates are per period: 5 % is 0.05."
+
+[[library.entries]]
+comment = "p is an amount, r the rate per period and n the number of periods."
+
+[[library.entries]]
+entry = "compound(p, r, n) := p*(1 + r)^n"
+doc = "The amount p after n periods of compound interest."
+example = "compound(1000, 0.05, 2)"
+expected = "2205/2"
+
+[[library.entries]]
+entry = "discounted(p, r, n) := p/(1 + r)^n"
+doc = "The value today of the amount p in n periods."
+example = "discounted(1102.5, 0.05, 2)"
+expected = "1000"
+
+[[library.entries]]
+entry = "effective_rate(r, m) := (1 + r/m)^m - 1"
+doc = "The yearly rate that r paid m times a year amounts to."
+example = "effective_rate(0.12, 2)"
+expected = "309/2500"
+
+[[library.entries]]
+entry = "payment(p, r, n) := p*r/(1 - (1 + r)^-n)"
+doc = "The payment per period that repays a loan of p."
+example = "payment(100000, 0.005, 360)"
+approximate = true
+expected = "599.551"
+
+[[library.entries]]
+entry = "loan(a, r, n) := a*(1 - (1 + r)^-n)/r"
+doc = "The loan that the payment a repays: the present value of an annuity."
+example = "loan(1000, 0.005, 360)"
+approximate = true
+expected = "166792"
+
+[[library.entries]]
+entry = "savings(a, r, n) := a*((1 + r)^n - 1)/r"
+doc = "The amount saved by paying a at the end of each period."
+example = "savings(100, 0.01, 12)"
+approximate = true
+expected = "1268.25"
+
+[[library.entries]]
+entry = "balance(p, r, n, k) := p*(1 + r)^k - savings(payment(p, r, n), r, k)"
+doc = "What is still owed after k payments."
+example = "balance(1000, 0.01, 12, 12)"
+expected = "0"
+
+[[library.entries]]
+entry = "doubling(r) := ln(2)/ln(1 + r)"
+doc = "The number of periods that doubles an amount."
+example = "doubling(0.07)"
+approximate = true
+expected = "10.2448"
+
+[[library.entries]]
+comment = "**npv** discounts a list of yearly cash flows; the first one is today."
+
+[[library.entries]]
+entry = "npv(r, v) := v*vector((1 + r)^(1 - k_), k_, 1, dimension(v))"
+doc = "The net present value of the cash flows v."
+example = "npv(1/10, [-100, 55, 60.5])"
+expected = "0"
+
+[[library.entries]]
+comment = "Black–Scholes: the spot price s, the strike k, the rate r, the volatility w and the years t."
+
+[[library.entries]]
+entry = "bs_d(s, k, r, w, t) := (ln(s/k) + (r + w^2/2)*t)/(w*sqrt(t))"
+doc = "The first quantile of the formula."
+example = "bs_d(100, 100, 0.05, 0.2, 1)"
+approximate = true
+expected = "0.35"
+
+[[library.entries]]
+entry = "bs_call(s, k, r, w, t) := s*(1 + erf(bs_d(s, k, r, w, t)/sqrt(2)))/2 - k*e^(-r*t)*(1 + erf((bs_d(s, k, r, w, t) - w*sqrt(t))/sqrt(2)))/2"
+doc = "The price of a European call option."
+example = "bs_call(100, 100, 0.05, 0.2, 1)"
+approximate = true
+expected = "10.4506"
+
+[[library.entries]]
+entry = "bs_put(s, k, r, w, t) := bs_call(s, k, r, w, t) - s + k*e^(-r*t)"
+doc = "The price of a European put option."
+example = "bs_put(100, 100, 0.05, 0.2, 1)"
+approximate = true
+expected = "5.57353"

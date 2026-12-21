@@ -150,6 +150,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Vectors", ""),
             ("Statistics", ""),
             ("Physics", ""),
+            ("Numbers and finance", ""),
         ],
     ),
     (

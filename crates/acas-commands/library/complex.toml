@@ -1,0 +1,40 @@
+[library]
+format = 1
+id = "complex"
+area = "Numbers and finance"
+title = "Complex numbers"
+description = "Roots of unity, polar form and powers. The roots need angles in radians."
+
+[[library.entries]]
+comment = "i is the imaginary unit."
+
+[[library.entries]]
+entry = "from_polar(r, theta) := r*(cos(theta) + i*sin(theta))"
+doc = "The number with the modulus r and the argument theta."
+example = "from_polar(2, pi/2)"
+expected = "2*i"
+
+[[library.entries]]
+entry = "modulus(z) := abs(z)"
+doc = "The modulus of z."
+example = "modulus(3 + 4*i)"
+expected = "5"
+
+[[library.entries]]
+entry = "roots_unity(n) := vector(cos(2*pi*k_/n) + i*sin(2*pi*k_/n), k_, 0, n - 1)"
+doc = "The n roots of z^n = 1."
+example = "roots_unity(4)"
+expected = "[1, i, -1, -i]"
+
+[[library.entries]]
+entry = "roots_of(z, n) := vector(abs(z)^(1/n)*(cos((phase(z) + 2*pi*k_)/n) + i*sin((phase(z) + 2*pi*k_)/n)), k_, 0, n - 1)"
+doc = "The n roots of the order n of z."
+example = "roots_of(-1, 2)"
+expected = "[i, -i]"
+
+[[library.entries]]
+entry = "plane_point(z) := [re(z), im(z)]"
+doc = "The point of the plane that stands for z, drawn as a dot."
+example = "plane_point(3 + 4*i)"
+expected = "[3, 4]"
+plot = "plane_point(3 + 4*i)"

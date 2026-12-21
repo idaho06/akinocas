@@ -311,6 +311,13 @@ const MENUS: &[(&str, &[ItemRow])] = &[
             ("Relativity and quantum physics", MenuValue::Library("modern")),
             ("Units", MenuValue::Library("units")),
         ]),
+        ("Numbers and finance", "", &[
+            ("Finance", MenuValue::Library("finance")),
+            ("Number sequences", MenuValue::Library("sequences")),
+            ("Orthogonal polynomials", MenuValue::Library("polynomials")),
+            ("Special functions", MenuValue::Library("special")),
+            ("Complex numbers", MenuValue::Library("complex")),
+        ]),
     ]),
     // Help: the demos submenu and the help pages. The Demos parent has no command of its
     // own — it only opens the submenu; a test keeps these rows equal to the embedded

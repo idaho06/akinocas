@@ -1,0 +1,66 @@
+[library]
+format = 1
+id = "special"
+area = "Numbers and finance"
+title = "Special functions"
+description = "Bessel functions, elliptic and Fresnel integrals, as definite integrals. Angles are in radians."
+
+[[library.entries]]
+comment = "Use Approximate for a value: **bessel_j(0, 1)**. The integrals cannot be plotted; plot **bessel_series**."
+
+[[library.entries]]
+entry = "bessel_j(n, x) := int(cos(n*t_ - x*sin(t_)), t_, 0, pi)/pi"
+doc = "The Bessel function of the first kind, for a whole n."
+example = "bessel_j(0, 1)"
+approximate = true
+expected = "0.765198"
+
+[[library.entries]]
+entry = "bessel_series(n, x, m) := sum((-1)^k_/(k_!*(n + k_)!)*(x/2)^(n + 2*k_), k_, 0, m)"
+doc = "The first m + 1 terms of its series."
+example = "bessel_series(0, 1, 8)"
+approximate = true
+expected = "0.765198"
+plot = "bessel_series(0, x, 12)"
+
+[[library.entries]]
+entry = "elliptic_f(phi, m) := int(1/sqrt(1 - m*sin(t_)^2), t_, 0, phi)"
+doc = "The elliptic integral of the first kind."
+example = "elliptic_f(pi/2, 1/2)"
+approximate = true
+expected = "1.85407"
+
+[[library.entries]]
+entry = "elliptic_e(phi, m) := int(sqrt(1 - m*sin(t_)^2), t_, 0, phi)"
+doc = "The elliptic integral of the second kind."
+example = "elliptic_e(pi/2, 1/2)"
+approximate = true
+expected = "1.35064"
+
+[[library.entries]]
+entry = "fresnel_s(x) := int(sin(pi*t_^2/2), t_, 0, x)"
+doc = "The Fresnel sine integral."
+example = "fresnel_s(1)"
+approximate = true
+expected = "0.438259"
+
+[[library.entries]]
+entry = "fresnel_c(x) := int(cos(pi*t_^2/2), t_, 0, x)"
+doc = "The Fresnel cosine integral."
+example = "fresnel_c(1)"
+approximate = true
+expected = "0.779893"
+
+[[library.entries]]
+entry = "sinc(x) := piecewise(1, x = 0, sin(x)/x)"
+doc = "sin(x)/x, with the value 1 at 0."
+example = "sinc(0)"
+expected = "1"
+plot = "sinc(x)"
+
+[[library.entries]]
+entry = "logistic(x) := 1/(1 + e^-x)"
+doc = "The logistic function, from 0 to 1."
+example = "logistic(0)"
+expected = "1/2"
+plot = "logistic(x)"

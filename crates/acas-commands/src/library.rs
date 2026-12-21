@@ -70,6 +70,11 @@ const SOURCES: &[&str] = &[
     include_str!("../library/thermal.toml"),
     include_str!("../library/modern.toml"),
     include_str!("../library/units.toml"),
+    include_str!("../library/finance.toml"),
+    include_str!("../library/sequences.toml"),
+    include_str!("../library/polynomials.toml"),
+    include_str!("../library/special.toml"),
+    include_str!("../library/complex.toml"),
 ];
 
 /// The only source format the decoder accepts.
