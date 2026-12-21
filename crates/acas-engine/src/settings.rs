@@ -91,8 +91,10 @@ impl Assumption {
         }
 
         let input = text.trim();
+        // `@` stays in the name so an arbitrary constant (`@1`) or an integer parameter
+        // (`@n1`) reads as one name; `is_valid_name` decides whether the name is acceptable.
         let name_end = input
-            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@'))
             .unwrap_or(input.len());
         let (name, tail) = input.split_at(name_end);
         if !is_valid_name(name) {

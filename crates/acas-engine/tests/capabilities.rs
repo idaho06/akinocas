@@ -10,6 +10,7 @@ fn every_capability() -> Vec<Capability> {
         OpKind::Factor,
         OpKind::Approximate,
         OpKind::Solve,
+        OpKind::SolveGeneral,
         OpKind::Check,
     ] {
         caps.push(Capability::Op(op));

@@ -205,3 +205,62 @@ fn a_numeric_system_keeps_its_answer_with_or_without_the_unknowns() {
         "[x = 16, y = 11]"
     );
 }
+
+// ---- The warning of a partial list ----
+
+/// The warning of an answer that lists only principal solutions of a periodic equation.
+const PERIODIC: &str =
+    "periodic equation: only its principal solutions are listed; try General solve";
+
+fn results_and_warning(text: &str) -> (Vec<String>, Option<String>) {
+    let out =
+        run_in(EvalSettings::default(), text, &["x"]).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    (
+        out.results.iter().map(print_canonical).collect(),
+        out.warning,
+    )
+}
+
+#[test]
+fn a_periodic_equation_warns_that_the_list_is_partial() {
+    for text in [
+        "sin(x) = 1/2",
+        "sin(x)^3 = 1/8",
+        "sin(x)/x = 0",
+        "tan(x) = 1",
+        "sin(x) = a",
+    ] {
+        let (results, warning) = results_and_warning(text);
+        assert!(!results.is_empty(), "{text}");
+        assert_eq!(warning.as_deref(), Some(PERIODIC), "{text}");
+    }
+}
+
+#[test]
+fn a_periodic_equation_keeps_its_solutions() {
+    let (results, _) = results_and_warning("sin(x) = 1/2");
+    assert_eq!(results, ["x = pi/6", "x = 5*pi/6"]);
+}
+
+#[test]
+fn an_answer_that_is_not_a_partial_list_has_no_warning() {
+    for text in [
+        "x^2 = 4",
+        "e^x = 2",
+        "asin(x) = pi/6",
+        "cos(x) = x",
+        "x + sin(x)^2 + cos(x)^2 = 2",
+        "sin(x)^2 + cos(x)^2 = 1",
+    ] {
+        assert_eq!(results_and_warning(text).1, None, "{text}");
+    }
+}
+
+#[test]
+fn solve_inside_an_expression_has_no_warning() {
+    let got = canonical_one(run_default(EngineOp::Simplify {
+        expr: typed("solve(sin(x) = 1/2, x)"),
+        options: Default::default(),
+    }));
+    assert_eq!(got, "[x = pi/6, x = 5*pi/6]");
+}

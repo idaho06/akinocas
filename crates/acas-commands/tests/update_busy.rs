@@ -108,6 +108,7 @@ fn every_engine_command_is_refused_while_busy() {
         "algebra.factor",
         "algebra.approximate",
         "algebra.solve",
+        "algebra.solve_general",
         "entry.reevaluate",
     ] {
         let mut state = with_entries(&["x^2 - 1 = 0"]);

@@ -174,3 +174,12 @@ fn a_matrix_of_numeric_pairs_is_a_point_set() {
         matches!(kind("[[1, 2], [3, 4], [5, 6]]"), CurveKind::Points { pairs } if pairs.len() == 3)
     );
 }
+
+#[test]
+fn an_integer_parameter_is_refused_and_an_arbitrary_constant_is_not() {
+    // A curve would draw the parameter as a continuous variable.
+    for text in ["x = 2*pi*@n1 + pi/6", "x = pi*@n1", "@n1", "[@n1, 2*@n1]"] {
+        assert_refused(text, "an integer parameter");
+    }
+    assert!(classify(&typed("y = 27 - @1")).is_ok());
+}

@@ -12,6 +12,7 @@ pub(crate) mod complex;
 pub(crate) mod complex_args;
 pub(crate) mod expand;
 pub(crate) mod factor;
+pub(crate) mod families;
 pub(crate) mod inequality;
 pub(crate) mod integers;
 pub(crate) mod iterates;
@@ -21,6 +22,7 @@ pub(crate) mod poly_roots;
 pub(crate) mod rational;
 pub(crate) mod simplify;
 pub(crate) mod solve;
+pub(crate) mod solve_general;
 pub(crate) mod trig;
 
 use acas_engine::EngineError;
@@ -94,4 +96,13 @@ pub(crate) fn contains_empty_list(expr: &Expr) -> bool {
         Expr::Node(_, children) => children.iter().any(contains_empty_list),
         _ => false,
     }
+}
+
+/// Whether any node of `expr`'s tree — `expr` itself included — satisfies `pred`.
+pub(crate) fn any_node(expr: &Expr, pred: &impl Fn(&Expr) -> bool) -> bool {
+    pred(expr)
+        || match expr {
+            Expr::Node(_, children) => children.iter().any(|child| any_node(child, pred)),
+            _ => false,
+        }
 }

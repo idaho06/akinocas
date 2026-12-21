@@ -85,6 +85,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Expand", "algebra.expand"),
             ("Factor", "algebra.factor"),
             ("Solve…", "algebra.solve"),
+            ("General solve…", "algebra.solve_general"),
             ("Substitute…", "algebra.substitute"),
             ("Approximate…", "algebra.approximate"),
             ("Check", "algebra.check"),
@@ -570,7 +571,7 @@ fn item_mnemonics_follow_the_command_keys_then_the_label() {
             .map(|i| i.mnemonic)
             .collect()
     };
-    assert_eq!(letters("Algebra"), "sefluxk");
+    assert_eq!(letters("Algebra"), "seflguxk");
     assert_eq!(letters("Calculus"), "diltsp");
     assert_eq!(letters("Matrix"), "diter");
     assert_eq!(letters("Declare"), "vfrm");

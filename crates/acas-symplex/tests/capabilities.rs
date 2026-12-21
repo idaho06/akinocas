@@ -41,6 +41,11 @@ fn request_for(cap: &Capability) -> EngineOp {
             expr: typed("x^2 = 4"),
             vars: vec![Name::new("x")],
         },
+        Capability::Op(OpKind::SolveGeneral) => EngineOp::SolveGeneral {
+            expr: typed("sin(x) = 1/2"),
+            var: Some(Name::new("x")),
+            interval: None,
+        },
         Capability::Op(OpKind::Check) => EngineOp::Check(typed("38*42 = 1596")),
         Capability::Trig(trig) => simplify_with(
             "sin(2*x)",
@@ -111,6 +116,7 @@ fn the_capability_table() {
     Op(Factor)
     Op(Approximate)
     Op(Solve)
+    Op(SolveGeneral)
     Op(Check)
     Trig(Auto)
     Trig(Collect)

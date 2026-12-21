@@ -32,6 +32,7 @@ an example. You can rebind keys in `keymap.toml`.
 |---|---|
 | `A` | type a new entry; `Enter` adds it, `Ctrl+Enter` adds it simplified |
 | `S`, `E`, `F`, `L`, `X` | Simplify, Expand, Factor, soLve, approXimate the highlighted entry |
+| `G` | General solve: every solution of a periodic equation, or those in an interval |
 | `C D`, `C I`, `C L`, `C T` | Differentiate, Integrate, Limit, Taylor |
 | `↑` `↓` | highlight another entry; `→` selects inside it |
 | `P` | plot the highlighted entry |

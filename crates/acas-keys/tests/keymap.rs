@@ -30,6 +30,7 @@ fn home_keys_run_their_commands() {
     for (keys, id) in [
         ("S", "algebra.simplify"),
         ("L", "algebra.solve"),
+        ("G", "algebra.solve_general"),
         ("X", "algebra.approximate"),
         ("K", "algebra.check"),
         ("C D", "calculus.diff"),

@@ -1,11 +1,12 @@
 //! The special functions the adapter prints read back as input: every name `from_tree` emits is
 //! a known function of the matching arity, each parses to the symplex variant it was printed
-//! from, and a printed `Zeta(3)` evaluates.
+//! from, and a printed `Zeta(3)` evaluates. The integer parameter `@n1` is taken as an integer
+//! in both domains, unlike the arbitrary constant `@1`.
 
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, SimplifyOptions};
+use acas_engine::{Assumption, Domain, EngineOp, EvalSettings, SimplifyOptions};
 use acas_expr::build::*;
 use acas_expr::names::{builtin_accepts, is_builtin_function};
 use acas_expr::{Expr, Head, print_canonical};
@@ -92,4 +93,58 @@ fn a_typed_zeta_approximates() {
         digits: 10,
     }));
     assert_eq!(got, "1.202056903");
+}
+
+fn simplified(text: &str, settings: EvalSettings) -> String {
+    canonical_one(run(
+        EngineOp::Simplify {
+            expr: typed(text),
+            options: SimplifyOptions::default(),
+        },
+        settings,
+    ))
+}
+
+fn in_domain(domain: Domain) -> EvalSettings {
+    EvalSettings {
+        domain,
+        ..EvalSettings::default()
+    }
+}
+
+#[test]
+fn an_integer_parameter_is_an_integer_in_both_domains() {
+    let cases = [
+        ("sin(pi/6 + 2*pi*@n1)", "1/2"),
+        ("tan(pi/4 + pi*@n1)", "1"),
+        ("cos(2*pi*@n1)", "1"),
+        ("cos(2*pi*@n12)", "1"),
+    ];
+    for domain in [Domain::Real, Domain::Complex] {
+        for (input, expected) in cases {
+            assert_eq!(
+                simplified(input, in_domain(domain)),
+                expected,
+                "{input} in {domain:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_arbitrary_constant_is_not_taken_as_an_integer() {
+    for domain in [Domain::Real, Domain::Complex] {
+        let got = simplified("sin(pi/6 + 2*pi*@1)", in_domain(domain));
+        assert!(got.contains("@1"), "{got} in {domain:?}");
+    }
+}
+
+#[test]
+fn a_declaration_of_an_integer_parameter_wins() {
+    let settings = EvalSettings {
+        assumptions: vec![Assumption::parse("@n1 real").expect("assumption")],
+        ..EvalSettings::default()
+    };
+    let got = simplified("sin(pi/6 + 2*pi*@n1)", settings);
+    assert!(got.contains("@n1"), "{got}");
 }

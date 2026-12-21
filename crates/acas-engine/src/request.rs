@@ -48,11 +48,37 @@ pub enum EngineOp {
         /// The unknowns; empty means the only free variable.
         vars: Vec<Name>,
     },
+    /// Solve one equation for every solution: a periodic equation answers its solution
+    /// families in an integer parameter (`x = 2*pi*@n1 + pi/6`), any other equation what
+    /// [`EngineOp::Solve`] answers. With an interval, the solutions in the closed window are
+    /// listed ascending instead, one `unknown = value` result per solution.
+    SolveGeneral {
+        /// The equation; a non-relation expression is solved as `e = 0`.
+        expr: Expr,
+        /// The unknown; `None` means the only free variable.
+        var: Option<Name>,
+        /// The closed interval `[lower, upper]` to list the solutions in; `None` lists the
+        /// families.
+        interval: Option<(Expr, Expr)>,
+    },
     /// Decide whether a relation holds.
     Check(Expr),
 }
 
 impl EngineOp {
+    /// Every expression of the request: the one it works on and, for SolveGeneral with an
+    /// interval, both limits.
+    pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            EngineOp::SolveGeneral {
+                expr,
+                interval: Some((lower, upper)),
+                ..
+            } => vec![expr, lower, upper],
+            _ => vec![self.expr_mut()],
+        }
+    }
+
     /// The expression the operation works on (every variant holds exactly one).
     pub fn expr(&self) -> &Expr {
         match self {
@@ -60,7 +86,8 @@ impl EngineOp {
             | EngineOp::Expand { expr, .. }
             | EngineOp::Factor { expr, .. }
             | EngineOp::Approximate { expr, .. }
-            | EngineOp::Solve { expr, .. } => expr,
+            | EngineOp::Solve { expr, .. }
+            | EngineOp::SolveGeneral { expr, .. } => expr,
             EngineOp::Check(expr) => expr,
         }
     }
@@ -72,7 +99,8 @@ impl EngineOp {
             | EngineOp::Expand { expr, .. }
             | EngineOp::Factor { expr, .. }
             | EngineOp::Approximate { expr, .. }
-            | EngineOp::Solve { expr, .. } => expr,
+            | EngineOp::Solve { expr, .. }
+            | EngineOp::SolveGeneral { expr, .. } => expr,
             EngineOp::Check(expr) => expr,
         }
     }

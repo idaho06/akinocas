@@ -91,7 +91,7 @@ fn every_prefix_match_comes_first() {
 fn within_a_rank_the_registry_order_holds() {
     let list = ids("s");
     assert!(position(&list, "algebra.simplify") < position(&list, "algebra.solve"));
-    assert!(position(&list, "algebra.solve") < position(&list, "algebra.substitute"));
+    assert!(position(&list, "algebra.solve") < position(&list, "algebra.solve_general"));
 }
 
 #[test]

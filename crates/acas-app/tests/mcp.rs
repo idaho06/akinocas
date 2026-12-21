@@ -56,6 +56,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "settings",
             "simplify",
             "solve",
+            "solve_general",
             "steps",
             "substitute",
             "sum",

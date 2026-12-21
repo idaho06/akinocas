@@ -16,10 +16,10 @@ use acas_engine::{
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
-use acas_expr::{Expr, NumberStyle, Path};
+use acas_expr::{Expr, Name, NumberStyle, Path};
 use acas_session::{ArgValue, EntryId, SessionSettings};
 
-use crate::args::{default_args, int, text, vars};
+use crate::args::{default_args, expr as arg_expr, int, text, vars};
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
@@ -53,6 +53,7 @@ const ENGINE_COMMANDS: &[&str] = &[
     "algebra.factor",
     "algebra.approximate",
     "algebra.solve",
+    "algebra.solve_general",
     "algebra.check",
 ];
 
@@ -226,6 +227,17 @@ pub(crate) fn command_op(
             expr: expr.take()?,
             vars: vars(args, "vars"),
         },
+        "algebra.solve_general" => {
+            let var = text(args, "var").filter(|v| !v.is_empty()).map(Name::new);
+            let interval = arg_expr(args, "lower")
+                .zip(arg_expr(args, "upper"))
+                .map(|(lower, upper)| (lower.clone(), upper.clone()));
+            EngineOp::SolveGeneral {
+                expr: expr.take()?,
+                var,
+                interval,
+            }
+        }
         "algebra.check" => EngineOp::Check(expr.take()?),
         _ => return None,
     };

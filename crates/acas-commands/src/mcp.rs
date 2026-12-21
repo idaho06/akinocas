@@ -80,6 +80,17 @@ pub enum McpOp {
         /// The variables, as names.
         vars: Vec<String>,
     },
+    /// Solve one equation for every solution: a periodic equation answers its solution
+    /// families in an integer parameter, any other equation what [`McpOp::Solve`] answers.
+    /// With both limits, the solutions in that closed interval are listed instead.
+    SolveGeneral {
+        /// The unknown, as a name; `None` means the only free variable.
+        var: Option<String>,
+        /// The lower limit of the interval, in input syntax.
+        lower: Option<String>,
+        /// The upper limit of the interval, in input syntax.
+        upper: Option<String>,
+    },
     /// Check the relation.
     Check,
     /// The `order`-th derivative in `var`, simplified.
@@ -476,6 +487,11 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             expr,
             vars: names(vars),
         },
+        McpOp::SolveGeneral { var, lower, upper } => EngineOp::SolveGeneral {
+            expr,
+            var: var.as_deref().map(Name::new),
+            interval: parsed_limits(state, lower, upper)?,
+        },
         McpOp::Check => EngineOp::Check(expr),
         McpOp::Diff {
             var, order, branch, ..
@@ -490,15 +506,9 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
             upper,
             branch,
         } => {
-            let children = match (lower, upper) {
-                (Some(lower), Some(upper)) => vec![
-                    expr,
-                    sym(var),
-                    parse_expr(state, lower)?,
-                    parse_expr(state, upper)?,
-                ],
-                (None, None) => vec![expr, sym(var)],
-                _ => return Err("give both lower and upper, or neither".to_owned()),
+            let children = match parsed_limits(state, lower, upper)? {
+                Some((lower, upper)) => vec![expr, sym(var), lower, upper],
+                None => vec![expr, sym(var)],
             };
             node_op(Head::Integral, children, *branch)
         }
@@ -574,6 +584,23 @@ fn node_op(head: Head, children: Vec<Expr>, branch: Branch) -> EngineOp {
             branch,
             ..SimplifyOptions::default()
         },
+    }
+}
+
+/// The optional `lower`/`upper` limits of a request: the pair parsed with the session's
+/// context (`#n` works) when both are given, `None` when neither is. One limit alone is the
+/// error — a half-bounded request cannot run.
+fn parsed_limits(
+    state: &AppState,
+    lower: &Option<String>,
+    upper: &Option<String>,
+) -> Result<Option<(Expr, Expr)>, String> {
+    match (lower, upper) {
+        (Some(lower), Some(upper)) => {
+            Ok(Some((parse_expr(state, lower)?, parse_expr(state, upper)?)))
+        }
+        (None, None) => Ok(None),
+        _ => Err("give both lower and upper, or neither".to_owned()),
     }
 }
 

@@ -194,6 +194,8 @@ const COMMANDS: &[Row] = &[
         Rewrite, &["F"], HOME_SELECT, NeedsExpression, factor_args),
     ("algebra.solve", "Solve", "Solve the selected relation for a variable.",
         Build, &["L"], HOME_SELECT, NeedsExpression, variables_args),
+    ("algebra.solve_general", "General solve", "Solve the selected relation for every solution.",
+        Build, &["G"], HOME_SELECT, NeedsExpression, var_blank_bounds_args),
     ("algebra.substitute", "Substitute", "Substitute a value for a variable in the selected part.",
         Rewrite, &["U"], HOME_SELECT, NeedsExpression, subst_args),
     ("algebra.approximate", "Approximate", "Evaluate the selected part numerically.",
@@ -204,7 +206,7 @@ const COMMANDS: &[Row] = &[
     ("calculus.diff", "Differentiate", "Differentiate the selected part.",
         Build, &["C D"], HOME_SELECT, NeedsExpression, diff_args),
     ("calculus.integrate", "Integrate", "Integrate the selected part.",
-        Build, &["C I"], HOME_SELECT, NeedsExpression, integrate_args),
+        Build, &["C I"], HOME_SELECT, NeedsExpression, var_blank_bounds_args),
     ("calculus.limit", "Limit", "Take the limit of the selected part.",
         Build, &["C L"], HOME_SELECT, NeedsExpression, limit_args),
     ("calculus.taylor", "Taylor", "The Taylor polynomial of the selected part.",
@@ -552,8 +554,8 @@ fn diff_args() -> Vec<ArgSpec> {
     vec![var_arg(), int_arg("order", "Order", 1, 1, 100)]
 }
 
-/// Integrate's fields: Variable, blank bounds (an indefinite integral).
-fn integrate_args() -> Vec<ArgSpec> {
+/// Integrate's and General solve's fields: Variable, blank Lower limit and Upper limit.
+fn var_blank_bounds_args() -> Vec<ArgSpec> {
     vec![
         var_arg(),
         expr_arg("lower", "Lower limit", None),
