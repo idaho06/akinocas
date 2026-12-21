@@ -350,3 +350,8 @@ fn an_integer_variable_stays_an_integer() {
     );
     assert_eq!(canonical_one(response), "0");
 }
+
+#[test]
+fn an_identity_names_its_unknown_with_a_plain_constant() {
+    assert_eq!(solve("sin(x)^2 + cos(x)^2 = 1"), ["x = @1"]);
+}

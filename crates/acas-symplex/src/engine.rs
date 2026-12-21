@@ -1,5 +1,7 @@
 //! The symplex engine.
 
+use std::collections::BTreeSet;
+
 use acas_engine::{
     AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
     EngineRequest, EngineResponse, Env, EvalSettings, Precision,
@@ -7,7 +9,10 @@ use acas_engine::{
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head};
 
-use crate::context::{in_radians, radian_settings, resolve_units, to_degrees};
+use crate::context::{
+    free_names, in_radians, interval_bound_in_radians, radian_settings, rescaled_variables,
+    resolve_units, result_to_degrees, single_var, to_degrees,
+};
 use crate::ops::lists::EvalMode;
 use crate::{ConvertError, ops};
 
@@ -31,11 +36,13 @@ impl Engine for SymplexEngine {
     /// convert once here too: every expression goes to radians (see `in_radians`), the
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
-    /// Approximate excepted, which keeps its own path (it converts through `to_ex`). After a
-    /// successful operation the results are expanded again and the session's precision
-    /// applied to them. The cancel token is not used yet (the worker enforces the time
-    /// limit). Conversion errors map to `Unsupported` (the engine cannot hold the input)
-    /// and `Internal` (a malformed tree).
+    /// Approximate excepted, which keeps its own path (it converts through `to_ex`). A
+    /// variable that occurs only inside angle arguments goes in as its radians self
+    /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
+    /// and its results convert back (see `result_to_degrees`). After a successful operation
+    /// the results are expanded again and the session's precision applied to them. The cancel
+    /// token is not used yet (the worker enforces the time limit). Conversion errors map to
+    /// `Unsupported` (the engine cannot hold the input) and `Internal` (a malformed tree).
     fn run(&mut self, req: &EngineRequest, _cancel: &CancelToken) -> EngineResponse {
         let mut op = expand_op(&req.op, &req.env)?;
         // A reserved constant as a binder's variable (`sum(i, i, 1, 3)` in a saved file or a GUI
@@ -50,10 +57,18 @@ impl Engine for SymplexEngine {
         let radian = (session.angle_unit == AngleUnit::Degree
             && !matches!(op, EngineOp::Approximate { .. }))
         .then(|| radian_settings(session));
+        // The rescaled variables are decided once per request, over all of the operation's
+        // expressions, before any conversion rewrites them.
+        let rescaled = if radian.is_some() {
+            rescaled_variables(&op_exprs(&op), session)
+        } else {
+            BTreeSet::new()
+        };
         if radian.is_some() {
             for expr in op.exprs_mut() {
-                *expr = in_radians(expr);
+                *expr = in_radians(expr, &rescaled);
             }
+            scale_interval(&mut op, &rescaled);
         }
         let settings = radian.as_ref().unwrap_or(session);
         let op = evaluate_lists(op, settings)?;
@@ -77,9 +92,11 @@ impl Engine for SymplexEngine {
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
-        if let Some(radian) = &radian {
+        if let Some(radian) = &radian
+            && !is_free_unknown(&output.results)
+        {
             for result in &mut output.results {
-                *result = to_degrees(result, radian);
+                *result = result_to_degrees(result, &rescaled, radian);
             }
         }
         let output = expand_results(output, &req.env, session)?;
@@ -165,9 +182,10 @@ fn evaluate_lists(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp,
 }
 
 /// One inner pass on `expr` under the session's angle unit: in degree mode the expression
-/// goes to radians (see [`in_radians`]), `f` runs it with radian settings (see
-/// [`radian_settings`]), and the value comes back in degrees (see [`to_degrees`]); in radian
-/// mode `f` runs on `expr` with the session settings unchanged.
+/// goes to radians (see [`in_radians`], with no variable rescaled — the expression is already
+/// in the user's degrees), `f` runs it with radian settings (see [`radian_settings`]), and
+/// the value comes back in degrees (see [`to_degrees`]); in radian mode `f` runs on `expr`
+/// with the session settings unchanged.
 fn with_angle_bracket(
     expr: &Expr,
     settings: &EvalSettings,
@@ -175,7 +193,10 @@ fn with_angle_bracket(
 ) -> Result<Expr, EngineError> {
     if settings.angle_unit == AngleUnit::Degree {
         let radian = radian_settings(settings);
-        Ok(to_degrees(&f(&in_radians(expr), &radian)?, &radian))
+        Ok(to_degrees(
+            &f(&in_radians(expr, &BTreeSet::new()), &radian)?,
+            &radian,
+        ))
     } else {
         f(expr, settings)
     }
@@ -239,6 +260,53 @@ fn resolve_units_op(mut op: EngineOp, settings: &EvalSettings) -> EngineOp {
         *expr = resolve_units(expr, settings).into_owned();
     }
     op
+}
+
+/// Whether the answer is the one arbitrary constant of an identity (`x = @1`): it stands for
+/// every value in either angle unit, so scaling it would only obscure it. A constant that
+/// other results mention too does scale, to keep them consistent with each other.
+fn is_free_unknown(results: &[Expr]) -> bool {
+    matches!(results, [Expr::Node(Head::Eq, sides)]
+        if matches!(&sides[..], [_, Expr::Sym(name)] if name.as_str().starts_with('@')))
+}
+
+/// Every expression of the operation, shared: the one it works on and, for SolveGeneral with
+/// an interval, both limits — the shared mirror of [`EngineOp::exprs_mut`].
+fn op_exprs(op: &EngineOp) -> Vec<&Expr> {
+    match op {
+        EngineOp::SolveGeneral {
+            expr,
+            interval: Some((lower, upper)),
+            ..
+        } => vec![expr, lower, upper],
+        _ => vec![op.expr()],
+    }
+}
+
+/// The SolveGeneral interval's bounds scaled by `pi/180` (see
+/// [`interval_bound_in_radians`]) when the unknown is rescaled: the engine works in the
+/// unknown's radians, so the window in degrees converts with them. Any other operation, and
+/// an unknown that is not rescaled, keeps its bounds as they are.
+fn scale_interval(op: &mut EngineOp, rescaled: &BTreeSet<String>) {
+    let EngineOp::SolveGeneral {
+        expr,
+        var,
+        interval: Some((lower, upper)),
+    } = op
+    else {
+        return;
+    };
+    let unknown = match var {
+        Some(name) => Some(name.as_str()),
+        None => {
+            let free = free_names(expr);
+            single_var(&free)
+        }
+    };
+    if unknown.is_some_and(|name| rescaled.contains(name)) {
+        *lower = interval_bound_in_radians(lower);
+        *upper = interval_bound_in_radians(upper);
+    }
 }
 
 /// The second pass: after a successful operation, expands `env`'s definitions in each
