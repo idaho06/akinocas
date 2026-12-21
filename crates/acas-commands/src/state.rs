@@ -79,11 +79,15 @@ pub struct AppState {
     /// The session's file, if it was saved or opened.
     pub file: Option<PathBuf>,
     /// The session's revision when it was last saved, opened or made by New: the session is
-    /// dirty when its revision differs.
+    /// dirty when its revision differs. `u64::MAX`, which no revision reaches, for a session
+    /// that was never the same as its file.
     pub saved_revision: u64,
     /// The recent files, newest first, at most [`crate::RECENT_LIMIT`]; the app
     /// fills it from the recent-files file at start-up.
     pub recent: Vec<PathBuf>,
+    /// The path and text of the read file that the open question about unreadable parts is
+    /// about, loaded again with the answer's policy.
+    pub(crate) unreadable: Option<(PathBuf, String)>,
     /// The command waiting for a save to finish (the unsaved form's `Save`).
     pub(crate) after_save: Option<crate::files::Continuation>,
     /// The revision being written by the pending session save, if any.

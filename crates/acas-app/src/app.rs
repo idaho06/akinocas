@@ -388,7 +388,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         if let Some(path) = self.open_on_start.take() {
             // A session file given on the command line replaces the welcome screen.
             self.welcome = false;
-            let answer = read_answer(path);
+            let mut answer = read_answer(path);
+            // In the windowed `--mcp` mode the client works on the session while the window
+            // starts, so a question answered later would replace what it did: a file that
+            // cannot be read whole is refused at once.
+            if self.mcp_requests.is_some()
+                && let Action::FileRead(_, text) = &answer
+                && let Err(error) = Session::from_json(text)
+            {
+                answer = Action::Notice(MessageKind::Error, format!("Open: {error}"));
+            }
             self.dispatch(&ctx, answer);
         }
         // Let the engine thread wake this context when it sends a reply, so the answer shows

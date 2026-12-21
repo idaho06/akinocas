@@ -23,12 +23,14 @@ use crate::spec::{ArgKind, CommandId, CommandSpec, Mode};
 use crate::state::AppState;
 use crate::update::{enter_mode, highlighted_expr_ref, leave_mode};
 
-/// The open form: the command it runs and its fields; `focus` is an index
+/// The open form: the command it runs, the lines it shows and its fields; `focus` is an index
 /// into `fields`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormState {
     /// The command the form runs on submit.
     pub command: CommandId,
+    /// Lines shown above the fields: what a form's question is about; empty for most forms.
+    pub notes: Vec<String>,
     /// The fields, in order: the expression first, then one per argument.
     pub fields: Vec<FormField>,
     /// The focused field's index into `fields`.
@@ -196,6 +198,7 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
     let focus = usize::from(fields.len() > 1);
     state.form = Some(FormState {
         command: spec.id.clone(),
+        notes: Vec::new(),
         fields,
         focus,
     });
@@ -210,6 +213,7 @@ pub(crate) fn open(state: &mut AppState, spec: &CommandSpec) {
 pub(crate) fn open_fields(state: &mut AppState, command: CommandId, fields: Vec<FormField>) {
     state.form = Some(FormState {
         command,
+        notes: Vec::new(),
         fields,
         focus: 0,
     });
@@ -503,9 +507,10 @@ pub(crate) fn cancel(state: &mut AppState) {
 }
 
 /// Closes the open form, if any, and returns to the mode it was opened from (`return_mode`;
-/// see [`leave_mode`]).
+/// see [`leave_mode`]). The file a closed question was about is forgotten.
 pub(crate) fn close(state: &mut AppState) {
     state.form = None;
+    state.unreadable = None;
     leave_mode(state);
 }
 
