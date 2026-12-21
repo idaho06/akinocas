@@ -4,7 +4,8 @@
 //! and `menu.close` enter and leave Menu mode, back to where it was opened from.
 
 use acas_commands::{
-    Action, AppState, Catalog, CommandId, Effect, MenuValue, Mode, Registry, Setting, update,
+    Action, AppState, Catalog, CommandId, Effect, Library, MenuValue, Mode, Registry, Setting,
+    update,
 };
 use acas_expr::Path;
 use acas_expr::parser::{ImplicitMul, InputMode, parse};
@@ -140,6 +141,7 @@ const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("Radix…", "session.radix"),
         ],
     ),
+    ("Library", &[("Geometry", "")]),
     (
         "Help",
         &[
@@ -173,7 +175,7 @@ fn every_menu_item_s_command_is_registered() {
     let registry = registry();
     for menu in registry.menus() {
         for item in &menu.items {
-            // A pure submenu parent — Help ▸ Demos — has no command of its own.
+            // A pure submenu parent — Help ▸ Demos, a Library area — has no command of its own.
             if item.command.as_str().is_empty() {
                 assert!(!item.values.is_empty(), "{}", item.label);
                 continue;
@@ -275,7 +277,7 @@ fn the_session_submenus_list_each_setting_s_values() {
 }
 
 #[test]
-fn only_the_session_settings_and_the_demos_have_values() {
+fn only_the_settings_the_demos_and_the_library_have_values() {
     for menu in registry().menus() {
         for item in &menu.items {
             let setting = matches!(
@@ -285,9 +287,21 @@ fn only_the_session_settings_and_the_demos_have_values() {
                     | "session.domain"
                     | "session.angles"
             );
-            // The pure submenu parent — Help ▸ Demos — carries the empty command id.
-            let demos = item.command.as_str().is_empty();
-            assert_eq!(!item.values.is_empty(), setting || demos, "{}", item.label);
+            // The pure submenu parents — Help ▸ Demos and the Library's areas — carry the
+            // empty command id.
+            let parent = item.command.as_str().is_empty();
+            let demos = parent && menu.title == "Help";
+            let library = parent && menu.title == "Library";
+            assert_eq!(!item.values.is_empty(), setting || parent, "{}", item.label);
+            if library {
+                assert!(
+                    item.values
+                        .iter()
+                        .all(|(_, value)| matches!(value, MenuValue::Library(_))),
+                    "{}",
+                    item.label
+                );
+            }
             if setting {
                 assert!(
                     item.values
@@ -339,6 +353,38 @@ fn the_demos_submenu_lists_the_catalog() {
         listed, expected,
         "the submenu rows match the catalog's titles and ids"
     );
+}
+
+#[test]
+fn the_library_menu_lists_the_catalog_by_area() {
+    let menus = registry().menus();
+    let menu = menus
+        .iter()
+        .find(|m| m.title == "Library")
+        .expect("Library");
+    let catalog = Library::embedded().expect("the embedded catalog decodes");
+    let areas: Vec<&str> = menu.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(areas, catalog.areas());
+    for item in &menu.items {
+        let listed: Vec<(&str, &str)> = item
+            .values
+            .iter()
+            .map(|(label, value)| {
+                let MenuValue::Library(id) = value else {
+                    panic!("a library value");
+                };
+                assert_eq!(value.action(), Action::LibraryLoad((*id).to_string()));
+                (label.as_str(), *id)
+            })
+            .collect();
+        let expected: Vec<(&str, &str)> = catalog
+            .topics()
+            .iter()
+            .filter(|topic| topic.area == item.label)
+            .map(|topic| (topic.title.as_str(), topic.id.as_str()))
+            .collect();
+        assert_eq!(listed, expected, "{}", item.label);
+    }
 }
 
 // ---------------------------------------------------------------- availability
@@ -537,7 +583,10 @@ fn a_menu_opened_from_a_form_returns_to_the_form() {
 fn menus_and_items_have_unique_mnemonics_from_their_labels() {
     let menus = registry().menus();
     let titles: Vec<char> = menus.iter().map(|m| m.mnemonic).collect();
-    assert_eq!(titles, ['f', 'e', 'v', 'a', 'c', 'm', 'd', 'p', 's', 'h']);
+    assert_eq!(
+        titles,
+        ['f', 'e', 'v', 'a', 'c', 'm', 'd', 'p', 's', 'l', 'h']
+    );
     for menu in &menus {
         let mut seen = Vec::new();
         for item in &menu.items {

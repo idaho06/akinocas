@@ -7,8 +7,8 @@ mod common;
 use common::*;
 
 use acas_app::app::AkinoApp;
-use acas_commands::Mode;
-use acas_session::{AngleUnit, Domain};
+use acas_commands::{DemoStatus, Library, Mode, Registry};
+use acas_session::{AngleUnit, Body, Domain};
 use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable;
 
@@ -19,7 +19,8 @@ const CALCULUS: usize = 4;
 const VIEW: usize = 2;
 const DECLARE: usize = 6;
 const SESSION: usize = 8;
-const HELP: usize = 9;
+const LIBRARY: usize = 9;
+const HELP: usize = 10;
 
 fn open_menu(h: &App) -> Option<usize> {
     h.state().open_menu(&h.ctx)
@@ -64,7 +65,7 @@ fn the_bar_shows_every_menu() {
     let h = app();
     for title in [
         "File", "Edit", "View", "Algebra", "Calculus", "Matrix", "Declare", "Plot", "Session",
-        "Help",
+        "Library", "Help",
     ] {
         assert!(h.query_by_label(title).is_some(), "{title}");
     }
@@ -324,4 +325,86 @@ fn an_item_shows_its_key() {
     alt_letter(&mut h, 'f');
     let shown = texts(&h);
     assert!(shown.iter().any(|t| t == "Ctrl+Q"), "{shown:?}");
+}
+
+// ---------------------------------------------------------------- the Library
+
+/// The comment entries of the session: each load starts with its topic's title.
+fn comments(h: &App) -> Vec<String> {
+    h.state()
+        .session()
+        .entries()
+        .iter()
+        .filter_map(|entry| match &entry.body {
+            Body::Comment(text) => Some(text.clone()),
+            Body::Expr(_) => None,
+        })
+        .collect()
+}
+
+/// The letter of each value of a submenu: its label's first letter not yet taken.
+fn value_letters<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<char> {
+    let mut used = Vec::new();
+    for label in labels {
+        let letter = label
+            .to_lowercase()
+            .chars()
+            .find(|c| c.is_ascii_alphabetic() && !used.contains(c));
+        used.push(letter.unwrap_or_else(|| panic!("no free letter in {label}")));
+    }
+    used
+}
+
+#[test]
+fn every_library_topic_is_reachable_by_its_letters() {
+    let library = Library::embedded().expect("the embedded catalog decodes");
+    let areas = Registry::builtin().menus()[LIBRARY].items.clone();
+    assert_eq!(areas.len(), library.areas().len());
+    for area in areas {
+        let letters = value_letters(area.values.iter().map(|(label, _)| label.as_str()));
+        for ((title, _), pick) in area.values.iter().zip(letters) {
+            let mut h = app();
+            alt_letter(&mut h, 'l');
+            assert_eq!(open_menu(&h), Some(LIBRARY));
+            letter(&mut h, area.mnemonic);
+            press(&mut h, Key::ArrowRight);
+            letter(&mut h, pick);
+            assert_eq!(open_menu(&h), None, "{title}");
+            assert_eq!(h.state().mode(), Mode::Home, "{title}");
+            let header = format!("## {title}");
+            assert_eq!(comments(&h).first(), Some(&header), "{title}");
+        }
+    }
+}
+
+#[test]
+fn a_topic_by_arrows_and_enter() {
+    let mut h = app();
+    alt_letter(&mut h, 'l');
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::ArrowDown);
+    press(&mut h, Key::Enter);
+    assert_eq!(open_menu(&h), None);
+    assert_eq!(
+        comments(&h).first().map(String::as_str),
+        Some("## Triangles")
+    );
+}
+
+#[test]
+fn the_library_is_greyed_while_a_demo_plays() {
+    // Alt+H, D focuses Demos, → opens its submenu, Enter starts the focused demo.
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'd');
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::Enter);
+    assert!(matches!(h.state().demo(), DemoStatus::Playing(_)));
+    let entries = h.state().session().entries().len();
+    alt_letter(&mut h, 'l');
+    letter(&mut h, 'g');
+    press(&mut h, Key::ArrowRight);
+    letter(&mut h, 't');
+    assert_eq!(h.state().session().entries().len(), entries);
+    assert!(matches!(h.state().demo(), DemoStatus::Playing(_)));
 }
