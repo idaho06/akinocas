@@ -236,7 +236,10 @@ From lowest to highest:
 
 ## 7. Structures
 
-- **S1** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Ragged rows → error.
+- **S1** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Brackets are a matrix when
+  every item is a non-empty vector, all of one length, and no cell is a relation or a chain.
+  Any other brackets are a list of their items (`[[1, 2], [3]]`, `[1, [2, 3]]`): `det`, the
+  inverse, products and sums of one are errors.
 - **S2** Equations: `x^2 = 4`. Inequalities: `x > 0` (relations, level 2).
 - **S3** Definitions: `a := 3`, `f(x) := x^2`, `g(x, y) := x y`. Left side must be a name or a
   name applied to distinct parameter names; otherwise error.
@@ -287,8 +290,9 @@ From lowest to highest:
   of a function with several arguments) is an error.
 - **R5** A vector may hold relations, typed and in results: `[x + y = 3, x - y = 1]` (a
   system for Solve), `[a, b] = [c, d]` (an equality of equal-length vectors is also a system for
-  Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Matrix rows
-  and every other place in R4 are unchanged.
+  Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Lists of such
+  vectors are lists, not matrices: `[[x = 1], [x = 2]]` (S1). Every other place in R4 is
+  unchanged.
 
 - **R6** A **chained relation** `a < x < b` is one expression (`Head::Chain`): two `<` or `≤` in
   ascending order, in either mix (`1 <= x < 5`). It is what Solve gives for a bounded piece of an

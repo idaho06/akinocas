@@ -94,7 +94,7 @@ pub enum Head {
     Fn(Name),                    // built-in or engine function, any arity (sin, erf, RootOf, …)
     Call(Name),                  // user-defined function application f(x)
     // structure
-    Vector, Matrix,              // Matrix children are equal-length Vector rows
+    Vector, Matrix,              // Matrix children are equal-length Vector rows without relations
     // calculus / big operators (unevaluated forms; commands create them, the engine evaluates them)
     Diff, Integral, Limit, Sum, Product, Taylor,
     // an engine node we cannot classify: printed, never evaluated by us; children kept

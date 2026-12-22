@@ -49,6 +49,12 @@
 
 ### Fixed
 
+- **Lists** that mix numbers and lists, have unequal rows or hold equations in rows are read as
+  lists. A session holding one, which could be saved but not opened again, opens, and Simplify
+  no longer answers an internal error for it. Such a list can also be typed, so a mistyped
+  matrix is not reported on entry, only by an operation such as `det` that needs a matrix. A
+  matrix cell cannot be an equation, and Plot refuses a point whose coordinate is a list or an
+  equation.
 - **Approximate** simplifies first when it cannot evaluate an expression directly, so vectors,
   dot products and derivatives have a decimal value.
 - **Solve, General solve, Check, Expand and Factor** accept a component of a vector, such as
