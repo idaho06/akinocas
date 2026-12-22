@@ -86,7 +86,7 @@
 - **Substitute** on a selected part refuses a target other than that part.
 - **Plots**: tracing refuses discrete curves.
 - **Parser**: very long chains of `/` or very large inputs are refused instead of exhausting
-  resources, a relation in an exponent or a matrix row is rejected, `chi(…)` is the function call
+  resources, a relation in an exponent is rejected, `chi(…)` is the function call
   in character mode too, and huge decimal exponents are written compactly.
 
 ## 1.0.1 — 2026-12-18
