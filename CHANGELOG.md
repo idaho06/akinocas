@@ -51,6 +51,8 @@
 
 - **Approximate** simplifies first when it cannot evaluate an expression directly, so vectors,
   dot products and derivatives have a decimal value.
+- **Solve, General solve, Check, Expand and Factor** accept a component of a vector, such as
+  `element(projectile(v, theta, g, t), 2) = 0`.
 - **Plot** (`P`) simplifies what it cannot draw, such as `diff(x^2, x)`, before refusing it.
 - A defined variable no longer breaks a function that binds that name: with `x := 3`,
   a tangent-line helper still differentiates in `x`.
