@@ -21,6 +21,8 @@
 - Without named unknowns, a vector or matrix equation solves for every name written in it, also
   one whose coefficients are all zero, and the Solve form leaves its Variables field empty for
   such an equation.
+- MCP: a window that is minimized or covered answers calls at once instead of when it is shown
+  again (a screenshot still waits for that), and closing it asks about unsaved changes.
 
 ### Changed
 
