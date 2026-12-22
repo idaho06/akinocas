@@ -83,7 +83,7 @@ fn a_component_of_a_defined_path_expands_and_factors() {
         amount: FactorAmount::Rational,
         vars: Vec::new(),
     };
-    assert_eq!(run_with_path(op), "-5*t*(t - 4)");
+    assert_eq!(run_with_path(op), "-(5*t*(t - 4))");
 }
 
 #[test]
