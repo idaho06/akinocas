@@ -20,7 +20,6 @@ use acas_expr::{Expr, Name, NumberStyle, ParseErrorKind, Path};
 use acas_session::{ArgValue, EntryId, SessionSettings};
 
 use crate::args::{default_args, expr as arg_expr, int, text, vars};
-use crate::build;
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
@@ -126,7 +125,7 @@ pub(crate) struct Pending {
 /// command ran on, the arguments, the session settings, and the `#n` entry references of an
 /// MCP run's input text. Travels through [`run_op`], [`start`] and [`start_job`] together,
 /// and is kept on the pending job as its `target`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
     /// expression in a form's expression field.
@@ -504,7 +503,7 @@ pub(crate) fn engine_done(
     match response {
         Ok(output) if !has_answer(&output) => {
             fail(state, registry, &pending, "the engine gave no result");
-            send_done_reply(state, &mcp, guess, &Ok(output), None);
+            send_done_reply(state, &mcp, guess, &Ok(output), Ok(None));
             Vec::new()
         }
         Ok(output) => {
@@ -513,7 +512,7 @@ pub(crate) fn engine_done(
             // consumes the output, so the reply gets it by move instead of a clone.
             let transient = mcp.as_ref().is_some_and(|plan| plan.transient);
             let (effects, first, reply_output) = if transient {
-                (Vec::new(), None, mcp.as_ref().map(|_| output))
+                (Vec::new(), Ok(None), mcp.as_ref().map(|_| output))
             } else {
                 // The reply needs the output after `finish_ok` consumed it, so clone it only
                 // when an MCP request is actually waiting for it.
@@ -528,12 +527,12 @@ pub(crate) fn engine_done(
         }
         Err(EngineError::Cancelled) => {
             fail(state, registry, &pending, "aborted");
-            send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), None);
+            send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), Ok(None));
             Vec::new()
         }
         Err(error) => {
             fail(state, registry, &pending, &error);
-            send_done_reply(state, &mcp, guess, &Err(error), None);
+            send_done_reply(state, &mcp, guess, &Err(error), Ok(None));
             Vec::new()
         }
     }
@@ -549,20 +548,24 @@ fn send_done_reply(
     mcp: &Option<McpReplyPlan>,
     guess: bool,
     response: &EngineResponse,
-    first: Option<EntryId>,
+    first: Result<Option<EntryId>, ParseErrorKind>,
 ) {
     let Some(plan) = mcp else {
         return;
     };
     if guess {
         let text = match (response, first) {
-            (Ok(_), Some(id)) => Ok(entry_line(state, id)),
-            (Ok(_), None) => Err("the engine gave no result".to_owned()),
+            (Ok(_), Ok(Some(id))) => Ok(entry_line(state, id)),
+            (Ok(_), Ok(None)) => Err("the engine gave no result".to_owned()),
+            (Ok(_), Err(error)) => Err(error.to_string()),
             (Err(error), _) => Err(error.to_string()),
         };
         send(&plan.reply, McpReply::Text(text));
     } else {
-        let entry = first.and_then(|id| state.session.position_of(id));
+        let entry = first
+            .ok()
+            .flatten()
+            .and_then(|id| state.session.position_of(id));
         send(
             &plan.reply,
             McpReply::Engine {
@@ -815,30 +818,39 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 /// answer. A "run and simplify" chain instead continues: the
 /// next Simplify job's one [`Effect::RunEngine`], or no effects when the chain ends (its carried
 /// message is then shown, see [`end_chain`]). Also returns the first appended entry's id,
-/// when the job appended one.
+/// when the job appended one, or why a trailing `=` appended nothing.
 fn finish_ok(
     state: &mut AppState,
     registry: &Registry,
     pending: Pending,
     output: EngineOutput,
-) -> (Vec<Effect>, Option<EntryId>) {
+) -> (Vec<Effect>, Result<Option<EntryId>, ParseErrorKind>) {
     let kind = pending.kind;
     let command = pending.command;
     let target = pending.target;
     match kind {
         PendingKind::Command { rewrite, then } => {
-            finish_command(state, registry, &command, target, rewrite, then, output)
+            let (effects, first) =
+                finish_command(state, registry, &command, target, rewrite, then, output);
+            (effects, Ok(first))
         }
         PendingKind::Guess { expr, input } => {
             let first = output
                 .results
                 .into_iter()
                 .next()
-                .map(|result| append_authored(state, eq(expr, result), Some(input)));
-            state.show_engine_note(output.note, output.warning);
+                .map(|result| append_authored(state, eq(expr, result), Some(input)))
+                .transpose();
+            match &first {
+                Ok(_) => state.show_engine_note(output.note, output.warning),
+                Err(error) => {
+                    let name = registry.display_name(command.as_str());
+                    refused(state, name, &target, error);
+                }
+            }
             (Vec::new(), first)
         }
-        PendingKind::Plot => (finish_plot(state, target.source, output), None),
+        PendingKind::Plot => (finish_plot(state, target.source, output), Ok(None)),
     }
 }
 
@@ -969,8 +981,8 @@ fn put_back_and_append(
         target.selection.as_ref(),
         rewrite,
         result,
-    )?;
-    Ok(append_result(state, command, target, expr))
+    );
+    append_result(state, command, target, expr)
 }
 
 /// The message a "run and simplify" chain carries on from the answering job's `output`: the
@@ -993,13 +1005,14 @@ fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Me
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
 /// source, the `#n` references, the selection, the arguments and the settings in its
-/// provenance — and highlights it. Returns the appended entry's id.
+/// provenance — and highlights it. Returns the appended entry's id, or why the parser refuses
+/// the expression.
 fn append_result(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,
     expr: Expr,
-) -> EntryId {
+) -> Result<EntryId, ParseErrorKind> {
     state.append_command(
         expr,
         command,
@@ -1061,22 +1074,22 @@ fn end_chain(state: &mut AppState, message: Option<Message>) -> Vec<Effect> {
 /// source's current expression at the selection `selection`: a Rewrite command (`rewrite`)
 /// replaces only the selected part of a copy of the whole entry, kept nested. A
 /// Build command's result — or a result whose source entry or part is gone — is the result
-/// itself. The whole entry is read as [`build::as_reloaded`] does, and refused with its error.
+/// itself.
 fn put_back(
     state: &AppState,
     source: Option<EntryId>,
     selection: Option<&Path>,
     rewrite: bool,
     result: Expr,
-) -> Result<Expr, ParseErrorKind> {
+) -> Expr {
     if let Some(path) = selection
         && rewrite
         && let Some(expr) = source.and_then(|id| entry_expr_ref(state, id))
         && let Ok(whole) = expr.replace_at(path, result.clone())
     {
-        build::as_reloaded(&whole)
+        whole
     } else {
-        Ok(result)
+        result
     }
 }
 

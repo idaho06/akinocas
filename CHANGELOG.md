@@ -4,8 +4,8 @@
 
 ### Fixed
 
-- A command whose result typing would refuse, such as Substitute or a calculus command putting a
-  relation inside a function, says so and adds no entry, so a saved session always loads again.
+- A command or a trailing `=` whose result typing would refuse, such as Substitute putting a
+  relation inside a function, says so and adds no entry, so a saved session loads again.
 
 ## 1.1.0 — 2026-12-20
 

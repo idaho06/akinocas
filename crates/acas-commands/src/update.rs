@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
+    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, print_canonical, print_latex_in,
+    print_mathml_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -459,31 +460,26 @@ pub(crate) fn apply_command(
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
     } else if let Some(built) = built {
-        match build::as_reloaded(&built) {
-            Err(error) => {
-                run::refused(state, &spec.name, &job_target, &error);
-                Some(Vec::new())
-            }
-            Ok(built) if then => Some(run::run_built_then(state, spec, built, job_target)),
-            Ok(built) => {
-                let run::JobTarget {
-                    source,
-                    selection,
-                    args,
-                    settings,
-                    ..
-                } = job_target;
-                state.append_command(
+        let outcome = if then {
+            // Checked before the job starts: the engine reads its request as text.
+            build::as_reloaded(&built)
+                .map(|built| run::run_built_then(state, spec, built, job_target.clone()))
+        } else {
+            state
+                .append_command(
                     built,
                     &spec.id,
-                    source.into_iter().collect(),
-                    args,
-                    selection,
-                    settings,
-                );
-                Some(Vec::new())
-            }
-        }
+                    job_target.source.into_iter().collect(),
+                    job_target.args.clone(),
+                    job_target.selection.clone(),
+                    job_target.settings.clone(),
+                )
+                .map(|_| Vec::new())
+        };
+        Some(outcome.unwrap_or_else(|error| {
+            run::refused(state, &spec.name, &job_target, &error);
+            Vec::new()
+        }))
     } else {
         None
     };
@@ -818,11 +814,15 @@ enum Parsed {
 }
 
 /// Appends `expr` as an authored entry with `input` as its input text — one undo step — and
-/// highlights it; returns the entry's id.
-pub(crate) fn append_authored(state: &mut AppState, expr: Expr, input: Option<String>) -> EntryId {
-    let id = state.session.append(expr, input, Provenance::Authored);
+/// highlights it; returns the entry's id (see [`AppState::append_reloaded`]).
+pub(crate) fn append_authored(
+    state: &mut AppState,
+    expr: Expr,
+    input: Option<String>,
+) -> Result<EntryId, ParseErrorKind> {
+    let id = state.append_reloaded(expr, input, Provenance::Authored)?;
     state.highlight = Some(id);
-    id
+    Ok(id)
 }
 
 /// Parses `text` with the session's parse context and accepts it as a typed entry, without any
@@ -831,11 +831,13 @@ pub(crate) fn append_authored(state: &mut AppState, expr: Expr, input: Option<St
 /// `text`'s parse error when it does not parse.
 fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     match parse_input(text, &state.session.parse_context()) {
-        Ok(Input::Expr(expr)) => Ok(Parsed::Appended(append_authored(
-            state,
-            expr,
-            Some(text.to_string()),
-        ))),
+        Ok(Input::Expr(expr)) => append_authored(state, expr, Some(text.to_string()))
+            .map(Parsed::Appended)
+            .map_err(|kind| ParseError {
+                kind,
+                span: 0..text.len(),
+                hint: None,
+            }),
         Ok(Input::Guess(expr)) => Ok(Parsed::Guess(expr, text.to_string())),
         Err(error) => Err(error),
     }

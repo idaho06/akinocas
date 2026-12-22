@@ -1362,8 +1362,8 @@ fn declare_matrix(
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
-/// Appends `expr`, as a saved session reads it back (see [`as_reloaded`]), with `input`
-/// and `provenance` and replies the new entry's `#n` line, or the parser's error.
+/// Appends `expr` with `input` and `provenance` (see [`AppState::append_reloaded`]) and replies
+/// the new entry's `#n` line, or the parser's error.
 fn append_and_reply(
     state: &mut AppState,
     expr: Expr,
@@ -1371,11 +1371,9 @@ fn append_and_reply(
     provenance: Provenance,
     reply: &Sender<McpReply>,
 ) {
-    let line = as_reloaded(&expr)
-        .map(|expr| {
-            let id = state.session.append(expr, input, provenance);
-            entry_line(state, id)
-        })
+    let line = state
+        .append_reloaded(expr, input, provenance)
+        .map(|id| entry_line(state, id))
         .map_err(|error| error.to_string());
     send(reply, McpReply::Text(line));
 }

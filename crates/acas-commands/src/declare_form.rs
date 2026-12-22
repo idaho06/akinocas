@@ -610,7 +610,9 @@ pub(crate) fn checked_name_text(
 /// highlights it.
 fn append(state: &mut AppState, expr: Expr) {
     let input = print_canonical(&expr);
-    append_authored(state, expr, Some(input));
+    if let Err(error) = append_authored(state, expr, Some(input)) {
+        state.error(format!("Declare: {error}"));
+    }
 }
 
 /// The parse context in word mode, as the left side of `:=` is parsed, so `rate` is one name in

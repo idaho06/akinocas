@@ -719,8 +719,13 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         }
         StepAction::Append => {
             if let Some(expr) = step_expression(state, &input) {
-                append_authored(state, expr, Some(input));
-                step_succeeded(state);
+                match append_authored(state, expr, Some(input)) {
+                    Ok(_) => step_succeeded(state),
+                    Err(error) => {
+                        state.error(error.to_string());
+                        step_failed(state);
+                    }
+                }
             }
             return Vec::new();
         }
@@ -745,7 +750,14 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         step_failed(state);
         return Vec::new();
     }
-    let entry = append_authored(state, expr.clone(), Some(input));
+    let entry = match append_authored(state, expr.clone(), Some(input)) {
+        Ok(entry) => entry,
+        Err(error) => {
+            state.error(error.to_string());
+            step_failed(state);
+            return Vec::new();
+        }
+    };
     let mut args = default_args(spec, &expr);
     args.extend(explicit);
     let Some(effects) = apply_command(state, spec, expr, Some(entry), None, args) else {

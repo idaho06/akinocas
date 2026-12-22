@@ -5,9 +5,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use acas_expr::{Expr, Path};
+use acas_expr::{Expr, ParseErrorKind, Path};
 use acas_session::{ArgValue, EntryId, Provenance, Session, SessionSettings};
 
+use crate::build::as_reloaded;
 use crate::demo::DemoStatus;
 use crate::form::FormState;
 use crate::palette::PaletteState;
@@ -234,11 +235,23 @@ impl AppState {
         text
     }
 
+    /// Appends `expr` as a new entry, in the form a saved session reads it back (see
+    /// [`as_reloaded`]); nothing is appended when the parser refuses it. Every expression entry
+    /// comes through here, so a saved session loads again.
+    pub(crate) fn append_reloaded(
+        &mut self,
+        expr: Expr,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Result<EntryId, ParseErrorKind> {
+        Ok(self.session.append(as_reloaded(&expr)?, input, provenance))
+    }
+
     /// Appends `expr` as the result of the command `command` run on `inputs` and highlights the
     /// new entry: no input, provenance `Command { command, inputs, selection, args, settings }`,
     /// where `selection` is the selected part of the input the command ran on (`None` for the
     /// whole entry) and `settings` is the session settings the command ran with, recorded in the
-    /// provenance. Returns the appended entry's id.
+    /// provenance. Returns the appended entry's id (see [`AppState::append_reloaded`]).
     pub(crate) fn append_command(
         &mut self,
         expr: Expr,
@@ -247,20 +260,17 @@ impl AppState {
         args: BTreeMap<String, ArgValue>,
         selection: Option<Path>,
         settings: SessionSettings,
-    ) -> EntryId {
-        let id = self.session.append(
-            expr,
-            None,
-            Provenance::Command {
-                command: command.to_string(),
-                inputs,
-                selection,
-                args,
-                settings,
-            },
-        );
+    ) -> Result<EntryId, ParseErrorKind> {
+        let provenance = Provenance::Command {
+            command: command.to_string(),
+            inputs,
+            selection,
+            args,
+            settings,
+        };
+        let id = self.append_reloaded(expr, None, provenance)?;
         self.highlight = Some(id);
-        id
+        Ok(id)
     }
 }
 
