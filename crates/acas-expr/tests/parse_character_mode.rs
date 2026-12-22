@@ -59,12 +59,12 @@ fn known_names_in_character_mode() {
     let u = with_user(&[("ab", UserName::Variable)]);
     for name in [
         "sin", "sinh", "max", "taylor", "pi", "e", "inf", "alpha", "mu", "omega", "ab", "Si",
-        "Zeta",
+        "Zeta", "lambda",
     ] {
         assert!(is_character_mode_name(name, &u), "{name}");
     }
     for name in [
-        "xi", "nu", "eta", "chi", "psi", "zeta", "lambda", "rho", "x", "abc", "arcsin", "Sx", "si",
+        "xi", "nu", "eta", "chi", "psi", "zeta", "rho", "x", "abc", "arcsin", "Sx", "si",
     ] {
         assert!(!is_character_mode_name(name, &u), "{name}");
     }
@@ -73,7 +73,7 @@ fn known_names_in_character_mode() {
 #[test]
 fn greek_tables() {
     assert_eq!(GREEK_NAMES.len(), 24);
-    assert_eq!(CHARACTER_MODE_GREEK.len(), 12);
+    assert_eq!(CHARACTER_MODE_GREEK.len(), 13);
     assert!(CHARACTER_MODE_GREEK.iter().all(|g| GREEK_NAMES.contains(g)));
     assert_eq!(BUILTIN_FUNCTIONS.len(), 53);
 }
@@ -288,4 +288,15 @@ fn word_mode_keeps_names_whole() {
     assert_eq!(w("alphabeta"), sym("alphabeta")); // row 4
     assert_eq!(w("x2"), sym("x2"));
     assert_eq!(w("xi"), sym("xi"));
+}
+
+#[test]
+fn lambda_is_one_name() {
+    assert_eq!(c("2lambda"), c("2*λ"));
+    assert_eq!(split("lambdax", &none()), ["lambda", "x"]);
+    let e = c("lambda^2 - 1");
+    assert_eq!(
+        acas_expr::parse_canonical(&acas_expr::print_canonical(&e)),
+        Ok(e)
+    );
 }
