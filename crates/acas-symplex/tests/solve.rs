@@ -355,3 +355,33 @@ fn a_component_inside_an_integer_call_is_a_number() {
 fn a_determinant_of_computed_rows_is_evaluated_before_solving() {
     assert_solves("det([[1, 0]*k, [0, 1]]) = 0", &["k"], "k = 0", "[k = 0]");
 }
+
+#[test]
+fn a_matrix_equation_is_the_system_of_its_cells() {
+    assert_solves(
+        "[[x + 1, 2], [3, y]] = [[4, 2], [3, 5]]",
+        &["x", "y"],
+        "[x = 3, y = 5]",
+        "[x = 3, y = 5]",
+    );
+}
+
+#[test]
+fn matrices_of_different_shapes_are_refused_with_both_shapes() {
+    for (equation, shapes) in [
+        ("[[x, 2], [3, 4]] = [[1, 2, 3], [4, 5, 6]]", ["2x2", "2x3"]),
+        ("[[x], [2]] = [1, 2]", ["2x1", "vector of 2"]),
+    ] {
+        let got = solve(equation, &["x"]);
+        assert!(
+            shapes.iter().all(|shape| got.contains(shape)),
+            "{equation}: {got}"
+        );
+    }
+}
+
+#[test]
+fn a_matrix_against_a_scalar_is_refused() {
+    let got = solve("[[x, 2], [3, 4]] = 1", &["x"]);
+    assert!(got.contains("against a scalar"), "{got}");
+}

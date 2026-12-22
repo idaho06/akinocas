@@ -177,3 +177,28 @@ fn matrix_functions_and_integrals_are_evaluated_before_checking() {
     );
     assert_eq!(check("-", "int(x, x, 0, 1) = 1/2"), "true | -");
 }
+
+#[test]
+fn matrices_and_vectors_are_checked_cell_by_cell() {
+    for (relation, expected) in [
+        (
+            "[[1, 0], [0, 1]] . [[2, 0], [0, 2]] = [[2, 0], [0, 2]]",
+            "true | -",
+        ),
+        ("[(x + 1)^2, 2] = [x^2 + 2*x + 1, 2]", "true | -"),
+        ("[[1, 2], [3, 4]] = [[1, 2], [3, 5]]", "false | -"),
+        // One false cell decides, whatever the others are.
+        ("[a, 1] = [b, 2]", "false | -"),
+    ] {
+        assert_eq!(check("-", relation), expected, "{relation}");
+    }
+}
+
+#[test]
+fn an_undecided_cell_echoes_the_matrix_relation() {
+    let relation = "[[a, 1], [0, 1]] = [[b, 1], [0, 1]]";
+    assert_eq!(
+        check("-", relation),
+        format!("{} | could not decide", print_canonical(&typed(relation)))
+    );
+}
