@@ -50,7 +50,7 @@ pub fn relay_requests(
 /// channel, and a relay thread passes it to the returned receiver before asking `ctx` for a
 /// repaint — the window repaints on engine replies and input only, so without the nudge an
 /// idle window would not drain the channel until the next input. The app pings the returned
-/// sender once per frame in which the session revision changed, so subscribed MCP clients
+/// sender whenever the session's entries have changed, so subscribed MCP clients
 /// get `notifications/resources/updated` for typing in the window too. Both threads end when
 /// the process exits after the window closes.
 pub fn spawn_windowed_server(ctx: egui::Context) -> (Receiver<McpRequest>, Sender<()>) {

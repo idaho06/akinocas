@@ -93,7 +93,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     error_mark: Option<ErrorMark>,
     /// The entry list's cached label metrics, for the row heights.
     rows: EntryRows,
-    /// The session's replacement count as last seen in [`Self::show`]: when it moves, the
+    /// The session's replacement count as the window was last drawn with: when it moves, the
     /// session was replaced whole and the formula caches start over, since entry ids are
     /// only unique within one replacement.
     seen_replacements: u64,
@@ -128,9 +128,8 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// The purpose of the file dialog currently open, if any: while one is open a
     /// second `ChooseFile` is ignored.
     dialog: Option<FilePurpose>,
-    /// The session file given on the command line, opened on the first frame of
-    /// [`Self::show`]: `akinocas file.acas`, the
-    /// `.acas` file association of the Windows installer.
+    /// The session file given on the command line, opened by the first [`Self::poll`]:
+    /// `akinocas file.acas`, the `.acas` file association of the Windows installer.
     open_on_start: Option<PathBuf>,
     /// The welcome screen: while set, the entry list's central panel shows
     /// [`crate::welcome`] instead of the entries, until the first user action — a key, a click
@@ -156,8 +155,8 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// the server's engine jobs run on this app's engine host. `None` in the plain window
     /// (and in the headless server, which has no window at all).
     mcp_requests: Option<Receiver<McpRequest>>,
-    /// The app end of the windowed `--mcp` mode's notify channel: [`Self::show`] sends one
-    /// ping per frame in which the session's entries changed, and the server thread turns each
+    /// The app end of the windowed `--mcp` mode's notify channel: [`Self::poll`] sends one
+    /// ping whenever the session's entries have changed, and the server thread turns each
     /// ping into `notifications/resources/updated` for subscribed MCP clients. `None` in the
     /// plain window.
     mcp_notify: Option<Sender<()>>,
@@ -329,7 +328,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// The app that opens the session file `path` on its first frame, as File ▸ Open would —
+    /// The app that opens the session file `path` as it starts, as File ▸ Open would —
     /// the title, the status line and the recent files follow — or says why it could not.
     pub fn with_open(mut self, path: std::path::PathBuf) -> Self {
         self.open_on_start = Some(path);
@@ -386,7 +385,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// the session file given on the command line, if any, drains the engine host's replies
     /// and the MCP request channel, and holds back a close of the window.
     pub fn poll(&mut self, ctx: &egui::Context) {
-        // A session file given on the command line opens on the first frame, before anything
+        // A session file given on the command line opens on the first call, before anything
         // else reads the state — read exactly as the runtime answers `Effect::ReadFile`
         // ([`read_answer`]) and the answer dispatched, so every effect (the title, the status
         // line, the recent files) follows as for File ▸ Open.
@@ -750,7 +749,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     /// PNG: the SVG is built from the pane's curves and written at once, answered with
     /// `FileWritten`/`FileFailed` (purpose `ExportPlot`), while the PNG export, the clipboard
     /// copy and the view export need a screenshot, so they start one ([`Self::request_shot`]) and
-    /// are finished on a later frame in [`Self::show`]. An accept of the author line that
+    /// are finished on a later frame ([`Self::finish_shot`]). An accept of the author line that
     /// fails — an expression that does not parse, a comment with a link to a missing entry —
     /// is marked, so the line shows the error.
     pub(crate) fn dispatch(&mut self, ctx: &egui::Context, action: Action) {
@@ -894,8 +893,8 @@ impl<E: Engine + 'static> AkinoApp<E> {
 
     /// Starts a screenshot for `target` (plot PNG export, view PNG export, Copy plot as image,
     /// an MCP request): asks egui for a screenshot of the window — the callback stores the
-    /// image in [`Self::shot`] and asks for a repaint, so the next frame's [`Self::show`]
-    /// finishes the shot. While a shot is pending a second request is ignored.
+    /// image in [`Self::shot`] and asks for a repaint, so the next frame finishes the shot
+    /// ([`Self::finish_shot`]). While a shot is pending a second request is ignored.
     fn request_shot(&mut self, ctx: &egui::Context, target: ShotTarget) {
         if self.shot.is_some() {
             return;

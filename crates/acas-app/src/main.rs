@@ -49,7 +49,7 @@ fn main() -> eframe::Result {
             let app = AkinoApp::with_worker()?
                 .with_config(ConfigDir::platform())
                 .with_chooser(RfdChooser::default());
-            // `akinocas file.acas` opens the file on the first frame;
+            // `akinocas file.acas` opens the file as the app starts;
             // a bare `akinocas` shows the welcome screen instead.
             let app = match cli.file {
                 Some(path) => app.with_open(path),
