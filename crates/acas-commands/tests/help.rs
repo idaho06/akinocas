@@ -144,6 +144,16 @@ fn the_library_page_has_a_section_per_topic_and_a_row_per_definition() {
         .collect();
     assert_eq!(headings, expected);
     for (section, topic) in page.sections.iter().zip(library.topics()) {
+        assert_eq!(
+            section.description, topic.description,
+            "{}",
+            section.heading
+        );
+    }
+    for other in [syntax_page(), functions_page()] {
+        assert!(other.sections.iter().all(|s| s.description.is_empty()));
+    }
+    for (section, topic) in page.sections.iter().zip(library.topics()) {
         let rows: Vec<(String, String, String)> = section
             .rows
             .iter()

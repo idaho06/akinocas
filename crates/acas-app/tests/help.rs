@@ -139,6 +139,8 @@ fn the_help_menu_shows_the_library_page() {
     assert_eq!(h.state().mode(), Mode::Help);
     assert!(h.query_by_label("Geometry ▸ Points and lines").is_some());
     assert!(h.query_by_label("distance(p, q)").is_some());
+    let description = "Distances, slopes, lines and angles between points given as [x, y].";
+    assert!(h.query_by_label(description).is_some());
 }
 
 #[test]
