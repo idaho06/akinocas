@@ -521,3 +521,12 @@ fn an_equation_in_a_list_or_as_the_equation_of_solve_is_not_parenthesized() {
     let call_with_equation = call("f", vec![eq(sym("x"), int(1))]);
     assert_eq!(print_latex(&call_with_equation), r"f((x = 1))");
 }
+
+#[test]
+fn a_ragged_list_prints_every_item() {
+    let list = parse_canonical("[[1, 2], [3]]").expect("a list");
+    let latex = print_latex(&list);
+    for item in ["1", "2", "3"] {
+        assert!(latex.contains(item), "{latex}");
+    }
+}

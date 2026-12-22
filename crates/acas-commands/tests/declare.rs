@@ -14,7 +14,7 @@ use acas_commands::{
 use acas_engine::{Assumption, EngineRequest, VarDomain};
 use acas_expr::build::*;
 use acas_expr::parser::parse;
-use acas_expr::{Expr, Head, Name, print_canonical};
+use acas_expr::{Expr, Head, Name, parse_canonical, print_canonical};
 use acas_session::Provenance;
 
 fn act(state: &mut AppState, action: Action) -> Vec<Effect> {
@@ -538,4 +538,43 @@ fn editing_the_components_name_relabels_the_cells() {
         .map(|f| f.label.clone())
         .collect();
     assert_eq!(labels, ["Matrix", "B[1,1]", "B[1,2]", "B[2,1]", "B[2,2]"]);
+}
+
+#[test]
+fn the_matrix_form_refuses_a_relation_as_a_cell() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.matrix");
+    edit(&mut state, "name", "A");
+    run(&mut state, "form.submit");
+    for (field, value) in [
+        ("e:0:0", "x = 1"),
+        ("e:0:1", "2"),
+        ("e:1:0", "3"),
+        ("e:1:1", "4"),
+    ] {
+        edit(&mut state, field, value);
+    }
+    run(&mut state, "form.submit");
+    assert_eq!(
+        error(&state, "e:0:0").as_deref(),
+        Some("an expression, not a relation")
+    );
+    assert!(state.form.is_some(), "the form stays open");
+    assert!(state.session.entries().is_empty(), "nothing was appended");
+}
+
+#[test]
+fn a_vector_of_equal_rows_is_the_matrix_its_text_reads_back_as() {
+    let mut state = AppState::new();
+    run(&mut state, "declare.vector");
+    edit(&mut state, "name", "v");
+    edit(&mut state, "size", "2");
+    run(&mut state, "form.submit");
+    edit(&mut state, "e:0", "[1, 2]");
+    edit(&mut state, "e:1", "[3, 4]");
+    run(&mut state, "form.submit");
+    let got = last_expr(&state);
+    let text = print_canonical(&got);
+    assert_eq!(text, "v := [[1, 2], [3, 4]]");
+    assert_eq!(parse_canonical(&text), Ok(got));
 }
