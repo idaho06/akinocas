@@ -224,3 +224,42 @@ fn a_defined_variable_does_not_break_a_helper_that_binds_it() {
         }
     }
 }
+
+// A generator index that an argument also names.
+
+/// The canonical text of Simplify on `expr` in `order`, under `defs`.
+fn in_order(defs: &[(&str, &str)], expr: &str, order: EvalOrder) -> String {
+    let canon = |text: &str| parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let defs: Vec<(Expr, Expr)> = defs.iter().map(|(t, v)| (canon(t), canon(v))).collect();
+    let mut req = request(
+        EngineOp::Simplify {
+            expr: canon(expr),
+            options: SimplifyOptions::default(),
+        },
+        Default::default(),
+    );
+    req.env = env(&defs);
+    req.order = order;
+    canonical_one(run_ordered(
+        &mut SymplexEngine::new(),
+        &req,
+        &CancelToken::new(),
+    ))
+}
+
+#[test]
+fn an_argument_is_not_captured_by_a_generator_index() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(&[("h(p)", "vector(r + p, r, 3)")], "h(r)", order),
+            in_order(&[], "[r + 1, r + 2, r + 3]", order),
+            "{order:?}"
+        );
+        // An integral captures its argument.
+        assert_eq!(
+            in_order(&[("sp(u, v)", "int(u*v, x, 0, 1)")], "sp(x, x)", order),
+            "1/3",
+            "{order:?}"
+        );
+    }
+}
