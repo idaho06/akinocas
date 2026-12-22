@@ -43,6 +43,7 @@ pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
 /// One mode's key section: the mode's upper-case name as the heading, its rows.
 fn mode_section(mode: Mode, registry: &Registry, keymap: &KeyMap) -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: mode.name().to_string(),
         rows: mode_rows(mode, registry, keymap),
     }

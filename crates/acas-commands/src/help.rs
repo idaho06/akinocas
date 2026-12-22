@@ -51,11 +51,13 @@ pub struct HelpPage {
     pub sections: Vec<HelpSection>,
 }
 
-/// A section of a help page: a heading and its rows.
+/// A section of a help page: a heading, what it is about and its rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelpSection {
     /// The section's heading.
     pub heading: String,
+    /// A line under the heading; empty for a section that has none.
+    pub description: String,
     /// The rows, in order.
     pub rows: Vec<HelpRow>,
 }
@@ -92,6 +94,7 @@ fn table_page(title: &str, sections: &[TableSection]) -> HelpPage {
             .iter()
             .map(|(heading, rows)| HelpSection {
                 heading: heading.to_string(),
+                description: String::new(),
                 rows: rows
                     .iter()
                     .map(|&(keys, label, detail)| HelpRow {
@@ -334,6 +337,7 @@ pub fn library_page() -> HelpPage {
                 .iter()
                 .map(|topic| HelpSection {
                     heading: format!("{} ▸ {}", topic.area, topic.title),
+                    description: topic.description.clone(),
                     rows: topic.items.iter().filter_map(library_row).collect(),
                 })
                 .collect()
@@ -383,6 +387,7 @@ pub fn author_sections() -> Vec<HelpSection> {
 /// How to define a variable and a function, and declare a domain.
 fn define_and_declare_section() -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: "Define and declare".to_string(),
         rows: vec![
             HelpRow {
@@ -414,6 +419,7 @@ fn define_and_declare_section() -> HelpSection {
 /// The reserved constants, and the note that the function names below are reserved too.
 fn reserved_names_section() -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: "Reserved names".to_string(),
         rows: vec![
             HelpRow {
@@ -452,6 +458,7 @@ fn built_in_functions_section() -> HelpSection {
             .to_lowercase()
     });
     HelpSection {
+        description: String::new(),
         heading: "Built-in functions".to_string(),
         rows,
     }

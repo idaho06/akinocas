@@ -5,7 +5,7 @@
 //! pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws the page
 //! [`acas_keys::help::page`] builds from the registry and the effective key map — cached by the
 //! page's kind, the key map being fixed at construction, so a rebind in the key map shows: the
-//! title, then per section a heading and one row per binding — the keys in monospace in a
+//! title, then per section a heading, its description if it has one, and one row per binding — the keys in monospace in a
 //! fixed-width column (wider on the library page, whose keys are signatures), then the command's name with its description under it in the weak text
 //! colour, wrapping at words. The scroll area fills the panel, so the panel keeps the width its
 //! edge is dragged to. The arrows and PgUp/PgDn scroll it: the
@@ -167,6 +167,11 @@ fn draw(
         for section in &page.sections {
             ui.add_space(ui.spacing().item_spacing.y);
             ui.label(egui::RichText::new(&section.heading).strong());
+            if !section.description.is_empty() {
+                let description =
+                    egui::RichText::new(&section.description).color(ui.visuals().weak_text_color());
+                ui.add(egui::Label::new(description).wrap());
+            }
             for row in &section.rows {
                 draw_row(row, keys_width, ui);
             }
