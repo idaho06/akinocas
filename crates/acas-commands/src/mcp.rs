@@ -16,6 +16,7 @@ use acas_expr::names::{
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::radix::RADIX_TEN;
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::{
     Expr, Head, MathTheme, Name, NumberStyle, ParseError, ParseErrorKind, build, print_canonical,
     print_canonical_in, print_latex, print_mathml, substitute,
@@ -1343,6 +1344,12 @@ fn declare_matrix(
         let Some(cells) = parse_all(state, row, reply) else {
             return;
         };
+        if cells.iter().any(is_relation_or_chain) {
+            return send(
+                reply,
+                McpReply::Text(Err("a relation cannot be a matrix cell".to_owned())),
+            );
+        }
         parsed.push(cells);
     }
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::matrix(parsed));

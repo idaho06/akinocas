@@ -363,10 +363,13 @@ fn r4_power_of_an_equation_still_distributes() {
 }
 
 #[test]
-fn r4_chain_in_a_matrix_row_is_an_error() {
-    // A row may hold neither a relation nor a chain; the row is at fault.
-    assert_err("[[1 < x < 2]]", ParseErrorKind::RelationOperand, 1..12);
-    assert_err("[[1 < 2]]", ParseErrorKind::RelationOperand, 1..8);
+fn r4_a_row_holding_a_relation_or_chain_makes_no_matrix() {
+    for input in ["[[1 < x < 2]]", "[[1 < 2]]"] {
+        assert!(
+            matches!(p(input), Expr::Node(Head::Vector, _)),
+            "{input} is a list"
+        );
+    }
     assert_eq!(
         p("[[1, 2], [3, 4]]"),
         matrix(vec![vec![int(1), int(2)], vec![int(3), int(4)]])

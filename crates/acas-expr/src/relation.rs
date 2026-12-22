@@ -227,17 +227,6 @@ pub(crate) fn distribute_node(head: Head, children: Vec<Expr>) -> Result<Expr, R
         Head::Define => Ok(Expr::Node(Head::Define, children)),
         // A vector may hold relations: a system, an `EIGENVALUES` result.
         Head::Vector => Ok(Expr::Node(Head::Vector, children)),
-        // A matrix row may hold neither a relation nor a chain: the first such row is at
-        // fault.
-        Head::Matrix => match children.iter().position(
-            |row| matches!(row, Expr::Node(Head::Vector, items) if items.iter().any(is_relation_or_chain)),
-        ) {
-            Some(i) => Err(RelationError {
-                kind: ParseErrorKind::RelationOperand,
-                child: i,
-            }),
-            None => Ok(Expr::Node(Head::Matrix, children)),
-        },
         _ => no_relation_child(head, children),
     }
 }
@@ -254,7 +243,7 @@ fn is_chain(expr: &Expr) -> bool {
 
 /// Whether `expr` is a relation or a chained relation: arithmetic never applies to either, so
 /// both may only sit where a relation may sit.
-pub(crate) fn is_relation_or_chain(expr: &Expr) -> bool {
+pub fn is_relation_or_chain(expr: &Expr) -> bool {
     is_relation(expr) || is_chain(expr)
 }
 
