@@ -158,7 +158,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   Expand result. The unknown of `solve` is required. `[]` is the empty list.
 - **F6b** `piecewise(v1, c1, v2, c2, …)`: the value of the first pair whose condition `c` (a relation) holds; an odd argument count adds a final `else` value. The conditions are read at relation
   level, as `solve`'s equation is. `sum` and `int` answer it for a parameter with a special case (`sum(r^n,n,1,m)` is `piecewise(m, r = 1, …)`).
-- **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `charpoly`, `random`, …) is a function name in every position, like `sin`, and any use of it
+- **F7** Reserved names: a function name that is reserved but not implemented (`grad`, `numerator`, `random`, …) is a function name in every position, like `sin`, and any use of it
   is the error "`name` is not implemented in AkinoCAS"; in character mode it takes part in the longest match (N2). It cannot be defined or declared. `chi` is a function only before `(`
   in both modes (it is also the Greek letter, N6). `dif`, `product` and `erfc` are spellings of `diff`, `prod` and `Erfc`. Statistics, finance, the Boolean operators and the utility-file functions are not reserved:
   F1 still reads `name(` of an unknown name as a product.
@@ -170,7 +170,7 @@ gives the built-in function names, constants, Greek names and the session's **us
   - calculus (F4): `diff`, `int`, `lim`, `sum`, `prod`, `taylor`;
   - the reciprocal and inverse functions `sech`, `csch`, `asec`, `acsc`, `acoth`, `asech`, `acsch`; `step(x)` (`sign(x)/2 + 1/2`), `chi(a, x, b)` (`chi` is also the Greek letter: a function only before `(` in both modes, N6)
     and `perm(n, k)`; the conditional `if(r, t, f)` / `if(r)`, which the parser reads as `piecewise(t, r, f)` / `piecewise(1, r, 0)`;
-  - vectors and matrices: `trace(m)`, `dimension(v)` (a matrix's row count), `element(v, k)` / `element(m, j, k)`, `identity_matrix(n)`, `cross(u, v)`;
+  - vectors and matrices: `trace(m)`, `charpoly(m)` / `charpoly(m, x)` (`det(m - x*I)`, `x` is `w` when left out), `dimension(v)` (a matrix's row count), `element(v, k)` / `element(m, j, k)`, `identity_matrix(n)`, `cross(u, v)`;
   - complex parts: `re`, `im`, `conj`, `phase`,
     also typed `conjugate` and `arg`; replies and files spell only `conj` and `phase`.
 

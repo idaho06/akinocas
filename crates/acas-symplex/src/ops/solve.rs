@@ -2,6 +2,8 @@
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
 //! inconsistent — and a single equation that is an identity answers `unknown = @1`.
 
+use std::collections::BTreeSet;
+
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
     SimplifyOptions,
@@ -59,8 +61,9 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
 /// names: the answer "no solutions" would be about another question. `asked` is the equation
-/// before evaluation, so an unknown that cancels while a determinant is evaluated still occurs;
-/// `evaluated` tells an equation from a system, whose unheld unknowns are arbitrary constants.
+/// before evaluation, so an unknown that cancels while a determinant is evaluated still occurs,
+/// and so does one that evaluating brings in, such as the variable of `charpoly`. `evaluated`
+/// also tells an equation from a system, whose unheld unknowns are arbitrary constants.
 pub(crate) fn refuse_absent_unknown(
     asked: &Expr,
     evaluated: &Expr,
@@ -77,7 +80,8 @@ pub(crate) fn refuse_absent_unknown(
         _ => false,
     };
     let names = free_names(asked);
-    if system || names.is_empty() || names.contains(unknown.as_str()) {
+    let occurs = |names: &BTreeSet<&str>| names.contains(unknown.as_str());
+    if system || names.is_empty() || occurs(&names) || occurs(&free_names(evaluated)) {
         return Ok(());
     }
     Err(EngineError::Unsupported(format!(

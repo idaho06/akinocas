@@ -60,7 +60,7 @@ pub const UNIMPLEMENTED_FUNCTIONS: &[&str] = &[
     "variables", "lhs", "rhs",
     // vectors and matrices
     "append", "delete_element", "insert_element", "replace_element", "reverse_vector",
-    "select", "charpoly",
+    "select",
     // vector calculus
     "grad", "div", "laplacian", "curl", "potential", "vector_potential",
     // programming
@@ -90,13 +90,13 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
 /// The matrix function names: `det`, `row_reduce`,
-/// `eigenvalues` and `transpose`. They are built-in functions like the ones in
+/// `eigenvalues`, `charpoly` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
 /// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
-    "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
+    "det", "row_reduce", "eigenvalues", "charpoly", TRANSPOSE_FUNCTION,
     "trace", "dimension", "identity_matrix", "element", "cross",
 ];
 
@@ -401,6 +401,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "comb" | "perm" | "cross" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
         "chi" => n == 3,
         "element" => (2..=3).contains(&n),
+        "charpoly" => (1..=2).contains(&n),
         IF_FUNCTION => n == 1 || n == 3,
         "max" | "min" | "gcd" | "lcm" => n >= 2,
         "diff" => (2..=3).contains(&n),

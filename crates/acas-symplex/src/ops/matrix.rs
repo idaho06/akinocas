@@ -16,7 +16,8 @@ use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
-use acas_expr::{Expr, Head, Name};
+use acas_expr::names::CONSTANTS;
+use acas_expr::{Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::expr::Ex;
@@ -305,7 +306,7 @@ fn eval_scaled_down(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `eigenvalues` and `trace` take a vector or matrix argument (a symbol:
+/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument (a symbol:
 /// `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
 /// when their arguments fit their form (see the evaluators below). Every other call — another
 /// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
@@ -320,7 +321,7 @@ fn eval_call(
     // later substitution gives, so the function waits for it.
     if matches!(
         name.as_str(),
-        "det" | "row_reduce" | "eigenvalues" | "trace"
+        "det" | "row_reduce" | "eigenvalues" | "charpoly" | "trace"
     ) && children.iter().any(holds_pending_cell)
     {
         return Ok(node.clone());
@@ -329,6 +330,8 @@ fn eval_call(
         ("det", [arg]) if is_matrix(arg) => eval_det(arg, settings),
         ("row_reduce", [arg]) if is_matrix(arg) => eval_row_reduce(arg, settings),
         ("eigenvalues", [arg]) if is_matrix(arg) => eval_eigenvalues(arg, settings),
+        ("charpoly", [arg]) if is_matrix(arg) => eval_charpoly(arg, &sym("w"), settings),
+        ("charpoly", [arg, var]) if is_matrix(arg) => eval_charpoly(arg, var, settings),
         ("trace", [arg]) if is_matrix(arg) => eval_trace(arg, settings),
         ("dimension", [arg]) if is_matrix(arg) => eval_dimension(node, arg),
         ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
@@ -393,6 +396,45 @@ fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
         items.extend(std::iter::repeat_n(root, multiplicity));
     }
     Ok(vector_node(items))
+}
+
+/// `charpoly(M, x)`: the determinant of `M - x*I`, expanded, with `x` the variable `w` of
+/// [`eval_eigenvalues`] when the call names none. A vector or a non-square matrix is a math
+/// error, as is a `var` that is no variable or that occurs in `M`, whose two meanings the
+/// polynomial would merge.
+fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let name = match var {
+        Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => name,
+        _ => {
+            return Err(EngineError::Math(
+                "charpoly: the second argument must be a variable".into(),
+            ));
+        }
+    };
+    if free_variable_names(arg).contains(name) {
+        return Err(EngineError::Math(format!(
+            "charpoly: {} already occurs in the matrix; name another variable with charpoly(M, x)",
+            name.as_str()
+        )));
+    }
+    let m = square_matrix(arg, settings, "charpoly")?;
+    let (nrows, ncols) = m.shape();
+    let x = m.get(0, 0).context().symbol(name.as_str());
+    let shifted = (0..nrows)
+        .map(|i| {
+            (0..ncols)
+                .map(|j| {
+                    if i == j {
+                        m.get(i, j) - &x
+                    } else {
+                        m.get(i, j).clone()
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let det = Matrix::new(shifted).map_err(math)?.det().map_err(math)?;
+    from_ex(&det.expand())
 }
 
 /// The square-matrix operand of `det` / `eigenvalues`: a vector is refused — a one-row

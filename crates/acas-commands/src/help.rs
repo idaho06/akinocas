@@ -146,8 +146,8 @@ pub fn syntax_page() -> HelpPage {
             ("abs(x)", "The absolute value.", "F5"),
             ("step(x)", "The unit step, sign(x)/2 + 1/2; chi(a, x, b) is 1 between a and b and 0 outside.", "F5"),
             ("if(x > 0, x, 0)", "The conditional, a piecewise with the condition first; if(r) is 1 when r holds and 0 otherwise.", "F6b"),
-            ("sech(x)", "Also csch, asec, acsc, acoth, asech and acsch; trace, dimension, element, identity_matrix, cross and perm.", "F5"),
-            ("grad(f)", "A function AkinoCAS lacks (grad, charpoly, random, …) is an error that names it.", "F7"),
+            ("sech(x)", "Also csch, asec, acsc, acoth, asech and acsch; trace, charpoly, dimension, element, identity_matrix, cross and perm.", "F5"),
+            ("grad(f)", "A function AkinoCAS lacks (grad, numerator, random, …) is an error that names it.", "F7"),
             ("f(x) := x^2", "Define a user function.", "S3"),
         ]),
         ("Operators", &[
@@ -296,6 +296,7 @@ pub fn functions_page() -> HelpPage {
             ("det(A)", "The determinant of the matrix A.", "det([[1, 2], [3, 4]]) → -2"),
             ("row_reduce(A)", "The row-reduced form of the matrix A.", "row_reduce([[1, 2], [3, 4]]) → [[1, 0], [0, 1]]"),
             ("eigenvalues(A)", "The eigenvalues of A, as equations in w.", "eigenvalues([[2, 0], [0, 3]]) → [w = 3, w = 2]"),
+            ("charpoly(A)\ncharpoly(A, x)", "The characteristic polynomial det(A - x*I); x is w when left out.", "charpoly([[2, 0], [0, 3]]) → w^2 - 5*w + 6"),
             ("transpose(A)", "The transpose of A, also typed with a postfix backquote.", "transpose([[1, 2], [3, 4]]) → [[1, 3], [2, 4]]"),
             ("trace(A)", "The trace of the matrix A.", "trace([[1, 2], [3, 4]]) → 5"),
             ("dimension(v)", "The row count of a matrix or the length of a vector.", "dimension([1, 2, 3]) → 3"),
