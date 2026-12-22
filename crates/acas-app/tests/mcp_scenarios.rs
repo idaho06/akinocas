@@ -1165,3 +1165,18 @@ fn mixed_and_ragged_lists_save_and_reopen() {
         assert_eq!(chat.ok("entries", json!({})), entries, "{calls:?}");
     }
 }
+
+#[test]
+fn a_greek_letter_names_the_unknown() {
+    let mut chat = Chat::new();
+    let text = chat.ok("solve", json!({"expr": "α^2 = 4", "vars": ["α"]}));
+    assert!(
+        text.contains("alpha = 2") && text.contains("alpha = -2"),
+        "{text}"
+    );
+    let text = chat.ok("solve_general", json!({"expr": "α^2 = 4", "var": "α"}));
+    assert!(
+        text.contains("alpha = 2") && text.contains("alpha = -2"),
+        "{text}"
+    );
+}

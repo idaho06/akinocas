@@ -385,3 +385,44 @@ fn a_matrix_against_a_scalar_is_refused() {
     let got = solve("[[x, 2], [3, 4]] = 1", &["x"]);
     assert!(got.contains("against a scalar"), "{got}");
 }
+
+// An unknown that the equation does not hold.
+
+#[test]
+fn an_unknown_that_is_not_in_the_equation_is_refused_by_name() {
+    for equation in ["x = 1", "x = x", "x^2 > 1"] {
+        let (operation, call) = solve_both(equation, &["q"]);
+        for got in [operation, call] {
+            assert!(got.contains("q does not occur"), "{equation}: {got}");
+        }
+    }
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed("x = 1"),
+        var: Some(Name::new("q")),
+        interval: None,
+    });
+    assert!(
+        matches!(&response, Err(EngineError::Unsupported(m)) if m.contains("q does not occur")),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn an_unknown_that_cancels_while_evaluating_occurs() {
+    // det [[x + 1, x], [1, 1]] = 1.
+    assert_eq!(solve("det([[x + 1, x], [1, 1]]) = 1", &["x"]), "x = @1");
+}
+
+#[test]
+fn an_equation_without_names_and_a_system_take_any_unknown() {
+    assert_eq!(solve("1 = 2", &["x"]), "(none)");
+    assert_eq!(solve("x = x", &["x"]), "x = @1");
+    assert_eq!(solve("[x = 1]", &["x", "q"]), "[x = 1, q = @2]");
+}
+
+#[test]
+fn a_system_that_cannot_be_solved_says_so_in_the_users_terms() {
+    let got = solve("[sin(x) + y = 1, x*cos(y) = 2]", &["x", "y"]);
+    assert!(got.contains("system cannot be solved"), "{got}");
+    assert!(!got.contains("solve_system_ex"), "{got}");
+}
