@@ -52,6 +52,38 @@ pub(crate) fn evaluate_operands(
     matrix::eval(node, settings)
 }
 
+/// The paired entries of two vectors of one length, or the paired cells, row by row, of two
+/// matrices of one shape; `None` for any other pair of expressions.
+pub(crate) fn same_shape_cells<'a>(
+    lhs: &'a Expr,
+    rhs: &'a Expr,
+) -> Option<Vec<(&'a Expr, &'a Expr)>> {
+    match (lhs, rhs) {
+        (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) if l.len() == r.len() => {
+            Some(l.iter().zip(r).collect())
+        }
+        (Expr::Node(Head::Matrix, l), Expr::Node(Head::Matrix, r)) if l.len() == r.len() => l
+            .iter()
+            .zip(r)
+            .map(|(lrow, rrow)| same_shape_cells(lrow, rrow))
+            .collect::<Option<Vec<_>>>()
+            .map(|rows| rows.concat()),
+        _ => None,
+    }
+}
+
+/// How a message names the shape of a vector or matrix; `None` for a scalar.
+pub(crate) fn shape_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some(format!("vector of {}", items.len())),
+        Expr::Node(Head::Matrix, rows) => match rows.first() {
+            Some(Expr::Node(_, cells)) => Some(format!("{}x{}", rows.len(), cells.len())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
 /// relation and the three parts of a chained relation are mapped, and the entries of a

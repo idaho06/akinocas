@@ -22,7 +22,7 @@ use crate::context::{
 };
 use crate::present::{contains_sym, present};
 
-use super::{any_node, poly_roots, rational};
+use super::{any_node, poly_roots, rational, same_shape_cells, shape_name};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -34,13 +34,20 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
-/// one system element by element (see [`vector_equation`]), anything else a single equation —
+/// one system element by element (see [`vector_equation`]), one of two matrices cell by cell
+/// (see [`matrix_equation`]), anything else a single equation —
 /// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
 /// [`super::inequality::solve_inequality`]). See [`solve_equation`] and [`solve_system`].
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
     match expr {
         Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
+            [lhs, rhs]
+                if matches!(lhs, Expr::Node(Head::Matrix, _))
+                    || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
+            {
+                solve_system(&matrix_equation(lhs, rhs)?, vars, settings)
+            }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
                 solve_system(&vector_equation(lhs, rhs)?, vars, settings)
             }
@@ -77,6 +84,27 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
         .map(|(li, ri)| eq(li.clone(), ri.clone()))
         .collect();
     Ok(vector(items))
+}
+
+/// The system of a matrix equality `lhs = rhs`: the cells paired row by row. Both sides must
+/// be matrices of one shape.
+fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
+    let (Some(left), Some(right)) = (shape_name(lhs), shape_name(rhs)) else {
+        return Err(EngineError::Unsupported(
+            "cannot solve a matrix equation against a scalar".into(),
+        ));
+    };
+    let cells = same_shape_cells(lhs, rhs).ok_or_else(|| {
+        EngineError::Unsupported(format!(
+            "matrix equation sides have different shapes ({left} vs {right})"
+        ))
+    })?;
+    Ok(vector(
+        cells
+            .into_iter()
+            .map(|(l, r)| eq(l.clone(), r.clone()))
+            .collect(),
+    ))
 }
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
