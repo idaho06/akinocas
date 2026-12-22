@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.idaho06/akinocas",
+  "title": "AkinoCAS",
+  "description": "Computer algebra for LLMs: exact algebra, calculus, matrices and plots over MCP",
+  "version": "@VERSION@",
+  "repository": {
+    "url": "https://github.com/idaho06/akinocas",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/idaho06/akinocas/releases/download/v@VERSION@/akinocas-@VERSION@.mcpb",
+      "fileSha256": "@SHA256@",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

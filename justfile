@@ -92,6 +92,11 @@ package: release notices
 appimage: notices
     docker run --rm -v "{{justfile_directory()}}:/src" -v akinocas-cargo:/usr/local/cargo/registry -v akinocas-rustup:/usr/local/rustup -e VERSION={{app_version}} -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -w /src rust:1-bullseye packaging/linux/appimage.sh
 
+# The MCP bundle and server.json in target/package (Linux; needs both platforms' release binaries, Node (npx) and cargo-about)
+[linux]
+mcpb: notices
+    VERSION={{app_version}} packaging/mcpb/build.sh
+
 # Remove build output
 clean:
     cargo clean

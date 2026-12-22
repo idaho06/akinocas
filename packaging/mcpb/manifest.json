@@ -1,0 +1,35 @@
+{
+  "manifest_version": "0.3",
+  "name": "akinocas",
+  "display_name": "AkinoCAS",
+  "version": "@VERSION@",
+  "description": "Computer algebra for LLMs: exact algebra, calculus, matrices and plots over MCP",
+  "long_description": "AkinoCAS is a computer algebra system that an LLM drives over MCP: simplify, expand, factor, solve, derivatives, integrals, limits, matrices and plots. Each server process holds one stateful session, so variables and definitions persist between calls. When a display is available, a window opens that mirrors the session.",
+  "author": {
+    "name": "AkinoCAS"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/idaho06/akinocas"
+  },
+  "license": "GPL-3.0-or-later",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/akinocas",
+    "mcp_config": {
+      "command": "${__dirname}/server/akinocas",
+      "args": ["--mcp"],
+      "env": {},
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/akinocas.exe"
+        }
+      }
+    }
+  },
+  "tools_generated": true,
+  "prompts_generated": true,
+  "compatibility": {
+    "platforms": ["win32", "linux"]
+  }
+}
