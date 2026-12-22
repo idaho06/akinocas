@@ -1112,6 +1112,39 @@ fn substitute_on_a_part_replaces_every_copy_and_is_recorded_unprimed() {
 }
 
 #[test]
+fn substitute_of_an_equation_is_stored_as_typing_stores_it() {
+    let mut state = with_entries(&["y + 1"]);
+    run(&mut state, "algebra.substitute");
+    edit(&mut state, 1, "x = 1");
+    assert!(run(&mut state, "form.submit").is_empty());
+    let last = state.session.entries().last().expect("an entry");
+    assert_eq!(last.expr(), Some(&typed_expr("x + 1 = 1 + 1")));
+}
+
+#[test]
+fn a_built_expression_that_typing_refuses_is_not_stored() {
+    for (entry, command, value) in [
+        ("max(y, 1)", "algebra.substitute", Some("x = 1")),
+        ("y = x^2", "calculus.integrate", None),
+        ("y = x^2", "calculus.diff", None),
+    ] {
+        for submit in ["form.submit", "form.submit_simplify"] {
+            let mut state = with_entries(&[entry]);
+            run(&mut state, command);
+            if let Some(value) = value {
+                edit(&mut state, 1, value);
+            }
+            let effects = run(&mut state, submit);
+            assert!(effects.is_empty(), "{command} {submit}: {effects:?}");
+            assert_eq!(state.session.entries().len(), 1, "{command} {submit}");
+            assert!(!state.busy(), "{command} {submit}");
+            let text = status(&state);
+            assert!(text.contains("a relation cannot be used here"), "{text}");
+        }
+    }
+}
+
+#[test]
 fn substitute_on_a_part_refuses_another_target() {
     // The part's value applies to the highlighted entry only: another `#k` or a typed
     // expression keeps the form open with the error on the expression field.

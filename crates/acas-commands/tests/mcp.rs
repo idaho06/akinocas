@@ -2127,3 +2127,144 @@ fn library_adds_what_is_missing_and_names_the_rest() {
     );
     assert_eq!(lines[8], "already in the session: hypotenuse");
 }
+
+// ---------------------------------------------------------------- what is stored loads again
+
+/// Saves the session, loads it back and checks that every entry reads as it is stored.
+fn assert_reloads(state: &AppState) {
+    let text = state.session.to_json().expect("saves");
+    let loaded = acas_session::Session::from_json(&text).expect("loads");
+    let exprs = |session: &acas_session::Session| -> Vec<Option<Expr>> {
+        session
+            .entries()
+            .iter()
+            .map(|entry| entry.expr().cloned())
+            .collect()
+    };
+    assert_eq!(exprs(&loaded), exprs(&state.session));
+}
+
+fn substitute_one(
+    state: &mut AppState,
+    expr: &str,
+    from: &str,
+    to: &str,
+    transient: bool,
+) -> Result<String, String> {
+    let (req, rx) = request(McpRequestKind::Substitute {
+        expr: expr.to_owned(),
+        pairs: vec![(from.to_owned(), to.to_owned())],
+        transient,
+    });
+    apply(state, req);
+    text_reply(&rx)
+}
+
+#[test]
+fn substitute_refuses_a_result_that_typing_refuses() {
+    let relation = "a relation cannot be used here";
+    let target = "the left side of `:=` must be";
+    for (expr, from, to, message) in [
+        ("max(y, 1)", "y", "x = 1", relation),
+        ("x := 3", "x", "2", target),
+        ("f(x) := x^2", "x", "2", target),
+    ] {
+        for transient in [false, true] {
+            let mut state = AppState::new();
+            let error = substitute_one(&mut state, expr, from, to, transient)
+                .expect_err("the result is refused");
+            assert!(error.contains(message), "{expr}: {error}");
+            assert!(state.session.entries().is_empty(), "{expr}");
+        }
+    }
+}
+
+#[test]
+fn substitute_of_an_equation_gives_what_typing_gives() {
+    for transient in [false, true] {
+        let mut state = AppState::new();
+        let line = substitute_one(&mut state, "y + 1", "y", "x = 1", transient).expect("ok");
+        assert!(line.contains("x + 1 = 1 + 1"), "{line}");
+        assert_reloads(&state);
+    }
+}
+
+#[test]
+fn substitute_keeps_a_relation_inside_a_list() {
+    let mut state = AppState::new();
+    let line = substitute_one(&mut state, "[y, y]", "y", "[x = 1]", false).expect("ok");
+    assert!(line.contains("[[x = 1], [x = 1]]"), "{line}");
+    assert_reloads(&state);
+}
+
+#[test]
+fn a_matrix_declared_with_a_relation_cell_reloads_as_stored() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::DeclareMatrix {
+        name: "A".to_owned(),
+        rows: vec![vec!["x = 1".to_owned()]],
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    assert_reloads(&state);
+}
+
+#[test]
+fn a_calculus_request_on_an_equation_is_refused_as_typing_is() {
+    let var = || "x".to_owned();
+    let bound = |text: &str| Some(text.to_owned());
+    let ops = [
+        McpOp::Diff {
+            var: var(),
+            order: 1,
+            branch: Branch::Principal,
+        },
+        McpOp::Integrate {
+            var: var(),
+            lower: None,
+            upper: None,
+            branch: Branch::Principal,
+        },
+        McpOp::Sum {
+            var: var(),
+            lower: bound("1"),
+            upper: bound("3"),
+            branch: Branch::Principal,
+        },
+        McpOp::Product {
+            var: var(),
+            lower: bound("1"),
+            upper: bound("3"),
+            branch: Branch::Principal,
+        },
+        McpOp::Limit {
+            var: var(),
+            at: "0".to_owned(),
+            side: None,
+            branch: Branch::Principal,
+        },
+        McpOp::Taylor {
+            var: var(),
+            at: "0".to_owned(),
+            degree: 2,
+            branch: Branch::Principal,
+        },
+    ];
+    for op in ops {
+        let mut state = AppState::new();
+        let (req, rx) = request(McpRequestKind::RunOp {
+            expr: "y = x^2".to_owned(),
+            op: op.clone(),
+            command: "calculus".to_owned(),
+            time_limit_ms: 60_000,
+            order: None,
+            transient: false,
+        });
+        let effects = apply(&mut state, req);
+        assert!(effects.is_empty(), "{op:?}: {effects:?}");
+        let error = text_reply(&rx).expect_err("refused");
+        assert!(error.contains("a relation cannot be used here"), "{error}");
+        assert!(state.session.entries().is_empty(), "{op:?}");
+        assert!(!state.busy(), "{op:?}");
+    }
+}
