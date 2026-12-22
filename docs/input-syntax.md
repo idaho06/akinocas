@@ -75,12 +75,12 @@ gives the built-in function names, constants, Greek names and the session's **us
   The angle unit also holds for the trigonometric functions: in degree mode their arguments are
   degrees, the inverse functions answer in degrees (`asin(1/2)` is `30`) and results are written
   in degrees. `phase(z)` is in radians in both modes.
-- **N6** In character mode, exactly **the 12 Greek names** are known names: `alpha`,
-  `beta`, `gamma`, `delta`, `epsilon`, `theta`, `mu`, `pi`, `sigma`, `tau`, `phi`, `omega`. So `mu`
+- **N6** In character mode, exactly **the 13 Greek names** are known names: `alpha`,
+  `beta`, `gamma`, `delta`, `epsilon`, `theta`, `lambda`, `mu`, `pi`, `sigma`, `tau`, `phi`, `omega`. So `mu`
   = μ and `2tau` = 2τ; write `m u` or `m*u` for the product. The other Greek names (`xi`, `nu`,
-  `eta`, `chi`, `psi`, `rho`, `lambda`, `kappa`, `iota`, `zeta`, `omicron`, `upsilon`) are **not**
+  `eta`, `chi`, `psi`, `rho`, `kappa`, `iota`, `zeta`, `omicron`, `upsilon`) are **not**
   split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`). Use them in word mode or type
-  the Unicode letter (`ξ`, `λ`). In word mode every Greek name is recognised.
+  the Unicode letter (`ξ`, `ρ`). In word mode every Greek name is recognised.
   One exception: a built-in function among them, `chi`, directly before `(` is still the function
   call in character mode too, exactly as in word mode: `chi(1, 2, 3)` is `call chi(1, 2, 3)`.
   Uppercase Greek is not in v1.
