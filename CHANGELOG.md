@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — 2026-12-20
+## 1.1.0 — 2026-12-22
 
 ### New
 
@@ -78,6 +78,16 @@
 - **Inverse trigonometric functions** answer in degrees in degree mode, also in plots:
   `asin(1/2)` is `30` (1.0 answers `pi/6`). Results such as `sin(pi*x/180)` that 1.0 saved in a
   degree session are read as they are written.
+- **Open, New and MCP `reset`** clear the undo history, and a save that finishes after the
+  session was replaced is ignored.
+- **A result** records the settings its job ran with, also when they changed while it ran.
+- **Forms** stay open when a required field is blank, and the answer of a parametric plot waits
+  for an open form.
+- **Substitute** on a selected part refuses a target other than that part.
+- **Plots**: tracing refuses discrete curves.
+- **Parser**: very long chains of `/` or very large inputs are refused instead of exhausting
+  resources, a relation in an exponent or a matrix row is rejected, `chi(…)` is the function call
+  in character mode too, and huge decimal exponents are written compactly.
 
 ## 1.0.1 — 2026-12-18
 
