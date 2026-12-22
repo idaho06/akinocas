@@ -32,3 +32,8 @@ pub fn out(results: Vec<Expr>) -> EngineOutput {
         warning: None,
     }
 }
+
+/// The expression the canonical text `text` denotes.
+pub fn canon(text: &str) -> Expr {
+    acas_expr::parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
+}

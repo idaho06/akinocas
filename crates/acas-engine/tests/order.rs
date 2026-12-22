@@ -2,6 +2,7 @@
 //! post-order, and keeps the last good tree when a node fails.
 
 mod common;
+use common::canon;
 
 use acas_engine::{
     AngleUnit, CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, Env, EnvDef,
@@ -406,10 +407,6 @@ fn expand_leaves_the_variables_alone_with_two_free_variables_or_a_given_list() {
 }
 
 // ---------------------------------------------------------------- variables that a helper binds
-
-fn canon(text: &str) -> Expr {
-    acas_expr::parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
 
 /// The requests an innermost-first Simplify of `expr` sends under `x := 3`, `u := x^2` and the
 /// helper `tangent`, every one answered with `0`.

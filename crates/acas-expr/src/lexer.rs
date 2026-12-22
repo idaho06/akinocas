@@ -302,7 +302,7 @@ fn at_digits(text: &str, prefix: &str) -> bool {
 /// Whether `text` is an arbitrary constant name: `@` followed by one or more ASCII digits
 /// (`@1`, `@23`, `@007`), at most [`MAX_NAME_LEN`] characters. Such a name is one token in both
 /// input modes and is never split in character mode.
-pub(crate) fn is_arbitrary_constant(text: &str) -> bool {
+pub fn is_arbitrary_constant(text: &str) -> bool {
     at_digits(text, "@")
 }
 

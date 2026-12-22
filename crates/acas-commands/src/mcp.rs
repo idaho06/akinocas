@@ -748,7 +748,6 @@ fn library_text(state: &mut AppState, id: Option<&str>) -> Result<String, String
         ));
     };
     let loaded = library::load(state, topic)?;
-    let entries = state.session.entries();
     let mut lines: Vec<String> = loaded
         .added
         .iter()
@@ -756,7 +755,7 @@ fn library_text(state: &mut AppState, id: Option<&str>) -> Result<String, String
             let Item::Entry { doc, .. } = item else {
                 return None;
             };
-            let n = entries.iter().position(|e| e.id == entry)? + 1;
+            let n = state.session.position_of(entry)?;
             Some(format!("#{n}: {} — {doc}", item.signature()?))
         })
         .collect();

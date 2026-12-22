@@ -1,12 +1,14 @@
 //! Forms for App commands: Plot options (`O`) and the parameter range of a parametric curve
 //! (min and max prompted, −π..π). These forms have no expression field.
 
+mod common;
+use common::plot_unsimplified;
+
 use std::f64::consts::PI;
 
 use acas_commands::{
-    Action, AppState, ArgKind, CommandId, Effect, FieldKind, FormState, Mode, Registry, update,
+    Action, AppState, ArgKind, CommandId, FieldKind, FormState, Mode, Registry, update,
 };
-use acas_engine::{EngineOp, EngineOutput};
 use acas_expr::Expr;
 use acas_expr::parser::{ParseContext, parse};
 use acas_session::{PlotView, Provenance};
@@ -463,24 +465,7 @@ fn a_list_with_an_element_that_cannot_be_plotted_adds_nothing() {
         ("[x, erf(x), x^3]", "Plot: cannot plot erf"),
     ] {
         let mut state = with_entries(&[text]);
-        let effects = update(
-            &mut state,
-            &registry(),
-            Action::Run(CommandId::new("plot.add")),
-        );
-        let [Effect::RunEngine(job, request)] = effects.as_slice() else {
-            panic!("{text}: expected one engine job: {effects:?}");
-        };
-        let EngineOp::Simplify { expr, .. } = &request.op else {
-            panic!("{text}: {:?}", request.op);
-        };
-        // The engine finds nothing to change.
-        let reply = Ok(EngineOutput {
-            results: vec![expr.clone()],
-            note: None,
-            warning: None,
-        });
-        update(&mut state, &registry(), Action::EngineDone(*job, reply));
+        plot_unsimplified(&mut state);
         assert_eq!(state.mode, Mode::Home, "{text}");
         assert!(state.session.curves().is_empty(), "{text}");
         assert_eq!(

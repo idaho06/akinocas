@@ -34,6 +34,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use acas_expr::lexer::is_arbitrary_constant;
 use acas_expr::{Expr, Head, Name, free_variables, parse_canonical, print_canonical};
 use acas_session::{Body, EntryId, Session};
 use serde::Deserialize;
@@ -129,10 +130,13 @@ pub enum Item {
 }
 
 impl Library {
-    /// The embedded catalog, decoded once and validated; each call returns an owned clone.
-    pub fn embedded() -> Result<Self, String> {
+    /// The embedded catalog, decoded and validated once.
+    pub fn embedded() -> Result<&'static Self, String> {
         static CACHED: OnceLock<Result<Library, String>> = OnceLock::new();
-        CACHED.get_or_init(|| Self::decode(SOURCES)).clone()
+        CACHED
+            .get_or_init(|| Self::decode(SOURCES))
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// The catalog decoded from `sources`, one topic per source, in source order.
@@ -260,19 +264,18 @@ fn holds(session: &Session, expr: &Expr) -> Result<bool, String> {
         ) {
             return Ok(true);
         }
-        let position = entries.iter().position(|e| e.id == definition.id);
-        ("defined", position)
+        ("defined", session.position_of(definition.id))
     } else {
         match session.declaration_expr(name) {
             None => return Ok(false),
             Some(declared) if declared == expr => return Ok(true),
             Some(declared) => {
-                let position = entries.iter().rposition(|e| e.expr() == Some(declared));
-                ("declared", position)
+                let index = entries.iter().rposition(|e| e.expr() == Some(declared));
+                ("declared", index.map(|index| index + 1))
             }
         }
     };
-    let at = position.map_or_else(String::new, |index| format!(" in #{}", index + 1));
+    let at = position.map_or_else(String::new, |n| format!(" in #{n}"));
     Err(format!("{name} is already {verb}{at}"))
 }
 
@@ -334,23 +337,14 @@ struct TopicTable {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemTable {
-    #[serde(default)]
     comment: Option<String>,
-    #[serde(default)]
     entry: Option<String>,
-    #[serde(default)]
     doc: Option<String>,
-    #[serde(default)]
     example: Option<String>,
-    #[serde(default)]
     approximate: Option<bool>,
-    #[serde(default)]
     expected: Option<String>,
-    #[serde(default)]
     degree_example: Option<String>,
-    #[serde(default)]
     degree_expected: Option<String>,
-    #[serde(default)]
     plot: Option<String>,
 }
 
@@ -546,16 +540,12 @@ fn classification(expr: &Expr) -> Option<Classification<'_>> {
                 _ => None,
             }
         }
-        Expr::Node(Head::Declare, children) => match children.first() {
-            Some(Expr::Sym(name)) => Some(Classification {
-                name,
-                params: Vec::new(),
-                value: None,
-                function: false,
-            }),
-            _ => None,
-        },
-        _ => None,
+        _ => expr.declaration().map(|(name, _, _)| Classification {
+            name,
+            params: Vec::new(),
+            value: None,
+            function: false,
+        }),
     }
 }
 
@@ -614,11 +604,12 @@ fn check_names(id: &str, items: &[Item]) -> Result<(), String> {
                 "topic \"{id}\": the defined name \"{name}\" has fewer than three letters and no _"
             ));
         }
-        let params: BTreeSet<&str> = entry.params.iter().map(|param| param.as_str()).collect();
         let (bound, calls) = bound_and_calls(value);
         for variable in bound {
             let variable = variable.as_str();
-            if !params.contains(variable) && !variable.ends_with('_') {
+            if !entry.params.iter().any(|param| param.as_str() == variable)
+                && !variable.ends_with('_')
+            {
                 return Err(format!(
                     "topic \"{id}\": in the definition of \"{name}\", the bound variable \"{variable}\" is not a parameter and does not end in _"
                 ));
@@ -626,7 +617,7 @@ fn check_names(id: &str, items: &[Item]) -> Result<(), String> {
         }
         for variable in free_variables(value) {
             let variable = variable.as_str();
-            if !params.contains(variable)
+            if !entry.params.iter().any(|param| param.as_str() == variable)
                 && !names.contains(variable)
                 && !is_arbitrary_constant(variable)
             {
@@ -650,13 +641,6 @@ fn check_names(id: &str, items: &[Item]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Whether `name` is an arbitrary constant, `@` followed by digits, which belongs to no
-/// session and so to every topic.
-fn is_arbitrary_constant(name: &str) -> bool {
-    name.strip_prefix('@')
-        .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The variables every node of `value` binds, and the name of every call in it. Free variables

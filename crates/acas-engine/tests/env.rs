@@ -2,6 +2,9 @@
 //! Results are compared as trees: expansion does not simplify, and inserted values keep their
 //! own nodes.
 
+mod common;
+use common::canon;
+
 use acas_engine::{EngineError, Env, EnvDef};
 use acas_expr::build::*;
 use acas_expr::{Expr, Head};
@@ -420,10 +423,6 @@ fn a_shallow_diamond_chain_within_the_work_cap_expands() {
 }
 
 // ---------------------------------------------------------------- variables that a helper binds
-
-fn canon(text: &str) -> Expr {
-    acas_expr::parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"))
-}
 
 /// Expands `expr` under `defs`, each a `target := value` pair of canonical texts, and compares
 /// with the canonical text `expected`.

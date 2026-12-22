@@ -3,13 +3,12 @@
 //! expected result, an expected-error step errors, an input-only step appends its input — and
 //! a demo appends to a session that already holds entries rather than replacing it.
 
-use std::collections::VecDeque;
+mod engine_jobs;
+use engine_jobs::drain;
 
 use acas_commands::demo;
-use acas_commands::{
-    Action, AppState, Catalog, DemoStatus, Effect, MessageKind, Registry, StepAction, update,
-};
-use acas_engine::{CancelToken, Engine};
+use acas_commands::{AppState, Catalog, DemoStatus, MessageKind, Registry, StepAction};
+use acas_engine::Engine;
 use acas_expr::parser::parse;
 use acas_expr::print_canonical;
 use acas_session::{Body, Provenance, comment_edit_line};
@@ -17,24 +16,6 @@ use acas_symplex::SymplexEngine;
 
 fn registry() -> Registry {
     Registry::builtin().restricted_to(&SymplexEngine::new().capabilities())
-}
-
-/// Runs the effects' engine jobs against the real engine, feeding each answer back through
-/// update() — an All chain starts its next job from inside the EngineDone dispatch, so this
-/// loops until no job is left.
-fn drain(
-    state: &mut AppState,
-    registry: &Registry,
-    engine: &mut SymplexEngine,
-    effects: Vec<Effect>,
-) {
-    let mut queue: VecDeque<Effect> = effects.into();
-    while let Some(effect) = queue.pop_front() {
-        if let Effect::RunEngine(job, request) = effect {
-            let response = engine.run(&request, &CancelToken::new());
-            queue.extend(update(state, registry, Action::EngineDone(job, response)));
-        }
-    }
 }
 
 #[test]

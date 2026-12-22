@@ -3,13 +3,14 @@
 //! Simplify or Approximate and also answers under Approximate, every degree example gives its
 //! result in degree mode, and every plot adds a curve.
 
-use std::collections::VecDeque;
+mod engine_jobs;
+use engine_jobs::drain;
 
+use acas_commands::library;
 use acas_commands::{
-    Action, AppState, CommandId, Effect, Item, Library, MessageKind, Registry, Setting, Topic,
-    update,
+    Action, AppState, CommandId, Item, Library, MessageKind, Registry, Setting, Topic, update,
 };
-use acas_engine::{CancelToken, Engine};
+use acas_engine::Engine;
 use acas_expr::parser::parse;
 use acas_expr::{parse_canonical, print_canonical};
 use acas_session::{AngleUnit, Provenance};
@@ -34,17 +35,8 @@ impl Harness {
 
     /// Applies `action` and runs the engine jobs it leads to until none is left.
     fn act(&mut self, state: &mut AppState, action: Action) {
-        let mut queue: VecDeque<Effect> = update(state, &self.registry, action).into();
-        while let Some(effect) = queue.pop_front() {
-            if let Effect::RunEngine(job, request) = effect {
-                let response = self.engine.run(&request, &CancelToken::new());
-                queue.extend(update(
-                    state,
-                    &self.registry,
-                    Action::EngineDone(job, response),
-                ));
-            }
-        }
+        let effects = update(state, &self.registry, action);
+        drain(state, &self.registry, &mut self.engine, effects);
     }
 
     fn command(&mut self, state: &mut AppState, id: &str) {
@@ -54,13 +46,7 @@ impl Harness {
     /// Appends `text` to a session holding the topic's entries and highlights it.
     fn load(&self, topic: &Topic, text: &str) -> Result<AppState, String> {
         let mut state = AppState::new();
-        for item in &topic.items {
-            if let Item::Entry { expr, .. } = item {
-                state
-                    .session
-                    .append(expr.clone(), None, Provenance::Authored);
-            }
-        }
+        library::load(&mut state, topic)?;
         let expr = parse(text, &state.session.parse_context())
             .map_err(|error| format!("{text}: {error}"))?;
         let id = state

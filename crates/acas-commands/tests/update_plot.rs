@@ -2,8 +2,10 @@
 //! with definitions expanded; the pane opens Beside; Plot mode; `Esc`; the pane's place; Clear
 //! plot.
 
+mod common;
+use common::plot_unsimplified;
+
 use acas_commands::{Action, AppState, CommandId, Effect, MessageKind, Mode, Registry, update};
-use acas_engine::{EngineOp, EngineOutput};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path};
 use acas_session::{AngleUnit, PanePlace, Provenance};
@@ -59,24 +61,6 @@ fn assert_error(state: &AppState, text: &str) {
             .as_ref()
             .is_some_and(|m| m.kind == MessageKind::Error)
     );
-}
-
-/// `P` on what cannot be plotted as written, the engine answering with the expression
-/// unchanged.
-fn plot_unsimplified(state: &mut AppState) {
-    let effects = run(state, "plot.add");
-    let [Effect::RunEngine(job, request)] = effects.as_slice() else {
-        panic!("expected one engine job: {effects:?}");
-    };
-    let EngineOp::Simplify { expr, .. } = &request.op else {
-        panic!("{:?}", request.op);
-    };
-    let reply = Ok(EngineOutput {
-        results: vec![expr.clone()],
-        note: None,
-        warning: None,
-    });
-    update(state, &Registry::builtin(), Action::EngineDone(*job, reply));
 }
 
 // ---------------------------------------------------------------- plot.add
