@@ -16,10 +16,11 @@ use acas_engine::{
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
-use acas_expr::{Expr, Name, NumberStyle, Path};
+use acas_expr::{Expr, Name, NumberStyle, ParseErrorKind, Path};
 use acas_session::{ArgValue, EntryId, SessionSettings};
 
 use crate::args::{default_args, expr as arg_expr, int, text, vars};
+use crate::build;
 use crate::display::display_style;
 use crate::effect::{Effect, JobId};
 use crate::env::env_from;
@@ -874,8 +875,13 @@ fn finish_command(
         Then::None => {
             let mut first = None;
             for result in output.results {
-                let id = put_back_and_append(state, command, &target, rewrite, result);
-                first = first.or(Some(id));
+                match put_back_and_append(state, command, &target, rewrite, result) {
+                    Ok(id) => first = first.or(Some(id)),
+                    Err(error) => {
+                        refused(state, registry, command, &target, &error);
+                        return (Vec::new(), first);
+                    }
+                }
             }
             state.show_engine_note(output.note, output.warning);
             (Vec::new(), first)
@@ -901,35 +907,61 @@ fn finish_command(
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
             let message = carried_message(message, &output);
-            let first = output
+            let first = match output
                 .results
                 .into_iter()
                 .next()
-                .map(|result| put_back_and_append(state, command, &target, rewrite, result));
+                .map(|result| put_back_and_append(state, command, &target, rewrite, result))
+                .transpose()
+            {
+                Ok(first) => first,
+                Err(error) => {
+                    refused(state, registry, command, &target, &error);
+                    return (Vec::new(), None);
+                }
+            };
             let effects = simplify_next(state, registry, command, target, rewrite, rest, message);
             (effects, first)
         }
     }
 }
 
+/// Shows why the result of `command` run on `target` is not appended.
+fn refused(
+    state: &mut AppState,
+    registry: &Registry,
+    command: &CommandId,
+    target: &JobTarget,
+    error: &ParseErrorKind,
+) {
+    state.error(error_message(
+        state,
+        registry.display_name(command.as_str()),
+        target.source,
+        target.selection.as_ref(),
+        error,
+    ));
+}
+
 /// Puts the result `result` of a command run on `target` back into the source at the selection
 /// (a Rewrite on a part, see [`put_back`]) and appends it as the command `command`'s result,
-/// highlighted (see [`append_result`]). Returns the appended entry's id.
+/// highlighted (see [`append_result`]). Returns the appended entry's id, or why the parser
+/// refuses the whole expression.
 fn put_back_and_append(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,
     rewrite: bool,
     result: Expr,
-) -> EntryId {
+) -> Result<EntryId, ParseErrorKind> {
     let expr = put_back(
         state,
         target.source,
         target.selection.as_ref(),
         rewrite,
         result,
-    );
-    append_result(state, command, target, expr)
+    )?;
+    Ok(append_result(state, command, target, expr))
 }
 
 /// The message a "run and simplify" chain carries on from the answering job's `output`: the
@@ -1020,22 +1052,22 @@ fn end_chain(state: &mut AppState, message: Option<Message>) -> Vec<Effect> {
 /// source's current expression at the selection `selection`: a Rewrite command (`rewrite`)
 /// replaces only the selected part of a copy of the whole entry, kept nested. A
 /// Build command's result — or a result whose source entry or part is gone — is the result
-/// itself.
+/// itself. The whole entry is read as [`build::as_reloaded`] does, and refused with its error.
 fn put_back(
     state: &AppState,
     source: Option<EntryId>,
     selection: Option<&Path>,
     rewrite: bool,
     result: Expr,
-) -> Expr {
+) -> Result<Expr, ParseErrorKind> {
     if let Some(path) = selection
         && rewrite
         && let Some(expr) = source.and_then(|id| entry_expr_ref(state, id))
         && let Ok(whole) = expr.replace_at(path, result.clone())
     {
-        whole
+        build::as_reloaded(&whole)
     } else {
-        result
+        Ok(result)
     }
 }
 

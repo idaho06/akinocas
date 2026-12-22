@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A command whose result typing would refuse, such as Substitute or a calculus command putting a
+  relation inside a function, says so and adds no entry, so a saved session always loads again.
+
 ## 1.1.0 — 2026-12-20
 
 ### New

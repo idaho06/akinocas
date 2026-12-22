@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use acas_expr::build::{func, int, neg, node, pow, sym, transpose};
-use acas_expr::{Expr, Head, substitute};
+use acas_expr::{Expr, Head, ParseErrorKind, parse_canonical, print_canonical, substitute};
 use acas_session::ArgValue;
 
 use crate::args::{expr as arg_expr, int as arg_int, text as arg_text, var};
@@ -16,6 +16,12 @@ use crate::args::{expr as arg_expr, int as arg_int, text as arg_text, var};
 /// The id of the Substitute command (`algebra.substitute`): the one building command
 /// referenced outside its dispatch — the submit's run on a part.
 pub(crate) const SUBSTITUTE_ID: &str = "algebra.substitute";
+
+/// The tree a saved session reads `built` back as; the parser's error when it refuses the text.
+/// A tree built outside the parser is stored in this form, so that a saved session loads again.
+pub(crate) fn as_reloaded(built: &Expr) -> Result<Expr, ParseErrorKind> {
+    parse_canonical(&print_canonical(built)).map_err(|err| err.kind)
+}
 
 /// Builds the expression of the building command `id` from the target expression — taken out
 /// of `f` by value — decoded from the arguments `args` (a submitted form's values, or the

@@ -32,6 +32,7 @@ use acas_session::{
     SessionSettings, comment_line, comment_typed,
 };
 
+use crate::build::as_reloaded;
 use crate::declare_form::{NameError, checked_name_text, parse_declaration};
 use crate::display::display_style;
 use crate::env::env_from;
@@ -580,6 +581,8 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
     if let Some(name) = reserved_bound_variable(op.expr()) {
         return Err(reserved_variable_message(name));
     }
+    // A calculus node around a relation is refused here: the engine reads its request as text.
+    as_reloaded(op.expr()).map_err(|error| error.to_string())?;
     Ok(op)
 }
 
@@ -1009,7 +1012,10 @@ fn substitute_entry(
     });
     match parsed {
         Ok((expr, pairs)) => {
-            let substituted = substitute(&expr, &pairs);
+            let substituted = match as_reloaded(&substitute(&expr, &pairs)) {
+                Ok(substituted) => substituted,
+                Err(error) => return send(reply, McpReply::Text(Err(error.to_string()))),
+            };
             // A transient call replies the result's canonical text alone; no entry is appended.
             if transient {
                 send(reply, McpReply::Text(Ok(result_text(state, &substituted))));
@@ -1356,7 +1362,8 @@ fn declare_matrix(
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
-/// Appends `expr` with `input` and `provenance` and replies the new entry's `#n` line.
+/// Appends `expr`, as a saved session reads it back (see [`as_reloaded`]), with `input`
+/// and `provenance` and replies the new entry's `#n` line, or the parser's error.
 fn append_and_reply(
     state: &mut AppState,
     expr: Expr,
@@ -1364,8 +1371,13 @@ fn append_and_reply(
     provenance: Provenance,
     reply: &Sender<McpReply>,
 ) {
-    let id = state.session.append(expr, input, provenance);
-    send(reply, McpReply::Text(Ok(entry_line(state, id))));
+    let line = as_reloaded(&expr)
+        .map(|expr| {
+            let id = state.session.append(expr, input, provenance);
+            entry_line(state, id)
+        })
+        .map_err(|error| error.to_string());
+    send(reply, McpReply::Text(line));
 }
 
 /// The MCP `save`: saves the session to `path`, replying `saved N entries to {path}` — or the

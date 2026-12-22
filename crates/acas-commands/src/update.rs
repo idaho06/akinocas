@@ -459,25 +459,36 @@ pub(crate) fn apply_command(
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
     } else if let Some(built) = built {
-        if then {
-            Some(run::run_built_then(state, spec, built, job_target))
-        } else {
-            let run::JobTarget {
-                source,
-                selection,
-                args,
-                settings,
-                ..
-            } = job_target;
-            state.append_command(
-                built,
-                &spec.id,
-                source.into_iter().collect(),
-                args,
-                selection,
-                settings,
-            );
-            Some(Vec::new())
+        match build::as_reloaded(&built) {
+            Err(error) => {
+                state.error(run::error_message(
+                    state,
+                    &spec.name,
+                    job_target.source,
+                    job_target.selection.as_ref(),
+                    &error,
+                ));
+                Some(Vec::new())
+            }
+            Ok(built) if then => Some(run::run_built_then(state, spec, built, job_target)),
+            Ok(built) => {
+                let run::JobTarget {
+                    source,
+                    selection,
+                    args,
+                    settings,
+                    ..
+                } = job_target;
+                state.append_command(
+                    built,
+                    &spec.id,
+                    source.into_iter().collect(),
+                    args,
+                    selection,
+                    settings,
+                );
+                Some(Vec::new())
+            }
         }
     } else {
         None
