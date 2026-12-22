@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-
-- A command or a trailing `=` whose result typing would refuse, such as Substitute putting a
-  relation inside a function, says so and adds no entry, so a saved session loads again.
-
 ## 1.1.0 — 2026-12-20
 
 ### New
@@ -56,6 +49,8 @@
 
 ### Fixed
 
+- A command or a trailing `=` whose result typing would refuse, such as Substitute putting a
+  relation inside a function, says so and adds no entry, so a saved session loads again.
 - **Lists** that mix numbers and lists, have unequal rows or hold equations in rows are read as
   lists. A session holding one, which could be saved but not opened again, opens, and Simplify
   no longer answers an internal error for it. Such a list can also be typed, so a mistyped

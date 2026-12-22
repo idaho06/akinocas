@@ -236,8 +236,8 @@ impl AppState {
     }
 
     /// Appends `expr` as a new entry, in the form a saved session reads it back (see
-    /// [`as_reloaded`]); nothing is appended when the parser refuses it. Every expression entry
-    /// comes through here, so a saved session loads again.
+    /// [`as_reloaded`]); nothing is appended when the parser refuses it. Typed lines and command
+    /// results come through here, so a saved session loads again.
     pub(crate) fn append_reloaded(
         &mut self,
         expr: Expr,
