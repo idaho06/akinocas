@@ -168,6 +168,14 @@ impl Library {
 }
 
 impl Item {
+    /// The name a definition or declaration introduces; `None` for a comment.
+    pub(crate) fn name(&self) -> Option<&str> {
+        match self {
+            Item::Entry { expr, .. } => classification(expr).map(|entry| entry.name.as_str()),
+            Item::Comment(_) => None,
+        }
+    }
+
     /// "heron(a, b, c)" for a function, "G_N" for a constant, the declared name for a
     /// declaration; None for a comment.
     pub fn signature(&self) -> Option<String> {
@@ -243,34 +251,29 @@ fn holds(session: &Session, expr: &Expr) -> Result<bool, String> {
         return Ok(false);
     };
     let name = entry.name.as_str();
-    let clash = |verb: &str, position: Option<usize>| {
-        let at = position.map_or_else(String::new, |index| format!(" in #{}", index + 1));
-        format!("{name} is already {verb}{at}")
-    };
-    if let Some(definition) = session.definitions().get(name) {
-        let same = matches!(
+    let entries = session.entries();
+    let (verb, position) = if let Some(definition) = session.definitions().get(name) {
+        if matches!(
             expr,
             Expr::Node(Head::Define, sides)
                 if sides[0] == definition.target && sides[1] == definition.value
-        );
-        let position = session.entries().iter().position(|e| e.id == definition.id);
-        return if same {
-            Ok(true)
-        } else {
-            Err(clash("defined", position))
-        };
-    }
-    match session.declaration_expr(name) {
-        None => Ok(false),
-        Some(declared) if declared == expr => Ok(true),
-        Some(declared) => {
-            let position = session
-                .entries()
-                .iter()
-                .rposition(|e| e.expr() == Some(declared));
-            Err(clash("declared", position))
+        ) {
+            return Ok(true);
         }
-    }
+        let position = entries.iter().position(|e| e.id == definition.id);
+        ("defined", position)
+    } else {
+        match session.declaration_expr(name) {
+            None => return Ok(false),
+            Some(declared) if declared == expr => return Ok(true),
+            Some(declared) => {
+                let position = entries.iter().rposition(|e| e.expr() == Some(declared));
+                ("declared", position)
+            }
+        }
+    };
+    let at = position.map_or_else(String::new, |index| format!(" in #{}", index + 1));
+    Err(format!("{name} is already {verb}{at}"))
 }
 
 /// A pick in the Library menu: [`load`]s the embedded topic `id` and says what happened.

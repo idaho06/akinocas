@@ -137,19 +137,11 @@ impl Session {
         if bodies.is_empty() {
             return Vec::new();
         }
-        let mut ids = Vec::with_capacity(bodies.len());
-        let mut entries = Vec::with_capacity(bodies.len());
-        for body in bodies {
-            self.last_id += 1;
-            let id = EntryId(self.last_id);
-            ids.push(id);
-            entries.push(Arc::new(Entry {
-                id,
-                body,
-                input: None,
-                provenance: Provenance::Authored,
-            }));
-        }
+        let entries: Vec<Arc<Entry>> = bodies
+            .into_iter()
+            .map(|body| self.new_entry(body, None, Provenance::Authored))
+            .collect();
+        let ids = entries.iter().map(|entry| entry.id).collect();
         self.change(|doc| doc.entries.extend(entries));
         ids
     }
@@ -313,16 +305,26 @@ impl Session {
         input: Option<String>,
         provenance: Provenance,
     ) -> EntryId {
+        let entry = self.new_entry(body, input, provenance);
+        let id = entry.id;
+        self.change(|doc| doc.entries.insert(index, entry));
+        id
+    }
+
+    /// An entry with the next id, not yet in the document.
+    fn new_entry(
+        &mut self,
+        body: Body,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Arc<Entry> {
         self.last_id += 1;
-        let id = EntryId(self.last_id);
-        let entry = Arc::new(Entry {
-            id,
+        Arc::new(Entry {
+            id: EntryId(self.last_id),
             body,
             input,
             provenance,
-        });
-        self.change(|doc| doc.entries.insert(index, entry));
-        id
+        })
     }
 
     /// The 0-based index for inserting at position `n` (`1..=len+1`).

@@ -771,14 +771,7 @@ fn library_text(state: &mut AppState, id: Option<&str>) -> Result<String, String
 
 /// The names the definitions among `items` define, joined with `, `.
 fn defined_names<'a>(items: impl Iterator<Item = &'a Item>) -> String {
-    let names: Vec<String> = items
-        .filter_map(Item::signature)
-        .map(|signature| {
-            let name = signature.split('(').next().unwrap_or_default();
-            name.to_string()
-        })
-        .collect();
-    names.join(", ")
+    items.filter_map(Item::name).collect::<Vec<_>>().join(", ")
 }
 
 /// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
