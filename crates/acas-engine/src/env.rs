@@ -303,13 +303,21 @@ fn free_the_arguments<'a>(body: &'a Expr, params: &[Expr], args: &[Expr]) -> Cow
     if !has_generator(body) {
         return Cow::Borrowed(body);
     }
-    let captured: BTreeSet<&Name> = args.iter().flat_map(free_variable_names).collect();
+    let mut captured: BTreeSet<&Name> = args.iter().flat_map(free_variable_names).collect();
+    for param in params {
+        if let Expr::Sym(name) = param {
+            captured.remove(name);
+        }
+    }
+    if !has_captured_index(body, &captured) {
+        return Cow::Borrowed(body);
+    }
     let mut taken = BTreeSet::new();
     for expr in params.iter().chain(args).chain([body]) {
         collect_names(expr, &mut taken);
     }
     let mut renamed = body.clone();
-    rename_indices(&mut renamed, params, &captured, &mut taken);
+    rename_indices(&mut renamed, &captured, &mut taken);
     Cow::Owned(renamed)
 }
 
@@ -330,6 +338,19 @@ fn has_generator(expr: &Expr) -> bool {
     }
 }
 
+/// Whether a generator in `expr`, at any depth, has its index in `captured`.
+fn has_captured_index(expr: &Expr, captured: &BTreeSet<&Name>) -> bool {
+    let Expr::Node(head, children) = expr else {
+        return false;
+    };
+    let captures = is_generator(head)
+        && matches!(children.get(1), Some(Expr::Sym(index)) if captured.contains(index));
+    captures
+        || children
+            .iter()
+            .any(|child| has_captured_index(child, captured))
+}
+
 /// Adds every name in `expr`, bound or free, to `names`.
 fn collect_names(expr: &Expr, names: &mut BTreeSet<Name>) {
     match expr {
@@ -345,19 +366,14 @@ fn collect_names(expr: &Expr, names: &mut BTreeSet<Name>) {
     }
 }
 
-/// Renames, inner generators first, each index in `expr` that is in `captured` and is not one of
-/// `params`, to a name outside `taken`, which gains it.
-fn rename_indices(
-    expr: &mut Expr,
-    params: &[Expr],
-    captured: &BTreeSet<&Name>,
-    taken: &mut BTreeSet<Name>,
-) {
+/// Renames, inner generators first, each index in `expr` that is in `captured` to a name outside
+/// `taken`, which gains it.
+fn rename_indices(expr: &mut Expr, captured: &BTreeSet<&Name>, taken: &mut BTreeSet<Name>) {
     let Expr::Node(head, children) = expr else {
         return;
     };
     for child in children.iter_mut() {
-        rename_indices(child, params, captured, taken);
+        rename_indices(child, captured, taken);
     }
     if !is_generator(head) {
         return;
@@ -366,11 +382,7 @@ fn rename_indices(
     let [body, Expr::Sym(index), ..] = children.as_mut_slice() else {
         return;
     };
-    if !captured.contains(index)
-        || params
-            .iter()
-            .any(|p| matches!(p, Expr::Sym(n) if n == index))
-    {
+    if !captured.contains(index) {
         return;
     }
     let mut suffix = 1_usize;

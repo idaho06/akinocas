@@ -538,6 +538,16 @@ fn a_vector_index_is_renamed_away_from_an_argument() {
 }
 
 #[test]
+fn a_renamed_index_reaches_a_binder_that_binds_nothing() {
+    // `element(v, k)` is no variable, so the `diff` binds no name and its `k` is the index.
+    assert_expands(
+        &[("g(u, v)", "vector(diff(u, element(v, k)), k, 2)")],
+        "g(k*x, [k, x])",
+        "vector(diff(k*x, element([k, x], k_1)), k_1, 2)",
+    );
+}
+
+#[test]
 fn sum_and_product_indices_are_renamed_too() {
     let defs = [("s(u)", "sum(u, k, 1, n)"), ("q(u)", "prod(u, k, 1, n)")];
     assert_expands(&defs, "s(k^2)", "sum(k^2, k_1, 1, n)");
