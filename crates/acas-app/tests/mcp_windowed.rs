@@ -33,12 +33,20 @@ fn app_with_channel(responses: Vec<EngineResponse>) -> (App<FakeEngine>, mpsc::S
 fn app_with_channel_whole(
     responses: Vec<EngineResponse>,
 ) -> (App<FakeEngine>, mpsc::Sender<McpRequest>) {
+    let (app, tx) = whole_order_app(responses);
+    (harness(app), tx)
+}
+
+/// The app of [`app_with_channel_whole`], not yet in a harness, with its request sender.
+fn whole_order_app(
+    responses: Vec<EngineResponse>,
+) -> (AkinoApp<FakeEngine>, mpsc::Sender<McpRequest>) {
     let (tx, rx) = mpsc::channel();
     let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
         .expect("app")
         .with_config(whole_order_config())
         .with_mcp_requests(rx);
-    (harness(app), tx)
+    (app, tx)
 }
 
 /// An app with the scripted engine and both windowed MCP channels: the app end of the request
@@ -133,19 +141,7 @@ fn a_run_op_request_runs_on_the_app_engine_and_answers() {
         note: None,
         warning: None,
     })]);
-    let rrx = send(
-        &tx,
-        McpRequestKind::RunOp {
-            expr: "2x+3x".to_owned(),
-            op: McpOp::Simplify {
-                options: SimplifyOptions::default(),
-            },
-            command: "simplify".to_owned(),
-            time_limit_ms: 60_000,
-            order: None,
-            transient: false,
-        },
-    );
+    let rrx = send(&tx, simplify_request());
     h.run_steps(2);
     settle(&mut h);
     h.run_steps(2);
@@ -313,11 +309,7 @@ struct Hidden {
 
 impl Hidden {
     fn new(responses: Vec<EngineResponse>) -> (Self, mpsc::Sender<McpRequest>) {
-        let (tx, rx) = mpsc::channel();
-        let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
-            .expect("app")
-            .with_config(whole_order_config())
-            .with_mcp_requests(rx);
+        let (app, tx) = whole_order_app(responses);
         let hidden = Self {
             app,
             ctx: egui::Context::default(),
@@ -335,6 +327,20 @@ impl Hidden {
             .into_values()
             .flatten()
             .collect()
+    }
+}
+
+/// A simplify request for `2x+3x`.
+fn simplify_request() -> McpRequestKind {
+    McpRequestKind::RunOp {
+        expr: "2x+3x".to_owned(),
+        op: McpOp::Simplify {
+            options: SimplifyOptions::default(),
+        },
+        command: "simplify".to_owned(),
+        time_limit_ms: 60_000,
+        order: None,
+        transient: false,
     }
 }
 
@@ -364,19 +370,7 @@ fn a_hidden_window_delivers_an_engine_reply() {
         note: None,
         warning: None,
     })]);
-    let rrx = send(
-        &tx,
-        McpRequestKind::RunOp {
-            expr: "2x+3x".to_owned(),
-            op: McpOp::Simplify {
-                options: SimplifyOptions::default(),
-            },
-            command: "simplify".to_owned(),
-            time_limit_ms: 60_000,
-            order: None,
-            transient: false,
-        },
-    );
+    let rrx = send(&tx, simplify_request());
     let start = std::time::Instant::now();
     let reply = loop {
         hidden.wake(&egui::RawInput::default());

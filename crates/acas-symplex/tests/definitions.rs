@@ -183,7 +183,6 @@ fn a_free_name_in_a_body_is_captured() {
 
 /// The canonical text of Simplify on `expr` in `order`, under `x := 3` and two helpers.
 fn with_x_defined(expr: &str, order: EvalOrder) -> String {
-    let canon = |text: &str| parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
     let defs = [
         ("x", "3"),
         (
@@ -194,22 +193,8 @@ fn with_x_defined(expr: &str, order: EvalOrder) -> String {
             "newton_iter(u, t, t0, n)",
             "iterates(t - u/diff(u, t), t, t0, n)",
         ),
-    ]
-    .map(|(target, value)| (canon(target), canon(value)));
-    let mut req = request(
-        EngineOp::Simplify {
-            expr: canon(expr),
-            options: SimplifyOptions::default(),
-        },
-        Default::default(),
-    );
-    req.env = env(&defs);
-    req.order = order;
-    canonical_one(run_ordered(
-        &mut SymplexEngine::new(),
-        &req,
-        &CancelToken::new(),
-    ))
+    ];
+    in_order(&defs, expr, order)
 }
 
 #[test]
