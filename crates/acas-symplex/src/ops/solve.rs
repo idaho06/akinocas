@@ -367,14 +367,9 @@ fn solve_system(
         return linear_solution(&ctx, &unknowns, &var_exs, solution);
     }
     let solutions = match solve_system_ex(&equations, &var_exs) {
-        Err(SymplexError::ComputationFailed { .. }) => {
-            return Err(EngineError::Math(
-                "this system cannot be solved: it is neither linear nor a polynomial system \
-                 the solver handles"
-                    .into(),
-            ));
-        }
-        answer => or_no_solution(|| answer)?,
+        Ok(solutions) => solutions,
+        Err(SymplexError::NoSolution { .. }) => Vec::new(),
+        Err(error) => return Err(system_error(&error, vars.is_empty())),
     };
     if solutions.is_empty() {
         return no_solutions();
@@ -394,6 +389,34 @@ fn solve_system(
         note: None,
         warning: None,
     })
+}
+
+/// Why a system has no answer, in the user's terms: the solver's own messages name its
+/// internals. `unnamed` says that no unknowns were given.
+fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
+    let message = match error {
+        SymplexError::InfiniteSolutions { .. } => {
+            // A parameter taken for an unknown is what leaves such a system open.
+            let advice = if unnamed {
+                "; name the unknowns (use vars) so that other names count as parameters"
+            } else {
+                ""
+            };
+            format!(
+                "this system has infinitely many solutions, which the solver cannot list{advice}"
+            )
+        }
+        SymplexError::ComputationFailed { .. } => {
+            "this system cannot be solved: it is neither linear nor a polynomial system the \
+             solver handles"
+                .into()
+        }
+        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => {
+            "this system is too large for the solver".into()
+        }
+        _ => "this system cannot be solved".into(),
+    };
+    EngineError::Math(message)
 }
 
 /// One result of a linear system's [`linsolve`] answer, in the user's unknown order. `Unique`
