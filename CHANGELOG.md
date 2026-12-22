@@ -18,6 +18,9 @@
 - `solve` for a name that the equation does not hold says so instead of "No solutions found".
 - MCP: `solve` and `solve_general` read a Greek letter as a variable name (`α` is `alpha`).
 - A system of equations that cannot be solved says so without internal names.
+- Without named unknowns, a vector or matrix equation solves for every name written in it, also
+  one whose coefficients are all zero, and the Solve form leaves its Variables field empty for
+  such an equation.
 
 ### Changed
 
