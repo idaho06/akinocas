@@ -64,7 +64,8 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **N4** In character mode, digits directly after a letter are a separate number factor:
   `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name.
 - **N5** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
-  unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞), and
+  unit, always: the session domain is about the variables, so results may be complex in either),
+  `inf` (∞), and
   `zoo` (the undirected infinity `±∞`, the result of `1/0`)
   and `nan` (undefined `?`, the result of `0/0`), also typed `uinf` and `undef`; replies and files spell only
   `zoo` and `nan`, the screen shows `±∞` and `?`.
@@ -243,7 +244,6 @@ From lowest to highest:
   parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
   `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `i`, `inf`
   cannot be defined or used as parameters; the right side may be a relation (`eq := x^2 = 4`).
-  `i` is reserved too, although it is an ordinary variable in the real domain (N5).
 - **S5** Declarations:
   `x :∈ Real (0, ∞)`, also typed `x :epsilon Real (0, inf)`.
   Only the whole input. The left side is one name, read in word mode as for `:=`, and not a
