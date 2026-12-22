@@ -50,22 +50,18 @@ pub(crate) fn run(
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let with_asked_names = |system: &Expr| {
-        let mut names = free_names(system);
-        names.extend(free_names(asked));
-        solve_system(system, names, vars, settings)
-    };
     match expr {
-        Expr::Node(Head::Vector, _) => solve_system(expr, free_names(expr), vars, settings),
+        // A list of equations takes its names from what evaluating leaves.
+        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs]
                 if matches!(lhs, Expr::Node(Head::Matrix, _))
                     || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
             {
-                with_asked_names(&matrix_equation(lhs, rhs)?)
+                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings)
             }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                with_asked_names(&vector_equation(lhs, rhs)?)
+                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings)
             }
             _ => solve_equation(expr, vars, settings),
         },
@@ -318,9 +314,9 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// inequality as an element of a system (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
 /// they are declared complex in either domain, like a single equation's unknown. When
-/// `vars` is empty the unknowns are `free`; when those are more than the equations, the unknowns must be
-/// named, so the system is refused with an `Unsupported` error instead of an answer about
-/// the wrong variables.
+/// `vars` is empty the free names of `asked` are unknowns too; when there are more names than
+/// equations, the unknowns must be named, so the system is refused with an `Unsupported`
+/// error instead of an answer about the wrong variables.
 ///
 /// A linear system is answered first with its generic solution (see [`linear_solution`]):
 /// `linsolve` is tried before the general path, with the unknowns reversed — symplex frees the
@@ -333,7 +329,7 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// result with a note.
 fn solve_system(
     system: &Expr,
-    free: BTreeSet<&str>,
+    asked: &Expr,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
@@ -342,10 +338,12 @@ fn solve_system(
             "a system of equations is a vector".into(),
         ));
     };
-    // The unknowns: the given `vars` in their order when there are any, else `free`,
-    // alphabetical; more free names than equations without a choice leaves the unknowns
-    // unnamed.
+    // The unknowns: the given `vars` in their order when there are any, else the free names
+    // of the system and of `asked`, alphabetical; more names than equations without a choice
+    // leaves the unknowns unnamed.
     let unknowns: Vec<&str> = if vars.is_empty() {
+        let mut free = free_names(system);
+        free.extend(free_names(asked));
         if free.len() > items.len() {
             return Err(EngineError::Unsupported(
                 "name the unknowns: the system has more variables than equations (use vars)".into(),
