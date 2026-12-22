@@ -1,7 +1,8 @@
 //! The windowed MCP bridge: with `--mcp` and a display, the app serves the MCP server on a
-//! thread and drains its request channel each frame, dispatching every request as
-//! `Action::Mcp` — so engine jobs run on the app's own engine host and the reply reaches the
-//! request's channel when the job answers. Driven here with `egui_kittest` and a scripted
+//! thread and drains its request channel, whether or not the window is shown, dispatching
+//! every request as `Action::Mcp` — so engine jobs run on the app's own engine host and the
+//! reply reaches the request's channel when the job answers. Driven here with `egui_kittest`,
+//! or with `eframe::App::logic` alone for a window that is not shown, and a scripted
 //! `FakeEngine`.
 
 mod common;

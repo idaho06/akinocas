@@ -98,7 +98,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// only unique within one replacement.
     seen_replacements: u64,
     /// The engine host: runs engine jobs on their own thread, started lazily with the
-    /// first job; its replies are drained at the start of every frame and it records every
+    /// first job; [`Self::poll`] drains its replies and it records every
     /// request sent, timing every job for the status line's time part.
     host: EngineHost,
     /// The which-key popup's state: when the pending
@@ -152,7 +152,7 @@ pub struct AkinoApp<E: Engine + 'static = SymplexEngine> {
     /// changes.
     sent_title: Option<String>,
     /// The app end of the windowed `--mcp` mode's request channel: the MCP server thread's
-    /// requests, drained each frame in [`Self::show`] and dispatched as [`Action::Mcp`], so
+    /// requests, drained by [`Self::poll`] and dispatched as [`Action::Mcp`], so
     /// the server's engine jobs run on this app's engine host. `None` in the plain window
     /// (and in the headless server, which has no window at all).
     mcp_requests: Option<Receiver<McpRequest>>,
@@ -357,7 +357,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The app with the app end of the windowed `--mcp` mode's request channel:
-    /// [`Self::show`] drains it each frame, dispatching every request as [`Action::Mcp`], so
+    /// [`Self::poll`] drains it, dispatching every request as [`Action::Mcp`], so
     /// the server's engine jobs run on this app's engine host and each reply leaves on the
     /// request's own channel when its job answers.
     pub fn with_mcp_requests(mut self, requests: Receiver<McpRequest>) -> Self {
@@ -366,7 +366,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
     }
 
     /// The app with the app end of the windowed `--mcp` mode's notify channel:
-    /// [`Self::show`] sends one ping per frame in which the session's entries changed, and the
+    /// [`Self::poll`] sends one ping whenever the session's entries have changed, and the
     /// server thread turns each ping into `notifications/resources/updated` for subscribed
     /// clients. The last-pinged entries revision starts at the session's current one, so
     /// changes made before the channel was attached are not replayed.
@@ -376,11 +376,16 @@ impl<E: Engine + 'static> AkinoApp<E> {
         self
     }
 
-    /// Draws the whole window into `ui`, after opening the session file given on the command
-    /// line, if any, draining the engine host's replies and the MCP request channel, and
-    /// running the key machine on this frame's events.
+    /// One whole frame: [`Self::poll`], then the window drawn into `ui`.
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
+        self.poll(ui.ctx());
+        self.draw(ui);
+    }
+
+    /// The work that needs no drawing, so it also runs while the window is not shown: opens
+    /// the session file given on the command line, if any, drains the engine host's replies
+    /// and the MCP request channel, and holds back a close of the window.
+    pub fn poll(&mut self, ctx: &egui::Context) {
         // A session file given on the command line opens on the first frame, before anything
         // else reads the state — read exactly as the runtime answers `Effect::ReadFile`
         // ([`read_answer`]) and the answer dispatched, so every effect (the title, the status
@@ -398,12 +403,12 @@ impl<E: Engine + 'static> AkinoApp<E> {
             {
                 answer = Action::Notice(MessageKind::Error, format!("Open: {error}"));
             }
-            self.dispatch(&ctx, answer);
+            self.dispatch(ctx, answer);
         }
         // Let the engine thread wake this context when it sends a reply, so the answer shows
         // without any input; cloning the context is cheap, so repeat it every frame.
         self.host.set_waker(ctx.clone());
-        self.collect_replies(&ctx);
+        self.collect_replies(ctx);
         // The windowed `--mcp` mode: drain the server thread's request channel, dispatching
         // each request as `Action::Mcp` through the normal path — its engine jobs go to the
         // host like any other command's, and the reply leaves on the request's channel when
@@ -418,10 +423,10 @@ impl<E: Engine + 'static> AkinoApp<E> {
             // instead of going through `update()`: [`Self::mcp_shot`] starts the shot (or
             // answers the error at once) and [`Self::finish_shot`] replies the PNG.
             if let McpRequestKind::Screenshot { target } = &request.kind {
-                self.mcp_shot(&ctx, target, request.reply.clone());
+                self.mcp_shot(ctx, target, request.reply.clone());
                 continue;
             }
-            self.dispatch(&ctx, Action::Mcp(request));
+            self.dispatch(ctx, Action::Mcp(request));
         }
         // The windowed `--mcp` mode's entries-change ping, after the drain loop so a request
         // this frame is covered too: when the entries revision moved since the last pinged
@@ -436,9 +441,14 @@ impl<E: Engine + 'static> AkinoApp<E> {
                 let _ = notify.send(());
             }
         }
+        self.intercept_close(ctx);
+    }
+
+    /// Draws the window into `ui` and runs the key machine on this frame's events.
+    fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         self.poll_dialog(&ctx);
         self.finish_shot(&ctx);
-        self.intercept_close(&ctx);
         self.sync_title(&ctx);
         sync_theme(&self.state.prefs, &ctx);
         // The menu bar's data, built once in `build`, shared by the keyboard layer and the bar
@@ -1336,8 +1346,13 @@ impl<'a> FormulaPainter<'a> {
 }
 
 impl<E: Engine + 'static> eframe::App for AkinoApp<E> {
+    // eframe calls `logic` before every `ui`, and alone while the window is not shown.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.show(ui);
+        self.draw(ui);
     }
 }
 
