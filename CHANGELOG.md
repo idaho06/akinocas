@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 — unreleased
+## 1.1.1 — 2026-12-22
 
 ### Fixed
 
@@ -33,6 +33,17 @@
   `l·a·m·b·d·a`.
 - New built-in `charpoly(M)` and `charpoly(M, x)`: the characteristic polynomial
   `det(M - x*I)`, with `x` equal to `w` when left out.
+
+### Known issues
+
+Neither is new in 1.1.1. Both show an error such as `matrices have no symplex tree`.
+
+- `check`, `expand`, `factor` and `solve` do not take a `piecewise` with vector or matrix values,
+  as in `check(piecewise([[1,2],[3,4]], 1=1) . [1,1] = [3,7])`. Workaround: simplify the
+  `piecewise` first and use the result.
+- Vector or matrix arithmetic on a row of `element` calls fails inside two further `vector(…)`
+  lists, as in `vector(vector(vector(element(A,r,k), k, 2) . [c,1], c, 2), r, 2)` with a
+  matrix `A`. Workaround: write one of the outer lists out entry by entry.
 
 ## 1.1.0 — 2026-12-22
 
