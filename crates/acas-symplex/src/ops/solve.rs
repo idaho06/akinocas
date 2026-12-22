@@ -132,30 +132,12 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
             warning: None,
         });
     }
-    // Set when symplex refuses the equation and our own polynomial roots find none either:
-    // the echo is returned instead of the error (see [`echo_entry`]).
-    let mut echo_on_failure = false;
-    let roots = match or_no_solution(|| match equation_ex.solve(&var) {
-        Err(e @ SymplexError::ComputationFailed { .. }) => {
-            match poly_roots::symbolic_poly_roots(&equation_ex, &var) {
-                Some(roots) => Ok(roots),
-                None => {
-                    echo_on_failure = true;
-                    Err(e)
-                }
-            }
-        }
-        Ok(roots) => Ok(poly_roots::complete_roots(&equation_ex, &var, &roots).unwrap_or(roots)),
-        Err(e) => Err(e),
-    }) {
-        Ok(roots) => roots,
-        Err(EngineError::Math(_)) if echo_on_failure => {
-            match scaled_roots(&ctx, expr, unknown, settings)? {
-                Some(roots) => roots,
-                None => return echo_response(&equation_ast, &equation_ex, &var),
-            }
-        }
-        Err(e) => return Err(e),
+    let roots = match found_roots(&equation_ex, &var)? {
+        Some(roots) => roots,
+        None => match scaled_roots(&ctx, expr, unknown, settings)? {
+            Some(roots) => roots,
+            None => return echo_response(&equation_ast, &equation_ex, &var),
+        },
     };
     let roots = if real_abs {
         match checked_abs_roots(&equation_ast, unknown, roots, settings)? {
@@ -173,7 +155,31 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     Ok(output)
 }
 
-/// The principal solutions of an equation symplex solves only in a scaled unknown (see
+/// The roots of `equation_ex = 0`, empty when there is no solution. `None` when symplex
+/// refuses the equation and our own polynomial roots find none either.
+fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
+    let mut none_found = false;
+    let roots = or_no_solution(|| match equation_ex.solve(var) {
+        Err(e @ SymplexError::ComputationFailed { .. }) => {
+            match poly_roots::symbolic_poly_roots(equation_ex, var) {
+                Some(roots) => Ok(roots),
+                None => {
+                    none_found = true;
+                    Err(e)
+                }
+            }
+        }
+        Ok(roots) => Ok(poly_roots::complete_roots(equation_ex, var, &roots).unwrap_or(roots)),
+        Err(e) => Err(e),
+    });
+    match roots {
+        Ok(roots) => Ok(Some(roots)),
+        Err(EngineError::Math(_)) if none_found => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The principal solutions of an equation solvable only in a scaled unknown (see
 /// [`AngleScale`]), in a context that has the unknown declared.
 fn scaled_roots(
     ctx: &Context,
@@ -185,9 +191,9 @@ fn scaled_roots(
         return Ok(None);
     };
     let equation_ex = equation(&scale.equation)?.to_ex(ctx, settings)?;
-    match equation_ex.solve(&ctx.symbol(unknown)) {
-        Ok(roots) if !roots.is_empty() => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
-        _ => Ok(None),
+    match found_roots(&equation_ex, &ctx.symbol(unknown))? {
+        Some(roots) => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
+        None => Ok(None),
     }
 }
 

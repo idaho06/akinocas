@@ -7,6 +7,7 @@ use acas_expr::build::sym;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use symplex::eq::Equation;
+use symplex::expr::Ex;
 use symplex::tree::ExprTree;
 
 use super::any_node;
@@ -59,6 +60,7 @@ fn check_eq(
 ) -> EngineResponse {
     let lhs_ex = to_ex(ctx, lhs, settings)?;
     let rhs_ex = to_ex(ctx, rhs, settings)?;
+    let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
     if equal == Some(true) || identity == Some(true) {
@@ -67,34 +69,27 @@ fn check_eq(
         verdict(false)
     } else if identity == Some(false) {
         echo(expr, &depends_note(expr))
-    } else if expands_to_zero(expr, lhs, rhs, ctx, settings)? {
+    } else if expands_to_zero(expr, &difference, ctx) {
         verdict(true)
     } else {
         echo(expr, "could not decide")
     }
 }
 
-/// Whether `lhs - rhs` of the trigonometric relation `expr` is `0` once its angle functions are
-/// expanded (see [`super::trig::expand`]). Symplex's equality test leaves open identities such
-/// as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`. Only a proof of equality counts: a difference
-/// that stays says nothing.
-fn expands_to_zero(
-    expr: &Expr,
-    lhs: &Expr,
-    rhs: &Expr,
-    ctx: &symplex::context::Context,
-    settings: &EvalSettings,
-) -> Result<bool, EngineError> {
+/// Whether `difference`, the left side of the trigonometric relation `expr` minus its right
+/// side, is `0` once its angle functions are expanded (see [`super::trig::expand`]). Symplex's
+/// equality test leaves open identities such as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`.
+/// Only a proof of equality counts: a difference that stays says nothing.
+fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
     let has_angle_function = any_node(expr, &|node| {
         matches!(node, Expr::Node(Head::Fn(name), _)
             if ANGLE_FUNCTIONS.contains(&name.as_str()))
     });
-    if !has_angle_function {
-        return Ok(false);
-    }
-    let difference = to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?;
-    let expanded = super::trig::expand(ctx, &difference).expand();
-    Ok(expanded.equals(&ctx.int(0)) == Some(true))
+    has_angle_function
+        && super::trig::expand(ctx, difference)
+            .expand()
+            .equals(&ctx.int(0))
+            == Some(true)
 }
 
 /// `≠`: decided from the equality of the two sides, and only between numbers — with a

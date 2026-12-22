@@ -255,7 +255,7 @@ fn floor_mod(a: &BigInt, b: &BigInt) -> BigInt {
 
 /// The greatest common divisor of `a` and `b`, never negative (Euclid's algorithm on the
 /// magnitudes).
-fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
+pub(crate) fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
     let mut a = abs(a);
     let mut b = abs(b);
     while b.sign() != Sign::NoSign {
@@ -267,7 +267,7 @@ fn gcd(a: &BigInt, b: &BigInt) -> BigInt {
 }
 
 /// The least common multiple of `a` and `b`, never negative; `0` when either is `0`.
-fn lcm(a: &BigInt, b: &BigInt) -> BigInt {
+pub(crate) fn lcm(a: &BigInt, b: &BigInt) -> BigInt {
     if a.sign() == Sign::NoSign || b.sign() == Sign::NoSign {
         BigInt::ZERO
     } else {

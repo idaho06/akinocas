@@ -5,13 +5,16 @@
 //! order of interval limits stands.
 
 use acas_engine::{EngineError, EvalSettings};
-use acas_expr::names::ANGLE_FUNCTIONS;
-use acas_expr::{Expr, Head, Name, substitute};
+use acas_expr::build::{div, int, sym};
+use acas_expr::{Expr, substitute};
+use num_bigint::BigInt;
 use symplex::context::Context;
 use symplex::expr::Ex;
 
-use crate::context::{from_ex, linear_only_in_angles, new_context, to_ex};
-use crate::present::contains_sym;
+use crate::context::{from_ex, linear_angle_terms, new_context, to_ex};
+
+use super::integers::{gcd, lcm};
+use super::simplify::numeric_value;
 
 /// An equation rewritten in the scaled unknown `c x`.
 pub(crate) struct AngleScale {
@@ -26,38 +29,41 @@ impl AngleScale {
     /// angle functions and its coefficients are rational multiples of one constant that is not
     /// rational. `c` makes the new coefficients coprime integers.
     pub(crate) fn of(equation: &Expr, unknown: &str, settings: &EvalSettings) -> Option<Self> {
-        if !linear_only_in_angles(equation, unknown) {
-            return None;
-        }
-        let mut terms = Vec::new();
-        coefficients(equation, unknown, &mut terms);
+        let one = [(sym(unknown), int(1))];
         let ctx = new_context();
-        let terms = terms
-            .iter()
-            .map(|term| Some(to_ex(&ctx, term, settings).ok()?.simplify()))
+        let terms = linear_angle_terms(equation, unknown)?
+            .into_iter()
+            .map(|term| {
+                Some(
+                    to_ex(&ctx, &substitute(term, &one), settings)
+                        .ok()?
+                        .simplify(),
+                )
+            })
             .collect::<Option<Vec<Ex>>>()?;
         let first = terms.first()?;
         let sign = first.eval_f64().ok().filter(|value| *value != 0.0)?;
         // The greatest common divisor of the ratios to the first coefficient: the gcd of
         // their numerators over the lcm of their denominators.
-        let (mut numerator, mut denominator) = (0_i64, 1_i64);
+        let (mut numerator, mut denominator) = (BigInt::ZERO, BigInt::from(1));
         for term in &terms {
             if !term.is_constant() {
                 return None;
             }
-            let (n, d) = (term.clone() / first.clone()).simplify().as_numer_denom();
-            let (n, d) = (n.as_i64()?, d.as_i64()?);
-            numerator = gcd(numerator, n)?;
-            denominator = (denominator / gcd(denominator, d)?).checked_mul(d.checked_abs()?)?;
+            let ratio = from_ex(&(term.clone() / first.clone()).simplify()).ok()?;
+            let ratio = numeric_value(&ratio)?;
+            numerator = gcd(&numerator, ratio.numer());
+            denominator = lcm(&denominator, ratio.denom());
         }
         let numerator = if sign < 0.0 { -numerator } else { numerator };
-        let factor = (first.clone() * ctx.rational(numerator, denominator)).simplify();
+        let ratio = div(Expr::Int(numerator), Expr::Int(denominator));
+        let factor = (first.clone() * to_ex(&ctx, &ratio, settings).ok()?).simplify();
         if factor.is_rational() == Some(true) {
             return None;
         }
         let factor = from_ex(&factor).ok()?;
-        let name = Expr::Sym(Name::new(unknown));
-        let scaled = Expr::Node(Head::Div, vec![name.clone(), factor.clone()]);
+        let name = sym(unknown);
+        let scaled = div(name.clone(), factor.clone());
         Some(AngleScale {
             equation: substitute(equation, &[(name, scaled)]),
             factor,
@@ -87,40 +93,4 @@ impl AngleScale {
             .map(|value| (value.clone() / factor.clone()).expand().simplify())
             .collect())
     }
-}
-
-/// The coefficient of `unknown` in every angle argument term of `expr` that holds it.
-fn coefficients(expr: &Expr, unknown: &str, found: &mut Vec<Expr>) {
-    let Expr::Node(head, children) = expr else {
-        return;
-    };
-    if let Head::Fn(name) = head
-        && ANGLE_FUNCTIONS.contains(&name.as_str())
-    {
-        let one = [(Expr::Sym(Name::new(unknown)), Expr::Int(1.into()))];
-        for child in children {
-            let terms = match child {
-                Expr::Node(Head::Add, terms) => terms.as_slice(),
-                other => std::slice::from_ref(other),
-            };
-            found.extend(
-                terms
-                    .iter()
-                    .filter(|term| contains_sym(term, unknown))
-                    .map(|term| substitute(term, &one)),
-            );
-        }
-    }
-    for child in children {
-        coefficients(child, unknown, found);
-    }
-}
-
-/// The greatest common divisor, non-negative; `None` when it does not fit.
-fn gcd(a: i64, b: i64) -> Option<i64> {
-    let (mut a, mut b) = (a.checked_abs()?, b.checked_abs()?);
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    Some(a)
 }
