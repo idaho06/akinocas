@@ -1,6 +1,7 @@
 //! The definitions an engine request carries.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::EngineError;
 use acas_expr::ast::BinderRole;
@@ -43,6 +44,11 @@ impl Env {
     ///   Free names of the body are still captured by an enclosing binder of the call. The result
     ///   is then expanded further. A call with another arity, or of an undefined function,
     ///   stays as it is (its arguments are expanded).
+    /// - An argument's free name is not captured by the index of a `sum`, `prod` or `vector` in
+    ///   the body, unless that index is a parameter: the index is renamed first, to the old name
+    ///   followed by `_1`, `_2`, …, the first that the call does not use. With
+    ///   `h(p) := vector(r + p, r, 3)`, `h(r)` becomes `vector(r_1 + r, r_1, 3)`. Every other
+    ///   binder captures the name.
     /// - A parameter that the body uses as a bound variable, itself or through another defined
     ///   function, keeps the name passed for it unexpanded in all of that call's arguments:
     ///   with `x := 3` and `slope(u, t) := diff(u, t)`, `slope(x^2, x)` becomes `diff(x^2, x)`.
@@ -159,8 +165,9 @@ impl Env {
                         && let Some((params, value)) = lookup.function(name, children.len())
                     {
                         enter(stack, name)?;
+                        let value = free_the_arguments(value, params, &walked);
                         let pairs: Vec<(Expr, Expr)> = params.iter().cloned().zip(walked).collect();
-                        let body = acas_expr::substitute_text(value, &pairs);
+                        let body = acas_expr::substitute_text(&value, &pairs);
                         let expanded = self.walk(&body, lookup, stack, shadowed, steps)?;
                         stack.pop();
                         Ok(expanded)
@@ -286,6 +293,120 @@ impl<'a> Lookup<'a> {
     /// when every parameter is a symbol; `None` for any other target or arity.
     fn function(&self, name: &Name, arity: usize) -> Option<(&'a [Expr], &'a Expr)> {
         self.functions.get(&(name, arity)).copied()
+    }
+}
+
+/// `body` with each generator index that would capture a free name of `args` renamed, the
+/// indices named by `params` excepted: those take the argument itself.
+fn free_the_arguments<'a>(body: &'a Expr, params: &[Expr], args: &[Expr]) -> Cow<'a, Expr> {
+    // Most bodies have no generator, and the arguments, which can be large, then need no walk.
+    if !has_generator(body) {
+        return Cow::Borrowed(body);
+    }
+    let captured: BTreeSet<&Name> = args.iter().flat_map(free_variable_names).collect();
+    let mut taken = BTreeSet::new();
+    for expr in params.iter().chain(args).chain([body]) {
+        collect_names(expr, &mut taken);
+    }
+    let mut renamed = body.clone();
+    rename_indices(&mut renamed, params, &captured, &mut taken);
+    Cow::Owned(renamed)
+}
+
+/// Whether `head` is a generator, whose index is renamed rather than left to capture.
+fn is_generator(head: &Head) -> bool {
+    match head {
+        Head::Sum | Head::Product => true,
+        Head::Fn(name) => name.as_str() == "vector",
+        _ => false,
+    }
+}
+
+/// Whether `expr` holds a generator at any depth.
+fn has_generator(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(head, children) => is_generator(head) || children.iter().any(has_generator),
+        _ => false,
+    }
+}
+
+/// Adds every name in `expr`, bound or free, to `names`.
+fn collect_names(expr: &Expr, names: &mut BTreeSet<Name>) {
+    match expr {
+        Expr::Sym(name) => {
+            names.insert(name.clone());
+        }
+        Expr::Node(_, children) => {
+            for child in children {
+                collect_names(child, names);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Renames, inner generators first, each index in `expr` that is in `captured` and is not one of
+/// `params`, to a name outside `taken`, which gains it.
+fn rename_indices(
+    expr: &mut Expr,
+    params: &[Expr],
+    captured: &BTreeSet<&Name>,
+    taken: &mut BTreeSet<Name>,
+) {
+    let Expr::Node(head, children) = expr else {
+        return;
+    };
+    for child in children.iter_mut() {
+        rename_indices(child, params, captured, taken);
+    }
+    if !is_generator(head) {
+        return;
+    }
+    // The bounds, from child 2 on, are outside the binding.
+    let [body, Expr::Sym(index), ..] = children.as_mut_slice() else {
+        return;
+    };
+    if !captured.contains(index)
+        || params
+            .iter()
+            .any(|p| matches!(p, Expr::Sym(n) if n == index))
+    {
+        return;
+    }
+    let mut suffix = 1_usize;
+    let fresh = loop {
+        let candidate = Name::new(format!("{}_{suffix}", index.as_str()));
+        if !taken.contains(&candidate) {
+            break candidate;
+        }
+        suffix += 1;
+    };
+    taken.insert(fresh.clone());
+    rename_free(body, index, &fresh);
+    *index = fresh;
+}
+
+/// Renames the free occurrences of `from` in `expr` to `to`: a binder of `from` inside keeps its
+/// body and variable.
+fn rename_free(expr: &mut Expr, from: &Name, to: &Name) {
+    if matches!(expr, Expr::Sym(name) if name == from) {
+        *expr = Expr::Sym(to.clone());
+        return;
+    }
+    let binds = expr.bound_variables().contains(&from);
+    let roles: Vec<Option<BinderRole>> = match expr {
+        Expr::Node(_, children) => (0..children.len()).map(|i| expr.binder_role(i)).collect(),
+        _ => return,
+    };
+    let Expr::Node(_, children) = expr else {
+        return;
+    };
+    for (child, role) in children.iter_mut().zip(roles) {
+        match role {
+            Some(BinderRole::Direction) => {}
+            Some(BinderRole::Body | BinderRole::BoundVariable) if binds => {}
+            _ => rename_free(child, from, to),
+        }
     }
 }
 
