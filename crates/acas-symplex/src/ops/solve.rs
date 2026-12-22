@@ -17,7 +17,7 @@ use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
 use crate::context::{
-    declare, declare_except, from_ex, has_free_variable, math, new_context, single_var,
+    declare, declare_except, free_names, from_ex, has_free_variable, math, new_context, single_var,
     target_vars, to_ex,
 };
 use crate::present::{contains_sym, present};
@@ -55,6 +55,35 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         },
         _ => solve_equation(expr, vars, settings),
     }
+}
+
+/// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
+/// names: the answer "no solutions" would be about another question. `asked` is the equation
+/// before evaluation, so an unknown that cancels while a determinant is evaluated still occurs;
+/// `evaluated` tells an equation from a system, whose unheld unknowns are arbitrary constants.
+pub(crate) fn refuse_absent_unknown(
+    asked: &Expr,
+    evaluated: &Expr,
+    vars: &[Name],
+) -> Result<(), EngineError> {
+    let [unknown] = vars else {
+        return Ok(());
+    };
+    let system = match evaluated {
+        Expr::Node(Head::Vector, _) => true,
+        Expr::Node(Head::Eq, sides) => sides
+            .iter()
+            .any(|side| matches!(side, Expr::Node(Head::Vector | Head::Matrix, _))),
+        _ => false,
+    };
+    let names = free_names(asked);
+    if system || names.is_empty() || names.contains(unknown.as_str()) {
+        return Ok(());
+    }
+    Err(EngineError::Unsupported(format!(
+        "{} does not occur in the equation",
+        unknown.as_str()
+    )))
 }
 
 /// True when `expr` is a vector.
@@ -307,7 +336,16 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     if let Ok(solution) = linsolve(&equations, &reversed) {
         return linear_solution(&ctx, &unknowns, &var_exs, solution);
     }
-    let solutions = or_no_solution(|| solve_system_ex(&equations, &var_exs))?;
+    let solutions = match solve_system_ex(&equations, &var_exs) {
+        Err(SymplexError::ComputationFailed { .. }) => {
+            return Err(EngineError::Math(
+                "this system cannot be solved: it is neither linear nor a polynomial system \
+                 the solver handles"
+                    .into(),
+            ));
+        }
+        answer => or_no_solution(|| answer)?,
+    };
     if solutions.is_empty() {
         return no_solutions();
     }

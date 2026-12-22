@@ -73,12 +73,19 @@ impl Engine for SymplexEngine {
         }
         let settings = radian.as_ref().unwrap_or(session);
         let op = evaluate_lists(op, settings)?;
-        // An undecided Check echoes the relation as asked, not as evaluated.
-        let asked =
-            matches!(op, EngineOp::Check(_)).then(|| evaluate_integers(op.clone(), settings));
+        // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
+        // unknown of Solve occurs in it even when evaluating it cancels the unknown.
+        let asked = matches!(
+            op,
+            EngineOp::Check(_) | EngineOp::Solve { .. } | EngineOp::SolveGeneral { .. }
+        )
+        .then(|| op.clone());
         let mut warnings = Vec::new();
         let op = evaluate_operands(op, settings, &mut warnings)?;
         let op = evaluate_integers(op, settings);
+        if let Some(asked) = &asked {
+            refuse_absent_unknown(asked.expr(), &op)?;
+        }
         let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
                 evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
@@ -104,9 +111,10 @@ impl Engine for SymplexEngine {
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
         if let Some(asked) = asked
+            && matches!(op, EngineOp::Check(_))
             && output.note.is_some()
         {
-            output.results = vec![asked.expr().clone()];
+            output.results = vec![evaluate_integers(asked, settings).expr().clone()];
         }
         if !warnings.is_empty() {
             warnings.extend(output.warning.take());
@@ -249,6 +257,17 @@ fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> 
     })?;
     let output = ops::approximate::run(&simplified, digits, settings)?;
     Ok(EngineOutput { warning, ..output })
+}
+
+/// Refuses a Solve or SolveGeneral of `op`, evaluated, whose unknown `asked` does not hold (see
+/// [`ops::solve::refuse_absent_unknown`]).
+fn refuse_absent_unknown(asked: &Expr, op: &EngineOp) -> Result<(), EngineError> {
+    let vars = match op {
+        EngineOp::Solve { vars, .. } => vars.as_slice(),
+        EngineOp::SolveGeneral { var, .. } => var.as_slice(),
+        _ => return Ok(()),
+    };
+    ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
 }
 
 /// The operation with the lists, matrices and integrals of its expressions evaluated (see

@@ -12,7 +12,7 @@ use acas_expr::build::{int, node, sym};
 use acas_expr::lexer::{TokenKind, lex};
 use acas_expr::names::{
     DECLARATION_DOMAINS, DECLARATION_INTERVALS, capitalize_first, constant_meaning,
-    reserved_bound_variable, reserved_variable_message,
+    greek_letter_name, reserved_bound_variable, reserved_variable_message,
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::radix::RADIX_TEN;
@@ -498,7 +498,7 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
         },
         McpOp::SolveGeneral { var, lower, upper } => EngineOp::SolveGeneral {
             expr,
-            var: var.as_deref().map(Name::new),
+            var: var.as_deref().map(unknown_name),
             interval: parsed_limits(state, lower, upper)?,
         },
         McpOp::Check => EngineOp::Check(expr),
@@ -1786,7 +1786,13 @@ fn entry_refs(state: &AppState, text: &str) -> Vec<EntryId> {
 
 /// The variable names given as strings, as the engine's names.
 fn names(vars: &[String]) -> Vec<Name> {
-    vars.iter().map(|var| Name::new(var.as_str())).collect()
+    vars.iter().map(|var| unknown_name(var)).collect()
+}
+
+/// The name an argument that names a variable stands for: a lone Greek letter is the name typed
+/// expressions read it as.
+fn unknown_name(var: &str) -> Name {
+    Name::new(greek_letter_name(var).unwrap_or(var))
 }
 
 /// The factor `amount` word as a [`FactorAmount`]; the shared parser in [`run`] (anything
