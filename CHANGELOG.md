@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.1.1 — unreleased
+
+### Fixed
+
+- A name passed to a defined function is not captured by the index of a `sum`, `prod` or
+  `vector` in its body: with `h(p) := vector(r+p, r, 3)`, `h(r)` gave `[2, 4, 6]`.
+- `solve`, `solve_general`, `factor`, `expand` and `check` evaluate matrix products, matrix
+  functions and, where they apply, integrals and `vector(…)` lists before working, so
+  `solve([[1,0],[0,1]] . [x,y] = [1,2])` and `solve(det([[k,1],[1,1]]) = 0)` answer.
+- `solve` takes an equation between two matrices, and `check` compares matrices and vectors
+  entry by entry.
+- `det` of a matrix whose rows are computed (`[[1,0]*2, [0,1]]`), also through a definition, and
+  `det` inside a `vector(…)` list.
+- A vector or matrix divided by a number evaluates.
+- `piecewise` with vector or matrix values no longer answers with an internal error.
+- `solve` for a name that the equation does not hold says so instead of "No solutions found".
+- MCP: `solve` and `solve_general` read a Greek letter as a variable name (`α` is `alpha`).
+- A system of equations that cannot be solved says so without internal names.
+
+### Changed
+
+- The index of a `sum`, `prod` or `vector` in a definition is renamed when an argument holds its
+  name. A definition that relied on the caller's variable being that index behaves differently.
+- `eigenvalues` lists a repeated eigenvalue as many times as its multiplicity.
+- `lambda` is a known name in character mode, as `alpha` and `mu` are: it is λ, not the product
+  `l·a·m·b·d·a`.
+- New built-in `charpoly(M)` and `charpoly(M, x)`: the characteristic polynomial
+  `det(M - x*I)`, with `x` equal to `w` when left out.
+
 ## 1.1.0 — 2026-12-22
 
 ### New

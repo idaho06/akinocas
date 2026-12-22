@@ -247,6 +247,11 @@ From lowest to highest:
   parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
   `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `i`, `inf`
   cannot be defined or used as parameters; the right side may be a relation (`eq := x^2 = 4`).
+- **S3b** A call replaces the parameters in the body by the arguments, also as the variable of a
+  binder: with `g(x) := diff(x^3, x)`, `g(y)` is `diff(y^3, y)`. A name in an argument is not
+  taken by the index of a `sum`, `prod` or `vector` of the body: the index is renamed with `_1`,
+  `_2`, …, so with `h(p) := vector(r + p, r, 3)`, `h(r)` is `[r+1, r+2, r+3]`. An index that is
+  itself a parameter takes the argument. Integrals, limits and the other binders keep the name.
 - **S5** Declarations:
   `x :∈ Real (0, ∞)`, also typed `x :epsilon Real (0, inf)`.
   Only the whole input. The left side is one name, read in word mode as for `:=`, and not a
