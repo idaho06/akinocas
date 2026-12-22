@@ -1012,13 +1012,13 @@ fn substitute_entry(
     });
     match parsed {
         Ok((expr, pairs)) => {
-            let substituted = match as_reloaded(&substitute(&expr, &pairs)) {
-                Ok(substituted) => substituted,
-                Err(error) => return send(reply, McpReply::Text(Err(error.to_string()))),
-            };
+            let substituted = substitute(&expr, &pairs);
             // A transient call replies the result's canonical text alone; no entry is appended.
             if transient {
-                send(reply, McpReply::Text(Ok(result_text(state, &substituted))));
+                let text = as_reloaded(&substituted)
+                    .map(|result| result_text(state, &result))
+                    .map_err(|error| error.to_string());
+                send(reply, McpReply::Text(text));
                 return;
             }
             let provenance = Provenance::Command {

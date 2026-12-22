@@ -461,13 +461,7 @@ pub(crate) fn apply_command(
     } else if let Some(built) = built {
         match build::as_reloaded(&built) {
             Err(error) => {
-                state.error(run::error_message(
-                    state,
-                    &spec.name,
-                    job_target.source,
-                    job_target.selection.as_ref(),
-                    &error,
-                ));
+                run::refused(state, &spec.name, &job_target, &error);
                 Some(Vec::new())
             }
             Ok(built) if then => Some(run::run_built_then(state, spec, built, job_target)),

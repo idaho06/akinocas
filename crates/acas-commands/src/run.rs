@@ -878,7 +878,12 @@ fn finish_command(
                 match put_back_and_append(state, command, &target, rewrite, result) {
                     Ok(id) => first = first.or(Some(id)),
                     Err(error) => {
-                        refused(state, registry, command, &target, &error);
+                        refused(
+                            state,
+                            registry.display_name(command.as_str()),
+                            &target,
+                            &error,
+                        );
                         return (Vec::new(), first);
                     }
                 }
@@ -916,7 +921,12 @@ fn finish_command(
             {
                 Ok(first) => first,
                 Err(error) => {
-                    refused(state, registry, command, &target, &error);
+                    refused(
+                        state,
+                        registry.display_name(command.as_str()),
+                        &target,
+                        &error,
+                    );
                     return (Vec::new(), None);
                 }
             };
@@ -926,17 +936,16 @@ fn finish_command(
     }
 }
 
-/// Shows why the result of `command` run on `target` is not appended.
-fn refused(
+/// Shows why the result of the command `name` run on `target` is not appended.
+pub(crate) fn refused(
     state: &mut AppState,
-    registry: &Registry,
-    command: &CommandId,
+    name: &str,
     target: &JobTarget,
     error: &ParseErrorKind,
 ) {
     state.error(error_message(
         state,
-        registry.display_name(command.as_str()),
+        name,
         target.source,
         target.selection.as_ref(),
         error,
