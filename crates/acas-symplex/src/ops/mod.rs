@@ -26,8 +26,31 @@ pub(crate) mod solve;
 pub(crate) mod solve_general;
 pub(crate) mod trig;
 
-use acas_engine::EngineError;
+use acas_engine::{EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
+
+/// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
+/// pass on each node and, with `calculus`, the calculus pass before it, which collects its
+/// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
+/// factor changes the solutions of an equation.
+pub(crate) fn evaluate_operands(
+    expr: &Expr,
+    settings: &EvalSettings,
+    mut calculus: Option<&mut Vec<String>>,
+) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_operands(child, settings, calculus.as_deref_mut()))
+        .collect::<Result<_, _>>()?;
+    let mut node = Expr::Node(head.clone(), children);
+    if let Some(warnings) = calculus {
+        node = calculus::eval(node, settings, warnings)?;
+    }
+    matrix::eval(node, settings)
+}
 
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary

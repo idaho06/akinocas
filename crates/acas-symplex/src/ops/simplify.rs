@@ -61,7 +61,7 @@ pub(crate) fn run(
 
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
 /// walk collected none, so two fallbacks in one expression warn once.
-fn joined_warnings(warnings: &[String]) -> Option<String> {
+pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
     let mut seen = BTreeSet::new();
     let distinct: Vec<&str> = warnings
         .iter()

@@ -85,6 +85,24 @@ pub(crate) fn evaluate(
     }
 }
 
+/// `expr` with every `vector(..)` generator replaced by its list, inner ones first, and every
+/// other command left as a call.
+pub(crate) fn evaluate_vectors(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_vectors(child, settings))
+        .collect::<Result<Vec<_>, _>>()?;
+    if matches!(head, Head::Fn(name) if name.as_str() == "vector")
+        && let Some(list) = eval_vector(&children, settings)?
+    {
+        return Ok(list);
+    }
+    Ok(Expr::Node(head.clone(), children))
+}
+
 /// Whether `expr` has a list generator or command function node anywhere.
 pub(crate) fn contains_command(expr: &Expr) -> bool {
     match expr {

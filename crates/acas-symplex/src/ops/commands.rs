@@ -25,7 +25,9 @@ pub(crate) fn eval_solve(
     let Some(unknowns) = unknowns_of(vars) else {
         return Ok(None);
     };
-    let output = super::solve::run(eq, &unknowns, settings)?;
+    // The call has no channel for the calculus warnings, as it has none for the solve's own.
+    let eq = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
+    let output = super::solve::run(&eq, &unknowns, settings)?;
     Ok(Some(solutions_node(output.results)))
 }
 
@@ -68,7 +70,8 @@ pub(crate) fn eval_factor(
     let [arg] = children else {
         return Ok(None);
     };
-    let output = super::factor::run(arg, FactorAmount::Rational, &[], settings)?;
+    let arg = super::evaluate_operands(arg, settings, None)?;
+    let output = super::factor::run(&arg, FactorAmount::Rational, &[], settings)?;
     Ok(Some(single_result(output.results)?))
 }
 
@@ -82,6 +85,7 @@ pub(crate) fn eval_expand(
     let [arg] = children else {
         return Ok(None);
     };
-    let output = super::expand::run(arg, &[], settings)?;
+    let arg = super::evaluate_operands(arg, settings, None)?;
+    let output = super::expand::run(&arg, &[], settings)?;
     Ok(Some(single_result(output.results)?))
 }
