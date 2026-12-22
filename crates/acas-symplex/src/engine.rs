@@ -102,7 +102,10 @@ impl Engine for SymplexEngine {
                     output => output,
                 }
             }
-            EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
+            EngineOp::Solve { expr, vars } => {
+                let asked = asked.as_ref().map_or(expr, |op| op.expr());
+                ops::solve::run(expr, asked, vars, settings)
+            }
             EngineOp::SolveGeneral {
                 expr,
                 var,

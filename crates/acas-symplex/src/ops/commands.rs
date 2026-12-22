@@ -28,7 +28,7 @@ pub(crate) fn eval_solve(
     // The call has no channel for the calculus warnings, as it has none for the solve's own.
     let evaluated = super::evaluate_operands(eq, settings, Some(&mut Vec::new()))?;
     super::solve::refuse_absent_unknown(eq, &evaluated, &unknowns)?;
-    let output = super::solve::run(&evaluated, &unknowns, settings)?;
+    let output = super::solve::run(&evaluated, eq, &unknowns, settings)?;
     Ok(Some(solutions_node(output.results)))
 }
 

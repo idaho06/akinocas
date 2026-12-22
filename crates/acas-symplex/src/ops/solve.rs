@@ -41,18 +41,31 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// (see [`matrix_equation`]), anything else a single equation —
 /// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
 /// [`super::inequality::solve_inequality`]). See [`solve_equation`] and [`solve_system`].
-pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+///
+/// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
+/// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
+pub(crate) fn run(
+    expr: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> EngineResponse {
+    let with_asked_names = |system: &Expr| {
+        let mut names = free_names(system);
+        names.extend(free_names(asked));
+        solve_system(system, names, vars, settings)
+    };
     match expr {
-        Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
+        Expr::Node(Head::Vector, _) => solve_system(expr, free_names(expr), vars, settings),
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
             [lhs, rhs]
                 if matches!(lhs, Expr::Node(Head::Matrix, _))
                     || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
             {
-                solve_system(&matrix_equation(lhs, rhs)?, vars, settings)
+                with_asked_names(&matrix_equation(lhs, rhs)?)
             }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                solve_system(&vector_equation(lhs, rhs)?, vars, settings)
+                with_asked_names(&vector_equation(lhs, rhs)?)
             }
             _ => solve_equation(expr, vars, settings),
         },
@@ -305,7 +318,7 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// inequality as an element of a system (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
 /// they are declared complex in either domain, like a single equation's unknown. When
-/// `vars` is empty and the vector has more free names than equations, the unknowns must be
+/// `vars` is empty the unknowns are `free`; when those are more than the equations, the unknowns must be
 /// named, so the system is refused with an `Unsupported` error instead of an answer about
 /// the wrong variables.
 ///
@@ -318,17 +331,21 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// through to the general path. Every solution of the general path gives one result
 /// `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution gives an empty
 /// result with a note.
-fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+fn solve_system(
+    system: &Expr,
+    free: BTreeSet<&str>,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> EngineResponse {
     let Expr::Node(Head::Vector, items) = system else {
         return Err(EngineError::Internal(
             "a system of equations is a vector".into(),
         ));
     };
-    // The unknowns: the given `vars` in their order when there are any, else the free
-    // variables of the vector, alphabetical (see [`target_vars`]); more free names than
-    // equations without a choice leaves the unknowns unnamed.
+    // The unknowns: the given `vars` in their order when there are any, else `free`,
+    // alphabetical; more free names than equations without a choice leaves the unknowns
+    // unnamed.
     let unknowns: Vec<&str> = if vars.is_empty() {
-        let free = target_vars(system, vars);
         if free.len() > items.len() {
             return Err(EngineError::Unsupported(
                 "name the unknowns: the system has more variables than equations (use vars)".into(),
@@ -750,7 +767,7 @@ mod tests {
     fn run_solves_a_vector_equality_element_wise() {
         let expr = parse_canonical("[x^2 - 1, y - 2] = [0, 0]").unwrap();
         let vars = [Name::new("x"), Name::new("y")];
-        let output = run(&expr, &vars, &EvalSettings::default()).unwrap();
+        let output = run(&expr, &expr, &vars, &EvalSettings::default()).unwrap();
         let texts: Vec<String> = output.results.iter().map(print_canonical).collect();
         assert_eq!(texts, ["[x = 1, y = 2]", "[x = -1, y = 2]"]);
     }
@@ -759,7 +776,7 @@ mod tests {
     fn run_refuses_a_vector_inequality() {
         let expr = parse_canonical("[x, y] /= [0, 0]").unwrap();
         let vars = [Name::new("x")];
-        let err = run(&expr, &vars, &EvalSettings::default()).unwrap_err();
+        let err = run(&expr, &expr, &vars, &EvalSettings::default()).unwrap_err();
         assert_eq!(
             err,
             EngineError::Unsupported("solving ≠ is not available yet".into())
