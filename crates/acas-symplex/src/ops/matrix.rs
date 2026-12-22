@@ -381,16 +381,17 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     from_matrix(&rref, false)
 }
 
-/// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, one per distinct eigenvalue
-/// in symplex's order. A vector or a non-square matrix is a math error.
+/// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, each eigenvalue as often as
+/// its multiplicity, in symplex's order. A vector or a non-square matrix is a math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
     let w = sym("w");
-    let items = pairs
-        .into_iter()
-        .map(|(value, _multiplicity)| Ok(eq(w.clone(), from_ex(&value)?)))
-        .collect::<Result<Vec<_>, EngineError>>()?;
+    let mut items = Vec::new();
+    for (value, multiplicity) in pairs {
+        let root = eq(w.clone(), from_ex(&value)?);
+        items.extend(std::iter::repeat_n(root, multiplicity));
+    }
     Ok(vector_node(items))
 }
 
