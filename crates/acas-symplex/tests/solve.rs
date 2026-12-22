@@ -467,6 +467,33 @@ fn a_system_that_cannot_be_solved_says_so_in_the_users_terms() {
 }
 
 #[test]
+fn a_system_with_infinitely_many_solutions_says_so_in_the_users_terms() {
+    const CANNOT_LIST: &str =
+        "this system has infinitely many solutions, which the solver cannot list";
+    // Without unknowns, `a` is one of them, so the advice is to name them.
+    let advised = format!(
+        "{CANNOT_LIST}; name the unknowns (use vars) so that other names count as parameters"
+    );
+    for (system, vars, expected) in [
+        (
+            "[-x = 0, a*x - y = 0, x + y = 0]",
+            &[][..],
+            advised.as_str(),
+        ),
+        ("[x^2 = 1, 0*z = 0]", &["x", "z"][..], CANNOT_LIST),
+    ] {
+        match run_in(EvalSettings::default(), system, vars) {
+            Err(EngineError::Math(message)) => assert_eq!(message, expected, "{system}"),
+            other => panic!("{system}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        solve("[-x = 0, a*x - y = 0, x + y = 0]", &["x", "y"]),
+        "[x = 0, y = 0]"
+    );
+}
+
+#[test]
 fn the_roots_of_a_characteristic_polynomial() {
     let mut roots: Vec<String> = solve("charpoly([[2, 0], [0, 3]]) = 0", &["w"])
         .split(" ; ")
