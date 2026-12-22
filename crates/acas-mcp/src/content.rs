@@ -162,6 +162,10 @@ or deleted; `entries` and `entry` show the current `#n`). A comment is an entry,
 the `#n` numbers; an empty one (`\"` alone) and a link to a missing entry are errors. No tool
 edits a comment: `undo`, then `append` it again.
 
+Library: `library` lists ready-made definitions by topic and, given a topic's id, loads them into
+the session (one undo step). Prefer them to formulas written from memory: each is tested on this
+engine. `simplify` a library call before you `plot` it.
+
 How to solve a problem — step by step, one entry per step, so the session reads as the solution:
 1. `declare` the variables' domains and `define` the given quantities as named constants (`a := 2`).
 2. `append` the governing equation or relation.

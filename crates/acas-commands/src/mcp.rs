@@ -35,6 +35,7 @@ use crate::declare_form::{NameError, checked_name_text, parse_declaration};
 use crate::display::display_style;
 use crate::env::env_from;
 use crate::files;
+use crate::library::{self, Item, Library};
 use crate::menu::Setting;
 use crate::plot::{compile_session_curve, drawable_range, parse_bound};
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
@@ -268,6 +269,12 @@ pub enum McpRequestKind {
     /// Start a new session like the window's New command, without the unsaved-changes form;
     /// refused while an engine job runs.
     Reset,
+    /// Without a topic, list the library's topics, one line each; with a topic's id, load it
+    /// as the Library menu does and reply one line per definition added.
+    Library {
+        /// The topic's id, or `None` for the list.
+        topic: Option<String>,
+    },
     /// Undo the last session change and reply the new entries list.
     Undo,
     /// Redo the last undone change and reply the new entries list.
@@ -681,6 +688,9 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             send(reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
         }
         McpRequestKind::Reset => reset_reply(state, reply),
+        McpRequestKind::Library { topic } => {
+            send(reply, McpReply::Text(library_text(state, topic.as_deref())));
+        }
         McpRequestKind::Undo => undo_redo_reply(state, true, reply),
         McpRequestKind::Redo => undo_redo_reply(state, false, reply),
         McpRequestKind::Settings => send(
@@ -707,6 +717,68 @@ fn entry_reply(
         Some(entry) => send(reply, make(n, entry)),
         None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
     }
+}
+
+/// The MCP `library`: the list of topics, or the load of one with a line for each definition
+/// added, `#n: signature — doc`, and one naming those already in the session. An unknown id
+/// is an error that lists the ids.
+fn library_text(state: &mut AppState, id: Option<&str>) -> Result<String, String> {
+    let catalog = Library::embedded()?;
+    let Some(id) = id else {
+        let lines: Vec<String> = catalog
+            .topics()
+            .iter()
+            .map(|topic| {
+                format!(
+                    "{} — {} ▸ {}: {}",
+                    topic.id,
+                    topic.area,
+                    topic.title,
+                    defined_names(topic.items.iter())
+                )
+            })
+            .collect();
+        return Ok(lines.join("\n"));
+    };
+    let Some(topic) = catalog.topic(id) else {
+        let ids: Vec<&str> = catalog.topics().iter().map(|t| t.id.as_str()).collect();
+        return Err(format!(
+            "unknown library topic {id}; the topics are: {}",
+            ids.join(", ")
+        ));
+    };
+    let loaded = library::load(state, topic)?;
+    let entries = state.session.entries();
+    let mut lines: Vec<String> = loaded
+        .added
+        .iter()
+        .filter_map(|&(entry, item)| {
+            let Item::Entry { doc, .. } = item else {
+                return None;
+            };
+            let n = entries.iter().position(|e| e.id == entry)? + 1;
+            Some(format!("#{n}: {} — {doc}", item.signature()?))
+        })
+        .collect();
+    if !loaded.present.is_empty() {
+        lines.push(format!(
+            "already in the session: {}",
+            defined_names(loaded.present.into_iter())
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// The names the definitions among `items` define, joined with `, `.
+fn defined_names<'a>(items: impl Iterator<Item = &'a Item>) -> String {
+    let names: Vec<String> = items
+        .filter_map(Item::signature)
+        .map(|signature| {
+            let name = signature.split('(').next().unwrap_or_default();
+            name.to_string()
+        })
+        .collect();
+    names.join(", ")
 }
 
 /// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
