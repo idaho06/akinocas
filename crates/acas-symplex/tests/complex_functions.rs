@@ -2,7 +2,8 @@
 //! numeric values, a variable that is not real keeping the call in its result (which parses back
 //! as the same function), and `phase` answering in radians in both angle modes. Inputs are
 //! canonical text. Results that are complex numbers are decided with `check`, so the test does
-//! not depend on the order of the terms of a sum.
+//! not depend on the order of the terms of a sum. Also that `i` is the imaginary unit in the
+//! real domain too, which is about the variables only.
 
 mod common;
 use common::canonical_one;
@@ -11,7 +12,7 @@ use acas_engine::{
     AngleUnit, CancelToken, Domain, Engine, EngineOp, EngineResponse, Env, EvalSettings,
     SimplifyOptions,
 };
-use acas_expr::{Expr, parse_canonical};
+use acas_expr::{Expr, parse_canonical, print_canonical};
 use acas_symplex::SymplexEngine;
 
 fn canon(text: &str) -> Expr {
@@ -148,4 +149,22 @@ fn the_relation_of_the_parts_is_decided() {
 #[test]
 fn the_phase_is_in_radians_in_degree_mode_too() {
     assert_eq!(simplify_in("phase(1+i)", degree()), "pi/4");
+}
+
+#[test]
+fn i_is_the_imaginary_unit_in_the_real_domain() {
+    for (input, expected) in [("i^2", "-1"), ("i^4", "1"), ("(1+i)^2", "2*i")] {
+        assert_eq!(simplify_in(input, real()), expected, "{input}");
+    }
+    let roots = run_op(
+        EngineOp::Solve {
+            expr: canon("x^2 = -1"),
+            vars: Vec::new(),
+        },
+        real(),
+    )
+    .expect("solve")
+    .results;
+    let texts: Vec<String> = roots.iter().map(print_canonical).collect();
+    assert_eq!(texts, ["x = i", "x = -i"]);
 }
