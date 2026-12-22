@@ -38,7 +38,7 @@ pub(crate) struct RelationError {
 /// - `piecewise(v1, c1, v2, c2, …)`: the conditions (the odd children, 0-based — the 2nd,
 ///   4th, … argument) stay relations; a relation in a value position is `RelationOperand`.
 /// - A chained relation is not a relation, but like one it stays only on its own, in a
-///   vector (a matrix row is not such a vector), on the right of `:=` or as `solve`'s
+///   vector, on the right of `:=` or as `solve`'s
 ///   equation argument; anywhere else it is `RelationOperand`.
 /// - Anything else with a relation inside is `RelationOperand`.
 ///

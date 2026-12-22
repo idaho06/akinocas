@@ -1603,8 +1603,7 @@ impl<'a> Parser<'a> {
         }
         let items = self.comma_list(Self::relation)?;
         self.expect(TokenKind::RBracket)?;
-        let is_matrix = are_matrix_rows(items.iter().map(|(row, _)| row));
-        let head = if is_matrix {
+        let head = if are_matrix_rows(items.iter().map(|(row, _)| row)) {
             Head::Matrix
         } else {
             Head::Vector
