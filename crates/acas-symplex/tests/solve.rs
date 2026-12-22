@@ -367,6 +367,45 @@ fn a_matrix_equation_is_the_system_of_its_cells() {
 }
 
 #[test]
+fn a_name_that_a_product_drops_is_still_an_unknown() {
+    // Without named unknowns, `z` or `y` has only zero coefficients, so it is free.
+    for (equation, expected) in [
+        (
+            "[[-6, -6, 0], [3, 3, 0], [0, 0, 0]] . [x, y, z] = [0, 0, 0]",
+            "[x = @1, y = -@1, z = @3]",
+        ),
+        (
+            "[[-1, 0, 1], [0, 0, 0], [1, 0, -1]] . [x, y, z] = [0, 0, 0]",
+            "[x = @1, y = @2, z = @1]",
+        ),
+        (
+            "[[1, 0], [0, 0]] . [[x], [y]] = [[1], [0]]",
+            "[x = 1, y = @2]",
+        ),
+    ] {
+        assert_eq!(solve(equation, &[]), expected, "{equation}");
+    }
+}
+
+#[test]
+fn a_name_that_a_product_drops_counts_when_the_unknowns_are_not_named() {
+    // `a` is a parameter: with `z` there are more names than equations.
+    let got = solve(
+        "[[-1, 0, 0], [a, -1, 0], [1, 1, 0]] . [x, y, z] = [0, 0, 0]",
+        &[],
+    );
+    assert!(got.contains("name the unknowns"), "{got}");
+}
+
+#[test]
+fn a_list_of_equations_takes_the_names_that_evaluating_leaves() {
+    assert_eq!(
+        solve("[element([a, b], 1) = 1, c = 2]", &[]),
+        "[a = 1, c = 2]"
+    );
+}
+
+#[test]
 fn matrices_of_different_shapes_are_refused_with_both_shapes() {
     for (equation, shapes) in [
         ("[[x, 2], [3, 4]] = [[1, 2, 3], [4, 5, 6]]", ["2x2", "2x3"]),
