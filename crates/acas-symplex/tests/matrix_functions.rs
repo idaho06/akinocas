@@ -130,6 +130,15 @@ fn charpoly_needs_a_square_matrix_and_a_variable() {
 }
 
 #[test]
+fn a_non_square_charpoly_is_refused_by_its_own_name() {
+    let got = simplify("charpoly([[1, 2, 3], [4, 5, 6]])");
+    assert!(
+        got.contains("charpoly: requires a square matrix, got 2×3"),
+        "{got}"
+    );
+}
+
+#[test]
 fn charpoly_does_not_merge_its_variable_with_one_of_the_matrix() {
     for text in [
         "charpoly([[w, 0], [0, 1]])",

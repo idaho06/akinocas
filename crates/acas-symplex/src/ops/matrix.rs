@@ -43,15 +43,19 @@ const MAX_IDENTITY_SIZE: u64 = 100;
 /// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
 /// become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    if contains_empty_list(&expr) {
+    // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
+    if !may_evaluate(&expr) || contains_empty_list(&expr) {
         return Ok(expr);
     }
     if let Some(child) = negated_matrix(&expr) {
         return eval_neg(child, settings);
     }
-    match &expr {
+    let expr = match expr {
         // `[[1, 0]*2, [0, 1]]` is read as a vector: its first item is a product, not a row.
-        Expr::Node(Head::Vector, items) => Ok(build::list(items.clone())),
+        Expr::Node(Head::Vector, items) => return Ok(build::list(items)),
+        other => other,
+    };
+    match &expr {
         Expr::Node(Head::Add, children) if has_matrix_operand(children) => {
             eval_add(&expr, children, settings)
         }
@@ -78,6 +82,16 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         }
         Expr::Node(Head::Fn(name), children) => eval_call(&expr, name, children, settings),
         _ => Ok(expr),
+    }
+}
+
+/// Whether `expr` is a node [`eval`] can change: a vector, a call, or one with a vector or matrix
+/// operand, negated or not.
+fn may_evaluate(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Vector | Head::Fn(_), _) => true,
+        Expr::Node(_, children) => has_matrix_operand(children),
+        _ => false,
     }
 }
 
@@ -319,20 +333,14 @@ fn eval_call(
 ) -> Result<Expr, EngineError> {
     // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
     // later substitution gives, so the function waits for it.
-    if matches!(
-        name.as_str(),
-        "det" | "row_reduce" | "eigenvalues" | "charpoly" | "trace"
-    ) && children.iter().any(holds_pending_cell)
-    {
-        return Ok(node.clone());
-    }
+    let ready = |arg: &Expr| is_matrix(arg) && !holds_pending_cell(arg);
     match (name.as_str(), children) {
-        ("det", [arg]) if is_matrix(arg) => eval_det(arg, settings),
-        ("row_reduce", [arg]) if is_matrix(arg) => eval_row_reduce(arg, settings),
-        ("eigenvalues", [arg]) if is_matrix(arg) => eval_eigenvalues(arg, settings),
-        ("charpoly", [arg]) if is_matrix(arg) => eval_charpoly(arg, &sym("w"), settings),
-        ("charpoly", [arg, var]) if is_matrix(arg) => eval_charpoly(arg, var, settings),
-        ("trace", [arg]) if is_matrix(arg) => eval_trace(arg, settings),
+        ("det", [arg]) if ready(arg) => eval_det(arg, settings),
+        ("row_reduce", [arg]) if ready(arg) => eval_row_reduce(arg, settings),
+        ("eigenvalues", [arg]) if ready(arg) => eval_eigenvalues(arg, settings),
+        ("charpoly", [arg]) if ready(arg) => eval_charpoly(arg, &sym("w"), settings),
+        ("charpoly", [arg, var]) if ready(arg) => eval_charpoly(arg, var, settings),
+        ("trace", [arg]) if ready(arg) => eval_trace(arg, settings),
         ("dimension", [arg]) if is_matrix(arg) => eval_dimension(node, arg),
         ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
@@ -418,23 +426,15 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
         )));
     }
     let m = square_matrix(arg, settings, "charpoly")?;
+    // Refused here: the solver's own message names one of its internals.
     let (nrows, ncols) = m.shape();
+    if nrows != ncols {
+        return Err(EngineError::Math(format!(
+            "charpoly: requires a square matrix, got {nrows}×{ncols}"
+        )));
+    }
     let x = m.get(0, 0).context().symbol(name.as_str());
-    let shifted = (0..nrows)
-        .map(|i| {
-            (0..ncols)
-                .map(|j| {
-                    if i == j {
-                        m.get(i, j) - &x
-                    } else {
-                        m.get(i, j).clone()
-                    }
-                })
-                .collect()
-        })
-        .collect();
-    let det = Matrix::new(shifted).map_err(math)?.det().map_err(math)?;
-    from_ex(&det.expand())
+    from_ex(&m.char_poly(&x).map_err(math)?)
 }
 
 /// The square-matrix operand of `det`, `eigenvalues`, `charpoly` and `trace`: a vector is refused — a one-row
