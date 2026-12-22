@@ -25,7 +25,7 @@ use symplex::matrix::Matrix;
 use crate::context::{declared_context, from_ex, math, to_ex};
 use crate::ops::lists::reduce_number;
 use crate::ops::simplify::has_symbol;
-use crate::ops::contains_empty_list;
+use crate::ops::{any_node, contains_empty_list};
 
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
@@ -293,6 +293,15 @@ fn eval_call(
     children: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
+    // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
+    // later substitution gives, so the function waits for it.
+    if matches!(
+        name.as_str(),
+        "det" | "row_reduce" | "eigenvalues" | "trace"
+    ) && children.iter().any(holds_pending_cell)
+    {
+        return Ok(node.clone());
+    }
     match (name.as_str(), children) {
         ("det", [arg]) if is_matrix(arg) => eval_det(arg, settings),
         ("row_reduce", [arg]) if is_matrix(arg) => eval_row_reduce(arg, settings),
@@ -303,6 +312,23 @@ fn eval_call(
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
         ("cross", [u, v]) => eval_cross(node, u, v),
         _ => Ok(node.clone()),
+    }
+}
+
+/// Whether `arg` is a matrix with a cell that holds an `element` call of a list, one still
+/// unevaluated because an index of it is.
+fn holds_pending_cell(arg: &Expr) -> bool {
+    let pending = |cell: &Expr| {
+        any_node(cell, &|node| {
+            matches!(node, Expr::Node(Head::Fn(name), args)
+                if name.as_str() == "element" && args.first().is_some_and(is_matrix))
+        })
+    };
+    match arg {
+        Expr::Node(Head::Matrix, rows) => rows
+            .iter()
+            .any(|row| matches!(row, Expr::Node(Head::Vector, cells) if cells.iter().any(pending))),
+        _ => false,
     }
 }
 
