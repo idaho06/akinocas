@@ -5,7 +5,7 @@ use common::*;
 
 use acas_engine::{
     Capability, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings,
-    OpKind,
+    OpKind, SimplifyOptions,
 };
 use acas_expr::{Name, print_canonical};
 use acas_symplex::SymplexEngine;
@@ -263,4 +263,90 @@ fn solve_inside_an_expression_has_no_warning() {
         options: Default::default(),
     }));
     assert_eq!(got, "[x = pi/6, x = 5*pi/6]");
+}
+
+// Matrix arithmetic, matrix functions, integrals and list generators are evaluated before the
+// equation is solved, both by the operation and by a `solve` call inside an expression.
+
+/// The Solve answer for `equation` and `vars`, and the Simplify answer for the same `solve`
+/// call.
+fn solve_both(equation: &str, vars: &[&str]) -> (String, String) {
+    let call = format!("solve({equation}, [{}])", vars.join(", "));
+    let nested = canonical_one(run_default(EngineOp::Simplify {
+        expr: typed(&call),
+        options: SimplifyOptions::default(),
+    }));
+    (solve(equation, vars), nested)
+}
+
+fn assert_solves(equation: &str, vars: &[&str], operation: &str, call: &str) {
+    assert_eq!(
+        solve_both(equation, vars),
+        (operation.to_owned(), call.to_owned()),
+        "{equation}"
+    );
+}
+
+#[test]
+fn a_matrix_product_is_evaluated_before_solving() {
+    assert_solves(
+        "[[1, 0], [0, 1]] . [x, y] = [1, 2]",
+        &["x", "y"],
+        "[x = 1, y = 2]",
+        "[x = 1, y = 2]",
+    );
+    assert_solves(
+        "a*[1, 0] + b*[0, 1] = [2, 3]",
+        &["a", "b"],
+        "[a = 2, b = 3]",
+        "[a = 2, b = 3]",
+    );
+}
+
+#[test]
+fn a_determinant_is_evaluated_before_solving() {
+    assert_solves("det([[k, 1], [1, 1]]) = 0", &["k"], "k = 1", "[k = 1]");
+    assert_solves("det([[k, 1], [1, 1]]) > 0", &["k"], "k > 1", "[k > 1]");
+}
+
+#[test]
+fn an_integral_is_evaluated_before_solving() {
+    assert_solves("int(m*x, x, 0, 1) = 1", &["m"], "m = 2", "[m = 2]");
+}
+
+#[test]
+fn solve_general_evaluates_a_determinant() {
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed("det([[k, 1], [1, 1]]) = 0"),
+        var: Some(Name::new("k")),
+        interval: None,
+    });
+    assert_eq!(canonical_one(response), "k = 1");
+}
+
+#[test]
+fn a_list_generator_is_evaluated_before_solving() {
+    assert_eq!(
+        solve(
+            "vector(a*x^3 + b*x^2 + c*x + d, x, 0, 3) = [0, 0, 0, 0]",
+            &["a", "b", "c", "d"]
+        ),
+        "[a = 0, b = 0, c = 0, d = 0]"
+    );
+    // det [[1 + m, 2 + m], [2 + m, 4 + m]] = m.
+    assert_eq!(
+        solve("det(vector(vector(r*c + m, c, 2), r, 2)) = 1", &["m"]),
+        "m = 1"
+    );
+}
+
+#[test]
+fn a_scalar_side_is_not_simplified_before_solving() {
+    // Cancelling `x - 1` would lose the pole.
+    assert_eq!(solve("(x^2 - 1)/(x - 1) = 0", &["x"]), "x = -1");
+}
+
+#[test]
+fn a_component_inside_an_integer_call_is_a_number() {
+    assert_eq!(solve("x = mod(element([7, 3], 1), 4)", &["x"]), "x = 3");
 }

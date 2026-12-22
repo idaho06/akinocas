@@ -168,3 +168,12 @@ fn a_large_multiple_angle_answers() {
     let got = check("-", "sin(100*x) = (2*sin(50*x) + sin(x))*cos(50*x)");
     assert!(!got.starts_with("true |"), "{got}");
 }
+
+#[test]
+fn matrix_functions_and_integrals_are_evaluated_before_checking() {
+    assert_eq!(
+        check("-", "det([[a, b], [c, d]]) = det([[a, c], [b, d]])"),
+        "true | -"
+    );
+    assert_eq!(check("-", "int(x, x, 0, 1) = 1/2"), "true | -");
+}
