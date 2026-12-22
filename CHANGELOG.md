@@ -4,6 +4,11 @@
 
 ### New
 
+- **Library**: a new menu (`Alt+L`) with ready-made, tested definitions by topic — geometry,
+  calculus, differential equations, vectors, statistics, physics, numbers and finance. Picking a
+  topic adds its constants and functions to the session as ordinary entries, as one undo step.
+  Help ▸ Library lists them all, and the new MCP tool `library` lists and loads topics. See
+  [docs/library-format.md](docs/library-format.md).
 - **Comments**: type a line that starts with `"` to add text between the entries. A comment is
   one paragraph with `**bold**`, `*italic*`, `# ` and `## ` sizes, `->centered<-` text and `#n`
   links to other entries; a click on a link, or `Enter` on the comment, jumps to it (`Tab` and
@@ -44,6 +49,11 @@
 
 ### Fixed
 
+- **Approximate** simplifies first when it cannot evaluate an expression directly, so vectors,
+  dot products and derivatives have a decimal value.
+- **Plot** (`P`) simplifies what it cannot draw, such as `diff(x^2, x)`, before refusing it.
+- A defined variable no longer breaks a function that binds that name: with `x := 3`,
+  a tangent-line helper still differentiates in `x`.
 - Declaring an `@` name, such as `@1`, no longer makes every later evaluation of the session fail.
 - An MCP `reset` while a form is open in the window no longer leaves the window in Form mode with
   no form.

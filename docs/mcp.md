@@ -39,6 +39,7 @@ client to comment its work, so the person watching can follow the expressions an
 | Algebra | `simplify`, `expand`, `factor`, `approximate`, `solve`, `solve_general`, `check`, `substitute` |
 | Calculus | `derivative`, `integrate`, `limit`, `taylor`, `sum`, `prod` |
 | Entries | `append`, `entry`, `entries`, `define`, `steps`, `undo`, `redo`, `reset` |
+| Library | `library` |
 | Declarations | `declare`, `declare_function`, `declare_vector`, `declare_matrix` |
 | Settings | `settings`, `set_setting` |
 | Files | `save`, `open` |
@@ -50,6 +51,10 @@ client to comment its work, so the person watching can follow the expressions an
   `set_view` points the window's plot pane at the same region.
 - **`screenshot`** returns a PNG of the `window`, the `entries` pane or the `plot` pane. Without a
   window only `plot` works: the session's curves, rasterized.
+- **`library`** without `topic` lists the ready-made topics, one line each. With a topic's id it
+  appends that topic's definitions (see [library-format.md](library-format.md)) as one undo step
+  and replies one `#n: signature — meaning` line per definition added. `plot` runs no engine job,
+  so `simplify` a library call first.
 - **`steps(n)`** shows how entry `#n` was obtained: its `#n` line and a `from: …` line naming the
   tool and the `#k` entries it used, or `from: typed` for a typed entry.
 
