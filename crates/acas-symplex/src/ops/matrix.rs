@@ -71,6 +71,38 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     }
 }
 
+/// `expr` with every `element(..)` call evaluated, the vector or matrix inside it first, for
+/// the operations that hand the expression to symplex whole, which holds no vector. Everything
+/// outside a component stays as it is.
+pub(crate) fn evaluate_components(
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    if matches!(head, Head::Fn(name) if name.as_str() == "element") {
+        return evaluate_bottom_up(expr, settings);
+    }
+    let children = children
+        .iter()
+        .map(|child| evaluate_components(child, settings))
+        .collect::<Result<_, _>>()?;
+    Ok(Expr::Node(head.clone(), children))
+}
+
+/// [`eval`] on every node of `expr`, children first.
+fn evaluate_bottom_up(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_bottom_up(child, settings))
+        .collect::<Result<_, _>>()?;
+    eval(Expr::Node(head.clone(), children), settings)
+}
+
 /// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()

@@ -73,6 +73,7 @@ impl Engine for SymplexEngine {
         }
         let settings = radian.as_ref().unwrap_or(session);
         let op = evaluate_lists(op, settings)?;
+        let op = evaluate_components(op, settings)?;
         let op = evaluate_integers(op, settings);
         let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
@@ -235,6 +236,18 @@ fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> 
     })?;
     let output = ops::approximate::run(&simplified, digits, settings)?;
     Ok(EngineOutput { warning, ..output })
+}
+
+/// The operation with every component of its expressions taken (see
+/// [`ops::matrix::evaluate_components`]), for Expand, Factor, Solve, SolveGeneral and Check;
+/// Simplify takes them in its own walk, and Approximate falls back to it.
+fn evaluate_components(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
+    if !matches!(op, EngineOp::Simplify { .. } | EngineOp::Approximate { .. }) {
+        for expr in op.exprs_mut() {
+            *expr = ops::matrix::evaluate_components(expr, settings)?;
+        }
+    }
+    Ok(op)
 }
 
 /// The operation with every evaluable `mod`/`gcd`/`lcm`/`comb`/`perm` call in its expressions
