@@ -263,3 +263,45 @@ fn an_argument_is_not_captured_by_a_generator_index() {
         );
     }
 }
+
+// Matrices whose rows are computed, and determinants inside a list generator.
+
+#[test]
+fn a_named_matrix_of_computed_rows_has_a_determinant() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(
+                &[("C", "transpose([[1, 0]*(1/sqrt(2)), [0, 1]])")],
+                "det(C)",
+                order
+            ),
+            in_order(&[], "sqrt(2)/2", order),
+            "{order:?}"
+        );
+        assert_eq!(
+            in_order(&[("M", "[[1, 0]*2, [0, 1]]")], "det(transpose(M))", order),
+            "2",
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn a_determinant_inside_nested_generators_is_evaluated() {
+    let defs = [
+        ("A", "[[1, 2, 0], [0, 1, 3], [4, 0, 1]]"),
+        (
+            "submat(m, p, q)",
+            "vector(vector(element(m, j + piecewise(1, j >= p, 0), \
+             k + piecewise(1, k >= q, 0)), k, dimension(m) - 1), j, dimension(m) - 1)",
+        ),
+        ("cofac(m, p, q)", "(-1)^(p + q)*det(submat(m, p, q))"),
+    ];
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(&defs, "vector(vector(cofac(A, r, c), c, 3), r, 3)", order),
+            in_order(&defs, "det(A)*transpose(A^(-1))", order),
+            "{order:?}"
+        );
+    }
+}

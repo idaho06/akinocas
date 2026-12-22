@@ -62,3 +62,14 @@ fn eigenvalues_simplifies_to_itself() {
     let once = simplify("eigenvalues([[1, 2], [3, 4]])");
     assert_eq!(simplify(&once), once);
 }
+
+#[test]
+fn a_matrix_of_computed_rows_has_a_determinant() {
+    assert_eq!(simplify("det([[1, 0]*2, [0, 1]])"), "2");
+    assert_eq!(simplify("det(transpose([[1, 0]*2, [0, 1]]))"), "2");
+}
+
+#[test]
+fn a_ragged_list_has_no_determinant() {
+    assert!(run("det([[1, 2], [3]])").is_err());
+}

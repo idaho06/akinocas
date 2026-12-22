@@ -350,3 +350,8 @@ fn a_scalar_side_is_not_simplified_before_solving() {
 fn a_component_inside_an_integer_call_is_a_number() {
     assert_eq!(solve("x = mod(element([7, 3], 1), 4)", &["x"]), "x = 3");
 }
+
+#[test]
+fn a_determinant_of_computed_rows_is_evaluated_before_solving() {
+    assert_solves("det([[1, 0]*k, [0, 1]]) = 0", &["k"], "k = 0", "[k = 0]");
+}
