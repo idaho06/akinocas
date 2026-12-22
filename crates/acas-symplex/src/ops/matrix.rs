@@ -35,7 +35,8 @@ const MAX_IDENTITY_SIZE: u64 = 100;
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
 /// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
 /// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
-/// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
+/// scalar or whose denominator is not a matrix (a vector or matrix over a scalar excepted, see
+/// [`eval_scaled_down`]), and a singular matrix inverse stay unchanged;
 /// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
 /// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
@@ -65,6 +66,11 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
                 && !is_matrix(&children[0]) =>
         {
             eval_div(&expr, &children[0], &children[1], settings)
+        }
+        Expr::Node(Head::Div, children)
+            if children.len() == 2 && is_matrix(&children[0]) && !is_matrix(&children[1]) =>
+        {
+            eval_scaled_down(&expr, &children[0], &children[1], settings)
         }
         Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_transpose(&children[0], settings)
@@ -277,6 +283,23 @@ fn eval_div(
     } else {
         from_matrix(&inverse.scale(&n), false)
     }
+}
+
+/// `Div(M, s)`, a vector or matrix over a scalar: every entry divided by it. A quotient by zero
+/// stays as typed.
+fn eval_scaled_down(
+    node: &Expr,
+    list: &Expr,
+    scalar: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let ctx = declared_context(node, settings)?;
+    let scalar = to_ex(&ctx, scalar, settings)?;
+    if scalar.is_zero_structural() {
+        return Ok(node.clone());
+    }
+    let (m, is_vector) = to_matrix(&ctx, list, settings)?;
+    from_matrix(&m.scale(&(&ctx.one() / &scalar)), is_vector)
 }
 
 // ---------------------------------------------------------------- matrix functions
