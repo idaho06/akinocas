@@ -73,3 +73,12 @@ fn a_matrix_of_computed_rows_has_a_determinant() {
 fn a_ragged_list_has_no_determinant() {
     assert!(run("det([[1, 2], [3]])").is_err());
 }
+
+#[test]
+fn a_repeated_eigenvalue_is_listed_as_often_as_its_multiplicity() {
+    assert_eq!(
+        simplify("eigenvalues([[0, 1, 0], [-4, 4, 0], [-2, 1, 2]])"),
+        "[w = 2, w = 2, w = 2]"
+    );
+    assert_eq!(simplify("eigenvalues([[2, 0], [0, 2]])"), "[w = 2, w = 2]");
+}
