@@ -49,6 +49,8 @@
 
 ### Fixed
 
+- **Check** answers `true` for more multiple-angle identities, such as
+  `sin(4*x) = (4*sin(x) - 8*sin(x)^3)*cos(x)`.
 - A command or a trailing `=` whose result typing would refuse, such as Substitute putting a
   relation inside a function, says so and adds no entry, so a saved session loads again.
 - **Lists** that mix numbers and lists, have unequal rows or hold equations in rows are read as

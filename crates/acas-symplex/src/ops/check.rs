@@ -4,10 +4,12 @@
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
 use acas_expr::build::sym;
+use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use symplex::eq::Equation;
 use symplex::tree::ExprTree;
 
+use super::any_node;
 use crate::context::{declared_context, free_names, has_free_variable, to_ex};
 
 /// What Check can do: the operation itself.
@@ -46,7 +48,8 @@ fn not_a_relation() -> EngineError {
 }
 
 /// `=`: `Ex::equals` and `Equation::is_identity` on the two sides decide; an identity
-/// that fails at a sample point is echoed with "depends on …".
+/// that fails at a sample point is echoed with "depends on …", and one they leave open is
+/// true when [`expands_to_zero`].
 fn check_eq(
     expr: &Expr,
     lhs: &Expr,
@@ -64,9 +67,34 @@ fn check_eq(
         verdict(false)
     } else if identity == Some(false) {
         echo(expr, &depends_note(expr))
+    } else if expands_to_zero(expr, lhs, rhs, ctx, settings)? {
+        verdict(true)
     } else {
         echo(expr, "could not decide")
     }
+}
+
+/// Whether `lhs - rhs` of the trigonometric relation `expr` is `0` once its angle functions are
+/// expanded (see [`super::trig::expand`]). Symplex's equality test leaves open identities such
+/// as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`. Only a proof of equality counts: a difference
+/// that stays says nothing.
+fn expands_to_zero(
+    expr: &Expr,
+    lhs: &Expr,
+    rhs: &Expr,
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> Result<bool, EngineError> {
+    let has_angle_function = any_node(expr, &|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _)
+            if ANGLE_FUNCTIONS.contains(&name.as_str()))
+    });
+    if !has_angle_function {
+        return Ok(false);
+    }
+    let difference = to_ex(ctx, lhs, settings)? - to_ex(ctx, rhs, settings)?;
+    let expanded = super::trig::expand(ctx, &difference).expand();
+    Ok(expanded.equals(&ctx.int(0)) == Some(true))
 }
 
 /// `≠`: decided from the equality of the two sides, and only between numbers — with a
