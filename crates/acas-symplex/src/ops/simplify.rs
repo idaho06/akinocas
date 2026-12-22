@@ -194,9 +194,13 @@ fn simplify_piecewise(
     let mut open = false;
     for [value, condition] in pairs {
         match decide(condition, settings) {
-            Some(true) if !open => return simplify_one(value, options, settings),
+            Some(true) => return simplify_one(value, options, settings),
             Some(false) => {}
-            _ => open = true,
+            // No later condition selects a value once one is undecided.
+            None => {
+                open = true;
+                break;
+            }
         }
     }
     if !open {
@@ -226,12 +230,7 @@ fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
-    let output = super::check::run(condition, settings).ok()?;
-    // A verdict carries no note.
-    match (output.note, output.results.as_slice()) {
-        (None, [Expr::Sym(verdict)]) => Some(verdict.as_str() == "true"),
-        _ => None,
-    }
+    super::check::verdict_of(&super::check::run(condition, settings).ok()?)
 }
 
 /// Whether `expr` is or contains a `Vector` or `Matrix` node (such a subtree has no symplex

@@ -96,11 +96,10 @@ fn check_cells(
             Some(inner) => check_cells(&relation, &inner, ctx, settings)?,
             None => check_eq(&relation, lhs, rhs, ctx, settings)?,
         };
-        // A verdict carries no note; an echo always does.
-        if output.note.is_some() {
-            all_true = false;
-        } else if output.results == [sym("false")] {
-            return verdict(false);
+        match verdict_of(&output) {
+            Some(true) => {}
+            Some(false) => return verdict(false),
+            None => all_true = false,
         }
     }
     if all_true {
@@ -179,6 +178,15 @@ fn verdict(ok: bool) -> EngineResponse {
         note: None,
         warning: None,
     })
+}
+
+/// Whether the relation of a Check `output` holds; `None` when it is undecided, which is an echo
+/// with a note.
+pub(crate) fn verdict_of(output: &EngineOutput) -> Option<bool> {
+    match (&output.note, output.results.as_slice()) {
+        (None, [result]) => Some(*result == sym("true")),
+        _ => None,
+    }
 }
 
 /// The relation echoed unchanged, with `note`.
