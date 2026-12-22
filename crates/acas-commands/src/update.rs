@@ -460,26 +460,21 @@ pub(crate) fn apply_command(
     let effects = if let Some(op) = op {
         Some(run::run_op(state, spec, op, job_target, then))
     } else if let Some(built) = built {
-        let outcome = if then {
+        if then {
             // Checked before the job starts: the engine reads its request as text.
-            build::as_reloaded(&built)
-                .map(|built| run::run_built_then(state, spec, built, job_target.clone()))
+            match build::as_reloaded(&built) {
+                Ok(built) => Some(run::run_built_then(state, spec, built, job_target)),
+                Err(error) => {
+                    run::refused(state, &spec.name, &job_target, &error);
+                    Some(Vec::new())
+                }
+            }
         } else {
-            state
-                .append_command(
-                    built,
-                    &spec.id,
-                    job_target.source.into_iter().collect(),
-                    job_target.args.clone(),
-                    job_target.selection.clone(),
-                    job_target.settings.clone(),
-                )
-                .map(|_| Vec::new())
-        };
-        Some(outcome.unwrap_or_else(|error| {
-            run::refused(state, &spec.name, &job_target, &error);
-            Vec::new()
-        }))
+            if let Err(error) = run::append_result(state, &spec.id, &job_target, built) {
+                run::refused(state, &spec.name, &job_target, &error);
+            }
+            Some(Vec::new())
+        }
     } else {
         None
     };

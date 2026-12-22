@@ -125,7 +125,7 @@ pub(crate) struct Pending {
 /// command ran on, the arguments, the session settings, and the `#n` entry references of an
 /// MCP run's input text. Travels through [`run_op`], [`start`] and [`start_job`] together,
 /// and is kept on the pending job as its `target`.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct JobTarget {
     /// The entry the command ran on; `None` for a trailing `=` on the author line, or a typed
     /// expression in a form's expression field.
@@ -503,7 +503,7 @@ pub(crate) fn engine_done(
     match response {
         Ok(output) if !has_answer(&output) => {
             fail(state, registry, &pending, "the engine gave no result");
-            send_done_reply(state, &mcp, guess, &Ok(output), Ok(None));
+            send_done_reply(state, &mcp, guess, &Ok(output), None);
             Vec::new()
         }
         Ok(output) => {
@@ -512,7 +512,7 @@ pub(crate) fn engine_done(
             // consumes the output, so the reply gets it by move instead of a clone.
             let transient = mcp.as_ref().is_some_and(|plan| plan.transient);
             let (effects, first, reply_output) = if transient {
-                (Vec::new(), Ok(None), mcp.as_ref().map(|_| output))
+                (Vec::new(), None, mcp.as_ref().map(|_| output))
             } else {
                 // The reply needs the output after `finish_ok` consumed it, so clone it only
                 // when an MCP request is actually waiting for it.
@@ -527,12 +527,12 @@ pub(crate) fn engine_done(
         }
         Err(EngineError::Cancelled) => {
             fail(state, registry, &pending, "aborted");
-            send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), Ok(None));
+            send_done_reply(state, &mcp, guess, &Err(EngineError::Cancelled), None);
             Vec::new()
         }
         Err(error) => {
             fail(state, registry, &pending, &error);
-            send_done_reply(state, &mcp, guess, &Err(error), Ok(None));
+            send_done_reply(state, &mcp, guess, &Err(error), None);
             Vec::new()
         }
     }
@@ -548,23 +548,22 @@ fn send_done_reply(
     mcp: &Option<McpReplyPlan>,
     guess: bool,
     response: &EngineResponse,
-    first: Result<Option<EntryId>, ParseErrorKind>,
+    first: Option<Result<EntryId, ParseErrorKind>>,
 ) {
     let Some(plan) = mcp else {
         return;
     };
     if guess {
         let text = match (response, first) {
-            (Ok(_), Ok(Some(id))) => Ok(entry_line(state, id)),
-            (Ok(_), Ok(None)) => Err("the engine gave no result".to_owned()),
-            (Ok(_), Err(error)) => Err(error.to_string()),
+            (Ok(_), Some(Ok(id))) => Ok(entry_line(state, id)),
+            (Ok(_), Some(Err(error))) => Err(error.to_string()),
+            (Ok(_), None) => Err("the engine gave no result".to_owned()),
             (Err(error), _) => Err(error.to_string()),
         };
         send(&plan.reply, McpReply::Text(text));
     } else {
         let entry = first
-            .ok()
-            .flatten()
+            .and_then(Result::ok)
             .and_then(|id| state.session.position_of(id));
         send(
             &plan.reply,
@@ -824,7 +823,7 @@ fn finish_ok(
     registry: &Registry,
     pending: Pending,
     output: EngineOutput,
-) -> (Vec<Effect>, Result<Option<EntryId>, ParseErrorKind>) {
+) -> (Vec<Effect>, Option<Result<EntryId, ParseErrorKind>>) {
     let kind = pending.kind;
     let command = pending.command;
     let target = pending.target;
@@ -832,25 +831,23 @@ fn finish_ok(
         PendingKind::Command { rewrite, then } => {
             let (effects, first) =
                 finish_command(state, registry, &command, target, rewrite, then, output);
-            (effects, Ok(first))
+            (effects, first.map(Ok))
         }
         PendingKind::Guess { expr, input } => {
             let first = output
                 .results
                 .into_iter()
                 .next()
-                .map(|result| append_authored(state, eq(expr, result), Some(input)))
-                .transpose();
-            match &first {
-                Ok(_) => state.show_engine_note(output.note, output.warning),
-                Err(error) => {
-                    let name = registry.display_name(command.as_str());
-                    refused(state, name, &target, error);
-                }
+                .map(|result| append_authored(state, eq(expr, result), Some(input)));
+            if let Some(Err(error)) = &first {
+                let name = registry.display_name(command.as_str());
+                refused(state, name, &target, error);
+            } else {
+                state.show_engine_note(output.note, output.warning);
             }
             (Vec::new(), first)
         }
-        PendingKind::Plot => (finish_plot(state, target.source, output), Ok(None)),
+        PendingKind::Plot => (finish_plot(state, target.source, output), None),
     }
 }
 
@@ -1007,7 +1004,7 @@ fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Me
 /// source, the `#n` references, the selection, the arguments and the settings in its
 /// provenance — and highlights it. Returns the appended entry's id, or why the parser refuses
 /// the expression.
-fn append_result(
+pub(crate) fn append_result(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,

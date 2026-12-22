@@ -26,7 +26,7 @@ use std::sync::OnceLock;
 
 use acas_expr::parser::{Input, ParseContext, parse_input};
 use acas_expr::{Expr, ParseErrorKind, parse_canonical};
-use acas_session::{ArgValue, Session, comment_line};
+use acas_session::{ArgValue, EntryId, Session, comment_line};
 use serde::Deserialize;
 
 use crate::args::default_args;
@@ -694,6 +694,16 @@ fn step_expression(state: &mut AppState, input: &str) -> Option<Expr> {
     }
 }
 
+/// Appends a step's `expr` with `input` as typed; a refusal fails the step and gives `None`.
+fn append_step(state: &mut AppState, expr: Expr, input: String) -> Option<EntryId> {
+    append_authored(state, expr, Some(input))
+        .map_err(|error| {
+            state.error(error.to_string());
+            step_failed(state);
+        })
+        .ok()
+}
+
 /// Runs the current step. A comment step runs [`run_comment_step`]: it appends its input as a
 /// comment and starts no job. Any other step parses its input with the session's parse
 /// context, appends it as an authored entry and runs its action on the new entry —
@@ -718,14 +728,10 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
             return Vec::new();
         }
         StepAction::Append => {
-            if let Some(expr) = step_expression(state, &input) {
-                match append_authored(state, expr, Some(input)) {
-                    Ok(_) => step_succeeded(state),
-                    Err(error) => {
-                        state.error(error.to_string());
-                        step_failed(state);
-                    }
-                }
+            if let Some(expr) = step_expression(state, &input)
+                && append_step(state, expr, input).is_some()
+            {
+                step_succeeded(state);
             }
             return Vec::new();
         }
@@ -750,13 +756,8 @@ fn run_current_step(state: &mut AppState, registry: &Registry) -> Vec<Effect> {
         step_failed(state);
         return Vec::new();
     }
-    let entry = match append_authored(state, expr.clone(), Some(input)) {
-        Ok(entry) => entry,
-        Err(error) => {
-            state.error(error.to_string());
-            step_failed(state);
-            return Vec::new();
-        }
+    let Some(entry) = append_step(state, expr.clone(), input) else {
+        return Vec::new();
     };
     let mut args = default_args(spec, &expr);
     args.extend(explicit);
