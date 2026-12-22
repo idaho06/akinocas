@@ -148,7 +148,8 @@ fn attempt_as_written(
 /// Solves the equation in the closed interval `[lower, upper]`: the unknown declared real in
 /// either domain, the limits converted like the equation and checked (see [`check_limits`]),
 /// the solution set intersected with the interval window and listed ascending, one
-/// `unknown = value` result per solution.
+/// `unknown = value` result per solution. A set symplex cannot list is tried again in the
+/// scaled unknown (see [`AngleScale`]).
 fn solve_in_interval(
     expr: &Expr,
     equation_ast: &Equation,

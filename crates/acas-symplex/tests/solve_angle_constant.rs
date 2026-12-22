@@ -166,3 +166,34 @@ fn other_coefficients_stay_unsolved() {
         );
     }
 }
+
+#[test]
+fn a_scaled_equation_without_solutions_answers_as_an_unscaled_one() {
+    let (scaled, plain) = ("sin(pi*x) = cos(pi*x) + 5", "sin(x) = cos(x) + 5");
+    let shape = |out: EngineOutput| {
+        let values: Vec<bool> = texts(&out).iter().map(|t| t.starts_with("x = ")).collect();
+        (values, out.note)
+    };
+    assert_eq!(shape(solve(scaled)), shape(solve(plain)));
+    for interval in [None, Some(("0", "2"))] {
+        assert_eq!(
+            shape(output(general(scaled, "x", interval))),
+            shape(output(general(plain, "x", interval))),
+            "{interval:?}"
+        );
+    }
+}
+
+#[test]
+fn a_phase_shift_or_another_constant_gives_only_true_solutions() {
+    for equation in [
+        "sin(pi*x + pi/4) = cos(pi*x)",
+        "sin(sqrt(2)*x) = cos(sqrt(2)*x)",
+    ] {
+        let out = output(general(equation, "x", None));
+        eprintln!("{equation}: {:?}", texts(&out));
+        if texts(&out).iter().all(|t| t.starts_with("x = ")) {
+            satisfying(equation, &out);
+        }
+    }
+}

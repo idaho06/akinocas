@@ -95,8 +95,9 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
 /// and redone the same way (see [`poly_roots::complete_roots`]); when that finds no roots,
 /// symplex's own answer stands. When symplex refuses the equation and
 /// [`poly_roots::symbolic_poly_roots`] finds no roots either — no formula gives them (degree
-/// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation
-/// itself is echoed as one result entry instead of an error (see [`echo_entry`]).
+/// above 4 once reduced, Abel–Ruffini) or the equation is not a polynomial — the equation is
+/// solved in a scaled unknown where that applies (see [`scaled_roots`]), and otherwise echoed
+/// as one result entry instead of an error (see [`echo_entry`]).
 /// Solutions of an equation that is periodic in the unknown (see [`is_periodic`])
 /// are only the principal ones, and carry a warning that says so.
 /// An equation with exactly one `abs` call in the real domain keeps the unknown real, so symplex
@@ -191,9 +192,11 @@ fn scaled_roots(
         return Ok(None);
     };
     let equation_ex = equation(&scale.equation)?.to_ex(ctx, settings)?;
-    match found_roots(&equation_ex, &ctx.symbol(unknown))? {
-        Some(roots) => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
-        None => Ok(None),
+    // A scaled equation symplex cannot take leaves the answer to the one as written.
+    match found_roots(&equation_ex, &ctx.symbol(unknown)) {
+        Ok(Some(roots)) => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
+        Ok(None) | Err(EngineError::Math(_)) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

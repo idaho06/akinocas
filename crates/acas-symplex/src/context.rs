@@ -545,12 +545,12 @@ pub(crate) fn linear_angle_terms<'a>(expr: &'a Expr, name: &str) -> Option<Vec<&
     })
 }
 
-/// The scan behind [`rescaled_variables`] and [`linear_angle_terms`]: `inside` takes every variable name with an
-/// occurrence inside an angle argument, `outside` every name with an occurrence outside all
-/// angle arguments (the walk starts outside; an angle function's arguments are walked
-/// inside), `nonlinear` every name with an occurrence that is not linear in some enclosing
-/// angle argument's term, `terms` the variable names of each angle-argument term holding two
-/// or more of them, and `angle_terms` every angle-argument term itself.
+/// The scan behind [`rescaled_variables`] and [`linear_angle_terms`]: `inside` takes every
+/// variable name with an occurrence inside an angle argument, `outside` every name with an
+/// occurrence outside all angle arguments (the walk starts outside; an angle function's
+/// arguments are walked inside), `nonlinear` every name with an occurrence that is not linear
+/// in some enclosing angle argument's term, `terms` the variable names of each angle-argument
+/// term holding two or more of them, and `angle_terms` every angle-argument term itself.
 #[derive(Default)]
 struct VariableScan<'a> {
     angle_terms: Vec<&'a Expr>,
