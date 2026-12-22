@@ -426,3 +426,16 @@ fn a_system_that_cannot_be_solved_says_so_in_the_users_terms() {
     assert!(got.contains("system cannot be solved"), "{got}");
     assert!(!got.contains("solve_system_ex"), "{got}");
 }
+
+#[test]
+fn the_roots_of_a_characteristic_polynomial() {
+    let mut roots: Vec<String> = solve("charpoly([[2, 0], [0, 3]]) = 0", &["w"])
+        .split(" ; ")
+        .map(str::to_owned)
+        .collect();
+    roots.sort();
+    assert_eq!(roots, ["w = 2", "w = 3"]);
+    // The unknown is only in the value of `charpoly`, not in what was asked.
+    let got = solve("charpoly([[a, 0], [0, 3]]) = 0", &["w"]);
+    assert!(got.contains("w = a") && got.contains("w = 3"), "{got}");
+}

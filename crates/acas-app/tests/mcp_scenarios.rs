@@ -1180,3 +1180,15 @@ fn a_greek_letter_names_the_unknown() {
         "{text}"
     );
 }
+
+#[test]
+fn a_session_with_a_characteristic_polynomial_opens() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let mut chat = Chat::in_dir(dir.path());
+    chat.ok("append", json!({"expr": "charpoly([[1, 2], [3, 4]])"}));
+    let entries = chat.ok("entries", json!({}));
+    chat.ok("save", json!({"path": "charpoly.acas"}));
+    chat.ok("reset", json!({}));
+    chat.ok("open", json!({"path": "charpoly.acas"}));
+    assert_eq!(chat.ok("entries", json!({})), entries);
+}
