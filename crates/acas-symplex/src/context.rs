@@ -529,24 +529,41 @@ pub(crate) fn rescaled_variables(exprs: &[&Expr], settings: &EvalSettings) -> BT
     rescaled
 }
 
-/// The scan behind [`rescaled_variables`]: `inside` takes every variable name with an
-/// occurrence inside an angle argument, `outside` every name with an occurrence outside all
-/// angle arguments (the walk starts outside; an angle function's arguments are walked
-/// inside), `nonlinear` every name with an occurrence that is not linear in some enclosing
-/// angle argument's term, and `terms` the variable names of each angle-argument term holding
-/// two or more of them.
+/// The angle-argument terms of `expr` that hold `name`, when `name` occurs inside angle
+/// arguments only, and linearly each time; `None` otherwise.
+pub(crate) fn linear_angle_terms<'a>(expr: &'a Expr, name: &str) -> Option<Vec<&'a Expr>> {
+    let mut scan = VariableScan::default();
+    scan.walk(expr, false);
+    let linear = scan.inside.contains(name)
+        && !scan.outside.contains(name)
+        && !scan.nonlinear.contains(name);
+    linear.then(|| {
+        scan.angle_terms
+            .into_iter()
+            .filter(|term| contains_sym(term, name))
+            .collect()
+    })
+}
+
+/// The scan behind [`rescaled_variables`] and [`linear_angle_terms`]: `inside` takes every
+/// variable name with an occurrence inside an angle argument, `outside` every name with an
+/// occurrence outside all angle arguments (the walk starts outside; an angle function's
+/// arguments are walked inside), `nonlinear` every name with an occurrence that is not linear
+/// in some enclosing angle argument's term, `terms` the variable names of each angle-argument
+/// term holding two or more of them, and `angle_terms` every angle-argument term itself.
 #[derive(Default)]
-struct VariableScan {
+struct VariableScan<'a> {
+    angle_terms: Vec<&'a Expr>,
     inside: BTreeSet<String>,
     outside: BTreeSet<String>,
     nonlinear: BTreeSet<String>,
     terms: Vec<BTreeSet<String>>,
 }
 
-impl VariableScan {
+impl<'a> VariableScan<'a> {
     /// Walks `expr`, collecting into the scan; `angle` is true inside an angle function's
     /// argument.
-    fn walk(&mut self, expr: &Expr, angle: bool) {
+    fn walk(&mut self, expr: &'a Expr, angle: bool) {
         match expr {
             Expr::Sym(name) => {
                 if CONSTANTS.contains(&name.as_str()) {
@@ -565,6 +582,7 @@ impl VariableScan {
                         other => vec![other],
                     };
                     for term in argument_terms {
+                        self.angle_terms.push(term);
                         let names: BTreeSet<String> =
                             all_names(term).into_iter().map(str::to_owned).collect();
                         for name in &names {

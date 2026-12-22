@@ -5,7 +5,7 @@ mod common;
 use common::*;
 
 use acas_engine::{
-    Assumption, Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse,
+    AngleUnit, Assumption, Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse,
     EvalSettings, OpKind,
 };
 use acas_expr::{Expr, Name, print_canonical};
@@ -124,4 +124,47 @@ fn a_bound_variable_does_not_stop_a_decision() {
     assert_eq!(check("-", "sum(k, k, 1, 3) < 7"), "true | -");
     assert_eq!(check("-", "sum(k, k, 1, 3) /= 6"), "false | -");
     assert_eq!(check("-", "int(t, t, 0, 1) < 1"), "true | -");
+}
+
+// ---- Multiple-angle identities the library's equality test leaves open ----
+
+const MULTIPLE_ANGLE_IDENTITIES: [&str; 3] = [
+    "sin(4*x) = (4*sin(x) - 8*sin(x)^3)*cos(x)",
+    "sin(6*x) = (32*sin(x)^5 - 32*sin(x)^3 + 6*sin(x))*cos(x)",
+    "sin(8*x) = (8*sin(x) - 80*sin(x)^3 + 192*sin(x)^5 - 128*sin(x)^7)*cos(x)",
+];
+
+#[test]
+fn a_multiple_angle_identity_is_true() {
+    for text in MULTIPLE_ANGLE_IDENTITIES {
+        assert_eq!(check("-", text), "true | -", "{text}");
+    }
+}
+
+#[test]
+fn a_multiple_angle_identity_is_true_in_degrees() {
+    let degrees = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    let out = run(degrees, typed(MULTIPLE_ANGLE_IDENTITIES[0])).expect("answers");
+    assert_eq!(out.results, [Expr::Sym(Name::new("true"))], "{out:?}");
+}
+
+#[test]
+fn a_near_miss_of_an_identity_is_not_true() {
+    for text in [
+        "sin(4*x) = (4*sin(x) - 7*sin(x)^3)*cos(x)",
+        "sin(4*x) = (4*sin(x) - 8*sin(x)^3)*cos(x) + 1/1000000000",
+        "sin(6*x) = (32*sin(x)^5 - 32*sin(x)^3 + 5*sin(x))*cos(x)",
+    ] {
+        let got = check("-", text);
+        assert!(!got.starts_with("true |"), "{text}: {got}");
+    }
+}
+
+#[test]
+fn a_large_multiple_angle_answers() {
+    let got = check("-", "sin(100*x) = (2*sin(50*x) + sin(x))*cos(50*x)");
+    assert!(!got.starts_with("true |"), "{got}");
 }

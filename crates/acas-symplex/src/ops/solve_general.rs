@@ -23,6 +23,7 @@ use symplex::polysys::GeneralSolution;
 use crate::context::{declare_except, declare_forced, free_names, math, new_context, to_ex};
 use crate::present::contains_sym;
 
+use super::angle_scale::AngleScale;
 use super::families;
 use super::solve::{
     self, Equation, equation, is_periodic, is_vector, no_solutions, solution_output,
@@ -80,9 +81,37 @@ enum Attempt {
     Solved(Context, Result<GeneralSolution, SymplexError>),
 }
 
+/// Runs the general solver on a periodic equation (see [`attempt_as_written`]), and on its
+/// scaled form (see [`AngleScale`]) when it cannot solve the equation as written.
+fn attempt(
+    expr: &Expr,
+    equation_ast: &Equation,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Attempt, EngineError> {
+    let direct = attempt_as_written(expr, equation_ast, unknown, settings)?;
+    if !matches!(
+        direct,
+        Attempt::Solved(_, Err(SymplexError::ComputationFailed { .. }))
+    ) {
+        return Ok(direct);
+    }
+    let Some(scale) = AngleScale::of(expr, unknown, settings) else {
+        return Ok(direct);
+    };
+    let scaled_ast = equation(&scale.equation)?;
+    match attempt_as_written(&scale.equation, &scaled_ast, unknown, settings)? {
+        Attempt::Solved(ctx, Ok(mut general)) => {
+            general.solutions = scale.unscale(&ctx, &general.solutions, settings)?;
+            Ok(Attempt::Solved(ctx, Ok(general)))
+        }
+        _ => Ok(direct),
+    }
+}
+
 /// Runs the general solver on a periodic equation: the unknown declared real, or complex when
 /// [`unknown_is_complex`], its own declared range ignored and the other names keeping theirs.
-fn attempt(
+fn attempt_as_written(
     expr: &Expr,
     equation_ast: &Equation,
     unknown: &str,
@@ -119,7 +148,8 @@ fn attempt(
 /// Solves the equation in the closed interval `[lower, upper]`: the unknown declared real in
 /// either domain, the limits converted like the equation and checked (see [`check_limits`]),
 /// the solution set intersected with the interval window and listed ascending, one
-/// `unknown = value` result per solution.
+/// `unknown = value` result per solution. A set symplex cannot list is tried again in the
+/// scaled unknown (see [`AngleScale`]).
 fn solve_in_interval(
     expr: &Expr,
     equation_ast: &Equation,
@@ -140,13 +170,18 @@ fn solve_in_interval(
 
     check_limits(&lo_ex, &hi_ex)?;
 
-    let window = ctx.interval(&lo_ex, &hi_ex, IntervalKind::Closed);
     let var_ex = ctx.symbol(unknown);
-    let solutions = equation_ex
-        .solve_as_set(&var_ex)
-        .intersection(&window)
-        .simplify()
-        .as_finite_set();
+    let mut solutions = finite_solutions(&ctx, &equation_ex, &var_ex, &lo_ex, &hi_ex);
+    if solutions.is_none()
+        && let Some(scale) = AngleScale::of(expr, unknown, settings)
+    {
+        let scaled_ex = equation(&scale.equation)?.to_ex(&ctx, settings)?;
+        let lo = scale.scale(&ctx, &lo_ex, settings)?;
+        let hi = scale.scale(&ctx, &hi_ex, settings)?;
+        if let Some(values) = finite_solutions(&ctx, &scaled_ex, &var_ex, &lo, &hi) {
+            solutions = Some(scale.unscale(&ctx, &values, settings)?);
+        }
+    }
 
     match solutions {
         Some(values) if values.is_empty() => no_solutions(),
@@ -161,6 +196,22 @@ fn solve_in_interval(
             "the solutions in this interval are not known".into(),
         )),
     }
+}
+
+/// The solutions of `equation_ex = 0` in the closed window, when symplex can list them.
+fn finite_solutions(
+    ctx: &Context,
+    equation_ex: &Ex,
+    var_ex: &Ex,
+    lo_ex: &Ex,
+    hi_ex: &Ex,
+) -> Option<Vec<Ex>> {
+    let window = ctx.interval(lo_ex, hi_ex, IntervalKind::Closed);
+    equation_ex
+        .solve_as_set(var_ex)
+        .intersection(&window)
+        .simplify()
+        .as_finite_set()
 }
 
 /// The limits checked in order — a real number, then finite, then lower not above upper — each
