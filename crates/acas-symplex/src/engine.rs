@@ -75,17 +75,11 @@ impl Engine for SymplexEngine {
         let op = evaluate_lists(op, settings)?;
         // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
         // unknown of Solve occurs in it even when evaluating it cancels the unknown.
-        let asked = matches!(
-            op,
-            EngineOp::Check(_) | EngineOp::Solve { .. } | EngineOp::SolveGeneral { .. }
-        )
-        .then(|| op.clone());
+        let asked = op.expr().clone();
         let mut warnings = Vec::new();
         let op = evaluate_operands(op, settings, &mut warnings)?;
         let op = evaluate_integers(op, settings);
-        if let Some(asked) = &asked {
-            refuse_absent_unknown(asked.expr(), &op)?;
-        }
+        refuse_absent_unknown(&asked, &op)?;
         let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
                 evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
@@ -102,10 +96,7 @@ impl Engine for SymplexEngine {
                     output => output,
                 }
             }
-            EngineOp::Solve { expr, vars } => {
-                let asked = asked.as_ref().map_or(expr, |op| op.expr());
-                ops::solve::run(expr, asked, vars, settings)
-            }
+            EngineOp::Solve { expr, vars } => ops::solve::run(expr, &asked, vars, settings),
             EngineOp::SolveGeneral {
                 expr,
                 var,
@@ -113,11 +104,8 @@ impl Engine for SymplexEngine {
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
-        if let Some(asked) = asked
-            && matches!(op, EngineOp::Check(_))
-            && output.note.is_some()
-        {
-            output.results = vec![evaluate_integers(asked, settings).expr().clone()];
+        if matches!(op, EngineOp::Check(_)) && output.note.is_some() {
+            output.results = vec![ops::integers::evaluate(&asked, settings).unwrap_or(asked)];
         }
         if !warnings.is_empty() {
             warnings.extend(output.warning.take());
