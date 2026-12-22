@@ -26,9 +26,7 @@ install -m 644 "$windows_bin" "$stage/server/akinocas.exe"
 install -m 644 LICENSE "$stage/licenses/LICENSE"
 install -m 644 "$notices" "$stage/licenses/THIRD-PARTY-NOTICES.html"
 install -m 644 crates/acas-app/assets/fonts/LICENSES.md crates/acas-app/assets/fonts/Noto-OFL.txt "$stage/licenses/ui-fonts/"
-for file in crates/acas-render/assets/fonts/*.md crates/acas-render/assets/fonts/*.txt; do
-    install -m 644 "$file" "$stage/licenses/math-fonts/"
-done
+install -m 644 crates/acas-render/assets/fonts/*.md crates/acas-render/assets/fonts/*.txt "$stage/licenses/math-fonts/"
 
 bundle=target/package/akinocas-$VERSION.mcpb
 npx --yes @anthropic-ai/mcpb@2.1.2 pack "$stage" "$bundle"

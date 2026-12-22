@@ -108,8 +108,8 @@ def main():
         server = manifest["server"]
         check(server["type"] == "binary", "manifest: server.type is not binary")
         config = server["mcp_config"]
-        windows = config["platform_overrides"]["win32"]["command"]
-        check(windows == "${__dirname}/server/akinocas.exe", "manifest: wrong win32 command")
+        win32_command = config["platform_overrides"]["win32"]["command"]
+        check(win32_command == "${__dirname}/server/akinocas.exe", "manifest: wrong win32 command")
         check(manifest["compatibility"]["platforms"] == ["win32", "linux"], "manifest: platforms")
         check_server_json(bundle, version)
 
