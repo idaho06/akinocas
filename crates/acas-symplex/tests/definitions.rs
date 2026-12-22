@@ -305,3 +305,32 @@ fn a_determinant_inside_nested_generators_is_evaluated() {
         );
     }
 }
+
+// A piecewise with list values: its conditions are decided, never simplified as values.
+
+#[test]
+fn a_piecewise_with_list_values_takes_the_value_of_the_condition_that_holds() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        for (input, expected) in [
+            ("piecewise([1, 2], 1 = 2, [3, 4])", "[3, 4]"),
+            ("piecewise([1, 2], 1 = 1, [3, 4])", "[1, 2]"),
+            ("piecewise([1, 2], 2 < 1, [3, 4], 1 < 2, [5, 6])", "[3, 4]"),
+            (
+                "vector(piecewise([1, 2], r = 2, [3, 4]), r, 3)",
+                "[[3, 4], [1, 2], [3, 4]]",
+            ),
+            // Nothing to select, or a condition that cannot be decided: the call stays.
+            ("piecewise([1, 2], 1 = 2)", "piecewise([1, 2], 1 = 2)"),
+            (
+                "piecewise([1, 2], r = 2, [3, 4])",
+                "piecewise([1, 2], r = 2, [3, 4])",
+            ),
+        ] {
+            assert_eq!(
+                in_order(&[], input, order),
+                acas_expr::print_canonical(&parse_canonical(expected).expect("canonical")),
+                "{input} {order:?}"
+            );
+        }
+    }
+}

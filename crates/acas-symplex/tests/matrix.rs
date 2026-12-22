@@ -190,3 +190,20 @@ fn expand_evaluates_matrix_products_first() {
         command_both("expand", "x^2 + y^2", expand)
     );
 }
+
+#[test]
+fn a_vector_or_matrix_over_a_scalar_divides_every_entry() {
+    for (input, expected) in [
+        ("[2, 0]/2", "[1, 0]"),
+        ("[[2, 4], [6, 8]]/2", "[[1, 2], [3, 4]]"),
+        ("[a, b]/c", "[a/c, b/c]"),
+        ("transpose([[2, 0]/2, [0, 1]])", "[[1, 0], [0, 1]]"),
+    ] {
+        assert_eq!(simplify(input), simplify(expected), "{input}");
+    }
+}
+
+#[test]
+fn a_vector_over_zero_stays() {
+    assert_eq!(simplify("[1, 0]/0"), "[1, 0]/0");
+}
