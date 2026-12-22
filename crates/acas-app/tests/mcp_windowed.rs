@@ -16,6 +16,7 @@ use acas_commands::{McpOp, McpReply, McpRequest, McpRequestKind, ReplyTx};
 use acas_engine::{EngineOp, EngineOutput, EngineResponse, FakeEngine, SimplifyOptions};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, print_canonical};
+use eframe::egui;
 
 /// An app with the scripted engine and the app end of an MCP request channel.
 fn app_with_channel(responses: Vec<EngineResponse>) -> (App<FakeEngine>, mpsc::Sender<McpRequest>) {
@@ -297,4 +298,121 @@ fn a_screenshot_starts_a_shot_and_a_second_request_reports_it_pending() {
         McpReply::Text(Err(err)) => assert!(err.contains("already"), "{err}"),
         other => panic!("{other:?}"),
     }
+}
+
+// ---------------------------------------------------------------- a window that is not shown
+
+/// The app behind `eframe::App::logic` alone, which is all eframe runs for a window that is
+/// not shown: no frame is ever drawn.
+struct Hidden {
+    app: AkinoApp<FakeEngine>,
+    ctx: egui::Context,
+    frame: eframe::Frame,
+}
+
+impl Hidden {
+    fn new(responses: Vec<EngineResponse>) -> (Self, mpsc::Sender<McpRequest>) {
+        let (tx, rx) = mpsc::channel();
+        let app = AkinoApp::with_engine(FakeEngine::with_responses(responses))
+            .expect("app")
+            .with_config(whole_order_config())
+            .with_mcp_requests(rx);
+        let hidden = Self {
+            app,
+            ctx: egui::Context::default(),
+            frame: eframe::Frame::_new_kittest(),
+        };
+        (hidden, tx)
+    }
+
+    /// One wake-up of the hidden window with `input`; returns the commands it sends the window.
+    fn wake(&mut self, input: &egui::RawInput) -> Vec<egui::ViewportCommand> {
+        let (app, frame) = (&mut self.app, &mut self.frame);
+        self.ctx
+            .run_logic(input, |ctx| eframe::App::logic(app, ctx, frame))
+            .viewport_commands
+            .into_values()
+            .flatten()
+            .collect()
+    }
+}
+
+/// An append request for `text`.
+fn append(text: &str) -> McpRequestKind {
+    McpRequestKind::Append {
+        text: text.to_owned(),
+    }
+}
+
+#[test]
+fn a_hidden_window_answers_a_request() {
+    let (mut hidden, tx) = Hidden::new(vec![]);
+    let rrx = send(&tx, append("38*42"));
+    hidden.wake(&egui::RawInput::default());
+    match rrx.try_recv() {
+        Ok(McpReply::Text(Ok(text))) => assert!(text.contains("38*42"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(hidden.app.session().entries().len(), 1, "the entry landed");
+}
+
+#[test]
+fn a_hidden_window_delivers_an_engine_reply() {
+    let (mut hidden, tx) = Hidden::new(vec![Ok(EngineOutput {
+        results: vec![typed("5*x")],
+        note: None,
+        warning: None,
+    })]);
+    let rrx = send(
+        &tx,
+        McpRequestKind::RunOp {
+            expr: "2x+3x".to_owned(),
+            op: McpOp::Simplify {
+                options: SimplifyOptions::default(),
+            },
+            command: "simplify".to_owned(),
+            time_limit_ms: 60_000,
+            order: None,
+            transient: false,
+        },
+    );
+    let start = std::time::Instant::now();
+    let reply = loop {
+        hidden.wake(&egui::RawInput::default());
+        if let Ok(reply) = rrx.try_recv() {
+            break reply;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "no reply");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(
+        matches!(
+            reply,
+            McpReply::Engine {
+                response: Ok(_),
+                ..
+            }
+        ),
+        "{reply:?}"
+    );
+}
+
+#[test]
+fn closing_a_hidden_window_with_unsaved_entries_is_held_back() {
+    let (mut hidden, tx) = Hidden::new(vec![]);
+    let _rrx = send(&tx, append("1"));
+    hidden.wake(&egui::RawInput::default());
+    let mut close = egui::RawInput::default();
+    close
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(egui::ViewportEvent::Close);
+    let commands = hidden.wake(&close);
+    assert!(
+        commands.contains(&egui::ViewportCommand::CancelClose),
+        "{commands:?}"
+    );
+    assert!(!hidden.app.quitting());
 }
