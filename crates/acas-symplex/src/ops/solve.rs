@@ -119,12 +119,17 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
             r.len()
         )));
     }
-    let items = l
-        .iter()
-        .zip(r)
-        .map(|(li, ri)| eq(li.clone(), ri.clone()))
-        .collect();
-    Ok(vector(items))
+    Ok(system_of(l.iter().zip(r)))
+}
+
+/// The system `[l1 = r1, l2 = r2, …]` of the paired sides.
+fn system_of<'a>(pairs: impl IntoIterator<Item = (&'a Expr, &'a Expr)>) -> Expr {
+    vector(
+        pairs
+            .into_iter()
+            .map(|(l, r)| eq(l.clone(), r.clone()))
+            .collect(),
+    )
 }
 
 /// How a message names the shape of a vector or matrix; `None` for a scalar.
@@ -152,12 +157,7 @@ fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
             "matrix equation sides have different shapes ({left} vs {right})"
         ))
     })?;
-    Ok(vector(
-        cells
-            .into_iter()
-            .map(|(l, r)| eq(l.clone(), r.clone()))
-            .collect(),
-    ))
+    Ok(system_of(cells))
 }
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
@@ -241,19 +241,22 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// refuses the equation and our own polynomial roots find none either.
 fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
     let mut none_found = false;
-    let roots = or_no_solution(|| match equation_ex.solve(var) {
-        Err(e @ SymplexError::ComputationFailed { .. }) => {
-            match poly_roots::symbolic_poly_roots(equation_ex, var) {
-                Some(roots) => Ok(roots),
-                None => {
-                    none_found = true;
-                    Err(e)
+    let roots = or_no_solution(
+        || match equation_ex.solve(var) {
+            Err(e @ SymplexError::ComputationFailed { .. }) => {
+                match poly_roots::symbolic_poly_roots(equation_ex, var) {
+                    Some(roots) => Ok(roots),
+                    None => {
+                        none_found = true;
+                        Err(e)
+                    }
                 }
             }
-        }
-        Ok(roots) => Ok(poly_roots::complete_roots(equation_ex, var, &roots).unwrap_or(roots)),
-        Err(e) => Err(e),
-    });
+            Ok(roots) => Ok(poly_roots::complete_roots(equation_ex, var, &roots).unwrap_or(roots)),
+            Err(e) => Err(e),
+        },
+        math,
+    );
     match roots {
         Ok(roots) => Ok(Some(roots)),
         Err(EngineError::Math(_)) if none_found => Ok(None),
@@ -366,11 +369,10 @@ fn solve_system(
     if let Ok(solution) = linsolve(&equations, &reversed) {
         return linear_solution(&ctx, &unknowns, &var_exs, solution);
     }
-    let solutions = match solve_system_ex(&equations, &var_exs) {
-        Ok(solutions) => solutions,
-        Err(SymplexError::NoSolution { .. }) => Vec::new(),
-        Err(error) => return Err(system_error(&error, vars.is_empty())),
-    };
+    let solutions = or_no_solution(
+        || solve_system_ex(&equations, &var_exs),
+        |error| system_error(&error, vars.is_empty()),
+    )?;
     if solutions.is_empty() {
         return no_solutions();
     }
@@ -717,15 +719,16 @@ fn polynomial_echo(equation_ex: &Ex, var: &Ex) -> Result<Option<Expr>, EngineErr
     Ok(Some(eq(add(terms), right)))
 }
 
-/// Runs a symplex solve, mapping `NoSolution` to an empty list; any other error is a math
-/// error.
+/// Runs a symplex solve, mapping `NoSolution` to an empty list and any other error through
+/// `refusal`.
 fn or_no_solution<T>(
     solve: impl FnOnce() -> Result<Vec<T>, SymplexError>,
+    refusal: impl FnOnce(SymplexError) -> EngineError,
 ) -> Result<Vec<T>, EngineError> {
     match solve() {
         Ok(values) => Ok(values),
         Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
-        Err(e) => Err(math(e)),
+        Err(e) => Err(refusal(e)),
     }
 }
 
