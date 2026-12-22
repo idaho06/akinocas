@@ -317,7 +317,7 @@ pub const GREEK_NAMES: &[&str] = &[
     "psi", "omega",
 ];
 
-/// The Greek names that are known names in character mode: 13 of them.
+/// The Greek names that are known names in character mode.
 pub const CHARACTER_MODE_GREEK: &[&str] = &[
     "alpha", "beta", "gamma", "delta", "epsilon", "theta", "lambda", "mu", "pi", "sigma", "tau",
     "phi", "omega",
@@ -475,9 +475,9 @@ impl UserNames {
 
 /// Whether `name` is a known name in character mode: a built-in function, an unimplemented
 /// function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
-/// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 13
+/// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the
 /// character-mode Greek names ([`CHARACTER_MODE_GREEK`]), or a user-defined name. A built-in
-/// function that is also a Greek name outside those 13 (`chi`) is not one: in character mode
+/// function that is also a Greek name outside those (`chi`) is not one: in character mode
 /// `2chi` is `2·c·h·i`; directly before `(` the parser keeps the name whole, so `chi(1, 2, 3)`
 /// is the call in character mode too.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
@@ -490,7 +490,7 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
         || user.get(name).is_some()
 }
 
-/// Whether `name` is a Greek letter name outside the 13 [`CHARACTER_MODE_GREEK`] names: those
+/// Whether `name` is a Greek letter name outside the [`CHARACTER_MODE_GREEK`] names: those
 /// are never split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`), so a built-in
 /// function among them (`chi`) is not a character-mode name either; in word mode every Greek
 /// name is recognised. Directly before `(` the parser keeps such a name whole, so

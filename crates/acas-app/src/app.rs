@@ -405,7 +405,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.dispatch(ctx, answer);
         }
         // Let the engine thread wake this context when it sends a reply, so the answer shows
-        // without any input; cloning the context is cheap, so repeat it every frame.
+        // without any input; cloning the context is cheap, so repeat it every call.
         self.host.set_waker(ctx.clone());
         self.collect_replies(ctx);
         // The windowed `--mcp` mode: drain the server thread's request channel, dispatching
@@ -428,7 +428,7 @@ impl<E: Engine + 'static> AkinoApp<E> {
             self.dispatch(ctx, Action::Mcp(request));
         }
         // The windowed `--mcp` mode's entries-change ping, after the drain loop so a request
-        // this frame is covered too: when the entries revision moved since the last pinged
+        // of this call is covered too: when the entries revision moved since the last pinged
         // one, send one ping on the notify channel — the server thread's drain task turns it
         // into `notifications/resources/updated` for subscribed MCP clients, so typing in the
         // window notifies them too, not only tool calls. The plain window has no channel, so
