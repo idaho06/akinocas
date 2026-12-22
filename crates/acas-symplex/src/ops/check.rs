@@ -19,8 +19,8 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Decides the relation `expr`: `=`, cell by cell between vectors or matrices of one shape,
-/// `≠` between numbers, and inequalities between numbers are decided; anything else is echoed with a note. Anything that is not a relation is
-/// refused.
+/// `≠` between numbers, and inequalities between numbers are decided; anything else is echoed
+/// with a note. Anything that is not a relation is refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());

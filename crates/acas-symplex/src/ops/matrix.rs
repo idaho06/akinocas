@@ -306,8 +306,8 @@ fn eval_scaled_down(
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument (a symbol:
-/// `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
+/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument
+/// (a symbol: `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
 /// when their arguments fit their form (see the evaluators below). Every other call — another
 /// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
 /// transpose has its own head and is dispatched in [`eval`].)
@@ -437,7 +437,7 @@ fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr
     from_ex(&det.expand())
 }
 
-/// The square-matrix operand of `det` / `eigenvalues`: a vector is refused — a one-row
+/// The square-matrix operand of `det`, `eigenvalues`, `charpoly` and `trace`: a vector is refused — a one-row
 /// matrix is not a square matrix as typed. A non-square matrix is refused by symplex itself.
 fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
     let (_, m, is_vector) = matrix_arg(arg, settings)?;

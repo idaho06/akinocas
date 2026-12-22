@@ -72,18 +72,6 @@ pub(crate) fn same_shape_cells<'a>(
     }
 }
 
-/// How a message names the shape of a vector or matrix; `None` for a scalar.
-pub(crate) fn shape_name(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Node(Head::Vector, items) => Some(format!("vector of {}", items.len())),
-        Expr::Node(Head::Matrix, rows) => match rows.first() {
-            Some(Expr::Node(_, cells)) => Some(format!("{}x{}", rows.len(), cells.len())),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary
 /// relation and the three parts of a chained relation are mapped, and the entries of a

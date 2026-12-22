@@ -24,7 +24,8 @@ use crate::context::{
 };
 use crate::present::{contains_sym, present};
 
-use super::{any_node, poly_roots, rational, same_shape_cells, shape_name};
+use super::matrix::is_matrix;
+use super::{any_node, poly_roots, rational, same_shape_cells};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -74,9 +75,7 @@ pub(crate) fn refuse_absent_unknown(
     };
     let system = match evaluated {
         Expr::Node(Head::Vector, _) => true,
-        Expr::Node(Head::Eq, sides) => sides
-            .iter()
-            .any(|side| matches!(side, Expr::Node(Head::Vector | Head::Matrix, _))),
+        Expr::Node(Head::Eq, sides) => sides.iter().any(is_matrix),
         _ => false,
     };
     let names = free_names(asked);
@@ -117,6 +116,18 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
         .map(|(li, ri)| eq(li.clone(), ri.clone()))
         .collect();
     Ok(vector(items))
+}
+
+/// How a message names the shape of a vector or matrix; `None` for a scalar.
+fn shape_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some(format!("vector of {}", items.len())),
+        Expr::Node(Head::Matrix, rows) => match rows.first() {
+            Some(Expr::Node(_, cells)) => Some(format!("{}x{}", rows.len(), cells.len())),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The system of a matrix equality `lhs = rhs`: the cells paired row by row. Both sides must
