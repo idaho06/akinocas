@@ -247,6 +247,20 @@ fn a_description_wraps_at_words_under_its_command() {
 }
 
 #[test]
+fn a_library_signature_stays_on_one_line() {
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'l');
+    h.run_steps(3);
+    let short = h.get_by_label("slope(p, q)").rect();
+    let long = h.get_by_label("distance_line(p, a, b, c)").rect();
+    assert!(
+        (long.height() - short.height()).abs() < 1.0,
+        "{short:?} {long:?}"
+    );
+}
+
+#[test]
 fn dragging_the_edge_resizes_the_pane() {
     // The pane keeps its width when its edge is dragged.
     let mut h = app();
