@@ -18,7 +18,7 @@ use crate::names::{
     is_non_character_mode_greek, is_piecewise_function, is_solve_function,
     is_unimplemented_function, needs_parentheses, split_character_mode,
 };
-use crate::normal::vector_len;
+use crate::normal::are_matrix_rows;
 use crate::relation::{self, is_relation, is_relation_or_chain};
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -1603,11 +1603,7 @@ impl<'a> Parser<'a> {
         }
         let items = self.comma_list(Self::relation)?;
         self.expect(TokenKind::RBracket)?;
-        let first = items.first().and_then(|(row, _)| vector_len(row));
-        let is_matrix = first.is_some() && items.iter().all(|(row, _)| {
-            vector_len(row) == first
-                && !matches!(row, Expr::Node(_, cells) if cells.iter().any(is_relation_or_chain))
-        });
+        let is_matrix = are_matrix_rows(items.iter().map(|(row, _)| row));
         let head = if is_matrix {
             Head::Matrix
         } else {

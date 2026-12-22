@@ -674,6 +674,7 @@ pub struct Path(pub Vec<usize>);
 pub mod build {
     use super::{Decimal, Expr, Head, Name};
     use crate::names::DECLARATION_RANGE;
+    use crate::normal::are_matrix_rows;
     use num_bigint::BigInt;
 
     /// `Int(n)`.
@@ -787,6 +788,17 @@ pub mod build {
     /// `Vector[items…]`.
     pub fn vector(items: Vec<Expr>) -> Expr {
         node(Head::Vector, items)
+    }
+
+    /// The bracket list of `items`, as its text reads back: a `Matrix` when every item is a
+    /// non-empty `Vector` of one length and no cell is a relation, else a `Vector`.
+    pub fn list(items: Vec<Expr>) -> Expr {
+        let head = if are_matrix_rows(&items) {
+            Head::Matrix
+        } else {
+            Head::Vector
+        };
+        node(head, items)
     }
 
     /// `Matrix[Vector[row…]…]`.

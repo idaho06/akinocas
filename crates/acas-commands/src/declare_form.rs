@@ -34,12 +34,13 @@
 //! its canonical text as input — one undo step — highlighted, and the form closes back to the
 //! mode it came from (a dimensions form opens the components form instead, keeping the mode).
 
-use acas_expr::build::{call, declare, define, matrix, sym, vector};
+use acas_expr::build::{call, declare, define, list, matrix, sym};
 use acas_expr::names::{
     CONSTANTS, DECLARATION_DOMAINS, DECLARATION_INTERVALS, DECLARATION_RANGE, capitalize_first,
     is_builtin_function,
 };
 use acas_expr::parser::{InputMode, ParseContext, parse};
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::{Expr, print_canonical};
 
 use crate::defaults::preferred_variable;
@@ -424,6 +425,11 @@ fn submit_components(
     let mut rows: Vec<Vec<Expr>> = Vec::new();
     for (index, row, text) in cells {
         match parse(text.trim(), &ctx) {
+            Ok(expr) if matches!(grid, Grid::Matrix) && is_relation_or_chain(&expr) => {
+                let field_name = form.fields[index].name.clone();
+                set_error(&mut form, &field_name, "an expression, not a relation");
+                return form::refuse_submit(state, spec, form);
+            }
             Ok(expr) => match grid {
                 Grid::Vector => items.push(expr),
                 Grid::Matrix => {
@@ -441,7 +447,7 @@ fn submit_components(
         }
     }
     let expr = match grid {
-        Grid::Vector => define(sym(&name), vector(items)),
+        Grid::Vector => define(sym(&name), list(items)),
         Grid::Matrix => define(sym(&name), matrix(rows)),
     };
     append(state, expr);

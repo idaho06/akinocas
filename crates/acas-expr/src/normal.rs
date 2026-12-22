@@ -6,6 +6,7 @@ use crate::names::{
     TRANSPOSE_FUNCTION, canonical_constant, canonical_function, greek_letter_name,
     is_builtin_function, is_calculus_function, is_if_function,
 };
+use crate::relation::is_relation_or_chain;
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -101,6 +102,18 @@ fn matrix_ok(children: &[Expr]) -> bool {
 }
 
 /// The number of items of `expr` if it is a non-empty `Vector`, else `None` (a matrix row
+/// Whether a list of `items` is a matrix: every item a non-empty `Vector` of one length (the
+/// rows) and no cell a relation or chain.
+pub(crate) fn are_matrix_rows<'a>(items: impl IntoIterator<Item = &'a Expr>) -> bool {
+    let mut length = None;
+    items.into_iter().all(|row| {
+        let this = vector_len(row);
+        this.is_some()
+            && *length.get_or_insert(this) == this
+            && !matches!(row, Expr::Node(_, cells) if cells.iter().any(is_relation_or_chain))
+    }) && length.is_some()
+}
+
 /// candidate): the empty list `[]` is a value, never a matrix row.
 pub(crate) fn vector_len(expr: &Expr) -> Option<usize> {
     match expr {

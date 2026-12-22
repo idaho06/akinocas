@@ -1,6 +1,6 @@
 //! Tree substitution. Pure tree code: the result is not simplified.
 
-use crate::ast::{BinderRole, Expr, Head, Name};
+use crate::ast::{BinderRole, Expr, Head, Name, build};
 
 /// Replaces every subtree of `expr` equal to a pattern with that pattern's value, all pairs at
 /// once.
@@ -99,7 +99,11 @@ fn subst(expr: &Expr, pairs: &[&(Expr, Expr)], mode: Mode) -> Expr {
             }
         })
         .collect();
-    Expr::Node(head.clone(), children)
+    match head {
+        // Substituting into a list, or a list into it, can make or unmake a matrix.
+        Head::Vector | Head::Matrix => build::list(children),
+        _ => Expr::Node(head.clone(), children),
+    }
 }
 
 /// The pairs whose pattern mentions none of `names`: only those may match inside a body that

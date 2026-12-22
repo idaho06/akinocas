@@ -1314,7 +1314,7 @@ fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &S
     let Some(items) = parse_all(state, values, reply) else {
         return;
     };
-    let expr = acas_expr::build::define(sym(&name), acas_expr::build::vector(items));
+    let expr = acas_expr::build::define(sym(&name), acas_expr::build::list(items));
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
