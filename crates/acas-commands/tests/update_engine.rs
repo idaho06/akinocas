@@ -201,6 +201,47 @@ fn a_system_is_solved_for_all_its_variables() {
 }
 
 #[test]
+fn a_vector_or_matrix_equation_is_solved_for_all_its_variables() {
+    for entry in [
+        "[[2, 1], [1, 1]] . [x, y] = [3, 2]",
+        "a*[1, 0] + b*[0, 1] = [2, 3]",
+        "[[x + 1, 2], [3, y]] = [[4, 2], [3, 5]]",
+        // Neither side is a literal vector.
+        "[[2, 1], [1, 1]] . [x, y] = 2*[x, y]",
+        "[[2, 1], [1, 1]] . [x, y] - [3, 2] = 0*[x, y]",
+    ] {
+        let mut state = with_entries(&[entry]);
+        assert_eq!(
+            start(&mut state, "algebra.solve").1.op,
+            EngineOp::Solve {
+                expr: typed(entry),
+                vars: vec![]
+            },
+            "{entry}"
+        );
+    }
+}
+
+#[test]
+fn a_scalar_equation_built_from_vectors_is_solved_for_the_preferred_variable() {
+    for (entry, var) in [
+        ("det([[k, 1], [1, 1]]) = 0", "k"),
+        ("[1, 2] . [x, y] = 3", "x"),
+        ("[x, y] . [[1, 0], [0, 1]] . [x, y] = 1", "x"),
+    ] {
+        let mut state = with_entries(&[entry]);
+        assert_eq!(
+            start(&mut state, "algebra.solve").1.op,
+            EngineOp::Solve {
+                expr: typed(entry),
+                vars: names(&[var])
+            },
+            "{entry}"
+        );
+    }
+}
+
+#[test]
 fn the_session_s_definitions_go_with_the_request() {
     let mut state = with_entries(&["a := 2", "a*x"]);
     let (_, request) = start(&mut state, "algebra.simplify");
