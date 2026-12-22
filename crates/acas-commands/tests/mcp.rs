@@ -336,6 +336,41 @@ fn append_with_a_trailing_equals_replies_the_engine_error_and_appends_nothing() 
 }
 
 #[test]
+fn append_with_a_trailing_equals_of_a_relation_appends_nothing() {
+    let mut state = AppState::new();
+    let (req, rx) = request(McpRequestKind::Define {
+        lhs: "q".to_owned(),
+        rhs: "(x = 1)".to_owned(),
+    });
+    apply(&mut state, req);
+    rx.recv().expect("a reply");
+    let (req, rx) = request(McpRequestKind::Append {
+        text: "q =".to_owned(),
+    });
+    let effects = apply(&mut state, req);
+    let [Effect::RunEngine(job, _)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    // `q = (x = 1)` is a relation with a relation side, which typing refuses.
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::EngineDone(
+            *job,
+            Ok(EngineOutput {
+                results: vec![typed("x = 1")],
+                note: None,
+                warning: None,
+            }),
+        ),
+    );
+    let error = text_reply(&rx).expect_err("refused");
+    assert!(error.contains("a relation cannot be used here"), "{error}");
+    assert_eq!(state.session.entries().len(), 1, "the definition only");
+    assert!(!state.busy());
+}
+
+#[test]
 fn append_with_a_trailing_equals_is_refused_while_a_job_runs() {
     let mut state = AppState::new();
     let (_job, _rx) = append_job(&mut state, "38*42 =");
