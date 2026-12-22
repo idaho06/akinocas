@@ -23,7 +23,15 @@ struct Reply {
 
 impl Chat {
     fn new() -> Self {
-        let mut server = Server::spawn(&[]);
+        Self::start(Server::spawn(&[]))
+    }
+
+    /// A session whose server saves into and opens from `dir`.
+    fn in_dir(dir: &std::path::Path) -> Self {
+        Self::start(Server::spawn_in(dir, &[]))
+    }
+
+    fn start(mut server: Server) -> Self {
         server.handshake();
         Self { server, next_id: 2 }
     }
@@ -1064,4 +1072,96 @@ fn a_library_topic_is_loaded_used_and_undone() {
     let entries = chat.ok("undo", json!({}));
     assert_eq!(entries, chat.ok("entries", json!({})));
     assert!(!entries.contains("fit_line"), "{entries}");
+}
+
+#[test]
+fn mixed_and_ragged_lists_save_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut chat = Chat::in_dir(dir.path());
+    let substitute = |expr: &str, value: &str| json!({"expr": expr, "pairs": [["y", value]]});
+    let define = |lhs: &str, rhs: &str| ("define", json!({"lhs": lhs, "rhs": rhs}));
+    // Each case is the calls to run in a new session and a part of the last reply.
+    let cases = [
+        (
+            vec![("simplify", json!({"expr": "[1, vector(k, k, 3)]"}))],
+            "[1, [1, 2, 3]]",
+        ),
+        (
+            vec![(
+                "simplify",
+                json!({"expr": "[1, vector(k, k, 3)]", "evaluation_order": "whole"}),
+            )],
+            "[1, [1, 2, 3]]",
+        ),
+        (
+            vec![("expand", json!({"expr": "[1, vector(k, k, 3)]"}))],
+            "[1, [1, 2, 3]]",
+        ),
+        (
+            vec![("factor", json!({"expr": "[1, vector(k, k, 3)]"}))],
+            "[1, [1, 2, 3]]",
+        ),
+        (
+            vec![("approximate", json!({"expr": "[1, vector(k, k, 3)]"}))],
+            "[1, [1, 2, 3]]",
+        ),
+        (
+            vec![("simplify", json!({"expr": "vector(vector(k, k, n), n, 3)"}))],
+            "[[1], [1, 2], [1, 2, 3]]",
+        ),
+        (
+            vec![(
+                "simplify",
+                json!({"expr": "[solve(x^2 = 1, x), solve(x^2 = 4, x)]"}),
+            )],
+            "[[x = 1, x = -1], [x = 2, x = -2]]",
+        ),
+        (
+            vec![("substitute", substitute("[y, 1]", "[1, 2]"))],
+            "[[1, 2], 1]",
+        ),
+        (
+            vec![("substitute", substitute("[[y, 0], [0, 1]]", "[1, 2]"))],
+            "[[[1, 2], 0], [0, 1]]",
+        ),
+        (
+            vec![("substitute", substitute("[y, y]", "[x = 1]"))],
+            "[[x = 1], [x = 1]]",
+        ),
+        (
+            vec![(
+                "declare_vector",
+                json!({"name": "v", "values": ["1", "[1, 2]"]}),
+            )],
+            "v := [1, [1, 2]]",
+        ),
+        (
+            vec![
+                define("w", "[1, 2]"),
+                ("simplify", json!({"expr": "[w, 1]"})),
+            ],
+            "[[1, 2], 1]",
+        ),
+        (
+            vec![
+                define("f(x)", "[1, x]"),
+                ("simplify", json!({"expr": "f([1, 2])"})),
+            ],
+            "[1, [1, 2]]",
+        ),
+    ];
+    for (calls, expected) in cases {
+        chat.ok("reset", json!({}));
+        let mut reply = String::new();
+        for (name, arguments) in &calls {
+            reply = chat.ok(name, arguments.clone());
+        }
+        assert!(reply.contains(expected), "{calls:?}: {reply}");
+        assert!(!reply.contains("partial result"), "{calls:?}: {reply}");
+        let entries = chat.ok("entries", json!({}));
+        chat.ok("save", json!({"path": "lists.acas"}));
+        chat.ok("reset", json!({}));
+        chat.ok("open", json!({"path": "lists.acas"}));
+        assert_eq!(chat.ok("entries", json!({})), entries, "{calls:?}");
+    }
 }

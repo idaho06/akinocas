@@ -699,11 +699,12 @@ fn declare_matrix_appends_a_matrix_definition() {
         .expect("an expression entry");
     assert_eq!(print_canonical(&last), "A := [[1, 2], [3, 4]]");
 
-    // Ragged rows, an empty row and a bad cell are errors.
+    // Ragged rows, an empty row, a bad cell and a relation as a cell are errors.
     for rows in [
         vec![vec!["1".to_owned()], vec!["1".to_owned(), "2".to_owned()]],
         vec![vec![]],
         vec![vec!["1 +".to_owned()]],
+        vec![vec!["x = 1".to_owned()]],
     ] {
         let (req, rx) = request(McpRequestKind::DeclareMatrix {
             name: "B".to_owned(),
