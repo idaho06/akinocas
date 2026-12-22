@@ -3,7 +3,7 @@
 
 use acas_expr::build::*;
 use acas_expr::parser::ParseContext;
-use acas_expr::{Expr, ParseError, ParseErrorKind};
+use acas_expr::{Expr, ParseError, ParseErrorKind, parse_canonical, print_canonical};
 
 mod common;
 use common::{parse_err, parse_ok, x, y};
@@ -49,19 +49,40 @@ fn s1_matrices_are_given_by_rows() {
     assert_eq!(c("[[x], [y]]"), matrix(vec![vec![x()], vec![y()]]));
 }
 
-#[test]
-fn s1_ragged_rows_are_an_error() {
-    let e = err("[[1, 2], [3]]");
-    assert_eq!(e.kind, ParseErrorKind::BadMatrix);
-    assert_eq!(e.span, 0..13);
+/// Checks that `input` is the plain list `expected` and that its canonical text reads back.
+fn assert_list(input: &str, expected: Vec<Expr>) {
+    let list = c(input);
+    assert_eq!(list, vector(expected), "{input}");
+    let text = print_canonical(&list);
+    assert_eq!(
+        parse_canonical(&text),
+        Ok(list),
+        "{input} printed as {text}"
+    );
 }
 
 #[test]
-fn s1_rows_mixed_with_items_are_an_error() {
-    let e = err("[[1, 2], 3]");
-    assert_eq!(e.kind, ParseErrorKind::BadMatrix);
-    assert_eq!(e.span, 0..11);
-    assert_eq!(err("[1, [2, 3]]").kind, ParseErrorKind::BadMatrix);
+fn s1_ragged_rows_are_a_list() {
+    let pair = vector(vec![int(1), int(2)]);
+    assert_list("[[1, 2], [3]]", vec![pair.clone(), vector(vec![int(3)])]);
+    assert_list("[[], [1]]", vec![vector(vec![]), vector(vec![int(1)])]);
+}
+
+#[test]
+fn s1_rows_mixed_with_items_are_a_list() {
+    let pair = vector(vec![int(1), int(2)]);
+    assert_list("[[1, 2], 3]", vec![pair.clone(), int(3)]);
+    assert_list("[1, [1, 2]]", vec![int(1), pair]);
+}
+
+#[test]
+fn s1_rows_holding_relations_are_a_list() {
+    let row = |items: &[&str]| vector(items.iter().map(|item| c(item)).collect());
+    assert_list("[[x = 1], [x = 2]]", vec![row(&["x = 1"]), row(&["x = 2"])]);
+    assert_list(
+        "[[1, x = 1], [2, 3]]",
+        vec![row(&["1", "x = 1"]), row(&["2", "3"])],
+    );
 }
 
 // ---- brackets as operands (M1) ----

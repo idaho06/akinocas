@@ -7,10 +7,10 @@ use common::*;
 
 use acas_engine::{
     CancelToken, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, Env, EnvDef,
-    SimplifyOptions,
+    EvalOrder, SimplifyOptions, run_ordered,
 };
-use acas_expr::Expr;
 use acas_expr::build::*;
+use acas_expr::{Expr, parse_canonical};
 use acas_symplex::SymplexEngine;
 
 fn env(defs: &[(Expr, Expr)]) -> Env {
@@ -177,4 +177,50 @@ fn a_free_name_in_a_body_is_captured() {
         )),
         "33/2"
     );
+}
+
+// A helper's variable that the session also defines.
+
+/// The canonical text of Simplify on `expr` in `order`, under `x := 3` and two helpers.
+fn with_x_defined(expr: &str, order: EvalOrder) -> String {
+    let canon = |text: &str| parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let defs = [
+        ("x", "3"),
+        (
+            "tangent(u, t, a)",
+            "iterate(u, t, a, 1) + iterate(diff(u, t), t, a, 1)*(t - a)",
+        ),
+        (
+            "newton_iter(u, t, t0, n)",
+            "iterates(t - u/diff(u, t), t, t0, n)",
+        ),
+    ]
+    .map(|(target, value)| (canon(target), canon(value)));
+    let mut req = request(
+        EngineOp::Simplify {
+            expr: canon(expr),
+            options: SimplifyOptions::default(),
+        },
+        Default::default(),
+    );
+    req.env = env(&defs);
+    req.order = order;
+    canonical_one(run_ordered(
+        &mut SymplexEngine::new(),
+        &req,
+        &CancelToken::new(),
+    ))
+}
+
+#[test]
+fn a_defined_variable_does_not_break_a_helper_that_binds_it() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        for (input, expected) in [
+            ("diff(x^2, x)", "6"),
+            ("tangent(x^2, x, 1)", "5"),
+            ("newton_iter(x^2 - 2, x, 1, 2)", "[1, 3/2, 17/12]"),
+        ] {
+            assert_eq!(with_x_defined(input, order), expected, "{input} {order:?}");
+        }
+    }
 }

@@ -64,7 +64,8 @@ gives the built-in function names, constants, Greek names and the session's **us
 - **N4** In character mode, digits directly after a letter are a separate number factor:
   `x2` = `x·2` (displayed `2x`). Use `x_2` for a subscripted name.
 - **N5** Reserved constant names: `pi` (π), `e` (Euler's number, always), `i` (the imaginary
-  unit when the session domain is complex; an ordinary variable in the real domain), `inf` (∞), and
+  unit, always: the session domain is about the variables, so results may be complex in either),
+  `inf` (∞), and
   `zoo` (the undirected infinity `±∞`, the result of `1/0`)
   and `nan` (undefined `?`, the result of `0/0`), also typed `uinf` and `undef`; replies and files spell only
   `zoo` and `nan`, the screen shows `±∞` and `?`.
@@ -235,7 +236,10 @@ From lowest to highest:
 
 ## 7. Structures
 
-- **S1** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Ragged rows → error.
+- **S1** Vectors: `[1, 2, 3]`. Matrices: `[[1, 2], [3, 4]]` (rows). Brackets are a matrix when
+  every item is a non-empty vector, all of one length, and no cell is a relation or a chain.
+  Any other brackets are a list of their items (`[[1, 2], [3]]`, `[1, [2, 3]]`): `det`, the
+  inverse, products and sums of one are errors.
 - **S2** Equations: `x^2 = 4`. Inequalities: `x > 0` (relations, level 2).
 - **S3** Definitions: `a := 3`, `f(x) := x^2`, `g(x, y) := x y`. Left side must be a name or a
   name applied to distinct parameter names; otherwise error.
@@ -243,7 +247,6 @@ From lowest to highest:
   parameters are known names (so in character mode `f(rate) := 2rate` reads `rate` whole, and
   `f(x) := f(x-1)` calls `f`); built-in function names and the constants `pi`, `e`, `i`, `inf`
   cannot be defined or used as parameters; the right side may be a relation (`eq := x^2 = 4`).
-  `i` is reserved too, although it is an ordinary variable in the real domain (N5).
 - **S5** Declarations:
   `x :∈ Real (0, ∞)`, also typed `x :epsilon Real (0, inf)`.
   Only the whole input. The left side is one name, read in word mode as for `:=`, and not a
@@ -287,8 +290,9 @@ From lowest to highest:
   of a function with several arguments) is an error.
 - **R5** A vector may hold relations, typed and in results: `[x + y = 3, x - y = 1]` (a
   system for Solve), `[a, b] = [c, d]` (an equality of equal-length vectors is also a system for
-  Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Matrix rows
-  and every other place in R4 are unchanged.
+  Solve), `[w = 2, w = 3]` (`EIGENVALUES`), and also a mixed `[x = 1, 2]`. Lists of such
+  vectors are lists, not matrices: `[[x = 1], [x = 2]]` (S1). Every other place in R4 is
+  unchanged.
 
 - **R6** A **chained relation** `a < x < b` is one expression (`Head::Chain`): two `<` or `≤` in
   ascending order, in either mix (`1 <= x < 5`). It is what Solve gives for a bounded piece of an

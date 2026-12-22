@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use acas_expr::build::{add, neg};
 use acas_expr::names::is_integer_parameter;
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::{Expr, Head, Name, free_variables};
 
 use crate::PlotError;
@@ -93,7 +94,7 @@ fn classify_vector(children: &[Expr]) -> Result<CurveKind, PlotError> {
     if let Some(points) = point_set(children) {
         return Ok(points);
     }
-    if children.len() != 2 {
+    if children.len() != 2 || !children.iter().all(is_coordinate) {
         return Err(PlotError::unsupported("a vector"));
     }
     let vars: BTreeSet<Name> = children.iter().flat_map(free_variables).collect();
@@ -115,11 +116,19 @@ fn classify_matrix(rows: &[Expr]) -> Result<CurveKind, PlotError> {
     point_set(rows).ok_or_else(|| PlotError::unsupported("a matrix"))
 }
 
+/// Whether `expr` can be one coordinate of a point: not a list and not a relation.
+fn is_coordinate(expr: &Expr) -> bool {
+    !matches!(expr, Expr::Node(Head::Vector | Head::Matrix, _)) && !is_relation_or_chain(expr)
+}
+
 /// Whether `expr` is a 2-element vector of constants: one point of a point set.
 fn is_constant_pair(expr: &Expr) -> bool {
     match expr {
         Expr::Node(Head::Vector, children) => {
-            children.len() == 2 && children.iter().all(|c| free_variables(c).is_empty())
+            children.len() == 2
+                && children
+                    .iter()
+                    .all(|c| is_coordinate(c) && free_variables(c).is_empty())
         }
         _ => false,
     }

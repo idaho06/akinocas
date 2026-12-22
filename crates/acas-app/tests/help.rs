@@ -130,6 +130,20 @@ fn the_help_menu_shows_the_functions_page() {
 }
 
 #[test]
+fn the_help_menu_shows_the_library_page() {
+    // Help's Library item takes the first free letter, L.
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'l');
+    h.run_steps(3);
+    assert_eq!(h.state().mode(), Mode::Help);
+    assert!(h.query_by_label("Geometry ▸ Points and lines").is_some());
+    assert!(h.query_by_label("distance(p, q)").is_some());
+    let description = "Distances, slopes, lines and angles between points given as [x, y].";
+    assert!(h.query_by_label(description).is_some());
+}
+
+#[test]
 fn a_rebind_shows_on_the_key_page() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join(KEYMAP), r#""algebra.simplify" = "Y""#).unwrap();
@@ -231,6 +245,20 @@ fn a_description_wraps_at_words_under_its_command() {
     assert!(
         (description.min.x - name.min.x).abs() < 1.0,
         "{name:?} {description:?}"
+    );
+}
+
+#[test]
+fn a_library_signature_stays_on_one_line() {
+    let mut h = app();
+    alt_letter(&mut h, 'h');
+    letter(&mut h, 'l');
+    h.run_steps(3);
+    let short = h.get_by_label("slope(p, q)").rect();
+    let long = h.get_by_label("distance_line(p, a, b, c)").rect();
+    assert!(
+        (long.height() - short.height()).abs() < 1.0,
+        "{short:?} {long:?}"
     );
 }
 

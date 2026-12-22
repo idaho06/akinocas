@@ -1,6 +1,9 @@
 //! Forms for App commands: Plot options (`O`) and the parameter range of a parametric curve
 //! (min and max prompted, −π..π). These forms have no expression field.
 
+mod common;
+use common::plot_unsimplified;
+
 use std::f64::consts::PI;
 
 use acas_commands::{
@@ -462,7 +465,7 @@ fn a_list_with_an_element_that_cannot_be_plotted_adds_nothing() {
         ("[x, erf(x), x^3]", "Plot: cannot plot erf"),
     ] {
         let mut state = with_entries(&[text]);
-        quiet(&mut state, "plot.add");
+        plot_unsimplified(&mut state);
         assert_eq!(state.mode, Mode::Home, "{text}");
         assert!(state.session.curves().is_empty(), "{text}");
         assert_eq!(

@@ -5,8 +5,8 @@
 //! pane's place while it is open ([`crate::app::AkinoApp::show`]). It draws the page
 //! [`acas_keys::help::page`] builds from the registry and the effective key map — cached by the
 //! page's kind, the key map being fixed at construction, so a rebind in the key map shows: the
-//! title, then per section a heading and one row per binding — the keys in monospace in a
-//! fixed-width column, then the command's name with its description under it in the weak text
+//! title, then per section a heading, its description if it has one, and one row per binding — the keys in monospace in a
+//! fixed-width column (wider on the library page, whose keys are signatures), then the command's name with its description under it in the weak text
 //! colour, wrapping at words. The scroll area fills the panel, so the panel keeps the width its
 //! edge is dragged to. The arrows and PgUp/PgDn scroll it: the
 //! `Effect::ScrollHelp` steps are collected in [`HelpPane::pending`] and applied to the scroll
@@ -158,13 +158,22 @@ fn draw(
     if let Some(offset) = passed {
         area = area.vertical_scroll_offset(offset);
     }
+    let keys_width = match kind {
+        HelpKind::Library => SIGNATURE_WIDTH,
+        _ => KEYS_WIDTH,
+    };
     let output = area.show(ui, |ui| {
         ui.label(egui::RichText::new(&page.title).heading());
         for section in &page.sections {
             ui.add_space(ui.spacing().item_spacing.y);
             ui.label(egui::RichText::new(&section.heading).strong());
+            if !section.description.is_empty() {
+                let description =
+                    egui::RichText::new(&section.description).color(ui.visuals().weak_text_color());
+                ui.add(egui::Label::new(description).wrap());
+            }
             for row in &section.rows {
-                draw_row(row, ui);
+                draw_row(row, keys_width, ui);
             }
         }
     });
@@ -182,16 +191,20 @@ fn draw(
 /// monospace font; a longer key sequence wraps inside it.
 const KEYS_WIDTH: f32 = 110.0;
 
+/// The width of the keys column on the library page, in points: room for a signature such as
+/// `distance_line(p, a, b, c)` in the monospace font; a longer one wraps inside it.
+const SIGNATURE_WIDTH: f32 = 210.0;
+
 /// One row of a help page: the keys in monospace in a fixed-width column, then the command's
 /// name with its description under it in the weak text colour, wrapping at words to the
 /// pane's width.
-fn draw_row(row: &acas_commands::HelpRow, ui: &mut egui::Ui) {
+fn draw_row(row: &acas_commands::HelpRow, keys_width: f32, ui: &mut egui::Ui) {
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
-            egui::vec2(KEYS_WIDTH, 0.0),
+            egui::vec2(keys_width, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_width(KEYS_WIDTH);
+                ui.set_width(keys_width);
                 ui.add(egui::Label::new(egui::RichText::new(&row.keys).monospace()).wrap());
             },
         );

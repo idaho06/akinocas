@@ -1,0 +1,81 @@
+[library]
+format = 1
+id = "sequences"
+area = "Numbers and finance"
+title = "Number sequences"
+description = "Fibonacci, Catalan, Bernoulli and other numbers, and continued fractions."
+
+[[library.entries]]
+comment = "**vector(fibonacci(n), n, 1, 10)** lists the first ten."
+
+[[library.entries]]
+entry = "fibonacci(n) := element(iterate([element(v_, 2), element(v_, 1) + element(v_, 2)], v_, [0, 1], n), 1)"
+doc = "The n-th Fibonacci number."
+example = "fibonacci(100)"
+expected = "354224848179261915075"
+
+[[library.entries]]
+entry = "lucas(n) := element(iterate([element(v_, 2), element(v_, 1) + element(v_, 2)], v_, [2, 1], n), 1)"
+doc = "The n-th Lucas number."
+example = "lucas(10)"
+expected = "123"
+
+[[library.entries]]
+entry = "triangular(n) := n*(n + 1)/2"
+doc = "The n-th triangular number."
+example = "triangular(10)"
+expected = "55"
+
+[[library.entries]]
+entry = "catalan(n) := comb(2*n, n)/(n + 1)"
+doc = "The n-th Catalan number."
+example = "catalan(5)"
+expected = "42"
+
+[[library.entries]]
+entry = "harmonic(n) := sum(1/k_, k_, 1, n)"
+doc = "The sum of 1/k up to n."
+example = "harmonic(4)"
+expected = "25/12"
+
+[[library.entries]]
+entry = "bernoulli(n) := -n*Zeta(1 - n)"
+doc = "The n-th Bernoulli number, for n ≥ 2."
+example = "bernoulli(4)"
+expected = "-1/30"
+
+[[library.entries]]
+entry = "derangements(n) := n!*sum((-1)^k_/k_!, k_, 0, n)"
+doc = "The permutations of n things that leave none in place."
+example = "derangements(5)"
+expected = "44"
+
+[[library.entries]]
+entry = "collatz(n, m) := iterates(piecewise(v_/2, mod(v_, 2) = 0, 3*v_ + 1), v_, n, m)"
+doc = "m steps of the Collatz sequence from n."
+example = "collatz(6, 8)"
+expected = "[6, 3, 10, 5, 16, 8, 4, 2, 1]"
+
+[[library.entries]]
+comment = "Continued fractions."
+
+[[library.entries]]
+entry = "continued(u, n) := vector(floor(element(iterates(1/(v_ - floor(v_)), v_, u, n), k_)), k_, 1, n + 1)"
+doc = "The first n + 1 terms of the continued fraction of u."
+example = "continued(pi, 4)"
+expected = "[3, 7, 15, 1, 292]"
+
+[[library.entries]]
+comment = "**digits_sum** adds the decimal digits of n; **is_square** gives 1 or 0."
+
+[[library.entries]]
+entry = "is_square(n) := piecewise(1, floor(sqrt(n))^2 = n, 0)"
+doc = "1 when n is a perfect square, else 0."
+example = "is_square(144)"
+expected = "1"
+
+[[library.entries]]
+entry = "digits_sum(n) := element(iterate([floor(element(v_, 1)/10), element(v_, 2) + mod(element(v_, 1), 10)], v_, [n, 0], floor(log(n, 10)) + 1), 2)"
+doc = "The sum of the decimal digits of n."
+example = "digits_sum(2026)"
+expected = "10"

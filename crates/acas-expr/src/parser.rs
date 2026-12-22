@@ -18,7 +18,7 @@ use crate::names::{
     is_non_character_mode_greek, is_piecewise_function, is_solve_function,
     is_unimplemented_function, needs_parentheses, split_character_mode,
 };
-use crate::normal::vector_len;
+use crate::normal::are_matrix_rows;
 use crate::relation::{self, is_relation, is_relation_or_chain};
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -1219,9 +1219,8 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::LBracket => {
-                let start = tok.span.start;
                 // A `[` adds a nesting level covering the bracket list.
-                self.nested(tok.span, |p| p.bracket_list(start))
+                self.nested(tok.span, Self::bracket_list)
             }
             TokenKind::EntryRef(n) => {
                 self.bump();
@@ -1591,12 +1590,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses `[item, …]` after the `[` at byte `start`: a vector — whose items may be
-    /// relations — or a matrix when every item is a vector of the same length
-    /// (the rows). `[]` and `[ ]` are the empty list, a vector with no items. Rows of
-    /// different lengths, or rows mixed with plain items, are `BadMatrix` spanning the whole
-    /// bracket.
-    fn bracket_list(&mut self, start: usize) -> Result<Expr, ParseError> {
+    /// Parses `[item, …]` after the `[`: a matrix when every item is a non-empty vector of one
+    /// length (the rows) and no cell is a relation, else a vector of the items as they are,
+    /// which may be relations or vectors. `[]` and `[ ]` are the empty list, a vector with no
+    /// items.
+    fn bracket_list(&mut self) -> Result<Expr, ParseError> {
         self.bump();
         // `[]` and `[ ]`: the empty list — a vector with no items, never a matrix.
         if self.peek_kind() == Some(&TokenKind::RBracket) {
@@ -1604,19 +1602,13 @@ impl<'a> Parser<'a> {
             return self.build(Head::Vector, Vec::new());
         }
         let items = self.comma_list(Self::relation)?;
-        let end = self.expect(TokenKind::RBracket)?.span.end;
-        if items.iter().all(|(e, _)| vector_len(e).is_none()) {
-            return self.build(Head::Vector, items);
-        }
-        let first = vector_len(&items[0].0);
-        if first.is_some() && items.iter().all(|(e, _)| vector_len(e) == first) {
-            return self.build(Head::Matrix, items);
-        }
-        Err(ParseError {
-            kind: ParseErrorKind::BadMatrix,
-            span: start..end,
-            hint: None,
-        })
+        self.expect(TokenKind::RBracket)?;
+        let head = if are_matrix_rows(items.iter().map(|(row, _)| row)) {
+            Head::Matrix
+        } else {
+            Head::Vector
+        };
+        self.build(head, items)
     }
 }
 

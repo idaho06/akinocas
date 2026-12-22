@@ -2,10 +2,11 @@
 //! post-order, and keeps the last good tree when a node fails.
 
 mod common;
+use common::canon;
 
 use acas_engine::{
-    AngleUnit, CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, EvalOrder,
-    FactorAmount, FakeEngine, SimplifyOptions, run_ordered,
+    AngleUnit, CancelToken, EngineError, EngineOp, EngineOutput, EngineRequest, Env, EnvDef,
+    EvalOrder, FactorAmount, FakeEngine, SimplifyOptions, run_ordered,
 };
 use acas_expr::build::*;
 use acas_expr::{Expr, Head, Name};
@@ -403,4 +404,48 @@ fn expand_leaves_the_variables_alone_with_two_free_variables_or_a_given_list() {
     for sent in engine.requests() {
         assert_eq!(sent.op, expand(sent.op.expr().clone(), &["y"]));
     }
+}
+
+// ---------------------------------------------------------------- variables that a helper binds
+
+/// The requests an innermost-first Simplify of `expr` sends under `x := 3`, `u := x^2` and the
+/// helper `tangent`, every one answered with `0`.
+fn sent_with_a_helper(expr: &str) -> Vec<Expr> {
+    let mut req = request(simplify(canon(expr)), EvalOrder::InnermostFirst);
+    req.env = Env {
+        defs: [
+            ("x", "3"),
+            ("u", "x^2"),
+            (
+                "tangent(y, t, a)",
+                "iterate(y, t, a, 1) + iterate(diff(y, t), t, a, 1)*(t - a)",
+            ),
+        ]
+        .map(|(target, value)| EnvDef {
+            target: canon(target),
+            value: canon(value),
+        })
+        .into(),
+    };
+    let mut engine = FakeEngine::with_responses(vec![Ok(out(vec![int(0)])); 4]);
+    run(&mut engine, &req).expect("runs");
+    sent(&engine)
+}
+
+#[test]
+fn an_argument_that_holds_a_bound_name_is_not_sent_alone() {
+    // Sent alone, `x^2` would expand to `9` before the helper binds `x`.
+    let whole = "tangent(x^2, x, 1)";
+    assert_eq!(sent_with_a_helper(whole), [canon(whole)]);
+    // The same through a value that holds the name.
+    let through = "tangent(2*u, x, 1)";
+    assert_eq!(sent_with_a_helper(through), [canon(through)]);
+}
+
+#[test]
+fn the_other_arguments_still_reduce_first() {
+    assert_eq!(
+        sent_with_a_helper("tangent(x^2, x, 1 + 1)"),
+        [canon("1 + 1"), canon("tangent(x^2, x, 0)")]
+    );
 }

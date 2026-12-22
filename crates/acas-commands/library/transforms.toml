@@ -1,0 +1,80 @@
+[library]
+format = 1
+id = "transforms"
+area = "Calculus"
+title = "Series and transforms"
+description = "Fourier series, the Laplace transform and convolution. The Fourier series, the square wave and the triangle wave need angles in radians."
+
+[[library.entries]]
+comment = "Fourier series of y(t) with the period from t = a to t = b."
+
+[[library.entries]]
+entry = "fourier_cos(y, t, a, b, n) := 2/(b - a)*int(y*cos(2*pi*n*t/(b - a)), t, a, b)"
+doc = "The n-th cosine coefficient."
+example = "fourier_cos(t^2, t, -pi, pi, 1)"
+expected = "-4"
+
+[[library.entries]]
+entry = "fourier_sin(y, t, a, b, n) := 2/(b - a)*int(y*sin(2*pi*n*t/(b - a)), t, a, b)"
+doc = "The n-th sine coefficient."
+example = "fourier_sin(t, t, -pi, pi, 2)"
+expected = "-1"
+
+[[library.entries]]
+entry = "fourier(y, t, a, b, n) := int(y, t, a, b)/(b - a) + sum(fourier_cos(y, t, a, b, k_)*cos(2*pi*k_*t/(b - a)) + fourier_sin(y, t, a, b, k_)*sin(2*pi*k_*t/(b - a)), k_, 1, n)"
+doc = "The Fourier series up to the n-th harmonic."
+example = "fourier(t, t, -pi, pi, 3)"
+expected = "-sin(2*t) + 2*sin(3*t)/3 + 2*sin(t)"
+plot = "fourier(t, t, -pi, pi, 3)"
+
+[[library.entries]]
+comment = "Laplace transform: s is declared positive, so that the integrals converge."
+
+[[library.entries]]
+entry = "s :∈ Real (0, inf)"
+doc = "The variable of the Laplace transform."
+
+[[library.entries]]
+entry = "laplace(y, t, s) := int(e^(-s*t)*y, t, 0, inf)"
+doc = "The Laplace transform of y(t)."
+example = "laplace(t^2, t, s)"
+expected = "2/s^3"
+
+[[library.entries]]
+entry = "convolution(f, g, t) := int(iterate(f, t, u_, 1)*iterate(g, t, t - u_, 1), u_, 0, t)"
+doc = "The convolution of f(t) and g(t) from 0 to t."
+example = "convolution(t, 1, t)"
+expected = "t^2/2"
+
+[[library.entries]]
+comment = "**ratio_test** below 1 means that the series of u(n) converges."
+
+[[library.entries]]
+entry = "ratio_test(u, n) := lim(abs(iterate(u, n, m_ + 1, 1)/iterate(u, n, m_, 1)), m_, inf)"
+doc = "The limit of |u(n + 1)/u(n)|."
+example = "ratio_test(1/2^n, n)"
+expected = "1/2"
+
+[[library.entries]]
+comment = "Waves of period p."
+
+[[library.entries]]
+entry = "square_wave(t, p) := sign(sin(2*pi*t/p))"
+doc = "A square wave between -1 and 1."
+example = "square_wave(1/4, 1)"
+expected = "1"
+plot = "square_wave(t, 2)"
+
+[[library.entries]]
+entry = "triangle_wave(t, p) := 2/pi*asin(sin(2*pi*t/p))"
+doc = "A triangle wave between -1 and 1."
+example = "triangle_wave(1/4, 1)"
+expected = "1"
+plot = "triangle_wave(t, 2)"
+
+[[library.entries]]
+entry = "sawtooth(t, p) := 2*(t/p - floor(t/p + 1/2))"
+doc = "A sawtooth wave between -1 and 1."
+example = "sawtooth(1/4, 1)"
+expected = "1/2"
+plot = "sawtooth(t, 2)"

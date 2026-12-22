@@ -131,6 +131,21 @@ impl Session {
         self.insert(self.doc.entries.len(), Body::Expr(expr), input, provenance)
     }
 
+    /// Appends one authored entry per body, with no input text, as ONE undo step, and returns
+    /// their new ids in order. An empty list changes nothing.
+    pub fn append_all(&mut self, bodies: Vec<Body>) -> Vec<EntryId> {
+        if bodies.is_empty() {
+            return Vec::new();
+        }
+        let entries: Vec<Arc<Entry>> = bodies
+            .into_iter()
+            .map(|body| self.new_entry(body, None, Provenance::Authored))
+            .collect();
+        let ids = entries.iter().map(|entry| entry.id).collect();
+        self.change(|doc| doc.entries.extend(entries));
+        ids
+    }
+
     /// Appends a comment at the end and returns its new id, with no input and authored
     /// provenance.
     pub fn append_comment(&mut self, text: String) -> EntryId {
@@ -290,16 +305,26 @@ impl Session {
         input: Option<String>,
         provenance: Provenance,
     ) -> EntryId {
+        let entry = self.new_entry(body, input, provenance);
+        let id = entry.id;
+        self.change(|doc| doc.entries.insert(index, entry));
+        id
+    }
+
+    /// An entry with the next id, not yet in the document.
+    fn new_entry(
+        &mut self,
+        body: Body,
+        input: Option<String>,
+        provenance: Provenance,
+    ) -> Arc<Entry> {
         self.last_id += 1;
-        let id = EntryId(self.last_id);
-        let entry = Arc::new(Entry {
-            id,
+        Arc::new(Entry {
+            id: EntryId(self.last_id),
             body,
             input,
             provenance,
-        });
-        self.change(|doc| doc.entries.insert(index, entry));
-        id
+        })
     }
 
     /// The 0-based index for inserting at position `n` (`1..=len+1`).

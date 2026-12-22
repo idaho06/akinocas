@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::EngineError;
 use acas_expr::ast::BinderRole;
-use acas_expr::{Expr, Head, Name};
+use acas_expr::{Expr, Head, Name, free_variable_names};
 use serde::{Deserialize, Serialize};
 
 /// One definition: `target := value`, where the target is a name or a call `f(x, y)`.
@@ -43,6 +43,11 @@ impl Env {
     ///   Free names of the body are still captured by an enclosing binder of the call. The result
     ///   is then expanded further. A call with another arity, or of an undefined function,
     ///   stays as it is (its arguments are expanded).
+    /// - A parameter that the body uses as a bound variable, itself or through another defined
+    ///   function, keeps the name passed for it unexpanded in all of that call's arguments:
+    ///   with `x := 3` and `slope(u, t) := diff(u, t)`, `slope(x^2, x)` becomes `diff(x^2, x)`.
+    ///   Once the arguments are in the body, the name stays inside a binder and expands
+    ///   outside it.
     /// - Bound variables stay symbolic through definitions: inside the body of `Diff`,
     ///   `Integral`, `Limit`, `Sum`, `Product` or `Taylor`, the bound variable is not expanded
     ///   even when it is defined — also when
@@ -60,6 +65,18 @@ impl Env {
         let mut stack = Vec::new();
         let mut steps = 0;
         self.walk(expr, &lookup, &mut stack, &[], &mut steps)
+    }
+
+    /// Whether `expr`, expanded with the variables `names` kept, holds one of them free: it
+    /// then means something else expanded on its own than inside a binder of that name. An
+    /// expression that does not expand counts as holding one.
+    pub(crate) fn holds_any(&self, lookup: &Lookup<'_>, expr: &Expr, names: &[Name]) -> bool {
+        self.walk(expr, lookup, &mut Vec::new(), names, &mut 0)
+            .map_or(true, |expanded| {
+                free_variable_names(&expanded)
+                    .into_iter()
+                    .any(|name| names.contains(name))
+            })
     }
 
     /// The recursive walk behind [`Env::expand`]: `lookup` holds the indexed definitions,
@@ -126,9 +143,17 @@ impl Env {
                     // definition then replaces the parameters by the walked arguments
                     // simultaneously, everywhere in the body, the variable of a binder
                     // included.
+                    let passed = lookup.passed_variables(expr);
+                    let kept;
+                    let inner = if passed.is_empty() {
+                        shadowed
+                    } else {
+                        kept = [shadowed, &passed].concat();
+                        &kept
+                    };
                     let mut walked = Vec::with_capacity(children.len());
                     for child in children {
-                        walked.push(self.walk(child, lookup, stack, shadowed, steps)?);
+                        walked.push(self.walk(child, lookup, stack, inner, steps)?);
                     }
                     if let Head::Call(name) = head
                         && let Some((params, value)) = lookup.function(name, children.len())
@@ -152,17 +177,19 @@ impl Env {
 /// The definitions of an [`Env`] indexed by name, built once per [`Env::expand`] so the walk
 /// does not scan `defs` at every leaf. The first definition of a name wins, exactly as a linear
 /// scan of `defs` finds it.
-struct Lookup<'a> {
+pub(crate) struct Lookup<'a> {
     /// The value defined for each variable name.
     variables: HashMap<&'a Name, &'a Expr>,
     /// Each call definition whose parameters are all symbols, by name and arity: its parameters
     /// and body.
     functions: HashMap<(&'a Name, usize), (&'a [Expr], &'a Expr)>,
+    /// The positions of the parameters each of those functions binds in its body.
+    bound: HashMap<(&'a Name, usize), Vec<usize>>,
 }
 
 impl<'a> Lookup<'a> {
     /// Indexes `env`'s definitions.
-    fn new(env: &'a Env) -> Self {
+    pub(crate) fn new(env: &'a Env) -> Self {
         let mut variables = HashMap::new();
         let mut functions = HashMap::new();
         for def in &env.defs {
@@ -180,10 +207,74 @@ impl<'a> Lookup<'a> {
                 _ => {}
             }
         }
-        Self {
+        let mut lookup = Self {
             variables,
             functions,
+            bound: HashMap::new(),
+        };
+        lookup.find_bound_parameters();
+        lookup
+    }
+
+    /// Fills [`Lookup::bound`]. A parameter is bound when the body has a binder on it or passes
+    /// it to a function at a bound position, so the positions grow until nothing changes, which
+    /// also ends for functions that call themselves or each other.
+    fn find_bound_parameters(&mut self) {
+        loop {
+            let mut found = Vec::new();
+            for (&function, &(params, body)) in &self.functions {
+                for (position, param) in params.iter().enumerate() {
+                    let known = self.bound.get(&function);
+                    if let Expr::Sym(name) = param
+                        && !known.is_some_and(|positions| positions.contains(&position))
+                        && self.binds(body, name)
+                    {
+                        found.push((function, position));
+                    }
+                }
+            }
+            if found.is_empty() {
+                return;
+            }
+            for (function, position) in found {
+                self.bound.entry(function).or_default().push(position);
+            }
         }
+    }
+
+    /// Whether `expr` binds `name` somewhere, itself or through a call.
+    fn binds(&self, expr: &Expr, name: &Name) -> bool {
+        let Expr::Node(_, children) = expr else {
+            return false;
+        };
+        expr.bound_variables().contains(&name)
+            || self.passed_variables(expr).contains(name)
+            || children.iter().any(|child| self.binds(child, name))
+    }
+
+    /// The names `expr`, a call, passes for parameters its function binds: a name, or each name
+    /// of a vector of them. Empty for any other expression.
+    pub(crate) fn passed_variables(&self, expr: &Expr) -> Vec<Name> {
+        let Expr::Node(Head::Call(function), args) = expr else {
+            return Vec::new();
+        };
+        let mut names = Vec::new();
+        for &position in self
+            .bound
+            .get(&(function, args.len()))
+            .into_iter()
+            .flatten()
+        {
+            let items = match &args[position] {
+                Expr::Node(Head::Vector, items) => items.as_slice(),
+                arg => std::slice::from_ref(arg),
+            };
+            names.extend(items.iter().filter_map(|item| match item {
+                Expr::Sym(name) => Some(name.clone()),
+                _ => None,
+            }));
+        }
+        names
     }
 
     /// The value defined for the variable `name`, if any.

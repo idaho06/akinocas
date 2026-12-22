@@ -6,6 +6,7 @@ use crate::names::{
     TRANSPOSE_FUNCTION, canonical_constant, canonical_function, greek_letter_name,
     is_builtin_function, is_calculus_function, is_if_function,
 };
+use crate::relation::is_relation_or_chain;
 use num_bigint::Sign;
 
 /// Whether `expr` is in normal form: the six rules listed in the [`crate::ast`] module docs,
@@ -65,7 +66,7 @@ fn node_ok(head: &Head, children: &[Expr]) -> bool {
         }
         // Rule 4: a vector has any number of children — `[]` is the empty list.
         Head::Vector => true,
-        Head::Matrix => matrix_ok(children),
+        Head::Matrix => are_matrix_rows(children),
         // Rule 5: calculus nodes.
         Head::Diff => children.len() == 3,
         Head::Integral => matches!(children.len(), 2 | 4),
@@ -92,17 +93,21 @@ fn normalizes_to_itself(name: &str) -> bool {
         && canonical_function(name).is_none()
 }
 
-/// Rule 4 for `Matrix`: at least one row, every child a `Vector`, all rows the same length.
-fn matrix_ok(children: &[Expr]) -> bool {
-    let [first, rest @ ..] = children else {
-        return false;
-    };
-    vector_len(first).is_some_and(|len| rest.iter().all(|c| vector_len(c) == Some(len)))
+/// Rule 4 for `Matrix`, and what makes a bracket list one: at least one item, every item a
+/// non-empty `Vector` of one length (the rows) and no cell a relation or chain.
+pub(crate) fn are_matrix_rows<'a>(items: impl IntoIterator<Item = &'a Expr>) -> bool {
+    let mut length = None;
+    items.into_iter().all(|row| {
+        let this = vector_len(row);
+        this.is_some()
+            && *length.get_or_insert(this) == this
+            && !matches!(row, Expr::Node(_, cells) if cells.iter().any(is_relation_or_chain))
+    }) && length.is_some()
 }
 
 /// The number of items of `expr` if it is a non-empty `Vector`, else `None` (a matrix row
 /// candidate): the empty list `[]` is a value, never a matrix row.
-pub(crate) fn vector_len(expr: &Expr) -> Option<usize> {
+fn vector_len(expr: &Expr) -> Option<usize> {
     match expr {
         Expr::Node(Head::Vector, items) if !items.is_empty() => Some(items.len()),
         _ => None,

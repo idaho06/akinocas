@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{Value, json};
@@ -17,7 +18,14 @@ pub struct Server {
 impl Server {
     /// Starts `akinocas --mcp --headless` plus extra `args`.
     pub fn spawn(args: &[&str]) -> Self {
+        Self::spawn_in(Path::new("."), args)
+    }
+
+    /// [`Server::spawn`] with `dir` as the working directory, which bounds where `save` and
+    /// `open` reach.
+    pub fn spawn_in(dir: &Path, args: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_acas-app"))
+            .current_dir(dir)
             .arg("--mcp")
             .arg("--headless")
             .args(args)

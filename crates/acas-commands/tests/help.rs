@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 
 use acas_commands::{
-    Action, AppState, CommandId, Effect, HelpKind, HelpRow, HelpScroll, Mode, Registry,
-    author_sections, functions_page, syntax_page, update,
+    Action, AppState, CommandId, Effect, HelpKind, HelpRow, HelpScroll, Item, Library, Mode,
+    Registry, author_sections, functions_page, library_page, syntax_page, update,
 };
 use acas_expr::names::{
     BUILTIN_FUNCTIONS, COMMAND_FUNCTIONS, CONSTANTS, IF_FUNCTION, LIST_GENERATORS,
@@ -102,6 +102,7 @@ fn the_help_commands_are_available() {
         "help.keys",
         "help.syntax",
         "help.functions",
+        "help.library",
         "help.close",
         "help.line_up",
         "help.line_down",
@@ -120,6 +121,66 @@ fn help_functions_opens_the_functions_page() {
     assert!(run(&mut state, "help.functions").is_empty());
     assert_eq!(state.mode, Mode::Help);
     assert_eq!(state.help, Some(HelpKind::Functions));
+}
+
+#[test]
+fn help_library_opens_the_library_page() {
+    let mut state = in_mode(Mode::Home);
+    assert!(run(&mut state, "help.library").is_empty());
+    assert_eq!(state.mode, Mode::Help);
+    assert_eq!(state.help, Some(HelpKind::Library));
+}
+
+#[test]
+fn the_library_page_has_a_section_per_topic_and_a_row_per_definition() {
+    let library = Library::embedded().expect("the embedded catalog decodes");
+    let page = library_page();
+    assert_eq!(page.title, "Library");
+    let headings: Vec<&str> = page.sections.iter().map(|s| s.heading.as_str()).collect();
+    let expected: Vec<String> = library
+        .topics()
+        .iter()
+        .map(|topic| format!("{} ▸ {}", topic.area, topic.title))
+        .collect();
+    assert_eq!(headings, expected);
+    for (section, topic) in page.sections.iter().zip(library.topics()) {
+        assert_eq!(
+            section.description, topic.description,
+            "{}",
+            section.heading
+        );
+    }
+    for other in [syntax_page(), functions_page()] {
+        assert!(other.sections.iter().all(|s| s.description.is_empty()));
+    }
+    for (section, topic) in page.sections.iter().zip(library.topics()) {
+        let rows: Vec<(String, String, String)> = section
+            .rows
+            .iter()
+            .map(|row| (row.keys.clone(), row.label.clone(), row.detail.clone()))
+            .collect();
+        let entries: Vec<(String, String, String)> = topic
+            .items
+            .iter()
+            .filter_map(|item| {
+                let Item::Entry {
+                    doc,
+                    example,
+                    expected,
+                    ..
+                } = item
+                else {
+                    return None;
+                };
+                let detail = match (example, expected) {
+                    (Some(example), Some(expected)) => format!("{example} → {expected}"),
+                    _ => String::new(),
+                };
+                Some((item.signature().expect("a signature"), doc.clone(), detail))
+            })
+            .collect();
+        assert_eq!(rows, entries, "{}", section.heading);
+    }
 }
 
 #[test]

@@ -5,10 +5,12 @@
 //! page appends [`author_sections`]: how to define and declare, the reserved names and the
 //! built-in functions.
 //! The functions page, [`functions_page`], lists every built-in function and constant, one row
-//! each with a signature, a sentence and an example.
+//! each with a signature, a sentence and an example. The library page, [`library_page`], is
+//! built from the embedded library catalog, so it lists exactly what the Library menu loads.
 
 use acas_expr::names::CONSTANTS;
 
+use crate::library::{Item, Library};
 use crate::spec::Mode;
 use crate::update::{enter_mode, leave_mode};
 
@@ -23,6 +25,8 @@ pub enum HelpKind {
     Syntax,
     /// Help ▸ Functions: the built-in functions.
     Functions,
+    /// Help ▸ Library: the definitions of the Library menu's topics.
+    Library,
 }
 
 /// A scroll step of the help pane ([`crate::Effect::ScrollHelp`]).
@@ -47,11 +51,13 @@ pub struct HelpPage {
     pub sections: Vec<HelpSection>,
 }
 
-/// A section of a help page: a heading and its rows.
+/// A section of a help page: a heading, what it is about and its rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelpSection {
     /// The section's heading.
     pub heading: String,
+    /// A line under the heading; empty for a section that has none.
+    pub description: String,
     /// The rows, in order.
     pub rows: Vec<HelpRow>,
 }
@@ -88,6 +94,7 @@ fn table_page(title: &str, sections: &[TableSection]) -> HelpPage {
             .iter()
             .map(|(heading, rows)| HelpSection {
                 heading: heading.to_string(),
+                description: String::new(),
                 rows: rows
                     .iter()
                     .map(|&(keys, label, detail)| HelpRow {
@@ -319,6 +326,50 @@ pub fn functions_page() -> HelpPage {
     table_page("Functions", SECTIONS)
 }
 
+/// The library page: one section per topic, `Geometry ▸ Triangles`, and one row per
+/// definition: its signature, its sentence and, when it has one, its `example → result`. An
+/// embedded catalog that does not decode gives a page without sections.
+pub fn library_page() -> HelpPage {
+    let sections = Library::embedded()
+        .map(|library| {
+            library
+                .topics()
+                .iter()
+                .map(|topic| HelpSection {
+                    heading: format!("{} ▸ {}", topic.area, topic.title),
+                    description: topic.description.clone(),
+                    rows: topic.items.iter().filter_map(library_row).collect(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    HelpPage {
+        title: "Library".to_string(),
+        sections,
+    }
+}
+
+/// The row of a definition or declaration; `None` for a comment.
+fn library_row(item: &Item) -> Option<HelpRow> {
+    let Item::Entry {
+        doc,
+        example,
+        expected,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    Some(HelpRow {
+        keys: item.signature()?,
+        label: doc.clone(),
+        detail: match (example, expected) {
+            (Some(example), Some(expected)) => format!("{example} → {expected}"),
+            _ => String::new(),
+        },
+    })
+}
+
 /// The extra sections of the `Keys in AUTHOR mode` page, after the mode's key rows: how to
 /// define and declare, the reserved names the author line refuses, and the built-in functions
 /// with every form of their arguments. The names come from `acas_expr::names` and the function
@@ -336,6 +387,7 @@ pub fn author_sections() -> Vec<HelpSection> {
 /// How to define a variable and a function, and declare a domain.
 fn define_and_declare_section() -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: "Define and declare".to_string(),
         rows: vec![
             HelpRow {
@@ -367,6 +419,7 @@ fn define_and_declare_section() -> HelpSection {
 /// The reserved constants, and the note that the function names below are reserved too.
 fn reserved_names_section() -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: "Reserved names".to_string(),
         rows: vec![
             HelpRow {
@@ -405,12 +458,13 @@ fn built_in_functions_section() -> HelpSection {
             .to_lowercase()
     });
     HelpSection {
+        description: String::new(),
         heading: "Built-in functions".to_string(),
         rows,
     }
 }
 
-/// `help.context` / `help.keys` / `help.syntax`: enters Help mode (remembering the mode it was
+/// `help.context` / `help.keys` / `help.syntax` / `help.functions` / `help.library`: enters Help mode (remembering the mode it was
 /// opened from, as the palette does) showing `kind`.
 pub(crate) fn open(state: &mut crate::AppState, kind: HelpKind) {
     enter_mode(state, Mode::Help);

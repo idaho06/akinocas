@@ -2,8 +2,10 @@
 #![allow(dead_code)]
 
 use acas_commands::effect::run_engine_job;
-use acas_commands::{Action, AppState, DemoPlayback, DemoStatus, Effect, JobId, Registry, update};
-use acas_engine::EngineResponse;
+use acas_commands::{
+    Action, AppState, CommandId, DemoPlayback, DemoStatus, Effect, JobId, Registry, update,
+};
+use acas_engine::{EngineOp, EngineOutput, EngineResponse};
 
 pub fn registry() -> Registry {
     Registry::builtin()
@@ -32,4 +34,23 @@ pub fn job(effects: &[Effect]) -> JobId {
 /// The one `RunEngine` job in `effects`, if any.
 pub fn job_opt(effects: &[Effect]) -> Option<JobId> {
     run_engine_job(effects)
+}
+
+/// `P` on what cannot be plotted as written, the engine answering with the expression
+/// unchanged.
+#[track_caller]
+pub fn plot_unsimplified(state: &mut AppState) {
+    let effects = update(state, &registry(), Action::Run(CommandId::new("plot.add")));
+    let [Effect::RunEngine(job, request)] = effects.as_slice() else {
+        panic!("expected one engine job: {effects:?}");
+    };
+    let EngineOp::Simplify { expr, .. } = &request.op else {
+        panic!("{:?}", request.op);
+    };
+    let reply = Ok(EngineOutput {
+        results: vec![expr.clone()],
+        note: None,
+        warning: None,
+    });
+    done(state, *job, reply);
 }

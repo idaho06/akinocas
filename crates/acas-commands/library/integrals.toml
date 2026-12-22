@@ -1,0 +1,75 @@
+[library]
+format = 1
+id = "integrals"
+area = "Calculus"
+title = "Applications of the integral"
+description = "Averages, lengths, areas, volumes of revolution and centroids."
+
+[[library.entries]]
+comment = "y is an expression in x, from x = a to x = b."
+
+[[library.entries]]
+entry = "average(y, x, a, b) := int(y, x, a, b)/(b - a)"
+doc = "The average value of y."
+example = "average(sin(x), x, 0, pi)"
+expected = "2/pi"
+
+[[library.entries]]
+entry = "area_between(f, g, x, a, b) := int(f - g, x, a, b)"
+doc = "The area between f above and g below."
+example = "area_between(x, x^2, x, 0, 1)"
+expected = "1/6"
+
+[[library.entries]]
+entry = "arc_length(y, x, a, b) := int(sqrt(1 + diff(y, x)^2), x, a, b)"
+doc = "The length of the curve."
+example = "arc_length(cosh(x), x, 0, 1)"
+expected = "sinh(1)"
+
+[[library.entries]]
+entry = "centroid(y, x, a, b) := [int(x*y, x, a, b)/int(y, x, a, b), int(y^2, x, a, b)/(2*int(y, x, a, b))]"
+doc = "The centroid of the region under the curve."
+example = "centroid(x, x, 0, 3)"
+expected = "[2, 1]"
+
+[[library.entries]]
+comment = "Solids and surfaces of revolution."
+
+[[library.entries]]
+entry = "revolve_x(y, x, a, b) := pi*int(y^2, x, a, b)"
+doc = "The volume swept by the region under the curve around the x axis."
+example = "revolve_x(sqrt(x), x, 0, 2)"
+expected = "2*pi"
+
+[[library.entries]]
+entry = "revolve_y(y, x, a, b) := 2*pi*int(x*y, x, a, b)"
+doc = "The volume swept around the y axis, for a ≥ 0."
+example = "revolve_y(x^2, x, 0, 1)"
+expected = "pi/2"
+
+[[library.entries]]
+entry = "surface_x(y, x, a, b) := 2*pi*int(y*sqrt(1 + diff(y, x)^2), x, a, b)"
+doc = "The surface swept by the curve around the x axis."
+example = "surface_x(x, x, 0, 1)"
+expected = "sqrt(2)*pi"
+
+[[library.entries]]
+comment = "Polar curves r(t) and parametric curves [u, v] in t."
+
+[[library.entries]]
+entry = "area_polar(r, t, a, b) := int(r^2, t, a, b)/2"
+doc = "The area swept by the polar radius r."
+example = "area_polar(1 + cos(t), t, 0, 2*pi)"
+expected = "3*pi/2"
+
+[[library.entries]]
+entry = "length_polar(r, t, a, b) := int(sqrt(r^2 + diff(r, t)^2), t, a, b)"
+doc = "The length of a polar curve."
+example = "length_polar(e^t, t, 0, 1)"
+expected = "sqrt(2)*(e - 1)"
+
+[[library.entries]]
+entry = "length_param(u, v, t, a, b) := int(sqrt(diff(u, t)^2 + diff(v, t)^2), t, a, b)"
+doc = "The length of the curve [u, v]."
+example = "length_param(3*cos(t), 3*sin(t), t, 0, pi)"
+expected = "3*pi"

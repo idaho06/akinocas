@@ -521,6 +521,19 @@ fn a_trailing_equals_that_fails_says_so() {
     assert_eq!(status(&state), "Simplify: time limit exceeded");
 }
 
+#[test]
+fn a_trailing_equals_of_a_relation_is_not_stored() {
+    let mut state = with_entries(&["q := (x = 1)"]);
+    state.mode = acas_commands::Mode::Author;
+    state.author = "q =".into();
+    let (id, _) = start(&mut state, "author.accept");
+    done(&mut state, id, results(&["x = 1"]));
+    assert_eq!(state.session.entries().len(), 1);
+    assert!(!state.busy());
+    let text = status(&state);
+    assert!(text.contains("a relation cannot be used here"), "{text}");
+}
+
 // ---------------------------------------------------------------- no answer, no engine
 
 #[test]

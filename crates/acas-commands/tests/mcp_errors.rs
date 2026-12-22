@@ -307,3 +307,35 @@ fn open_refuses_a_file_with_an_unreadable_entry() {
     assert_eq!(state.form, None);
     assert_eq!(state.file, None);
 }
+
+#[test]
+fn library_names_the_topics_it_knows() {
+    let mut state = AppState::new();
+    let kind = McpRequestKind::Library {
+        topic: Some("nothing".to_string()),
+    };
+    let error = error_of(&mut state, kind);
+    assert!(
+        error.starts_with("unknown library topic nothing; the topics are: lines, "),
+        "{error}"
+    );
+    assert!(error.contains("triangles"), "{error}");
+    assert!(state.session.entries().is_empty());
+}
+
+#[test]
+fn library_adds_nothing_on_a_clash() {
+    let mut state = AppState::new();
+    let expr = acas_expr::parse_canonical("heron := 2").expect("parses");
+    state
+        .session
+        .append(expr, None, acas_session::Provenance::Authored);
+    let kind = McpRequestKind::Library {
+        topic: Some("triangles".to_string()),
+    };
+    assert_eq!(
+        error_of(&mut state, kind),
+        "Triangles: heron is already defined in #1; delete that entry first"
+    );
+    assert_eq!(state.session.entries().len(), 1);
+}

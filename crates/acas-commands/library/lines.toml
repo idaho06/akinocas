@@ -1,0 +1,71 @@
+[library]
+format = 1
+id = "lines"
+area = "Geometry"
+title = "Points and lines"
+description = "Distances, slopes, lines and angles between points given as [x, y]."
+
+[[library.entries]]
+comment = "Points are lists: **distance([1, 2], [4, 6])**. The first two also work in space."
+
+[[library.entries]]
+entry = "distance(p, q) := sqrt((q - p)*(q - p))"
+doc = "The distance between the points p and q."
+example = "distance([1, 2], [4, 6])"
+expected = "5"
+
+[[library.entries]]
+entry = "midpoint(p, q) := 1/2*(p + q)"
+doc = "The midpoint of the segment from p to q."
+example = "midpoint([1, 2], [4, 6])"
+expected = "[5/2, 4]"
+
+[[library.entries]]
+entry = "slope(p, q) := (element(q, 2) - element(p, 2))/(element(q, 1) - element(p, 1))"
+doc = "The slope of the line through p and q."
+example = "slope([1, 2], [4, 6])"
+expected = "4/3"
+
+[[library.entries]]
+comment = "**line** and **perpendicular** are expressions in x, ready to plot. **segment** runs from p at t = 0 to q at t = 1."
+
+[[library.entries]]
+entry = "line(p, q, x) := element(p, 2) + slope(p, q)*(x - element(p, 1))"
+doc = "The line through p and q, as an expression in x."
+example = "line([1, 2], [4, 6], x)"
+expected = "4*x/3 + 2/3"
+plot = "line([1, 2], [4, 6], x)"
+
+[[library.entries]]
+entry = "perpendicular(p, q, r, x) := element(r, 2) - (x - element(r, 1))/slope(p, q)"
+doc = "The line through r perpendicular to the line through p and q."
+example = "perpendicular([0, 0], [1, 2], [2, 4], x)"
+expected = "5 - x/2"
+plot = "perpendicular([0, 0], [1, 2], [2, 4], x)"
+
+[[library.entries]]
+entry = "segment(p, q, t) := p + t*(q - p)"
+doc = "The point of the segment from p to q at t, from 0 to 1."
+example = "segment([1, 2], [4, 6], 1/2)"
+expected = "[5/2, 4]"
+plot = "segment([1, 2], [4, 6], t)"
+
+[[library.entries]]
+entry = "distance_line(p, a, b, c) := abs(a*element(p, 1) + b*element(p, 2) + c)/sqrt(a^2 + b^2)"
+doc = "The distance from the point p to the line a*x + b*y + c = 0."
+example = "distance_line([1, 2], 3, 4, 4)"
+expected = "3"
+
+[[library.entries]]
+entry = "angle_between(u, v) := acos(u*v/sqrt(u*u*v*v))"
+doc = "The angle between the vectors u and v, in the current angle unit."
+example = "angle_between([1, 0], [1, 1])"
+expected = "pi/4"
+degree_example = "angle_between([1, 0], [1, 1])"
+degree_expected = "45"
+
+[[library.entries]]
+entry = "area_points(p, q, r) := abs(det([[element(q, 1) - element(p, 1), element(q, 2) - element(p, 2)], [element(r, 1) - element(p, 1), element(r, 2) - element(p, 2)]]))/2"
+doc = "The area of the triangle with the corners p, q and r."
+example = "area_points([0, 0], [4, 0], [0, 3])"
+expected = "6"

@@ -255,6 +255,7 @@ fn tools_list_has_all_the_tools_over_the_channel() {
             "expand",
             "factor",
             "integrate",
+            "library",
             "limit",
             "open",
             "parse",

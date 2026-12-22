@@ -2,6 +2,9 @@
 //! with definitions expanded; the pane opens Beside; Plot mode; `Esc`; the pane's place; Clear
 //! plot.
 
+mod common;
+use common::plot_unsimplified;
+
 use acas_commands::{Action, AppState, CommandId, Effect, MessageKind, Mode, Registry, update};
 use acas_expr::parser::{ParseContext, parse};
 use acas_expr::{Expr, Path};
@@ -147,7 +150,7 @@ fn what_cannot_be_plotted_is_refused_with_the_reason() {
         ("diff(x^2, x)", "Plot: cannot plot diff"),
     ] {
         let mut state = with_entries(&[text]);
-        quiet(&mut state, "plot.add");
+        plot_unsimplified(&mut state);
         assert_error(&state, message);
         assert!(state.session.curves().is_empty(), "{text}");
         assert_eq!(state.session.pane(), PanePlace::Hidden, "{text}");
@@ -172,7 +175,7 @@ fn a_piecewise_with_a_defined_parameter_plots_and_with_a_free_one_is_refused() {
     quiet(&mut state, "plot.add");
     assert_eq!(state.session.curves().len(), 1);
     let mut state = with_entries(&["piecewise(m, r = 1, 0)"]);
-    quiet(&mut state, "plot.add");
+    plot_unsimplified(&mut state);
     assert_error(&state, "Plot: cannot plot a surface");
 }
 

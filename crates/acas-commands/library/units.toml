@@ -1,0 +1,182 @@
+[library]
+format = 1
+id = "units"
+area = "Physics"
+title = "Units"
+description = "Metric and US units as symbols that cancel in a calculation."
+
+[[library.entries]]
+comment = "Multiply a number by its unit: 90*kilometer/hour. **convert(90*kilometer/hour, mile/hour)** gives the number in another unit."
+
+[[library.entries]]
+entry = "meter :∈ Real (0, inf)"
+doc = "The metre."
+
+[[library.entries]]
+entry = "kilogram :∈ Real (0, inf)"
+doc = "The kilogram."
+
+[[library.entries]]
+entry = "second :∈ Real (0, inf)"
+doc = "The second."
+
+[[library.entries]]
+entry = "ampere :∈ Real (0, inf)"
+doc = "The ampere."
+
+[[library.entries]]
+entry = "kelvin :∈ Real (0, inf)"
+doc = "The kelvin."
+
+[[library.entries]]
+entry = "convert(q, u) := q/u"
+doc = "The quantity q measured in the unit u."
+example = "convert(90*kilometer/hour, meter/second)"
+expected = "25"
+
+[[library.entries]]
+comment = "Length, volume, mass and time."
+
+[[library.entries]]
+entry = "kilometer := 1000*meter"
+doc = "The kilometre."
+example = "kilometer"
+expected = "1000*meter"
+
+[[library.entries]]
+entry = "centimeter := meter/100"
+doc = "The centimetre."
+example = "convert(meter, centimeter)"
+expected = "100"
+
+[[library.entries]]
+entry = "millimeter := meter/1000"
+doc = "The millimetre."
+example = "convert(meter, millimeter)"
+expected = "1000"
+
+[[library.entries]]
+entry = "liter := meter^3/1000"
+doc = "The litre."
+example = "convert(meter^3, liter)"
+expected = "1000"
+
+[[library.entries]]
+entry = "gram := kilogram/1000"
+doc = "The gram."
+example = "convert(kilogram, gram)"
+expected = "1000"
+
+[[library.entries]]
+entry = "minute := 60*second"
+doc = "The minute."
+example = "minute"
+expected = "60*second"
+
+[[library.entries]]
+entry = "hour := 3600*second"
+doc = "The hour."
+example = "convert(hour, minute)"
+expected = "60"
+
+[[library.entries]]
+entry = "day := 86400*second"
+doc = "The day."
+example = "convert(day, hour)"
+expected = "24"
+
+[[library.entries]]
+comment = "Compound units."
+
+[[library.entries]]
+entry = "newton := kilogram*meter/second^2"
+doc = "The newton."
+example = "convert(kilogram*meter/second^2, newton)"
+expected = "1"
+
+[[library.entries]]
+entry = "joule := newton*meter"
+doc = "The joule."
+example = "convert(newton*meter, joule)"
+expected = "1"
+
+[[library.entries]]
+entry = "watt := joule/second"
+doc = "The watt."
+example = "convert(1000*watt*hour, joule)"
+expected = "3600000"
+
+[[library.entries]]
+entry = "pascal := newton/meter^2"
+doc = "The pascal."
+example = "convert(newton/meter^2, pascal)"
+expected = "1"
+
+[[library.entries]]
+entry = "hertz := 1/second"
+doc = "The hertz."
+example = "convert(60/minute, hertz)"
+expected = "1"
+
+[[library.entries]]
+entry = "coulomb := ampere*second"
+doc = "The coulomb."
+example = "convert(ampere*hour, coulomb)"
+expected = "3600"
+
+[[library.entries]]
+entry = "volt := joule/coulomb"
+doc = "The volt."
+example = "convert(watt/ampere, volt)"
+expected = "1"
+
+[[library.entries]]
+entry = "ohm := volt/ampere"
+doc = "The ohm."
+example = "convert(volt^2/watt, ohm)"
+expected = "1"
+
+[[library.entries]]
+comment = "US units."
+
+[[library.entries]]
+entry = "inch := 0.0254*meter"
+doc = "The inch."
+example = "convert(meter, inch)"
+expected = "5000/127"
+
+[[library.entries]]
+entry = "foot := 12*inch"
+doc = "The foot."
+example = "convert(foot, centimeter)"
+expected = "762/25"
+
+[[library.entries]]
+entry = "yard := 3*foot"
+doc = "The yard."
+example = "convert(yard, foot)"
+expected = "3"
+
+[[library.entries]]
+entry = "mile := 5280*foot"
+doc = "The mile."
+example = "convert(mile, kilometer)"
+expected = "25146/15625"
+
+[[library.entries]]
+entry = "pound := 0.45359237*kilogram"
+doc = "The pound."
+example = "convert(pound, gram)"
+expected = "45359237/100000"
+
+[[library.entries]]
+entry = "ounce := pound/16"
+doc = "The ounce."
+example = "convert(pound, ounce)"
+expected = "16"
+
+[[library.entries]]
+entry = "gallon := 231*inch^3"
+doc = "The US gallon."
+example = "convert(gallon, liter)"
+expected = "473176473/125000000"

@@ -1,0 +1,78 @@
+[library]
+format = 1
+id = "waves"
+area = "Physics"
+title = "Oscillations and waves"
+description = "Oscillators, waves and sound. The formulas hold in both angle units."
+
+[[library.entries]]
+comment = "A is the amplitude and omega the angular frequency in rad/s."
+
+[[library.entries]]
+entry = "oscillation(A, omega, phi, t) := A*cos(omega*t*rad + phi)"
+doc = "A harmonic oscillation with the phase phi."
+example = "oscillation(2, pi, 0, 1)"
+expected = "-2"
+degree_example = "oscillation(2, pi, 0, 1)"
+degree_expected = "-2"
+plot = "oscillation(2, 3, 0, t)"
+
+[[library.entries]]
+entry = "damped(A, d, omega, t) := A*e^(-d*t)*cos(omega*t*rad)"
+doc = "An oscillation that decays at the rate d."
+example = "damped(2, 0, pi, 1)"
+expected = "-2"
+degree_example = "damped(2, 0, pi, 1)"
+degree_expected = "-2"
+plot = "damped(2, 1/5, 3, t)"
+
+[[library.entries]]
+entry = "T_spring(m, k) := 2*pi*sqrt(m/k)"
+doc = "The period of the mass m on a spring with the constant k."
+example = "T_spring(1, 4)"
+expected = "pi"
+
+[[library.entries]]
+entry = "T_pendulum(l, g) := 2*pi*sqrt(l/g)"
+doc = "The period of a pendulum of length l for small swings."
+example = "T_pendulum(1, 9.81)"
+approximate = true
+expected = "2.00607"
+
+[[library.entries]]
+comment = "A wave with the wavelength lambda and the frequency f, at x and t."
+
+[[library.entries]]
+entry = "wave(A, lambda, f, x, t) := A*cos(2*pi*(x/lambda - f*t)*rad)"
+doc = "A wave that travels to the right."
+example = "wave(2, 4, 1, 2, 0)"
+expected = "-2"
+plot = "wave(2, 4, 1, x, 0)"
+
+[[library.entries]]
+entry = "standing(A, lambda, f, x, t) := 2*A*sin(2*pi*x/lambda*rad)*cos(2*pi*f*t*rad)"
+doc = "A standing wave with a node at x = 0."
+example = "standing(1, 4, 1, 1, 0)"
+expected = "2"
+plot = "standing(1, 4, 1, x, 0)"
+
+[[library.entries]]
+entry = "v_string(F, d) := sqrt(F/d)"
+doc = "The speed of a wave on a string with the tension F and d kilograms per metre."
+example = "v_string(100, 1/100)"
+expected = "100"
+
+[[library.entries]]
+comment = "Sound: v is the speed of sound, about 343 m/s."
+
+[[library.entries]]
+entry = "doppler(f, v, v_o, v_s) := f*(v + v_o)/(v - v_s)"
+doc = "The frequency heard when the observer and the source approach at v_o and v_s."
+example = "doppler(440, 340, 0, 20)"
+expected = "935/2"
+
+[[library.entries]]
+entry = "decibels(I) := 10*log(I/10^-12, 10)"
+doc = "The level of a sound of the intensity I in W/m^2."
+example = "decibels(1)"
+expected = "120"

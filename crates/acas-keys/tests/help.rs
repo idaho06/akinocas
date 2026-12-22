@@ -7,7 +7,8 @@
 //! the define/declare examples.
 
 use acas_commands::{
-    HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, functions_page, syntax_page,
+    HelpKind, HelpPage, HelpRow, Mode, Registry, author_sections, functions_page, library_page,
+    syntax_page,
 };
 use acas_keys::KeyMap;
 use acas_keys::help::page;
@@ -112,6 +113,14 @@ fn the_functions_kind_is_the_functions_page() {
     assert_eq!(
         page(HelpKind::Functions, &registry(), &defaults()),
         functions_page()
+    );
+}
+
+#[test]
+fn the_library_kind_is_the_library_page() {
+    assert_eq!(
+        page(HelpKind::Library, &registry(), &defaults()),
+        library_page()
     );
 }
 

@@ -71,6 +71,38 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     }
 }
 
+/// `expr` with every `element(..)` call evaluated, the vector or matrix inside it first, for
+/// the operations that hand the expression to symplex whole, which holds no vector. Everything
+/// outside a component stays as it is.
+pub(crate) fn evaluate_components(
+    expr: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    if matches!(head, Head::Fn(name) if name.as_str() == "element") {
+        return evaluate_bottom_up(expr, settings);
+    }
+    let children = children
+        .iter()
+        .map(|child| evaluate_components(child, settings))
+        .collect::<Result<_, _>>()?;
+    Ok(Expr::Node(head.clone(), children))
+}
+
+/// [`eval`] on every node of `expr`, children first.
+fn evaluate_bottom_up(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_bottom_up(child, settings))
+        .collect::<Result<_, _>>()?;
+    eval(Expr::Node(head.clone(), children), settings)
+}
+
 /// What this pass adds to the engine's capabilities: nothing.
 pub(crate) fn capabilities() -> Vec<Capability> {
     Vec::new()
@@ -314,7 +346,8 @@ fn eval_det(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
 /// ``M` `` (a `Head::Transpose` of `M`): the transpose of a matrix. A vector transposes to
 /// itself, so it comes back unchanged.
 fn eval_transpose(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    if let Expr::Node(Head::Vector, _) = arg {
+    if let Expr::Node(Head::Vector, items) = arg {
+        refuse_nested_lists(items)?;
         return Ok(arg.clone());
     }
     let (_, m, _) = matrix_arg(arg, settings)?;
@@ -551,10 +584,24 @@ fn entry_exprs(
     items: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Vec<Ex>, EngineError> {
+    refuse_nested_lists(items)?;
     items
         .iter()
         .map(|item| to_ex(ctx, item, settings))
         .collect()
+}
+
+/// Refuses a list among `items`, the entries of a vector or the cells of a matrix row: the list
+/// holding it has no matrix form.
+fn refuse_nested_lists(items: &[Expr]) -> Result<(), EngineError> {
+    if items.iter().any(is_matrix) {
+        return Err(EngineError::Math(
+            "not a matrix: every row must be a list of the same length, holding numbers or \
+             expressions"
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// A symplex matrix result back to our AST: a single row or column that came from vectors is

@@ -7,7 +7,8 @@
 //! 3. Subtraction is a negated term: `a - b + c` = `Add[a, Neg b, c]`.
 //! 4. `Div`, `Pow`, the relations and `Define` are binary; `Neg`, `Factorial` and `Transpose`
 //!    are unary; `Vector` has any number of children (`[]` is the empty list); `Matrix` has
-//!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty); `Declare` is
+//!    ≥ 1 child, all `Vector` rows of equal length (a row is never empty and holds no
+//!    relation); `Declare` is
 //!    `[Sym, Sym, Sym]` or the five-child range shape (see [`Head::Declare`]).
 //! 5. Calculus nodes: `Diff [f, x, n]`, `Integral [f, x]` or `[f, x, a, b]`, `Limit [f, x, p]` or
 //!    `[f, x, p, dir]`, `Sum`/`Product [f, k, a, b]`, `Taylor [f, x, p, n]`.
@@ -214,7 +215,7 @@ pub enum Head {
     Call(Name),
     /// A vector `[a, b, c]`; `[]` is the empty vector (no children).
     Vector,
-    /// A matrix: ≥ 1 child, all `Vector` rows of equal length.
+    /// A matrix: ≥ 1 child, all `Vector` rows of equal length holding no relation.
     Matrix,
     /// Derivative `[f, x, n]`.
     Diff,
@@ -674,6 +675,7 @@ pub struct Path(pub Vec<usize>);
 pub mod build {
     use super::{Decimal, Expr, Head, Name};
     use crate::names::DECLARATION_RANGE;
+    use crate::normal::are_matrix_rows;
     use num_bigint::BigInt;
 
     /// `Int(n)`.
@@ -787,6 +789,17 @@ pub mod build {
     /// `Vector[items…]`.
     pub fn vector(items: Vec<Expr>) -> Expr {
         node(Head::Vector, items)
+    }
+
+    /// The bracket list of `items`, as its text reads back: a `Matrix` when every item is a
+    /// non-empty `Vector` of one length and no cell is a relation, else a `Vector`.
+    pub fn list(items: Vec<Expr>) -> Expr {
+        let head = if are_matrix_rows(&items) {
+            Head::Matrix
+        } else {
+            Head::Vector
+        };
+        node(head, items)
     }
 
     /// `Matrix[Vector[row…]…]`.

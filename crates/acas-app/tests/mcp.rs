@@ -43,6 +43,7 @@ fn the_app_binary_speaks_the_mcp_handshake() {
             "expand",
             "factor",
             "integrate",
+            "library",
             "limit",
             "open",
             "parse",

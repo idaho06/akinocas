@@ -17,6 +17,8 @@ inspired by Derive, the MS-DOS CAS of the 1990s.
   trace; export as SVG or PNG.
 - **Parts:** select a piece of an expression with the arrows and a command rewrites only that piece.
 - **Files:** sessions as `.acas` files, a LaTeX export, and copy as text, LaTeX, MathML or an image.
+- **Library:** ready-made definitions by topic, from triangles to optics and finance. Pick one in
+  the Library menu and its functions and constants are in your session; Help ▸ Library lists them.
 - **Guided demos:** Help ▸ Demos lists seven bundled tours — Algebra, Arithmetic, Calculus,
   Comments, Functions, Matrix, Trigonometry — and plays the chosen one into the current session — `N` for
   the next step, `Tab` to choose a control, `Enter` to activate it, `A` for all, `S` or `Esc`

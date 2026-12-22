@@ -307,12 +307,15 @@ impl<E: Engine + 'static> AkinoApp<E> {
         ctx.request_repaint();
     }
 
-    /// Whether a submenu value can be picked: a Session setting always; a demo only while no
-    /// demo is active — the playback refuses a second start.
+    /// Whether a submenu value can be picked: a Session setting always; a demo or a library
+    /// topic only while no demo is active — the playback refuses a second start, and a demo's
+    /// steps count on the entries it appends.
     fn value_enabled(&self, value: &MenuValue) -> bool {
         match value {
             MenuValue::Setting(_) => true,
-            MenuValue::Demo(_) => matches!(self.state.demo, DemoStatus::Inactive),
+            MenuValue::Demo(_) | MenuValue::Library(_) => {
+                matches!(self.state.demo, DemoStatus::Inactive)
+            }
         }
     }
 

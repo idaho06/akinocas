@@ -1,0 +1,78 @@
+[library]
+format = 1
+id = "vector_calculus"
+area = "Vectors"
+title = "Vector calculus"
+description = "Gradient, divergence, curl, Laplacian, Jacobian and Hessian in Cartesian coordinates."
+
+[[library.entries]]
+comment = "f is an expression in the variables and v a list of three expressions: **grad_xyz(x^2*y, x, y, z)**."
+
+[[library.entries]]
+entry = "grad_xy(f, x, y) := [diff(f, x), diff(f, y)]"
+doc = "The gradient in the plane."
+example = "grad_xy(x^2*y, x, y)"
+expected = "[2*x*y, x^2]"
+
+[[library.entries]]
+entry = "grad_xyz(f, x, y, z) := [diff(f, x), diff(f, y), diff(f, z)]"
+doc = "The gradient in space."
+example = "grad_xyz(x^2*y + z, x, y, z)"
+expected = "[2*x*y, x^2, 1]"
+
+[[library.entries]]
+entry = "div_xyz(v, x, y, z) := diff(element(v, 1), x) + diff(element(v, 2), y) + diff(element(v, 3), z)"
+doc = "The divergence."
+example = "div_xyz([x^2, x*y, z], x, y, z)"
+expected = "3*x + 1"
+
+[[library.entries]]
+entry = "curl_xyz(v, x, y, z) := [diff(element(v, 3), y) - diff(element(v, 2), z), diff(element(v, 1), z) - diff(element(v, 3), x), diff(element(v, 2), x) - diff(element(v, 1), y)]"
+doc = "The curl."
+example = "curl_xyz([-y, x, 0], x, y, z)"
+expected = "[0, 0, 2]"
+
+[[library.entries]]
+entry = "laplacian_xyz(f, x, y, z) := diff(f, x, 2) + diff(f, y, 2) + diff(f, z, 2)"
+doc = "The Laplacian in space."
+example = "laplacian_xyz(x^2 + y^2 + z^2, x, y, z)"
+expected = "6"
+
+[[library.entries]]
+entry = "laplacian_xy(f, x, y) := diff(f, x, 2) + diff(f, y, 2)"
+doc = "The Laplacian in the plane."
+example = "laplacian_xy(x^2 - y^2, x, y)"
+expected = "0"
+
+[[library.entries]]
+entry = "laplacian_polar(f, r, theta) := diff(r*diff(f, r), r)/r + diff(f, theta, 2)/r^2"
+doc = "The Laplacian in polar coordinates."
+example = "laplacian_polar(r^2, r, theta)"
+expected = "4"
+
+[[library.entries]]
+comment = "Derivatives in a direction, and matrices of derivatives."
+
+[[library.entries]]
+entry = "directional(f, x, y, z, v) := grad_xyz(f, x, y, z)*v/sqrt(v*v)"
+doc = "The derivative of f in the direction of v."
+example = "directional(x*y*z, x, y, z, [0, 0, 2])"
+expected = "x*y"
+
+[[library.entries]]
+entry = "jacobian(u, v, x, y) := [[diff(u, x), diff(u, y)], [diff(v, x), diff(v, y)]]"
+doc = "The Jacobian matrix of [u, v]; its determinant is the area factor."
+example = "det(jacobian(r*cos(t), r*sin(t), r, t))"
+expected = "r"
+
+[[library.entries]]
+entry = "hessian(f, x, y) := [[diff(f, x, 2), diff(diff(f, x), y)], [diff(diff(f, y), x), diff(f, y, 2)]]"
+doc = "The matrix of the second derivatives."
+example = "hessian(x^2*y, x, y)"
+expected = "[[2*y, 2*x], [2*x, 0]]"
+
+[[library.entries]]
+entry = "tangent_plane(f, x, y, a, b) := iterate(iterate(f, x, a, 1), y, b, 1) + iterate(iterate(diff(f, x), x, a, 1), y, b, 1)*(x - a) + iterate(iterate(diff(f, y), x, a, 1), y, b, 1)*(y - b)"
+doc = "The tangent plane of f at x = a, y = b."
+example = "tangent_plane(x^2 + y^2, x, y, 1, 1)"
+expected = "2*x + 2*y - 2"

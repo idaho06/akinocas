@@ -14,6 +14,8 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Plots in the complex plane**: a complex function drawn as its domain colouring or as the image
   of a grid, and complex values drawn as points of the plane.
 - **Polar plots** and tangent lines drawn from the plot cross.
+- **More functions in plots**: `erf`, `gamma`, sums and integrals, so that `normal_cdf` and
+  `bessel_j` can be drawn; slope fields.
 - **Data plots**: a table of points as a scatter plot, with the fit of a curve through it.
 
 ## The expression view
@@ -26,9 +28,10 @@ frozen. Anything that would break either of them waits for 2.0.
 ## Algebra and calculus
 
 - **Step-by-step solutions**: how a result was reached, one rule at a time.
-- **Differential equations**: first-order and linear ones, symbolic and numeric.
-- **Vector calculus**: `grad`, `div`, `curl`, `laplacian`, potentials.
-- **Statistics and finance**: means, deviations, distributions, fits, present and future value.
+- **Differential equations**: a solver that chooses the method itself, and systems.
+- **Vector calculus**: `grad`, `div` and `curl` as built-ins in any variables, potentials, tensors
+  and curvilinear coordinates.
+- **Statistics**: the median and quartiles (which need a list sort), nonlinear fits.
 - **Number theory and randomness**: `prime`, `next_prime`, `random`, `mods`.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
@@ -43,11 +46,16 @@ frozen. Anything that would break either of them waits for 2.0.
   when they are split into a product.
 - **Singular integrals**: a definite integral across a pole names the singularity and answers
   divergent, instead of staying unevaluated.
-- **Built-in helpers** for the usual calculus drawings: tangent and normal lines, circle and
-  curvature.
+- **A "value at" function**, `at(u, x, a)`, instead of `iterate(u, x, a, 1)`.
+- **Definitions that call themselves**, with a stop condition.
+- **Numeric methods** beyond the library: splines and Romberg integration.
 - **`i` as an ordinary name** (an index) outside the complex domain, and `?` as a list element.
   A name that shadows a definition says which entry defines it.
 - **Boolean operators** in conditions.
+
+## Library
+
+- **Your own topics**, and picking single functions of a topic.
 
 ## Files and sharing
 

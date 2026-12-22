@@ -16,6 +16,7 @@ use acas_expr::names::{
 };
 use acas_expr::parser::{Input, ParseContext, parse, parse_input};
 use acas_expr::radix::RADIX_TEN;
+use acas_expr::relation::is_relation_or_chain;
 use acas_expr::{
     Expr, Head, MathTheme, Name, NumberStyle, ParseError, ParseErrorKind, build, print_canonical,
     print_canonical_in, print_latex, print_mathml, substitute,
@@ -31,10 +32,12 @@ use acas_session::{
     SessionSettings, comment_line, comment_typed,
 };
 
+use crate::build::as_reloaded;
 use crate::declare_form::{NameError, checked_name_text, parse_declaration};
 use crate::display::display_style;
 use crate::env::env_from;
 use crate::files;
+use crate::library::{self, Item, Library};
 use crate::menu::Setting;
 use crate::plot::{compile_session_curve, drawable_range, parse_bound};
 use crate::prefs::{ANGLE_UNITS, DOMAINS, IMPLICIT_MULS, INPUT_MODES, PRECISIONS, name_of};
@@ -268,6 +271,12 @@ pub enum McpRequestKind {
     /// Start a new session like the window's New command, without the unsaved-changes form;
     /// refused while an engine job runs.
     Reset,
+    /// Without a topic, list the library's topics, one line each; with a topic's id, load it
+    /// as the Library menu does and reply one line per definition added.
+    Library {
+        /// The topic's id, or `None` for the list.
+        topic: Option<String>,
+    },
     /// Undo the last session change and reply the new entries list.
     Undo,
     /// Redo the last undone change and reply the new entries list.
@@ -572,6 +581,8 @@ fn engine_op(state: &AppState, expr: &str, op: &McpOp) -> Result<EngineOp, Strin
     if let Some(name) = reserved_bound_variable(op.expr()) {
         return Err(reserved_variable_message(name));
     }
+    // A calculus node around a relation is refused here: the engine reads its request as text.
+    as_reloaded(op.expr()).map_err(|error| error.to_string())?;
     Ok(op)
 }
 
@@ -681,6 +692,9 @@ fn answer(state: &mut AppState, kind: &McpRequestKind, reply: &Sender<McpReply>)
             send(reply, McpReply::Text(Err(BUSY_MESSAGE.to_owned())));
         }
         McpRequestKind::Reset => reset_reply(state, reply),
+        McpRequestKind::Library { topic } => {
+            send(reply, McpReply::Text(library_text(state, topic.as_deref())));
+        }
         McpRequestKind::Undo => undo_redo_reply(state, true, reply),
         McpRequestKind::Redo => undo_redo_reply(state, false, reply),
         McpRequestKind::Settings => send(
@@ -707,6 +721,60 @@ fn entry_reply(
         Some(entry) => send(reply, make(n, entry)),
         None => send(reply, McpReply::Text(Err(format!("no entry #{n}")))),
     }
+}
+
+/// The MCP `library`: the list of topics, or the load of one with a line for each definition
+/// added, `#n: signature — doc`, and one naming those already in the session. An unknown id
+/// is an error that lists the ids.
+fn library_text(state: &mut AppState, id: Option<&str>) -> Result<String, String> {
+    let catalog = Library::embedded()?;
+    let Some(id) = id else {
+        let lines: Vec<String> = catalog
+            .topics()
+            .iter()
+            .map(|topic| {
+                format!(
+                    "{} — {} ▸ {}: {}",
+                    topic.id,
+                    topic.area,
+                    topic.title,
+                    defined_names(topic.items.iter())
+                )
+            })
+            .collect();
+        return Ok(lines.join("\n"));
+    };
+    let Some(topic) = catalog.topic(id) else {
+        let ids: Vec<&str> = catalog.topics().iter().map(|t| t.id.as_str()).collect();
+        return Err(format!(
+            "unknown library topic {id}; the topics are: {}",
+            ids.join(", ")
+        ));
+    };
+    let loaded = library::load(state, topic)?;
+    let mut lines: Vec<String> = loaded
+        .added
+        .iter()
+        .filter_map(|&(entry, item)| {
+            let Item::Entry { doc, .. } = item else {
+                return None;
+            };
+            let n = state.session.position_of(entry)?;
+            Some(format!("#{n}: {} — {doc}", item.signature()?))
+        })
+        .collect();
+    if !loaded.present.is_empty() {
+        lines.push(format!(
+            "already in the session: {}",
+            defined_names(loaded.present.into_iter())
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// The names the definitions among `items` define, joined with `, `.
+fn defined_names<'a>(items: impl Iterator<Item = &'a Item>) -> String {
+    items.filter_map(Item::name).collect::<Vec<_>>().join(", ")
 }
 
 /// The MCP `undo`/`redo` (`undo` picks which): undoes or redoes the last session change and
@@ -947,7 +1015,10 @@ fn substitute_entry(
             let substituted = substitute(&expr, &pairs);
             // A transient call replies the result's canonical text alone; no entry is appended.
             if transient {
-                send(reply, McpReply::Text(Ok(result_text(state, &substituted))));
+                let text = as_reloaded(&substituted)
+                    .map(|result| result_text(state, &result))
+                    .map_err(|error| error.to_string());
+                send(reply, McpReply::Text(text));
                 return;
             }
             let provenance = Provenance::Command {
@@ -1249,7 +1320,7 @@ fn declare_vector(state: &mut AppState, name: &str, values: &[String], reply: &S
     let Some(items) = parse_all(state, values, reply) else {
         return;
     };
-    let expr = acas_expr::build::define(sym(&name), acas_expr::build::vector(items));
+    let expr = acas_expr::build::define(sym(&name), acas_expr::build::list(items));
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
@@ -1279,13 +1350,20 @@ fn declare_matrix(
         let Some(cells) = parse_all(state, row, reply) else {
             return;
         };
+        if cells.iter().any(is_relation_or_chain) {
+            return send(
+                reply,
+                McpReply::Text(Err("a relation cannot be a matrix cell".to_owned())),
+            );
+        }
         parsed.push(cells);
     }
     let expr = acas_expr::build::define(sym(&name), acas_expr::build::matrix(parsed));
     append_and_reply(state, expr, None, Provenance::Authored, reply);
 }
 
-/// Appends `expr` with `input` and `provenance` and replies the new entry's `#n` line.
+/// Appends `expr` with `input` and `provenance` (see [`AppState::append_reloaded`]) and replies
+/// the new entry's `#n` line, or the parser's error.
 fn append_and_reply(
     state: &mut AppState,
     expr: Expr,
@@ -1293,8 +1371,11 @@ fn append_and_reply(
     provenance: Provenance,
     reply: &Sender<McpReply>,
 ) {
-    let id = state.session.append(expr, input, provenance);
-    send(reply, McpReply::Text(Ok(entry_line(state, id))));
+    let line = state
+        .append_reloaded(expr, input, provenance)
+        .map(|id| entry_line(state, id))
+        .map_err(|error| error.to_string());
+    send(reply, McpReply::Text(line));
 }
 
 /// The MCP `save`: saves the session to `path`, replying `saved N entries to {path}` — or the

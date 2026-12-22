@@ -636,6 +636,22 @@ expression: "serde_json::to_string_pretty(&contract).expect(\"json\")"
     },
     {
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "topic": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "library"
+    },
+    {
+      "inputSchema": {
         "$defs": {
           "BranchArg": {
             "oneOf": [

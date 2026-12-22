@@ -56,9 +56,12 @@ fn an_entry_reference_to_a_relation_is_allowed_in_a_vector() {
 }
 
 #[test]
-fn matrix_rows_still_refuse_relations() {
-    let e = parse_err("[[x = 1, 2], [3, 4]]", &ctx());
-    assert_eq!(e.kind, ParseErrorKind::RelationOperand);
+fn rows_holding_a_relation_are_a_list_and_not_a_matrix() {
+    let row = |first, second| vector(vec![first, second]);
+    assert_eq!(
+        p("[[x = 1, 2], [3, 4]]"),
+        vector(vec![row(eq(x(), int(1)), int(2)), row(int(3), int(4))])
+    );
 }
 
 #[test]

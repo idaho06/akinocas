@@ -4,7 +4,8 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineOp, EngineResponse, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, EngineResponse, SimplifyOptions};
+use acas_expr::{parse_canonical, print_canonical};
 
 fn run(text: &str) -> EngineResponse {
     run_default(EngineOp::Simplify {
@@ -59,4 +60,96 @@ fn a_shape_mismatch_is_a_math_error() {
 fn a_matrix_result_simplifies_to_itself() {
     let once = simplify("[[1, 2], [3, 4]]^(-1)");
     assert_eq!(simplify(&once), once);
+}
+
+#[test]
+fn matrix_operations_on_other_lists_give_a_result_or_a_clear_error() {
+    let lists = [
+        "[[1, 2], [3]]",
+        "[1, [2, 3]]",
+        "[[x = 1], [x = 2]]",
+        "[[], [1]]",
+    ];
+    let operations = [
+        "det(A)",
+        "trace(A)",
+        "row_reduce(A)",
+        "eigenvalues(A)",
+        "A`",
+        "A^(-1)",
+        "A . A",
+        "A . [1, 2]",
+        "[[1, 2], [3, 4]] . A",
+        "element(A, 1)",
+        "element(A, 1, 2)",
+        "dimension(A)",
+        "cross(A, A)",
+        "2*A",
+        "-A",
+        "A + A",
+        "A + [[1, 2], [3, 4]]",
+        "1/A",
+        "A^2",
+    ];
+    let mut failures = Vec::new();
+    for list in lists {
+        for operation in operations {
+            let text = operation.replace('A', list);
+            match run(&text) {
+                Ok(output) => {
+                    for result in &output.results {
+                        let printed = print_canonical(result);
+                        if parse_canonical(&printed).is_err() {
+                            failures.push(format!("{text}: {printed} does not read back"));
+                        }
+                    }
+                }
+                Err(EngineError::Math(_) | EngineError::Unsupported(_)) => {}
+                Err(err) => failures.push(format!("{text}: {err:?}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_matrix_operation_on_another_list_says_it_is_not_a_matrix() {
+    let lists = [
+        "[[1, 2], [3]]",
+        "[1, [2, 3]]",
+        "[[x = 1], [x = 2]]",
+        "[[[1, 2], 0], [0, 1]]",
+    ];
+    let operations = [
+        "det(A)",
+        "trace(A)",
+        "row_reduce(A)",
+        "eigenvalues(A)",
+        "A`",
+        "A^(-1)",
+        "A^2",
+        "A . [1, 2]",
+        "[1, 2] . A",
+        "2*A",
+        "A + A",
+    ];
+    let message = "not a matrix: every row must be a list of the same length, holding numbers or \
+                   expressions";
+    let mut failures = Vec::new();
+    for list in lists {
+        for operation in operations {
+            let text = operation.replace('A', list);
+            match run(&text) {
+                Err(EngineError::Math(got)) if got == message => {}
+                other => failures.push(format!("{text}: {other:?}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_flat_list_transposes_to_itself() {
+    assert_eq!(simplify("[1, 2, 3]`"), "[1, 2, 3]");
+    assert_eq!(simplify("[x = 1, x = 2]`"), "[x = 1, x = 2]");
 }

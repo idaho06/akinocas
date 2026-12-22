@@ -4,7 +4,9 @@
 mod common;
 use common::*;
 
-use acas_engine::{Capability, Engine, EngineOp, EngineOutput, EngineResponse, OpKind};
+use acas_engine::{
+    Capability, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, OpKind,
+};
 use acas_expr::{Decimal, Expr, print_canonical};
 use acas_symplex::SymplexEngine;
 
@@ -102,7 +104,30 @@ fn a_closed_integral_or_sum_is_numeric() {
 #[test]
 fn a_result_past_the_decimal_cap_is_too_large() {
     match run("10^(-200000)", 6) {
-        Err(acas_engine::EngineError::TooLarge(_)) => {}
+        Err(EngineError::TooLarge(_)) => {}
         other => panic!("{other:?}"),
     }
+}
+
+// An expression with no direct value is simplified first and its result is approximated.
+
+/// Neither attempt succeeds, so the answer is the error of the direct one, not Simplify's
+/// complaint about the shapes, nor the failure to approximate the call it echoes.
+#[test]
+fn what_fails_both_ways_keeps_the_direct_error() {
+    for text in ["[1, 2] + [1, 2, 3]", "element([1, 2], 5)"] {
+        match run(text, 6) {
+            Err(EngineError::Unsupported(message)) => {
+                assert!(message.starts_with("vectors have no"), "{text}: {message}")
+            }
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn the_warning_of_the_simplification_stays_on_the_answer() {
+    let output = run("[1, 1]*[1, 1]*int(x^n, x, 1, b)", 6).expect("an answer");
+    let warning = output.warning.expect("a warning");
+    assert!(warning.contains("F(b) - F(a)"), "{warning}");
 }

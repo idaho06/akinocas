@@ -3,7 +3,7 @@
 //! [`ArgSpec`](crate::spec::ArgSpec)s via [`default_args`](crate::args::default_args)) for the
 //! runs without a form — the pending job that remembers what a result belongs to, the
 //! "run and simplify" chain of Ctrl+Enter, the
-//! simplify-first plot job of `plot.add`, and the handling of
+//! Simplify job of `plot.add`, and the handling of
 //! [`crate::Action::EngineDone`].
 
 use std::collections::{BTreeMap, VecDeque};
@@ -16,7 +16,7 @@ use acas_engine::{
 };
 use acas_expr::build::eq;
 use acas_expr::radix::working_digits;
-use acas_expr::{Expr, Name, NumberStyle, Path};
+use acas_expr::{Expr, Name, NumberStyle, ParseErrorKind, Path};
 use acas_session::{ArgValue, EntryId, SessionSettings};
 
 use crate::args::{default_args, expr as arg_expr, int, text, vars};
@@ -161,7 +161,7 @@ enum PendingKind {
         /// The whole author line, kept as the entry's input.
         input: String,
     },
-    /// A `plot.add` with simplify-first on: the Simplify job on the expanded
+    /// A `plot.add` through the engine: the Simplify job on the expanded
     /// target; when it answers, its first result is plotted as the source entry's curve (see
     /// [`plot::add_simplified`]) — nothing is appended to the entries. The source entry travels
     /// on the job's `target`.
@@ -366,7 +366,7 @@ fn guess_job(
     )
 }
 
-/// `plot.add` with `Preferences::simplify_first` on: starts the ONE Simplify job
+/// `plot.add` through the engine (see [`plot::add`]): starts the ONE Simplify job
 /// (default options, [`simplify_op`]) on the expanded expression `expr`, recorded as
 /// [`PendingKind::Plot`] — the reply is plotted as the source entry's curve and nothing is
 /// appended. Returns the job's one [`Effect::RunEngine`]; when the session's settings do not
@@ -548,20 +548,23 @@ fn send_done_reply(
     mcp: &Option<McpReplyPlan>,
     guess: bool,
     response: &EngineResponse,
-    first: Option<EntryId>,
+    first: Option<Result<EntryId, ParseErrorKind>>,
 ) {
     let Some(plan) = mcp else {
         return;
     };
     if guess {
         let text = match (response, first) {
-            (Ok(_), Some(id)) => Ok(entry_line(state, id)),
+            (Ok(_), Some(Ok(id))) => Ok(entry_line(state, id)),
+            (Ok(_), Some(Err(error))) => Err(error.to_string()),
             (Ok(_), None) => Err("the engine gave no result".to_owned()),
             (Err(error), _) => Err(error.to_string()),
         };
         send(&plan.reply, McpReply::Text(text));
     } else {
-        let entry = first.and_then(|id| state.session.position_of(id));
+        let entry = first
+            .and_then(Result::ok)
+            .and_then(|id| state.session.position_of(id));
         send(
             &plan.reply,
             McpReply::Engine {
@@ -602,7 +605,7 @@ fn take_pending(state: &mut AppState, job: JobId) -> Option<Pending> {
 }
 
 /// Sets the message for the pending job's failure: `Plot: <error>` for a `plot.add`
-/// simplify-first job, else `<Name>(#n): <error>` (see [`error_message`]).
+/// Simplify job, else `<Name>(#n): <error>` (see [`error_message`]).
 fn fail(
     state: &mut AppState,
     registry: &Registry,
@@ -814,19 +817,21 @@ fn digits(args: &BTreeMap<String, ArgValue>) -> Option<u32> {
 /// answer. A "run and simplify" chain instead continues: the
 /// next Simplify job's one [`Effect::RunEngine`], or no effects when the chain ends (its carried
 /// message is then shown, see [`end_chain`]). Also returns the first appended entry's id,
-/// when the job appended one.
+/// when the job appended one, or why a trailing `=` appended nothing.
 fn finish_ok(
     state: &mut AppState,
     registry: &Registry,
     pending: Pending,
     output: EngineOutput,
-) -> (Vec<Effect>, Option<EntryId>) {
+) -> (Vec<Effect>, Option<Result<EntryId, ParseErrorKind>>) {
     let kind = pending.kind;
     let command = pending.command;
     let target = pending.target;
     match kind {
         PendingKind::Command { rewrite, then } => {
-            finish_command(state, registry, &command, target, rewrite, then, output)
+            let (effects, first) =
+                finish_command(state, registry, &command, target, rewrite, then, output);
+            (effects, first.map(Ok))
         }
         PendingKind::Guess { expr, input } => {
             let first = output
@@ -834,14 +839,19 @@ fn finish_ok(
                 .into_iter()
                 .next()
                 .map(|result| append_authored(state, eq(expr, result), Some(input)));
-            state.show_engine_note(output.note, output.warning);
+            if let Some(Err(error)) = &first {
+                let name = registry.display_name(command.as_str());
+                refused(state, name, &target, error);
+            } else {
+                state.show_engine_note(output.note, output.warning);
+            }
             (Vec::new(), first)
         }
         PendingKind::Plot => (finish_plot(state, target.source, output), None),
     }
 }
 
-/// The pending simplify-first plot job succeeded: its first result is plotted as
+/// The pending plot job succeeded: its first result is plotted as
 /// the source entry's curve through [`plot::add_simplified`] — a parametric one through its range
 /// form, anything else at once — and nothing is appended to the entries. With no result, sets
 /// `Plot: the engine gave no result`. Returns no effects.
@@ -874,8 +884,18 @@ fn finish_command(
         Then::None => {
             let mut first = None;
             for result in output.results {
-                let id = put_back_and_append(state, command, &target, rewrite, result);
-                first = first.or(Some(id));
+                match put_back_and_append(state, command, &target, rewrite, result) {
+                    Ok(id) => first = first.or(Some(id)),
+                    Err(error) => {
+                        refused(
+                            state,
+                            registry.display_name(command.as_str()),
+                            &target,
+                            &error,
+                        );
+                        return (Vec::new(), first);
+                    }
+                }
             }
             state.show_engine_note(output.note, output.warning);
             (Vec::new(), first)
@@ -901,27 +921,57 @@ fn finish_command(
             // a part) and appended with the original command and arguments; then the next raw
             // result is simplified, or the chain ends.
             let message = carried_message(message, &output);
-            let first = output
+            let first = match output
                 .results
                 .into_iter()
                 .next()
-                .map(|result| put_back_and_append(state, command, &target, rewrite, result));
+                .map(|result| put_back_and_append(state, command, &target, rewrite, result))
+                .transpose()
+            {
+                Ok(first) => first,
+                Err(error) => {
+                    refused(
+                        state,
+                        registry.display_name(command.as_str()),
+                        &target,
+                        &error,
+                    );
+                    return (Vec::new(), None);
+                }
+            };
             let effects = simplify_next(state, registry, command, target, rewrite, rest, message);
             (effects, first)
         }
     }
 }
 
+/// Shows why the result of the command `name` run on `target` is not appended.
+pub(crate) fn refused(
+    state: &mut AppState,
+    name: &str,
+    target: &JobTarget,
+    error: &ParseErrorKind,
+) {
+    state.error(error_message(
+        state,
+        name,
+        target.source,
+        target.selection.as_ref(),
+        error,
+    ));
+}
+
 /// Puts the result `result` of a command run on `target` back into the source at the selection
 /// (a Rewrite on a part, see [`put_back`]) and appends it as the command `command`'s result,
-/// highlighted (see [`append_result`]). Returns the appended entry's id.
+/// highlighted (see [`append_result`]). Returns the appended entry's id, or why the parser
+/// refuses the whole expression.
 fn put_back_and_append(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,
     rewrite: bool,
     result: Expr,
-) -> EntryId {
+) -> Result<EntryId, ParseErrorKind> {
     let expr = put_back(
         state,
         target.source,
@@ -952,13 +1002,14 @@ fn carried_message(carried: Option<Message>, output: &EngineOutput) -> Option<Me
 
 /// Appends `expr` as the result of the command `command` run on `target` — recorded with the
 /// source, the `#n` references, the selection, the arguments and the settings in its
-/// provenance — and highlights it. Returns the appended entry's id.
-fn append_result(
+/// provenance — and highlights it. Returns the appended entry's id, or why the parser refuses
+/// the expression.
+pub(crate) fn append_result(
     state: &mut AppState,
     command: &CommandId,
     target: &JobTarget,
     expr: Expr,
-) -> EntryId {
+) -> Result<EntryId, ParseErrorKind> {
     state.append_command(
         expr,
         command,

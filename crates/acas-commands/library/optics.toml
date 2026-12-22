@@ -1,0 +1,77 @@
+[library]
+format = 1
+id = "optics"
+area = "Physics"
+title = "Optics"
+description = "Refraction, lenses, mirrors and interference."
+
+[[library.entries]]
+comment = "Refraction from a medium with the index n_1 into one with n_2 (air 1, water 1.33, glass 1.5). Give the angles in the current angle unit."
+
+[[library.entries]]
+entry = "snell(n_1, n_2, theta) := asin(n_1*sin(theta)/n_2)"
+doc = "The angle of the refracted ray, in the current angle unit."
+example = "snell(1, 1, pi/6)"
+expected = "pi/6"
+degree_example = "snell(1, 1, 30)"
+degree_expected = "30"
+
+[[library.entries]]
+entry = "critical_angle(n_1, n_2) := asin(n_2/n_1)"
+doc = "The angle of total reflection, for n_1 > n_2, in the current angle unit."
+example = "critical_angle(2, 1)"
+expected = "pi/6"
+degree_example = "critical_angle(2, 1)"
+degree_expected = "30"
+
+[[library.entries]]
+entry = "brewster(n_1, n_2) := atan(n_2/n_1)"
+doc = "The angle at which the reflected light is polarised, in the current angle unit."
+example = "brewster(1, 1)"
+expected = "pi/4"
+degree_example = "brewster(1, 1)"
+degree_expected = "45"
+
+[[library.entries]]
+comment = "Thin lenses and mirrors with the focal length f and the object at the distance d; a negative image distance is a virtual image."
+
+[[library.entries]]
+entry = "image_distance(f, d) := 1/(1/f - 1/d)"
+doc = "The distance of the image."
+example = "image_distance(10, 30)"
+expected = "15"
+
+[[library.entries]]
+entry = "magnification(f, d) := f/(f - d)"
+doc = "The magnification, negative for an inverted image."
+example = "magnification(10, 30)"
+expected = "-1/2"
+
+[[library.entries]]
+entry = "lens_maker(n, r_1, r_2) := 1/((n - 1)*(1/r_1 - 1/r_2))"
+doc = "The focal length of a lens with the index n and the radii r_1 and r_2."
+example = "lens_maker(3/2, 20, -20)"
+expected = "20"
+
+[[library.entries]]
+entry = "f_combined(f_1, f_2) := 1/(1/f_1 + 1/f_2)"
+doc = "The focal length of two thin lenses in contact."
+example = "f_combined(20, 20)"
+expected = "10"
+
+[[library.entries]]
+comment = "Interference of light with the wavelength lambda."
+
+[[library.entries]]
+entry = "grating(m, lambda, d) := asin(m*lambda/d)"
+doc = "The angle of the order m of slits at the distance d, in the current angle unit."
+example = "grating(1, 1, 2)"
+expected = "pi/6"
+degree_example = "grating(1, 1, 2)"
+degree_expected = "30"
+
+[[library.entries]]
+entry = "fringes(lambda, l, d) := lambda*l/d"
+doc = "The distance between the fringes of two slits at d on a screen at l."
+example = "fringes(5*10^-7, 2, 10^-3)"
+expected = "1/1000"

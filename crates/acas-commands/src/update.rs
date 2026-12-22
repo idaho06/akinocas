@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use acas_expr::parser::{Input, parse_input};
 use acas_expr::print::mathml::MathTheme;
 use acas_expr::{
-    Expr, Head, NumberStyle, ParseError, Path, print_canonical, print_latex_in, print_mathml_in,
+    Expr, Head, NumberStyle, ParseError, ParseErrorKind, Path, print_canonical, print_latex_in,
+    print_mathml_in,
 };
 use acas_session::{
     ArgValue, Body, EntryId, Provenance, Session, comment_edit_line, comment_line, comment_typed,
@@ -49,7 +50,7 @@ pub(crate) const BUSY_MESSAGE: &str = "computing… (Esc cancels)";
 
 /// While an engine job runs, refuses what would start a second one: sets the busy
 /// message and returns `true`; otherwise changes nothing and returns `false`. Also refuses
-/// `plot.add` with simplify-first on.
+/// a `plot.add` that needs the engine.
 pub(crate) fn refuse_if_busy(state: &mut AppState) -> bool {
     if state.busy() {
         state.error(BUSY_MESSAGE);
@@ -79,6 +80,8 @@ pub(crate) fn not_available(state: &mut AppState, name: &str) {
 ///   setting;
 /// - `DemoStart(id)` clears the message, then starts the demo with that id — a pick in the
 ///   Help ▸ Demos submenu;
+/// - `LibraryLoad(id)` clears the message, then loads that library topic — a pick in the
+///   Library menu (see [`crate::library::load`]);
 /// - `FormEdit(field, text)` edits the open form's field `field` (see `form::edit_field`);
 ///   when the edit picks a choice option on the last field, the form is submitted at once;
 /// - `PaletteEdit(text)` edits the open palette's query (see `palette::edit_query`);
@@ -122,6 +125,11 @@ pub fn update(state: &mut AppState, registry: &Registry, action: Action) -> Vec<
         Action::DemoStart(id) => {
             state.message = None;
             demo::start_by_id(state, registry, &id)
+        }
+        Action::LibraryLoad(id) => {
+            state.message = None;
+            crate::library::pick(state, &id);
+            Vec::new()
         }
         Action::Run(id) => {
             state.message = None;
@@ -248,7 +256,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
     }
     // While a job runs, only what would start a second engine job at once (without a form) is
     // refused before anything else happens: only `entry.reevaluate`,
-    // which replays a command entry at once, and `plot.add` with simplify-first on, whose check
+    // which replays a command entry at once, and a `plot.add` that needs the engine, whose check
     // is in [`plot::add`]. The engine commands
     // themselves are refused at [`submit`] instead — their forms open even while a job runs —
     // and the author line's trailing `=` is refused in [`append_typed`]; navigation, Select
@@ -265,7 +273,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         return Vec::new();
     }
     // The plot commands and `view.plot_pane`; `plot.add` returns the
-    // effects of its simplify-first job and of the mode change into Plot mode.
+    // effects of its Simplify job and of the mode change into Plot mode.
     if let Some(effects) = plot::run(state, id.as_str()) {
         return effects;
     }
@@ -362,6 +370,7 @@ fn run_id(state: &mut AppState, registry: &Registry, id: &CommandId) -> Vec<Effe
         "help.keys" => help::open(state, HelpKind::Keys),
         "help.syntax" => help::open(state, HelpKind::Syntax),
         "help.functions" => help::open(state, HelpKind::Functions),
+        "help.library" => help::open(state, HelpKind::Library),
         "help.close" => help::close(state),
         "help.line_up" => return vec![Effect::ScrollHelp(HelpScroll::LineUp)],
         "help.line_down" => return vec![Effect::ScrollHelp(HelpScroll::LineDown)],
@@ -452,23 +461,18 @@ pub(crate) fn apply_command(
         Some(run::run_op(state, spec, op, job_target, then))
     } else if let Some(built) = built {
         if then {
-            Some(run::run_built_then(state, spec, built, job_target))
+            // Checked before the job starts: the engine reads its request as text.
+            match build::as_reloaded(&built) {
+                Ok(built) => Some(run::run_built_then(state, spec, built, job_target)),
+                Err(error) => {
+                    run::refused(state, &spec.name, &job_target, &error);
+                    Some(Vec::new())
+                }
+            }
         } else {
-            let run::JobTarget {
-                source,
-                selection,
-                args,
-                settings,
-                ..
-            } = job_target;
-            state.append_command(
-                built,
-                &spec.id,
-                source.into_iter().collect(),
-                args,
-                selection,
-                settings,
-            );
+            if let Err(error) = run::append_result(state, &spec.id, &job_target, built) {
+                run::refused(state, &spec.name, &job_target, &error);
+            }
             Some(Vec::new())
         }
     } else {
@@ -805,11 +809,15 @@ enum Parsed {
 }
 
 /// Appends `expr` as an authored entry with `input` as its input text — one undo step — and
-/// highlights it; returns the entry's id.
-pub(crate) fn append_authored(state: &mut AppState, expr: Expr, input: Option<String>) -> EntryId {
-    let id = state.session.append(expr, input, Provenance::Authored);
+/// highlights it; returns the entry's id (see [`AppState::append_reloaded`]).
+pub(crate) fn append_authored(
+    state: &mut AppState,
+    expr: Expr,
+    input: Option<String>,
+) -> Result<EntryId, ParseErrorKind> {
+    let id = state.append_reloaded(expr, input, Provenance::Authored)?;
     state.highlight = Some(id);
-    id
+    Ok(id)
 }
 
 /// Parses `text` with the session's parse context and accepts it as a typed entry, without any
@@ -818,11 +826,13 @@ pub(crate) fn append_authored(state: &mut AppState, expr: Expr, input: Option<St
 /// `text`'s parse error when it does not parse.
 fn parse_typed(state: &mut AppState, text: &str) -> Result<Parsed, ParseError> {
     match parse_input(text, &state.session.parse_context()) {
-        Ok(Input::Expr(expr)) => Ok(Parsed::Appended(append_authored(
-            state,
-            expr,
-            Some(text.to_string()),
-        ))),
+        Ok(Input::Expr(expr)) => append_authored(state, expr, Some(text.to_string()))
+            .map(Parsed::Appended)
+            .map_err(|kind| ParseError {
+                kind,
+                span: 0..text.len(),
+                hint: None,
+            }),
         Ok(Input::Guess(expr)) => Ok(Parsed::Guess(expr, text.to_string())),
         Err(error) => Err(error),
     }

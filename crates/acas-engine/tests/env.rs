@@ -2,6 +2,9 @@
 //! Results are compared as trees: expansion does not simplify, and inserted values keep their
 //! own nodes.
 
+mod common;
+use common::canon;
+
 use acas_engine::{EngineError, Env, EnvDef};
 use acas_expr::build::*;
 use acas_expr::{Expr, Head};
@@ -351,15 +354,15 @@ fn a_parameter_in_the_bounds_of_a_binder_is_replaced_as_before() {
 }
 
 #[test]
-fn a_defined_argument_is_expanded_before_it_replaces_the_parameter() {
-    // y := 3: g(y) → diff(3^3, 3).
+fn a_defined_name_passed_for_a_bound_parameter_stays_the_variable() {
+    // y := 3: g(y) → diff(y^3, y), a derivative with respect to y, not to 3.
     let defs = [
         (call("g", vec![sym("x")]), derivative_of_cube("x")),
         (sym("y"), int(3)),
     ];
     assert_eq!(
         expand(&defs, &call("g", vec![sym("y")])),
-        Ok(node(Head::Diff, vec![pow(int(3), int(3)), int(3), int(1)]))
+        Ok(derivative_of_cube("y"))
     );
 }
 
@@ -417,4 +420,106 @@ fn a_shallow_diamond_chain_within_the_work_cap_expands() {
     ];
     let result = expand(&defs, &sym("a3"));
     assert!(result.is_ok());
+}
+
+// ---------------------------------------------------------------- variables that a helper binds
+
+/// Expands `expr` under `defs`, each a `target := value` pair of canonical texts, and compares
+/// with the canonical text `expected`.
+fn assert_expands(defs: &[(&str, &str)], expr: &str, expected: &str) {
+    let defs: Vec<(Expr, Expr)> = defs.iter().map(|(t, v)| (canon(t), canon(v))).collect();
+    assert_eq!(expand(&defs, &canon(expr)), Ok(canon(expected)), "{expr}");
+}
+
+const TANGENT: (&str, &str) = (
+    "tangent(u, x, a)",
+    "iterate(u, x, a, 1) + iterate(diff(u, x), x, a, 1)*(x - a)",
+);
+
+#[test]
+fn the_name_passed_for_a_bound_variable_is_not_expanded_in_the_arguments() {
+    // The tangent line `2x - 1`, evaluated at the defined `x` outside the binders.
+    assert_expands(
+        &[("x", "3"), TANGENT],
+        "tangent(x^2, x, 1)",
+        "iterate(x^2, x, 1, 1) + iterate(diff(x^2, x), x, 1, 1)*(3 - 1)",
+    );
+    assert_expands(
+        &[
+            ("x", "3"),
+            (
+                "newton_iter(u, x, x0, n)",
+                "iterates(x - u/diff(u, x), x, x0, n)",
+            ),
+        ],
+        "newton_iter(x^2 - 2, x, 1, 2)",
+        "iterates(x - (x^2 - 2)/diff(x^2 - 2, x), x, 1, 2)",
+    );
+}
+
+#[test]
+fn a_value_that_holds_the_name_keeps_it_too() {
+    assert_expands(
+        &[("x", "3"), ("u", "x^2"), ("slope(y, t)", "diff(y, t)")],
+        "slope(u, x)",
+        "diff(x^2, x)",
+    );
+}
+
+#[test]
+fn a_helper_that_passes_its_variable_to_another_helper_binds_it() {
+    let defs = [
+        ("x", "3"),
+        ("inner(u, v)", "diff(u, v)"),
+        ("outer(u, v)", "inner(u, v) + v"),
+    ];
+    assert_expands(&defs, "outer(x^2, x)", "diff(x^2, x) + 3");
+    // The order of the definitions does not matter.
+    let reversed = [defs[0], defs[2], defs[1]];
+    assert_expands(&reversed, "outer(x^2, x)", "diff(x^2, x) + 3");
+}
+
+#[test]
+fn two_bound_variables_are_both_kept() {
+    assert_expands(
+        &[
+            ("x", "3"),
+            ("y", "4"),
+            ("f(r, a, b)", "diff(diff(r, a), b)"),
+        ],
+        "f(x*y, x, y)",
+        "diff(diff(x*y, x), y)",
+    );
+}
+
+#[test]
+fn a_number_passed_for_the_bound_variable_is_substituted() {
+    let defs = [("x", "3"), ("g(v)", "diff(v^3, v)")];
+    assert_expands(&defs, "g(2)", "diff(2^3, 2)");
+    assert_expands(&defs, "g(x)", "diff(x^3, x)");
+}
+
+#[test]
+fn a_vector_of_unknowns_is_kept() {
+    assert_expands(
+        &[("x", "3"), ("y", "4"), ("system(q, v)", "solve(q, v)")],
+        "system([x + y = 1, x - y = 2], [x, y])",
+        "solve([x + y = 1, x - y = 2], [x, y])",
+    );
+}
+
+#[test]
+fn a_function_that_binds_nothing_expands_its_arguments() {
+    assert_expands(&[("x", "3"), ("sq(t)", "t^2")], "sq(x)", "3^2");
+}
+
+#[test]
+fn a_recursive_helper_with_a_bound_variable_is_still_an_error() {
+    for defs in [
+        vec![("r(v)", "r(v) + diff(v, v)")],
+        vec![("r(v)", "s(v)"), ("s(v)", "r(v) + diff(v, v)")],
+    ] {
+        let defs: Vec<(Expr, Expr)> = defs.iter().map(|(t, v)| (canon(t), canon(v))).collect();
+        assert_eq!(expand(&defs, &canon("r(x)")), recursive("r"));
+    }
 }

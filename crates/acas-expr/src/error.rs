@@ -123,14 +123,10 @@ pub enum ParseErrorKind {
     /// variable's argument for a binder.
     #[error("this name is reserved")]
     ReservedName,
-    /// A matrix whose rows differ in length, or a bracket list mixing rows and plain items:
-    /// `[[1, 2], [3]]`, `[[1, 2], 3]`. Span: the whole outer bracket.
-    #[error("matrix rows must all be vectors of the same length")]
-    BadMatrix,
     /// `#n` refers to an entry that does not exist. Span: the `#n`.
     #[error("there is no entry #{0}")]
     UnknownEntry(usize),
-    /// A relation where it cannot be used: inside a vector, a function with several arguments,
+    /// A relation where it cannot be used: inside a function with several arguments,
     /// another relation, `!`, or a power or function of an inequality. Span: the relation
     /// operand at fault, as typed.
     #[error("a relation cannot be used here")]

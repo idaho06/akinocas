@@ -1,0 +1,76 @@
+[library]
+format = 1
+id = "triangles"
+area = "Geometry"
+title = "Triangles"
+description = "Solving triangles: sides, angles, areas and radii."
+
+[[library.entries]]
+comment = "The sides are a, b and c; the angle theta lies between a and b. Give the angles in the current angle unit."
+
+[[library.entries]]
+entry = "hypotenuse(a, b) := sqrt(a^2 + b^2)"
+doc = "The hypotenuse of a right triangle with the legs a and b."
+example = "hypotenuse(3, 4)"
+expected = "5"
+
+[[library.entries]]
+entry = "side_cosines(a, b, theta) := sqrt(a^2 + b^2 - 2*a*b*cos(theta))"
+doc = "The side opposite the angle theta between a and b, by the law of cosines."
+example = "side_cosines(3, 4, pi/3)"
+expected = "sqrt(13)"
+degree_example = "side_cosines(3, 4, 60)"
+degree_expected = "sqrt(13)"
+
+[[library.entries]]
+entry = "angle_cosines(a, b, c) := acos((a^2 + b^2 - c^2)/(2*a*b))"
+doc = "The angle opposite the side c, by the law of cosines, in the current angle unit."
+example = "angle_cosines(3, 4, 5)"
+expected = "pi/2"
+degree_example = "angle_cosines(3, 4, 5)"
+degree_expected = "90"
+
+[[library.entries]]
+entry = "side_sines(a, alpha, beta) := a*sin(beta)/sin(alpha)"
+doc = "The side opposite the angle beta when a is opposite alpha, by the law of sines."
+example = "side_sines(2, pi/6, pi/2)"
+expected = "4"
+degree_example = "side_sines(2, 30, 90)"
+degree_expected = "4"
+
+[[library.entries]]
+entry = "angle_sines(a, b, alpha) := asin(b*sin(alpha)/a)"
+doc = "The acute angle opposite b when a is opposite alpha, in the current angle unit; its supplement can be a second answer."
+example = "angle_sines(2, 2, pi/6)"
+expected = "pi/6"
+degree_example = "angle_sines(2, 2, 30)"
+degree_expected = "30"
+
+[[library.entries]]
+comment = "Areas and radii."
+
+[[library.entries]]
+entry = "heron(a, b, c) := sqrt((a + b + c)*(-a + b + c)*(a - b + c)*(a + b - c))/4"
+doc = "The area of a triangle from its three sides."
+example = "heron(3, 4, 5)"
+expected = "6"
+
+[[library.entries]]
+entry = "area_triangle(a, b, theta) := a*b*sin(theta)/2"
+doc = "The area from two sides and the angle between them."
+example = "area_triangle(3, 4, pi/6)"
+expected = "3"
+degree_example = "area_triangle(3, 4, 30)"
+degree_expected = "3"
+
+[[library.entries]]
+entry = "inradius(a, b, c) := 2*heron(a, b, c)/(a + b + c)"
+doc = "The radius of the inscribed circle."
+example = "inradius(3, 4, 5)"
+expected = "1"
+
+[[library.entries]]
+entry = "circumradius(a, b, c) := a*b*c/(4*heron(a, b, c))"
+doc = "The radius of the circumscribed circle."
+example = "circumradius(3, 4, 5)"
+expected = "5/2"

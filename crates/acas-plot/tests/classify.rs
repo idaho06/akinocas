@@ -183,3 +183,10 @@ fn an_integer_parameter_is_refused_and_an_arbitrary_constant_is_not() {
     }
     assert!(classify(&typed("y = 27 - @1")).is_ok());
 }
+
+#[test]
+fn a_ragged_list_is_not_a_curve() {
+    for text in ["[[1, 2], [3]]", "[1, [2, 3]]", "[[x = 1], [x = 2]]"] {
+        assert!(classify(&typed(text)).is_err(), "{text}");
+    }
+}

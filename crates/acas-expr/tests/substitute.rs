@@ -2,7 +2,7 @@
 //! substitution does not simplify and keeps inserted values as their own nodes.
 
 use acas_expr::build::*;
-use acas_expr::{Expr, Head, substitute, substitute_text};
+use acas_expr::{Expr, Head, parse_canonical, print_canonical, substitute, substitute_text};
 
 fn pairs(list: &[(Expr, Expr)]) -> Vec<(Expr, Expr)> {
     list.to_vec()
@@ -402,4 +402,21 @@ fn textual_substitution_is_simultaneous_and_the_first_pair_wins() {
         text(&sym("x"), &[(sym("x"), add(vec![sym("x"), int(1)]))]),
         add(vec![sym("x"), int(1)])
     );
+}
+
+// ---------------------------------------------------------------- lists
+
+#[test]
+fn a_substituted_list_is_the_tree_its_text_reads_back_as() {
+    let list = |text: &str| parse_canonical(text).expect(text);
+    for (expr, value, expected) in [
+        ("[y, y]", "[1, 2]", "[[1, 2], [1, 2]]"),
+        ("[[y, 0], [0, 1]]", "[1, 2]", "[[[1, 2], 0], [0, 1]]"),
+        ("[[y, 2], [3, 4]]", "x = 1", "[[x = 1, 2], [3, 4]]"),
+        ("[y, 1]", "[1, 2]", "[[1, 2], 1]"),
+    ] {
+        let got = sub(&list(expr), &[(sym("y"), list(value))]);
+        assert_eq!(print_canonical(&got), expected, "{expr}");
+        assert_eq!(got, list(expected), "{expr} with y = {value}");
+    }
 }

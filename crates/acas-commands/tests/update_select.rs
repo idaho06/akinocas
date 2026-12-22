@@ -432,3 +432,52 @@ fn reevaluate_replays_the_command_on_the_same_part() {
     assert_eq!(recorded_selection(&state), Some(path));
     assert_eq!(status(&state), "Simplify(#1')");
 }
+
+// ---------------------------------------------------------------- a result put back
+
+/// `q := (x = 1)` and `entry`, with `q` — the entry's first operand — selected.
+fn with_equation_part(entry: &str) -> AppState {
+    let mut state = with_entries(&["q := (x = 1)", entry]);
+    run(&mut state, "select.start");
+    assert_eq!(selected(&state), typed("q"));
+    state
+}
+
+#[track_caller]
+fn assert_refused(state: &AppState) {
+    assert_eq!(state.session.entries().len(), 2, "nothing is appended");
+    assert!(!state.busy());
+    let text = status(state);
+    assert!(text.contains("a relation cannot be used here"), "{text}");
+}
+
+#[test]
+fn a_part_that_becomes_a_relation_inside_a_function_is_not_stored() {
+    let mut state = with_equation_part("max(q, 1)");
+    let (id, _) = job(run(&mut state, "algebra.simplify"));
+    assert!(done(&mut state, id, results(&["x = 1"])).is_empty());
+    assert_refused(&state);
+}
+
+#[test]
+fn a_refused_part_ends_a_run_and_simplify_chain() {
+    let mut state = with_equation_part("max(q, 1)");
+    update(
+        &mut state,
+        &Registry::builtin(),
+        Action::Run(CommandId::new("algebra.expand")),
+    );
+    let (id, _) = job(run(&mut state, "form.submit_simplify"));
+    let (id, _) = job(done(&mut state, id, results(&["x = 1"])));
+    assert!(done(&mut state, id, results(&["x = 1"])).is_empty());
+    assert_refused(&state);
+}
+
+#[test]
+fn a_part_that_becomes_a_relation_in_a_sum_is_stored_as_typing_stores_it() {
+    let mut state = with_equation_part("q + 1");
+    let (id, _) = job(run(&mut state, "algebra.simplify"));
+    done(&mut state, id, results(&["x = 1"]));
+    assert_eq!(state.session.entries().len(), 3);
+    assert_eq!(highlighted(&state), typed("x + 1 = 1 + 1"));
+}

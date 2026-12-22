@@ -3,7 +3,7 @@
 
 use acas_commands::{
     HelpKind, HelpPage, HelpRow, HelpSection, Mode, Registry, author_sections, functions_page,
-    syntax_page,
+    library_page, syntax_page,
 };
 
 use crate::keymap::KeyMap;
@@ -11,11 +11,14 @@ use crate::keymap::KeyMap;
 /// The page of `kind`: for [`HelpKind::Context`] the keys of that mode — in AUTHOR mode
 /// followed by [`author_sections`], the reserved names and how to define and declare — for
 /// [`HelpKind::Keys`] every mode's keys, for [`HelpKind::Syntax`]
-/// [`acas_commands::syntax_page`].
+/// [`acas_commands::syntax_page`], for [`HelpKind::Functions`]
+/// [`acas_commands::functions_page`] and for [`HelpKind::Library`]
+/// [`acas_commands::library_page`].
 pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
     match kind {
         HelpKind::Syntax => syntax_page(),
         HelpKind::Functions => functions_page(),
+        HelpKind::Library => library_page(),
         HelpKind::Context(mode) => {
             let mut sections = vec![mode_section(mode, registry, keymap)];
             if mode == Mode::Author {
@@ -40,6 +43,7 @@ pub fn page(kind: HelpKind, registry: &Registry, keymap: &KeyMap) -> HelpPage {
 /// One mode's key section: the mode's upper-case name as the heading, its rows.
 fn mode_section(mode: Mode, registry: &Registry, keymap: &KeyMap) -> HelpSection {
     HelpSection {
+        description: String::new(),
         heading: mode.name().to_string(),
         rows: mode_rows(mode, registry, keymap),
     }

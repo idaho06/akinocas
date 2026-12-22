@@ -1,0 +1,44 @@
+[library]
+format = 1
+id = "polynomials"
+area = "Numbers and finance"
+title = "Orthogonal polynomials"
+description = "Legendre, Hermite, Chebyshev and Laguerre polynomials of degree n."
+
+[[library.entries]]
+comment = "x can be any expression: **legendre(3, cos(t))**."
+
+[[library.entries]]
+entry = "legendre(n, x) := element(iterate([element(v_, 1) + 1, element(v_, 3), ((2*element(v_, 1) + 1)*x*element(v_, 3) - element(v_, 1)*element(v_, 2))/(element(v_, 1) + 1)], v_, [1, 1, x], n), 2)"
+doc = "The Legendre polynomial."
+example = "legendre(3, x)"
+expected = "5*x^3/2 - 3*x/2"
+plot = "legendre(3, x)"
+
+[[library.entries]]
+entry = "hermite(n, x) := element(iterate([element(v_, 1) + 1, element(v_, 3), 2*x*element(v_, 3) - 2*element(v_, 1)*element(v_, 2)], v_, [1, 1, 2*x], n), 2)"
+doc = "The Hermite polynomial of the physicists."
+example = "hermite(4, x)"
+expected = "16*x^4 - 48*x^2 + 12"
+plot = "hermite(2, x)"
+
+[[library.entries]]
+entry = "chebyshev_t(n, x) := element(iterate([element(v_, 2), 2*x*element(v_, 2) - element(v_, 1)], v_, [1, x], n), 1)"
+doc = "The Chebyshev polynomial of the first kind."
+example = "chebyshev_t(5, x)"
+expected = "16*x^5 - 20*x^3 + 5*x"
+plot = "chebyshev_t(5, x)"
+
+[[library.entries]]
+entry = "chebyshev_u(n, x) := element(iterate([element(v_, 2), 2*x*element(v_, 2) - element(v_, 1)], v_, [1, 2*x], n), 1)"
+doc = "The Chebyshev polynomial of the second kind."
+example = "chebyshev_u(3, x)"
+expected = "8*x^3 - 4*x"
+plot = "chebyshev_u(3, x)"
+
+[[library.entries]]
+entry = "laguerre(n, x) := element(iterate([element(v_, 1) + 1, element(v_, 3), ((2*element(v_, 1) + 1 - x)*element(v_, 3) - element(v_, 1)*element(v_, 2))/(element(v_, 1) + 1)], v_, [1, 1, 1 - x], n), 2)"
+doc = "The Laguerre polynomial."
+example = "laguerre(2, x)"
+expected = "x^2/2 - 2*x + 1"
+plot = "laguerre(2, x)"

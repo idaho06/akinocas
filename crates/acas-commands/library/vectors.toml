@@ -1,0 +1,74 @@
+[library]
+format = 1
+id = "vectors"
+area = "Vectors"
+title = "Vectors and rotations"
+description = "Lengths, projections and products of vectors, and rotation matrices."
+
+[[library.entries]]
+comment = "Vectors are lists of any length: **norm([3, 4])**."
+
+[[library.entries]]
+entry = "norm(v) := sqrt(v*v)"
+doc = "The length of v."
+example = "norm([3, 4])"
+expected = "5"
+
+[[library.entries]]
+entry = "unit(v) := 1/norm(v)*v"
+doc = "The vector of length 1 with the direction of v."
+example = "unit([3, 4])"
+expected = "[3/5, 4/5]"
+
+[[library.entries]]
+entry = "projection(u, v) := u*v/(v*v)*v"
+doc = "The projection of u on v."
+example = "projection([2, 3], [4, 0])"
+expected = "[2, 0]"
+
+[[library.entries]]
+entry = "angle(u, v) := acos(u*v/(norm(u)*norm(v)))"
+doc = "The angle between u and v, in the current angle unit."
+example = "angle([1, 0, 0], [1, 1, 0])"
+expected = "pi/4"
+degree_example = "angle([1, 0, 0], [1, 1, 0])"
+degree_expected = "45"
+
+[[library.entries]]
+entry = "triple(u, v, w) := u*cross(v, w)"
+doc = "The volume of the parallelepiped of the 3-vectors u, v and w, with a sign."
+example = "triple([1, 0, 0], [0, 2, 0], [0, 0, 3])"
+expected = "6"
+
+[[library.entries]]
+entry = "outer(u, v) := vector(vector(element(u, j_)*element(v, k_), k_, 1, dimension(v)), j_, 1, dimension(u))"
+doc = "The matrix of the products of the elements of u and v."
+example = "outer([1, 2], [3, 4])"
+expected = "[[3, 4], [6, 8]]"
+
+[[library.entries]]
+comment = "Rotation matrices: multiply one by a vector to turn it. The angle is in the current angle unit."
+
+[[library.entries]]
+entry = "rotation(theta) := [[cos(theta), -sin(theta)], [sin(theta), cos(theta)]]"
+doc = "The rotation of the plane."
+example = "rotation(pi/2)"
+expected = "[[0, -1], [1, 0]]"
+
+[[library.entries]]
+entry = "rotation_x(theta) := [[1, 0, 0], [0, cos(theta), -sin(theta)], [0, sin(theta), cos(theta)]]"
+doc = "The rotation about the x axis."
+example = "rotation_x(pi/2)"
+expected = "[[1, 0, 0], [0, 0, -1], [0, 1, 0]]"
+
+[[library.entries]]
+entry = "rotation_y(theta) := [[cos(theta), 0, sin(theta)], [0, 1, 0], [-sin(theta), 0, cos(theta)]]"
+doc = "The rotation about the y axis."
+example = "rotation_y(pi/2)"
+expected = "[[0, 0, 1], [0, 1, 0], [-1, 0, 0]]"
+
+[[library.entries]]
+entry = "rotation_z(theta) := [[cos(theta), -sin(theta), 0], [sin(theta), cos(theta), 0], [0, 0, 1]]"
+doc = "The rotation about the z axis."
+example = "rotation_z(pi/2)"
+expected = "[[0, -1, 0], [1, 0, 0], [0, 0, 1]]"

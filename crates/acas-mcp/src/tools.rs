@@ -8,7 +8,7 @@
 //! (`format: "text"` gives the two-block canonical+LaTeX result), `substitute` and `parse` (the
 //! three printed forms, no entry, no engine job) and the session tools (`append`, `entry`, `steps`, `entries`,
 //! `define`, `declare`, `declare_function`, `declare_vector`, `declare_matrix`, `reset`, `undo`,
-//! `redo`, `save`, `open`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
+//! `redo`, `save`, `open`, `library`, `settings`, `set_setting`) as text replies, `plot` as a `PlotAdd`
 //! whose reply is the curves' line (`format: "text"` adds their SVG picture; a `transient plot: …`
 //! line names the expressions when `transient`
 //! added the curves without entries, and with `set_view` the requested view written into the
@@ -786,6 +786,16 @@ struct DeclareMatrixArgs {
 #[schemars(crate = "rmcp::schemars")]
 struct ResetArgs {}
 
+/// The arguments of the `library` tool.
+#[derive(Deserialize, JsonSchema)]
+#[serde(crate = "rmcp::serde")]
+#[schemars(crate = "rmcp::schemars")]
+struct LibraryArgs {
+    /// The id of the topic to load, such as `triangles`; leave it out to list the topics.
+    #[serde(default)]
+    topic: Option<String>,
+}
+
 /// The arguments of the `undo` tool: none.
 #[derive(Deserialize, JsonSchema)]
 #[serde(crate = "rmcp::serde")]
@@ -1456,6 +1466,18 @@ impl AkinoServer {
         Parameters(_args): Parameters<UndoArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         self.call_text(&context, "undo", McpRequestKind::Undo).await
+    }
+
+    #[tool(
+        description = "Ready-made, tested definitions by topic (geometry, calculus, differential equations, vectors, statistics, physics, finance and more). Without `topic`: one line per topic with its id and the names it defines; nothing is loaded. With a topic's id: appends its definitions to the session as ordinary entries, one undo step, and replies one `#n: signature — meaning` line per definition added, then the names already there. A name that the session defines differently adds nothing and is an error. Load a topic rather than writing these formulas yourself. `plot` runs no engine job, so `simplify` a library call first and plot the result."
+    )]
+    async fn library(
+        &self,
+        context: RequestContext<RoleServer>,
+        Parameters(args): Parameters<LibraryArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let kind = McpRequestKind::Library { topic: args.topic };
+        self.call_text(&context, "library", kind).await
     }
 
     #[tool(

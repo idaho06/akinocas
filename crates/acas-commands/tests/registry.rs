@@ -146,6 +146,7 @@ const TABLE: &[(&str, CommandKind, &[&str], &[Mode])] = &[
     ("declare.matrix", App, &["D M"], &[Home, Select]),
     ("help.syntax", App, &[], &[Home, Select, Plot]),
     ("help.functions", App, &[], &[Home, Select, Plot]),
+    ("help.library", App, &[], &[Home, Select, Plot]),
     ("help.about", App, &[], &[Home, Select]),
     // The demo playback commands: Help ▸ Demos starts a demo (a submenu value, not a
     // command); the playback owns the Demo mode's keys. The panel is a choice row: Tab moves

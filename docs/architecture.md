@@ -33,12 +33,12 @@ An arrow means "depends on"; `acas-app` also depends on every crate directly.
 | `acas-session` | `Session`, entries, definitions environment, provenance, settings, undo/redo, JSON (de)serialization with migrations | expr, `serde`, `serde_json` | egui, symplex |
 | `acas-engine` | `Engine` trait, `EngineRequest`/`EngineResponse`, errors, job runner (child-process worker, ids, cancel, timeout, kill/respawn), a `FakeEngine` for tests | expr, `serde`, `serde_json`, `thiserror`, `tracing` | egui, symplex |
 | `acas-symplex` | `SymplexEngine: Engine`; AST ⇄ `symplex::Ex` conversion; capability table | engine, expr, `num-bigint`, `num-rational`, `symplex` (exact pin) | egui |
-| `acas-commands` | Command registry and metadata, argument schemas, applicability, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr, plot, `serde`, `toml` | egui, symplex |
+| `acas-commands` | Command registry and metadata, argument schemas, applicability, the library catalog and the demos, `AppState` (egui-free), `Action`, `Effect`, `update()` | session, engine, expr, plot, `serde`, `toml` | egui, symplex |
 | `acas-keys` | Key-sequence state machine (modes, prefixes, which-key data), TOML key map load/merge | commands, `toml` | egui (uses its own `KeyChord` type) |
 | `acas-render` | AST + selection → MathML → `formulary` → `DisplayList` (glyph ids, positions, rules, highlight rects); layout only | expr, `formulary`, `thiserror` | egui |
 | `acas-plot` | `PlotSpec`, f64 evaluator over AST, adaptive sampling, discontinuity detection, implicit-curve contouring, SVG export; output = polylines | expr, `num-bigint`, `num-rational`, `num-traits`, `thiserror`, `tiny-skia` | egui, symplex |
 | `acas-app` | eframe app, painting display lists, glyph outline extraction and raster atlas (`skrifa`, `raster.rs`, `atlas.rs`), plot view (`egui_plot`), menus, forms, palette, config directory, file dialogs (`rfd`), effect runtime, glyph pixel snapping (`snap.rs`), the main-thread stack size (`stack.rs`), the welcome screen (`welcome.rs`), logging init (`logging.rs`) | everything above, `eframe`, `egui_plot`, `skrifa`, `rfd`, `directories`, `toml`, `tiny-skia`, `clap`, `winit`, `tracing`, `tracing-subscriber` | — |
-| `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 33 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing` | acas-app |
+| `acas-mcp` | MCP server (`akinocas --mcp`, rmcp on stdio): 34 tools over one session — headless in-process via `update()`, or windowed, forwarding `McpRequest`s to the app's frame loop; `initialize` manual, `acas://syntax` resource, `start_session` prompt | commands, engine, expr, session, plot, `rmcp`, `tokio`, `tracing` | acas-app |
 
 Build-time note: symplex is ~425k lines; isolating it in `acas-symplex` means it only recompiles when
 that crate's dependencies change: a one-line edit rebuilds `acas-expr` in
@@ -94,7 +94,7 @@ pub enum Head {
     Fn(Name),                    // built-in or engine function, any arity (sin, erf, RootOf, …)
     Call(Name),                  // user-defined function application f(x)
     // structure
-    Vector, Matrix,              // Matrix children are equal-length Vector rows
+    Vector, Matrix,              // Matrix children are equal-length Vector rows without relations
     // calculus / big operators (unevaluated forms; commands create them, the engine evaluates them)
     Diff, Integral, Limit, Sum, Product, Taylor,
     // an engine node we cannot classify: printed, never evaluated by us; children kept
