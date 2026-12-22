@@ -14,7 +14,7 @@
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{
-    add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
+    self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
@@ -23,9 +23,9 @@ use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
 use crate::context::{declared_context, from_ex, math, to_ex};
-use crate::ops::contains_empty_list;
 use crate::ops::lists::reduce_number;
 use crate::ops::simplify::has_symbol;
+use crate::ops::contains_empty_list;
 
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
@@ -38,7 +38,8 @@ const MAX_IDENTITY_SIZE: u64 = 100;
 /// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
 /// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
-/// matrix calls that fit their form are evaluated by [`eval_call`].
+/// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
+/// become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     if contains_empty_list(&expr) {
         return Ok(expr);
@@ -47,6 +48,8 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         return eval_neg(child, settings);
     }
     match &expr {
+        // `[[1, 0]*2, [0, 1]]` is read as a vector: its first item is a product, not a row.
+        Expr::Node(Head::Vector, items) => Ok(build::list(items.clone())),
         Expr::Node(Head::Add, children) if has_matrix_operand(children) => {
             eval_add(&expr, children, settings)
         }
