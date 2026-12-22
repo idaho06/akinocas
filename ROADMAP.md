@@ -1,7 +1,7 @@
 # Roadmap to 2.0
 
-AkinoCAS 1.0 covers algebra, calculus, matrices, lists, definitions, 2D plots, files and the MCP
-server. This is what is missing and where the project could go for 2.0. It is a list of directions,
+AkinoCAS 1.1 covers algebra, calculus, matrices, lists, definitions, 2D plots, a library of
+definitions, comments, guided demos, files and the MCP server. This is what is missing and where the project could go for 2.0. It is a list of directions,
 not a schedule or a promise; the order inside a group is not a priority.
 
 Versions 1.x stay compatible: session files keep opening and the [MCP interface](docs/mcp.md) is
@@ -36,8 +36,7 @@ frozen. Anything that would break either of them waits for 2.0.
 - **Expression parts and list editing**: `numerator`, `denominator`, `lhs`, `rhs`, `terms`,
   `factors`, and `append`, `select`, `insert_element`, `replace_element`, `reverse_vector`.
 - **More matrix functions**: `charpoly` and `eigenvectors`.
-- **Better solving**: the roots of a trigonometric equation counted and ordered, and more closed
-  forms.
+- **Better solving**: more closed forms.
 - **Symbolic linear systems of any size**: the generic solution of three equations with symbolic
   coefficients, not only of two.
 - **A verdict for numeric relations**: simplifying a relation between numbers says true or false,
@@ -70,7 +69,7 @@ frozen. Anything that would break either of them waits for 2.0.
 
 ## Teaching
 
-- **More guided demos**: further topics beyond the six bundled ones (Help ▸ Demos), as the
+- **More guided demos**: further topics beyond the seven bundled ones (Help ▸ Demos), as the
   capabilities they show land — [docs/demo-gaps.md](docs/demo-gaps.md) registers what blocks
   them; eventually user-authored demo files.
 
