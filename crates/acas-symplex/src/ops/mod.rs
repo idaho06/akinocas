@@ -4,6 +4,7 @@
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
 //! expression; `commands` holds `solve` with `factor` and `expand`.
 
+pub(crate) mod angle_scale;
 pub(crate) mod approximate;
 pub(crate) mod calculus;
 pub(crate) mod check;

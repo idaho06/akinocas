@@ -529,7 +529,14 @@ pub(crate) fn rescaled_variables(exprs: &[&Expr], settings: &EvalSettings) -> BT
     rescaled
 }
 
-/// The scan behind [`rescaled_variables`]: `inside` takes every variable name with an
+/// Whether `name` occurs in `expr` inside angle arguments only, and linearly each time.
+pub(crate) fn linear_only_in_angles(expr: &Expr, name: &str) -> bool {
+    let mut scan = VariableScan::default();
+    scan.walk(expr, false);
+    scan.inside.contains(name) && !scan.outside.contains(name) && !scan.nonlinear.contains(name)
+}
+
+/// The scan behind [`rescaled_variables`] and [`linear_only_in_angles`]: `inside` takes every variable name with an
 /// occurrence inside an angle argument, `outside` every name with an occurrence outside all
 /// angle arguments (the walk starts outside; an angle function's arguments are walked
 /// inside), `nonlinear` every name with an occurrence that is not linear in some enclosing

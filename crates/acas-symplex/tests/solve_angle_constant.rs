@@ -101,7 +101,7 @@ fn a_solution_on_the_upper_limit_is_listed() {
 fn pi_in_the_angles_gives_families() {
     let equation = "sin(2*pi*x) = cos(pi*x)";
     let out = output(general(equation, "x", None));
-    assert_eq!(out.results.len(), 4, "{:?}", texts(&out));
+    assert_eq!(out.results.len(), 3, "{:?}", texts(&out));
     assert!(
         texts(&out).iter().all(|t| t.contains("@n1")),
         "{:?}",

@@ -49,6 +49,8 @@
 
 ### Fixed
 
+- **Solve and General solve** answer equations such as `sin(2*pi*x) = cos(pi*x)` and
+  `sin(x*deg) = cos(x*deg)` in radian mode.
 - **Check** answers `true` for more multiple-angle identities, such as
   `sin(4*x) = (4*sin(x) - 8*sin(x)^3)*cos(x)`.
 - A command or a trailing `=` whose result typing would refuse, such as Substitute putting a

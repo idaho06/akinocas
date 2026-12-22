@@ -15,6 +15,7 @@ use symplex::errors::SymplexError;
 use symplex::expr::Ex;
 use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
+use super::angle_scale::AngleScale;
 use crate::context::{
     declare, declare_except, from_ex, has_free_variable, math, new_context, single_var,
     target_vars, to_ex,
@@ -149,7 +150,10 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     }) {
         Ok(roots) => roots,
         Err(EngineError::Math(_)) if echo_on_failure => {
-            return echo_response(&equation_ast, &equation_ex, &var);
+            match scaled_roots(&ctx, expr, unknown, settings)? {
+                Some(roots) => roots,
+                None => return echo_response(&equation_ast, &equation_ex, &var),
+            }
         }
         Err(e) => return Err(e),
     };
@@ -167,6 +171,24 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     let mut output = solution_output(unknown, &roots)?;
     output.warning = is_periodic(&simplified, unknown).then(|| PERIODIC_WARNING.to_owned());
     Ok(output)
+}
+
+/// The principal solutions of an equation symplex solves only in a scaled unknown (see
+/// [`AngleScale`]), in a context that has the unknown declared.
+fn scaled_roots(
+    ctx: &Context,
+    expr: &Expr,
+    unknown: &str,
+    settings: &EvalSettings,
+) -> Result<Option<Vec<Ex>>, EngineError> {
+    let Some(scale) = AngleScale::of(expr, unknown, settings) else {
+        return Ok(None);
+    };
+    let equation_ex = equation(&scale.equation)?.to_ex(ctx, settings)?;
+    match equation_ex.solve(&ctx.symbol(unknown)) {
+        Ok(roots) if !roots.is_empty() => Ok(Some(scale.unscale(ctx, &roots, settings)?)),
+        _ => Ok(None),
+    }
 }
 
 /// One `unknown = value` result per value, in the order given, with no note and no warning.
