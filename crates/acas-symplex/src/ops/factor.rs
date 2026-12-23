@@ -40,15 +40,24 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 
 /// Factors `expr` as far as `amount`, with respect to `vars` (empty means all free variables,
 /// for all free variables. A relation is factored side by side, keeping the head the user typed.
+pub(crate) fn factor(
+    expr: &Expr,
+    amount: FactorAmount,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::per_side(expr, |e| one(e, amount, vars, settings))
+}
+
+/// A Factor request's output: [`factor`]'s one result, no note, no warning.
 pub(crate) fn run(
     expr: &Expr,
     amount: FactorAmount,
     vars: &[Name],
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let result = super::per_side(expr, |e| one(e, amount, vars, settings))?;
     Ok(EngineOutput {
-        results: vec![result],
+        results: vec![factor(expr, amount, vars, settings)?],
         note: None,
         warning: None,
     })
@@ -115,9 +124,10 @@ fn constant_integer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Opti
     let candidate = match expr {
         Expr::Int(n) => n.clone(),
         Expr::Node(..) if vars.is_empty() && !has_free_variable(expr) => {
-            let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
-            match output.results.as_slice() {
-                [Expr::Int(n)] => n.clone(),
+            let (simplified, _) =
+                super::simplify::simplify(expr, &SimplifyOptions::default(), settings).ok()?;
+            match simplified {
+                Expr::Int(n) => n,
                 _ => return None,
             }
         }

@@ -6,7 +6,7 @@
 use acas_engine::{EngineError, EvalSettings, FactorAmount};
 use acas_expr::{Expr, Head, Name};
 
-use super::lists::{list_node, single_result};
+use super::lists::list_node;
 use super::solve::is_vector;
 
 // ---------------------------------------------------------------- solve
@@ -62,7 +62,7 @@ fn solutions_node(results: Vec<Expr>) -> Expr {
 // ---------------------------------------------------------------- factor and expand
 
 /// `factor(u)`: `u` run through the factor operation itself — Rational factoring with all
-/// variables — and its one result expression as the value. `None` when the call does not have
+/// variables — and its result expression as the value. `None` when the call does not have
 /// exactly one argument.
 pub(crate) fn eval_factor(
     children: &[Expr],
@@ -72,12 +72,16 @@ pub(crate) fn eval_factor(
         return Ok(None);
     };
     let arg = super::evaluate_operands(arg, settings, None)?;
-    let output = super::factor::run(&arg, FactorAmount::Rational, &[], settings)?;
-    Ok(Some(single_result(output.results)?))
+    Ok(Some(super::factor::factor(
+        &arg,
+        FactorAmount::Rational,
+        &[],
+        settings,
+    )?))
 }
 
 /// `expand(u)`: `u` run through the expand operation itself — expanding with respect to all
-/// variables — and its one result expression as the value. `None` when the call does not have
+/// variables — and its result expression as the value. `None` when the call does not have
 /// exactly one argument.
 pub(crate) fn eval_expand(
     children: &[Expr],
@@ -87,6 +91,5 @@ pub(crate) fn eval_expand(
         return Ok(None);
     };
     let arg = super::evaluate_operands(arg, settings, None)?;
-    let output = super::expand::run(&arg, &[], settings)?;
-    Ok(Some(single_result(output.results)?))
+    Ok(Some(super::expand::expand(&arg, &[], settings)?))
 }

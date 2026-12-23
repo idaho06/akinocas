@@ -15,10 +15,18 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// Expands `expr` with respect to `vars` (empty means all). `vars` never limits the expansion
 /// (symplex has no "expand with respect to" call); it only chooses the variable of partial
 /// fractions. A relation is expanded side by side, keeping the head the user typed.
+pub(crate) fn expand(
+    expr: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::per_side(expr, |e| expand_one(e, vars, settings))
+}
+
+/// An Expand request's output: [`expand`]'s one result, no note, no warning.
 pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    let result = super::per_side(expr, |e| expand_one(e, vars, settings))?;
     Ok(EngineOutput {
-        results: vec![result],
+        results: vec![expand(expr, vars, settings)?],
         note: None,
         warning: None,
     })

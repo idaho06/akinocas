@@ -39,24 +39,35 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Simplifies one expression with the given options; every combination of the listed modes runs.
-/// A relation is simplified side by side, keeping the head the user typed.
+/// A relation is simplified side by side, keeping the head the user typed. The joined warning of
+/// the walk (see [`joined_warnings`]) comes back with the one result.
 ///
 /// A vector or matrix is simplified entry by entry, keeping its shape, and a node
 /// with a vector or matrix below it keeps its head with simplified children; everything else
 /// runs the pipeline below in a fresh symplex context with its free variables declared (see
 /// [`declared_context`]):
+pub(crate) fn simplify(
+    expr: &Expr,
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<(Expr, Option<String>), EngineError> {
+    let mut warnings = Vec::new();
+    let walked = walk(expr, settings, &mut warnings)?;
+    let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    Ok((result, joined_warnings(&warnings)))
+}
+
+/// A Simplify request's output: [`simplify`]'s one result and its warning, no note.
 pub(crate) fn run(
     expr: &Expr,
     options: &SimplifyOptions,
     settings: &EvalSettings,
 ) -> EngineResponse {
-    let mut warnings = Vec::new();
-    let walked = walk(expr, settings, &mut warnings)?;
-    let result = super::per_side(&walked, |e| simplify_one(e, options, settings))?;
+    let (result, warning) = simplify(expr, options, settings)?;
     Ok(EngineOutput {
         results: vec![result],
         note: None,
-        warning: joined_warnings(&warnings),
+        warning,
     })
 }
 
@@ -245,7 +256,11 @@ fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
     if has_free_variable(condition) {
         return None;
     }
-    super::check::verdict_of(&super::check::run(condition, settings).ok()?)
+    match super::check::decide(condition, settings).ok()? {
+        super::check::Verdict::True => Some(true),
+        super::check::Verdict::False => Some(false),
+        super::check::Verdict::Undecided(_) => None,
+    }
 }
 
 // ---------------------------------------------------------------- Branch::Any denesting

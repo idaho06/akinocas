@@ -1,5 +1,6 @@
 //! One module per engine operation. [`crate::engine`] dispatches a request
-//! to its operation's `run`; `calculus`, `matrix` and `integers` are passes of Simplify's walk,
+//! to its operation's `run` (Check excepted: the engine builds the output from
+//! [`check::decide`]'s verdict); `calculus`, `matrix` and `integers` are passes of Simplify's walk,
 //! not operations of their own. `lists` and [`iterates`] evaluate the command-valued forms
 //! (the list generators, `solve`, `factor`, `expand`) before an operation maps over an
 //! expression; `commands` holds `solve` with `factor` and `expand`.

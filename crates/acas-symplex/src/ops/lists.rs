@@ -242,21 +242,11 @@ pub(crate) fn capped_count(count: &BigInt, what: &str, unit: &str) -> Result<usi
     })
 }
 
-/// `expr` simplified with the default options; Simplify gives exactly one result.
+/// `expr` simplified with the default options (see [`super::simplify::simplify`]); the warning
+/// the simplification collects is dropped — no caller has a channel for it.
 pub(crate) fn simplify_one(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let output = super::simplify::run(expr, &SimplifyOptions::default(), settings)?;
-    single_result(output.results)
-}
-
-/// The single result of an operation that gives exactly one.
-pub(crate) fn single_result(results: Vec<Expr>) -> Result<Expr, EngineError> {
-    let mut results = results.into_iter();
-    match (results.next(), results.next()) {
-        (Some(only), None) => Ok(only),
-        _ => Err(EngineError::Internal(
-            "the operation did not give exactly one result".to_owned(),
-        )),
-    }
+    let (result, _) = super::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+    Ok(result)
 }
 
 /// `body` with every binder on `var` evaluated, walking bottom-up (children first): a node whose

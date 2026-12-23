@@ -24,10 +24,18 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 /// side and keeps the head the user typed; any other expression is walked whole (see
 /// [`walk`]). The result is the one expression with every maximal numeric subterm that is not
 /// an integer replaced by its decimal value.
+pub(crate) fn approximate(
+    expr: &Expr,
+    digits: u32,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    super::per_side(expr, |e| walk(e, Value::Decimal, digits, settings))
+}
+
+/// An Approximate request's output: [`approximate`]'s one result, no note, no warning.
 pub(crate) fn run(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
-    let result = super::per_side(expr, |e| walk(e, Value::Decimal, digits, settings))?;
     Ok(EngineOutput {
-        results: vec![result],
+        results: vec![approximate(expr, digits, settings)?],
         note: None,
         warning: None,
     })
@@ -284,8 +292,7 @@ fn hoist_sign(expr: Expr) -> Expr {
 /// `inf` or `-inf`. `None` for any other result or any failure, so the caller reports the
 /// original evaluation error.
 fn exact_value(expr: &Expr, settings: &EvalSettings) -> Option<Expr> {
-    let output = super::simplify::run(expr, &SimplifyOptions::default(), settings).ok()?;
-    let [only]: [Expr; 1] = output.results.try_into().ok()?;
+    let (only, _) = super::simplify::simplify(expr, &SimplifyOptions::default(), settings).ok()?;
     // `zoo` or `nan`, or an infinite end `inf` / `-inf` (see [`infinity`]).
     let infinite_or_undefined = matches!(&only, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
         || infinity(&only).is_some();

@@ -6,6 +6,7 @@ use acas_engine::{
     AngleUnit, CancelToken, Capabilities, Engine, EngineError, EngineOp, EngineOutput,
     EngineRequest, EngineResponse, Env, EvalSettings, Precision, SimplifyOptions,
 };
+use acas_expr::build::sym;
 use acas_expr::names::{reserved_bound_variable, reserved_variable_message};
 use acas_expr::{Expr, Head, Name};
 
@@ -102,11 +103,24 @@ impl Engine for SymplexEngine {
                 var,
                 interval,
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
-            EngineOp::Check(expr) => ops::check::run(expr, settings),
+            EngineOp::Check(expr) => {
+                let (result, note) = match ops::check::decide(expr, settings)? {
+                    ops::check::Verdict::True => (sym("true"), None),
+                    ops::check::Verdict::False => (sym("false"), None),
+                    // The relation as asked, its integer calls evaluated: what an undecided
+                    // Check echoes.
+                    ops::check::Verdict::Undecided(note) => (
+                        ops::integers::evaluate(&asked, settings).unwrap_or(asked),
+                        Some(note),
+                    ),
+                };
+                Ok(EngineOutput {
+                    results: vec![result],
+                    note,
+                    warning: None,
+                })
+            }
         }?;
-        if matches!(op, EngineOp::Check(_)) && output.note.is_some() {
-            output.results = vec![ops::integers::evaluate(&asked, settings).unwrap_or(asked)];
-        }
         if !warnings.is_empty() {
             warnings.extend(output.warning.take());
             output.warning = ops::simplify::joined_warnings(&warnings);
@@ -234,18 +248,23 @@ fn evaluate_deferred(
 
 /// Approximate for an expression that has no direct value, such as a dot product or an integral
 /// of a derivative: it is simplified as a Simplify request is, angle bracket included (see
-/// [`with_angle_bracket`]), and that result is approximated. The simplification's warning stays
-/// on the answer.
+/// [`with_angle_bracket`]), the command calls the simplification kept are evaluated (Simplify's
+/// second phase, see [`evaluate_deferred`]), and that result is approximated. The simplification's
+/// warning stays on the answer.
 fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> EngineResponse {
     let mut warning = None;
     let simplified = with_angle_bracket(expr, settings, |expr, settings| {
-        let output = ops::simplify::run(expr, &SimplifyOptions::default(), settings)?;
-        let output = evaluate_deferred(output, settings)?;
-        warning = output.warning;
-        ops::lists::single_result(output.results)
+        let (result, simplified_warning) =
+            ops::simplify::simplify(expr, &SimplifyOptions::default(), settings)?;
+        warning = simplified_warning;
+        ops::lists::evaluate(&result, settings, EvalMode::Exact)
     })?;
-    let output = ops::approximate::run(&simplified, digits, settings)?;
-    Ok(EngineOutput { warning, ..output })
+    let result = ops::approximate::approximate(&simplified, digits, settings)?;
+    Ok(EngineOutput {
+        results: vec![result],
+        note: None,
+        warning,
+    })
 }
 
 /// Refuses a Solve or SolveGeneral of `op`, evaluated, whose unknown `asked` does not hold (see

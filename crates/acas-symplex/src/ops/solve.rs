@@ -607,11 +607,9 @@ fn checked_abs_roots(
     for root in roots {
         let value = present(from_ex(&root)?);
         let at_root = acas_expr::substitute(&residual, &[(sym(unknown), value.clone())]);
-        let output = super::simplify::run(&at_root, &SimplifyOptions::default(), settings)?;
-        let left = match output.results.as_slice() {
-            [only] => super::simplify::numeric_value(only),
-            _ => None,
-        };
+        let (simplified, _) =
+            super::simplify::simplify(&at_root, &SimplifyOptions::default(), settings)?;
+        let left = super::simplify::numeric_value(&simplified);
         match left {
             Some(n) if n.numer().sign() == Sign::NoSign => kept.push(root),
             Some(_) if !has_free_variable(&value) => {}

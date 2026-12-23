@@ -1,10 +1,11 @@
-//! Check: decides whether a relation holds. The verdict is `true`, `false`, or the relation
-//! echoed unchanged with a note — "undefined" when a side is undefined, "depends on …" when it
-//! fails at some value of its variables, "could not decide" otherwise. A vector or matrix has no
-//! symplex tree, so list relations are decided from the shapes.
+//! Check: decides whether a relation holds. The verdict is `true`, `false`, or undecided with a
+//! note — "undefined" when a side is undefined, "depends on …" when it fails at some value of its
+//! variables, "could not decide" otherwise; the engine echoes the relation as asked for an
+//! undecided verdict. A vector or matrix has no symplex tree, so list relations are decided from
+//! the shapes.
 
-use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::build::{eq, sym};
+use acas_engine::{Capability, EngineError, EvalSettings, OpKind};
+use acas_expr::build::eq;
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use symplex::eq::Equation;
@@ -23,10 +24,22 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
+/// The verdict of a Check: the relation holds, it does not hold, or it is undecided. The engine
+/// builds the output from it — the `true`/`false` symbol as the one result, or the relation
+/// echoed as asked with the note (see [`crate::engine`]).
+pub(crate) enum Verdict {
+    /// The relation holds.
+    True,
+    /// The relation does not hold.
+    False,
+    /// Undecided: the note the engine shows with the echoed relation.
+    Undecided(String),
+}
+
 /// Decides the relation `expr` — `=` ([`check_equality`]), `≠` ([`check_ne`]), an inequality
-/// ([`check_order`]). A NaN side echoes [`UNDEFINED`]; anything else undecided is echoed with a
-/// note. A non-relation is refused.
-pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
+/// ([`check_order`]). A NaN side is undecided with [`UNDEFINED`] as the note; anything else
+/// undecided carries its note. A non-relation is refused.
+pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, EngineError> {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
     };
@@ -61,16 +74,16 @@ fn holds_list(expr: &Expr) -> bool {
 /// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
 /// numbers (see [`check_eq`]). Otherwise the shapes decide: false for two vectors, two matrices,
 /// or a list node against a list-free, variable-free side (a free variable can still stand for
-/// a list); any other mix echoes "could not decide".
+/// a list); any other mix is undecided with "could not decide".
 fn check_equality(
     expr: &Expr,
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
-) -> EngineResponse {
+) -> Result<Verdict, EngineError> {
     if let Some(cells) = same_shape_cells(lhs, rhs) {
-        return check_cells(expr, &cells, ctx, settings);
+        return check_cells(&cells, ctx, settings);
     }
     let lhs_list = holds_list(lhs);
     let rhs_list = holds_list(rhs);
@@ -82,7 +95,7 @@ fn check_equality(
     let undefined =
         |side: &Expr| to_ex(ctx, side, settings).is_ok_and(|converted| is_undefined(&converted));
     if (!lhs_list && undefined(lhs)) || (!rhs_list && undefined(rhs)) {
-        return echo(expr, UNDEFINED);
+        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     }
     // At least one side holds a list, but not two of one shape.
     let same_kind = matches!(
@@ -93,15 +106,15 @@ fn check_equality(
     let node_against_plain = (is_matrix(lhs) && !rhs_list && !has_free_variable(rhs))
         || (is_matrix(rhs) && !lhs_list && !has_free_variable(lhs));
     if same_kind || node_against_plain {
-        verdict(false)
+        Ok(Verdict::False)
     } else {
-        echo(expr, "could not decide")
+        Ok(Verdict::Undecided("could not decide".to_owned()))
     }
 }
 
-/// `=`: a NaN side echoes [`UNDEFINED`] — symplex's equality holds on structurally identical
-/// values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
-/// `Equation::is_identity` decide; an identity that fails at a sample point echoes
+/// `=`: a NaN side is undecided with [`UNDEFINED`] — symplex's equality holds on structurally
+/// identical values, NaN included, which would call `0/0 = 0/0` true. `Ex::equals` and
+/// `Equation::is_identity` decide; an identity that fails at a sample point is undecided with
 /// "depends on …", one they leave open is true when [`expands_to_zero`].
 fn check_eq(
     expr: &Expr,
@@ -109,57 +122,55 @@ fn check_eq(
     rhs: &Expr,
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
-) -> EngineResponse {
+) -> Result<Verdict, EngineError> {
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
-        return echo(expr, UNDEFINED);
+        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     let difference = lhs_ex.clone() - rhs_ex.clone();
     let equal = lhs_ex.equals(&rhs_ex);
     let identity = Equation::new(lhs_ex, rhs_ex).is_identity();
     if equal == Some(true) || identity == Some(true) {
-        verdict(true)
+        Ok(Verdict::True)
     } else if equal == Some(false) {
-        verdict(false)
+        Ok(Verdict::False)
     } else if identity == Some(false) {
-        echo(expr, &depends_note(expr))
+        Ok(Verdict::Undecided(depends_note(expr)))
     } else if expands_to_zero(expr, &difference, ctx) {
-        verdict(true)
+        Ok(Verdict::True)
     } else {
-        echo(expr, "could not decide")
+        Ok(Verdict::Undecided("could not decide".to_owned()))
     }
 }
 
 /// `=` between two lists of one shape: true when every pair of `cells` is, false when one pair
-/// is false; else [`UNDEFINED`] when one pair is undefined, else undecided. Each pair goes
-/// through [`check_equality`].
+/// is false; otherwise undecided — with [`UNDEFINED`] when one pair is undefined, with "could
+/// not decide" otherwise. Each pair goes through [`check_equality`].
 fn check_cells(
-    expr: &Expr,
     cells: &[(&Expr, &Expr)],
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
-) -> EngineResponse {
+) -> Result<Verdict, EngineError> {
     let mut all_true = true;
     let mut any_undefined = false;
     for &(lhs, rhs) in cells {
         let relation = eq(lhs.clone(), rhs.clone());
-        let output = check_equality(&relation, lhs, rhs, ctx, settings)?;
-        match verdict_of(&output) {
-            Some(true) => {}
-            Some(false) => return verdict(false),
-            None => {
+        match check_equality(&relation, lhs, rhs, ctx, settings)? {
+            Verdict::True => {}
+            Verdict::False => return Ok(Verdict::False),
+            Verdict::Undecided(note) => {
                 all_true = false;
-                if output.note.as_deref() == Some(UNDEFINED) {
+                if note == UNDEFINED {
                     any_undefined = true;
                 }
             }
         }
     }
     if all_true {
-        verdict(true)
+        Ok(Verdict::True)
     } else if any_undefined {
-        echo(expr, UNDEFINED)
+        Ok(Verdict::Undecided(UNDEFINED.to_owned()))
     } else {
-        echo(expr, "could not decide")
+        Ok(Verdict::Undecided("could not decide".to_owned()))
     }
 }
 
@@ -179,64 +190,64 @@ fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context
             == Some(true)
 }
 
-/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` echoes
-/// with the same note. Between numbers: a NaN side echoes [`UNDEFINED`], a free variable "could
-/// not decide"; otherwise decided from the sides' equality.
+/// `≠`: with a list on either side, the negation of [`check_equality`]; an undecided `=` keeps
+/// its note. Between numbers: a NaN side is undecided with [`UNDEFINED`], a free variable with
+/// "could not decide"; otherwise decided from the sides' equality.
 fn check_ne(
     expr: &Expr,
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
-) -> EngineResponse {
+) -> Result<Verdict, EngineError> {
     if holds_list(lhs) || holds_list(rhs) {
         let relation = eq(lhs.clone(), rhs.clone());
-        let output = check_equality(&relation, lhs, rhs, ctx, settings)?;
-        return match verdict_of(&output) {
-            Some(true) => verdict(false),
-            Some(false) => verdict(true),
-            None => echo(expr, output.note.as_deref().unwrap_or("could not decide")),
+        return match check_equality(&relation, lhs, rhs, ctx, settings)? {
+            Verdict::True => Ok(Verdict::False),
+            Verdict::False => Ok(Verdict::True),
+            Verdict::Undecided(note) => Ok(Verdict::Undecided(note)),
         };
     }
     let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
-        return echo(expr, UNDEFINED);
+        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     if has_free_variable(expr) {
-        return echo(expr, "could not decide");
+        return Ok(Verdict::Undecided("could not decide".to_owned()));
     }
     match lhs_ex.equals(&rhs_ex) {
-        Some(true) => verdict(false),
-        Some(false) => verdict(true),
-        None => echo(expr, "could not decide"),
+        Some(true) => Ok(Verdict::False),
+        Some(false) => Ok(Verdict::True),
+        None => Ok(Verdict::Undecided("could not decide".to_owned())),
     }
 }
 
 /// `<`, `≤`, `>`, `≥`: refused when a side holds a list — vectors and matrices have no order.
-/// Between numbers: a NaN side echoes [`UNDEFINED`], a free variable "could not decide";
-/// otherwise symplex's `True`/`False` is the verdict, anything else echoes "could not decide".
+/// Between numbers: a NaN side is undecided with [`UNDEFINED`], a free variable with "could not
+/// decide"; otherwise symplex's `True`/`False` is the verdict, anything else undecided with
+/// "could not decide".
 fn check_order(
     expr: &Expr,
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
     settings: &EvalSettings,
-) -> EngineResponse {
+) -> Result<Verdict, EngineError> {
     if holds_list(lhs) || holds_list(rhs) {
         return Err(EngineError::Unsupported(
             "Check cannot order vectors or matrices".into(),
         ));
     }
     if convert_sides(lhs, rhs, ctx, settings)?.is_none() {
-        return echo(expr, UNDEFINED);
+        return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     }
     if has_free_variable(expr) {
-        return echo(expr, "could not decide");
+        return Ok(Verdict::Undecided("could not decide".to_owned()));
     }
     let simplified = to_ex(ctx, expr, settings)?.simplify();
     match simplified.to_tree() {
-        ExprTree::BoolTrue => verdict(true),
-        ExprTree::BoolFalse => verdict(false),
-        _ => echo(expr, "could not decide"),
+        ExprTree::BoolTrue => Ok(Verdict::True),
+        ExprTree::BoolFalse => Ok(Verdict::False),
+        _ => Ok(Verdict::Undecided("could not decide".to_owned())),
     }
 }
 
@@ -247,8 +258,8 @@ pub(crate) fn is_undefined(side: &Ex) -> bool {
     side.to_tree() == ExprTree::NaN
 }
 
-/// Converts both sides of a relation; `None` when either side is NaN, so the caller echoes
-/// [`UNDEFINED`].
+/// Converts both sides of a relation; `None` when either side is NaN, so the caller is
+/// undecided with [`UNDEFINED`].
 fn convert_sides(
     lhs: &Expr,
     rhs: &Expr,
@@ -267,31 +278,4 @@ fn convert_sides(
 fn depends_note(expr: &Expr) -> String {
     let names: Vec<&str> = free_names(expr).into_iter().collect();
     format!("depends on {}", names.join(", "))
-}
-
-/// A decided verdict as the `true`/`false` symbol.
-fn verdict(ok: bool) -> EngineResponse {
-    Ok(EngineOutput {
-        results: vec![sym(if ok { "true" } else { "false" })],
-        note: None,
-        warning: None,
-    })
-}
-
-/// Whether the relation of a Check `output` holds; `None` when it is undecided, which is an echo
-/// with a note.
-pub(crate) fn verdict_of(output: &EngineOutput) -> Option<bool> {
-    match (&output.note, output.results.as_slice()) {
-        (None, [result]) => Some(*result == sym("true")),
-        _ => None,
-    }
-}
-
-/// The relation echoed unchanged, with `note`.
-fn echo(expr: &Expr, note: &str) -> EngineResponse {
-    Ok(EngineOutput {
-        results: vec![expr.clone()],
-        note: Some(note.to_owned()),
-        warning: None,
-    })
 }
