@@ -2,6 +2,8 @@
 //! unique, parametric with the free unknowns as arbitrary constants `@1`, `@2`, …, or
 //! inconsistent — and a single equation that is an identity answers `unknown = @1`.
 
+use std::collections::BTreeSet;
+
 use acas_engine::{
     Capability, Domain, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind,
     SimplifyOptions,
@@ -17,12 +19,13 @@ use symplex::polysys::{LinearSolution, linsolve, solve_system_ex};
 
 use super::angle_scale::AngleScale;
 use crate::context::{
-    declare, declare_except, from_ex, has_free_variable, math, new_context, single_var,
+    declare, declare_except, free_names, from_ex, has_free_variable, math, new_context, single_var,
     target_vars, to_ex,
 };
 use crate::present::{contains_sym, present};
 
-use super::{any_node, poly_roots, rational};
+use super::matrix::is_matrix;
+use super::{any_node, poly_roots, rational, same_shape_cells};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -34,20 +37,65 @@ pub(crate) fn capabilities() -> Vec<Capability> {
 }
 
 /// Solves `expr`: a vector is a system of equations, an equality of two vectors is zipped into
-/// one system element by element (see [`vector_equation`]), anything else a single equation —
+/// one system element by element (see [`vector_equation`]), one of two matrices cell by cell
+/// (see [`matrix_equation`]), anything else a single equation —
 /// a lone inequality (`<`, `≤`, `>`, `≥`) is solved piece by piece instead (see
 /// [`super::inequality::solve_inequality`]). See [`solve_equation`] and [`solve_system`].
-pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+///
+/// `asked` is `expr` before evaluation. Without `vars`, its names are unknowns of a vector or
+/// matrix equality too: evaluating a product drops a name whose coefficients are all zero.
+pub(crate) fn run(
+    expr: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> EngineResponse {
     match expr {
-        Expr::Node(Head::Vector, _) => solve_system(expr, vars, settings),
+        // A list of equations takes its names from what evaluating leaves.
+        Expr::Node(Head::Vector, _) => solve_system(expr, expr, vars, settings),
         Expr::Node(head, children) if *head == Head::Eq => match children.as_slice() {
+            [lhs, rhs]
+                if matches!(lhs, Expr::Node(Head::Matrix, _))
+                    || matches!(rhs, Expr::Node(Head::Matrix, _)) =>
+            {
+                solve_system(&matrix_equation(lhs, rhs)?, asked, vars, settings)
+            }
             [lhs, rhs] if is_vector(lhs) || is_vector(rhs) => {
-                solve_system(&vector_equation(lhs, rhs)?, vars, settings)
+                solve_system(&vector_equation(lhs, rhs)?, asked, vars, settings)
             }
             _ => solve_equation(expr, vars, settings),
         },
         _ => solve_equation(expr, vars, settings),
     }
+}
+
+/// Refuses the one unknown of `vars` when a single equation does not hold it while it holds other
+/// names: the answer "no solutions" would be about another question. `asked` is the equation
+/// before evaluation, so an unknown that cancels while a determinant is evaluated still occurs,
+/// and so does one that evaluating brings in, such as the variable of `charpoly`. `evaluated`
+/// also tells an equation from a system, whose unheld unknowns are arbitrary constants.
+pub(crate) fn refuse_absent_unknown(
+    asked: &Expr,
+    evaluated: &Expr,
+    vars: &[Name],
+) -> Result<(), EngineError> {
+    let [unknown] = vars else {
+        return Ok(());
+    };
+    let system = match evaluated {
+        Expr::Node(Head::Vector, _) => true,
+        Expr::Node(Head::Eq, sides) => sides.iter().any(is_matrix),
+        _ => false,
+    };
+    let names = free_names(asked);
+    let occurs = |names: &BTreeSet<&str>| names.contains(unknown.as_str());
+    if system || names.is_empty() || occurs(&names) || occurs(&free_names(evaluated)) {
+        return Ok(());
+    }
+    Err(EngineError::Unsupported(format!(
+        "{} does not occur in the equation",
+        unknown.as_str()
+    )))
 }
 
 /// True when `expr` is a vector.
@@ -71,12 +119,45 @@ fn vector_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
             r.len()
         )));
     }
-    let items = l
-        .iter()
-        .zip(r)
-        .map(|(li, ri)| eq(li.clone(), ri.clone()))
-        .collect();
-    Ok(vector(items))
+    Ok(system_of(l.iter().zip(r)))
+}
+
+/// The system `[l1 = r1, l2 = r2, …]` of the paired sides.
+fn system_of<'a>(pairs: impl IntoIterator<Item = (&'a Expr, &'a Expr)>) -> Expr {
+    vector(
+        pairs
+            .into_iter()
+            .map(|(l, r)| eq(l.clone(), r.clone()))
+            .collect(),
+    )
+}
+
+/// How a message names the shape of a vector or matrix; `None` for a scalar.
+fn shape_name(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Node(Head::Vector, items) => Some(format!("vector of {}", items.len())),
+        Expr::Node(Head::Matrix, rows) => match rows.first() {
+            Some(Expr::Node(_, cells)) => Some(format!("{}x{}", rows.len(), cells.len())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The system of a matrix equality `lhs = rhs`: the cells paired row by row. Both sides must
+/// be matrices of one shape.
+fn matrix_equation(lhs: &Expr, rhs: &Expr) -> Result<Expr, EngineError> {
+    let (Some(left), Some(right)) = (shape_name(lhs), shape_name(rhs)) else {
+        return Err(EngineError::Unsupported(
+            "cannot solve a matrix equation against a scalar".into(),
+        ));
+    };
+    let cells = same_shape_cells(lhs, rhs).ok_or_else(|| {
+        EngineError::Unsupported(format!(
+            "matrix equation sides have different shapes ({left} vs {right})"
+        ))
+    })?;
+    Ok(system_of(cells))
 }
 
 /// Solves one equation for the unknown — the one targeted variable (see [`unknown_of`]). An
@@ -160,19 +241,22 @@ fn solve_equation(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 /// refuses the equation and our own polynomial roots find none either.
 fn found_roots(equation_ex: &Ex, var: &Ex) -> Result<Option<Vec<Ex>>, EngineError> {
     let mut none_found = false;
-    let roots = or_no_solution(|| match equation_ex.solve(var) {
-        Err(e @ SymplexError::ComputationFailed { .. }) => {
-            match poly_roots::symbolic_poly_roots(equation_ex, var) {
-                Some(roots) => Ok(roots),
-                None => {
-                    none_found = true;
-                    Err(e)
+    let roots = or_no_solution(
+        || match equation_ex.solve(var) {
+            Err(e @ SymplexError::ComputationFailed { .. }) => {
+                match poly_roots::symbolic_poly_roots(equation_ex, var) {
+                    Some(roots) => Ok(roots),
+                    None => {
+                        none_found = true;
+                        Err(e)
+                    }
                 }
             }
-        }
-        Ok(roots) => Ok(poly_roots::complete_roots(equation_ex, var, &roots).unwrap_or(roots)),
-        Err(e) => Err(e),
-    });
+            Ok(roots) => Ok(poly_roots::complete_roots(equation_ex, var, &roots).unwrap_or(roots)),
+            Err(e) => Err(e),
+        },
+        math,
+    );
     match roots {
         Ok(roots) => Ok(Some(roots)),
         Err(EngineError::Math(_)) if none_found => Ok(None),
@@ -233,9 +317,9 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// inequality as an element of a system (see [`equation`]). The unknowns are the names of
 /// `vars` in order when it is not empty, else all free variables of the vector (alphabetical);
 /// they are declared complex in either domain, like a single equation's unknown. When
-/// `vars` is empty and the vector has more free names than equations, the unknowns must be
-/// named, so the system is refused with an `Unsupported` error instead of an answer about
-/// the wrong variables.
+/// `vars` is empty the free names of `asked` are unknowns too; when there are more names than
+/// equations, the unknowns must be named, so the system is refused with an `Unsupported`
+/// error instead of an answer about the wrong variables.
 ///
 /// A linear system is answered first with its generic solution (see [`linear_solution`]):
 /// `linsolve` is tried before the general path, with the unknowns reversed — symplex frees the
@@ -246,17 +330,23 @@ pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
 /// through to the general path. Every solution of the general path gives one result
 /// `vector([v1 = value1, v2 = value2, …])` in the unknowns' order; no solution gives an empty
 /// result with a note.
-fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
+fn solve_system(
+    system: &Expr,
+    asked: &Expr,
+    vars: &[Name],
+    settings: &EvalSettings,
+) -> EngineResponse {
     let Expr::Node(Head::Vector, items) = system else {
         return Err(EngineError::Internal(
             "a system of equations is a vector".into(),
         ));
     };
-    // The unknowns: the given `vars` in their order when there are any, else the free
-    // variables of the vector, alphabetical (see [`target_vars`]); more free names than
-    // equations without a choice leaves the unknowns unnamed.
+    // The unknowns: the given `vars` in their order when there are any, else the free names
+    // of the system and of `asked`, alphabetical; more names than equations without a choice
+    // leaves the unknowns unnamed.
     let unknowns: Vec<&str> = if vars.is_empty() {
-        let free = target_vars(system, vars);
+        let mut free = free_names(system);
+        free.extend(free_names(asked));
         if free.len() > items.len() {
             return Err(EngineError::Unsupported(
                 "name the unknowns: the system has more variables than equations (use vars)".into(),
@@ -279,7 +369,10 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
     if let Ok(solution) = linsolve(&equations, &reversed) {
         return linear_solution(&ctx, &unknowns, &var_exs, solution);
     }
-    let solutions = or_no_solution(|| solve_system_ex(&equations, &var_exs))?;
+    let solutions = or_no_solution(
+        || solve_system_ex(&equations, &var_exs),
+        |error| system_error(&error, vars.is_empty()),
+    )?;
     if solutions.is_empty() {
         return no_solutions();
     }
@@ -298,6 +391,34 @@ fn solve_system(system: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
         note: None,
         warning: None,
     })
+}
+
+/// Why a system has no answer, in the user's terms: the solver's own messages name its
+/// internals. `unnamed` says that no unknowns were given.
+fn system_error(error: &SymplexError, unnamed: bool) -> EngineError {
+    let message = match error {
+        SymplexError::InfiniteSolutions { .. } => {
+            // A parameter taken for an unknown is what leaves such a system open.
+            let advice = if unnamed {
+                "; name the unknowns (use vars) so that other names count as parameters"
+            } else {
+                ""
+            };
+            format!(
+                "this system has infinitely many solutions, which the solver cannot list{advice}"
+            )
+        }
+        SymplexError::ComputationFailed { .. } => {
+            "this system cannot be solved: it is neither linear nor a polynomial system the \
+             solver handles"
+                .into()
+        }
+        SymplexError::BudgetExhausted { .. } | SymplexError::ExpressionSwell { .. } => {
+            "this system is too large for the solver".into()
+        }
+        _ => "this system cannot be solved".into(),
+    };
+    EngineError::Math(message)
 }
 
 /// One result of a linear system's [`linsolve`] answer, in the user's unknown order. `Unique`
@@ -598,15 +719,16 @@ fn polynomial_echo(equation_ex: &Ex, var: &Ex) -> Result<Option<Expr>, EngineErr
     Ok(Some(eq(add(terms), right)))
 }
 
-/// Runs a symplex solve, mapping `NoSolution` to an empty list; any other error is a math
-/// error.
+/// Runs a symplex solve, mapping `NoSolution` to an empty list and any other error through
+/// `refusal`.
 fn or_no_solution<T>(
     solve: impl FnOnce() -> Result<Vec<T>, SymplexError>,
+    refusal: impl FnOnce(SymplexError) -> EngineError,
 ) -> Result<Vec<T>, EngineError> {
     match solve() {
         Ok(values) => Ok(values),
         Err(SymplexError::NoSolution { .. }) => Ok(Vec::new()),
-        Err(e) => Err(math(e)),
+        Err(e) => Err(refusal(e)),
     }
 }
 
@@ -669,7 +791,7 @@ mod tests {
     fn run_solves_a_vector_equality_element_wise() {
         let expr = parse_canonical("[x^2 - 1, y - 2] = [0, 0]").unwrap();
         let vars = [Name::new("x"), Name::new("y")];
-        let output = run(&expr, &vars, &EvalSettings::default()).unwrap();
+        let output = run(&expr, &expr, &vars, &EvalSettings::default()).unwrap();
         let texts: Vec<String> = output.results.iter().map(print_canonical).collect();
         assert_eq!(texts, ["[x = 1, y = 2]", "[x = -1, y = 2]"]);
     }
@@ -678,7 +800,7 @@ mod tests {
     fn run_refuses_a_vector_inequality() {
         let expr = parse_canonical("[x, y] /= [0, 0]").unwrap();
         let vars = [Name::new("x")];
-        let err = run(&expr, &vars, &EvalSettings::default()).unwrap_err();
+        let err = run(&expr, &expr, &vars, &EvalSettings::default()).unwrap_err();
         assert_eq!(
             err,
             EngineError::Unsupported("solving ≠ is not available yet".into())

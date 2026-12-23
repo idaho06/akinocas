@@ -523,3 +523,97 @@ fn a_recursive_helper_with_a_bound_variable_is_still_an_error() {
         assert_eq!(expand(&defs, &canon("r(x)")), recursive("r"));
     }
 }
+
+// ---------------------------------------------------------------- generator indices
+// An argument that holds the name of a sum, product or vector index stays free: the index
+// takes another name. Every other binder captures it.
+
+const SHIFT: (&str, &str) = ("h(p)", "vector(r + p, r, 3)");
+
+#[test]
+fn a_vector_index_is_renamed_away_from_an_argument() {
+    assert_expands(&[SHIFT], "h(r)", "vector(r_1 + r, r_1, 3)");
+    assert_expands(&[SHIFT], "h(s)", "vector(r + s, r, 3)");
+    assert_expands(&[SHIFT, ("a", "r")], "h(a)", "vector(r_1 + r, r_1, 3)");
+}
+
+#[test]
+fn a_renamed_index_reaches_a_binder_that_binds_nothing() {
+    // `element(v, k)` is no variable, so the `diff` binds no name and its `k` is the index.
+    assert_expands(
+        &[("g(u, v)", "vector(diff(u, element(v, k)), k, 2)")],
+        "g(k*x, [k, x])",
+        "vector(diff(k*x, element([k, x], k_1)), k_1, 2)",
+    );
+}
+
+#[test]
+fn sum_and_product_indices_are_renamed_too() {
+    let defs = [("s(u)", "sum(u, k, 1, n)"), ("q(u)", "prod(u, k, 1, n)")];
+    assert_expands(&defs, "s(k^2)", "sum(k^2, k_1, 1, n)");
+    assert_expands(&defs, "q(k^2)", "prod(k^2, k_1, 1, n)");
+}
+
+#[test]
+fn a_nested_generator_renames_only_the_index_that_clashes() {
+    let defs = [("m(p)", "vector(vector(p + j, j, 2), r, 2)")];
+    assert_expands(&defs, "m(r)", "vector(vector(r + j, j, 2), r_1, 2)");
+    assert_expands(&defs, "m(j)", "vector(vector(j + j_1, j_1, 2), r, 2)");
+}
+
+#[test]
+fn the_new_index_name_is_unused() {
+    // Taken by the argument, by the body, and by a parameter the body does not use.
+    assert_expands(&[SHIFT], "h(r*r_1)", "vector(r_2 + r*r_1, r_2, 3)");
+    assert_expands(
+        &[("g(p)", "vector(r*r_1 + p, r, 3)")],
+        "g(r)",
+        "vector(r_2*r_1 + r, r_2, 3)",
+    );
+    assert_expands(
+        &[("g(p, r_1)", "vector(r + p, r, 3)")],
+        "g(r, 0)",
+        "vector(r_2 + r, r_2, 3)",
+    );
+}
+
+#[test]
+fn the_bounds_of_a_renamed_generator_keep_the_name() {
+    assert_expands(&[("s(u)", "sum(u, k, 1, u)")], "s(k)", "sum(k, k_1, 1, k)");
+}
+
+#[test]
+fn an_integral_inside_a_renamed_generator_still_captures() {
+    assert_expands(
+        &[("g(p)", "vector(int(p*r, r, 0, 1), r, 2)")],
+        "g(r)",
+        "vector(int(r*r, r, 0, 1), r_1, 2)",
+    );
+    // The integral's bound is outside its binding, so it belongs to the generator.
+    assert_expands(
+        &[("g(p)", "vector(int(p, r, 0, r), r, 2)")],
+        "g(r)",
+        "vector(int(r, r, 0, r_1), r_1, 2)",
+    );
+}
+
+#[test]
+fn an_index_that_is_a_parameter_takes_the_argument() {
+    assert_expands(&[("f(k)", "sum(k, k, 1, 3)")], "f(k)", "sum(k, k, 1, 3)");
+}
+
+#[test]
+fn a_call_inside_a_generator_renames_its_own_index() {
+    assert_expands(
+        &[SHIFT],
+        "vector(h(r), r, 2)",
+        "vector(vector(r_1 + r, r_1, 3), r, 2)",
+    );
+}
+
+#[test]
+fn a_renamed_index_reads_back_from_canonical_text() {
+    let defs = [(canon("s(u)"), canon("sum(u, k, 1, n)"))];
+    let expanded = expand(&defs, &canon("s(k)")).expect("expands");
+    assert_eq!(canon(&acas_expr::print_canonical(&expanded)), expanded);
+}

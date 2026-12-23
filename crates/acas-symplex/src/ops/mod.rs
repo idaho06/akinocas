@@ -26,8 +26,51 @@ pub(crate) mod solve;
 pub(crate) mod solve_general;
 pub(crate) mod trig;
 
-use acas_engine::EngineError;
+use acas_engine::{EngineError, EvalSettings};
 use acas_expr::{Expr, Head};
+
+/// `expr` with the value of every node the engine's tree cannot hold, children first: the matrix
+/// pass on each node and, with `calculus`, the calculus pass before it, which collects its
+/// warnings there. Scalar parts keep their form: nothing is simplified, since cancelling a
+/// factor changes the solutions of an equation.
+pub(crate) fn evaluate_operands(
+    expr: &Expr,
+    settings: &EvalSettings,
+    mut calculus: Option<&mut Vec<String>>,
+) -> Result<Expr, EngineError> {
+    let Expr::Node(head, children) = expr else {
+        return Ok(expr.clone());
+    };
+    let children = children
+        .iter()
+        .map(|child| evaluate_operands(child, settings, calculus.as_deref_mut()))
+        .collect::<Result<_, _>>()?;
+    let mut node = Expr::Node(head.clone(), children);
+    if let Some(warnings) = calculus {
+        node = calculus::eval(node, settings, warnings)?;
+    }
+    matrix::eval(node, settings)
+}
+
+/// The paired entries of two vectors of one length, or the paired cells, row by row, of two
+/// matrices of one shape; `None` for any other pair of expressions.
+pub(crate) fn same_shape_cells<'a>(
+    lhs: &'a Expr,
+    rhs: &'a Expr,
+) -> Option<Vec<(&'a Expr, &'a Expr)>> {
+    match (lhs, rhs) {
+        (Expr::Node(Head::Vector, l), Expr::Node(Head::Vector, r)) if l.len() == r.len() => {
+            Some(l.iter().zip(r).collect())
+        }
+        (Expr::Node(Head::Matrix, l), Expr::Node(Head::Matrix, r)) if l.len() == r.len() => l
+            .iter()
+            .zip(r)
+            .map(|(lrow, rrow)| same_shape_cells(lrow, rrow))
+            .collect::<Option<Vec<_>>>()
+            .map(|rows| rows.concat()),
+        _ => None,
+    }
+}
 
 /// Applies `f` side by side wherever a relation sits, so no relation collapses to
 /// True/False and every one keeps the head the user typed: both sides of a binary

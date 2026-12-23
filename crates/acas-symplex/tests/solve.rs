@@ -5,7 +5,7 @@ use common::*;
 
 use acas_engine::{
     Capability, Domain, Engine, EngineError, EngineOp, EngineOutput, EngineResponse, EvalSettings,
-    OpKind,
+    OpKind, SimplifyOptions,
 };
 use acas_expr::{Name, print_canonical};
 use acas_symplex::SymplexEngine;
@@ -263,4 +263,247 @@ fn solve_inside_an_expression_has_no_warning() {
         options: Default::default(),
     }));
     assert_eq!(got, "[x = pi/6, x = 5*pi/6]");
+}
+
+// Matrix arithmetic, matrix functions, integrals and list generators are evaluated before the
+// equation is solved, both by the operation and by a `solve` call inside an expression.
+
+/// The Solve answer for `equation` and `vars`, and the Simplify answer for the same `solve`
+/// call.
+fn solve_both(equation: &str, vars: &[&str]) -> (String, String) {
+    let call = format!("solve({equation}, [{}])", vars.join(", "));
+    let nested = canonical_one(run_default(EngineOp::Simplify {
+        expr: typed(&call),
+        options: SimplifyOptions::default(),
+    }));
+    (solve(equation, vars), nested)
+}
+
+fn assert_solves(equation: &str, vars: &[&str], operation: &str, call: &str) {
+    assert_eq!(
+        solve_both(equation, vars),
+        (operation.to_owned(), call.to_owned()),
+        "{equation}"
+    );
+}
+
+#[test]
+fn a_matrix_product_is_evaluated_before_solving() {
+    assert_solves(
+        "[[1, 0], [0, 1]] . [x, y] = [1, 2]",
+        &["x", "y"],
+        "[x = 1, y = 2]",
+        "[x = 1, y = 2]",
+    );
+    assert_solves(
+        "a*[1, 0] + b*[0, 1] = [2, 3]",
+        &["a", "b"],
+        "[a = 2, b = 3]",
+        "[a = 2, b = 3]",
+    );
+}
+
+#[test]
+fn a_determinant_is_evaluated_before_solving() {
+    assert_solves("det([[k, 1], [1, 1]]) = 0", &["k"], "k = 1", "[k = 1]");
+    assert_solves("det([[k, 1], [1, 1]]) > 0", &["k"], "k > 1", "[k > 1]");
+}
+
+#[test]
+fn an_integral_is_evaluated_before_solving() {
+    assert_solves("int(m*x, x, 0, 1) = 1", &["m"], "m = 2", "[m = 2]");
+}
+
+#[test]
+fn solve_general_evaluates_a_determinant() {
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed("det([[k, 1], [1, 1]]) = 0"),
+        var: Some(Name::new("k")),
+        interval: None,
+    });
+    assert_eq!(canonical_one(response), "k = 1");
+}
+
+#[test]
+fn a_list_generator_is_evaluated_before_solving() {
+    assert_eq!(
+        solve(
+            "vector(a*x^3 + b*x^2 + c*x + d, x, 0, 3) = [0, 0, 0, 0]",
+            &["a", "b", "c", "d"]
+        ),
+        "[a = 0, b = 0, c = 0, d = 0]"
+    );
+    // det [[1 + m, 2 + m], [2 + m, 4 + m]] = m.
+    assert_eq!(
+        solve("det(vector(vector(r*c + m, c, 2), r, 2)) = 1", &["m"]),
+        "m = 1"
+    );
+}
+
+#[test]
+fn a_scalar_side_is_not_simplified_before_solving() {
+    // Cancelling `x - 1` would lose the pole.
+    assert_eq!(solve("(x^2 - 1)/(x - 1) = 0", &["x"]), "x = -1");
+}
+
+#[test]
+fn a_component_inside_an_integer_call_is_a_number() {
+    assert_eq!(solve("x = mod(element([7, 3], 1), 4)", &["x"]), "x = 3");
+}
+
+#[test]
+fn a_determinant_of_computed_rows_is_evaluated_before_solving() {
+    assert_solves("det([[1, 0]*k, [0, 1]]) = 0", &["k"], "k = 0", "[k = 0]");
+}
+
+#[test]
+fn a_matrix_equation_is_the_system_of_its_cells() {
+    assert_solves(
+        "[[x + 1, 2], [3, y]] = [[4, 2], [3, 5]]",
+        &["x", "y"],
+        "[x = 3, y = 5]",
+        "[x = 3, y = 5]",
+    );
+}
+
+#[test]
+fn a_name_that_a_product_drops_is_still_an_unknown() {
+    // Without named unknowns, `z` or `y` has only zero coefficients, so it is free.
+    for (equation, expected) in [
+        (
+            "[[-6, -6, 0], [3, 3, 0], [0, 0, 0]] . [x, y, z] = [0, 0, 0]",
+            "[x = @1, y = -@1, z = @3]",
+        ),
+        (
+            "[[-1, 0, 1], [0, 0, 0], [1, 0, -1]] . [x, y, z] = [0, 0, 0]",
+            "[x = @1, y = @2, z = @1]",
+        ),
+        (
+            "[[1, 0], [0, 0]] . [[x], [y]] = [[1], [0]]",
+            "[x = 1, y = @2]",
+        ),
+    ] {
+        assert_eq!(solve(equation, &[]), expected, "{equation}");
+    }
+}
+
+#[test]
+fn a_name_that_a_product_drops_counts_when_the_unknowns_are_not_named() {
+    // `a` is a parameter: with `z` there are more names than equations.
+    let got = solve(
+        "[[-1, 0, 0], [a, -1, 0], [1, 1, 0]] . [x, y, z] = [0, 0, 0]",
+        &[],
+    );
+    assert!(got.contains("name the unknowns"), "{got}");
+}
+
+#[test]
+fn a_list_of_equations_takes_the_names_that_evaluating_leaves() {
+    assert_eq!(
+        solve("[element([a, b], 1) = 1, c = 2]", &[]),
+        "[a = 1, c = 2]"
+    );
+}
+
+#[test]
+fn matrices_of_different_shapes_are_refused_with_both_shapes() {
+    for (equation, shapes) in [
+        ("[[x, 2], [3, 4]] = [[1, 2, 3], [4, 5, 6]]", ["2x2", "2x3"]),
+        ("[[x], [2]] = [1, 2]", ["2x1", "vector of 2"]),
+    ] {
+        let got = solve(equation, &["x"]);
+        assert!(
+            shapes.iter().all(|shape| got.contains(shape)),
+            "{equation}: {got}"
+        );
+    }
+}
+
+#[test]
+fn a_matrix_against_a_scalar_is_refused() {
+    let got = solve("[[x, 2], [3, 4]] = 1", &["x"]);
+    assert!(got.contains("against a scalar"), "{got}");
+}
+
+// An unknown that the equation does not hold.
+
+#[test]
+fn an_unknown_that_is_not_in_the_equation_is_refused_by_name() {
+    for equation in ["x = 1", "x = x", "x^2 > 1"] {
+        let (operation, call) = solve_both(equation, &["q"]);
+        for got in [operation, call] {
+            assert!(got.contains("q does not occur"), "{equation}: {got}");
+        }
+    }
+    let response = run_default(EngineOp::SolveGeneral {
+        expr: typed("x = 1"),
+        var: Some(Name::new("q")),
+        interval: None,
+    });
+    assert!(
+        matches!(&response, Err(EngineError::Unsupported(m)) if m.contains("q does not occur")),
+        "{response:?}"
+    );
+}
+
+#[test]
+fn an_unknown_that_cancels_while_evaluating_occurs() {
+    // det [[x + 1, x], [1, 1]] = 1.
+    assert_eq!(solve("det([[x + 1, x], [1, 1]]) = 1", &["x"]), "x = @1");
+}
+
+#[test]
+fn an_equation_without_names_and_a_system_take_any_unknown() {
+    assert_eq!(solve("1 = 2", &["x"]), "(none)");
+    assert_eq!(solve("x = x", &["x"]), "x = @1");
+    assert_eq!(solve("[x = 1]", &["x", "q"]), "[x = 1, q = @2]");
+}
+
+#[test]
+fn a_system_that_cannot_be_solved_says_so_in_the_users_terms() {
+    let got = solve("[sin(x) + y = 1, x*cos(y) = 2]", &["x", "y"]);
+    assert!(got.contains("system cannot be solved"), "{got}");
+    assert!(!got.contains("solve_system_ex"), "{got}");
+}
+
+#[test]
+fn a_system_with_infinitely_many_solutions_says_so_in_the_users_terms() {
+    const CANNOT_LIST: &str =
+        "this system has infinitely many solutions, which the solver cannot list";
+    // Without unknowns, `a` is one of them, so the advice is to name them.
+    let advised = format!(
+        "{CANNOT_LIST}; name the unknowns (use vars) so that other names count as parameters"
+    );
+    for (system, vars, expected) in [
+        (
+            "[-x = 0, a*x - y = 0, x + y = 0]",
+            &[][..],
+            advised.as_str(),
+        ),
+        ("[x^2 = 1, 0*z = 0]", &["x", "z"][..], CANNOT_LIST),
+    ] {
+        match run_in(EvalSettings::default(), system, vars) {
+            Err(EngineError::Math(message)) => assert_eq!(message, expected, "{system}"),
+            other => panic!("{system}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        solve("[-x = 0, a*x - y = 0, x + y = 0]", &["x", "y"]),
+        "[x = 0, y = 0]"
+    );
+}
+
+#[test]
+fn the_roots_of_a_characteristic_polynomial() {
+    let mut roots: Vec<String> = solve("charpoly([[2, 0], [0, 3]]) = 0", &["w"])
+        .split(" ; ")
+        .map(str::to_owned)
+        .collect();
+    roots.sort();
+    assert_eq!(roots, ["w = 2", "w = 3"]);
+    // The unknown is only in the value of `charpoly`, not in what was asked.
+    assert_eq!(
+        solve("charpoly([[a, 0], [0, 3]]) = 0", &["w"]),
+        solve("w^2 - (a + 3)*w + 3*a = 0", &["w"])
+    );
 }

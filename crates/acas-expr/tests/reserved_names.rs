@@ -41,7 +41,6 @@ fn a_call_of_a_reserved_name_is_an_error_in_both_modes() {
         "terms",
         "numerator",
         "vector_potential",
-        "charpoly",
         "append",
     ] {
         let input = format!("{name}(2)");

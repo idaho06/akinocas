@@ -14,7 +14,7 @@ use crate::spec::{ArgKind, CommandKind, CommandSpec};
 /// argument's name: a choice as its default label, an `Int` as its default, a
 /// `Var` as [`preferred_variable`] of `expr` (`x` when it has none), a `Vars` as the empty list
 /// (all variables) — or, for a Build command (Solve), the preferred variable's name, or empty
-/// when `expr` has none or is a top-level vector (a system) — and an `Expr` as its default,
+/// when `expr` has none or is a system — and an `Expr` as its default,
 /// left out when it is blank (an indefinite integral's bounds). A `Bindings` argument has no
 /// default value: its fields are built when the form opens.
 pub(crate) fn default_args(spec: &CommandSpec, expr: &Expr) -> BTreeMap<String, ArgValue> {
@@ -49,15 +49,65 @@ fn default_var(expr: &Expr) -> String {
 
 /// The default of a `Vars` field on `expr`: empty (all variables) — except for a Build command
 /// (Solve), where it is the preferred variable's name, or empty when `expr` has none or is a
-/// top-level vector (a system).
+/// system (see [`is_system`]).
 fn default_vars(spec: &CommandSpec, expr: &Expr) -> String {
     if spec.kind == CommandKind::Build
-        && !matches!(expr, Expr::Node(Head::Vector, _))
+        && !is_system(expr)
         && let Some(name) = preferred_variable(expr)
     {
         return name.as_str().to_string();
     }
     String::new()
+}
+
+/// Whether `expr` holds several equations: a vector of them, or an equation with a vector or
+/// matrix side (see [`shape`]).
+fn is_system(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Vector, _) => true,
+        Expr::Node(Head::Eq, sides) => sides.iter().any(|side| shape(side) != Shape::Scalar),
+        _ => false,
+    }
+}
+
+/// What the arithmetic of an expression comes to, ordered so that a sum takes the largest of
+/// its terms.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Shape {
+    Scalar,
+    Vector,
+    Matrix,
+}
+
+/// The [`Shape`] of `expr` as typed: a name or a function call counts as a scalar.
+fn shape(expr: &Expr) -> Shape {
+    let Expr::Node(head, children) = expr else {
+        return Shape::Scalar;
+    };
+    match head {
+        Head::Vector => Shape::Vector,
+        Head::Matrix => Shape::Matrix,
+        Head::Add => children.iter().map(shape).max().unwrap_or(Shape::Scalar),
+        Head::Mul => children
+            .iter()
+            .map(shape)
+            .fold(Shape::Scalar, product_shape),
+        Head::Neg | Head::Div | Head::Pow | Head::Transpose => {
+            children.first().map_or(Shape::Scalar, shape)
+        }
+        _ => Shape::Scalar,
+    }
+}
+
+/// The [`Shape`] of a product: a vector against a vector is their dot product, and against a
+/// matrix a vector.
+fn product_shape(left: Shape, right: Shape) -> Shape {
+    match (left, right) {
+        (Shape::Scalar, other) | (other, Shape::Scalar) => other,
+        (Shape::Vector, Shape::Vector) => Shape::Scalar,
+        (Shape::Matrix, Shape::Matrix) => Shape::Matrix,
+        _ => Shape::Vector,
+    }
 }
 
 // ---------------------------------------------------------------- typed readers

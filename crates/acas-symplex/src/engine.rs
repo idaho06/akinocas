@@ -73,8 +73,13 @@ impl Engine for SymplexEngine {
         }
         let settings = radian.as_ref().unwrap_or(session);
         let op = evaluate_lists(op, settings)?;
-        let op = evaluate_components(op, settings)?;
+        // Kept for what speaks of the relation as asked: an undecided Check echoes it, and an
+        // unknown of Solve occurs in it even when evaluating it cancels the unknown.
+        let asked = op.expr().clone();
+        let mut warnings = Vec::new();
+        let op = evaluate_operands(op, settings, &mut warnings)?;
         let op = evaluate_integers(op, settings);
+        refuse_absent_unknown(&asked, &op)?;
         let mut output = match &op {
             EngineOp::Simplify { expr, options } => {
                 evaluate_deferred(ops::simplify::run(expr, options, settings)?, settings)
@@ -91,7 +96,7 @@ impl Engine for SymplexEngine {
                     output => output,
                 }
             }
-            EngineOp::Solve { expr, vars } => ops::solve::run(expr, vars, settings),
+            EngineOp::Solve { expr, vars } => ops::solve::run(expr, &asked, vars, settings),
             EngineOp::SolveGeneral {
                 expr,
                 var,
@@ -99,6 +104,13 @@ impl Engine for SymplexEngine {
             } => ops::solve_general::run(expr, var.as_ref(), interval.as_ref(), settings),
             EngineOp::Check(expr) => ops::check::run(expr, settings),
         }?;
+        if matches!(op, EngineOp::Check(_)) && output.note.is_some() {
+            output.results = vec![ops::integers::evaluate(&asked, settings).unwrap_or(asked)];
+        }
+        if !warnings.is_empty() {
+            warnings.extend(output.warning.take());
+            output.warning = ops::simplify::joined_warnings(&warnings);
+        }
         if let Some(radian) = &radian
             && !is_arbitrary_constant_answer(&output.results)
         {
@@ -238,14 +250,39 @@ fn approximate_simplified(expr: &Expr, digits: u32, settings: &EvalSettings) -> 
     Ok(EngineOutput { warning, ..output })
 }
 
-/// The operation with every component of its expressions taken (see
-/// [`ops::matrix::evaluate_components`]), for Expand, Factor, Solve, SolveGeneral and Check;
-/// Simplify takes them in its own walk, and Approximate falls back to it.
-fn evaluate_components(mut op: EngineOp, settings: &EvalSettings) -> Result<EngineOp, EngineError> {
-    if !matches!(op, EngineOp::Simplify { .. } | EngineOp::Approximate { .. }) {
-        for expr in op.exprs_mut() {
-            *expr = ops::matrix::evaluate_components(expr, settings)?;
-        }
+/// Refuses a Solve or SolveGeneral of `op`, evaluated, whose unknown `asked` does not hold (see
+/// [`ops::solve::refuse_absent_unknown`]).
+fn refuse_absent_unknown(asked: &Expr, op: &EngineOp) -> Result<(), EngineError> {
+    let vars = match op {
+        EngineOp::Solve { vars, .. } => vars.as_slice(),
+        EngineOp::SolveGeneral { var, .. } => var.as_slice(),
+        _ => return Ok(()),
+    };
+    ops::solve::refuse_absent_unknown(asked, op.expr(), vars)
+}
+
+/// The operation with the lists, matrices and integrals of its expressions evaluated (see
+/// [`ops::evaluate_operands`]), for Expand, Factor, Solve, SolveGeneral and Check; Simplify
+/// evaluates them in its own walk, and Approximate falls back to it. Expand and Factor take the
+/// matrix arithmetic alone. Solve, SolveGeneral and Check, whose expression keeps its
+/// commands, also build its `vector` lists first and take its calculus, whose warnings go to
+/// `warnings`.
+fn evaluate_operands(
+    mut op: EngineOp,
+    settings: &EvalSettings,
+    warnings: &mut Vec<String>,
+) -> Result<EngineOp, EngineError> {
+    if matches!(op, EngineOp::Simplify { .. } | EngineOp::Approximate { .. }) {
+        return Ok(op);
+    }
+    let relational = !matches!(op, EngineOp::Expand { .. } | EngineOp::Factor { .. });
+    for expr in op.exprs_mut() {
+        *expr = if relational {
+            let listed = ops::lists::evaluate_vectors(expr, settings)?;
+            ops::evaluate_operands(&listed, settings, Some(warnings))?
+        } else {
+            ops::evaluate_operands(expr, settings, None)?
+        };
     }
     Ok(op)
 }

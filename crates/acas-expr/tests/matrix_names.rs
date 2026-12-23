@@ -9,7 +9,7 @@ use acas_expr::{
 };
 
 mod common;
-use common::{parse_err, parse_ok};
+use common::{parse_err, parse_ok, word_ctx};
 
 fn p(input: &str) -> Expr {
     parse_ok(input, &ParseContext::default())
@@ -119,4 +119,16 @@ fn transpose_takes_exactly_one_argument() {
         err.to_string(),
         "transpose cannot take 2 argument(s) at bytes 0..15"
     );
+}
+
+#[test]
+fn charpoly_is_a_matrix_function_of_one_or_two_arguments() {
+    for ctx in [ParseContext::default(), word_ctx()] {
+        assert_eq!(parse_ok("charpoly(A)", &ctx), func("charpoly", vec![a()]));
+        assert_eq!(
+            parse_ok("charpoly(A, x)", &ctx),
+            func("charpoly", vec![a(), sym("x")])
+        );
+        parse_err("charpoly(A, x, y)", &ctx);
+    }
 }

@@ -63,7 +63,7 @@ pub(crate) fn run(
         return solve_in_interval(expr, &equation_ast, unknown, lower, upper, settings);
     }
     match attempt(expr, &equation_ast, unknown, settings)? {
-        Attempt::NotPeriodic => solve::run(expr, &vars, settings),
+        Attempt::NotPeriodic => solve::run(expr, expr, &vars, settings),
         Attempt::Solved(ctx, Ok(general)) => {
             let (values, _) = family_values(&ctx, &general, expr)?;
             solution_output(unknown, &values)
@@ -318,7 +318,7 @@ fn unknown_is_complex(unknown: &str, settings: &EvalSettings) -> bool {
 /// Solve's own answer for a periodic equation, its warning replaced by this operation's: Solve
 /// warns exactly when it lists principal solutions.
 fn solve_answer(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> EngineResponse {
-    let mut output = solve::run(expr, vars, settings)?;
+    let mut output = solve::run(expr, expr, vars, settings)?;
     if output.warning.is_some() {
         output.warning = Some(PRINCIPAL_ONLY_WARNING.into());
     }

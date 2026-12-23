@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 
-use acas_engine::{EngineError, EngineOp, EngineResponse, SimplifyOptions};
+use acas_engine::{EngineError, EngineOp, EngineResponse, FactorAmount, SimplifyOptions};
 use acas_expr::{parse_canonical, print_canonical};
 
 fn run(text: &str) -> EngineResponse {
@@ -152,4 +152,58 @@ fn a_matrix_operation_on_another_list_says_it_is_not_a_matrix() {
 fn a_flat_list_transposes_to_itself() {
     assert_eq!(simplify("[1, 2, 3]`"), "[1, 2, 3]");
     assert_eq!(simplify("[x = 1, x = 2]`"), "[x = 1, x = 2]");
+}
+
+/// The canonical texts of an operation on `operand` and of Simplify on the `name` call of it.
+fn command_both(
+    name: &str,
+    operand: &str,
+    op: fn(acas_expr::Expr) -> EngineOp,
+) -> (String, String) {
+    (
+        canonical_one(run_default(op(typed(operand)))),
+        simplify(&format!("{name}({operand})")),
+    )
+}
+
+#[test]
+fn factor_evaluates_a_determinant_first() {
+    let factor = |expr| EngineOp::Factor {
+        expr,
+        amount: FactorAmount::Rational,
+        vars: Vec::new(),
+    };
+    assert_eq!(
+        command_both("factor", "det([[k, 1], [1, k]])", factor),
+        command_both("factor", "k^2 - 1", factor)
+    );
+}
+
+#[test]
+fn expand_evaluates_matrix_products_first() {
+    let expand = |expr| EngineOp::Expand {
+        expr,
+        vars: Vec::new(),
+    };
+    assert_eq!(
+        command_both("expand", "[x, y] . [[1, 0], [0, 1]] . [x, y]", expand),
+        command_both("expand", "x^2 + y^2", expand)
+    );
+}
+
+#[test]
+fn a_vector_or_matrix_over_a_scalar_divides_every_entry() {
+    for (input, expected) in [
+        ("[2, 0]/2", "[1, 0]"),
+        ("[[2, 4], [6, 8]]/2", "[[1, 2], [3, 4]]"),
+        ("[a, b]/c", "[a/c, b/c]"),
+        ("transpose([[2, 0]/2, [0, 1]])", "[[1, 0], [0, 1]]"),
+    ] {
+        assert_eq!(simplify(input), simplify(expected), "{input}");
+    }
+}
+
+#[test]
+fn a_vector_over_zero_stays() {
+    assert_eq!(simplify("[1, 0]/0"), "[1, 0]/0");
 }

@@ -60,7 +60,7 @@ pub const UNIMPLEMENTED_FUNCTIONS: &[&str] = &[
     "variables", "lhs", "rhs",
     // vectors and matrices
     "append", "delete_element", "insert_element", "replace_element", "reverse_vector",
-    "select", "charpoly",
+    "select",
     // vector calculus
     "grad", "div", "laplacian", "curl", "potential", "vector_potential",
     // programming
@@ -90,13 +90,13 @@ pub const SPECIAL_FUNCTIONS: &[&str] = &[
 pub const TRANSPOSE_FUNCTION: &str = "transpose";
 
 /// The matrix function names: `det`, `row_reduce`,
-/// `eigenvalues` and `transpose`. They are built-in functions like the ones in
+/// `eigenvalues`, `charpoly` and `transpose`. They are built-in functions like the ones in
 /// [`BUILTIN_FUNCTIONS`] — known names in every mode, so in character mode `det` is the
 /// function, not `d·e·t`, and `row_reduce` (with its `_`) lexes as one name and is never split.
 #[rustfmt::skip]
 pub const MATRIX_FUNCTIONS: &[&str] = &[
     // matrix
-    "det", "row_reduce", "eigenvalues", TRANSPOSE_FUNCTION,
+    "det", "row_reduce", "eigenvalues", "charpoly", TRANSPOSE_FUNCTION,
     "trace", "dimension", "identity_matrix", "element", "cross",
 ];
 
@@ -317,10 +317,10 @@ pub const GREEK_NAMES: &[&str] = &[
     "psi", "omega",
 ];
 
-/// The Greek names that are known names in character mode: 12 of them.
+/// The Greek names that are known names in character mode.
 pub const CHARACTER_MODE_GREEK: &[&str] = &[
-    "alpha", "beta", "gamma", "delta", "epsilon", "theta", "mu", "pi", "sigma", "tau", "phi",
-    "omega",
+    "alpha", "beta", "gamma", "delta", "epsilon", "theta", "lambda", "mu", "pi", "sigma", "tau",
+    "phi", "omega",
 ];
 
 /// Whether `name` is a built-in function: one of [`BUILTIN_FUNCTIONS`], the matrix functions
@@ -401,6 +401,7 @@ pub fn builtin_accepts(name: &str, n: usize) -> bool {
         "comb" | "perm" | "cross" | "mod" | "Beta" | "KroneckerDelta" | "Polygamma" => n == 2,
         "chi" => n == 3,
         "element" => (2..=3).contains(&n),
+        "charpoly" => (1..=2).contains(&n),
         IF_FUNCTION => n == 1 || n == 3,
         "max" | "min" | "gcd" | "lcm" => n >= 2,
         "diff" => (2..=3).contains(&n),
@@ -474,9 +475,9 @@ impl UserNames {
 
 /// Whether `name` is a known name in character mode: a built-in function, an unimplemented
 /// function ([`UNIMPLEMENTED_FUNCTIONS`]), a constant or constant alias
-/// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the 12
+/// ([`CONSTANT_ALIASES`]), a function alias ([`FUNCTION_ALIASES`]), one of the
 /// character-mode Greek names ([`CHARACTER_MODE_GREEK`]), or a user-defined name. A built-in
-/// function that is also a Greek name outside those 12 (`chi`) is not one: in character mode
+/// function that is also a Greek name outside those (`chi`) is not one: in character mode
 /// `2chi` is `2·c·h·i`; directly before `(` the parser keeps the name whole, so `chi(1, 2, 3)`
 /// is the call in character mode too.
 pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
@@ -489,7 +490,7 @@ pub fn is_character_mode_name(name: &str, user: &UserNames) -> bool {
         || user.get(name).is_some()
 }
 
-/// Whether `name` is a Greek letter name outside the 12 [`CHARACTER_MODE_GREEK`] names: those
+/// Whether `name` is a Greek letter name outside the [`CHARACTER_MODE_GREEK`] names: those
 /// are never split out in character mode (`2xi` = `2·x·i`, `2chi` = `2·c·h·i`), so a built-in
 /// function among them (`chi`) is not a character-mode name either; in word mode every Greek
 /// name is recognised. Directly before `(` the parser keeps such a name whole, so

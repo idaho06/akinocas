@@ -14,18 +14,19 @@
 
 use acas_engine::{Capability, EngineError, EvalSettings};
 use acas_expr::build::{
-    add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
+    self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
-use acas_expr::{Expr, Head, Name};
+use acas_expr::names::CONSTANTS;
+use acas_expr::{Expr, Head, Name, free_variable_names};
 use num_bigint::{BigInt, Sign};
 use symplex::context::Context;
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
 use crate::context::{declared_context, from_ex, math, to_ex};
-use crate::ops::contains_empty_list;
 use crate::ops::lists::reduce_number;
 use crate::ops::simplify::has_symbol;
+use crate::ops::{any_node, contains_empty_list};
 
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
@@ -35,17 +36,25 @@ const MAX_IDENTITY_SIZE: u64 = 100;
 /// children are already evaluated: Simplify's walk is bottom-up). A node without a vector or
 /// matrix operand — a matrix function of a symbol such as `det(A)` included —, a sum mixing a
 /// matrix and a scalar, a non-integer matrix power, a quotient whose numerator is not a
-/// scalar or whose denominator is not a matrix, and a singular matrix inverse stay unchanged;
+/// scalar or whose denominator is not a matrix (a vector or matrix over a scalar excepted, see
+/// [`eval_scaled_down`]), and a singular matrix inverse stay unchanged;
 /// a shape mismatch is a math error. A node holding the empty list `[]` anywhere also stays
 /// unchanged: no symplex matrix has zero entries (see [`contains_empty_list`]). The vector and
-/// matrix calls that fit their form are evaluated by [`eval_call`].
+/// matrix calls that fit their form are evaluated by [`eval_call`]. A list whose entries have
+/// become rows of one length is the matrix they spell (see [`build::list`]).
 pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    if contains_empty_list(&expr) {
+    // The cheap test of the node's own shape comes first: looking for `[]` walks the subtree.
+    if !may_evaluate(&expr) || contains_empty_list(&expr) {
         return Ok(expr);
     }
     if let Some(child) = negated_matrix(&expr) {
         return eval_neg(child, settings);
     }
+    let expr = match expr {
+        // `[[1, 0]*2, [0, 1]]` is read as a vector: its first item is a product, not a row.
+        Expr::Node(Head::Vector, items) => return Ok(build::list(items)),
+        other => other,
+    };
     match &expr {
         Expr::Node(Head::Add, children) if has_matrix_operand(children) => {
             eval_add(&expr, children, settings)
@@ -63,6 +72,11 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
         {
             eval_div(&expr, &children[0], &children[1], settings)
         }
+        Expr::Node(Head::Div, children)
+            if children.len() == 2 && is_matrix(&children[0]) && !is_matrix(&children[1]) =>
+        {
+            eval_scaled_down(&expr, &children[0], &children[1], settings)
+        }
         Expr::Node(Head::Transpose, children) if children.len() == 1 && is_matrix(&children[0]) => {
             eval_transpose(&children[0], settings)
         }
@@ -71,36 +85,14 @@ pub(crate) fn eval(expr: Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     }
 }
 
-/// `expr` with every `element(..)` call evaluated, the vector or matrix inside it first, for
-/// the operations that hand the expression to symplex whole, which holds no vector. Everything
-/// outside a component stays as it is.
-pub(crate) fn evaluate_components(
-    expr: &Expr,
-    settings: &EvalSettings,
-) -> Result<Expr, EngineError> {
-    let Expr::Node(head, children) = expr else {
-        return Ok(expr.clone());
-    };
-    if matches!(head, Head::Fn(name) if name.as_str() == "element") {
-        return evaluate_bottom_up(expr, settings);
+/// Whether `expr` is a node [`eval`] can change: a vector, a call, or one with a vector or matrix
+/// operand, negated or not.
+fn may_evaluate(expr: &Expr) -> bool {
+    match expr {
+        Expr::Node(Head::Vector | Head::Fn(_), _) => true,
+        Expr::Node(_, children) => has_matrix_operand(children),
+        _ => false,
     }
-    let children = children
-        .iter()
-        .map(|child| evaluate_components(child, settings))
-        .collect::<Result<_, _>>()?;
-    Ok(Expr::Node(head.clone(), children))
-}
-
-/// [`eval`] on every node of `expr`, children first.
-fn evaluate_bottom_up(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
-    let Expr::Node(head, children) = expr else {
-        return Ok(expr.clone());
-    };
-    let children = children
-        .iter()
-        .map(|child| evaluate_bottom_up(child, settings))
-        .collect::<Result<_, _>>()?;
-    eval(Expr::Node(head.clone(), children), settings)
 }
 
 /// What this pass adds to the engine's capabilities: nothing.
@@ -308,11 +300,28 @@ fn eval_div(
     }
 }
 
+/// `Div(M, s)`, a vector or matrix over a scalar: every entry divided by it. A quotient by zero
+/// stays as typed.
+fn eval_scaled_down(
+    node: &Expr,
+    list: &Expr,
+    scalar: &Expr,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let ctx = declared_context(node, settings)?;
+    let scalar = to_ex(&ctx, scalar, settings)?;
+    if scalar.is_zero_structural() {
+        return Ok(node.clone());
+    }
+    let (m, is_vector) = to_matrix(&ctx, list, settings)?;
+    from_matrix(&m.scale(&(&ctx.one() / &scalar)), is_vector)
+}
+
 // ---------------------------------------------------------------- matrix functions
 
 /// A `Fn` call of the matrix and vector functions, with its children already evaluated:
-/// `det`, `row_reduce`, `eigenvalues` and `trace` take a vector or matrix argument (a symbol:
-/// `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
+/// `det`, `row_reduce`, `eigenvalues`, `charpoly` and `trace` take a vector or matrix argument
+/// (a symbol: `det(A)` stays), and `dimension`, `element`, `identity_matrix` and `cross` are evaluated
 /// when their arguments fit their form (see the evaluators below). Every other call — another
 /// name, a wrong arity, a non-list argument such as `trace(A)` — stays unchanged. (The
 /// transpose has its own head and is dispatched in [`eval`].)
@@ -322,16 +331,38 @@ fn eval_call(
     children: &[Expr],
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
+    // A cell such as `element(A, r, 1)` with `r` still free stands for a number that only a
+    // later substitution gives, so the function waits for it.
+    let ready = |arg: &Expr| is_matrix(arg) && !holds_pending_cell(arg);
     match (name.as_str(), children) {
-        ("det", [arg]) if is_matrix(arg) => eval_det(arg, settings),
-        ("row_reduce", [arg]) if is_matrix(arg) => eval_row_reduce(arg, settings),
-        ("eigenvalues", [arg]) if is_matrix(arg) => eval_eigenvalues(arg, settings),
-        ("trace", [arg]) if is_matrix(arg) => eval_trace(arg, settings),
+        ("det", [arg]) if ready(arg) => eval_det(arg, settings),
+        ("row_reduce", [arg]) if ready(arg) => eval_row_reduce(arg, settings),
+        ("eigenvalues", [arg]) if ready(arg) => eval_eigenvalues(arg, settings),
+        ("charpoly", [arg]) if ready(arg) => eval_charpoly(arg, &sym("w"), settings),
+        ("charpoly", [arg, var]) if ready(arg) => eval_charpoly(arg, var, settings),
+        ("trace", [arg]) if ready(arg) => eval_trace(arg, settings),
         ("dimension", [arg]) if is_matrix(arg) => eval_dimension(node, arg),
         ("element", [first, index @ ..]) => eval_element(node, first, index, settings),
         ("identity_matrix", [n]) => eval_identity_matrix(node, n, settings),
         ("cross", [u, v]) => eval_cross(node, u, v),
         _ => Ok(node.clone()),
+    }
+}
+
+/// Whether `arg` is a matrix with a cell that holds an `element` call of a list, one still
+/// unevaluated because an index of it is.
+fn holds_pending_cell(arg: &Expr) -> bool {
+    let pending = |cell: &Expr| {
+        any_node(cell, &|node| {
+            matches!(node, Expr::Node(Head::Fn(name), args)
+                if name.as_str() == "element" && args.first().is_some_and(is_matrix))
+        })
+    };
+    match arg {
+        Expr::Node(Head::Matrix, rows) => rows
+            .iter()
+            .any(|row| matches!(row, Expr::Node(Head::Vector, cells) if cells.iter().any(pending))),
+        _ => false,
     }
 }
 
@@ -361,20 +392,52 @@ fn eval_row_reduce(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineEr
     from_matrix(&rref, false)
 }
 
-/// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, one per distinct eigenvalue
-/// in symplex's order. A vector or a non-square matrix is a math error.
+/// `eigenvalues(M)`: ONE result — a vector of equations `w = λ`, each eigenvalue as often as
+/// its multiplicity, in symplex's order. A vector or a non-square matrix is a math error.
 fn eval_eigenvalues(arg: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let m = square_matrix(arg, settings, "eigenvalues")?;
     let pairs = m.eigenvals_with_multiplicity().map_err(math)?;
     let w = sym("w");
-    let items = pairs
-        .into_iter()
-        .map(|(value, _multiplicity)| Ok(eq(w.clone(), from_ex(&value)?)))
-        .collect::<Result<Vec<_>, EngineError>>()?;
+    let mut items = Vec::new();
+    for (value, multiplicity) in pairs {
+        let root = eq(w.clone(), from_ex(&value)?);
+        items.extend(std::iter::repeat_n(root, multiplicity));
+    }
     Ok(vector_node(items))
 }
 
-/// The square-matrix operand of `det` / `eigenvalues`: a vector is refused — a one-row
+/// `charpoly(M, x)`: the determinant of `M - x*I`, expanded, with `x` the variable `w` of
+/// [`eval_eigenvalues`] when the call names none. A vector or a non-square matrix is a math
+/// error, as is a `var` that is no variable or that occurs in `M`, whose two meanings the
+/// polynomial would merge.
+fn eval_charpoly(arg: &Expr, var: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
+    let name = match var {
+        Expr::Sym(name) if !CONSTANTS.contains(&name.as_str()) => name,
+        _ => {
+            return Err(EngineError::Math(
+                "charpoly: the second argument must be a variable".into(),
+            ));
+        }
+    };
+    if free_variable_names(arg).contains(name) {
+        return Err(EngineError::Math(format!(
+            "charpoly: {} already occurs in the matrix; name another variable with charpoly(M, x)",
+            name.as_str()
+        )));
+    }
+    let m = square_matrix(arg, settings, "charpoly")?;
+    // Refused here: the solver's own message names one of its internals.
+    let (nrows, ncols) = m.shape();
+    if nrows != ncols {
+        return Err(EngineError::Math(format!(
+            "charpoly: requires a square matrix, got {nrows}×{ncols}"
+        )));
+    }
+    let x = m.get(0, 0).context().symbol(name.as_str());
+    from_ex(&m.char_poly(&x).map_err(math)?)
+}
+
+/// The square-matrix operand of `det`, `eigenvalues`, `charpoly` and `trace`: a vector is refused — a one-row
 /// matrix is not a square matrix as typed. A non-square matrix is refused by symplex itself.
 fn square_matrix(arg: &Expr, settings: &EvalSettings, op: &str) -> Result<Matrix, EngineError> {
     let (_, m, is_vector) = matrix_arg(arg, settings)?;

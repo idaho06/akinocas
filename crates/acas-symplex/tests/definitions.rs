@@ -183,7 +183,6 @@ fn a_free_name_in_a_body_is_captured() {
 
 /// The canonical text of Simplify on `expr` in `order`, under `x := 3` and two helpers.
 fn with_x_defined(expr: &str, order: EvalOrder) -> String {
-    let canon = |text: &str| parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
     let defs = [
         ("x", "3"),
         (
@@ -194,8 +193,29 @@ fn with_x_defined(expr: &str, order: EvalOrder) -> String {
             "newton_iter(u, t, t0, n)",
             "iterates(t - u/diff(u, t), t, t0, n)",
         ),
-    ]
-    .map(|(target, value)| (canon(target), canon(value)));
+    ];
+    in_order(&defs, expr, order)
+}
+
+#[test]
+fn a_defined_variable_does_not_break_a_helper_that_binds_it() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        for (input, expected) in [
+            ("diff(x^2, x)", "6"),
+            ("tangent(x^2, x, 1)", "5"),
+            ("newton_iter(x^2 - 2, x, 1, 2)", "[1, 3/2, 17/12]"),
+        ] {
+            assert_eq!(with_x_defined(input, order), expected, "{input} {order:?}");
+        }
+    }
+}
+
+// A generator index that an argument also names.
+
+/// The canonical text of Simplify on `expr` in `order`, under `defs`.
+fn in_order(defs: &[(&str, &str)], expr: &str, order: EvalOrder) -> String {
+    let canon = |text: &str| parse_canonical(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+    let defs: Vec<(Expr, Expr)> = defs.iter().map(|(t, v)| (canon(t), canon(v))).collect();
     let mut req = request(
         EngineOp::Simplify {
             expr: canon(expr),
@@ -213,14 +233,89 @@ fn with_x_defined(expr: &str, order: EvalOrder) -> String {
 }
 
 #[test]
-fn a_defined_variable_does_not_break_a_helper_that_binds_it() {
+fn an_argument_is_not_captured_by_a_generator_index() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(&[("h(p)", "vector(r + p, r, 3)")], "h(r)", order),
+            in_order(&[], "[r + 1, r + 2, r + 3]", order),
+            "{order:?}"
+        );
+        // An integral captures its argument.
+        assert_eq!(
+            in_order(&[("sp(u, v)", "int(u*v, x, 0, 1)")], "sp(x, x)", order),
+            "1/3",
+            "{order:?}"
+        );
+    }
+}
+
+// Matrices whose rows are computed, and determinants inside a list generator.
+
+#[test]
+fn a_named_matrix_of_computed_rows_has_a_determinant() {
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(
+                &[("C", "transpose([[1, 0]*(1/sqrt(2)), [0, 1]])")],
+                "det(C)",
+                order
+            ),
+            in_order(&[], "sqrt(2)/2", order),
+            "{order:?}"
+        );
+        assert_eq!(
+            in_order(&[("M", "[[1, 0]*2, [0, 1]]")], "det(transpose(M))", order),
+            "2",
+            "{order:?}"
+        );
+    }
+}
+
+#[test]
+fn a_determinant_inside_nested_generators_is_evaluated() {
+    let defs = [
+        ("A", "[[1, 2, 0], [0, 1, 3], [4, 0, 1]]"),
+        (
+            "submat(m, p, q)",
+            "vector(vector(element(m, j + piecewise(1, j >= p, 0), \
+             k + piecewise(1, k >= q, 0)), k, dimension(m) - 1), j, dimension(m) - 1)",
+        ),
+        ("cofac(m, p, q)", "(-1)^(p + q)*det(submat(m, p, q))"),
+    ];
+    for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
+        assert_eq!(
+            in_order(&defs, "vector(vector(cofac(A, r, c), c, 3), r, 3)", order),
+            in_order(&defs, "det(A)*transpose(A^(-1))", order),
+            "{order:?}"
+        );
+    }
+}
+
+// A piecewise with list values: its conditions are decided, never simplified as values.
+
+#[test]
+fn a_piecewise_with_list_values_takes_the_value_of_the_condition_that_holds() {
     for order in [EvalOrder::Whole, EvalOrder::InnermostFirst] {
         for (input, expected) in [
-            ("diff(x^2, x)", "6"),
-            ("tangent(x^2, x, 1)", "5"),
-            ("newton_iter(x^2 - 2, x, 1, 2)", "[1, 3/2, 17/12]"),
+            ("piecewise([1, 2], 1 = 2, [3, 4])", "[3, 4]"),
+            ("piecewise([1, 2], 1 = 1, [3, 4])", "[1, 2]"),
+            ("piecewise([1, 2], 2 < 1, [3, 4], 1 < 2, [5, 6])", "[3, 4]"),
+            (
+                "vector(piecewise([1, 2], r = 2, [3, 4]), r, 3)",
+                "[[3, 4], [1, 2], [3, 4]]",
+            ),
+            // Nothing to select, or a condition that cannot be decided: the call stays.
+            ("piecewise([1, 2], 1 = 2)", "piecewise([1, 2], 1 = 2)"),
+            (
+                "piecewise([1, 2], r = 2, [3, 4])",
+                "piecewise([1, 2], r = 2, [3, 4])",
+            ),
         ] {
-            assert_eq!(with_x_defined(input, order), expected, "{input} {order:?}");
+            assert_eq!(
+                in_order(&[], input, order),
+                acas_expr::print_canonical(&parse_canonical(expected).expect("canonical")),
+                "{input} {order:?}"
+            );
         }
     }
 }

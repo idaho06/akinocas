@@ -7,6 +7,7 @@ use acas_engine::{
     SimplifyOptions, TrigMode,
 };
 use acas_expr::build::{add, int, mul, neg, sym};
+use acas_expr::names::is_piecewise_function;
 use acas_expr::{Expr, Head, Name};
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
@@ -15,8 +16,8 @@ use symplex::prelude::Ex;
 use symplex::tree::ExprTree;
 
 use crate::context::{
-    all_names, declare, declared_context, declared_in_request, free_names, from_ex, math,
-    new_context, single_var, to_ex,
+    all_names, declare, declared_context, declared_in_request, free_names, from_ex,
+    has_free_variable, math, new_context, single_var, to_ex,
 };
 use crate::{present, to_tree};
 
@@ -61,7 +62,7 @@ pub(crate) fn run(
 
 /// The distinct warning texts collected during the walk, joined by `"; "`; `None` when the
 /// walk collected none, so two fallbacks in one expression warn once.
-fn joined_warnings(warnings: &[String]) -> Option<String> {
+pub(crate) fn joined_warnings(warnings: &[String]) -> Option<String> {
     let mut seen = BTreeSet::new();
     let distinct: Vec<&str> = warnings
         .iter()
@@ -130,6 +131,9 @@ fn simplify_one(
     if let Expr::Node(head, children) = expr
         && contains_matrix(expr)
     {
+        if matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str())) {
+            return simplify_piecewise(expr, head, children, options, settings);
+        }
         let children = children
             .iter()
             .map(|child| simplify_one(child, options, settings))
@@ -173,6 +177,60 @@ fn simplify_one(
         None => expr,
     };
     Ok(present(expr))
+}
+
+/// A `piecewise` with list values. Its conditions are decided, never simplified as values, since
+/// a condition simplified to a truth value does not convert back to a condition: the first one
+/// between numbers that holds, with every earlier one false, selects its value, and so does the
+/// `else` value when all are false. Otherwise the call stays, its values simplified.
+fn simplify_piecewise(
+    node: &Expr,
+    head: &Head,
+    args: &[Expr],
+    options: &SimplifyOptions,
+    settings: &EvalSettings,
+) -> Result<Expr, EngineError> {
+    let (pairs, otherwise) = args.as_chunks::<2>();
+    let mut open = false;
+    for [value, condition] in pairs {
+        match decide(condition, settings) {
+            Some(true) => return simplify_one(value, options, settings),
+            Some(false) => {}
+            // No later condition selects a value once one is undecided.
+            None => {
+                open = true;
+                break;
+            }
+        }
+    }
+    if !open {
+        return match otherwise {
+            [value] => simplify_one(value, options, settings),
+            _ => Ok(node.clone()),
+        };
+    }
+    // Values are at the even positions, the `else` value included.
+    let args = args
+        .iter()
+        .enumerate()
+        .map(|(i, arg)| {
+            if i % 2 == 0 {
+                simplify_one(arg, options, settings)
+            } else {
+                Ok(arg.clone())
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Expr::Node(head.clone(), args))
+}
+
+/// Whether a condition between numbers holds; `None` when it has a free variable or Check
+/// cannot tell.
+fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
+    if has_free_variable(condition) {
+        return None;
+    }
+    super::check::verdict_of(&super::check::run(condition, settings).ok()?)
 }
 
 /// Whether `expr` is or contains a `Vector` or `Matrix` node (such a subtree has no symplex

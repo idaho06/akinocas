@@ -3,14 +3,14 @@
 //! — "depends on …" when it fails at some value of its variables, "could not decide" otherwise.
 
 use acas_engine::{Capability, EngineError, EngineOutput, EngineResponse, EvalSettings, OpKind};
-use acas_expr::build::sym;
+use acas_expr::build::{eq, sym};
 use acas_expr::names::ANGLE_FUNCTIONS;
 use acas_expr::{Expr, Head};
 use symplex::eq::Equation;
 use symplex::expr::Ex;
 use symplex::tree::ExprTree;
 
-use super::any_node;
+use super::{any_node, same_shape_cells};
 use crate::context::{declared_context, free_names, has_free_variable, to_ex};
 
 /// What Check can do: the operation itself.
@@ -18,9 +18,9 @@ pub(crate) fn capabilities() -> Vec<Capability> {
     vec![Capability::Op(OpKind::Check)]
 }
 
-/// Decides the relation `expr`: `=`, `≠` between numbers, and inequalities between
-/// numbers are decided; anything else is echoed with a note. Anything that is not a relation is
-/// refused.
+/// Decides the relation `expr`: `=`, cell by cell between vectors or matrices of one shape,
+/// `≠` between numbers, and inequalities between numbers are decided; anything else is echoed
+/// with a note. Anything that is not a relation is refused.
 pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
     let Expr::Node(head, children) = expr else {
         return Err(not_a_relation());
@@ -34,6 +34,11 @@ pub(crate) fn run(expr: &Expr, settings: &EvalSettings) -> EngineResponse {
         ));
     };
     let ctx = declared_context(expr, settings)?;
+    if *head == Head::Eq
+        && let Some(cells) = same_shape_cells(lhs, rhs)
+    {
+        return check_cells(expr, &cells, &ctx, settings);
+    }
     match head {
         Head::Eq => check_eq(expr, lhs, rhs, &ctx, settings),
         Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
@@ -70,6 +75,34 @@ fn check_eq(
     } else if identity == Some(false) {
         echo(expr, &depends_note(expr))
     } else if expands_to_zero(expr, &difference, ctx) {
+        verdict(true)
+    } else {
+        echo(expr, "could not decide")
+    }
+}
+
+/// `=` between two vectors or matrices of one shape: true when every pair of `cells` is, false
+/// when one pair is false, whatever the others are, and else undecided.
+fn check_cells(
+    expr: &Expr,
+    cells: &[(&Expr, &Expr)],
+    ctx: &symplex::context::Context,
+    settings: &EvalSettings,
+) -> EngineResponse {
+    let mut all_true = true;
+    for &(lhs, rhs) in cells {
+        let relation = eq(lhs.clone(), rhs.clone());
+        let output = match same_shape_cells(lhs, rhs) {
+            Some(inner) => check_cells(&relation, &inner, ctx, settings)?,
+            None => check_eq(&relation, lhs, rhs, ctx, settings)?,
+        };
+        match verdict_of(&output) {
+            Some(true) => {}
+            Some(false) => return verdict(false),
+            None => all_true = false,
+        }
+    }
+    if all_true {
         verdict(true)
     } else {
         echo(expr, "could not decide")
@@ -145,6 +178,15 @@ fn verdict(ok: bool) -> EngineResponse {
         note: None,
         warning: None,
     })
+}
+
+/// Whether the relation of a Check `output` holds; `None` when it is undecided, which is an echo
+/// with a note.
+pub(crate) fn verdict_of(output: &EngineOutput) -> Option<bool> {
+    match (&output.note, output.results.as_slice()) {
+        (None, [result]) => Some(*result == sym("true")),
+        _ => None,
+    }
 }
 
 /// The relation echoed unchanged, with `note`.

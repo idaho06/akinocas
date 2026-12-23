@@ -67,7 +67,7 @@ Test-only crates (`insta`, `proptest`, `skrifa` in `acas-render`) are listed in 
   before each event and keeps only the pending prefix, the text swallow and Alt-alone.
 - `AppState` gains `selection: Option<Path>`, `form: Option<FormState>`,
   `return_mode` and a busy state based on the pending job. The runtime runs engine jobs on a
-  thread and drains the replies each frame; `Esc` cancels through `Effect::CancelEngine`.
+  thread and drains the replies on each wake-up, also while the window is hidden; `Esc` cancels through `Effect::CancelEngine`.
 
 ## 4. Core types
 
