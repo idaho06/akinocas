@@ -334,3 +334,19 @@ fn a_condition_between_lists_of_different_shapes_is_false() {
     );
     assert_eq!(common::canonical_one(out), "2");
 }
+
+#[test]
+fn an_undefined_side_against_a_list_is_undefined() {
+    for relation in [
+        "[1, 2] = 0/0",
+        "0/0 = [1, 2]",
+        "[1, 2] /= 0/0",
+        "[1, 2] = x + 0/0",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "undefined"),
+            "{relation}"
+        );
+    }
+}
