@@ -43,6 +43,24 @@ fn a_large_comb_stays_unevaluated() {
 }
 
 #[test]
+fn a_comb_with_k_near_n_takes_the_shorter_product() {
+    // `comb(n, k) = comb(n, n - k)`: the cap bounds the factors multiplied, not `k`.
+    assert_eq!(canonical_one(run_simplify("comb(2000, 1999)")), "2000");
+    assert_eq!(
+        canonical_one(run_simplify("comb(10^30, 10^30 - 1)")),
+        "1000000000000000000000000000000"
+    );
+}
+
+#[test]
+fn a_comb_with_both_products_beyond_the_cap_stays_unevaluated() {
+    assert_eq!(
+        canonical_one(run_simplify("comb(3000, 1001)")),
+        "comb(3000, 1001)"
+    );
+}
+
+#[test]
 fn a_comb_beyond_the_range_is_zero_whatever_its_size() {
     assert_eq!(canonical_one(run_simplify("comb(5, 5000)")), "0");
 }
