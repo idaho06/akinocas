@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A matrix times a vector stays a vector in a longer product: `M . v . w` and `M . v . M`
+  answer instead of failing with a shape error.
+- `check` compares vectors and matrices of different shapes (`[1,2] = [1,2,3]` is false), decides
+  `/=` between them, and no longer answers them with an internal error. A relation whose shapes
+  are not known says "could not decide", and `<`, `>`, `<=` and `>=` refuse lists in plain words.
+- `comb(n, k)` evaluates when `k` is close to `n`, as in `comb(2000, 1999)`.
+- Saving to a bare file name syncs the directory too.
+
+### Changed
+
+- `check` answers "undefined" when a side is undefined, so `0/0 = 0/0` is no longer true, and
+  `simplify` leaves a `piecewise` with such a condition as typed.
+- A matrix times a vector no longer acts as a column, so `M . v . [[1,1]]` is a shape error. For
+  the outer product, write the column as a matrix: `[[1],[2]] . [[1,1]]`.
+
+One case of a 1.1.1 known issue changes: a `check` that compares a `piecewise` with list values
+directly, as in `check(piecewise([1,2], 1=1) = [1,2])`, says "could not decide". Arithmetic on
+such a `piecewise` still shows the internal error.
+
 ## 1.1.1 — 2026-12-22
 
 ### Fixed

@@ -127,9 +127,10 @@ fn simplify_one(
 ) -> Result<Expr, EngineError> {
     // A vector or matrix — or any node with one below it (an echoed singular matrix power, a
     // sum of a matrix and a scalar) — has no symplex tree: it is simplified structurally, entry
-    // by entry, keeping its head and shape.
+    // by entry, keeping its head and shape. So is a node holding a `piecewise` with an undefined
+    // condition: symplex would decide that condition and drop its case.
     if let Expr::Node(head, children) = expr
-        && contains_matrix(expr)
+        && (contains_matrix(expr) || has_undefined_condition(expr, settings))
     {
         if matches!(head, Head::Fn(name) if is_piecewise_function(name.as_str())) {
             return simplify_piecewise(expr, head, children, options, settings);
@@ -222,6 +223,26 @@ fn simplify_piecewise(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Expr::Node(head.clone(), args))
+}
+
+/// Whether `expr` is or contains a `piecewise` with a condition that has an undefined side.
+fn has_undefined_condition(expr: &Expr, settings: &EvalSettings) -> bool {
+    let undefined = |condition: &Expr| {
+        let Expr::Node(head, sides) = condition else {
+            return false;
+        };
+        head.is_relation()
+            && declared_context(condition, settings).is_ok_and(|ctx| {
+                sides.iter().any(|side| {
+                    to_ex(&ctx, side, settings).is_ok_and(|ex| super::check::is_undefined(&ex))
+                })
+            })
+    };
+    super::any_node(expr, &|node| {
+        matches!(node, Expr::Node(Head::Fn(name), args)
+            if is_piecewise_function(name.as_str())
+                && args.iter().skip(1).step_by(2).any(undefined))
+    })
 }
 
 /// Whether a condition between numbers holds; `None` when it has a free variable or Check

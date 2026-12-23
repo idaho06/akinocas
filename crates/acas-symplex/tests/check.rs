@@ -202,3 +202,151 @@ fn an_undecided_cell_echoes_the_matrix_relation() {
         format!("{} | could not decide", print_canonical(&typed(relation)))
     );
 }
+
+// ---- Undefined sides ----
+
+/// The "result | note" of an echo of `relation` with `note`.
+fn echoed(relation: &str, note: &str) -> String {
+    format!("{} | {note}", print_canonical(&typed(relation)))
+}
+
+#[test]
+fn a_relation_with_an_undefined_side_is_undefined() {
+    for relation in [
+        "0/0 = 0/0",
+        "0/0 /= 0/0",
+        "0/0 = 1",
+        "0/0 /= 1",
+        "x + 0/0 = x + 0/0",
+        "x + 0/0 /= 1",
+        "inf - inf = inf - inf",
+        "0/0 < 1",
+        "[0/0, 1] = [0/0, 1]",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "undefined"),
+            "{relation}"
+        );
+    }
+}
+
+#[test]
+fn an_infinity_equals_itself() {
+    assert_eq!(check("-", "1/0 = 1/0"), "true | -");
+    assert_eq!(check("-", "inf = inf"), "true | -");
+}
+
+#[test]
+fn a_false_cell_decides_next_to_an_undefined_one() {
+    assert_eq!(check("-", "[0/0, 1] = [0/0, 2]"), "false | -");
+}
+
+#[test]
+fn an_undefined_condition_chooses_no_piecewise_value() {
+    for (input, start) in [
+        ("piecewise(1, 0/0 = 0/0, 2)", "piecewise("),
+        ("10 + piecewise(1, 0/0 = 0/0, 2)", "10 + piecewise("),
+    ] {
+        let out = common::run(
+            EngineOp::Simplify {
+                expr: typed(input),
+                options: Default::default(),
+            },
+            EvalSettings::default(),
+        );
+        let text = common::canonical_one(out);
+        assert!(text.starts_with(start), "{input}: {text}");
+    }
+}
+
+// ---- Vectors and matrices of different or unknown shapes ----
+
+#[test]
+fn lists_of_different_shapes_are_not_equal() {
+    for relation in [
+        "[1, 2] = [1, 2, 3]",
+        "[1, 2] = 3",
+        "3 = [1, 2]",
+        "[[1, 2], [3, 4]] = [[1], [2]]",
+        "[] = [1]",
+        // Lists of lists with rows of different lengths are compared entry by entry.
+        "[[1, 2], [3]] = [[1], [2, 3]]",
+    ] {
+        assert_eq!(check("-", relation), "false | -", "{relation}");
+    }
+}
+
+#[test]
+fn not_equal_between_lists_is_the_opposite_of_equal() {
+    for (relation, expected) in [
+        ("[1, 2] /= [1, 3]", "true | -"),
+        ("[1, 2] /= 3", "true | -"),
+        ("[1, 2] /= [1, 2, 3]", "true | -"),
+        ("[x, 2] /= [x, 3]", "true | -"),
+        ("[1, 2] /= [1, 2]", "false | -"),
+        ("[[1, 2], [3, 4]] /= [[1, 2], [3, 4]]", "false | -"),
+    ] {
+        assert_eq!(check("-", relation), expected, "{relation}");
+    }
+}
+
+#[test]
+fn a_list_of_unknown_shape_is_not_decided() {
+    for relation in [
+        "[[1]] = [1]",
+        "x = [1, 2]",
+        "[1, 2] + 1 = 3",
+        "[[1, 2], [2, 4]]^(-1) = 1",
+        "[[1, 2], [2, 4]]^(-1) /= 1",
+        "[x] /= [y]",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "could not decide"),
+            "{relation}"
+        );
+    }
+}
+
+#[test]
+fn vectors_and_matrices_have_no_order() {
+    for relation in ["[1, 2] < [1, 3]", "[1, 2] >= 3", "x < [1, 2]"] {
+        let response = run(EvalSettings::default(), typed(relation));
+        let Err(EngineError::Unsupported(message)) = response else {
+            panic!("{relation}: {response:?}");
+        };
+        assert_eq!(
+            message, "Check cannot order vectors or matrices",
+            "{relation}"
+        );
+    }
+}
+
+#[test]
+fn a_condition_between_lists_of_different_shapes_is_false() {
+    let out = common::run(
+        EngineOp::Simplify {
+            expr: typed("piecewise(1, [1, 2] = [1, 2, 3], 2)"),
+            options: Default::default(),
+        },
+        EvalSettings::default(),
+    );
+    assert_eq!(common::canonical_one(out), "2");
+}
+
+#[test]
+fn an_undefined_side_against_a_list_is_undefined() {
+    for relation in [
+        "[1, 2] = 0/0",
+        "0/0 = [1, 2]",
+        "[1, 2] /= 0/0",
+        "[1, 2] = x + 0/0",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "undefined"),
+            "{relation}"
+        );
+    }
+}

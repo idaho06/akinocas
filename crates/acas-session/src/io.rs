@@ -24,7 +24,7 @@ const MAX_TEMP_ATTEMPTS: u32 = 100_000;
 /// the rename so the rename itself is durable. On any error the temporary file is removed
 /// and `path` is left as it was.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path.parent().unwrap_or(path);
+    let dir = parent_dir(path);
     let name = path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
@@ -49,6 +49,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         sync_dir(dir);
     }
     result
+}
+
+/// The directory holding `path`. [`Path::parent`] gives an empty path for a bare file name, which
+/// cannot be opened to sync it, so that is `.`.
+fn parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
 }
 
 /// Creates the temporary file for `name` in `dir` exclusively, and returns its path and open
@@ -108,5 +117,24 @@ impl Session {
     pub fn load_from(path: &Path) -> Result<Session, FileError> {
         let text = std::fs::read_to_string(path).map_err(io_error)?;
         Session::from_json(&text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The directory that is synced after a write.
+
+    use std::path::Path;
+
+    use super::parent_dir;
+
+    #[test]
+    fn a_bare_file_name_is_in_the_current_directory() {
+        assert_eq!(parent_dir(Path::new("a.acas")), Path::new("."));
+    }
+
+    #[test]
+    fn a_longer_path_is_in_its_parent() {
+        assert_eq!(parent_dir(Path::new("dir/a.acas")), Path::new("dir"));
     }
 }
