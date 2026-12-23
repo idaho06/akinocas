@@ -143,9 +143,7 @@ fn eval_neg(child: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> 
 
 /// The running product of a `Mul`: a scalar, or a matrix with whether it came from a vector.
 /// A vector-flagged matrix always has exactly one row: a vector is one row by default, and a
-/// matrix * vector product is kept transposed to a row. The product therefore continues left
-/// to right from a plain vector, and a vector-flagged accumulator times a vector is the dot
-/// product, with no shape test on the row count.
+/// matrix * vector product is kept transposed to a row.
 enum Acc {
     Scalar(Ex),
     Mat(Matrix, bool),
@@ -163,8 +161,7 @@ enum Operand<'a> {
 /// matrix operands multiply left to right with `matmul`, in the typed order. A vector operand
 /// is one row by default, a column when it stands to the right of a matrix (`M*v`), and
 /// against another vector the dot product, a scalar (`v*w`). A matrix * vector product is
-/// itself a plain vector (see [`Acc`]), so a longer product continues left to right from it:
-/// `M*v*w` is `(M*v)` dot `w`.
+/// itself a vector (see [`Acc`]), so `M*v*w` is `(M*v)` dot `w`.
 fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(node, settings)?;
     let mut acc: Option<Acc> = None;
@@ -211,8 +208,7 @@ fn combine(
                         // vector * vector: the dot product, a scalar.
                         Acc::Scalar(product.get(0, 0).clone())
                     } else {
-                        // matrix * vector: the one-column product transposed to a row, the
-                        // shape a vector-flagged accumulator always has.
+                        // matrix * vector: the product transposed to a row.
                         Acc::Mat(product.transpose(), true)
                     }
                 }
