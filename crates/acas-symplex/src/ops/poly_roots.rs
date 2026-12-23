@@ -14,6 +14,7 @@
 
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
+use symplex::num_integer::Integer;
 use symplex::tree::ExprTree;
 
 /// The distinct roots of `poly = 0` in `var`, or `None` when they cannot all be given: `poly`
@@ -117,13 +118,8 @@ fn exponent_gcd(c: &[Ex]) -> usize {
     c.iter()
         .enumerate()
         .filter(|(_, coeff)| !coeff.is_zero_structural())
-        .fold(0, |g, (e, _)| gcd(g, e))
+        .fold(0, |g, (e, _)| Integer::gcd(&g, &e))
         .max(1)
-}
-
-/// The gcd of `a` and `b`; `gcd(0, b) = b`.
-fn gcd(a: usize, b: usize) -> usize {
-    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 /// The roots of a factor that is a polynomial in `var^k`, k > 1, by the substitution

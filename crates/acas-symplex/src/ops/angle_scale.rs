@@ -10,10 +10,10 @@ use acas_expr::{Expr, substitute};
 use num_bigint::BigInt;
 use symplex::context::Context;
 use symplex::expr::Ex;
+use symplex::num_integer::Integer;
 
 use crate::context::{from_ex, linear_angle_terms, new_context, to_ex};
 
-use super::integers::{gcd, lcm};
 use super::simplify::numeric_value;
 
 /// An equation rewritten in the scaled unknown `c x`.
@@ -52,8 +52,8 @@ impl AngleScale {
             }
             let ratio = from_ex(&(term.clone() / first.clone()).simplify()).ok()?;
             let ratio = numeric_value(&ratio)?;
-            numerator = gcd(&numerator, ratio.numer());
-            denominator = lcm(&denominator, ratio.denom());
+            numerator = Integer::gcd(&numerator, ratio.numer());
+            denominator = Integer::lcm(&denominator, ratio.denom());
         }
         let numerator = if sign < 0.0 { -numerator } else { numerator };
         let ratio = div(Expr::Int(numerator), Expr::Int(denominator));

@@ -12,7 +12,7 @@
 //! operand of a matrix product it is a column, and `vector * vector` is the dot product, a
 //! scalar.
 
-use acas_engine::{Capability, EngineError, EvalSettings};
+use acas_engine::{EngineError, EvalSettings};
 use acas_expr::build::{
     self, add, eq, int, matrix as matrix_node, mul, neg, pow, sym, vector as vector_node,
 };
@@ -93,11 +93,6 @@ fn may_evaluate(expr: &Expr) -> bool {
         Expr::Node(_, children) => has_matrix_operand(children),
         _ => false,
     }
-}
-
-/// What this pass adds to the engine's capabilities: nothing.
-pub(crate) fn capabilities() -> Vec<Capability> {
-    Vec::new()
 }
 
 // ---------------------------------------------------------------- Add

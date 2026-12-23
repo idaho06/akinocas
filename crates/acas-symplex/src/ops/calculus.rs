@@ -13,7 +13,7 @@
 use super::any_node;
 use std::collections::BTreeSet;
 
-use acas_engine::{Capability, EngineError, EvalSettings, VarDomain};
+use acas_engine::{EngineError, EvalSettings, VarDomain};
 use acas_expr::build::{add, int, mul, neg, sym};
 use acas_expr::exact_number;
 use acas_expr::free_variables;
@@ -62,11 +62,6 @@ pub(crate) fn eval(
         }
         _ => Ok(expr),
     }
-}
-
-/// What this pass adds to the engine's capabilities: nothing.
-pub(crate) fn capabilities() -> Vec<Capability> {
-    Vec::new()
 }
 
 /// A calculus node whose body (child 0) is a vector or a matrix, mapped element by element:

@@ -146,8 +146,6 @@ impl Engine for SymplexEngine {
             ops::solve::capabilities(),
             ops::solve_general::capabilities(),
             ops::check::capabilities(),
-            ops::calculus::capabilities(),
-            ops::matrix::capabilities(),
         ];
         Capabilities(all.into_iter().flatten().collect())
     }
