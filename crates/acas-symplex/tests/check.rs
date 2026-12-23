@@ -202,3 +202,55 @@ fn an_undecided_cell_echoes_the_matrix_relation() {
         format!("{} | could not decide", print_canonical(&typed(relation)))
     );
 }
+
+// ---- Undefined sides ----
+
+/// The "result | note" of an echo of `relation` with `note`.
+fn echoed(relation: &str, note: &str) -> String {
+    format!("{} | {note}", print_canonical(&typed(relation)))
+}
+
+#[test]
+fn a_relation_with_an_undefined_side_is_undefined() {
+    for relation in [
+        "0/0 = 0/0",
+        "0/0 /= 0/0",
+        "0/0 = 1",
+        "0/0 /= 1",
+        "x + 0/0 = x + 0/0",
+        "x + 0/0 /= 1",
+        "inf - inf = inf - inf",
+        "0/0 < 1",
+        "[0/0, 1] = [0/0, 1]",
+    ] {
+        assert_eq!(
+            check("-", relation),
+            echoed(relation, "undefined"),
+            "{relation}"
+        );
+    }
+}
+
+#[test]
+fn an_infinity_equals_itself() {
+    assert_eq!(check("-", "1/0 = 1/0"), "true | -");
+    assert_eq!(check("-", "inf = inf"), "true | -");
+}
+
+#[test]
+fn a_false_cell_decides_next_to_an_undefined_one() {
+    assert_eq!(check("-", "[0/0, 1] = [0/0, 2]"), "false | -");
+}
+
+#[test]
+fn an_undefined_condition_chooses_no_piecewise_value() {
+    let out = common::run(
+        EngineOp::Simplify {
+            expr: typed("piecewise(1, 0/0 = 0/0, 2)"),
+            options: Default::default(),
+        },
+        EvalSettings::default(),
+    );
+    let text = common::canonical_one(out);
+    assert!(text.starts_with("piecewise("), "{text}");
+}
