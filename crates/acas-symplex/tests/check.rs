@@ -244,13 +244,18 @@ fn a_false_cell_decides_next_to_an_undefined_one() {
 
 #[test]
 fn an_undefined_condition_chooses_no_piecewise_value() {
-    let out = common::run(
-        EngineOp::Simplify {
-            expr: typed("piecewise(1, 0/0 = 0/0, 2)"),
-            options: Default::default(),
-        },
-        EvalSettings::default(),
-    );
-    let text = common::canonical_one(out);
-    assert!(text.starts_with("piecewise("), "{text}");
+    for (input, start) in [
+        ("piecewise(1, 0/0 = 0/0, 2)", "piecewise("),
+        ("10 + piecewise(1, 0/0 = 0/0, 2)", "10 + piecewise("),
+    ] {
+        let out = common::run(
+            EngineOp::Simplify {
+                expr: typed(input),
+                options: Default::default(),
+            },
+            EvalSettings::default(),
+        );
+        let text = common::canonical_one(out);
+        assert!(text.starts_with(start), "{input}: {text}");
+    }
 }
