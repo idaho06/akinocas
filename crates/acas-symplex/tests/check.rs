@@ -350,3 +350,28 @@ fn an_undefined_side_against_a_list_is_undefined() {
         );
     }
 }
+
+#[test]
+fn an_undecided_check_echoes_the_relation_as_asked() {
+    // The echo is the relation with its integer calls evaluated, in the session's angle unit.
+    let degree = EvalSettings {
+        angle_unit: AngleUnit::Degree,
+        ..EvalSettings::default()
+    };
+    for (input, expected) in [
+        ("sin(x) = 1/2", "sin(x) = 1/2"),
+        ("sin(2*x + 30) = gcd(4, 6)", "sin(2*x + 30) = 2"),
+        ("asin(x) = 30", "asin(x) = 30"),
+        (
+            "x = gcd(4, 6) + det([[1, 2], [3, 4]])",
+            "x = 2 + det([[1, 2], [3, 4]])",
+        ),
+    ] {
+        for settings in [EvalSettings::default(), degree.clone()] {
+            let output = run(settings, typed(input)).expect("an undecided check answers");
+            assert_eq!(output.results.len(), 1, "{input}");
+            assert_eq!(print_canonical(&output.results[0]), expected, "{input}");
+            assert!(output.note.is_some(), "{input}");
+        }
+    }
+}
