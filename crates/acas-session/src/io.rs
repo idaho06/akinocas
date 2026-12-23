@@ -110,3 +110,22 @@ impl Session {
         Session::from_json(&text)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The directory that is synced after a write.
+
+    use std::path::Path;
+
+    use super::parent_dir;
+
+    #[test]
+    fn a_bare_file_name_is_in_the_current_directory() {
+        assert_eq!(parent_dir(Path::new("a.acas")), Path::new("."));
+    }
+
+    #[test]
+    fn a_longer_path_is_in_its_parent() {
+        assert_eq!(parent_dir(Path::new("dir/a.acas")), Path::new("dir"));
+    }
+}
