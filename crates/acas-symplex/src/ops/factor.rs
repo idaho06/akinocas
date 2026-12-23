@@ -234,7 +234,7 @@ fn rational_parts(
         Some(v) => inner.factor(&ctx.symbol(v)),
         None => inner.factor_all(),
     };
-    let changed = from_ex(&factored)? != from_ex(&inner)?;
+    let changed = factored != inner;
     let factors = flatten_top(to_expr(&factored)?);
     let content = content_of(&gcd)?;
     Ok((content, factors, changed))

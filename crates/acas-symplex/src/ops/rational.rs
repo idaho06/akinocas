@@ -14,7 +14,6 @@ use symplex::context::Context;
 use symplex::prelude::Ex;
 
 use crate::context::from_ex;
-use crate::ops::simplify::numeric_value;
 use crate::to_tree;
 
 /// A cancelled fraction can come back larger than its input — `ratsimp` multiplies out a
@@ -177,7 +176,7 @@ fn not_lowest_terms(part: &Part, cancelled: &Ex) -> bool {
 /// Whether the constant `g` is a rational number of absolute value greater than one — a
 /// common integer factor of the numerator's and denominator's contents.
 fn constant_factor_gt_one(g: &Ex) -> bool {
-    let Some(q) = from_ex(g).ok().and_then(|e| numeric_value(&e)) else {
+    let Some(q) = g.as_rational() else {
         return false;
     };
     // |numerator| > denominator, without pulling in a trait: `magnitude` is the BigUint.

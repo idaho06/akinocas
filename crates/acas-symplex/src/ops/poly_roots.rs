@@ -15,13 +15,12 @@
 use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 use symplex::num_integer::Integer;
-use symplex::tree::ExprTree;
 
 /// The distinct roots of `poly = 0` in `var`, or `None` when they cannot all be given: `poly`
 /// not a non-constant polynomial in `var`, a factor whose roots no formula gives (degree above
 /// 4 once it is reduced by the xᵏ substitution), or any factor whose roots are not found. The
-/// factors are solved in `factor_list`'s order, and a root whose tree equals one already
-/// collected is skipped, so a factor's repeated root appears once.
+/// factors are solved in `factor_list`'s order, and a root equal to one already collected is
+/// skipped, so a factor's repeated root appears once.
 pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
     if matches!(poly.degree(var), None | Some(0)) {
         return None;
@@ -35,18 +34,14 @@ pub(crate) fn symbolic_poly_roots(poly: &Ex, var: &Ex) -> Option<Vec<Ex>> {
     for factor in &factors {
         roots.extend(factor_roots(factor, var)?);
     }
-    Some(distinct_by_tree(roots))
+    Some(distinct(roots))
 }
 
-/// The items whose `to_tree()` was not seen before, keeping the first occurrence and its
-/// order.
-fn distinct_by_tree(items: Vec<Ex>) -> Vec<Ex> {
-    let mut seen: Vec<ExprTree> = Vec::new();
+/// The items not seen before, keeping the first occurrence and its order.
+fn distinct(items: Vec<Ex>) -> Vec<Ex> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        let tree = item.to_tree();
-        if !seen.contains(&tree) {
-            seen.push(tree);
+        if !out.contains(&item) {
             out.push(item);
         }
     }
@@ -61,7 +56,7 @@ fn distinct_by_tree(items: Vec<Ex>) -> Vec<Ex> {
 /// symplex's `RootOf` roots — and only when the sum of the degrees of the distinct
 /// irreducible factors of `factor_list(var)` exceeds the number of distinct
 /// `symplex_roots`: symplex then reported success with fewer roots than the polynomial has,
-/// as for `x^6 + p*x^3 + q` (2 of 6). Factors and roots are told apart by `to_tree()`, and a
+/// as for `x^6 + p*x^3 + q` (2 of 6). A
 /// factor whose degree in `var` is not found adds nothing to the sum. When the rule fires
 /// but [`symbolic_poly_roots`] finds no roots, `None` is returned as well, so the caller
 /// keeps symplex's answer — never a worse one.
@@ -69,22 +64,18 @@ pub(crate) fn complete_roots(equation: &Ex, var: &Ex, symplex_roots: &[Ex]) -> O
     if matches!(equation.degree(var), None | Some(0)) {
         return None;
     }
-    let var_tree = var.to_tree();
-    let symbolic_coefficients = equation
-        .free_symbols()
-        .iter()
-        .any(|symbol| symbol.to_tree() != var_tree);
+    let symbolic_coefficients = equation.free_symbols().iter().any(|symbol| symbol != var);
     if !symbolic_coefficients {
         return None;
     }
     let (_content, factors) = equation.factor_list(var);
     let mut factor_degree_sum = 0;
-    for factor in distinct_by_tree(factors.into_iter().map(|(factor, _)| factor).collect()) {
+    for factor in distinct(factors.into_iter().map(|(factor, _)| factor).collect()) {
         if let Some(degree) = factor.degree(var) {
             factor_degree_sum += degree;
         }
     }
-    if factor_degree_sum > distinct_by_tree(symplex_roots.to_vec()).len() {
+    if factor_degree_sum > distinct(symplex_roots.to_vec()).len() {
         return symbolic_poly_roots(equation, var);
     }
     None

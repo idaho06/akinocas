@@ -84,12 +84,9 @@ fn split_part(
         collect_radicals(&from_ex(root)?, &mut radicals);
     }
     let mut extension: Vec<Ex> = Vec::new();
-    let mut seen: Vec<ExprTree> = Vec::new();
     for radical in &radicals {
         let e = to_ex(ctx, radical, settings)?;
-        let tree = e.to_tree();
-        if !seen.contains(&tree) {
-            seen.push(tree);
+        if !extension.contains(&e) {
             extension.push(e);
         }
     }
@@ -100,11 +97,11 @@ fn split_part(
         return Ok(None);
     }
     let res = part.factor_extension(var_ex, &extension);
-    let res_tree = res.to_tree();
-    if res_tree == part.to_tree() {
+    if res == *part {
         // The extension failed: the input comes back (an echo).
         return Ok(None);
     }
+    let res_tree = res.to_tree();
     // Split the result into its factors: the numbers join the content, every other factor is
     // made monic by dividing out its leading coefficient in the variable.
     let factor_trees: Vec<&ExprTree> = match &res_tree {
