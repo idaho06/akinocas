@@ -53,9 +53,9 @@ pub(crate) fn decide(expr: &Expr, settings: &EvalSettings) -> Result<Verdict, En
     };
     let ctx = declared_context(expr, settings)?;
     match head {
-        Head::Eq => check_equality(expr, lhs, rhs, &ctx, settings),
-        Head::Ne => check_ne(expr, lhs, rhs, &ctx, settings),
-        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, lhs, rhs, &ctx, settings),
+        Head::Eq => check_equality(expr, lhs, rhs, &ctx),
+        Head::Ne => check_ne(expr, lhs, rhs, &ctx),
+        Head::Lt | Head::Le | Head::Gt | Head::Ge => check_order(expr, lhs, rhs, &ctx),
         // Unreachable after the `is_relation` check above, but the match must stay exhaustive.
         _ => Err(not_a_relation()),
     }
@@ -80,20 +80,18 @@ fn check_equality(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     if let Some(cells) = same_shape_cells(lhs, rhs) {
-        return check_cells(&cells, ctx, settings);
+        return check_cells(&cells, ctx);
     }
     let lhs_list = holds_list(lhs);
     let rhs_list = holds_list(rhs);
     if !lhs_list && !rhs_list {
-        return check_eq(expr, lhs, rhs, ctx, settings);
+        return check_eq(expr, lhs, rhs, ctx);
     }
     // An undefined side is no value of any shape. A side that does not convert is left to the
     // shapes, without an error.
-    let undefined =
-        |side: &Expr| to_ex(ctx, side, settings).is_ok_and(|converted| is_undefined(&converted));
+    let undefined = |side: &Expr| to_ex(ctx, side).is_ok_and(|converted| is_undefined(&converted));
     if (!lhs_list && undefined(lhs)) || (!rhs_list && undefined(rhs)) {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     }
@@ -121,9 +119,8 @@ fn check_eq(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
-    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
+    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     let difference = lhs_ex.clone() - rhs_ex.clone();
@@ -148,13 +145,12 @@ fn check_eq(
 fn check_cells(
     cells: &[(&Expr, &Expr)],
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     let mut all_true = true;
     let mut any_undefined = false;
     for &(lhs, rhs) in cells {
         let relation = eq(lhs.clone(), rhs.clone());
-        match check_equality(&relation, lhs, rhs, ctx, settings)? {
+        match check_equality(&relation, lhs, rhs, ctx)? {
             Verdict::True => {}
             Verdict::False => return Ok(Verdict::False),
             Verdict::Undecided(note) => {
@@ -198,17 +194,16 @@ fn check_ne(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     if holds_list(lhs) || holds_list(rhs) {
         let relation = eq(lhs.clone(), rhs.clone());
-        return match check_equality(&relation, lhs, rhs, ctx, settings)? {
+        return match check_equality(&relation, lhs, rhs, ctx)? {
             Verdict::True => Ok(Verdict::False),
             Verdict::False => Ok(Verdict::True),
             Verdict::Undecided(note) => Ok(Verdict::Undecided(note)),
         };
     }
-    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx, settings)? else {
+    let Some((lhs_ex, rhs_ex)) = convert_sides(lhs, rhs, ctx)? else {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     };
     if has_free_variable(expr) {
@@ -230,20 +225,19 @@ fn check_order(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Verdict, EngineError> {
     if holds_list(lhs) || holds_list(rhs) {
         return Err(EngineError::Unsupported(
             "Check cannot order vectors or matrices".into(),
         ));
     }
-    if convert_sides(lhs, rhs, ctx, settings)?.is_none() {
+    if convert_sides(lhs, rhs, ctx)?.is_none() {
         return Ok(Verdict::Undecided(UNDEFINED.to_owned()));
     }
     if has_free_variable(expr) {
         return Ok(Verdict::Undecided("could not decide".to_owned()));
     }
-    let simplified = to_ex(ctx, expr, settings)?.simplify();
+    let simplified = to_ex(ctx, expr)?.simplify();
     match simplified.to_tree() {
         ExprTree::BoolTrue => Ok(Verdict::True),
         ExprTree::BoolFalse => Ok(Verdict::False),
@@ -264,10 +258,9 @@ fn convert_sides(
     lhs: &Expr,
     rhs: &Expr,
     ctx: &symplex::context::Context,
-    settings: &EvalSettings,
 ) -> Result<Option<(Ex, Ex)>, EngineError> {
-    let lhs_ex = to_ex(ctx, lhs, settings)?;
-    let rhs_ex = to_ex(ctx, rhs, settings)?;
+    let lhs_ex = to_ex(ctx, lhs)?;
+    let rhs_ex = to_ex(ctx, rhs)?;
     if is_undefined(&lhs_ex) || is_undefined(&rhs_ex) {
         return Ok(None);
     }

@@ -34,13 +34,13 @@ pub(crate) fn run(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Engine
 
 /// Expands one non-relation expression in a fresh symplex context with its free variables
 /// declared (see [`declared_context`]): the rectangular form of complex quotients and of `abs`
-/// (see [`super::complex::rectangular`]), then the expression converted with trig arguments in
-/// radians (see [`to_ex`]), then expanded (or decomposed into partial fractions),
+/// (see [`super::complex::rectangular`]), then the expression converted (see [`to_ex`]), then
+/// expanded (or decomposed into partial fractions),
 /// converted back, presented.
 fn expand_one(expr: &Expr, vars: &[Name], settings: &EvalSettings) -> Result<Expr, EngineError> {
     let expr = super::complex::rectangular(expr, settings)?;
     let ctx = declared_context(&expr, settings)?;
-    let ex = to_ex(&ctx, &expr, settings)?;
+    let ex = to_ex(&ctx, &expr)?;
     let out = match partial_fraction_var(&expr, vars) {
         Some(name) => {
             let var = ctx.symbol(name);

@@ -276,7 +276,7 @@ fn divergent_answer(
     };
     let ctx = new_context();
     declare_forced(&ctx, body, settings, name, &[assumption])?;
-    let integrand = to_ex(&ctx, body, settings)?;
+    let integrand = to_ex(&ctx, body)?;
     if integrand.is_positive() == Some(true) {
         Ok(Some(sym("inf")))
     } else if integrand.is_negative() == Some(true) {
@@ -782,7 +782,7 @@ fn setup(
     let ctx = declared_context(node, settings)?;
     let converted = parts
         .iter()
-        .map(|part| to_ex(&ctx, part, settings))
+        .map(|part| to_ex(&ctx, part))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((ctx, converted))
 }

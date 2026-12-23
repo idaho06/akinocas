@@ -169,15 +169,12 @@ fn unit_value(name: &str, angle_unit: AngleUnit) -> Expr {
     }
 }
 
-/// Converts `expr` to a symplex value in `ctx`: the angles go to radians (see
-/// [`to_radians`]), then the tree conversion (`to_tree`, `from_tree`).
-pub(crate) fn to_ex(
-    ctx: &Context,
-    expr: &Expr,
-    settings: &EvalSettings,
-) -> Result<Ex, EngineError> {
-    let radians = to_radians(expr, settings);
-    let tree = to_tree(&radians)?;
+/// Converts `expr` to a symplex value in `ctx`: the tree conversion (`to_tree`, then
+/// `ctx.from_tree`). The angles are already in radians — the degree-mode boundary converts
+/// every expression before the operation runs (see [`crate::engine`]), and the paths that skip
+/// the boundary convert their subterms themselves (see [`to_radians`]).
+pub(crate) fn to_ex(ctx: &Context, expr: &Expr) -> Result<Ex, EngineError> {
+    let tree = to_tree(expr)?;
     Ok(ctx.from_tree(&tree))
 }
 
@@ -353,9 +350,9 @@ fn holds_rescaled(expr: &Expr, rescaled: &BTreeSet<String>) -> bool {
     rescaled.iter().any(|name| contains_sym(expr, name))
 }
 
-/// The session settings with the angle unit set to Radian: what an operation runs with
-/// inside the degree-mode bracket (see [`crate::engine`]), so no inner pass converts
-/// anything.
+/// The session settings with the angle unit set to Radian: what the degree-mode boundary runs
+/// an operation with (see [`crate::engine`]), and what a path that converts its own subterms
+/// to radians (see [`to_radians`]) passes to the simplification.
 pub(crate) fn radian_settings(settings: &EvalSettings) -> EvalSettings {
     EvalSettings {
         angle_unit: AngleUnit::Radian,

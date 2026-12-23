@@ -29,6 +29,7 @@ use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 
 use super::simplify::{numeric_value, rational_literal};
+use crate::context::{radian_settings, to_radians};
 
 /// The most elements a generator may build: `vector` counts its range, `iterates` its terms.
 pub(crate) const MAX_ELEMENTS: u64 = 1000;
@@ -267,16 +268,20 @@ pub(crate) fn evaluate_inner_binders(body: &Expr, var: &Name, settings: &EvalSet
     })
 }
 
-/// The exact value of `expr` reduced to a literal number: `expr` simplified with the default
-/// options (see [`simplify_one`]), then read as a literal (see
-/// [`super::simplify::numeric_value`]). `None` when it does not reduce to a number — a symbol,
-/// a non-numeric expression, a failed simplification — in which case the caller leaves the
-/// call unchanged. Shared with the integer pass (see [`super::integers`]).
+/// The exact value of `expr` reduced to a literal number: `expr` read as a literal (see
+/// [`super::simplify::numeric_value`]) first, then its radians form (see [`to_radians`])
+/// simplified with the default options under radian settings (see [`simplify_one`]) and read
+/// as a literal. `None` when it does not reduce to a number — a symbol, a non-numeric
+/// expression, a failed simplification — in which case the caller leaves the call unchanged.
+/// Shared with the integer pass (see [`super::integers`]); the conversion is here, not in the
+/// caller, because the integer pass rejects an argument holding a symbol — `pi` included —
+/// before calling this, on the argument as typed.
 pub(crate) fn reduce_number(expr: &Expr, settings: &EvalSettings) -> Option<BigRational> {
     if let Some(value) = numeric_value(expr) {
         return Some(value);
     }
-    let result = simplify_one(expr, settings).ok()?;
+    let radian = radian_settings(settings);
+    let result = simplify_one(&to_radians(expr, settings), &radian).ok()?;
     numeric_value(&result)
 }
 

@@ -12,7 +12,9 @@ use num_rational::BigRational;
 use symplex::prelude::Ex;
 
 use super::simplify::rational_literal;
-use crate::context::{declared_context, has_free_variable, math, to_ex};
+use crate::context::{
+    declared_context, has_free_variable, math, radian_settings, to_ex, to_radians,
+};
 use crate::present::infinity;
 
 /// What Approximate adds to the engine's capabilities: the operation itself.
@@ -113,15 +115,17 @@ fn subterm_value(
     }
 }
 
-/// The value of one maximal numeric subterm under `Precision::Mixed`. An exact rational is
-/// left as it is (`1/3` stays `1/3`). A complex number whose real part is rational keeps that
-/// part exact and approximates the imaginary one, so a root of `x^2 - 5x + 7 = 0` becomes
-/// `5/2 - 0.866025*i`. Any other number is approximated as a whole (see [`decimal_value`]), so
-/// `3*sqrt(2)` becomes `4.24264` and a sum of a rational and a real irrational
-/// (`1/3 + sqrt(2)`) becomes `1.74755`.
+/// The value of one maximal numeric subterm under `Precision::Mixed`, computed from a radians
+/// copy of the subterm (see [`to_radians`]). An exact rational is left as it is (`1/3` stays
+/// `1/3`) — the original expression, not the copy. A complex number whose real part is
+/// rational keeps that part exact and approximates the imaginary one, so a root of
+/// `x^2 - 5x + 7 = 0` becomes `5/2 - 0.866025*i`. Any other number is approximated as a whole
+/// (see [`decimal_value`]), so `3*sqrt(2)` becomes `4.24264` and a sum of a rational and a
+/// real irrational (`1/3 + sqrt(2)`) becomes `1.74755`.
 fn mixed_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
-    let value = to_ex(&ctx, expr, settings)?.eval();
+    let radians = to_radians(expr, settings).into_owned();
+    let value = to_ex(&ctx, &radians)?.eval();
     if value.as_rational().is_some() || value.is_rational() == Some(true) {
         return Ok(expr.clone());
     }
@@ -234,19 +238,21 @@ fn is_numeric(expr: &Expr) -> bool {
 }
 
 /// The decimal value of one numeric subterm in a fresh symplex context with the subterm's
-/// free variables declared (see [`declared_context`]): the subterm alone is converted with
-/// trig arguments in radians (see [`to_ex`]), then evaluated to `digits` significant
-/// digits, correctly rounded by symplex, with no padding (`1/8` → `0.125`). An infinite or
-/// undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form, so `eval_decimal`
-/// fails on it: the subterm is then simplified exactly (see [`exact_value`]) and kept as
-/// that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a math error.
-/// The printed text is parsed back (see [`parse_printed`]).
+/// free variables declared (see [`declared_context`]): the subterm alone is converted to
+/// radians (see [`to_radians`]) and to a symplex value (see [`to_ex`]), then evaluated to
+/// `digits` significant digits, correctly rounded by symplex, with no padding (`1/8` →
+/// `0.125`). An infinite or undefined value (`1/0`, `0/0`, `inf`) has no finite decimal form,
+/// so `eval_decimal` fails on it: the subterm is then simplified exactly (see [`exact_value`])
+/// and kept as that value (`zoo`, `nan`, `inf`, `-inf`); any other evaluation failure is a
+/// math error. The printed text is parsed back (see [`parse_printed`]).
 fn decimal_value(expr: &Expr, digits: u32, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = declared_context(expr, settings)?;
-    let ex = to_ex(&ctx, expr, settings)?;
+    let radian = radian_settings(settings);
+    let radians = to_radians(expr, settings).into_owned();
+    let ex = to_ex(&ctx, &radians)?;
     let text = match ex.eval_decimal(digits) {
         Ok(text) => text,
-        Err(e) => return exact_value(expr, settings).ok_or_else(|| math(e)),
+        Err(e) => return exact_value(&radians, &radian).ok_or_else(|| math(e)),
     };
     parse_printed(&text)
 }

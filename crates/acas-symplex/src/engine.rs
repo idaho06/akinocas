@@ -37,8 +37,9 @@ impl Engine for SymplexEngine {
     /// convert once here too: every expression goes to radians (see `in_radians`), the
     /// operation runs with radian settings (see `radian_settings`) so no inner pass
     /// converts anything, and each result comes back in degrees (see `to_degrees`) —
-    /// Approximate excepted, which keeps its own path (it converts through `to_ex`, and
-    /// simplifies first only what has no direct value, see `approximate_simplified`). A
+    /// Approximate excepted, which keeps its own path (it converts each subterm it values to
+    /// radians itself, see `to_radians`, and simplifies first only what has no direct value,
+    /// see `approximate_simplified`). A
     /// variable that occurs only inside angle arguments goes in as its radians self
     /// `t = x*pi/180` (see `rescaled_variables`), so the engine sees multiples of an angle,
     /// and its results convert back (see `result_to_degrees`). After a successful operation

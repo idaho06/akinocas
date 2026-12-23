@@ -34,7 +34,7 @@ use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::prelude::Ex;
 
-use crate::context::{free_names, from_ex};
+use crate::context::{free_names, from_ex, to_ex};
 use crate::ops::simplify::{numeric_value, rational_literal};
 use crate::{from_tree, to_tree};
 
@@ -85,11 +85,10 @@ pub(crate) fn expand(ctx: &Context, ex: &Ex) -> Ex {
 
 /// One round on the AST `tree`: the `tan`/`cot` rewrite, one symplex `expand_trig()` pass, then
 /// the parity and constant fold. `None` when a conversion fails, so the caller keeps its last
-/// good value. The way back to symplex goes through the plain tree conversion — `to_ex` would
-/// apply the angle-unit conversion a second time.
+/// good value.
 fn round(ctx: &Context, tree: &Expr) -> Option<Expr> {
     let rewritten = rewrite_tan_cot(tree);
-    let ex = ctx.from_tree(&to_tree(&rewritten).ok()?);
+    let ex = to_ex(ctx, &rewritten).ok()?;
     let ex = ex.expand_trig();
     let tree = from_ex(&ex).ok()?;
     Some(fold(ctx, &tree))
@@ -106,8 +105,7 @@ fn rewrite_bottom_up(expr: &Expr, rewrite: &impl Fn(&Expr) -> Option<Expr>) -> E
 }
 
 /// Rewrites `ex` with `rewrite` on our AST and returns the rewritten value: `from_ex`, the
-/// rewrite, then back through `to_tree` and `ctx.from_tree` (`to_ex` would apply the
-/// angle-unit conversion a second time). `None` when the rewrite changed nothing or a
+/// rewrite, then back through `to_ex`. `None` when the rewrite changed nothing or a
 /// conversion fails.
 fn rewrite_ex(ex: &Ex, ctx: &Context, rewrite: impl Fn(&Expr) -> Expr) -> Option<Ex> {
     let tree = from_ex(ex).ok()?;
@@ -115,9 +113,7 @@ fn rewrite_ex(ex: &Ex, ctx: &Context, rewrite: impl Fn(&Expr) -> Expr) -> Option
     if rewritten == tree {
         return None;
     }
-    to_tree(&rewritten)
-        .ok()
-        .map(|converted| ctx.from_tree(&converted))
+    to_ex(ctx, &rewritten).ok()
 }
 
 /// Rewrites `tan(a)` as `sin(a)/cos(a)` and `cot(a)` as `cos(a)/sin(a)` when `a` is a sum or an

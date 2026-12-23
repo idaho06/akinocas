@@ -18,10 +18,10 @@ use num_rational::BigRational;
 use symplex::context::Context;
 use symplex::prelude::Ex;
 
-use super::complex::{has_part_call, real_imag_parts, rectangular_sum, to_ex_unscaled};
+use super::complex::{has_part_call, real_imag_parts, rectangular_sum};
 use super::rational;
 use super::simplify::numeric_value;
-use crate::context::{free_names, from_ex};
+use crate::context::{free_names, from_ex, to_ex};
 use crate::present::contains_sym;
 use crate::to_tree;
 
@@ -30,8 +30,7 @@ use crate::to_tree;
 /// symplex value when it rewrote anything — the result is then put through the
 /// complex-quotient pass (see [`super::complex::rectangular`]) and simplified once more in
 /// `ctx` — and `None` when nothing was rewritten, so the caller keeps its own expression
-/// and value. The expression is already in radians, so the conversion back uses
-/// [`to_ex_unscaled`].
+/// and value.
 pub(crate) fn pass(
     expr: &Expr,
     ctx: &Context,
@@ -43,7 +42,7 @@ pub(crate) fn pass(
         return Ok(None);
     }
     let rectangular = super::complex::rectangular(&rewritten, settings)?;
-    let ex = rational::pass(ctx, &to_ex_unscaled(ctx, &rectangular)?.simplify());
+    let ex = rational::pass(ctx, &to_ex(ctx, &rectangular)?.simplify());
     Ok(Some((from_ex(&ex)?, ex)))
 }
 
@@ -133,13 +132,13 @@ fn target(node: &Expr) -> Option<Target<'_>> {
 }
 
 /// Rewrites one walked node when it is a target (see [`target`]); any other node stays as
-/// typed. The node's value is converted once in `ctx`, without the trig degree scaling; a
-/// subtree no symplex tree can hold leaves the node as typed.
+/// typed. The node's value is converted once in `ctx` (see [`to_ex`]); a subtree no symplex
+/// tree can hold leaves the node as typed.
 fn rewrite(node: &Expr, ctx: &Context) -> Result<Option<Expr>, EngineError> {
     let Some(target) = target(node) else {
         return Ok(None);
     };
-    let Ok(ex) = to_ex_unscaled(ctx, node) else {
+    let Ok(ex) = to_ex(ctx, node) else {
         // A subtree no symplex tree can hold: the node stays as typed.
         return Ok(None);
     };
@@ -162,7 +161,7 @@ fn split_call(
     ctx: &Context,
     refuse: Option<fn(&Expr) -> bool>,
 ) -> Result<Option<Expr>, EngineError> {
-    if !contains_sym(arg, "i") || to_ex_unscaled(ctx, arg)?.is_real_valued() == Some(true) {
+    if !contains_sym(arg, "i") || to_ex(ctx, arg)?.is_real_valued() == Some(true) {
         return Ok(None);
     }
     split_ex(ex, refuse)
@@ -213,7 +212,7 @@ fn real_inverse(call: Inverse, arg: &Expr, ctx: &Context) -> Result<Option<Expr>
     if magnitude_vs_one(&c) != Ordering::Greater {
         return Ok(None);
     }
-    let c_ex = to_ex_unscaled(ctx, arg)?;
+    let c_ex = to_ex(ctx, arg)?;
     let abs_c = if c.numer().sign() == Sign::Minus {
         -&c_ex
     } else {
@@ -241,7 +240,7 @@ fn imaginary_inverse(
     arg: &Expr,
     ctx: &Context,
 ) -> Result<Option<Expr>, EngineError> {
-    let Some(parts) = real_imag_parts(&to_ex_unscaled(ctx, arg)?)? else {
+    let Some(parts) = real_imag_parts(&to_ex(ctx, arg)?)? else {
         return Ok(None);
     };
     if parts.re.is_zero() != Some(true) {
@@ -315,8 +314,8 @@ fn power(
     if !contains_sym(exp, "i") {
         return split_ex(ex, None);
     }
-    let z = to_ex_unscaled(ctx, base)?;
-    let w = to_ex_unscaled(ctx, exp)?;
+    let z = to_ex(ctx, base)?;
+    let w = to_ex(ctx, exp)?;
     split_ex(&(&w * &z.ln()).exp().simplify(), None)
 }
 

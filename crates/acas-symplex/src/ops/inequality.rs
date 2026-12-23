@@ -54,7 +54,7 @@ pub(crate) fn solve_inequality(
     } else {
         declare_forced(&ctx, expr, settings, unknown, &[Assumption::Real])?;
     }
-    let f = to_ex(&ctx, l, settings)? - to_ex(&ctx, r, settings)?;
+    let f = to_ex(&ctx, l)? - to_ex(&ctx, r)?;
     let var = ctx.symbol(unknown);
     let set = match head {
         Head::Lt => f.solve_lt(&var),

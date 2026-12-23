@@ -102,7 +102,7 @@ fn walk(
 /// `Branch::Any` the force-denesting of powers (see [`force_denest`]), then the evaluation of
 /// the positive integer powers of numeric complex bases (see [`eval_complex_powers`]), the
 /// rectangular form of complex quotients and of `abs` (see [`super::complex::rectangular`]), then —
-/// in the main context — the conversion with trig arguments in radians (see [`to_ex`]),
+/// in the main context — the conversion (see [`to_ex`]),
 /// `simplify()`, the half-turn reduction of an integer multiple of pi inside a trig argument
 /// (see [`super::trig::reduce_half_turns`], simplified once more when it reduces something),
 /// the radical evaluation of the angle functions at special denominators
@@ -158,7 +158,7 @@ fn simplify_one(
     };
     let rewritten = super::complex::rectangular(&rewritten, settings)?;
     let ctx = declared_context(&rewritten, settings)?;
-    let mut ex = to_ex(&ctx, &rewritten, settings)?.simplify();
+    let mut ex = to_ex(&ctx, &rewritten)?.simplify();
     if let Some(reduced) = super::trig::reduce_half_turns(&ex, &ctx) {
         ex = reduced.simplify();
     }
@@ -238,9 +238,9 @@ fn has_undefined_condition(expr: &Expr, settings: &EvalSettings) -> bool {
         };
         head.is_relation()
             && declared_context(condition, settings).is_ok_and(|ctx| {
-                sides.iter().any(|side| {
-                    to_ex(&ctx, side, settings).is_ok_and(|ex| super::check::is_undefined(&ex))
-                })
+                sides
+                    .iter()
+                    .any(|side| to_ex(&ctx, side).is_ok_and(|ex| super::check::is_undefined(&ex)))
             })
     };
     expr.any(|node| {
@@ -271,8 +271,7 @@ fn decide(condition: &Expr, settings: &EvalSettings) -> Option<bool> {
 /// complex, and `powdenest(true)` treats such a symbol as positive, so `sqrt(x^2)` → `x`,
 /// `(x^3)^(1/3)` → `x`, `sqrt(x^2*y^2)` → `x*y`, `sqrt(4*x^2)` → `2*x`. A variable that keeps its
 /// assumption is not forced: with `x < 0` declared, `sqrt(x^2)` is already `abs(x)` at the
-/// conversion, and the normal simplify in the main context gives `-x`. The trig arguments are
-/// not put in radians here — the main pass below does that once. Returns the denested
+/// conversion, and the normal simplify in the main context gives `-x`. Returns the denested
 /// expression.
 fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineError> {
     let ctx = new_context();
@@ -281,7 +280,7 @@ fn force_denest(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineErro
             declare(&ctx, &Expr::Sym(Name::new(name)), settings)?;
         }
     }
-    let ex = ctx.from_tree(&to_tree(expr)?).powdenest(true);
+    let ex = to_ex(&ctx, expr)?.powdenest(true);
     from_ex(&ex)
 }
 

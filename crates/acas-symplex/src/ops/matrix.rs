@@ -113,7 +113,7 @@ fn eval_add(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
             // A scalar among the matrices: the sum stays as typed.
             return Ok(node.clone());
         };
-        let (m, is_vector) = to_matrix(&ctx, operand, settings)?;
+        let (m, is_vector) = to_matrix(&ctx, operand)?;
         any_vector |= is_vector;
         // A `Neg(M)` operand is a subtraction: its matrix enters negated.
         let m = if positive { m } else { m.scale(&minus_one) };
@@ -173,7 +173,7 @@ fn eval_mul(node: &Expr, children: &[Expr], settings: &EvalSettings) -> Result<E
             m if is_matrix(m) => Operand::Matrix(m),
             scalar => Operand::Scalar(scalar),
         };
-        acc = Some(combine(acc, operand, &sign, &ctx, settings)?);
+        acc = Some(combine(acc, operand, &sign, &ctx)?);
     }
     match acc {
         None => Ok(node.clone()),
@@ -188,16 +188,15 @@ fn combine(
     operand: Operand<'_>,
     sign: &Ex,
     ctx: &Context,
-    settings: &EvalSettings,
 ) -> Result<Acc, EngineError> {
     match operand {
         Operand::Vector(items) => {
-            let row = row_matrix(ctx, items, settings)?.scale(sign);
+            let row = row_matrix(ctx, items)?.scale(sign);
             Ok(match acc {
                 None => Acc::Mat(row, true),
                 Some(Acc::Scalar(s)) => Acc::Mat(row.scale(&s), true),
                 Some(Acc::Mat(a, was_vector)) => {
-                    let column = column_matrix(ctx, items, settings)?.scale(sign);
+                    let column = column_matrix(ctx, items)?.scale(sign);
                     let product = a.matmul(&column).map_err(math)?;
                     if was_vector {
                         // vector * vector: the dot product, a scalar.
@@ -210,7 +209,7 @@ fn combine(
             })
         }
         Operand::Matrix(m) => {
-            let (m, _) = to_matrix(ctx, m, settings)?;
+            let (m, _) = to_matrix(ctx, m)?;
             let m = m.scale(sign);
             Ok(match acc {
                 None => Acc::Mat(m, false),
@@ -219,7 +218,7 @@ fn combine(
             })
         }
         Operand::Scalar(scalar) => {
-            let scalar = to_ex(ctx, scalar, settings)?;
+            let scalar = to_ex(ctx, scalar)?;
             Ok(match acc {
                 None => Acc::Scalar(scalar),
                 Some(Acc::Scalar(s)) => Acc::Scalar(&s * &scalar),
@@ -285,8 +284,8 @@ fn eval_div(
     // The numerator can carry free variables of its own, so the node's names are declared, not
     // the denominator's alone.
     let ctx = declared_context(node, settings)?;
-    let n = to_ex(&ctx, numerator, settings)?;
-    let (m, _) = to_matrix(&ctx, denominator, settings)?;
+    let n = to_ex(&ctx, numerator)?;
+    let (m, _) = to_matrix(&ctx, denominator)?;
     let Ok(inverse) = m.inv() else {
         // A singular (or non-square) matrix has no inverse: the input comes back.
         return Ok(node.clone());
@@ -307,11 +306,11 @@ fn eval_scaled_down(
     settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let ctx = declared_context(node, settings)?;
-    let scalar = to_ex(&ctx, scalar, settings)?;
+    let scalar = to_ex(&ctx, scalar)?;
     if scalar.is_zero_structural() {
         return Ok(node.clone());
     }
-    let (m, is_vector) = to_matrix(&ctx, list, settings)?;
+    let (m, is_vector) = to_matrix(&ctx, list)?;
     from_matrix(&m.scale(&(&ctx.one() / &scalar)), is_vector)
 }
 
@@ -563,7 +562,7 @@ fn eval_cross(node: &Expr, u: &Expr, v: &Expr) -> Result<Expr, EngineError> {
 /// vector or matrix `arg` converted in it, with whether `arg` was a vector.
 fn matrix_arg(arg: &Expr, settings: &EvalSettings) -> Result<(Context, Matrix, bool), EngineError> {
     let ctx = declared_context(arg, settings)?;
-    let (m, is_vector) = to_matrix(&ctx, arg, settings)?;
+    let (m, is_vector) = to_matrix(&ctx, arg)?;
     Ok((ctx, m, is_vector))
 }
 
@@ -592,13 +591,9 @@ fn negated_matrix(expr: &Expr) -> Option<&Expr> {
 }
 
 /// A `Vector` or `Matrix` node as a symplex matrix in `ctx`, with whether it was a vector.
-fn to_matrix(
-    ctx: &Context,
-    expr: &Expr,
-    settings: &EvalSettings,
-) -> Result<(Matrix, bool), EngineError> {
+fn to_matrix(ctx: &Context, expr: &Expr) -> Result<(Matrix, bool), EngineError> {
     match expr {
-        Expr::Node(Head::Vector, items) => Ok((row_matrix(ctx, items, settings)?, true)),
+        Expr::Node(Head::Vector, items) => Ok((row_matrix(ctx, items)?, true)),
         Expr::Node(Head::Matrix, rows) => {
             let mut converted = Vec::with_capacity(rows.len());
             for row in rows {
@@ -607,7 +602,7 @@ fn to_matrix(
                         "a matrix row is not a vector".to_owned(),
                     ));
                 };
-                converted.push(entry_exprs(ctx, items, settings)?);
+                converted.push(entry_exprs(ctx, items)?);
             }
             Ok((Matrix::new(converted).map_err(math)?, false))
         }
@@ -618,21 +613,13 @@ fn to_matrix(
 }
 
 /// A vector's entries as one row of a symplex matrix.
-fn row_matrix(
-    ctx: &Context,
-    items: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Matrix, EngineError> {
-    Matrix::new(vec![entry_exprs(ctx, items, settings)?]).map_err(math)
+fn row_matrix(ctx: &Context, items: &[Expr]) -> Result<Matrix, EngineError> {
+    Matrix::new(vec![entry_exprs(ctx, items)?]).map_err(math)
 }
 
 /// A vector's entries as one column of a symplex matrix.
-fn column_matrix(
-    ctx: &Context,
-    items: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Matrix, EngineError> {
-    let column = entry_exprs(ctx, items, settings)?
+fn column_matrix(ctx: &Context, items: &[Expr]) -> Result<Matrix, EngineError> {
+    let column = entry_exprs(ctx, items)?
         .into_iter()
         .map(|entry| vec![entry])
         .collect();
@@ -640,16 +627,9 @@ fn column_matrix(
 }
 
 /// The entries of a vector as symplex values.
-fn entry_exprs(
-    ctx: &Context,
-    items: &[Expr],
-    settings: &EvalSettings,
-) -> Result<Vec<Ex>, EngineError> {
+fn entry_exprs(ctx: &Context, items: &[Expr]) -> Result<Vec<Ex>, EngineError> {
     refuse_nested_lists(items)?;
-    items
-        .iter()
-        .map(|item| to_ex(ctx, item, settings))
-        .collect()
+    items.iter().map(|item| to_ex(ctx, item)).collect()
 }
 
 /// Refuses a list among `items`, the entries of a vector or the cells of a matrix row: the list

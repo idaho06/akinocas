@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use acas_engine::{EngineError, EvalSettings, FactorAmount};
+use acas_engine::{EngineError, FactorAmount};
 use acas_expr::{Expr, Head};
 use num_bigint::BigInt;
 use symplex::context::Context;
@@ -34,10 +34,9 @@ pub(super) fn run(
     vars: &BTreeSet<&str>,
     amount: FactorAmount,
     input: &Expr,
-    settings: &EvalSettings,
 ) -> Result<Expr, EngineError> {
     let Some(var) = single_var(vars) else {
-        return super::rational(ctx, ex, vars, input, settings);
+        return super::rational(ctx, ex, vars, input);
     };
     let var_ex = ctx.symbol(var);
     let (gcd, inner) = ex.factor_terms();
@@ -45,7 +44,7 @@ pub(super) fn run(
     let mut content = &gcd * &content;
     let mut factors: Vec<Expr> = Vec::new();
     for (part, mult) in &parts {
-        match split_part(ctx, &var_ex, part, *mult, amount, settings)? {
+        match split_part(ctx, &var_ex, part, *mult, amount)? {
             Some((lc, mut split)) => {
                 content = &content * &lc;
                 factors.append(&mut split);
@@ -53,13 +52,7 @@ pub(super) fn run(
             None => factors.push(power(to_expr(part)?, *mult)),
         }
     }
-    Ok(join(
-        content_of(&content)?,
-        factors,
-        Some(var),
-        ctx,
-        settings,
-    ))
+    Ok(join(content_of(&content)?, factors, Some(var), ctx))
 }
 
 /// Splits one irreducible rational factor `part` (of multiplicity `mult`) over the extension
@@ -73,7 +66,6 @@ fn split_part(
     part: &Ex,
     mult: u32,
     amount: FactorAmount,
-    settings: &EvalSettings,
 ) -> Result<Option<(Ex, Vec<Expr>)>, EngineError> {
     let roots = match part.solve(var_ex) {
         Ok(roots) => roots,
@@ -85,7 +77,7 @@ fn split_part(
     }
     let mut extension: Vec<Ex> = Vec::new();
     for radical in &radicals {
-        let e = to_ex(ctx, radical, settings)?;
+        let e = to_ex(ctx, radical)?;
         if !extension.contains(&e) {
             extension.push(e);
         }
