@@ -12,7 +12,7 @@ use symplex::expr::Ex;
 use symplex::tree::ExprTree;
 
 use super::matrix::is_matrix;
-use super::{any_node, same_shape_cells};
+use super::same_shape_cells;
 use crate::context::{declared_context, free_names, has_free_variable, to_ex};
 
 /// The note for a relation with an undefined side.
@@ -55,7 +55,7 @@ fn not_a_relation() -> EngineError {
 
 /// Whether `expr` is or contains a vector or matrix node, a value with no symplex tree.
 fn holds_list(expr: &Expr) -> bool {
-    any_node(expr, &is_matrix)
+    expr.any(is_matrix)
 }
 
 /// `=`: same-shape lists decide cell by cell (see [`check_cells`]), list-free sides between
@@ -168,7 +168,7 @@ fn check_cells(
 /// equality test leaves open identities such as `sin(4x) = (4 sin(x) - 8 sin(x)^3) cos(x)`.
 /// Only a proof of equality counts: a difference that stays says nothing.
 fn expands_to_zero(expr: &Expr, difference: &Ex, ctx: &symplex::context::Context) -> bool {
-    let has_angle_function = any_node(expr, &|node| {
+    let has_angle_function = expr.any(|node| {
         matches!(node, Expr::Node(Head::Fn(name), _)
             if ANGLE_FUNCTIONS.contains(&name.as_str()))
     });

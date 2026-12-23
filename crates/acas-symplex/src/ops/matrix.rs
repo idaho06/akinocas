@@ -24,9 +24,9 @@ use symplex::expr::Ex;
 use symplex::matrix::Matrix;
 
 use crate::context::{declared_context, from_ex, math, to_ex};
+use crate::ops::contains_empty_list;
 use crate::ops::lists::reduce_number;
 use crate::ops::simplify::has_symbol;
-use crate::ops::{any_node, contains_empty_list};
 
 /// The largest `n` an `identity_matrix(n)` call builds: the result has `n`² cells, so the cap
 /// keeps the built matrix modest; a larger `n` stays as typed.
@@ -351,7 +351,7 @@ fn eval_call(
 /// unevaluated because an index of it is.
 fn holds_pending_cell(arg: &Expr) -> bool {
     let pending = |cell: &Expr| {
-        any_node(cell, &|node| {
+        cell.any(|node| {
             matches!(node, Expr::Node(Head::Fn(name), args)
                 if name.as_str() == "element" && args.first().is_some_and(is_matrix))
         })

@@ -25,7 +25,7 @@ use crate::context::{
 use crate::present::{contains_sym, present};
 
 use super::matrix::is_matrix;
-use super::{any_node, poly_roots, rational, same_shape_cells};
+use super::{poly_roots, rational, same_shape_cells};
 
 /// The warning of a solution list that a periodic equation leaves partial.
 const PERIODIC_WARNING: &str =
@@ -303,7 +303,7 @@ pub(crate) fn solution_output(unknown: &str, values: &[Ex]) -> EngineResponse {
 /// does not convert back reads as not periodic.
 pub(crate) fn is_periodic(simplified: &Ex, unknown: &str) -> bool {
     from_ex(simplified).is_ok_and(|expr| {
-        any_node(&expr, &|node| {
+        expr.any(|node| {
             matches!(node, Expr::Node(Head::Fn(name), arguments)
                 if ANGLE_FUNCTIONS.contains(&name.as_str())
                     && arguments.iter().any(|argument| contains_sym(argument, unknown)))

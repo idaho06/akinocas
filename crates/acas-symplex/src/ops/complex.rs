@@ -28,16 +28,10 @@ pub(crate) fn rectangular(expr: &Expr, settings: &EvalSettings) -> Result<Expr, 
 
 /// Walks `expr` bottom-up (children first), rewriting every target node (see [`target`]).
 fn walk(expr: &Expr, ctx: &Context) -> Result<Expr, EngineError> {
-    match expr {
-        Expr::Node(head, children) => {
-            let children = children
-                .iter()
-                .map(|child| walk(child, ctx))
-                .collect::<Result<Vec<_>, EngineError>>()?;
-            rewrite(&Expr::Node(head.clone(), children), ctx)
-        }
-        leaf => Ok(leaf.clone()),
-    }
+    expr.try_map_bottom_up(|node| match node {
+        Expr::Node(..) => rewrite(&node, ctx),
+        leaf => Ok(leaf),
+    })
 }
 
 /// What a node is rewritten as, with the arguments the rewrite needs: a quotient (or a negative
@@ -188,11 +182,9 @@ fn abs_rectangular(node: &Expr, arg: &Expr, ctx: &Context) -> Result<Expr, Engin
 /// ([`COMPLEX_PART_FUNCTIONS`]) anywhere below, inside a function argument included — a
 /// real/imaginary part that is not determined.
 pub(crate) fn has_part_call(expr: &Expr) -> bool {
-    match expr {
-        Expr::Node(Head::Fn(name), _) if COMPLEX_PART_FUNCTIONS.contains(&name.as_str()) => true,
-        Expr::Node(_, children) => children.iter().any(has_part_call),
-        _ => false,
-    }
+    expr.any(|node| {
+        matches!(node, Expr::Node(Head::Fn(name), _) if COMPLEX_PART_FUNCTIONS.contains(&name.as_str()))
+    })
 }
 
 /// A symplex value in `ctx` from `expr`'s tree, without the trig degree scaling.

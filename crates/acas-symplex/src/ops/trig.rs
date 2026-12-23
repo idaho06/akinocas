@@ -96,21 +96,13 @@ fn round(ctx: &Context, tree: &Expr) -> Option<Expr> {
 }
 
 /// Rebuilds `expr` bottom-up, handing each rebuilt node to `rewrite` and keeping the node when
-/// `rewrite` returns `None`, so a nested call is rewritten too.
+/// `rewrite` returns `None`, so a nested call is rewritten too. A leaf is kept as it is, without
+/// running `rewrite`.
 fn rewrite_bottom_up(expr: &Expr, rewrite: &impl Fn(&Expr) -> Option<Expr>) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(
-                head.clone(),
-                children
-                    .iter()
-                    .map(|child| rewrite_bottom_up(child, rewrite))
-                    .collect(),
-            );
-            rewrite(&node).unwrap_or(node)
-        }
-        leaf => leaf.clone(),
-    }
+    expr.map_bottom_up(|node| match node {
+        Expr::Node(..) => rewrite(&node).unwrap_or(node),
+        leaf => leaf,
+    })
 }
 
 /// Rewrites `ex` with `rewrite` on our AST and returns the rewritten value: `from_ex`, the
@@ -133,25 +125,21 @@ fn rewrite_ex(ex: &Ex, ctx: &Context, rewrite: impl Fn(&Expr) -> Expr) -> Option
 /// quotient is there; `tan(x)`, `tan(x/2)` and `tan(n*x)` keep their form. Bottom-up, so a
 /// `cot` that symplex carries as `1/tan(a)` loses its `tan` as well.
 fn rewrite_tan_cot(expr: &Expr) -> Expr {
-    match expr {
-        Expr::Node(head, children) => {
-            let node = Expr::Node(head.clone(), children.iter().map(rewrite_tan_cot).collect());
-            if let Expr::Node(Head::Fn(name), args) = &node
-                && let [arg] = args.as_slice()
-                && expandable_argument(arg)
-            {
-                let sin = func("sin", vec![arg.clone()]);
-                let cos = func("cos", vec![arg.clone()]);
-                return match name.as_str() {
-                    "tan" => div(sin, cos),
-                    "cot" => div(cos, sin),
-                    _ => node,
-                };
-            }
-            node
+    expr.map_bottom_up(|node| {
+        if let Expr::Node(Head::Fn(name), args) = &node
+            && let [arg] = args.as_slice()
+            && expandable_argument(arg)
+        {
+            let sin = func("sin", vec![arg.clone()]);
+            let cos = func("cos", vec![arg.clone()]);
+            return match name.as_str() {
+                "tan" => div(sin, cos),
+                "cot" => div(cos, sin),
+                _ => node,
+            };
         }
-        leaf => leaf.clone(),
-    }
+        node
+    })
 }
 
 /// Whether a `tan`/`cot` argument is worth opening: a sum, or a product with an integer

@@ -10,7 +10,6 @@
 //! once with a bound-declared parameter shifted by an end of its interval (see
 //! [`shifted_answer`]).
 
-use super::any_node;
 use std::collections::BTreeSet;
 
 use acas_engine::{EngineError, EvalSettings, VarDomain};
@@ -526,7 +525,7 @@ fn fresh_name(used: &BTreeSet<&str>) -> String {
 /// or a power of the literal zero — unlike an `inf`, which is a value (see [`refused`], which
 /// refuses `inf` as well).
 fn undefined(expr: &Expr) -> bool {
-    any_node(expr, &|node| {
+    expr.any(|node| {
         matches!(node, Expr::Sym(name) if matches!(name.as_str(), "zoo" | "nan"))
             || zero_base_pow(node)
     })
@@ -602,7 +601,7 @@ fn map_piecewise_values(func: &Name, args: &[Expr], value: impl Fn(&Expr) -> Exp
 
 /// Whether `expr` has an `inf`, `zoo` or `nan` symbol leaf anywhere in its tree.
 fn has_special_constant(expr: &Expr) -> bool {
-    any_node(expr, &is_special_constant)
+    expr.any(is_special_constant)
 }
 
 /// Whether `node` is an `inf`, `zoo` or `nan` symbol leaf.
@@ -614,7 +613,7 @@ fn is_special_constant(node: &Expr) -> bool {
 /// odd-indexed arguments, the 2nd, 4th, …): a condition on the integration variable would be
 /// left dangling in a definite answer.
 fn piecewise_conditions_mention(expr: &Expr, name: &str) -> bool {
-    any_node(expr, &|node| match node {
+    expr.any(|node| match node {
         Expr::Node(Head::Fn(func), args) if is_piecewise_function(func.as_str()) => args
             .iter()
             .skip(1)
@@ -636,9 +635,7 @@ fn simplified_once(expr: &Expr, settings: &EvalSettings) -> Result<Expr, EngineE
 /// `nan` (a bound sat at a pole or at infinity), or a `Pow` whose base is the literal integer
 /// zero (`0^(n + 1)` at a zero bound, undefined for a negative exponent).
 fn refused(expr: &Expr) -> bool {
-    any_node(expr, &|node| {
-        is_special_constant(node) || zero_base_pow(node)
-    })
+    expr.any(|node| is_special_constant(node) || zero_base_pow(node))
 }
 
 /// Anchors a piecewise antiderivative at `x = 1` when a value of a branch after the first
@@ -679,10 +676,7 @@ fn anchor_at_one(expr: &Expr, var: &Expr) -> Expr {
 /// Whether `expr` contains a call of the function `ln` (`Head::Fn` named `ln`) anywhere in its
 /// tree; a `ln` inside a value nested in a nested piecewise counts too.
 fn contains_ln(expr: &Expr) -> bool {
-    any_node(
-        expr,
-        &|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "ln"),
-    )
+    expr.any(|node| matches!(node, Expr::Node(Head::Fn(name), _) if name.as_str() == "ln"))
 }
 
 /// Which side of the point a `Limit` node approaches from.
@@ -808,8 +802,5 @@ fn finish(node: &Expr, result: &Ex) -> Result<Expr, EngineError> {
 
 /// Whether `expr` contains a calculus node anywhere (a binder head, see [`Head::is_binder`]).
 fn has_calculus_node(expr: &Expr) -> bool {
-    any_node(
-        expr,
-        &|node| matches!(node, Expr::Node(head, _) if head.is_binder()),
-    )
+    expr.any(|node| matches!(node, Expr::Node(head, _) if head.is_binder()))
 }
